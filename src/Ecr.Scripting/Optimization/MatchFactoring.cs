@@ -10,14 +10,16 @@ namespace Ecr.Scripting.Optimization;
 /// <see cref="MatchEvaluator"/> — чиста двозначна функція рядка):
 /// <list type="number">
 /// <item>спільні кон'юнкти всіх диз'юнктів виносяться: <c>(A∧B₁)∨(A∧B₂) ≡ A∧(B₁∨B₂)</c>;</item>
-/// <item>диз'юнкт, що дорівнює самим спільним кон'юнктам, поглинає решту: <c>A ∨ (A∧B) ≡ A</c>;</item>
+/// <item>повтор диз'юнкта прибирається: <c>A ∨ A ≡ A</c>. Поглинання <c>A ∨ (A∧B) ≡ A</c> НЕ робиться: воно рівне за
+/// значенням, але прибирає з тексту колонки й записи <c>B</c>;</item>
 /// <item>залишки, що утворюють ДЕКАРТІВ добуток значень по колонках, стають кон'юнкцією <c>in</c>:
 /// <c>∨ᵢⱼ (x==aᵢ ∧ y==bⱼ) ≡ x in (a…) ∧ y in (b…)</c>; одна колонка — <c>x in (…)</c>
 /// (<c>MatchIn</c> — те саме <c>Equal</c>, що й <c>==</c>).</item>
 /// </list>
 /// ⛔ Не чіпає умов із <c>row.key</c> (<c>ScriptRowActivity.ExcludedByKey</c> дивиться на кон'юнкти верхнього рівня),
 /// із запереченням чи вкладеним <c>||</c>: там структура несе зміст, а не лише значення.
-/// Множина колонок (<c>ColumnsOf</c>: <c>ExcludedEmpty</c>, обов'язкові входи) і записів довідників лишається тією самою.
+/// Множина колонок (<c>MatchColumns</c> → <c>ColumnsOf</c>, <c>ExcludedEmpty</c>/<c>ExcludedInactive</c>, <c>ColumnIds</c> виключення)
+/// і записів довідників (<c>RegistryEntries</c>) лишається тією самою: кожен атом входу є у виході (змінюється лише порядок).
 /// </remarks>
 public static class MatchFactoring
 {
@@ -81,7 +83,13 @@ public static class MatchFactoring
         MatchNode? result;
         if (distinct.Exists(r => r.Count == 0))
         {
-            // A ∨ (A ∧ B) ≡ A.
+            // A ∨ (A ∧ B) ≡ A за значенням, але B зникла б із тексту: колонки B випали б з MatchColumns (ColumnsOf, ExcludedEmpty,
+            // ColumnIds виключення), записи — з RegistryEntries. Тож поглинання — лише коли залишків немає зовсім (повтор диз'юнкта).
+            if (distinct.Count > 1)
+            {
+                return null;
+            }
+
             result = Conjoin(common.Select(Eq));
         }
         else if (Product(distinct) is { } columns)

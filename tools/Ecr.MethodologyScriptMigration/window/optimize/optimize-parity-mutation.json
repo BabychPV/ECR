@@ -5,10 +5,10 @@
     "compared": 42,
     "months": 492,
     "rows": 43822,
-    "values": 897981,
-    "mismatches": 11115,
-    "oldMs": 14606.026600000001,
-    "newMs": 13423.657500000001
+    "values": 856703,
+    "mismatches": 10846,
+    "oldMs": 13440.264599999999,
+    "newMs": 13190.511599999998
   },
   "versions": [
     {
@@ -28,8 +28,8 @@
     {
       "code": "ECW_C05_01",
       "version": "V3",
-      "status": "equal",
-      "mismatches": 0,
+      "status": "mismatch",
+      "mismatches": 15,
       "rules": {
         "where-factor": 1,
         "const-inline": 8
@@ -58,7 +58,7 @@
       "code": "ECW_C05_04",
       "version": "V5",
       "status": "mismatch",
-      "mismatches": 265,
+      "mismatches": 294,
       "rules": {
         "where-factor": 1,
         "const-inline": 14
@@ -68,7 +68,7 @@
       "code": "ECW_C05_05",
       "version": "V5",
       "status": "mismatch",
-      "mismatches": 377,
+      "mismatches": 462,
       "rules": {
         "where-factor": 1,
         "const-inline": 15
@@ -78,7 +78,7 @@
       "code": "ECW_C06_01",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 275,
+      "mismatches": 291,
       "rules": {
         "where-factor": 1,
         "const-inline": 1
@@ -88,7 +88,7 @@
       "code": "ECW_C07_07",
       "version": "V5",
       "status": "mismatch",
-      "mismatches": 396,
+      "mismatches": 404,
       "rules": {
         "where-factor": 1,
         "const-inline": 5
@@ -98,7 +98,7 @@
       "code": "ECW_C07_07_01",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 198,
+      "mismatches": 176,
       "rules": {
         "where-factor": 1,
         "const-inline": 9
@@ -108,7 +108,7 @@
       "code": "ECW_C07_08",
       "version": "V4",
       "status": "mismatch",
-      "mismatches": 513,
+      "mismatches": 528,
       "rules": {
         "where-factor": 1,
         "const-inline": 4
@@ -137,7 +137,7 @@
       "code": "ECW_C08_04_02",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 631,
+      "mismatches": 715,
       "rules": {
         "const-inline": 18
       }
@@ -146,7 +146,7 @@
       "code": "ECW_C08_04_03",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 142,
+      "mismatches": 203,
       "rules": {
         "where-factor": 1,
         "const-inline": 4
@@ -156,7 +156,7 @@
       "code": "ECW_C09_02_01",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 515,
+      "mismatches": 540,
       "rules": {
         "const-inline": 1
       }
@@ -192,7 +192,7 @@
       "code": "ECW_C11_04",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 587,
+      "mismatches": 661,
       "rules": {
         "const-inline": 10
       }
@@ -201,7 +201,7 @@
       "code": "ECW_C11_05",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 586,
+      "mismatches": 667,
       "rules": {
         "where-factor": 1,
         "const-inline": 12
@@ -211,7 +211,7 @@
       "code": "ECW_C11_06",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 861,
+      "mismatches": 897,
       "rules": {
         "where-factor": 1,
         "const-inline": 10
@@ -221,7 +221,7 @@
       "code": "ECW_C11_07",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 211,
+      "mismatches": 123,
       "rules": {
         "where-factor": 2,
         "const-inline": 8
@@ -231,7 +231,7 @@
       "code": "ECW_C11_08",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 268,
+      "mismatches": 194,
       "rules": {
         "where-factor": 3,
         "const-inline": 10
@@ -241,7 +241,7 @@
       "code": "ECW_C11_10",
       "version": "V6",
       "status": "mismatch",
-      "mismatches": 115,
+      "mismatches": 106,
       "rules": {
         "where-factor": 7,
         "const-inline": 3
@@ -260,7 +260,7 @@
       "code": "ECW_C11_11_02",
       "version": "V4",
       "status": "mismatch",
-      "mismatches": 367,
+      "mismatches": 228,
       "rules": {
         "where-factor": 5,
         "const-inline": 6
@@ -279,7 +279,7 @@
       "code": "ECW_C11_11_04",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 281,
+      "mismatches": 229,
       "rules": {
         "where-factor": 1,
         "const-inline": 8
@@ -289,7 +289,7 @@
       "code": "ECW_C11_11_05",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 173,
+      "mismatches": 150,
       "rules": {
         "where-factor": 2,
         "const-inline": 3
@@ -299,7 +299,7 @@
       "code": "ECW_C11_12_01",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 360,
+      "mismatches": 204,
       "rules": {
         "where-factor": 1,
         "const-inline": 4
@@ -309,7 +309,7 @@
       "code": "ECW_C11_12_03",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 225,
+      "mismatches": 198,
       "rules": {
         "where-factor": 1,
         "const-inline": 2
@@ -328,7 +328,7 @@
       "code": "ECW_C11_14",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 123,
+      "mismatches": 124,
       "rules": {
         "const-inline": 3
       }
@@ -337,7 +337,7 @@
       "code": "ECW_C11_15",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 815,
+      "mismatches": 853,
       "rules": {
         "const-inline": 5
       }
@@ -346,7 +346,7 @@
       "code": "ECW_C11_16",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 168,
+      "mismatches": 103,
       "rules": {
         "where-factor": 1,
         "const-inline": 3
@@ -356,7 +356,7 @@
       "code": "ECW_C11_17",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 711,
+      "mismatches": 752,
       "rules": {
         "const-inline": 5
       }
@@ -365,7 +365,7 @@
       "code": "ECW_C11_18",
       "version": "V3",
       "status": "mismatch",
-      "mismatches": 179,
+      "mismatches": 112,
       "rules": {
         "where-factor": 1,
         "const-inline": 5
@@ -384,7 +384,7 @@
       "code": "ECW_C11_20_01",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 224,
+      "mismatches": 160,
       "rules": {
         "const-inline": 3
       }
@@ -393,7 +393,7 @@
       "code": "ECW_C11_20_02",
       "version": "V2",
       "status": "mismatch",
-      "mismatches": 199,
+      "mismatches": 152,
       "rules": {
         "const-inline": 2
       }
@@ -409,7 +409,7 @@
       "code": "ECW_C12_02",
       "version": "V4",
       "status": "mismatch",
-      "mismatches": 239,
+      "mismatches": 218,
       "rules": {
         "const-inline": 1
       }
@@ -418,7 +418,7 @@
       "code": "ECW_C12_03",
       "version": "V6",
       "status": "mismatch",
-      "mismatches": 66,
+      "mismatches": 42,
       "rules": {
         "const-inline": 2
       }

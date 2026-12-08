@@ -13,8 +13,8 @@
     "zero-constant-arithmetic": 298
   },
   "catalogAfter": {
-    "const-duplicate-value": 172,
-    "const-generated-scalar": 1,
+    "const-duplicate-value": 196,
+    "const-generated-scalar": 208,
     "repeated-expression-across-statements": 586,
     "repeated-subexpression-in-statement": 69,
     "templated-statements": 137,
@@ -74,11 +74,11 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 15504,
-      "newLength": 14102,
+      "newLength": 14279,
       "changed": true,
       "rules": {
         "where-factor": 1,
-        "const-inline": 8
+        "const-inline": 5
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 8,
@@ -88,6 +88,7 @@
         "where-repeated-condition": 12
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 3,
         "repeated-expression-across-statements": 13,
         "templated-statements": 12
       },
@@ -96,21 +97,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T3_00 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k1_CategorySelection_ = 73.6 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k2_CategorySelection_ = 736 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k3_CategorySelection_ = 7360 (1 use(s))"
         },
         {
           "rule": "const-inline",
@@ -192,42 +178,20 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2346,
-      "newLength": 2040,
-      "changed": true,
-      "rules": {
-        "const-inline": 4
-      },
+      "newLength": 2346,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-duplicate-value": 5,
         "const-generated-scalar": 4,
         "repeated-expression-across-statements": 4
       },
       "antiPatternsAfter": {
-        "const-duplicate-value": 4,
+        "const-duplicate-value": 5,
+        "const-generated-scalar": 4,
         "repeated-expression-across-statements": 4
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k3_ECW_C05_03_ = 60 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k4_ECW_C05_03_ = 1000000 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k1_ECW_C05_03_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k2_ECW_C05_03_ = 0.13 (2 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C05_04",
@@ -237,11 +201,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 5071,
-      "newLength": 2993,
+      "newLength": 4055,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 14
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 4,
@@ -253,6 +216,8 @@
         "zero-constant-arithmetic": 10
       },
       "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 14,
         "repeated-expression-across-statements": 4,
         "repeated-subexpression-in-statement": 1,
         "zero-constant-arithmetic": 10
@@ -262,76 +227,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T3_00 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k1_ECW_C05_04_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k2_ECW_C05_04_ = 0.001 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k8_ECW_C05_04_ = 1000 (5 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k7_ECW_C05_04_ = 3.6 (5 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k5_ECW_C05_04_ = 1 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k10_ECW_C05_04_ = 0 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k3_ECW_C05_04_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 26,
-          "detail": "k12_ECW_C05_04_ = 0.01 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k13_ECW_C05_04_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 28,
-          "detail": "k4_ECW_C05_04_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 33,
-          "detail": "k15_ECW_C05_04_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 34,
-          "detail": "k16_ECW_C05_04_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 39,
-          "detail": "k18_ECW_C05_04_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 40,
-          "detail": "k6_ECW_C05_04_ = 100 (2 use(s))"
         }
       ]
     },
@@ -343,11 +238,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 5163,
-      "newLength": 2178,
+      "newLength": 3285,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 15
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 3,
@@ -358,6 +252,8 @@
         "zero-constant-arithmetic": 10
       },
       "antiPatternsAfter": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 15,
         "repeated-expression-across-statements": 4,
         "zero-constant-arithmetic": 10
       },
@@ -366,81 +262,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T3_00 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k1_ECW_C05_05_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k2_ECW_C05_05_ = 0.001 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k8_ECW_C05_05_ = 1000 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k7_ECW_C05_05_ = 3600 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k5_ECW_C05_05_ = 1 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k11_ECW_C05_05_ = 0 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k3_ECW_C05_05_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k4_ECW_C05_05_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k12_ECW_C05_05_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k13_ECW_C05_05_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k10_ECW_C05_05_ = 1.88 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 22,
-          "detail": "k9_ECW_C05_05_ = 0.01 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k14_ECW_C05_05_ = 0.25 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 24,
-          "detail": "k15_ECW_C05_05_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 25,
-          "detail": "k6_ECW_C05_05_ = 100 (2 use(s))"
         }
       ]
     },
@@ -452,11 +273,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 3427,
-      "newLength": 3213,
+      "newLength": 3335,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 1
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 1,
@@ -466,6 +286,7 @@
         "where-repeated-condition": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 1,
         "repeated-subexpression-in-statement": 1,
         "templated-statements": 7
       },
@@ -474,11 +295,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T4_01 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k1_ECW_C06_01_ = 3.6 (8 use(s))"
         }
       ]
     },
@@ -490,11 +306,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 13845,
-      "newLength": 11861,
+      "newLength": 13210,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 5
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 5,
@@ -506,6 +321,7 @@
         "zero-constant-arithmetic": 22
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 5,
         "repeated-expression-across-statements": 30,
         "repeated-subexpression-in-statement": 18,
         "templated-statements": 20,
@@ -516,31 +332,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T5_08 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k4_ECW_C07_07_ = 3600 (11 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 22,
-          "detail": "k3_ECW_C07_07_ = 100 (33 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 73,
-          "detail": "k1_ECW_C07_07_ = 0 (22 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 74,
-          "detail": "k2_ECW_C07_07_ = 0.000001 (22 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 83,
-          "detail": "k9_ECW_C07_07_ = 1 (22 use(s))"
         }
       ]
     },
@@ -552,11 +343,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2412,
-      "newLength": 1724,
+      "newLength": 2372,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 9
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 9,
@@ -564,6 +354,7 @@
         "where-equality-chain": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 9,
         "repeated-expression-across-statements": 2
       },
       "rewrites": [
@@ -571,51 +362,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T5_08 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k5_ECW_C07_07_01_ = 0.08 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k8_ECW_C07_07_01_ = 2.2 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k6_ECW_C07_07_01_ = 273 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k11_ECW_C07_07_01_ = 30 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k1_ECW_C07_07_01_ = 0.289 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k9_ECW_C07_07_01_ = 2.03 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 26,
-          "detail": "k2_ECW_C07_07_01_ = 1000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k3_ECW_C07_07_01_ = 546 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 28,
-          "detail": "k10_ECW_C07_07_01_ = 15 (2 use(s))"
         }
       ]
     },
@@ -627,11 +373,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 28901,
-      "newLength": 23129,
+      "newLength": 26600,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 4
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 4,
@@ -643,6 +388,7 @@
         "zero-constant-arithmetic": 88
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 4,
         "repeated-expression-across-statements": 104,
         "repeated-subexpression-in-statement": 3,
         "templated-statements": 32,
@@ -653,26 +399,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T5_09 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 30,
-          "detail": "k1_ECW_C07_08_ = 0 (88 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 31,
-          "detail": "k2_ECW_C07_08_ = 1000000 (88 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 35,
-          "detail": "k4_ECW_C07_08_ = 100 (99 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 36,
-          "detail": "k3_ECW_C07_08_ = 0.5 (44 use(s))"
         }
       ]
     },
@@ -802,111 +528,20 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2101,
-      "newLength": 879,
-      "changed": true,
-      "rules": {
-        "const-inline": 18
-      },
+      "newLength": 2101,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-duplicate-value": 6,
         "const-generated-scalar": 18,
         "zero-constant-arithmetic": 2
       },
       "antiPatternsAfter": {
+        "const-duplicate-value": 6,
+        "const-generated-scalar": 18,
         "zero-constant-arithmetic": 2
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k4_ECW_C08_04_02_ = 0.04 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k5_ECW_C08_04_02_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k7_ECW_C08_04_02_ = 1.7 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k8_ECW_C08_04_02_ = 0.2 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k9_ECW_C08_04_02__from_20240102 = 0.4 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k9_ECW_C08_04_02__from_20260101 = 1 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k10_ECW_C08_04_02_ = 0.5 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k11_ECW_C08_04_02_ = 1 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k12_ECW_C08_04_02__from_20240102 = 0.2 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k12_ECW_C08_04_02__from_20260101 = 0.1 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k13_ECW_C08_04_02_ = 0.4 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 22,
-          "detail": "k14_ECW_C08_04_02__from_20240102 = 0.5 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k14_ECW_C08_04_02__from_20260101 = 1 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 25,
-          "detail": "k1_ECW_C08_04_02_ = 1 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 26,
-          "detail": "k15_ECW_C08_04_02_ = 0 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k2_ECW_C08_04_02_ = 1000000 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 28,
-          "detail": "k3_ECW_C08_04_02_ = 3600 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 29,
-          "detail": "k6_ECW_C08_04_02_ = 1.2 (1 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C08_04_03",
@@ -916,11 +551,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2346,
-      "newLength": 1994,
+      "newLength": 2311,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 4
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 4,
@@ -929,6 +563,7 @@
         "where-equality-chain": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 4,
         "repeated-expression-across-statements": 2,
         "templated-statements": 2
       },
@@ -937,26 +572,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T6_12 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k2_ECW_C08_04_03_ = 1000000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k3_ECW_C08_04_03_ = 3600 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k1_ECW_C08_04_03_ = 1 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k4_ECW_C08_04_03_ = 0.4 (4 use(s))"
         }
       ]
     },
@@ -968,22 +583,16 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 451,
-      "newLength": 400,
-      "changed": true,
-      "rules": {
-        "const-inline": 1
-      },
+      "newLength": 451,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 1
       },
-      "antiPatternsAfter": {},
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 7,
-          "detail": "k1_ECW_C09_02_01_ = 1000000 (1 use(s))"
-        }
-      ]
+      "antiPatternsAfter": {
+        "const-generated-scalar": 1
+      },
+      "rewrites": []
     },
     {
       "code": "ECW_C11_01",
@@ -1114,11 +723,9 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 4520,
-      "newLength": 3749,
-      "changed": true,
-      "rules": {
-        "const-inline": 10
-      },
+      "newLength": 4520,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-duplicate-value": 4,
         "const-generated-scalar": 10,
@@ -1128,62 +735,12 @@
       },
       "antiPatternsAfter": {
         "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
         "repeated-expression-across-statements": 14,
         "where-equality-chain": 10,
         "zero-constant-arithmetic": 6
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k1_ECW_C11_04_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k2_ECW_C11_04_ = 273.15 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k3_ECW_C11_04_ = 293.15 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k4_ECW_C11_04_ = 1000 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k5_ECW_C11_04_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k6_ECW_C11_04_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 22,
-          "detail": "k10_ECW_C11_04_ = 3600 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k7_ECW_C11_04_ = 1 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 28,
-          "detail": "k8_ECW_C11_04_ = 18.75 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 30,
-          "detail": "k9_ECW_C11_04_ = 21 (2 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C11_05",
@@ -1193,11 +750,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 4694,
-      "newLength": 3716,
+      "newLength": 4624,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 12
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 4,
@@ -1207,7 +763,8 @@
         "zero-constant-arithmetic": 6
       },
       "antiPatternsAfter": {
-        "const-duplicate-value": 3,
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 12,
         "repeated-expression-across-statements": 15,
         "zero-constant-arithmetic": 6
       },
@@ -1216,66 +773,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9_07 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k1_ECW_C11_05_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k2_ECW_C11_05_ = 273.15 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k3_ECW_C11_05_ = 293.15 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k4_ECW_C11_05_ = 1000 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k5_ECW_C11_05_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k6_ECW_C11_05_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 21,
-          "detail": "k8_ECW_C11_05_ = 3600 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 22,
-          "detail": "k7_ECW_C11_05_ = 1 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k9_ECW_C11_05_ = 18.75 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 29,
-          "detail": "k10_ECW_C11_05_ = 21 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 33,
-          "detail": "k12_ECW_C11_05_ = 0.000001 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 35,
-          "detail": "k11_ECW_C11_05_ = 0.000000000001 (1 use(s))"
         }
       ]
     },
@@ -1287,11 +784,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 3434,
-      "newLength": 2558,
+      "newLength": 3329,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 10
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 4,
@@ -1302,6 +798,7 @@
       },
       "antiPatternsAfter": {
         "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
         "repeated-expression-across-statements": 10,
         "zero-constant-arithmetic": 6
       },
@@ -1310,56 +807,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9a_25 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k1_ECW_C11_06_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k2_ECW_C11_06_ = 273.15 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k3_ECW_C11_06_ = 293.15 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k4_ECW_C11_06_ = 1000 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k5_ECW_C11_06_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k6_ECW_C11_06_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k10_ECW_C11_06_ = 3600 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k7_ECW_C11_06_ = 1 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k8_ECW_C11_06_ = 18.75 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 25,
-          "detail": "k9_ECW_C11_06_ = 21 (2 use(s))"
         }
       ]
     },
@@ -1371,11 +818,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 4297,
-      "newLength": 3448,
+      "newLength": 4122,
       "changed": true,
       "rules": {
-        "where-factor": 2,
-        "const-inline": 8
+        "where-factor": 2
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 4,
@@ -1385,7 +831,8 @@
         "zero-constant-arithmetic": 10
       },
       "antiPatternsAfter": {
-        "const-duplicate-value": 3,
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 8,
         "repeated-expression-across-statements": 8,
         "zero-constant-arithmetic": 10
       },
@@ -1399,46 +846,6 @@
           "rule": "where-factor",
           "line": 13,
           "detail": "T9_10 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k1_ECW_C11_07_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k2_ECW_C11_07_ = 0.001 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k8_ECW_C11_07_ = 1000 (5 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k7_ECW_C11_07_ = 3.6 (5 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k5_ECW_C11_07_ = 1 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 25,
-          "detail": "k3_ECW_C11_07_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 29,
-          "detail": "k4_ECW_C11_07_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 35,
-          "detail": "k6_ECW_C11_07_ = 100 (2 use(s))"
         }
       ]
     },
@@ -1450,11 +857,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 6121,
-      "newLength": 4364,
+      "newLength": 5141,
       "changed": true,
       "rules": {
-        "where-factor": 3,
-        "const-inline": 10
+        "where-factor": 3
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 3,
@@ -1465,6 +871,7 @@
       },
       "antiPatternsAfter": {
         "const-duplicate-value": 3,
+        "const-generated-scalar": 10,
         "repeated-expression-across-statements": 7,
         "zero-constant-arithmetic": 10
       },
@@ -1483,56 +890,6 @@
           "rule": "where-factor",
           "line": 16,
           "detail": "T9a_17 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k1_ECW_C11_08_ = 0.8 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k2_ECW_C11_08_ = 0.001 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k8_ECW_C11_08_ = 1000 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k7_ECW_C11_08_ = 3600 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k5_ECW_C11_08_ = 1 (10 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 29,
-          "detail": "k3_ECW_C11_08_ = 0.13 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 30,
-          "detail": "k4_ECW_C11_08_ = 0.02 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 33,
-          "detail": "k10_ECW_C11_08_ = 1.88 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 34,
-          "detail": "k9_ECW_C11_08_ = 0.01 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 37,
-          "detail": "k6_ECW_C11_08_ = 100 (2 use(s))"
         }
       ]
     },
@@ -1544,11 +901,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 10722,
-      "newLength": 9022,
+      "newLength": 9252,
       "changed": true,
       "rules": {
-        "where-factor": 7,
-        "const-inline": 3
+        "where-factor": 7
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 3,
@@ -1557,6 +913,7 @@
         "where-equality-chain": 42
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 3,
         "repeated-expression-across-statements": 9,
         "templated-statements": 1
       },
@@ -1595,21 +952,6 @@
           "rule": "where-factor",
           "line": 79,
           "detail": "T9a_28 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 85,
-          "detail": "k1_ECW_C11_10_ = 1000 (5 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 86,
-          "detail": "k2_ECW_C11_10_ = 100 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 95,
-          "detail": "k3_ECW_C11_10_ = 3.6 (1 use(s))"
         }
       ]
     },
@@ -1673,11 +1015,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 25482,
-      "newLength": 23433,
+      "newLength": 24292,
       "changed": true,
       "rules": {
-        "where-factor": 5,
-        "const-inline": 6
+        "where-factor": 5
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 2,
@@ -1689,6 +1030,7 @@
       },
       "antiPatternsAfter": {
         "const-duplicate-value": 2,
+        "const-generated-scalar": 6,
         "repeated-expression-across-statements": 54,
         "repeated-subexpression-in-statement": 7,
         "templated-statements": 9
@@ -1718,36 +1060,6 @@
           "rule": "where-factor",
           "line": 52,
           "detail": "T9a_19 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 141,
-          "detail": "k4_ECW_C11_11_02_ = 0.445 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 190,
-          "detail": "k5_ECW_C11_11_02_ = 100 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 191,
-          "detail": "k6_ECW_C11_11_02_ = 273 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 243,
-          "detail": "k1_ECW_C11_11_02_ = 0.16 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 283,
-          "detail": "k2_ECW_C11_11_02_ = 10000 (8 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 284,
-          "detail": "k3_ECW_C11_11_02_ = 546 (8 use(s))"
         }
       ]
     },
@@ -1794,11 +1106,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 4395,
-      "newLength": 3710,
+      "newLength": 4325,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 8
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 8,
@@ -1806,6 +1117,7 @@
         "where-equality-chain": 2
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 8,
         "repeated-expression-across-statements": 8
       },
       "rewrites": [
@@ -1813,46 +1125,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9a_19 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k7_ECW_C11_11_04_ = 0.163 (3 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k2_ECW_C11_11_04_ = 7.50062 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k8_ECW_C11_11_04_ = 10000 (3 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k5_ECW_C11_11_04_ = 100 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k6_ECW_C11_11_04_ = 0.000001 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k1_ECW_C11_11_04_ = 0.294 (3 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k3_ECW_C11_11_04_ = 10000000 (3 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 24,
-          "detail": "k4_ECW_C11_11_04_ = 1000 (3 use(s))"
         }
       ]
     },
@@ -1864,11 +1136,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2058,
-      "newLength": 1753,
+      "newLength": 1953,
       "changed": true,
       "rules": {
-        "where-factor": 2,
-        "const-inline": 3
+        "where-factor": 2
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 3,
@@ -1877,6 +1148,7 @@
         "where-equality-chain": 3
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 3,
         "repeated-expression-across-statements": 2,
         "templated-statements": 3
       },
@@ -1890,21 +1162,6 @@
           "rule": "where-factor",
           "line": 11,
           "detail": "T9a_22 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k2_ECW_C11_11_05_ = 1000000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k3_ECW_C11_11_05 = 3600 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k1_ECW_C11_11_05_ = 0.000001 (4 use(s))"
         }
       ]
     },
@@ -1916,11 +1173,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 4494,
-      "newLength": 4214,
+      "newLength": 4459,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 4
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 4,
@@ -1928,6 +1184,7 @@
         "where-equality-chain": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 4,
         "repeated-expression-across-statements": 2
       },
       "rewrites": [
@@ -1935,26 +1192,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9_10 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 36,
-          "detail": "k2_ECW_C11_12_01_ = 3.6 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 93,
-          "detail": "k1_ECW_C11_12_01_ = 1000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 120,
-          "detail": "k4_ECW_C11_12_01_ = 100 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 121,
-          "detail": "k3_ECW_C11_12_01_ = 0.000001 (1 use(s))"
         }
       ]
     },
@@ -1966,32 +1203,23 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 1052,
-      "newLength": 906,
+      "newLength": 1017,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 2
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-generated-scalar": 2,
         "where-equality-chain": 1
       },
-      "antiPatternsAfter": {},
+      "antiPatternsAfter": {
+        "const-generated-scalar": 2
+      },
       "rewrites": [
         {
           "rule": "where-factor",
           "line": 5,
           "detail": "T9a_21 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k2_ECW_C11_12_03_ = 3.6 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k1_ECW_C11_12_03_ = 0.000001 (2 use(s))"
         }
       ]
     },
@@ -2033,32 +1261,16 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 871,
-      "newLength": 723,
-      "changed": true,
-      "rules": {
-        "const-inline": 3
-      },
+      "newLength": 871,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 3
       },
-      "antiPatternsAfter": {},
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k1_ECW_C11_14_ = 1000000 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k2_ECW_C11_14_ = 3600 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k5_ECW_C11_14_ = 1 (2 use(s))"
-        }
-      ]
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3
+      },
+      "rewrites": []
     },
     {
       "code": "ECW_C11_15",
@@ -2068,45 +1280,18 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 1544,
-      "newLength": 1270,
-      "changed": true,
-      "rules": {
-        "const-inline": 5
-      },
+      "newLength": 1544,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 5,
         "repeated-expression-across-statements": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 5,
         "repeated-expression-across-statements": 1
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k4_ECW_C11_15_ = 1000 (3 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k3_ECW_C11_15_ = 24 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 17,
-          "detail": "k2_ECW_C11_15_ = 3600 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 18,
-          "detail": "k5_ECW_C11_15_ = 1000000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k1_ECW_C11_15_ = 1000000000.0000000000000000 (1 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C11_16",
@@ -2116,11 +1301,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 3785,
-      "newLength": 3559,
+      "newLength": 3750,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 3
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 3,
@@ -2129,7 +1313,8 @@
         "where-equality-chain": 1
       },
       "antiPatternsAfter": {
-        "const-duplicate-value": 2,
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 3,
         "repeated-expression-across-statements": 6
       },
       "rewrites": [
@@ -2137,21 +1322,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9a_21b where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 52,
-          "detail": "k1_ECW_C11_16_ = 1 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 59,
-          "detail": "k2_ECW_C11_16_ = 1000000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 60,
-          "detail": "k3_ECW_C11_16_ = 3600 (2 use(s))"
         }
       ]
     },
@@ -2163,42 +1333,16 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 932,
-      "newLength": 707,
-      "changed": true,
-      "rules": {
-        "const-inline": 5
-      },
+      "newLength": 932,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 5
       },
-      "antiPatternsAfter": {},
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k3_ECW_C11_17_ = 1.7 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k4_ECW_C11_17_ = 0.1 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 11,
-          "detail": "k5_ECW_C11_17_ = 1 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 12,
-          "detail": "k6_ECW_C11_17_ = 1.3 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k7_ECW_C11_17_ = 0.7 (1 use(s))"
-        }
-      ]
+      "antiPatternsAfter": {
+        "const-generated-scalar": 5
+      },
+      "rewrites": []
     },
     {
       "code": "ECW_C11_18",
@@ -2208,11 +1352,10 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 1643,
-      "newLength": 1322,
+      "newLength": 1573,
       "changed": true,
       "rules": {
-        "where-factor": 1,
-        "const-inline": 5
+        "where-factor": 1
       },
       "antiPatternsBefore": {
         "const-duplicate-value": 1,
@@ -2221,7 +1364,8 @@
         "zero-constant-arithmetic": 2
       },
       "antiPatternsAfter": {
-        "const-generated-scalar": 1,
+        "const-duplicate-value": 1,
+        "const-generated-scalar": 6,
         "zero-constant-arithmetic": 2
       },
       "rewrites": [
@@ -2229,31 +1373,6 @@
           "rule": "where-factor",
           "line": 5,
           "detail": "T9a_23 where"
-        },
-        {
-          "rule": "const-inline",
-          "line": 20,
-          "detail": "k5_ECW_C11_18_ = 1 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 23,
-          "detail": "k3_ECW_C11_18_ = 1 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 26,
-          "detail": "k1_ECW_C11_18_ = 3.6 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k2_ECW_C11_18_ = 24 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 28,
-          "detail": "k4_ECW_C11_18_ = 0.001 (1 use(s))"
         }
       ]
     },
@@ -2295,32 +1414,16 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2562,
-      "newLength": 2409,
-      "changed": true,
-      "rules": {
-        "const-inline": 3
-      },
+      "newLength": 2562,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 3
       },
-      "antiPatternsAfter": {},
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 9,
-          "detail": "k1_ECW_C11_20_01_ = 0.08 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 26,
-          "detail": "k2_ECW_C11_20_01_ = 100 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 27,
-          "detail": "k3_ECW_C11_20_01_ = 273 (1 use(s))"
-        }
-      ]
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3
+      },
+      "rewrites": []
     },
     {
       "code": "ECW_C11_20_02",
@@ -2330,27 +1433,16 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2735,
-      "newLength": 2633,
-      "changed": true,
-      "rules": {
-        "const-inline": 2
-      },
+      "newLength": 2735,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 2
       },
-      "antiPatternsAfter": {},
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 10,
-          "detail": "k1_ECW_C11_20_02_ = 3600 (1 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 19,
-          "detail": "k2_ECW_C11_20_02_ = 100 (1 use(s))"
-        }
-      ]
+      "antiPatternsAfter": {
+        "const-generated-scalar": 2
+      },
+      "rewrites": []
     },
     {
       "code": "ECW_C12_01",
@@ -2381,11 +1473,9 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 21261,
-      "newLength": 21056,
-      "changed": true,
-      "rules": {
-        "const-inline": 1
-      },
+      "newLength": 21261,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-duplicate-value": 3,
         "const-generated-scalar": 1,
@@ -2394,16 +1484,11 @@
       },
       "antiPatternsAfter": {
         "const-duplicate-value": 3,
+        "const-generated-scalar": 1,
         "repeated-expression-across-statements": 65,
         "repeated-subexpression-in-statement": 12
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 292,
-          "detail": "k4_ECW_C12_02_ = 1000 (17 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C12_03",
@@ -2413,32 +1498,20 @@
       "level": "Configuration",
       "isActive": true,
       "oldLength": 2174,
-      "newLength": 2063,
-      "changed": true,
-      "rules": {
-        "const-inline": 2
-      },
+      "newLength": 2174,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-generated-scalar": 2,
         "repeated-expression-across-statements": 3,
         "templated-statements": 1
       },
       "antiPatternsAfter": {
+        "const-generated-scalar": 2,
         "repeated-expression-across-statements": 3,
         "templated-statements": 1
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k1_ECW_C12_03_ = 1000 (2 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 16,
-          "detail": "k2_ECW_C12_03_ = 100 (2 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "ECW_C12_04_01",
@@ -2524,11 +1597,9 @@
       "level": "Module",
       "isActive": true,
       "oldLength": 124210,
-      "newLength": 120903,
-      "changed": true,
-      "rules": {
-        "const-inline": 24
-      },
+      "newLength": 124210,
+      "changed": false,
+      "rules": {},
       "antiPatternsBefore": {
         "const-duplicate-value": 107,
         "const-generated-scalar": 24,
@@ -2536,132 +1607,12 @@
         "zero-constant-arithmetic": 126
       },
       "antiPatternsAfter": {
-        "const-duplicate-value": 101,
+        "const-duplicate-value": 107,
+        "const-generated-scalar": 24,
         "repeated-expression-across-statements": 4,
         "zero-constant-arithmetic": 126
       },
-      "rewrites": [
-        {
-          "rule": "const-inline",
-          "line": 6,
-          "detail": "k2_HSE400_ = 273.15 (30 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 7,
-          "detail": "k8_HSE400_ = 293.15 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 13,
-          "detail": "k1_HSE400_ = 0.8313 (18 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 14,
-          "detail": "k5_HSE400_ = 32.064 (24 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 15,
-          "detail": "k4_HSE400_ = 101325 (18 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 44,
-          "detail": "k6_HSE400_ = 0.01 (42 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 72,
-          "detail": "k10_HSE400_ = 0.0041868 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 157,
-          "detail": "k3_HSE400_ = 1000 (9 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 188,
-          "detail": "k9_HSE400_ = 100 (16 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 189,
-          "detail": "k19_HSE400_ = 0.0476 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 190,
-          "detail": "k15_HSE400_ = 0.5 (18 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 191,
-          "detail": "k13_HSE400_ = 0 (24 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 192,
-          "detail": "k20_HSE400_ = 1.5 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 193,
-          "detail": "k22_HSE400_ = 12 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 194,
-          "detail": "k21_HSE400_ = 44 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 195,
-          "detail": "k7_HSE400_ = 22.4 (20 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 215,
-          "detail": "k16_HSE400_ = 0.124 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 216,
-          "detail": "k17_HSE400_ = 10 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 217,
-          "detail": "k18_HSE400_ = 0.0161 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 218,
-          "detail": "k23_HSE400_ = 2 (4 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 225,
-          "detail": "k14_HSE400_ = 0.79 (6 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 226,
-          "detail": "k11_HSE400_ = 1.4 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 227,
-          "detail": "k12_HSE400_ = 1 (12 use(s))"
-        },
-        {
-          "rule": "const-inline",
-          "line": 228,
-          "detail": "k1_GasComp_WtCi_ = 12 (38 use(s))"
-        }
-      ]
+      "rewrites": []
     },
     {
       "code": "TEST",

@@ -12,6 +12,7 @@ const EF_184_ : one = {
     Gas: 0,
     Gasoline: 0.0003,
 };
+const k1_ECW_C06_01_ : one = 3.6;
 const EF_2704_ : one = {
     Diesel: 0,
     Gas: 0,
@@ -51,14 +52,14 @@ const EF_703_ : one = {
 var Category = StripSpaces(REGFIELD(key(row.Land_TypeFuel), "NAME") == "Diesel - Дизель" ? "Diesel" : REGFIELD(key(row.Land_TypeFuel), "NAME") == "Gasoline - Бензин" ? "Gasoline" : "");
 reject when Category == null || Category == "" || !(Category in ("Diesel", "Gas", "Gasoline"));
 
-output ECW_EC_gsec_184 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_184_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_2704 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_2704_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_2754 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_2754_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_301_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_328 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_328_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_330_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_337_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
-output ECW_EC_gsec_703 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_703_[Category] * row.Land_Measure_FuelConsumptionKgh / 3.6;
+output ECW_EC_gsec_184 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_184_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_2704 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_2704_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_2754 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_2754_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_301_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_328 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_328_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_330_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_337_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
+output ECW_EC_gsec_703 : g_per_s = row.Land_Measure_FuelConsumptionTonn == 0 ? 0 : EF_703_[Category] * row.Land_Measure_FuelConsumptionKgh / k1_ECW_C06_01_;
 output ECW_EC_tons_184 : t = EF_184_[Category] * row.Land_Measure_FuelConsumptionTonn;
 output ECW_EC_tons_2704 : t = EF_2704_[Category] * row.Land_Measure_FuelConsumptionTonn;
 output ECW_EC_tons_2754 : t = EF_2754_[Category] * row.Land_Measure_FuelConsumptionTonn;

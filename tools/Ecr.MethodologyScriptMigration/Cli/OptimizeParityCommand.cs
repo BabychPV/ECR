@@ -739,6 +739,11 @@ public static class OptimizeParityCommand
                 literals.Add(s);
             }
 
+            var thresholds = ScriptOptimizer.NumberLiterals(scriptText)
+                .Where(t => Math.Abs(t) <= 1_000_000_000_000m)
+                .Order()
+                .Take(120)
+                .ToList();
             var pools = new List<ArgumentPool>();
             foreach (var field in fields)
             {
@@ -804,6 +809,19 @@ public static class OptimizeParityCommand
                         Add(new CalculationArgument(field, b, null, unit));
                     }
 
+                    // Пороги й множники зі скрипту: саме число і ±1, ±0.1, ±0.01 одиниці його останнього розряду (73.6 → 73.5/73.7,
+                    // 73.59/73.61, 73.599/73.601): зсув порога чи числа на розряд дає інший результат на цих входах.
+                    foreach (var t in thresholds)
+                    {
+                        Add(new CalculationArgument(field, t, null, unit));
+                        var step = Ulp(t);
+                        for (var k = 0; k < 3; k++, step /= 10m)
+                        {
+                            Add(new CalculationArgument(field, t - step, null, unit));
+                            Add(new CalculationArgument(field, t + step, null, unit));
+                        }
+                    }
+
                     foreach (var a in seen.Where(a => a.Value is { } x && x != 0m).Take(20))
                     {
                         Add(new CalculationArgument(field, -a.Value, null, a.UnitId ?? unit));
@@ -816,6 +834,19 @@ public static class OptimizeParityCommand
             }
 
             return pools;
+        }
+
+        /// <summary>Одиниця останнього розряду числа за його масштабом (73.6 → 0.1, 7360 → 1).</summary>
+        private static decimal Ulp(decimal value)
+        {
+            var scale = (decimal.GetBits(value)[3] >> 16) & 0xFF;
+            var step = 1m;
+            for (var i = 0; i < scale; i++)
+            {
+                step /= 10m;
+            }
+
+            return step;
         }
 
         private static long Long(SqlDataReader r, int i) => Convert.ToInt64(r.GetValue(i), CultureInfo.InvariantCulture);

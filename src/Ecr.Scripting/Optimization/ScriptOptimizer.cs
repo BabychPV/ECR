@@ -46,7 +46,7 @@ public enum ScriptOptimizerMutation : byte
     /// <summary><c>where-factor</c>: <c>in (…)</c> губить останнє значення.</summary>
     WhereFactorDropsValue = 1,
 
-    /// <summary><c>const-inline</c>: числовий літерал на одиницю молодшого розряду більший.</summary>
+    /// <summary><c>const-inline</c>: вбудоване число (і число згенерованої константи з одиницею, що лишається) — на розряд інше.</summary>
     ConstInlineAltersNumber = 2,
 
     /// <summary><c>repeated-expression</c>: виносить і вираз, що обчислюється лише в гілці (порушує умову безумовності).</summary>
@@ -117,11 +117,26 @@ public static partial class ScriptOptimizer
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(options);
 
-        text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        // Кінці рядків: правила працюють з LF і вставляють LF. Текст лише з CRLF повертається з CRLF (усі LF → CRLF:
+        // рядковий літерал не може містити розриву рядка — лексер видає unterminatedString, і такий текст не переписується,
+        // тож поза літералами — це всі LF); змішані кінці рядків не переписуються зовсім. Тому текст причини відхилення
+        // (SourceText умови reject) і решта тексту лишаються байт-у-байт тими самими там, де правило нічого не міняло.
+        var original = text;
+        var crlf = text.Contains("\r\n", StringComparison.Ordinal);
+        if (crlf)
+        {
+            text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+            if (text.Contains('\r', StringComparison.Ordinal)
+                || original.Replace("\r\n", string.Empty, StringComparison.Ordinal).Contains('\n', StringComparison.Ordinal))
+            {
+                return new ScriptOptimizeResult(original, [], "mixed line endings");
+            }
+        }
+
         var rewrites = new List<ScriptRewrite>();
         if (Parse(text) is null)
         {
-            return new ScriptOptimizeResult(text, [], "parse");
+            return new ScriptOptimizeResult(original, [], "parse");
         }
 
         bool On(string rule) => options.Rules?.Contains(rule) ?? ScriptOptimizationRules.Default.Contains(rule);
@@ -158,18 +173,23 @@ public static partial class ScriptOptimizer
 
         if (rewrites.Count == 0)
         {
-            return new ScriptOptimizeResult(text, [], null);
+            return new ScriptOptimizeResult(original, [], null);
         }
 
-        // Остання сторожа: ті самі діагностики компіляції (зазвичай жодної).
+        if (crlf)
+        {
+            current = current.Replace("\n", "\r\n", StringComparison.Ordinal);
+        }
+
+        // Остання сторожа: ті самі діагностики компіляції (зазвичай жодної) — проти ВИХІДНОГО тексту.
         var compileOptions = new ScriptCompileOptions(options.NumericMode, options.IsLibrary);
-        var before = ScriptCompiler.Compile(text, compileOptions);
+        var before = ScriptCompiler.Compile(original, compileOptions);
         var after = ScriptCompiler.Compile(current, compileOptions);
         var codesBefore = string.Join(",", before.Diagnostics.Select(d => d.Code).Order(StringComparer.Ordinal));
         var codesAfter = string.Join(",", after.Diagnostics.Select(d => d.Code).Order(StringComparer.Ordinal));
         if (after.Script is null || codesBefore != codesAfter)
         {
-            return new ScriptOptimizeResult(text, rewrites, "diagnostics: " + codesBefore + " → " + codesAfter);
+            return new ScriptOptimizeResult(original, rewrites, "diagnostics: " + codesBefore + " → " + codesAfter);
         }
 
         return new ScriptOptimizeResult(current, rewrites, null);
@@ -206,6 +226,36 @@ public static partial class ScriptOptimizer
                     break;
                 case StatementSyntax s:
                     result.UnionWith(ScriptSyntax.SubtreeRoots(s).SelectMany(ScriptSyntax.AllNodes).OfType<StringExpr>().Select(x => x.Value));
+                    break;
+            }
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>
+    /// Числові літерали тексту (у виразах операторів і скалярних константах; без значень мап) — пороги й множники, біля
+    /// яких доказ подає межові входи.
+    /// </summary>
+    /// <param name="text">Текст скрипту.</param>
+    public static IReadOnlyList<decimal> NumberLiterals(string text)
+    {
+        var program = Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+        if (program is null)
+        {
+            return [];
+        }
+
+        var result = new HashSet<decimal>();
+        foreach (var item in program.Items)
+        {
+            switch (item)
+            {
+                case ConstSyntax { Value: ConstScalarSyntax { IsNumber: true, Value: decimal d } }:
+                    result.Add(d);
+                    break;
+                case StatementSyntax st:
+                    result.UnionWith(ScriptSyntax.SubtreeRoots(st).SelectMany(ScriptSyntax.AllNodes).OfType<NumberExpr>().Select(x => x.Value));
                     break;
             }
         }
@@ -338,9 +388,21 @@ public static partial class ScriptOptimizer
         }
 
         var targets = new Dictionary<string, (ConstSyntax Const, string Literal)>(StringComparer.Ordinal);
+        var edits = new List<(int Start, int Length, string Text)>();
         foreach (var c in program.Items.OfType<ConstSyntax>())
         {
-            if (!GeneratedConstName().IsMatch(c.Name) || declared.Contains(c.Name) || c.Value is not ConstScalarSyntax scalar)
+            // ⚠ Мутація (лише перевірка доказу): число згенерованої константи З одиницею змінюється на місці — так доказ
+            // показує, що межові входи біля порогів (73.6 / 736 / 7360 …) ловлять зсув числа і там, де правило константу лишає.
+            if (mutation && c.Unit is not null && GeneratedConstName().IsMatch(c.Name) && c.Value is ConstScalarSyntax { IsNumber: true } kept)
+            {
+                var number = text.Substring(kept.Span.Start, kept.Span.Length).Trim();
+                edits.Add((kept.Span.Start, kept.Span.Length, number + (number.Contains('.', StringComparison.Ordinal) ? "1" : ".1")));
+                rewrites.Add(new ScriptRewrite(ScriptOptimizationRules.ConstInline, LineOf(text, c.Span.Start), c.Name + " (mutation)"));
+            }
+
+            // Константа з одиницею (`: one`, `: t`…) лишається: одиниця бере участь у перевірці й перетворенні одиниць і в описі
+            // кроку трейсу, а літерал її не має.
+            if (!GeneratedConstName().IsMatch(c.Name) || declared.Contains(c.Name) || c.Unit is not null || c.Value is not ConstScalarSyntax scalar)
             {
                 continue;
             }
@@ -369,12 +431,11 @@ public static partial class ScriptOptimizer
             targets[c.Name] = (c, literal);
         }
 
-        if (targets.Count == 0)
+        if (targets.Count == 0 && edits.Count == 0)
         {
             return text;
         }
 
-        var edits = new List<(int Start, int Length, string Text)>();
         var uses = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var item in program.Items)
         {

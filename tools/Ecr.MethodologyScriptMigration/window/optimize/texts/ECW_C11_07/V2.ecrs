@@ -10,32 +10,40 @@ rows from T9_10
     where row.IDCodeNAEProject in ("0906 (002)", "0907 (002)")
     active when row.Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
+const k1_ECW_C11_07_ : one = 0.8;
+const k2_ECW_C11_07_ : one = 0.001;
+const k8_ECW_C11_07_ : one = 1000;
+const k7_ECW_C11_07_ : one = 3.6;
 const Qr_ECW_C11_07_ : MJ_per_kg = 42.75;
 const Kno2_ECW_C11_07_ : one = {
     "0900": 0.0948,
     "0904": 0.0913,
     "0906": 0.0995,
 };
+const k5_ECW_C11_07_ : one = 1;
 const b_ECW_C11_07_ : one = 0;
+const k3_ECW_C11_07_ : one = 0.13;
 const Ar_ECW_C11_07_ : one = 0.025;
 const X_ECW_C11_07_ : one = 0.01;
 const n_ECW_C11_07_ : one = 0;
+const k4_ECW_C11_07_ : one = 0.02;
 const Sr_ECW_C11_07_ : one = 0.3;
 const n1so2_ECW_C11_07_ : one = 0.02;
 const n2so2_ECW_C11_07_ : one = 0;
 const Kco_ECW_C11_07_ : one = 0.32;
 const q4_ECW_C11_07_ : one = 0;
+const k6_ECW_C11_07_ : one = 100;
 
 var Category = StripSpaces(key(row.Land_NAE) in ("0900(002)", "0900 (002)", "0901(002)", "0901 (002)", "0902(002)", "0902 (002)") ? "0900" : key(row.Land_NAE) in ("0904(001)", "0904 (001)", "0904(002)", "0904 (002)") ? "0904" : key(row.Land_NAE) in ("0906(002)", "0906 (002)", "0907(002)", "0907 (002)") ? "0906" : "");
 reject when Category == null || Category == "" || !(Category in ("0900", "0904", "0906"));
 
-output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.8 * 0.001 * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * 1000 / 3.6) * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (1 - b_ECW_C11_07_);
-output ECW_EC_gsec_304 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.13 * 0.001 * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * 1000 / 3.6) * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (1 - b_ECW_C11_07_);
-output ECW_EC_gsec_328 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * 1000 / 3.6 * Ar_ECW_C11_07_ * X_ECW_C11_07_ * (1 - n_ECW_C11_07_);
-output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.02 * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * 1000 / 3.6) * Sr_ECW_C11_07_ * (1 - n1so2_ECW_C11_07_) * (1 - n2so2_ECW_C11_07_);
-output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.001 * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * 1000 / 3.6) * Kco_ECW_C11_07_ * (1 - q4_ECW_C11_07_ / 100) * Qr_ECW_C11_07_;
-output ECW_EC_tons_301 : t = 0.8 * 0.001 * row.Land_Measure_SubstanceConsumption * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (1 - b_ECW_C11_07_);
-output ECW_EC_tons_304 : t = 0.13 * 0.001 * row.Land_Measure_SubstanceConsumption * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (1 - b_ECW_C11_07_);
-output ECW_EC_tons_328 : t = row.Land_Measure_SubstanceConsumption * Ar_ECW_C11_07_ * X_ECW_C11_07_ * (1 - n_ECW_C11_07_);
-output ECW_EC_tons_330 : t = 0.02 * row.Land_Measure_SubstanceConsumption * Sr_ECW_C11_07_ * (1 - n1so2_ECW_C11_07_) * (1 - n2so2_ECW_C11_07_);
-output ECW_EC_tons_337 : t = 0.001 * row.Land_Measure_SubstanceConsumption * Kco_ECW_C11_07_ * (1 - q4_ECW_C11_07_ / 100) * Qr_ECW_C11_07_;
+output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k1_ECW_C11_07_ * k2_ECW_C11_07_ * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * k8_ECW_C11_07_ / k7_ECW_C11_07_) * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (k5_ECW_C11_07_ - b_ECW_C11_07_);
+output ECW_EC_gsec_304 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k3_ECW_C11_07_ * k2_ECW_C11_07_ * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * k8_ECW_C11_07_ / k7_ECW_C11_07_) * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (k5_ECW_C11_07_ - b_ECW_C11_07_);
+output ECW_EC_gsec_328 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * k8_ECW_C11_07_ / k7_ECW_C11_07_ * Ar_ECW_C11_07_ * X_ECW_C11_07_ * (k5_ECW_C11_07_ - n_ECW_C11_07_);
+output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k4_ECW_C11_07_ * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * k8_ECW_C11_07_ / k7_ECW_C11_07_) * Sr_ECW_C11_07_ * (k5_ECW_C11_07_ - n1so2_ECW_C11_07_) * (k5_ECW_C11_07_ - n2so2_ECW_C11_07_);
+output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_SubstanceConsumption == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k2_ECW_C11_07_ * (row.Land_Measure_SubstanceConsumption / row.Land_Measure_OperatingTime * k8_ECW_C11_07_ / k7_ECW_C11_07_) * Kco_ECW_C11_07_ * (k5_ECW_C11_07_ - q4_ECW_C11_07_ / k6_ECW_C11_07_) * Qr_ECW_C11_07_;
+output ECW_EC_tons_301 : t = k1_ECW_C11_07_ * k2_ECW_C11_07_ * row.Land_Measure_SubstanceConsumption * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (k5_ECW_C11_07_ - b_ECW_C11_07_);
+output ECW_EC_tons_304 : t = k3_ECW_C11_07_ * k2_ECW_C11_07_ * row.Land_Measure_SubstanceConsumption * Qr_ECW_C11_07_ * Kno2_ECW_C11_07_[Category] * (k5_ECW_C11_07_ - b_ECW_C11_07_);
+output ECW_EC_tons_328 : t = row.Land_Measure_SubstanceConsumption * Ar_ECW_C11_07_ * X_ECW_C11_07_ * (k5_ECW_C11_07_ - n_ECW_C11_07_);
+output ECW_EC_tons_330 : t = k4_ECW_C11_07_ * row.Land_Measure_SubstanceConsumption * Sr_ECW_C11_07_ * (k5_ECW_C11_07_ - n1so2_ECW_C11_07_) * (k5_ECW_C11_07_ - n2so2_ECW_C11_07_);
+output ECW_EC_tons_337 : t = k2_ECW_C11_07_ * row.Land_Measure_SubstanceConsumption * Kco_ECW_C11_07_ * (k5_ECW_C11_07_ - q4_ECW_C11_07_ / k6_ECW_C11_07_) * Qr_ECW_C11_07_;

@@ -8,6 +8,9 @@ rows from T3_00
        && row.Land_TypeEquipment in (entry("LAND_STATIONARY_TYPE_OF_EQUIPMENT", "COMPRESSOR"), entry("LAND_STATIONARY_TYPE_OF_EQUIPMENT", "PUMP"), entry("LAND_STATIONARY_TYPE_OF_EQUIPMENT", "GENERATOR"))
     active when row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
+const k1_CategorySelection_ : one = 73.6;
+const k2_CategorySelection_ : one = 736;
+const k3_CategorySelection_ : one = 7360;
 const EF_gsec_NOx_ : one = {
     EU_AfterMR_A: 3.92,
     EU_AfterMR_B: 3.64,
@@ -388,7 +391,7 @@ const EF_tons_703_ : one = {
     Loc_BeforeMR_D: 0.000055,
 };
 
-var ECW_Category = row.Land_Power < 73.6 ? "A" : row.Land_Power <= 736 ? "B" : row.Land_Power <= 7360 ? (row.Land_Rotation == "<1500" ? "C" : "D") : "";
+var ECW_Category = row.Land_Power < k1_CategorySelection_ ? "A" : row.Land_Power <= k2_CategorySelection_ ? "B" : row.Land_Power <= k3_CategorySelection_ ? (row.Land_Rotation == "<1500" ? "C" : "D") : "";
 var ECW_RepairStatus = row.Land_OverhauledEngines == "Not passed overhaul - Не прошел капитальный ремонт" ? "Loc_BeforeMR" : row.Land_OverhauledEngines == "Passed overhaul - Прошел капитальный ремонт" ? "Loc_AfterMR" : row.Land_OverhauledEngines == "Отвечающие требованиям ЕЭС (до ремонта) - Satisfying EU requirements (before repair)" ? "EU_BeforeMR" : row.Land_OverhauledEngines == "Отвечающие требованиям ЕЭС (после ремонта) - Satisfying EU requirements (after repair)" ? "EU_AfterMR" : "";
 var ECW_Location = ECW_RepairStatus + "_" + ECW_Category;
 

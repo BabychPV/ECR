@@ -33,6 +33,7 @@ const nsealsi_ECW_C11_12_01_ : one = {
     6910: 2,
 };
 const Qseals_ECW_C11_12_01_ : one = 0.04;
+const k2_ECW_C11_12_01_ : one = 3.6;
 const nvalves_ECW_C11_12_01_ : one = {
     "6600_2754": 4,
     "6600_333": 4,
@@ -89,6 +90,7 @@ const nflanges_ECW_C11_12_01_ : one = {
 };
 const gflanges_ECW_C11_12_01_ : one = 0.08;
 const xflanges_ECW_C11_12_01_ : one = 0.02;
+const k1_ECW_C11_12_01_ : one = 1000;
 const PC_ECW_C11_12_01_ : one = {
     "6600_2754": { 333: 99.72, 2754: 99.72 },
     "6600_333":  { 333: 0.28,  2754: 0.28 },
@@ -115,6 +117,8 @@ const PC_ECW_C11_12_01_ : one = {
     6909:        { 333: 0.28,  2754: 99.72 },
     6910:        { 333: 0.28,  2754: 99.72 },
 };
+const k4_ECW_C11_12_01_ : one = 100;
+const k3_ECW_C11_12_01_ : one = 0.000001;
 
 var Category = StripSpaces(key(row.Land_NAE));
 reject when Category == null || Category == ""
@@ -125,6 +129,6 @@ reject when Category == null || Category == ""
     ));
 
 foreach substance S in ("333", "2754") {
-    output ECW_EC_gsec_XXX per S : g_per_s = row.Land_Measure_OperatingTime == 0 ? 0 : (nsealsi_ECW_C11_12_01_[Category] * Qseals_ECW_C11_12_01_ / 3.6 + (nvalves_ECW_C11_12_01_[Category] * gvalves_ECW_C11_12_01_ * xvalves_ECW_C11_12_01_ + nflanges_ECW_C11_12_01_[Category] * gflanges_ECW_C11_12_01_ * xflanges_ECW_C11_12_01_) / 1000) * (PC_ECW_C11_12_01_[Category][S.code] / 100);
-    output ECW_EC_tons_XXX per S : t = (nsealsi_ECW_C11_12_01_[Category] * Qseals_ECW_C11_12_01_ / 1000 + (nvalves_ECW_C11_12_01_[Category] * gvalves_ECW_C11_12_01_ * xvalves_ECW_C11_12_01_ + nflanges_ECW_C11_12_01_[Category] * gflanges_ECW_C11_12_01_ * xflanges_ECW_C11_12_01_) * 3.6 * 0.000001) * (PC_ECW_C11_12_01_[Category][S.code] / 100) * row.Land_Measure_OperatingTime;
+    output ECW_EC_gsec_XXX per S : g_per_s = row.Land_Measure_OperatingTime == 0 ? 0 : (nsealsi_ECW_C11_12_01_[Category] * Qseals_ECW_C11_12_01_ / k2_ECW_C11_12_01_ + (nvalves_ECW_C11_12_01_[Category] * gvalves_ECW_C11_12_01_ * xvalves_ECW_C11_12_01_ + nflanges_ECW_C11_12_01_[Category] * gflanges_ECW_C11_12_01_ * xflanges_ECW_C11_12_01_) / k1_ECW_C11_12_01_) * (PC_ECW_C11_12_01_[Category][S.code] / k4_ECW_C11_12_01_);
+    output ECW_EC_tons_XXX per S : t = (nsealsi_ECW_C11_12_01_[Category] * Qseals_ECW_C11_12_01_ / k1_ECW_C11_12_01_ + (nvalves_ECW_C11_12_01_[Category] * gvalves_ECW_C11_12_01_ * xvalves_ECW_C11_12_01_ + nflanges_ECW_C11_12_01_[Category] * gflanges_ECW_C11_12_01_ * xflanges_ECW_C11_12_01_) * k2_ECW_C11_12_01_ * k3_ECW_C11_12_01_) * (PC_ECW_C11_12_01_[Category][S.code] / k4_ECW_C11_12_01_) * row.Land_Measure_OperatingTime;
 }

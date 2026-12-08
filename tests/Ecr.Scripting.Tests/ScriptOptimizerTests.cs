@@ -23,14 +23,15 @@ public sealed class ScriptOptimizerTests
                || (row.S == "RUN" && row.F == "GAS");
 
         const k1_CategorySelection_ = "Mangistau";
-        const k2_Factor_ : one = 1000;
-        const k3_Shift_ : one = -0.5;
+        const k2_Factor_ = 1000;
+        const k5_Unit_ : t = 2;
+        const k3_Shift_ = -0.5;
         const EF_ : one = { LPG: 0.25, DIESEL: 0.5 };
 
         var Category = row.Region == k1_CategorySelection_ ? "LPG" : "DIESEL";
         output A : t = EF_[Category] * row.V / k2_Factor_ + k3_Shift_;
         output B : t = CONTAINS(row.Name, "x") ? EF_[Category] : 0;
-        output C : t = CONTAINS(row.Name, "x") ? 1 : 2;
+        output C : t = CONTAINS(row.Name, "x") ? 1 : k5_Unit_;
         """;
 
     private static readonly string[] Columns = ["A", "B", "C"];
@@ -86,6 +87,16 @@ public sealed class ScriptOptimizerTests
         }
     }
 
+    private static HashSet<string> Atoms(MatchNode node)
+        => node switch
+        {
+            MatchAnd a => [.. Atoms(a.Left), .. Atoms(a.Right)],
+            MatchOr o => [.. Atoms(o.Left), .. Atoms(o.Right)],
+            MatchEquals e => [e.Column + "=" + e.Value],
+            MatchIn i => [.. i.Values.Select(v => i.Column + "=" + v)],
+            _ => [],
+        };
+
     private static int Differences(int trees, ScriptOptimizerMutation mutation)
     {
         var random = new Random(20261208);
@@ -101,11 +112,12 @@ public sealed class ScriptOptimizerTests
             }
 
             simplified++;
+            Assert.True(mutation != ScriptOptimizerMutation.None || Atoms(node).SetEquals(Atoms(simple)), MatchFactoring.Print(node) + " → " + MatchFactoring.Print(simple)); // ті самі колонки й значення: MatchColumns/RegistryEntries не змінюються
             differences += Assignments().Count(row =>
                 MatchEvaluator.Evaluate(node, row, (_, _) => null) != MatchEvaluator.Evaluate(simple, row, (_, _) => null));
         }
 
-        Assert.True(simplified > trees / 10, $"спрощено лише {simplified} з {trees}");
+        Assert.True(simplified > trees / 20, $"спрощено лише {simplified} з {trees}");
         return differences;
     }
 
@@ -211,7 +223,7 @@ public sealed class ScriptOptimizerTests
         var result = Optimize(Generated, allRules: true);
 
         Assert.Contains("var Shared1_ = CONTAINS(row.Name, \"x\");", result.Text, StringComparison.Ordinal);
-        Assert.Contains("output C : t = Shared1_ ? 1 : 2;", result.Text, StringComparison.Ordinal);
+        Assert.Contains("output C : t = Shared1_ ? 1 : k5_Unit_;", result.Text, StringComparison.Ordinal);
         _ = Compiled(result.Text);
     }
 
@@ -259,5 +271,78 @@ public sealed class ScriptOptimizerTests
 
         Assert.False(result.Changed);
         Assert.NotNull(result.Refused);
+    }
+
+    /// <summary>
+    /// <c>A || (A &amp;&amp; B)</c> за значенням дорівнює <c>A</c>, але поглинання прибрало б колонку й запис <c>B</c> з умови
+    /// (виключення рядків за порожніми/неактивними колонками, обов'язкові входи) — не робиться; множини лишаються ті самі.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Поглинання_не_прибирає_колонок_умови()
+    {
+        const string text = """
+            rows from T1
+                where (row.S == "RUN")
+                   || (row.S == "RUN" && row.F == entry("FUEL", "LPG"));
+            output A : t = row.V;
+            """;
+        var atom = new MatchEquals("S", new MatchValue.Text("RUN"), false);
+        var node = new MatchOr(atom, new MatchAnd(atom, new MatchEquals("F", new MatchValue.Text("LPG"), false)));
+
+        Assert.Null(MatchFactoring.Simplify(node));
+        var result = Optimize(text);
+        var before = Compiled(text);
+        var after = Compiled(result.Text);
+        Assert.Equal(before.MatchColumns.Order(StringComparer.Ordinal), after.MatchColumns.Order(StringComparer.Ordinal));
+        Assert.Equal(before.RegistryEntries.Select(e => e.RegistryCode + "/" + e.EntryCode).Order(StringComparer.Ordinal),
+            after.RegistryEntries.Select(e => e.RegistryCode + "/" + e.EntryCode).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Згенерована константа з одиницею не вбудовується: одиниця бере участь у перевірці й описі кроку.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Константа_з_одиницею_не_вбудовується()
+    {
+        var result = Optimize(Generated);
+
+        Assert.Contains("const k5_Unit_ : t = 2;", result.Text, StringComparison.Ordinal);
+        Assert.Contains("? 1 : k5_Unit_;", result.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>CRLF-текст повертається з CRLF (жодного окремого LF), змінено лише переписане.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Текст_із_CRLF_лишається_CRLF()
+    {
+        var crlf = Generated.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
+
+        var result = Optimize(crlf);
+
+        Assert.True(result.Changed, result.Refused);
+        Assert.DoesNotContain("\n", result.Text.Replace("\r\n", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Equal(Optimize(Generated.Replace("\r\n", "\n", StringComparison.Ordinal)).Text.Replace("\n", "\r\n", StringComparison.Ordinal), result.Text);
+    }
+
+    /// <summary>
+    /// Рядковий літерал через розрив рядка (LF чи CRLF) — помилка лексера; такий текст і текст зі змішаними кінцями рядків
+    /// повертаються байт-у-байт без змін.
+    /// </summary>
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Багаторядковий_літерал_і_змішані_кінці_рядків_не_переписуються(string newline)
+    {
+        var multiline = "rows from T1;" + newline + "const k1_X_ = \"a" + newline + "b\";" + newline + "output A : t = row.V == k1_X_ ? 1 : 0;" + newline;
+        var mixed = "rows from T1;\r\nconst k1_X_ = \"a\";\noutput A : t = row.V == k1_X_ ? 1 : 0;\r\n";
+
+        var a = Optimize(multiline);
+        var b = Optimize(mixed);
+
+        Assert.False(a.Changed);
+        Assert.Equal(multiline, a.Text);
+        Assert.False(b.Changed);
+        Assert.Equal(mixed, b.Text);
     }
 }

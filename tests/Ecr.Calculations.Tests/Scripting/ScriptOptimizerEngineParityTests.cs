@@ -28,8 +28,8 @@ public sealed class ScriptOptimizerEngineParityTests
 
         const k1_CategorySelection_ = "Mangistau";
         const k2_CategorySelection_ = "LPG";
-        const k3_Factor_ : one = 1000.0;
-        const k4_Shift_ : one = -0.50;
+        const k3_Factor_ = 1000.0;
+        const k4_Shift_ = -0.50;
         const Unused_ : one = 7;
         const EF_ : one = { LPG: 0.25, DIESEL: 0.5, DieselMang: 0.125 };
 

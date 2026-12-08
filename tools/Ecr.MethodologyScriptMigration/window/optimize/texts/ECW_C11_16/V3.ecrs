@@ -49,12 +49,15 @@ const fB_ECW_C11_16_ : one = {
     6491: 2.5,
     6493: 0.5,
 };
+const k1_ECW_C11_16_ : one = 1;
 const fn_ECW_C11_16_ : one = {
     "6482(004)": 0,
     "6482(005)": 0.8,
     6491: 0,
     6493: 0,
 };
+const k2_ECW_C11_16_ : one = 1000000;
+const k3_ECW_C11_16_ : one = 3600;
 const k6_ECW_C11_16_ : one = {
     6493: 250,
 };
@@ -70,8 +73,8 @@ var Category = StripSpaces(key(row.Land_NAE));
 reject when Category == null || Category == "" || !(Category in ("6482(004)", "6482(005)", "6491", "6493"));
 
 foreach substance S in ("331") {
-    output ECW_EC_gsec_XXX_type1 per S : g_per_s = row.Land_NAE in ("6491", "6482(004)", "6482 (004)", "6482(005)", "6482 (005)") ? (row.Land_Measure_OperatingTime == 0 ? 0 : fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3max_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (1 - fn_ECW_C11_16_[Category]) * row.Land_Measure_FlowRateSulfur? / row.Land_Measure_OperatingTime * 1000000 / 3600) : null;
-    output ECW_EC_gsec_XXX_type2 per S : g_per_s = row.Land_NAE in ("6493") ? (row.Land_Measure_OperatingTime == 0 ? 0 : fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3max_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (1 - fn_ECW_C11_16_[Category]) * k6_ECW_C11_16_[Category] * 1000000 / 3600) : null;
-    output ECW_EC_tons_XXX_type1 per S : t = row.Land_NAE in ("6491", "6482(004)", "6482 (004)", "6482(005)", "6482 (005)") ? fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3cp_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (1 - fn_ECW_C11_16_[Category]) * row.Land_Measure_FlowRateSulfur? : null;
-    output ECW_EC_tons_XXX_type2 per S : t = row.Land_NAE in ("6493") ? fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3cp_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (1 - fn_ECW_C11_16_[Category]) * k4_ECW_C11_16_[Category] * row.Land_Measure_OperatingTime / k5_ECW_C11_16_[Category] : null;
+    output ECW_EC_gsec_XXX_type1 per S : g_per_s = row.Land_NAE in ("6491", "6482(004)", "6482 (004)", "6482(005)", "6482 (005)") ? (row.Land_Measure_OperatingTime == 0 ? 0 : fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3max_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (k1_ECW_C11_16_ - fn_ECW_C11_16_[Category]) * row.Land_Measure_FlowRateSulfur? / row.Land_Measure_OperatingTime * k2_ECW_C11_16_ / k3_ECW_C11_16_) : null;
+    output ECW_EC_gsec_XXX_type2 per S : g_per_s = row.Land_NAE in ("6493") ? (row.Land_Measure_OperatingTime == 0 ? 0 : fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3max_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (k1_ECW_C11_16_ - fn_ECW_C11_16_[Category]) * k6_ECW_C11_16_[Category] * k2_ECW_C11_16_ / k3_ECW_C11_16_) : null;
+    output ECW_EC_tons_XXX_type1 per S : t = row.Land_NAE in ("6491", "6482(004)", "6482 (004)", "6482(005)", "6482 (005)") ? fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3cp_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (k1_ECW_C11_16_ - fn_ECW_C11_16_[Category]) * row.Land_Measure_FlowRateSulfur? : null;
+    output ECW_EC_tons_XXX_type2 per S : t = row.Land_NAE in ("6493") ? fk1_ECW_C11_16_[Category] * fk2_ECW_C11_16_[Category] * fk3cp_ECW_C11_16_ * fk4_ECW_C11_16_[Category] * fk5_ECW_C11_16_ * fk7_ECW_C11_16_[Category] * fk8_ECW_C11_16_ * fk9_ECW_C11_16_ * fk_ECW_C11_16_ * fB_ECW_C11_16_[Category] * (k1_ECW_C11_16_ - fn_ECW_C11_16_[Category]) * k4_ECW_C11_16_[Category] * row.Land_Measure_OperatingTime / k5_ECW_C11_16_[Category] : null;
 }

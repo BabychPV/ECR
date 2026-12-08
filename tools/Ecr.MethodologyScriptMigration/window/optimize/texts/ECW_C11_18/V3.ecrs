@@ -17,15 +17,20 @@ const lj_ECW_C11_18_ : one = {
     "6492(002)": 342,
     "6492(003)": 150,
 };
+const k5_ECW_C11_18_ : one = 1;
 const C5_ECW_C11_18_ : one = 1.13;
 const k4i_ECW_C11_18_ : one = 0.2;
+const k3_ECW_C11_18_ : one = 1;
 const n_ECW_C11_18_ : one = 0;
 const k_ECW_C11_18_ : one = 0.4;
+const k1_ECW_C11_18_ : one = 3.6;
+const k2_ECW_C11_18_ : one = 24;
+const k4_ECW_C11_18_ : one = 0.001;
 
 var Category = StripSpaces(key(row.Land_NAE));
 reject when Category == null || Category == "" || !(Category in ("6492(001)", "6492(002)", "6492(003)"));
 
 foreach substance S in ("331") {
-    output ECW_EC_gsec_XXX per S : g_per_s = row.Land_Measure_OperatingTimeDays == 0 ? 0 : q_ECW_C11_18_ * bj_ECW_C11_18_[Category] * lj_ECW_C11_18_[Category] * 1 * C5_ECW_C11_18_ * k4i_ECW_C11_18_ * (1 - n_ECW_C11_18_) * k_ECW_C11_18_;
-    output ECW_EC_tons_XXX per S : t = 3.6 * q_ECW_C11_18_ * bj_ECW_C11_18_[Category] * lj_ECW_C11_18_[Category] * 24 * row.Land_Measure_OperatingTimeDays * 1 * C5_ECW_C11_18_ * k4i_ECW_C11_18_ * (1 - n_ECW_C11_18_) * 0.001 * k_ECW_C11_18_;
+    output ECW_EC_gsec_XXX per S : g_per_s = row.Land_Measure_OperatingTimeDays == 0 ? 0 : q_ECW_C11_18_ * bj_ECW_C11_18_[Category] * lj_ECW_C11_18_[Category] * k5_ECW_C11_18_ * C5_ECW_C11_18_ * k4i_ECW_C11_18_ * (k3_ECW_C11_18_ - n_ECW_C11_18_) * k_ECW_C11_18_;
+    output ECW_EC_tons_XXX per S : t = k1_ECW_C11_18_ * q_ECW_C11_18_ * bj_ECW_C11_18_[Category] * lj_ECW_C11_18_[Category] * k2_ECW_C11_18_ * row.Land_Measure_OperatingTimeDays * k5_ECW_C11_18_ * C5_ECW_C11_18_ * k4i_ECW_C11_18_ * (k3_ECW_C11_18_ - n_ECW_C11_18_) * k4_ECW_C11_18_ * k_ECW_C11_18_;
 }

@@ -6,34 +6,46 @@ rows from T9_07
     where row.IDCodeNAEProject in ("0880", "0881", "0882")
     active when row.Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
+const k1_ECW_C11_05_ : one = 0.8;
 const CNOx_ECW_C11_05_ : one = {
     FG: 82,
     FGHMB: 82,
     LPG: 164,
 };
+const k2_ECW_C11_05_ : one = 273.15;
+const k3_ECW_C11_05_ : one = 293.15;
+const k4_ECW_C11_05_ : one = 1000;
 const kp1_ECW_C11_05_ : one = 0.000278;
+const k5_ECW_C11_05_ : one = 0.13;
+const k6_ECW_C11_05_ : one = 0.02;
+const k8_ECW_C11_05_ : one = 3600;
+const k7_ECW_C11_05_ : one = 1;
 const n1SO2_ECW_C11_05_ : one = 0;
 const n2SO2_ECW_C11_05_ : one = 0;
 const ncSO2_ECW_C11_05_ : one = 0;
 const no_ECW_C11_05_ : one = 0;
+const k9_ECW_C11_05_ : one = 18.75;
 const ICO_ECW_C11_05_ : one = 50;
+const k10_ECW_C11_05_ : one = 21;
 const O2_ECW_C11_05_ : one = 3;
 const CCH_ECW_C11_05_ : one = 5;
 const Cbp_ECW_C11_05_ : one = 0.0198387;
+const k12_ECW_C11_05_ : one = 0.000001;
 const kp_ECW_C11_05_ : one = 0.000001;
+const k11_ECW_C11_05_ : one = 0.000000000001;
 
 var Category = StripSpaces(key(row.Land_TypeFuel) in ("LPG (HMB) - СУГ (МТБ)", "LPG (Internal) - СУГ (Внутренний)") ? "LPG" : key(row.Land_TypeFuel) in ("Fuel gas (HMB) - Топливный газ (МТБ)") ? "FGHMB" : "FG");
 reject when Category == null || Category == "" || !(Category in ("FG", "FGHMB", "LPG"));
 
-output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.8 * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (273.15 / 293.15) / 1000) * kp1_ECW_C11_05_);
-output ECW_EC_gsec_304 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.13 * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (273.15 / 293.15) / 1000) * kp1_ECW_C11_05_);
-output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 0.02 * (row.Land_Measure_SubstanceConsumptionSm3H * row.Density20 * 1000 / 3600) * row.TotalSulphurContent * (1 - n1SO2_ECW_C11_05_) * (1 - n2SO2_ECW_C11_05_) * (1 - ncSO2_ECW_C11_05_ * no_ECW_C11_05_ / row.Land_Measure_OperatingTime);
-output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : 18.75 * (ICO_ECW_C11_05_ / (21 - O2_ECW_C11_05_)) * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (273.15 / 293.15) / 1000) * kp1_ECW_C11_05_;
-output ECW_EC_gsec_415 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : CCH_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (273.15 / 293.15) / 1000) * kp1_ECW_C11_05_;
-output ECW_EC_gsec_703 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : Cbp_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (273.15 / 293.15) * 0.000001 / 3600);
-output ECW_EC_tons_301 : t = 0.8 * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (273.15 / 293.15) / 1000) * kp_ECW_C11_05_);
-output ECW_EC_tons_304 : t = 0.13 * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (273.15 / 293.15) / 1000) * kp_ECW_C11_05_);
-output ECW_EC_tons_330 : t = 0.02 * (row.Land_Measure_SubstanceConsumptionSm3 * row.Density20 / 1000) * row.TotalSulphurContent * (1 - n1SO2_ECW_C11_05_) * (1 - n2SO2_ECW_C11_05_) * (1 - ncSO2_ECW_C11_05_ * no_ECW_C11_05_ / row.Land_Measure_OperatingTime);
-output ECW_EC_tons_337 : t = 18.75 * (ICO_ECW_C11_05_ / (21 - O2_ECW_C11_05_)) * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (273.15 / 293.15) / 1000) * kp_ECW_C11_05_;
-output ECW_EC_tons_415 : t = CCH_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (273.15 / 293.15) / 1000) * kp_ECW_C11_05_;
-output ECW_EC_tons_703 : t = Cbp_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (273.15 / 293.15) * 0.000000000001);
+output ECW_EC_gsec_301 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k1_ECW_C11_05_ * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp1_ECW_C11_05_);
+output ECW_EC_gsec_304 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k5_ECW_C11_05_ * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp1_ECW_C11_05_);
+output ECW_EC_gsec_330 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k6_ECW_C11_05_ * (row.Land_Measure_SubstanceConsumptionSm3H * row.Density20 * k4_ECW_C11_05_ / k8_ECW_C11_05_) * row.TotalSulphurContent * (k7_ECW_C11_05_ - n1SO2_ECW_C11_05_) * (k7_ECW_C11_05_ - n2SO2_ECW_C11_05_) * (k7_ECW_C11_05_ - ncSO2_ECW_C11_05_ * no_ECW_C11_05_ / row.Land_Measure_OperatingTime);
+output ECW_EC_gsec_337 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : k9_ECW_C11_05_ * (ICO_ECW_C11_05_ / (k10_ECW_C11_05_ - O2_ECW_C11_05_)) * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp1_ECW_C11_05_;
+output ECW_EC_gsec_415 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : CCH_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp1_ECW_C11_05_;
+output ECW_EC_gsec_703 : g_per_s = row.Land_Measure_SubstanceConsumptionSm3H == 0 && row.Land_Measure_OperatingTime == 0 ? 0 : Cbp_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3H * (k2_ECW_C11_05_ / k3_ECW_C11_05_) * k12_ECW_C11_05_ / k8_ECW_C11_05_);
+output ECW_EC_tons_301 : t = k1_ECW_C11_05_ * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp_ECW_C11_05_);
+output ECW_EC_tons_304 : t = k5_ECW_C11_05_ * (CNOx_ECW_C11_05_[Category] * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp_ECW_C11_05_);
+output ECW_EC_tons_330 : t = k6_ECW_C11_05_ * (row.Land_Measure_SubstanceConsumptionSm3 * row.Density20 / k4_ECW_C11_05_) * row.TotalSulphurContent * (k7_ECW_C11_05_ - n1SO2_ECW_C11_05_) * (k7_ECW_C11_05_ - n2SO2_ECW_C11_05_) * (k7_ECW_C11_05_ - ncSO2_ECW_C11_05_ * no_ECW_C11_05_ / row.Land_Measure_OperatingTime);
+output ECW_EC_tons_337 : t = k9_ECW_C11_05_ * (ICO_ECW_C11_05_ / (k10_ECW_C11_05_ - O2_ECW_C11_05_)) * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp_ECW_C11_05_;
+output ECW_EC_tons_415 : t = CCH_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (k2_ECW_C11_05_ / k3_ECW_C11_05_) / k4_ECW_C11_05_) * kp_ECW_C11_05_;
+output ECW_EC_tons_703 : t = Cbp_ECW_C11_05_ * row.Vddg * (row.Land_Measure_SubstanceConsumptionSm3 * (k2_ECW_C11_05_ / k3_ECW_C11_05_) * k11_ECW_C11_05_);
