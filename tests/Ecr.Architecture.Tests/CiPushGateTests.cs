@@ -41,7 +41,11 @@ public sealed class CiPushGateTests
             text[start..end].Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
 
         Assert.DoesNotMatch(@"(?m)^  push:", on);
-        Assert.DoesNotContain("schedule:", on, StringComparison.Ordinal);
+        // ✎ 2026-12-08 (план оптимізації тестів, C8; пряме рішення людини): розклад дозволено, але лише для
+        // нічного набору - на `schedule` план бере `grep` із `nightly` плану шардів, тобто повний набір за
+        // розкладом не йде.
+        Assert.Contains("if [ \"$EVENT\" = schedule ]; then", text, StringComparison.Ordinal);
+        Assert.Contains("(.nightly // []) | join", text, StringComparison.Ordinal);
         Assert.Matches(@"(?m)^  workflow_dispatch:", on);
         Assert.Matches(@"(?m)^  pull_request:", on);
     }
