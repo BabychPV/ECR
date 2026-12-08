@@ -62,11 +62,12 @@ public sealed class DocumentAfterSaveController(
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Settle(
-        long id, string jobId, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] int waitMs = 0)
+        long id, string jobId, [FromQuery] int periodKey, [FromQuery] int? waitMs, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(Math.Clamp(waitMs, 0, MaxWaitMs));
+        var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
-        while (job is not null && IsPending(job) && DateTime.UtcNow < deadline)
+        while (job is not null && IsPending(job) && timer.ElapsedMilliseconds < wait)
         {
             await Task.Delay(PollStep, ct).ConfigureAwait(false);
             job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
