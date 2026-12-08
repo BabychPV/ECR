@@ -21,7 +21,8 @@ import { applyFrozenColumns, defaultFrozenCount, frozenProbesOf, resolveFrozenCo
 import { FrozenColumnsSelect } from './FrozenColumnsSelect';
 import { cellAppearanceClassOf, cellAppearanceOf, withExplicitTextColour } from './cellAppearance';
 import { cellFormatOf, withCellFormat } from './conditionalAppearance';
-import { CellColorMenu, type ColourTarget } from './CellColorMenu';
+import type { ColourTarget } from './CellColorMenu';
+import './cellColorMenuBar.css';
 import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
@@ -120,6 +121,30 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 // замінює формулу.
 const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
+// ✎ doc-header-1366-4 (бюджет PSS-20, чанк RowLockDialog тягне сітку): палітра кольорів - лінивим модулем; на час завантаження -
+// заглушка тієї ж розмітки й розміру (кнопки неактивні), тож панель не стрибає. Завантаження стартує при монтуванні сітки.
+const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+const loadCellColorMenu = () => import('./CellColorMenu');
+const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
+
+function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element {
+  return (
+    <div className="ecr-cell-color-menu" aria-hidden="true">
+      <select className="ecr-cell-color-scope" disabled value={scope} onChange={() => undefined}>
+        <option value="selection">{t('grid.cellColor.scope.selection')}</option>
+        <option value="row">{t('grid.cellColor.scope.row')}</option>
+        <option value="column">{t('grid.cellColor.scope.column')}</option>
+        <option value="table">{t('grid.cellColor.scope.table')}</option>
+      </select>
+      <Button variant="default" data-disabled>
+        {t('grid.cellColor.fill')}
+      </Button>
+      <Button variant="default" data-disabled>
+        {t('grid.cellColor.text')}
+      </Button>
+    </div>
+  );
+}
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
@@ -147,9 +172,8 @@ import { saveInParts, type PartResult } from './patchParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
 import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
-import { installTruncationTooltip } from './truncationTooltip';
 import { mergePatchNotices, PatchNoticesAlert, type PatchNotice } from './patchNotices';
-import { dedupeRequiredInputs, RequiredInputsBlockedAlert } from './requiredInputsAlert';
+import { dedupeRequiredInputs } from './requiredInputsDedupe';
 import {
   needsInputByColumn,
   needsInputCells,
@@ -1076,6 +1100,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ключ `tableDefId`, а не `tableInstanceId`, інакше ширини губилися б на
   // кожному новому періоді. Хук сам скидає стан при зміні таблиці.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
+  useEffect(() => {
+    void loadCellColorMenu();
+  }, []);
   // ✎ Закріплені ключові колонки: вибір користувача на таблицю (`frozenColumnsSync.ts`); `undefined` - типове правило.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);
 
@@ -2982,7 +3009,19 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         // Групові заголовки: мітка групи центрується над видимою частиною клітинки при прокрутці.
         attachStickyGroupLabels(node),
         // Повний текст обрізаного заголовка, групи чи комірки: делеговані слухачі на корені, одна підказка.
-        installTruncationTooltip(node),
+        // ✎ doc-header-1366-4 (бюджет PSS-20): підказка потрібна лише при наведенні - модуль вантажиться окремо одразу після монтування.
+        (() => {
+          let uninstall: (() => void) | undefined;
+          let disposed = false;
+          void import('./truncationTooltip').then((module) => {
+            if (!disposed) uninstall = module.installTruncationTooltip(node);
+          });
+
+          return () => {
+            disposed = true;
+            uninstall?.();
+          };
+        })(),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
@@ -3375,6 +3414,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         >
           {t('grid.redo')}
         </Button>
+        <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
         <CellColorMenu
           onApply={applyColour}
           disabled={!canColour}
@@ -3384,6 +3424,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           onScopeChange={setStyleScope}
           pending={cellStyles.isPending}
         />
+        </Suspense>
         {/* ✎ AC-5 п.3: рідкісні дії й фільтри (закріплення колонок, «лише ручні значення», скинути ширини) — у меню
             «View ▾»: панель коротка, і їхня поява/зникнення не зсуває кнопок. */}
         <Popover position="bottom-start" shadow="md" withinPortal>
@@ -3680,7 +3721,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
       {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
       {!blockedHosted && (
-        <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
+        <Suspense fallback={null}>
+          <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
+        </Suspense>
       )}
 
       {!patchHosted && patchBlock}
