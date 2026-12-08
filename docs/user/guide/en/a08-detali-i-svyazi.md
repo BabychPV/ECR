@@ -5,7 +5,7 @@ This section describes the screens you reach by opening a row in a list: the car
 
 ## A8.1. The source of direct references: admission and auto-recalculation
 
-The “Dependency graph” screen (the “Configure” group) shows the links and levels. The card of the source template (on the test server it is HSE400, the “Source of direct references” block) has two settings.
+The “Dependency graph” screen (the “Configure” group) shows the links and levels as a diagram. Click the box of the source template (on the test server it is HSE400) or press Enter on it: the details open on the right. The “Source of direct references” block there has two settings.
 
 ![Dependency graph: the source HSE400, the consumer LAND_UI](img/admin/dependency-graph.webp)
 
@@ -18,7 +18,7 @@ Every change is confirmed with the window “Change source …?”. It says what
 
 How to change the admission safely: while the source months are not approved and the admission is “Approved only”, consumers have no source data for these months. First approve the months in HSE400, then switch the admission. If this is not so, the “Health” screen shows the warning “Not every month of the HSE400 source for Land is approved”.
 
-The consumer card (“Reads source data”) says that it reads the document directly. The labels: “Whole year”, “Same month” or “Months: …” — for which months; “Via template formulas” and “Via methodologies” — in which way. The “What proves it” block lists the grounds of the link: a template formula, a column that refers to a registry, a methodology that reads a registry or the results of another methodology.
+The details of a consumer (“Reads source data”; click its box or the arrow that leads to it) say that it reads the document directly. The labels: “Whole year”, “Same month” or “Months: …” — for which months; “Via template formulas” and “Via methodologies” — in which way. The “What proves it” block lists the grounds of the link: a template formula, a column that refers to a registry, a methodology that reads a registry or the results of another methodology.
 
 ![The “What proves it” block: template formulas that read HSE400](img/admin/dependency-graph-proof.webp)
 
