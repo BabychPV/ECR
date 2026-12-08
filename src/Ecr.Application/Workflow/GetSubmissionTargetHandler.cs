@@ -151,6 +151,9 @@ public sealed class GetSubmissionTargetHandler(
 
         var shared = new SharedReads();
         var items = new List<SubmissionTargetItemDto>(sheets.Count);
+
+        // Пакет лише читає: однакове для всіх аркушів (токен стану документа-джерела) — один раз на пакет.
+        using var memo = Ports.ReadBatchMemo.Begin();
         foreach (var sheet in sheets)
         {
             // Понад межу пакета — без цілі: клієнт питає такі аркуші окремо (як для 404), без нового коду помилки.

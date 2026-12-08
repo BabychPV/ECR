@@ -401,7 +401,15 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
         string? token = null;
         if (db.Database.CurrentTransaction is null)
         {
-            token = await StateTokenAsync(source, periodKeys, ct).ConfigureAwait(false);
+            // ✎ perf-live-doc96: у пакеті цілей подання (20 аркушів річного документа) токен — один на пакет, а не на аркуш
+            // (≈ 22 мс × 20); поза пакетом — як і раніше, на кожен виклик.
+            var memo = Ecr.Application.Ports.ReadBatchMemo.Current;
+            token = memo is null
+                ? await StateTokenAsync(source, periodKeys, ct).ConfigureAwait(false)
+                : await memo.GetOrAddAsync(
+                        $"source-state-token|{cacheKey.DocumentId}|{cacheKey.Item2}|{cacheKey.Item3}",
+                        () => StateTokenAsync(source, periodKeys, ct))
+                    .ConfigureAwait(false);
             if (StateCache.TryGetValue(cacheKey, out var hit) && string.Equals(hit.Token, token, StringComparison.Ordinal))
             {
                 return hit.States;
