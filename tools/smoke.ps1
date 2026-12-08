@@ -590,6 +590,20 @@ try {
     }
 
     Step 'подання аркуша'
+    # ✎ perf-live-doc96 (smoke CI 48158453085, той самий серверний код, що й зелений 48144885490): сервер сам ставить
+    # автоперерахунки місяців того самого документа (`…-auto`, черга FIFO документа); поки хоч один живий, подання
+    # справедливо відмовляє `ECR-SUB-4221` (власний перерахунок не завершено). Крок 17 чекає лише СВОЮ задачу — тож тут
+    # чекаємо, як людина на чип «Recalculating…», доки `calc-status` не покаже жодної задачі документа (≤ 60 с).
+    $calcActive = $null
+    foreach ($i in 1..120) {
+        $calcStatus = Call GET "/api/v1/documents/$documentId/calc-status?periodKey=$periodKey"
+        $calcActive = @($calcStatus.activeJobs).Count
+        if ($calcActive -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+
+    if ($calcActive -ne 0) { Fail "за 60 с лишилось $calcActive живих задач перерахунку документа — подання відмовило б ECR-SUB-4221" }
+
     Call POST "/api/v1/documents/$documentId/submit" `
         @{ sheetDefId = $tables[0].sheetDefId; periodKey = $periodKey } | Out-Null
 
