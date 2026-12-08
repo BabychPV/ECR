@@ -2,6 +2,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/api/queryKeys';
 import { RecalculationPollMs, followRecalculation, isFollowedJob, settleRecalculation } from '../useCellPatch';
+import { calcStatusPollMs, jobSeenAfterSaveOf } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { lastSavedAtOf, noteSavedCells } from '@/features/documents/issues/savedEdits';
+import type { DocumentCalcStatus } from '@/features/documents/calcStatus/calcStatusModel';
 
 /**
  * N-1 (RC15): після правки на одному аркуші зрізи ІНШИХ таблиць документа (Rollup на «Contract») не
@@ -358,6 +361,28 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
     expect(urls[0]).toContain('/api/v1/documents/31/jobs/cell%231/settle?periodKey=202609&waitMs=');
     expect(client.getQueryData(['document', 31, 202609, 'calc-status'])).toEqual(calcStatus);
     expect(invalidatedKeys(invalidate)).not.toContainEqual(['document', 31, 202609, 'calc-status']);
+  });
+
+  // ⛔ Мутаційний доказ: прибери виклик `markRecalcSeenAfterSave` у `settleJob` — чип ще 20 с опитує calc-status кожні 3 с.
+  it('після …/settle чип не чекає задачу правки: вікно «після збереження» закрито, calc-status не опитується', async () => {
+    const quiet = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [], staleMonths: [] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ job: { jobId: 'seen#1', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609] }, calcStatus: quiet }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    noteSavedCells(33, 900, 202609, [{ rowKey: 'r1', cells: [{ columnCode: 'C1' }] }]);
+    const savedAt = lastSavedAtOf(33);
+    const client = clientWithSlices();
+
+    followRecalculation(client, 'seen#1', 33, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(jobSeenAfterSaveOf(33)).toBe(savedAt));
+    expect(calcStatusPollMs(quiet as unknown as DocumentCalcStatus, false, savedAt, Date.now(), jobSeenAfterSaveOf(33))).toBe(false);
   });
 
   it('без settle — як раніше: GET /jobs/{id} і перечитати calc-status після кінця', async () => {

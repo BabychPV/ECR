@@ -15,7 +15,7 @@ import { invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCach
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
-import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, markRecalcSeenAfterSave } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
 export {
@@ -229,6 +229,8 @@ async function settleJob(queryClient: QueryClient, documentId: number, periodKey
   const settled = await apiFetch<JobSettleResponse>(
     `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}`,
   );
+  // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
+  if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId);
   queryClient.setQueryData(calcStatusKey(documentId, periodKey), settled.calcStatus);
   return settled.job;
 }

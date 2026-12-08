@@ -61,6 +61,20 @@ export function calcStatusPollMs(
 /** Документ → момент збереження, після якого `calc-status` уже показував задачу (`calcStatusPollMs`, `jobSeenFor`). */
 const jobSeenAfterSave = new Map<number, number>();
 
+/**
+ * ✎ perf phase 2: задачу правки побачено не через `calc-status`, а через `…/jobs/{id}/settle` (сервер дочекався її кінця) —
+ * вікно `AwaitRecalcAfterSaveMs` для останнього збереження закривається, інакше чип ще 20 с опитував би «актуально» кожні 3 с.
+ */
+/** Момент збереження, після якого задачу документа вже бачили (`null` — ні). */
+export function jobSeenAfterSaveOf(documentId: number): number | null {
+  return jobSeenAfterSave.get(documentId) ?? null;
+}
+
+export function markRecalcSeenAfterSave(documentId: number): void {
+  const savedAt = lastSavedAtOf(documentId);
+  if (savedAt !== null) jobSeenAfterSave.set(documentId, savedAt);
+}
+
 /** ✎ DOCUX L4: стан розрахунку документа із сервера; опитується, поки є задача або результати застарілі. */
 export function useDocumentCalcStatus(documentId: number, periodKey: number, localActive: boolean): DocumentCalcStatus | undefined {
   const query = useQuery({
@@ -74,7 +88,7 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
       const savedAt = lastSavedAtOf(documentId);
       if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
 
-      return calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSave.get(documentId) ?? null);
+      return calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
     },
   });
 
