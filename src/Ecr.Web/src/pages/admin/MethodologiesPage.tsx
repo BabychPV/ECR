@@ -279,7 +279,8 @@ export function MethodologiesPage(): JSX.Element {
                                 <Menu.Item onClick={() => setSimulating({ id: methodology.id, versionId: current.id })}>
                                   {t('methodologies.simulate')}
                                 </Menu.Item>
-                              )}                              {/* ✎ ms-rename (08.12): одна назва на всі мови; право — те саме, що на правку методології. */}
+                              )}
+                              {/* ✎ ms-rename (08.12): одна назва на всі мови; право — те саме, що на правку методології. */}
                               {can(session.data, 'Calculation.EditFormula') && (
                                 <Menu.Item
                                   data-methodology-rename=""
@@ -288,7 +289,6 @@ export function MethodologiesPage(): JSX.Element {
                                   {t('methodologies.rename')}
                                 </Menu.Item>
                               )}
-
                             </Menu.Dropdown>
                           </Menu>
                           {/* ✎ b12-ui-polish AC-2: бібліотека без версій (перенесена/порожня) — пояснення, а не порожній рядок. */}
