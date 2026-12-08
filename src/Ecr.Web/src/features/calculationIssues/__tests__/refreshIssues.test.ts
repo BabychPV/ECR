@@ -112,8 +112,10 @@ describe('переліки проблем розрахунку після збе
   ])('%s', (_name, jobs, observed, expected) => {
     const qc = client();
     qc.setQueryData(calcStatusKey(7, 202609), { resultsStale: false, activeJobs: Array.from({ length: jobs }, () => ({ state: 'Queued' })), staleMonths: [] });
-    // Як чип і useDocumentIssues: спостерігач без власного запиту.
-    const stop = observed ? new QueryObserver(qc, { queryKey: calcStatusKey(7, 202609), enabled: false }).subscribe(() => undefined) : () => undefined;
+    // Як чип розрахунку: ДІЮЧИЙ спостерігач (вимкнений, як у `useDocumentIssues`, ніхто не опитує — `isActive()`, AC-5 integ-fx-grid-requests).
+    const stop = observed
+      ? new QueryObserver(qc, { queryKey: calcStatusKey(7, 202609), queryFn: () => new Promise(() => undefined), staleTime: Infinity }).subscribe(() => undefined)
+      : () => undefined;
     settleRecalculation(qc, `job-ahead-${String(jobs)}-${String(observed)}-${String(Date.now())}`, 7, 202609, 3, [202609]);
 
     expect(invalidated(qc, calculationIssuesKey(7, 202609, null))).toBe(expected);

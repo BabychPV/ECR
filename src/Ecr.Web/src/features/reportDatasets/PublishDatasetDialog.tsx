@@ -1,11 +1,11 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { Alert, Button, Group, List, Modal, Stack, Text, Textarea, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, type DatasetDiagnostic, type ReportDatasetPublished } from './api';
+import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, validateDatasetDraft, type DatasetDiagnostic, type ReportDatasetPublished } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 import { contractDiff, type ContractDiff, type DatasetSpec } from './draftModel';
 
@@ -78,6 +78,17 @@ export function PublishDatasetDialog({
   });
   const publishLoading = usePendingLoading(publish.isPending);
 
+  // Диалог сам перевіряє збережену чернетку при відкритті: ті самі правила, що в кнопці «Перевірити», і той самий вердикт,
+  // що дасть публікація, — а не результат давнішої перевірки, застарілий після правок.
+  const validate = useMutation({ mutationFn: () => validateDatasetDraft(datasetId, draft), onError: showApiError });
+  const { mutate: runValidate } = validate;
+  useEffect(() => {
+    runValidate();
+  }, [runValidate]);
+  const verdict = validate.data;
+  const blocked = verdict !== undefined && !verdict.canPublish;
+  const unverified = validate.isPending || validate.isError;
+
   return (
     <Modal opened={opened} onClose={onClose} title={t('reportDatasets.publish.title')} size="lg">
       <Stack gap="sm">
@@ -127,6 +138,32 @@ export function PublishDatasetDialog({
           onChange={(event) => setReason(event.currentTarget.value)}
         />
 
+        {validate.isPending && (
+          <Text size="sm" c="dimmed" role="status" data-publish-checking="">
+            {t('reportDatasets.publish.checking')}
+          </Text>
+        )}
+
+        {verdict !== undefined && (verdict.diagnostics.length > 0 || blocked) && (
+          <Alert
+            color={blocked ? 'statusError' : 'statusWarning'}
+            title={blocked ? t('reportDatasets.publish.blocked') : t('reportDatasets.publish.remarks')}
+            data-publish-check=""
+          >
+            <List size="sm" spacing="xs">
+              {verdict.diagnostics.map((diagnostic, index) => {
+                const place = diagnosticPlace(diagnostic);
+                return (
+                  <List.Item key={index}>
+                    {place.length > 0 && <strong>{`${place}: `}</strong>}
+                    {diagnosticText(diagnostic)}
+                  </List.Item>
+                );
+              })}
+            </List>
+          </Alert>
+        )}
+
         {rejected.length > 0 && (
           <Alert color="statusError" title={t('reportDatasets.publish.rejected')} role="alert">
             <List size="sm" spacing="xs">
@@ -154,7 +191,8 @@ export function PublishDatasetDialog({
             {t('common.cancel')}
           </Button>
           <Button
-            disabled={reason.trim().length === 0 || conflict}
+            disabled={reason.trim().length === 0 || conflict || blocked || unverified}
+            title={blocked ? t('reportDatasets.publish.blocked') : undefined}
             loading={publishLoading}
             onClick={() => {
               if (!opened || publish.isPending) {

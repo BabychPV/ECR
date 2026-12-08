@@ -85,6 +85,17 @@ describe('installGridKeyNav', () => {
     grid.dispose();
   });
 
+  it('AC-5: дві сітки на сторінці — клавіша з <body> веде лише ту, де фокусувалась комірка останньою', () => {
+    const first = mount();
+    const second = mount();
+    press(document.body, 'Home', true);
+
+    expect(second.go).toHaveBeenCalledTimes(1);
+    expect(first.go).not.toHaveBeenCalled();
+    first.dispose();
+    second.dispose();
+  });
+
   it('відкритий редактор — Home/End курсору тексту; клік поза сіткою — клавіші з <body> не її', () => {
     const grid = mount();
     const wrapper = document.createElement('div');

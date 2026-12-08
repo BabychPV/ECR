@@ -651,7 +651,7 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
   });
 
   it('обов\'язковий Lookup: повторний клік по обраному не очищає поле; необов\'язковий — очищає', async () => {
-    // ⛔ Мутаційний доказ: прибери `allowDeselect={!field.isRequired}` — перший `expect` червоніє.
+    // ⛔ Мутаційний доказ: прибери `allowDeselect={false}` — перший `expect` червоніє.
     const registries = {
       list: [registryDef({ id: 7, code: 'UNITS' })],
       entries: { UNITS: [registryEntry({ id: 42, display: 'Кілограм' })] },
@@ -673,8 +673,12 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
     const optional = screen.getByLabelText('Opt');
     await waitFor(() => expect((optional as HTMLInputElement).value).toBe('Кілограм'));
     expect(optional.closest('.mantine-InputWrapper-root')?.querySelector('[class*="CloseButton"], [class*="clearButton"]')).not.toBeNull();
+    // ✎ integ-fx-grid-requests AC-6: повторний вибір чинного значення НЕ очищає й необов'язкове поле (Enter на підсвіченому) — лише хрестик.
     fireEvent.click(optional);
     fireEvent.click(await screen.findByRole('option', { name: 'Кілограм' }));
+    expect((optional as HTMLInputElement).value).toBe('Кілограм');
+    const clear = optional.closest('.mantine-InputWrapper-root')?.querySelector('[class*="CloseButton"], [class*="clearButton"]');
+    fireEvent.click(clear as Element);
     await waitFor(() => expect((optional as HTMLInputElement).value).toBe(''));
 
     // Хрестик: у обов'язкового поля його немає (контроль — у необов'язкового він був би).

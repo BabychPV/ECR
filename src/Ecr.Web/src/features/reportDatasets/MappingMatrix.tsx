@@ -1,17 +1,24 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
-import { ActionIcon, Button, Group, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
+import { ActionIcon, Box, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import type { RemovedNotice } from './ColumnBulkBar';
+import { allChecked, applyCheck, NoChecked, pruneChecked, type CheckedColumns } from './columnChecks';
 import {
   isValidCode,
   mapOf,
   mapText,
   type CellRef,
+  type ColumnShift,
   type DatasetColumnKind,
   type DatasetColumnSpec,
   type DatasetMapSpec,
   type DatasetSpec,
 } from './draftModel';
 import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
+import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
+
+// Панель масових дій (з діалогом підтвердження) — окремим чанком: бюджет маршруту редактора (D-132, 250 КБ gzip).
+const ColumnBulkBar = lazy(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
 
 const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'Date', 'Bool', 'Key'];
 const KindOptions = ColumnKinds.map((kind) => ({ value: kind, label: kind }));
@@ -35,18 +42,22 @@ type PickKeys = { readonly shiftKey: boolean; readonly ctrlKey: boolean; readonl
 
 /**
  * Дії рядка. Обʼєкт один на все життя матриці (функції всередині звертаються до свіжого стану через посилання) — тому
- * рядок, у якому нічого не змінилося, не перемальовується.
+ * рядок, у якому нічого не змінилося, не перемальовується. ⚠ Рядок не знає свого номера: номер міняється в усіх рядках
+ * нижче прибраної колонки, і рядок, що тримав його у властивостях, перемальовувався б разом з ними (на 532 колонках —
+ * близько двох секунд на кожне видалення). Дії приймають код колонки, а номер шукають у свіжому описі.
  */
 interface RowApi {
   readonly pick: (cell: CellRef, keys: PickKeys) => void;
-  readonly cellKey: (event: KeyboardEvent<HTMLElement>, row: number, source: number) => void;
+  readonly cellKey: (event: KeyboardEvent<HTMLElement>, code: string, source: number) => void;
   readonly updateKind: (code: string, kind: DatasetColumnKind) => void;
-  readonly move: (code: string, toIndex: number) => void;
+  readonly step: (code: string, delta: number) => void;
   readonly remove: (code: string) => void;
+  readonly check: (code: string, on: boolean, shift: boolean) => void;
+  readonly checkAll: (on: boolean) => void;
   readonly dragStart: (event: DragEvent<HTMLElement>, code: string) => void;
   readonly dragEnd: () => void;
-  readonly dragOver: (event: DragEvent<HTMLElement>, row: number) => void;
-  readonly drop: (event: DragEvent<HTMLElement>, row: number) => void;
+  readonly dragOver: (event: DragEvent<HTMLElement>, code: string) => void;
+  readonly drop: (event: DragEvent<HTMLElement>, code: string) => void;
 }
 
 /**
@@ -83,15 +94,25 @@ function createSelectionStore(): SelectionStore {
   };
 }
 
+/** Що малює тіло таблиці: опис і стан перетягування. Живе в сховищі — див. `MatrixBody`. */
+interface BodyState {
+  readonly spec: DatasetSpec;
+  readonly dragCode: string | null;
+  readonly dropCode: string | null;
+}
+
 interface RowProps {
   readonly column: DatasetColumnSpec;
-  readonly rowIndex: number;
+  readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly readOnly: boolean;
+  /** Є стовпець прапорців для масових дій. */
+  readonly bulk: boolean;
   /** Відповідність колонки в кожному джерелі за порядком; `undefined` — не задано. */
   readonly maps: readonly (DatasetMapSpec | undefined)[];
   readonly titles: readonly string[];
   readonly selection: SelectionStore;
+  readonly checks: ValueStore<CheckedColumns>;
   readonly dropTarget: boolean;
   readonly api: RowApi;
 }
@@ -100,21 +121,67 @@ function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
+const noop = (): void => undefined;
+
+/** Прапорець колонки: підписаний на власне значення, тож вибір десятків колонок не малює рядки заново. */
+const RowCheck = memo(function RowCheck({ code, checks, api }: { readonly code: string; readonly checks: ValueStore<CheckedColumns>; readonly api: RowApi }): JSX.Element {
+  const on = useStoreValue(checks, (value) => value.has(code));
+  return (
+    <Checkbox
+      size="xs"
+      checked={on}
+      data-matrix-check=""
+      aria-label={t('reportDatasets.matrix.selectColumn', { column: code })}
+      onChange={noop}
+      onClick={(event) => api.check(code, event.currentTarget.checked, event.shiftKey)}
+    />
+  );
+});
+
+/** Прапорець у шапці: вибрати всі / зняти вибір; «частково», коли вибрано не всі. */
+const AllCheck = memo(function AllCheck({
+  checks,
+  spec,
+  api,
+}: {
+  readonly checks: ValueStore<CheckedColumns>;
+  readonly spec: ValueStore<BodyState>;
+  readonly api: RowApi;
+}): JSX.Element {
+  const count = useStoreValue(checks, (value) => value.size);
+  const total = useStoreValue(spec, (value) => value.spec.columns.length);
+  return (
+    <Checkbox
+      size="xs"
+      checked={total > 0 && count === total}
+      indeterminate={count > 0 && count < total}
+      disabled={total === 0}
+      aria-label={t('reportDatasets.matrix.selectAllColumns')}
+      onChange={(event) => api.checkAll(event.currentTarget.checked)}
+    />
+  );
+});
+
 /**
  * Рядок матриці. ⚠ Швидкість: у рядку — випадний список типу й по кнопці на джерело; на наборі з двох сотень колонок
  * перемальовування всіх рядків на кожне натискання клавіші давало помітну затримку вводу. Рядок перемальовується лише
  * тоді, коли змінилося щось його власне.
  */
 const MatrixRow = memo(
-  function MatrixRow({ column, rowIndex, isLast, readOnly, maps, titles, selection, dropTarget, api }: RowProps): JSX.Element {
+  function MatrixRow({ column, isFirst, isLast, readOnly, bulk, maps, titles, selection, checks, dropTarget, api }: RowProps): JSX.Element {
     const selectedSources = useSyncExternalStore(selection.subscribe, () => selection.get(column.code));
     const picked = selectedSources.length === 0 ? [] : selectedSources.split(',');
     return (
       <Table.Tr
         {...(dropTarget ? { bg: 'var(--mantine-primary-color-light)' } : {})}
-        onDragOver={(event) => api.dragOver(event, rowIndex)}
-        onDrop={(event) => api.drop(event, rowIndex)}
+        onDragOver={(event) => api.dragOver(event, column.code)}
+        onDrop={(event) => api.drop(event, column.code)}
       >
+        {bulk && (
+          <Table.Td>
+            <RowCheck code={column.code} checks={checks} api={api} />
+          </Table.Td>
+        )}
         <Table.Th scope="row">
           <Group gap="xs" wrap="nowrap">
             {!readOnly && (
@@ -169,9 +236,9 @@ const MatrixRow = memo(
                   source: titles[index] ?? String(index + 1),
                   value: text,
                 })}
-                data-matrix-cell={`${String(rowIndex)}:${String(index + 1)}`}
+                data-matrix-cell={`${column.code}:${String(index + 1)}`}
                 onClick={(event) => api.pick(cell, event)}
-                onKeyDown={(event) => api.cellKey(event, rowIndex, index + 1)}
+                onKeyDown={(event) => api.cellKey(event, column.code, index + 1)}
               >
                 {map === undefined ? (
                   <Text size="sm" c="statusWarning">
@@ -192,9 +259,9 @@ const MatrixRow = memo(
               <ActionIcon
                 variant="subtle"
                 color="gray"
-                disabled={rowIndex === 0}
+                disabled={isFirst}
                 aria-label={t('reportDatasets.matrix.moveUp', { column: column.code })}
-                onClick={() => api.move(column.code, rowIndex - 1)}
+                onClick={() => api.step(column.code, -1)}
               >
                 <span aria-hidden="true">↑</span>
               </ActionIcon>
@@ -203,7 +270,7 @@ const MatrixRow = memo(
                 color="gray"
                 disabled={isLast}
                 aria-label={t('reportDatasets.matrix.moveDown', { column: column.code })}
-                onClick={() => api.move(column.code, rowIndex + 1)}
+                onClick={() => api.step(column.code, 1)}
               >
                 <span aria-hidden="true">↓</span>
               </ActionIcon>
@@ -223,10 +290,12 @@ const MatrixRow = memo(
   },
   (before, after) =>
     before.column === after.column &&
-    before.rowIndex === after.rowIndex &&
+    before.isFirst === after.isFirst &&
     before.isLast === after.isLast &&
     before.readOnly === after.readOnly &&
+    before.bulk === after.bulk &&
     before.selection === after.selection &&
+    before.checks === after.checks &&
     before.dropTarget === after.dropTarget &&
     before.api === after.api &&
     sameItems(before.maps, after.maps) &&
@@ -302,6 +371,68 @@ const AddColumnRow = memo(function AddColumnRow({
 });
 
 /**
+ * Тіло таблиці й рядок «нова колонка». Опис бере зі сховища, а не з властивостей.
+ *
+ * ⚠ Чому так: `Table` бібліотеки на кожне власне малювання дає НОВИЙ контекст, і всі його `Td`/`Th` малюються знову
+ * попри `memo` рядків (виміряно: переставити одну колонку з 532 — ~2 с). Поки опис приходив властивістю таблиці, будь-яка
+ * його зміна перемальовувала саму таблицю. Тепер таблиця (оболонка) стоїть на місці, а зміну опису підхоплює лише тіло.
+ */
+const MatrixBody = memo(function MatrixBody({
+  store,
+  titles,
+  readOnly,
+  bulk,
+  selection,
+  checks,
+  api,
+  onAddColumn,
+}: {
+  readonly store: ValueStore<BodyState>;
+  readonly titles: readonly string[];
+  readonly readOnly: boolean;
+  readonly bulk: boolean;
+  readonly selection: SelectionStore;
+  readonly checks: ValueStore<CheckedColumns>;
+  readonly api: RowApi;
+  readonly onAddColumn: (column: DatasetColumnSpec) => void;
+}): JSX.Element {
+  const { spec, dragCode, dropCode } = useStoreValue(store, (value) => value);
+  const last = spec.columns.length - 1;
+  return (
+    <>
+      <Table.Tbody>
+        {spec.columns.map((column, rowIndex) => (
+          <MatrixRow
+            key={column.code}
+            column={column}
+            isFirst={rowIndex === 0}
+            isLast={rowIndex === last}
+            readOnly={readOnly}
+            bulk={bulk}
+            maps={spec.sources.map((_, index) => mapOf(spec, { column: column.code, source: index + 1 }))}
+            titles={titles}
+            selection={selection}
+            checks={checks}
+            dropTarget={dragCode !== null && dropCode === column.code}
+            api={api}
+          />
+        ))}
+        {spec.columns.length === 0 && (
+          <Table.Tr>
+            <Table.Td colSpan={spec.sources.length + (readOnly ? 2 : 3) + (bulk ? 1 : 0)}>
+              <Text size="sm" c="dimmed">
+                {t('reportDatasets.matrix.noColumns')}
+              </Text>
+            </Table.Td>
+          </Table.Tr>
+        )}
+      </Table.Tbody>
+      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1 + (bulk ? 1 : 0)} onAdd={onAddColumn} />}
+    </>
+  );
+});
+
+/**
  * Матриця відповідностей (PLAN.md 7.3): рядки — колонки набору, стовпці — джерела, клітинка — як колонка береться з
  * джерела. Незаповнена клітинка позначена. Клік виділяє клітинку; редагує її бічна панель сторінки.
  *
@@ -310,8 +441,12 @@ const AddColumnRow = memo(function AddColumnRow({
  * Ctrl+V розбирає такий самий текст назад у відповідності, Delete очищує виділені клітинки. Рядок перетягують за
  * ручку; кнопки «вище / нижче» лишаються — це шлях для клавіатури.
  *
- * ⚠ Звичайна таблиця, не сітка `@revolist/react-datagrid` (PLAN.md 7.8): віртуальної прокрутки немає. Матриця — десятки
- * рядків, а таблиця дає заголовки рядків і стовпців читачеві екрана без власної обвʼязки.
+ * Масові дії над колонками (`onRemoveColumns`): прапорець у кожному рядку (Shift + клік — діапазон, Ctrl+A на прапорці —
+ * усі), панель «вибрано N · видалити · перемістити» над таблицею. Без `onRemoveColumns` прапорців немає.
+ *
+ * ⚠ Звичайна таблиця, не сітка `@revolist/react-datagrid` (PLAN.md 7.8): віртуальної прокрутки немає. Матриця — сотні
+ * рядків, а таблиця дає заголовки рядків і стовпців читачеві екрана без власної обвʼязки; швидкість тримається на тому,
+ * що дія перемальовує лише змінені рядки (див. `MatrixBody`, `RowApi`).
  */
 export const MappingMatrix = memo(function MappingMatrix({
   spec,
@@ -326,6 +461,9 @@ export const MappingMatrix = memo(function MappingMatrix({
   onUpdateColumn,
   onRemoveColumn,
   onMoveColumn,
+  onRemoveColumns,
+  onMoveColumns,
+  removedNotice,
 }: {
   readonly spec: DatasetSpec;
   readonly selected: CellRef | null;
@@ -342,13 +480,19 @@ export const MappingMatrix = memo(function MappingMatrix({
   readonly onUpdateColumn: (code: string, patch: Partial<DatasetColumnSpec>) => void;
   readonly onRemoveColumn: (code: string) => void;
   readonly onMoveColumn: (code: string, toIndex: number) => void;
+  /** Видалити вибрані колонки однією дією; не передано — прапорців і панелі масових дій немає. */
+  readonly onRemoveColumns?: (codes: readonly string[]) => void;
+  readonly onMoveColumns?: (codes: readonly string[], shift: ColumnShift) => void;
+  /** Недавнє видалення, яке ще можна скасувати. */
+  readonly removedNotice?: RemovedNotice | null;
 }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const [dragCode, setDragCode] = useState<string | null>(null);
-  const [dropRow, setDropRow] = useState<number | null>(null);
+  const [dropCode, setDropCode] = useState<string | null>(null);
   /** Скільки клітинок останньої вставки пропущено (посилання на приєднання, якого в джерелі немає); 0 — нічого. */
   const [pasteSkipped, setPasteSkipped] = useState(0);
   const cells = liveCells(spec, selection ?? (selected === null ? [] : [selected]));
+  const bulk = !readOnly && onRemoveColumns !== undefined;
 
   const pick = (cell: CellRef, keys: PickKeys): void => {
     if (onSelectionChange === undefined) {
@@ -381,14 +525,14 @@ export const MappingMatrix = memo(function MappingMatrix({
     onSelectionChange([cell]);
   };
 
-  const cellKey = (event: KeyboardEvent<HTMLElement>, row: number, source: number): void => {
+  const cellKey = (event: KeyboardEvent<HTMLElement>, code: string, source: number): void => {
     const step =
       event.key === 'ArrowUp' ? [-1, 0] : event.key === 'ArrowDown' ? [1, 0] : event.key === 'ArrowLeft' ? [0, -1] : event.key === 'ArrowRight' ? [0, 1] : null;
     if (step !== null) {
-      const nextRow = row + (step[0] ?? 0);
+      const row = spec.columns.findIndex((column) => column.code === code);
       const nextSource = source + (step[1] ?? 0);
-      const column = spec.columns[nextRow];
-      const target = root.current?.querySelector<HTMLElement>(`[data-matrix-cell="${String(nextRow)}:${String(nextSource)}"]`);
+      const column = spec.columns[row + (step[0] ?? 0)];
+      const target = column === undefined ? null : root.current?.querySelector<HTMLElement>(`[data-matrix-cell="${column.code}:${String(nextSource)}"]`);
       if (!column || !target) {
         return;
       }
@@ -411,7 +555,10 @@ export const MappingMatrix = memo(function MappingMatrix({
   /** Буфер слухаємо лише з клітинок матриці: у полі «код нової колонки» Ctrl+C / Ctrl+V лишаються звичайними. */
   const fromCell = (target: EventTarget): boolean => target instanceof HTMLElement && target.closest('[data-matrix-cell]') !== null;
 
-  const titles = useMemo(() => spec.sources.map((_, index) => sourceTitle(spec, index + 1)), [spec]);
+  // Підписи джерел — рядком-ключем: масив лишається тим самим, доки підписи не змінилися (інакше будь-яка правка
+  // відповідності, що дає нову копію `sources`, перемальовувала б усю таблицю).
+  const titlesKey = spec.sources.map((_, index) => sourceTitle(spec, index + 1)).join('\u0001');
+  const titles = useMemo(() => (titlesKey.length === 0 ? [] : titlesKey.split('\u0001')), [titlesKey]);
   const [selectionStore] = useState(createSelectionStore);
   useLayoutEffect(() => {
     const byColumn = new Map<string, string>();
@@ -423,18 +570,47 @@ export const MappingMatrix = memo(function MappingMatrix({
     selectionStore.set(byColumn);
   });
 
-  // Свіжі дії цього малювання — за посиланням: сам `api` не змінюється, тож рядки не перемальовуються через нього.
-  const latest = useRef({ pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode });
+  const [bodyStore] = useState(() => createValueStore<BodyState>({ spec, dragCode: null, dropCode: null }));
   useLayoutEffect(() => {
-    latest.current = { pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode };
+    const now = bodyStore.get();
+    if (now.spec !== spec || now.dragCode !== dragCode || now.dropCode !== dropCode) {
+      bodyStore.set({ spec, dragCode, dropCode });
+    }
+  });
+
+  const [specStore] = useState(() => createValueStore<DatasetSpec>(spec));
+  useLayoutEffect(() => specStore.set(spec));
+
+  // Вибір колонок прапорцями. Колонку, якої вже немає в описі, з вибору прибираємо.
+  const [checks] = useState(() => createValueStore<CheckedColumns>(NoChecked));
+  const anchor = useRef<string | null>(null);
+  useLayoutEffect(() => checks.set(pruneChecked(checks.get(), spec.columns)), [checks, spec.columns]);
+
+  // Свіжі дії цього малювання — за посиланням: сам `api` не змінюється, тож рядки не перемальовуються через нього.
+  const latest = useRef({ pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode, spec });
+  useLayoutEffect(() => {
+    latest.current = { pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode, spec };
   });
   const api = useMemo<RowApi>(
     () => ({
       pick: (cell, keys) => latest.current.pick(cell, keys),
-      cellKey: (event, row, source) => latest.current.cellKey(event, row, source),
+      cellKey: (event, code, source) => latest.current.cellKey(event, code, source),
       updateKind: (columnCode, kind) => latest.current.onUpdateColumn(columnCode, { kind }),
-      move: (columnCode, toIndex) => latest.current.onMoveColumn(columnCode, toIndex),
+      step: (columnCode, delta) => {
+        const at = latest.current.spec.columns.findIndex((column) => column.code === columnCode);
+        if (at >= 0) {
+          latest.current.onMoveColumn(columnCode, at + delta);
+        }
+      },
       remove: (columnCode) => latest.current.onRemoveColumn(columnCode),
+      check: (code, on, shift) => {
+        checks.set(applyCheck(checks.get(), latest.current.spec.columns, anchor.current, code, on, shift));
+        anchor.current = code;
+      },
+      checkAll: (on) => {
+        checks.set(on ? allChecked(latest.current.spec.columns) : NoChecked);
+        anchor.current = null;
+      },
       dragStart: (event, columnCode) => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', columnCode);
@@ -442,84 +618,85 @@ export const MappingMatrix = memo(function MappingMatrix({
       },
       dragEnd: () => {
         setDragCode(null);
-        setDropRow(null);
+        setDropCode(null);
       },
-      dragOver: (event, row) => {
+      dragOver: (event, code) => {
         if (latest.current.dragCode !== null) {
           event.preventDefault();
-          setDropRow(row);
+          setDropCode(code);
         }
       },
-      drop: (event, row) => {
+      drop: (event, code) => {
         const moved = latest.current.dragCode;
         if (moved !== null) {
           event.preventDefault();
-          latest.current.onMoveColumn(moved, row);
+          const to = latest.current.spec.columns.findIndex((column) => column.code === code);
+          if (to >= 0) {
+            latest.current.onMoveColumn(moved, to);
+          }
+
           setDragCode(null);
-          setDropRow(null);
+          setDropCode(null);
         }
       },
     }),
-    [],
+    [checks],
   );
 
-  // Таблиця — той самий елемент, доки не змінилися її власні дані: зміна виділення чи стану сторінки її не чіпає.
+  // Оболонка таблиці — той самий елемент, доки не змінилися підписи джерел, режим чи підсвічене джерело: зміна опису
+  // (колонки, відповідності) її не чіпає, а отже не міняє контекст `Table` і не малює комірки заново.
   const table = useMemo(
     () => (
       <Table.ScrollContainer minWidth={480}>
         <Table withTableBorder withColumnBorders verticalSpacing={4} data-dataset-matrix="">
           <Table.Thead>
             <Table.Tr>
+              {bulk && (
+                <Table.Th scope="col" w={40}>
+                  <AllCheck checks={checks} spec={bodyStore} api={api} />
+                </Table.Th>
+              )}
               <Table.Th scope="col">{t('reportDatasets.matrix.column')}</Table.Th>
               <Table.Th scope="col">{t('reportDatasets.matrix.kind')}</Table.Th>
-              {spec.sources.map((_, index) => (
+              {titles.map((title, index) => (
                 <Table.Th
                   key={index}
                   scope="col"
                   {...(highlightSource === index + 1 ? { bg: 'var(--mantine-primary-color-light)', 'data-matrix-picked': '' } : {})}
                 >
-                  {titles[index]}
+                  {title}
                 </Table.Th>
               ))}
               {!readOnly && <Table.Th scope="col">{t('reportDatasets.matrix.actions')}</Table.Th>}
             </Table.Tr>
           </Table.Thead>
-          <Table.Tbody>
-            {spec.columns.map((column, rowIndex) => (
-              <MatrixRow
-                key={column.code}
-                column={column}
-                rowIndex={rowIndex}
-                isLast={rowIndex === spec.columns.length - 1}
-                readOnly={readOnly}
-                maps={spec.sources.map((_, index) => mapOf(spec, { column: column.code, source: index + 1 }))}
-                titles={titles}
-                selection={selectionStore}
-                dropTarget={dragCode !== null && dropRow === rowIndex}
-                api={api}
-              />
-            ))}
-            {spec.columns.length === 0 && (
-              <Table.Tr>
-                <Table.Td colSpan={spec.sources.length + (readOnly ? 2 : 3)}>
-                  <Text size="sm" c="dimmed">
-                    {t('reportDatasets.matrix.noColumns')}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-            )}
-          </Table.Tbody>
-          {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1} onAdd={onAddColumn} />}
+          <MatrixBody
+            store={bodyStore}
+            titles={titles}
+            readOnly={readOnly}
+            bulk={bulk}
+            selection={selectionStore}
+            checks={checks}
+            api={api}
+            onAddColumn={onAddColumn}
+          />
         </Table>
       </Table.ScrollContainer>
     ),
-    [spec, titles, readOnly, highlightSource, dragCode, dropRow, api, selectionStore, onAddColumn],
+    [titles, readOnly, bulk, highlightSource, api, selectionStore, bodyStore, checks, onAddColumn],
   );
 
   return (
     <Stack
       gap="xs"
       ref={root}
+      onKeyDown={(event) => {
+        // Ctrl+A на прапорці колонки — вибрати всі колонки (на клітинках і в полях лишається звичайним).
+        if (bulk && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && event.target instanceof HTMLElement && event.target.closest('[data-matrix-check]') !== null) {
+          event.preventDefault();
+          checks.set(allChecked(spec.columns));
+        }
+      }}
       onCopy={(event) => {
         if (!fromCell(event.target) || cells.length === 0) {
           return;
@@ -541,6 +718,13 @@ export const MappingMatrix = memo(function MappingMatrix({
         }
       }}
     >
+      {bulk && (
+        <Box pos="sticky" top={72} bg="var(--mantine-color-body)" py="xs">
+          <Suspense fallback={null}>
+            <ColumnBulkBar checks={checks} spec={specStore} onRemove={onRemoveColumns} onMove={onMoveColumns} removed={removedNotice ?? null} />
+          </Suspense>
+        </Box>
+      )}
       {table}
       {pasteSkipped > 0 && (
         <Text size="xs" c="statusWarning" role="status" data-matrix-paste-skipped="">

@@ -81,6 +81,34 @@ describe('ApprovalQueueSection', () => {
     expect(calls[0]).toBe('/api/v1/me/approval-queue?limit=50');
   });
 
+  // ✎ fx-live-leftovers-2 (AC-3). Мутація: у `approvalItemTitle` повернути `item.documentKey` замість назви — червоний.
+  it('документ і аркуш - назвами, а не ключем і кодом; без назви - ключ', async () => {
+    show(() => ({
+      status: 200,
+      body: {
+        items: [
+          item({ documentNameL10n: { values: { en: 'Land 2026' } }, sheetNameL10n: { values: { en: 'Stationary equipment' } } }),
+          item({ documentId: 12, documentKey: 'AIR-2026-10', documentNameL10n: null, sheetNameL10n: null }),
+        ],
+        nextCursor: null,
+      },
+    }));
+
+    const named = await waitFor(() => {
+      const el = document.querySelector('[data-approval-document="11"]');
+      expect(el).not.toBeNull();
+
+      return el as HTMLElement;
+    });
+    const title = named.querySelector('[data-approval-title]');
+    expect(title?.textContent).toBe('Land 2026 · Stationary equipment');
+    expect(title?.getAttribute('title')).toBe('AIR-2026-09');
+    expect(named.textContent).not.toContain('AIR-2026-09');
+
+    const unnamed = document.querySelector('[data-approval-document="12"] [data-approval-title]');
+    expect(unnamed?.textContent).toBe('AIR-2026-10 · Stationary');
+  });
+
   it('період - людською назвою, а не сирим ключем', async () => {
     show(() => ({ status: 200, body: { items: [item({})], nextCursor: null } }));
     const card = await waitFor(() => {

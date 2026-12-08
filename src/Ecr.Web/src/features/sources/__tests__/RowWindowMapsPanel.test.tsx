@@ -148,6 +148,9 @@ async function row(id: number): Promise<HTMLElement> {
 
 async function pick(input: HTMLElement | null, option: string): Promise<void> {
   expect(input).not.toBeNull();
+  // Перелік колонок/документів приходить із запиту: поки його немає, поле disabled, і клік по ньому не відкриває список. «Запит
+  // надіслано» (sent) цього не гарантує — чекаємо, доки поле стане доступним, а не лише на indByRole('option') (5 с).
+  await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false));
   fireEvent.click(input as HTMLElement);
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
@@ -324,3 +327,4 @@ describe('RowWindowMapsPanel', () => {
     });
   });
 });
+

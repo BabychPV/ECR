@@ -241,9 +241,14 @@ export function refreshStaleness(
   // опитування, задачу правки не бачив, і Issues/шапка/«Recalculating…» лишались старими до F5. Чип, що вже опитує
   // (задача чи застарілість), запиту не потребує.
   const calcStatusKey = [...summaryKey, 'calc-status'] as const;
-  const calcStatus = queryClient.getQueryData<{ activeJobs?: unknown; resultsStale?: boolean | null }>(calcStatusKey);
+  const calcStatus = queryClient.getQueryData<{ activeJobs?: unknown; resultsStale?: boolean | null; calculatedAt?: string | null }>(calcStatusKey);
+  // ✎ integ-fx-grid-requests AC-1: документ без жодного прогону (`calculatedAt === null`: методологій немає) задачі правки не матиме —
+  // `GET calc-status` на кожну правку йому не потрібен (разом з вікном очікування в `calcStatusPollMs`).
   const calcStatusQuiet =
-    calcStatus !== undefined && !(Array.isArray(calcStatus.activeJobs) && calcStatus.activeJobs.length > 0) && calcStatus.resultsStale !== true;
+    calcStatus !== undefined &&
+    calcStatus.calculatedAt !== null &&
+    !(Array.isArray(calcStatus.activeJobs) && calcStatus.activeJobs.length > 0) &&
+    calcStatus.resultsStale !== true;
   if (becameStale || calcStatusQuiet) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
   if (!becameStale) return;
 

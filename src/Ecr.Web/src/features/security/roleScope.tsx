@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
-import { Badge, Group, MultiSelect, Text, TextInput } from '@mantine/core';
+import { Badge, MultiSelect, Text, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { EcrApiError, apiFetch } from '@/api/client';
 import type { GrantableProject, GrantableSheet, RoleScopeDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import './scopeFields.css';
 
 /**
  * Область дії призначення ролі за проєктами (ФВ-6.14) — спільне для форми
@@ -240,8 +241,9 @@ export function ScopeFields({
   const reversed = typeof from === 'number' && typeof to === 'number' && from > to;
 
   return (
-    <Group align="flex-start" gap="xs" wrap="wrap">
+    <div className="ecr-scope-fields" data-testid="scope-fields">
       <MultiSelect
+        className="ecr-scope-projects"
         label={label(t('security.scopeProjects'))}
         placeholder={narrowing ? undefined : t('security.scopeAllProjects')}
         description={hint}
@@ -250,57 +252,55 @@ export function ScopeFields({
         onChange={(values) => onChange({ ...value, projects: values.map(Number) })}
         searchable
         clearable
-        miw={200}
         error={error}
       />
-      <MultiSelect
-        label={label(t('security.scopeSheets'))}
-        placeholder={value.sheets.length === 0 ? t('security.scopeAllSheets') : undefined}
-        description={
-          !narrowing
-            ? t('security.scopeNarrowingNeedsProjects')
-            : documentRole
-              ? t('security.scopeDocumentRoleHint')
-              : undefined
-        }
-        data={sheetOptions(sheets, value.projects, value.sheets)}
-        value={[...value.sheets]}
-        onChange={(values) => onChange({ ...value, sheets: values })}
-        disabled={!narrowing}
-        searchable
-        clearable
-        miw={180}
-      />
-      <TextInput
-        label={label(t('security.scopePeriodFrom'))}
-        description={t('security.scopePeriodHint')}
-        placeholder={t('security.scopeAllPeriods')}
-        value={value.from}
-        onChange={(event) => onChange({ ...value, from: event.currentTarget.value })}
-        disabled={!narrowing}
-        // ⚠ L9-11: вимкнене поле не валідується (див. `scopeValid`) — і помилки біля нього немає.
-        error={narrowing && from === undefined ? t('security.scopePeriodInvalid') : undefined}
-        miw={140}
-      />
-      <TextInput
-        label={label(t('security.scopePeriodTo'))}
-        description={t('security.scopePeriodHint')}
-        placeholder={t('security.scopeAllPeriods')}
-        value={value.to}
-        onChange={(event) => onChange({ ...value, to: event.currentTarget.value })}
-        disabled={!narrowing}
-        error={
-          !narrowing
-            ? undefined
-            : to === undefined
-              ? t('security.scopePeriodInvalid')
-              : reversed
-                ? t('security.scopePeriodOrder')
+      <div className="ecr-scope-row" data-testid="scope-row">
+        <MultiSelect
+          label={label(t('security.scopeSheets'))}
+          placeholder={value.sheets.length === 0 ? t('security.scopeAllSheets') : undefined}
+          description={
+            !narrowing
+              ? t('security.scopeNarrowingNeedsProjects')
+              : documentRole
+                ? t('security.scopeDocumentRoleHint')
                 : undefined
-        }
-        miw={140}
-      />
-    </Group>
+          }
+          data={sheetOptions(sheets, value.projects, value.sheets)}
+          value={[...value.sheets]}
+          onChange={(values) => onChange({ ...value, sheets: values })}
+          disabled={!narrowing}
+          searchable
+          clearable
+        />
+        <TextInput
+          label={label(t('security.scopePeriodFrom'))}
+          description={t('security.scopePeriodHint')}
+          placeholder={t('security.scopeAllPeriods')}
+          value={value.from}
+          onChange={(event) => onChange({ ...value, from: event.currentTarget.value })}
+          disabled={!narrowing}
+          // ⚠ L9-11: вимкнене поле не валідується (див. `scopeValid`) — і помилки біля нього немає.
+          error={narrowing && from === undefined ? t('security.scopePeriodInvalid') : undefined}
+        />
+        <TextInput
+          label={label(t('security.scopePeriodTo'))}
+          description={t('security.scopePeriodHint')}
+          placeholder={t('security.scopeAllPeriods')}
+          value={value.to}
+          onChange={(event) => onChange({ ...value, to: event.currentTarget.value })}
+          disabled={!narrowing}
+          error={
+            !narrowing
+              ? undefined
+              : to === undefined
+                ? t('security.scopePeriodInvalid')
+                : reversed
+                  ? t('security.scopePeriodOrder')
+                  : undefined
+          }
+        />
+      </div>
+    </div>
   );
 }
 

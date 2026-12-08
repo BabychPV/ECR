@@ -14,6 +14,7 @@ import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatu
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
 import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
+import { noteRunEndRead, noteRunStarted, settleAlreadyRead } from '@/features/grid/sliceReadMarks';
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
@@ -179,17 +180,25 @@ function useRefreshAfterRecalculation(
     const before = last.current;
     last.current = { documentId, signal };
     if (before.documentId !== documentId) runFrom.current = null;
-    if (running > 0 && runFrom.current === null) runFrom.current = lastSavedSeq();
+    if (running > 0 && runFrom.current === null) {
+      runFrom.current = lastSavedSeq();
+      noteRunStarted(documentId, periodKey);
+    }
     if (before.documentId !== documentId || before.signal === null || signal === null || before.signal === signal) return;
     // Лише завершення: задач не лишилось (новий прогін чи зникла задача).
     if (running === 0) {
       clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
       runFrom.current = null;
-      refreshCalcIssues(queryClient, documentId);
-      // ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Emission 24 замість 60 до F5): колонки методологій пише ЦЕЙ прогін, а не
-      // задача формул правки — сітка перечитувала зрізи лише по її кінці (`settleRecalculation`, посеред розрахунку). Кінець
-      // прогону `calc-status` — ще одне перечитування зрізів документа за період (змонтовані — запит, решта — «застарілі»).
-      void invalidateSlicesForPeriods(queryClient, documentId, [periodKey]);
+      // ✎ integ-fx-grid-requests AC-2: `settle` задачі правки вже перечитав зрізи й переліки ПІСЛЯ початку цього прогону (коли
+      // попереду нього прогонів не було) — ті самі запити вдруге не йдуть.
+      if (!settleAlreadyRead(documentId, periodKey)) {
+        refreshCalcIssues(queryClient, documentId);
+        // ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Emission 24 замість 60 до F5): колонки методологій пише ЦЕЙ прогін, а не
+        // задача формул правки — сітка перечитувала зрізи лише по її кінці (`settleRecalculation`, посеред розрахунку). Кінець
+        // прогону `calc-status` — ще одне перечитування зрізів документа за період (змонтовані — запит, решта — «застарілі»).
+        void invalidateSlicesForPeriods(queryClient, documentId, [periodKey]);
+      }
+      noteRunEndRead(documentId, periodKey);
       // ✎ integ-issues-stale-header AC-0: збережена перевірка — знімок «ще перераховується»; після кінця прогону — свіжа.
       revalidateRef.current?.();
     }
@@ -230,7 +239,7 @@ function copyMonths(periodKey: number, copyId: number, data: CalculationIssues |
  * Назви рядків і колонок: зріз таблиці в кеші (сітка його вже читала) — підпис рядка й заголовок колонки; інакше підпис,
  * відомий сітці (рядки «уваги»), «Row N» за номером із сервера, або код.
  */
-function namesFrom(
+export function namesFrom(
   queryClient: QueryClient,
   periodKey: number,
   labels: ReadonlyMap<string, string>,
@@ -245,14 +254,15 @@ function namesFrom(
       const rows = slice(tableInstanceId)?.rows;
       const index = rows?.findIndex((row) => row.rowKey === rowKey) ?? -1;
       const label = index >= 0 ? rows?.[index]?.label : null;
-      if (typeof label === 'string' && label.trim().length > 0) return label;
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);
-      if (known !== undefined) return known;
+      const named = typeof label === 'string' && label.trim().length > 0 ? label : known;
       const ordinal = index >= 0 ? index + 1 : rowNumber;
+      const position = typeof ordinal === 'number' && ordinal > 0 ? t('permits.history.rowPosition', { n: String(ordinal) }) : null;
 
-      return typeof ordinal === 'number' && ordinal > 0
-        ? t('permits.history.rowPosition', { n: String(ordinal) })
-        : rowKeyText(rowKey);
+      // ✎ fx-live-leftovers AC-3: «Row 1 (назва)» — і номер, і назва; лише назва — як було; лише номер — «Row 1».
+      if (named !== undefined) return position === null ? named : `${position} (${named})`;
+
+      return position ?? rowKeyText(rowKey);
     },
     columnName: (tableInstanceId, columnCode) => {
       const column = slice(tableInstanceId)?.columns.find((candidate) => candidate.code === columnCode);

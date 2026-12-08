@@ -48,7 +48,9 @@ function refusal(messageKey: string, detail: string, errorCode = 'ECR-PRD-0409')
   return json({ title: 'Conflict', status: 409, detail, errorCode, correlationId: 'c-1', messageKey }, 409);
 }
 
-function mockServer(options: { refuseDetach?: Response; refuseAttach?: Response } = {}): { calls: Call[]; listReads: () => number } {
+function mockServer(
+  options: { refuseDetach?: Response; refuseAttach?: Response; rows?: unknown[] } = {},
+): { calls: Call[]; listReads: () => number } {
   const calls: Call[] = [];
   let reads = 0;
 
@@ -70,7 +72,7 @@ function mockServer(options: { refuseDetach?: Response; refuseAttach?: Response 
       if (path.endsWith('/api/v1/projects/7/templates')) {
         reads += 1;
 
-        return json(Rows);
+        return json(options.rows ?? Rows);
       }
 
       if (/\/api\/v1\/templates\/15\/versions$/.test(path)) {
@@ -250,6 +252,41 @@ describe('B74 P4: вкладка проєкту «Templates»', () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent ?? '').toContain('Template «HSE» is already in this project.');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  // ✎ fx-live-leftovers-2 (AC-1). Мутація: показувати `everything` без фільтра `isArchived` — червоний.
+  it('архівний шаблон сховано за перемикачем «Show archived»; увімкнено — рядок із позначкою «Archived»', async () => {
+    mockServer({
+      rows: [
+        ...Rows,
+        {
+          projectTemplateId: 4, templateId: 17, templateCode: 'T401', templateNameL10n: { values: { en: 'Old HSE401' } },
+          currentTemplateVersionId: 170, version: '0.1', layout: 'PerMonthCopies', isPrimary: false, documentCount: 0,
+          isArchived: true,
+        },
+      ],
+    });
+    show();
+    await screen.findByTestId('project-templates');
+
+    expect(row('LAND')).toBeTruthy();
+    expect(row('T401')).toBeNull();
+    const toggle = screen.getByRole('switch', { name: '⟦projects.templates.showArchived⟧' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(row('T401')).toBeTruthy());
+    expect(row('T401').getAttribute('data-archived')).toBe('true');
+    expect(within(row('T401')).getByTestId('project-template-archived').textContent).toBe('⟦projects.templates.archivedBadge⟧');
+    expect(row('LAND').getAttribute('data-archived')).toBe('false');
+  });
+
+  it('без архівних шаблонів перемикача немає', async () => {
+    mockServer();
+    show();
+    await screen.findByTestId('project-templates');
+
+    expect(screen.queryByTestId('project-templates-show-archived')).toBeNull();
   });
 
   it('лише перегляд (архів або немає прав): перелік є, «Add template» і «Detach» немає', async () => {

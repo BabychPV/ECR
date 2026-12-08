@@ -1,0 +1,130 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { signIn } from './multiSheet';
+import { arrange, createEditor, Editor, editorContext, type Arranged } from './missingInputsFixture';
+
+/**
+ * ✎ integ-fx-grid-requests (картка doc-header-banner-jump, A-10 тестера full-1206): (1) банер помилки збереження НЕ зсуває сітку
+ * (було +58 px); (2) відкритий інспектор на 1366 не переносить шапку документа в 3 рядки й не прибирає рядок статусу під сіткою.
+ * Цифри — у виводі тесту. Запуск: workflow `e2e-stand` з `grep: docHeaderBannerJump`. Знімки — у `DOCWF_SHOTS` (локально).
+ * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard).
+ */
+test.describe.configure({ timeout: 300_000 });
+
+const cellAt = (page: Page, col: number, row: number) =>
+  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['DOCWF_SHOTS'];
+  if (dir === undefined || dir.length === 0) return;
+  mkdirSync(dir, { recursive: true });
+  for (const width of [1366, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(dir, `${name}-${String(width)}.png`) });
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.waitForTimeout(300);
+}
+
+const gridTop = async (page: Page): Promise<number> => Math.round((await page.locator('revo-grid').first().boundingBox())!.y * 10) / 10;
+
+async function arranged(page: Page, browser: import('@playwright/test').Browser, created: { roleId: number; userId: number }): Promise<Arranged> {
+  const ids = await createEditor(page, browser);
+  created.roleId = ids.roleId;
+  created.userId = ids.userId;
+  const editor = await editorContext(browser, Editor.password);
+  try {
+    return await arrange(page, editor.request);
+  } finally {
+    await editor.close();
+  }
+}
+
+test('doc-header-banner-jump: the save-error banner does not move the grid (A-10)', async ({ page, browser }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    await page.goto(`/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`);
+    await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(1_500);
+    const before = await gridTop(page);
+    await shot(page, 'banner-before-error');
+
+    await page.route('**/api/v1/documents/*/cells', (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 400, contentType: 'application/problem+json', json: { type: 'about:blank', title: 'Refused', status: 400, detail: 'The server refused the edit', code: 'ECR-VAL-0400' } })
+        : route.continue(),
+    );
+    await cellAt(page, 0, 0).click();
+    await page.keyboard.type('9');
+    await page.keyboard.press('Enter');
+    const banner = page.locator('[data-testid="notice-save-error"], [role="alert"]:has-text("not saved"), [role="alert"]:has-text("Refused")').first();
+    await expect(banner, 'банер помилки збереження не з\'явився').toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+    const after = await gridTop(page);
+    console.log(`A-10 save-error banner: grid top before=${String(before)} after=${String(after)} shift=${String(Math.abs(after - before))}px`);
+    await shot(page, 'banner-after-error');
+    expect(Math.abs(after - before), 'банер помилки збереження зсунув сітку').toBeLessThanOrEqual(1);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});
+
+test('doc-header-banner-jump: the open inspector at 1366 keeps the document header compact and the grid status row (A-10)', async ({ page, browser }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
+    const measure = async (): Promise<{ headRow: number; toolbar: number; lines: number; grid: number; hint: number; hintShown: boolean }> =>
+      page.evaluate(() => {
+        const rect = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect();
+        const height = (selector: string): number => Math.round((rect(selector)?.height ?? -1) * 10) / 10;
+        const grid = rect('revo-grid')?.top ?? -1;
+        // Рядки шапки = різні верхи прямих дітей рядка шапки й панелі дій (ряд кнопок/чипів, що переноситься).
+        const tops = new Set<number>();
+        for (const el of document.querySelectorAll('[data-testid="document-toolbar"] [data-testid="document-status"] > *, [data-testid="document-toolbar"] [data-testid="document-actions"], .ecr-doc-headrow > *')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) tops.add(Math.round(r.top / 8));
+        }
+        const hint = document.querySelector('[data-grid-key-hint] .ecr-keyhint-text');
+
+        return {
+          headRow: height('.ecr-doc-headrow'),
+          toolbar: height('[data-testid="document-toolbar"]'),
+          lines: tops.size,
+          grid: Math.round(grid * 10) / 10,
+          hint: Math.round(hint?.getBoundingClientRect().width ?? 0),
+          hintShown: hint !== null && hint.getBoundingClientRect().width > 0,
+        };
+      });
+
+    await page.goto(url);
+    await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(1_500);
+    const closed = await measure();
+    await shot(page, 'inspector-closed');
+
+    await page.goto(`${url}&panel=issues`);
+    await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(1_500);
+    const open = await measure();
+    await shot(page, 'inspector-open');
+    console.log(`A-10 inspector 1366: closed=${JSON.stringify(closed)} open=${JSON.stringify(open)} gridTopShift=${String(Math.abs(open.grid - closed.grid))}px`);
+
+    // Шапка з інспектором (1366): рядок стану + рядок дій = два рядки (було три), підказка клавіш під сіткою видима й не порожня.
+    const lineHeight = 36;
+    expect(open.toolbar, 'шапка документа з інспектором вища за два рядки').toBeLessThanOrEqual(2 * lineHeight + 8);
+    expect(open.hintShown, 'підказка клавіш зникла при відкритому інспекторі').toBe(true);
+    expect(open.hint, 'підказка клавіш обрізана до нуля').toBeGreaterThan(120);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});

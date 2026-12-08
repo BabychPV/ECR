@@ -35,17 +35,30 @@ export function getCalcStatus(documentId: number, periodKey: number): Promise<Do
  */
 export const AwaitRecalcAfterSaveMs = 20_000;
 
-/** Інтервал опитування `calc-status`: `false` — не опитувати. */
+/**
+ * ✎ integ-fx-grid-requests AC-1: вікно очікування задачі правки (`AwaitRecalcAfterSaveMs`) закривається, щойно побачено задачу
+ * ПІСЛЯ цього збереження (далі — за задачами й застарілістю), а в документі, який ще жодного разу не рахувався
+ * (`calculatedAt === null`: методологій немає чи прогону не було), не відкривається взагалі — раніше кожна правка
+ * коштувала ~7 зайвих `GET calc-status` за 20 с.
+ *
+ * @param jobSeenFor Момент збереження, після якого вже бачили задачу (`null` — ні).
+ * @returns Інтервал опитування `calc-status`; `false` — не опитувати.
+ */
 export function calcStatusPollMs(
   data: DocumentCalcStatus | undefined,
   localActive: boolean,
   savedAt: number | null,
   now: number,
+  jobSeenFor: number | null = null,
 ): number | false {
   if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusPollMs;
-  if (savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs) return CalcStatusPollMs;
+  const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
+  if (awaiting) return CalcStatusPollMs;
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
+
+/** Документ → момент збереження, після якого `calc-status` уже показував задачу (`calcStatusPollMs`, `jobSeenFor`). */
+const jobSeenAfterSave = new Map<number, number>();
 
 /** ✎ DOCUX L4: стан розрахунку документа із сервера; опитується, поки є задача або результати застарілі. */
 export function useDocumentCalcStatus(documentId: number, periodKey: number, localActive: boolean): DocumentCalcStatus | undefined {
@@ -53,7 +66,13 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
     retry: false,
-    refetchInterval: (state) => calcStatusPollMs(validCalcStatus(state.state.data), localActive, lastSavedAtOf(documentId), Date.now()),
+    refetchInterval: (state) => {
+      const data = validCalcStatus(state.state.data);
+      const savedAt = lastSavedAtOf(documentId);
+      if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
+
+      return calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSave.get(documentId) ?? null);
+    },
   });
 
   return validCalcStatus(query.data);

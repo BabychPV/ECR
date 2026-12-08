@@ -254,6 +254,8 @@ export function UserAccessEditor({
       // його — не весь діалог (`Modal`'s власний Escape інакше спрацював
       // би раніше за capture-обробник нижче, дивись коментар вище).
       closeOnEscape={!rolesOpened}
+      // fx-security-ux AC-0: три поля ряду (аркуші, період від/до) вміщаються в одну лінію лише в широкому діалозі.
+      size="lg"
     >
       {/* ⛔ lane 1: capture-обробники на ОБГОРТЦІ — щоб побачити клік/Escape
           РАНІШЕ за Save/Cancel і за сам `MultiSelect`. Клік усередині поля

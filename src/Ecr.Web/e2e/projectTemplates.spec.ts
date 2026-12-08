@@ -245,4 +245,52 @@ test.describe('B74 project templates', () => {
     await expect(row).toBeVisible({ timeout: 60_000 });
     await expect(row.locator('[data-column="template"]')).toHaveText(second.code);
   });
+
+  // ✎ fx-live-leftovers-2 (AC-1, live 07.12: майстер пропонував архівний T401 і давав сирий GUID): архівний шаблон
+  // проєкту — `isArchived`; вкладка Templates ховає його за перемикачем, майстер не пропонує.
+  test('B74: archived project template is hidden behind Show archived and not offered by the new document wizard', async ({ page }) => {
+    await signIn(page);
+    const stamp = String(Date.now());
+    const primary = await publishedTemplate(page, `E2EB74G${stamp}`, 'General sheet');
+    const archived = await publishedTemplate(page, `E2EB74A${stamp}`, 'Archived sheet');
+    const projectCode = `E2EB74Prj${stamp}`;
+    const projectId = await projectWith(page, projectCode, primary);
+    await ok(
+      await page.request.post(`/api/v1/projects/${String(projectId)}/templates`, { data: { templateVersionId: archived.versionId } }),
+      'приєднання шаблону',
+    );
+    await ok(await page.request.post(`/api/v1/templates/${String(archived.templateId)}/archive`), 'архівування шаблону');
+
+    const rows = await ok<{ templateId: number; isArchived?: boolean }[]>(
+      await page.request.get(`/api/v1/projects/${String(projectId)}/templates`),
+      'шаблони проєкту',
+    );
+    expect(rows.find((item) => item.templateId === archived.templateId)?.isArchived).toBe(true);
+    expect(rows.find((item) => item.templateId === primary.templateId)?.isArchived).toBe(false);
+
+    await page.goto(`/projects/${String(projectId)}/templates`);
+    const section = page.locator('[data-project-section="templates"]');
+    await expect(section.locator(`[data-project-template="${primary.code}"]`)).toBeVisible({ timeout: 60_000 });
+    await expect(section.locator(`[data-project-template="${archived.code}"]`)).toHaveCount(0);
+    // ⚠ Вхід Mantine Switch візуально прихований (поза вікном) — клік по підпису, стан — за роллю.
+    await section.getByText('Show archived templates', { exact: true }).click();
+    await expect(section.getByRole('switch', { name: 'Show archived templates' })).toBeChecked();
+    const archivedRow = section.locator(`[data-project-template="${archived.code}"]`);
+    await expect(archivedRow).toBeVisible({ timeout: 30_000 });
+    await expect(archivedRow.getByTestId('project-template-archived')).toHaveText('Archived');
+
+    // Майстер: лишився один шаблон проєкту — він і обраний, архівного серед варіантів немає.
+    await page.goto(`/?projectId=${String(projectId)}`);
+    await page.getByRole('button', { name: /^New document$/ }).click();
+    const dialog = page.getByRole('dialog', { name: /New document/ });
+    await dialog.getByRole('textbox', { name: /^Project/ }).click();
+    await page.getByRole('listbox', { name: /Project/ }).getByRole('option', { name: projectCode, exact: true }).click();
+    await dialog.getByRole('button', { name: /^Next$/ }).click();
+    const templateField = dialog.getByRole('textbox', { name: /^Template/ });
+    await expect(templateField).toHaveValue(new RegExp(`^${primary.code}`), { timeout: 60_000 });
+    await templateField.click();
+    const options = page.getByRole('listbox', { name: /Template/ }).getByRole('option');
+    await expect(options).toHaveCount(1);
+    await expect(options.filter({ hasText: archived.code })).toHaveCount(0);
+  });
 });

@@ -220,6 +220,85 @@ export function removeColumn(spec: DatasetSpec, code: string): DatasetSpec {
   return { ...spec, columns: spec.columns.filter((column) => column.code !== code), sources };
 }
 
+/**
+ * Прибирає кілька колонок разом з їхніми відповідностями за один прохід (а не N разів по `removeColumn`: на 500+
+ * колонках це N копій усіх карт відповідностей). Коди порівнюються без регістру, як усюди в описі.
+ */
+export function removeColumns(spec: DatasetSpec, codes: Iterable<string>): DatasetSpec {
+  const drop = new Set<string>();
+  for (const code of codes) {
+    drop.add(code.toLowerCase());
+  }
+
+  if (!spec.columns.some((column) => drop.has(column.code.toLowerCase()))) {
+    return spec;
+  }
+
+  const sources = spec.sources.map((source) => {
+    const keys = Object.keys(source.map);
+    if (!keys.some((key) => drop.has(key.toLowerCase()))) {
+      return source;
+    }
+
+    const map: DatasetSourceSpec['map'] = {};
+    for (const key of keys) {
+      const item = source.map[key];
+      if (item !== undefined && !drop.has(key.toLowerCase())) {
+        map[key] = item;
+      }
+    }
+
+    return { ...source, map };
+  });
+  return { ...spec, columns: spec.columns.filter((column) => !drop.has(column.code.toLowerCase())), sources };
+}
+
+/** Куди зсунути вибрані колонки: на одне місце чи до краю переліку. */
+export type ColumnShift = 'up' | 'down' | 'start' | 'end';
+
+/**
+ * Зсуває вибрані колонки разом, зберігаючи їхній взаємний порядок. «Вгору/вниз» — на одне місце (блок, що вже впирається
+ * в край, стоїть), «на початок/в кінець» — стискає вибране до краю переліку.
+ */
+export function moveColumns(spec: DatasetSpec, codes: Iterable<string>, shift: ColumnShift): DatasetSpec {
+  const picked = new Set<string>();
+  for (const code of codes) {
+    picked.add(code.toLowerCase());
+  }
+
+  const isPicked = (column: DatasetColumnSpec): boolean => picked.has(column.code.toLowerCase());
+  const before = spec.columns;
+  let columns: DatasetColumnSpec[];
+  if (shift === 'start' || shift === 'end') {
+    const chosen = before.filter(isPicked);
+    const rest = before.filter((column) => !isPicked(column));
+    columns = shift === 'start' ? [...chosen, ...rest] : [...rest, ...chosen];
+  } else {
+    columns = [...before];
+    if (shift === 'up') {
+      for (let at = 1; at < columns.length; at += 1) {
+        const current = columns[at];
+        const previous = columns[at - 1];
+        if (current !== undefined && previous !== undefined && isPicked(current) && !isPicked(previous)) {
+          columns[at - 1] = current;
+          columns[at] = previous;
+        }
+      }
+    } else {
+      for (let at = columns.length - 2; at >= 0; at -= 1) {
+        const current = columns[at];
+        const next = columns[at + 1];
+        if (current !== undefined && next !== undefined && isPicked(current) && !isPicked(next)) {
+          columns[at + 1] = current;
+          columns[at] = next;
+        }
+      }
+    }
+  }
+
+  return columns.every((column, at) => column === before[at]) ? spec : { ...spec, columns };
+}
+
 /** Переставляє колонку на місце `toIndex` (порядок колонок — порядок у вʼюсі). */
 export function moveColumn(spec: DatasetSpec, code: string, toIndex: number): DatasetSpec {
   const from = spec.columns.findIndex((column) => column.code === code);

@@ -94,6 +94,52 @@ public sealed class RequiredInputsApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ fx-live-leftovers-2 (AC-2): поле, яке читає скрипт, несе назву колонки таблиці прив'язки (<c>nameL10n</c>), а не
+    /// лише код; коду без колонки — <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутація: у <c>ListDerivedRequiredInputsHandler</c> передати <c>null</c> замість <c>names.GetValueOrDefault</c> — червоне.
+    /// </remarks>
+    [Fact]
+    [Trait("Requirement", "D-578")]
+    public async Task AC2_виведені_входи_несуть_назву_колонки()
+    {
+        var s = await ArrangeAsync();
+        var methodologist = await UserAsync(s, ["Calculation.View", "Calculation.ManageRequiredInputs"], denyColumn: null);
+
+        int scriptVersionId;
+        string header;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var at = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+            var script = new MethodologyVersion(s.MethodologyId, "2.0", CalculationLevel.Configuration, 1, at, MethodologyEngine.Script);
+            db.MethodologyVersions.Add(script);
+            await db.SaveChangesAsync();
+            db.MethodologyReadFields.AddRange(
+                new MethodologyReadField(script.Id, MethodologyReadField.RecordedMarker, otherMonths: false),
+                new MethodologyReadField(script.Id, s.RequiredCode, otherMonths: false),
+                new MethodologyReadField(script.Id, "NOT_A_COLUMN_X", otherMonths: false));
+            await db.SaveChangesAsync();
+            scriptVersionId = script.Id;
+            header = (await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == s.RequiredColumn)).HeaderL10n.Get("en")!;
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, methodologist);
+        var body = await GetJsonAsync(client, DerivedUri(s.MethodologyId, scriptVersionId));
+        Assert.Equal("available", body.GetProperty("status").GetString());
+        var fields = body.GetProperty("fields").EnumerateArray().ToList();
+
+        var known = Assert.Single(fields, f => f.GetProperty("fieldCode").GetString() == s.RequiredCode);
+        Assert.Equal(header, known.GetProperty("nameL10n").GetProperty("values").GetProperty("en").GetString());
+
+        var unknown = Assert.Single(fields, f => f.GetProperty("fieldCode").GetString() == "NOT_A_COLUMN_X");
+        Assert.True(
+            !unknown.TryGetProperty("nameL10n", out var none) || none.ValueKind == JsonValueKind.Null,
+            unknown.ToString());
+    }
+
     private static Uri RequiredUri(long documentId, long instanceId)
         => new($"/api/v1/documents/{Num(documentId)}/tables/{Num(instanceId)}/required-inputs", UriKind.Relative);
 

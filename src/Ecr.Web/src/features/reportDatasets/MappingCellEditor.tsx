@@ -1,5 +1,5 @@
 import { memo, useMemo, type JSX } from 'react';
-import { Alert, Button, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { useJoinColumns, useJoinTargetColumns } from './api';
 import type { DatasetColumnSpec, DatasetMapSpec, DatasetSourceColumn, DatasetSourceSpec } from './draftModel';
@@ -103,6 +103,14 @@ function MappingCellEditorBody({
 
   return (
     <Stack gap="sm">
+      {/* «Очистити» стоїть над полями: випадні списки нижче розкриваються вниз і не накривають кнопку. */}
+      {!readOnly && kind !== 'None' && (
+        <Group>
+          <Button variant="default" size="xs" onClick={() => onChange(null)}>
+            {t('reportDatasets.map.clear')}
+          </Button>
+        </Group>
+      )}
       <Select
         label={t('reportDatasets.map.kind')}
         allowDeselect={false}
@@ -240,11 +248,6 @@ function MappingCellEditorBody({
         </Alert>
       )}
 
-      {!readOnly && kind !== 'None' && (
-        <Button variant="default" size="xs" onClick={() => onChange(null)}>
-          {t('reportDatasets.map.clear')}
-        </Button>
-      )}
     </Stack>
   );
 }

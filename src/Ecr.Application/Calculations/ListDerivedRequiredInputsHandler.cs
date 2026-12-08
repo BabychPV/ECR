@@ -19,7 +19,8 @@ namespace Ecr.Application.Calculations;
 public sealed class ListDerivedRequiredInputsHandler(
     IMethodologyStore methodologies,
     IMethodologyDraftStore drafts,
-    ListMethodologyRequiredInputsHandler declared)
+    ListMethodologyRequiredInputsHandler declared,
+    ICalculationBindingStore bindings)
 {
     /// <summary>Виведені вимоги версії.</summary>
     /// <param name="methodologyVersionId">Версія.</param>
@@ -50,16 +51,27 @@ public sealed class ListDerivedRequiredInputsHandler(
             .GroupBy(m => m.ColumnCode!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Severity, StringComparer.OrdinalIgnoreCase);
 
+        // ✎ fx-live-leftovers-2 (AC-2): назва колонки — з таблиць, до яких прив'язано методологію (поля скрипта — колонки
+        // власної таблиці); коду без колонки назви немає (клієнт показує код).
+        var read = fields.Where(f => f.FieldCode.Length > 0).ToList();
+        var tables = (await bindings.ListAsync(version.MethodologyId, ct).ConfigureAwait(false))
+            .Select(b => b.TableDefId)
+            .Distinct()
+            .ToList();
+        var names = await bindings
+            .ListColumnNamesAsync(tables, [.. read.Select(f => f.FieldCode)], ct)
+            .ConfigureAwait(false);
+
         return new DerivedRequiredInputsDto(
             methodologyVersionId,
             DerivedRequiredInputsStatus.Available,
             [
-                .. fields
-                    .Where(f => f.FieldCode.Length > 0)
+                .. read
                     .OrderBy(f => f.FieldCode, StringComparer.OrdinalIgnoreCase)
                     .Select(f => new DerivedRequiredInputDto(
                         f.FieldCode, f.OtherMonths, InScope: !f.OtherMonths,
-                        exceptions.TryGetValue(f.FieldCode, out var severity) ? severity : null)),
+                        exceptions.TryGetValue(f.FieldCode, out var severity) ? severity : null,
+                        names.GetValueOrDefault(f.FieldCode))),
             ]);
     }
 }
@@ -78,7 +90,16 @@ public sealed record DerivedRequiredInputsDto(int MethodologyVersionId, string S
 /// Виняток методолога з переліку вимог: <c>Block</c>/<c>Warn</c>/<c>Optional</c>; <c>null</c> — виняток не заведено (вимога
 /// діє як Block для подання).
 /// </param>
-public sealed record DerivedRequiredInputDto(string FieldCode, bool OtherMonths, bool InScope, RequiredInputSeverity? ExceptionSeverity);
+/// <param name="NameL10n">
+/// ✎ fx-live-leftovers-2 (AC-2): назва колонки (заголовок колонки таблиці прив'язки); <c>null</c> — колонки з таким кодом
+/// немає (показується код). Адитивне поле.
+/// </param>
+public sealed record DerivedRequiredInputDto(
+    string FieldCode,
+    bool OtherMonths,
+    bool InScope,
+    RequiredInputSeverity? ExceptionSeverity,
+    Ecr.Domain.ValueObjects.LocalizedText? NameL10n = null);
 
 /// <summary>Стани <see cref="DerivedRequiredInputsDto.Status"/>.</summary>
 public static class DerivedRequiredInputsStatus

@@ -150,6 +150,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             x.a.SubmittedByUserId,
             x.a.CurrentStepId,
             OwnerUserId = x.d.CreatedByUserId,
+            DocumentNameL10n = x.d.NameL10n,
         });
 
         // RS: у складі має бути САМЕ цей рядок — оригінал (без копій) або копія за її Id.
@@ -189,6 +190,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 x.CurrentStepId,
                 x.DocumentTemplateId,
                 x.OwnerUserId,
+                x.DocumentNameL10n,
                 SubmittedByDisplayName = db.Users
                     .Where(u => u.Id == x.SubmittedByUserId)
                     .Select(u => u.DisplayName)
@@ -214,6 +216,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 SheetCopyId = x.SheetCopyId,
                 DocumentTemplateId = x.DocumentTemplateId,
                 DocumentOwnerUserId = x.OwnerUserId,
+                DocumentNameL10n = x.DocumentNameL10n,
             }),
         ];
     }

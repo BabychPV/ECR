@@ -58,6 +58,23 @@ describe('useHeldWhileEditing', () => {
     expect(result.current).toBe(refetched);
   });
 
+  it('AC-4: редактор закрито після коміту — нові рядки віддаються до спливу опитування, комірка не «повертається» до старого', async () => {
+    const { container, close } = gridWithEditor();
+    const first = [{ QTY: '10' }];
+    const { result, rerender } = renderHook(({ rows }) => useHeldWhileEditing(rows, () => container), { initialProps: { rows: first } });
+    // Коміт «100»: у сховищі правка — рядки нові, але редактор ще в DOM.
+    const committed = [{ QTY: '100' }];
+    rerender({ rows: committed });
+    expect(result.current).toBe(first);
+
+    await act(async () => {
+      close();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(committed);
+  });
+
   it('редактор закритий — нові рядки одразу', () => {
     const container = document.createElement('div');
     const { result, rerender } = renderHook(({ rows }) => useHeldWhileEditing(rows, () => container), { initialProps: { rows: [1] } });

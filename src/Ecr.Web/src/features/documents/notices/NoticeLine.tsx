@@ -24,7 +24,7 @@ export function NoticeLine(): JSX.Element | null {
   const more = notices.length - shown.length;
 
   return (
-    <section className="ecr-notice-line" aria-label={t('document.notices.lineLabel')} data-testid="document-notice-line" data-notice-top={top.id}>
+    <section className="ecr-notice-line" aria-label={t('document.notices.lineLabel')} data-testid="document-notice-line" data-notice-top={top.id} data-floating={blocking.length > 0 ? 'true' : undefined}>
       <div className="ecr-notice-top ecr-notice-list">
         {shown.map((notice) => (
           <div key={notice.id} data-notice-shown={notice.id}>

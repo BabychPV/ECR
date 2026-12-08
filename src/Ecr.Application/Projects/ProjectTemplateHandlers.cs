@@ -30,6 +30,10 @@ namespace Ecr.Application.Projects;
 /// ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; <c>null</c> — без ліміту. <c>DocumentCount</c> читача, що
 /// бачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).
 /// </param>
+/// <param name="IsArchived">
+/// ✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (<c>cfg.Template.IsActive = 0</c>) — майстер нового документа його не
+/// пропонує (створення однаково відмовило б <c>ECR-TMPL-0409</c>), вкладка Templates ховає його за перемикачем. Адитивне.
+/// </param>
 public sealed record ProjectTemplateDto(
     int ProjectTemplateId,
     int TemplateId,
@@ -41,12 +45,13 @@ public sealed record ProjectTemplateDto(
     bool IsPrimary,
     int DocumentCount,
     bool SingleDocumentPerProject,
-    int? MaxDocumentsPerProject = null)
+    int? MaxDocumentsPerProject = null,
+    bool IsArchived = false)
 {
     internal static ProjectTemplateDto From(ProjectTemplateRow row) => new(
         row.ProjectTemplateId, row.TemplateId, row.TemplateCode, row.TemplateNameL10n, row.CurrentTemplateVersionId,
         row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject,
-        row.MaxDocumentsPerProject);
+        row.MaxDocumentsPerProject, row.IsArchived);
 }
 
 /// <summary>

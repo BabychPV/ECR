@@ -13,6 +13,7 @@ import { formatTime } from '@/shared/format';
 import { QueuedPollSteps, randomJittered, stepOf } from '@/shared/polling/pollBackoff';
 import { invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCache';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
+import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
@@ -46,6 +47,9 @@ const SettledJobsLimit = 256;
 const pendingRecalculations = new Map<string, Map<string, number>>();
 let recalculationSeq = 0;
 
+/** Коли задачу правки поставлено (`Date.now()`), за її id — для `runEndAlreadyRead` (AC-2); знімається при `settle`. */
+const jobRegisteredAt = new Map<string, number>();
+
 /**
  * PERF-16: стеля очікуваних задач. Запис знімається лише коли задача завершилась, а слідкувач, що здався
  * (довга черга, обрив), лишав його назавжди — у вкладці, відкритій днями, мапа росла б із кожною правкою.
@@ -64,6 +68,14 @@ function registerRecalculation(jobId: string, documentId: number, periodKey: num
   const key = `${documentId}:${periodKey}`;
   const jobs = pendingRecalculations.get(key) ?? new Map<string, number>();
   if (!jobs.has(jobId)) jobs.set(jobId, (recalculationSeq += 1));
+  if (!jobRegisteredAt.has(jobId)) {
+    jobRegisteredAt.set(jobId, Date.now());
+    while (jobRegisteredAt.size > SettledJobsLimit) {
+      const oldest = jobRegisteredAt.keys().next();
+      if (oldest.done === true) break;
+      jobRegisteredAt.delete(oldest.value);
+    }
+  }
   pruneJobs(jobs);
   pendingRecalculations.set(key, jobs);
   while (pendingRecalculations.size > PendingKeysLimit) {
@@ -148,12 +160,21 @@ export function settleRecalculation(
     const known = writtenPeriods !== undefined && writtenPeriods !== null && writtenPeriods.length > 0;
     // Невраховані старіші задачі (olderPending) знають про період правки лише те, що він міг змінитися.
     const periods = known ? (olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
-    void invalidateSlicesForPeriods(queryClient, documentId, periods);
-    // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
-    // ✎ integ-fx-grid-freshness AC-1: … якщо прогону методологій, що їх перепише, не видно в `calc-status`: його кінець сам
-    // перечитує переліки і зрізи (`useDocumentIssues`) — тут вони ще проміжні (запит на правку менше, а не більше).
-    if (!methodologyRunAhead(queryClient, documentId, periodKey)) refreshCalcIssues(queryClient, documentId);
+    const runAhead = methodologyRunAhead(queryClient, documentId, periodKey);
+    const registeredAt = jobRegisteredAt.get(jobId) ?? null;
+    // ✎ integ-fx-grid-requests AC-2: прогін методологій, що стартував ПІСЛЯ постановки цієї задачі, вже закінчився і перечитав зрізи
+    // того самого періоду (`useDocumentIssues`) — другий раз ті самі запити не потрібні (ні зрізи, ні переліки).
+    const alreadyRead = !runAhead && periods.every((period) => period === periodKey) && runEndAlreadyRead(documentId, periodKey, registeredAt);
+    if (!alreadyRead) {
+      void invalidateSlicesForPeriods(queryClient, documentId, periods);
+      noteSettleRead(documentId, periodKey, runAhead);
+      // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
+      // ✎ integ-fx-grid-freshness AC-1: … якщо прогону методологій, що їх перепише, не видно в `calc-status`: його кінець сам
+      // перечитує переліки і зрізи (`useDocumentIssues`) — тут вони ще проміжні (запит на правку менше, а не більше).
+      if (!runAhead) refreshCalcIssues(queryClient, documentId);
+    }
   }
+  jobRegisteredAt.delete(jobId);
   return true;
 }
 
@@ -165,7 +186,7 @@ export function methodologyRunAhead(queryClient: QueryClient, documentId: number
   const query = queryClient.getQueryCache().find({ queryKey: ['document', documentId, periodKey, 'calc-status'], exact: true });
   const jobs = (query?.state.data as { activeJobs?: unknown } | undefined)?.activeJobs;
 
-  return query !== undefined && query.getObserversCount() > 0 && Array.isArray(jobs) && jobs.length > 0;
+  return query !== undefined && query.isActive() && Array.isArray(jobs) && jobs.length > 0;
 }
 
 /** Скільки разів фоновий слідкувач питає про задачу (2 с * 60 = 2 хв). */

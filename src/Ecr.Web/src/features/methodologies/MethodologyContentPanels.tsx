@@ -23,6 +23,7 @@ import type {
 } from '@/api/types';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
+import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Hint } from '@/shared/ui/Hint';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -91,6 +92,23 @@ function severityLabel(severity: RequiredInputSeverity): string {
  * діє. Автоматичного переліку немає (скрипт не скомпілювався чи поля не записано) — попередження; формульна версія —
  * секції немає.
  */
+/**
+ * ✎ fx-live-leftovers-2 (AC-2): поле скрипта — назвою колонки (`nameL10n`), код дрібно поруч; без назви (колонки з таким
+ * кодом немає або старіший сервер) — лише код, як доти.
+ */
+function DerivedFieldLabel({ code, name }: { code: string; name: string }): JSX.Element {
+  if (name.length === 0 || name === code) return <>{code}</>;
+
+  return (
+    <>
+      {name}{' '}
+      <Text span size="xs" c="dimmed">
+        ({code})
+      </Text>
+    </>
+  );
+}
+
 function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: number; versionId: number }): JSX.Element | null {
   const derived = useQuery({
     queryKey: queryKeys.methodologies.derivedInputs(versionId),
@@ -119,7 +137,9 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
             <Table.Tbody>
               {derived.data.fields.map((field) => (
                 <Table.Tr key={field.fieldCode}>
-                  <Table.Td>{field.fieldCode}</Table.Td>
+                  <Table.Td data-derived-field={field.fieldCode}>
+                    <DerivedFieldLabel code={field.fieldCode} name={localized(field.nameL10n)} />
+                  </Table.Td>
                   <Table.Td>
                     {!field.inScope
                       ? t('methodologies.derivedOtherMonths')

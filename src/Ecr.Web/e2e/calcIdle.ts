@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type APIResponse } from '@playwright/test';
 
 /**
  * ✎ b48 (флейк ECR-SUB-4221): правка/перейменування/новий рядок ставлять тихий автоперерахунок із затримкою (~20 с), і
@@ -24,3 +24,26 @@ export async function waitCalcIdle(
     )
     .toBe('idle');
 }
+
+/**
+ * ✎ fx-test-flakes (liveStatus.spec.ts:227, ECR-SUB-4221 «being recalculated» на 9-й секунді): calc-status показує лише
+ * перерахунки документа (`activeJobs`) і застарілі результати, а ворота подання (`SourceCascadePendingGate`) дивляться ще й
+ * на задачі формул і відкладені автоперерахунки, тож між правкою і постановкою такої задачі `calc-status` уже «idle», а
+ * Submit ще відмовляє. Тест чекає САМ стан воріт: повторює Submit, поки відмова — «перерахунок/каскад ще йде»
+ * (422 без змін у даних — повтор безпечний), до `timeout`. Будь-яка інша відповідь (204, інша 422, 403…) повертається як є.
+ */
+export async function submitWhenRecalcDone(
+  request: APIRequestContext,
+  documentId: number | string,
+  data: unknown,
+  timeout = 90_000,
+): Promise<APIResponse> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const response = await request.post(`/api/v1/documents/${String(documentId)}/submit`, { data });
+    if (response.status() !== 422 || Date.now() > deadline) return response;
+    if (!/ownRecalculationPending|sourceCascadePending|being recalculated/.test(await response.text())) return response;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+}
+

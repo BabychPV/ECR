@@ -684,8 +684,10 @@ describe('форма рядка', () => {
     await openLimits();
     fireEvent.click(screen.getByText('Outfall A'));
     const dialog = await screen.findByRole('dialog', { name: 'Outfall A' });
+    // Поле з'являється зі шторкою, а підпис «Pond 1» — лише коли прийшли рядки сестринської таблиці (getRows): звіряти значення
+    // одразу після indByRole — гонка під навантаженням, тож чекаємо саме на значення.
     const place = await within(dialog).findByRole('textbox', { name: /^Place/ });
-    expect(place).toHaveProperty('value', 'Pond 1');
+    await waitFor(() => expect(place).toHaveProperty('value', 'Pond 1'));
     expect(within(dialog).getByText('A table of this permit: Places. Add the row there first.')).toBeTruthy();
     expect(getRows).toHaveBeenCalledWith('PRM_WD_Places', expect.objectContaining({ parentEntryId: 5 }));
     expect(getRows).toHaveBeenCalledWith('Substances', expect.not.objectContaining({ parentEntryId: expect.anything() }));
@@ -1090,3 +1092,4 @@ describe('стани завантаження', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 });
+

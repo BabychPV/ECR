@@ -100,6 +100,7 @@ export function SourceTablePicker({
       <Select
         label={t('reportDatasets.pick.shape')}
         description={t('reportDatasets.pick.shapeHint')}
+        inputWrapperOrder={['label', 'input', 'description', 'error']}
         allowDeselect={false}
         data={[
           { value: 'Wide', label: t('reportDatasets.shape.wide') },

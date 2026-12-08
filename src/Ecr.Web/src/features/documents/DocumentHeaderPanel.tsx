@@ -1301,8 +1301,8 @@ function HeaderFieldInput({
         limit={LookupOptionsLimit}
         // ⛔ Обов'язкове поле не очищається ні хрестиком, ні повторним кліком по обраному; необов'язкове — обома.
         clearable={!field.isRequired}
-        // ⛔ Повторний клік по обраному не очищає обов'язкове поле; очистити можна лише необов'язкове.
-        allowDeselect={!field.isRequired}
+        // ⛔ Повторний клік/Enter по обраному значенні його не знімає (ні обов'язкове, ні необов'язкове): очищення — лише хрестиком.
+        allowDeselect={false}
         nothingFoundMessage={
           lookupPending ? t('document.header.lookupLoading') : t('document.header.lookupEmpty')
         }

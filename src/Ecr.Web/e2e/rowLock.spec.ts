@@ -176,6 +176,11 @@ test.describe('rowLock: блокування рядків документа н�
 
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible({ timeout: 30_000 });
+      // ✎ fx-live-leftovers AC-2 (live 07.12): ОДИН Esc закриває діалог (перший Esc не лишається календарю «From»).
+      await page.keyboard.press('Escape');
+      await expect(dialog, 'Esc не закрив діалог «Lock rows…»').toBeHidden({ timeout: 15_000 });
+      await lockButton.click();
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
       const save = dialog.locator('[data-row-lock-save]');
       await expect(save, '«Lock» доступна без дати «по»').toBeDisabled();
       const until = dialog.getByRole('textbox', { name: /^To/ });
@@ -313,6 +318,11 @@ test.describe('rowLock: блокування рядків документа н�
       await lockButton.click();
 
       const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      // ✎ fx-live-leftovers AC-2 (live 07.12): ОДИН Esc закриває діалог (перший Esc не лишається календарю «From»).
+      await page.keyboard.press('Escape');
+      await expect(dialog, 'Esc не закрив діалог «Lock rows…»').toBeHidden({ timeout: 15_000 });
+      await lockButton.click();
       await expect(dialog).toBeVisible({ timeout: 30_000 });
       const save = dialog.locator('[data-row-lock-save]');
       const until = dialog.getByRole('textbox', { name: /^To/ });

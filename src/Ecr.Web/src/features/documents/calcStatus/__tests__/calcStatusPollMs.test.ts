@@ -21,6 +21,17 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs(quiet, false, now - AwaitRecalcAfterSaveMs, now)).toBe(false);
   });
 
+  it('AC-1: задачу після цього збереження вже бачили — вікно очікування закрите; після НОВОГО збереження відкривається знову', () => {
+    expect(calcStatusPollMs(quiet, false, now - 1_000, now, now - 1_000)).toBe(false);
+    expect(calcStatusPollMs(quiet, false, now - 500, now, now - 1_000)).toBe(CalcStatusPollMs);
+  });
+
+  it('AC-1: документ без жодного прогону (calculatedAt = null) — вікна очікування немає', () => {
+    const never = { ...quiet, calculatedAt: null } as unknown as DocumentCalcStatus;
+    expect(calcStatusPollMs(never, false, now - 1_000, now)).toBe(false);
+    expect(calcStatusPollMs({ ...never, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus, false, now - 1_000, now)).toBe(CalcStatusPollMs);
+  });
+
   it('задача чи застарілість — як доти', () => {
     const job = { ...quiet, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus;
     expect(calcStatusPollMs(job, false, null, now)).toBe(CalcStatusPollMs);
