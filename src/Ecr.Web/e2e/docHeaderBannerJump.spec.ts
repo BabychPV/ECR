@@ -110,16 +110,33 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
         };
       });
 
+    // Діагностика (doc-header-1366-2): стек елементів над сіткою - попередні сиблінги предків revo-grid з висотою.
+    const stack = (): Promise<string[]> =>
+      page.evaluate(() => {
+        const out: string[] = [];
+        let node: Element | null = document.querySelector('revo-grid');
+        while (node !== null && node.parentElement !== null && node.tagName !== 'BODY') {
+          for (let sib = node.previousElementSibling; sib !== null; sib = sib.previousElementSibling) {
+            const r = sib.getBoundingClientRect();
+            if (r.height > 0) out.push(`${sib.tagName.toLowerCase()}${sib.className ? '.' + String(sib.className).split(' ').slice(0, 2).join('.') : ''}[${sib.getAttribute('data-testid') ?? sib.getAttribute('data-grid-key-hint') ?? ''}] top=${String(Math.round(r.top))} h=${String(Math.round(r.height))}`);
+          }
+          node = node.parentElement;
+        }
+
+        return out.reverse();
+      });
     await page.goto(url);
     await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1_500);
     const closed = await measure();
+    console.log(`A-10 stack closed: ${JSON.stringify(await stack())}`);
     await shot(page, 'inspector-closed');
 
     await page.goto(`${url}&panel=issues`);
     await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1_500);
     const open = await measure();
+    console.log(`A-10 stack open: ${JSON.stringify(await stack())}`);
     await shot(page, 'inspector-open');
     console.log(`A-10 inspector 1366: closed=${JSON.stringify(closed)} open=${JSON.stringify(open)} gridTopShift=${String(Math.abs(open.grid - closed.grid))}px`);
 
