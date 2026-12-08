@@ -4101,7 +4101,7 @@ export function gridColumns(
             columnTemplate: (h) =>
               h('span', { class: 'ecr-header-two-line' }, [
                 monthState === null
-                  ? h('span', { class: 'ecr-header-name' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
+                  ? h('span', { class: 'ecr-header-name', title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
                   : h('span', { class: 'ecr-header-name' }, [
                       h('span', {}, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
                       h('span', { class: 'ecr-header-sr' }, ', '),

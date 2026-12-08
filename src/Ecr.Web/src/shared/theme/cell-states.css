@@ -721,6 +721,24 @@
   font-weight: 600;
 }
 
+/*
+ * ✎ doc-header-1366-4 (AC-3, Water Report): довга назва колонки - до двох рядків (повна - у `title`), а не «Остаток н…» в один.
+ * Висота шапки та сама: два рядки назви + рядок одиниці вміщаються в 45 px.
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name {
+  max-height: 2.4em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Лише назва одним вузлом (без зірочки, лічильника, стану періоду): там трикрапка після другого рядка; решта - обрізка по висоті. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-unit {
   color: var(--ecr-muted);
   font-family: var(--mantine-font-family-monospace);

@@ -29,7 +29,7 @@ export function columnWidth(
 ): number {
   if (userWidth !== undefined) return userWidth;
 
-  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName));
+  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), headerTwoLineMinWidth(headerName));
 }
 
 /** Ширина літери назви колонки (px, жирний шрифт шапки) і поля клітинки з обох боків. */
@@ -47,6 +47,21 @@ export function headerWordMinWidth(headerName: string | undefined): number {
   if (longest === 0) return 0;
 
   return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding));
+}
+
+/** Назви довші за це (двомовні: «Остаток на начало года, м3 / Rest of water…») показуються у два рядки, а колонка ширшає під них. */
+const LongHeaderChars = 24;
+const TwoLineHeaderMaxWidth = 200;
+
+/**
+ * ✎ doc-header-1366-4 (AC-3, Water Report): назва «Остаток на начало года, м3 / Rest of…» в колонці ~108 px читалась як «Остаток н…».
+ * Довга назва (> 24 знаків) йде у два рядки шапки (CSS `-webkit-line-clamp: 2`), колонка - під два рядки, до стелі 200 px.
+ */
+export function headerTwoLineMinWidth(headerName: string | undefined): number {
+  const length = (headerName ?? '').length;
+  if (length <= LongHeaderChars) return 0;
+
+  return Math.min(TwoLineHeaderMaxWidth, Math.ceil((length * HeaderCharWidth) / 2 + HeaderCellPadding));
 }
 
 /**
