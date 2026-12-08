@@ -53,7 +53,7 @@ You can change strings not only one by one but also with a file.
 4. “Import CSV...” uploads the file. First the system always shows a check report without writing anything. The report shows errors by row. You can apply the file only with the button that appears after the report.
 5. The default language (English) cannot be imported or exported: it serves as the reference. The first row of the file must contain the “key” column and the language column, an unclosed quotation mark in the file is also rejected, and the file size is limited.
 
-![The “Import CSV” window](img/admin/ui-strings-csv-import.webp)
+![The language choice and the “Export CSV” and “Import CSV…” buttons above the strings table](img/admin/ui-strings-csv-import.webp)
 
 You need the right to manage localization. Without it there is no import panel.
 
