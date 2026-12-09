@@ -279,6 +279,8 @@ for (const role of ['approver', 'owner'] as const) {
           await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key);
           await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
           await page.waitForTimeout(400);
+          // Кнопки не обрізані сталою шириною блоку (було «Validat» / «Submit: November 2»).
+          expect(await page.getByTestId('document-actions').evaluate((el) => el.scrollWidth - el.clientWidth), `місяць ${key}: дії обрізано`).toBeLessThanOrEqual(0);
           samples.push({
             month: m,
             actions: await boxOf(page, 'document-actions'),
@@ -385,6 +387,7 @@ test('docHeadGeometry: monthly document — month and status in the header, no m
       await expect(page.getByTestId('document-month-strip')).toHaveCount(0);
       await expect(page.getByTestId('document-next-step')).toBeVisible();
       await page.waitForTimeout(1_000);
+      expect(await page.getByTestId('document-actions').evaluate((el) => el.scrollWidth - el.clientWidth), `${String(size.width)}: дії обрізано`).toBeLessThanOrEqual(0);
       await shots(page, `monthly-${String(size.width)}`);
     }
   } finally {

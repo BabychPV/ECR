@@ -102,6 +102,12 @@
   min-width: 0;
 }
 
+/* Підпис факту — одним рядком («Last calculation:» не ламається на два під смужкою місяців). */
+.ecr-fact-label {
+  flex: none;
+  white-space: nowrap;
+}
+
 .ecr-doc-fact {
   display: inline-flex;
   flex: none;
@@ -221,7 +227,8 @@
 /*
  * Широкий екран (як `documentToolbar.css`, ≥1181 px): рядки не переносяться й мають сталу висоту; блок дій — сталої ширини,
  * кнопки міняються ВСЕРЕДИНІ нього (притиснуті праворуч), а сам блок, «More» поруч зі станом і сітка не рухаються.
- * Ширина — під найширший набір дій за шкалою кнопок (`controls.css`, sm): «Return for edits · More · Approve» ≈ 300 px.
+ * Ширина — під найширший набір дій за шкалою кнопок (`controls.css`, sm): місячний документ «Validate · More ·
+ * Submit: September 2026 · ▾» ≈ 390 px (20rem обрізало «Validat» / «Submit: November 2», e2e 48277068105).
  */
 @media (min-width: 1181px) {
   .ecr-doc-head div[data-testid='document-toolbar'] {
@@ -231,7 +238,7 @@
   .ecr-doc-head div.ecr-doc-actions--fixed {
     flex: none;
     justify-content: flex-end;
-    width: calc(20rem * var(--ecr-fs, 1));
+    width: calc(25rem * var(--ecr-fs, 1));
     overflow: hidden;
   }
 
