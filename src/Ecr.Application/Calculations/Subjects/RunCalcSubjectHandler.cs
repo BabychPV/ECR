@@ -236,6 +236,11 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Значення колонки джерела як аргумент: число, дата або текст.</summary>
     /// <param name="column">Ім'я колонки.</param>
     /// <param name="value">Значення.</param>
+    /// <remarks>
+    /// ✎ integ-flert-methodologies: дата — лише <c>ValueDate</c>, без тексту, як комірка-дата документа
+    /// (<c>CalculationInputBuilder</c>): рушій скриптів дає значення-дату лише аргументу без тексту, і з текстом
+    /// <c>registry as of row.&lt;дата&gt;</c> відхиляв КОЖЕН рядок суб'єкта («registry as of date is empty»).
+    /// </remarks>
     public static CalculationArgument Argument(string column, object? value) => value switch
     {
         null => new CalculationArgument(column, null, null, null),
@@ -245,10 +250,9 @@ public sealed class RunCalcSubjectHandler(
         float f when float.IsFinite(f) => new CalculationArgument(column, (decimal)f, null, null),
         byte or short or int or long or sbyte or ushort or uint or ulong
             => new CalculationArgument(column, Convert.ToDecimal(value, CultureInfo.InvariantCulture), null, null),
-        DateTime t => new CalculationArgument(column, null, t.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: t),
-        DateTimeOffset o => new CalculationArgument(column, null, o.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: o.DateTime),
-        DateOnly d => new CalculationArgument(
-            column, null, d.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: d.ToDateTime(TimeOnly.MinValue)),
+        DateTime t => new CalculationArgument(column, null, null, null, ValueDate: t),
+        DateTimeOffset o => new CalculationArgument(column, null, null, null, ValueDate: o.DateTime),
+        DateOnly d => new CalculationArgument(column, null, null, null, ValueDate: d.ToDateTime(TimeOnly.MinValue)),
         _ => new CalculationArgument(column, null, Text(value), null),
     };
 

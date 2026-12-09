@@ -193,4 +193,11 @@ public sealed record CalcSubjectRow(string Key, DateOnly? Date, IReadOnlyList<Ca
 /// <param name="RowsWithoutVersion">Рядків, для дати яких немає опублікованої версії.</param>
 /// <param name="RowsWithErrors">Рядків, де хоч один вихід не порахувався.</param>
 public sealed record CalcSubjectEvaluation(
-    IReadOnlyList<CalculationOutput> Outputs, int RowsWithoutVersion, int RowsWithErrors);
+    IReadOnlyList<CalculationOutput> Outputs, int RowsWithoutVersion, int RowsWithErrors)
+{
+    /// <summary>
+    /// ✎ integ-flert-methodologies: рядків, відхилених скриптом (<c>reject when</c>, дата <c>registry as of</c> порожня чи поза
+    /// періодом) — без результату, як рядок документа з проблемою <c>CategoryRuleRejected</c>; прогін не зупиняється.
+    /// </summary>
+    public int RowsRejected { get; init; }
+}
