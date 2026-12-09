@@ -85,7 +85,8 @@ function installStand(texts: { longHeader: string; longValue: string; groupedHea
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const path = new URL(url, window.location.origin).pathname;
 
-    if (/\/documents\/9001\/tables\/9001$/.test(path)) return json(slice);
+    // ✎ perf-doc93: сітка читає зріз через `…/compact` (клієнт приймає й повну форму).
+    if (/\/documents\/9001\/tables\/9001(\/compact)?$/.test(path)) return json(slice);
     if (/\/documents\/9001\/cells$/.test(path) && init?.method === 'PATCH') return json({ appliedCells: 0, rowVersions: {}, validation: [] });
     if (/\/(registries|units|me\/preferences)$/.test(path)) return json([]);
     // `DocumentGrid` читає профіль (цілі Lookup за правом `Registry.View`); без цього стенд мав би 401 → редірект на /login.

@@ -6871,6 +6871,67 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.
+         * @description Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —
+         *     один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
+         *     ✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
+         *     1..1000, поза нею — притискається) і `totalRows` — скільки рядків
+         *     у зрізі всього; без `rows` — увесь зріз, `totalRows` немає.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    rows?: number;
+                };
+                header?: never;
+                path: {
+                    documentId: number;
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactTableSliceDto"];
+                        "text/json": components["schemas"]["CompactTableSliceDto"];
+                        "text/plain": components["schemas"]["CompactTableSliceDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
         parameters: {
             query?: never;
@@ -9552,7 +9613,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/documents/{id}/submission-targets": {
+    "/api/v1/documents/{id}/submission-targets/compact": {
         parameters: {
             query?: never;
             header?: never;
@@ -9560,8 +9621,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * ✎ perf-live-doc96: цілі подання кількох аркушів одним запитом — для кожного те саме, що
-         *     `GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Право `Document.View`.
+         * ✎ perf-live-doc96 / perf-doc93: цілі подання кількох аркушів одним запитом — для кожного те саме, що
+         *     `GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Компактна форма
+         *     (CompactSubmissionTargetItemDto): стан місяця — один раз на місяць, а не в кожній місячній колонці
+         *     (повна пакетна форма `GET …/submission-targets` прибрана: її єдиним споживачем був клієнт). Право `Document.View`.
          */
         get: {
             parameters: {
@@ -9588,9 +9651,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SubmissionTargetItemDto"][];
-                        "text/json": components["schemas"]["SubmissionTargetItemDto"][];
-                        "text/plain": components["schemas"]["SubmissionTargetItemDto"][];
+                        "application/json": components["schemas"]["CompactSubmissionTargetItemDto"][];
+                        "text/json": components["schemas"]["CompactSubmissionTargetItemDto"][];
+                        "text/plain": components["schemas"]["CompactSubmissionTargetItemDto"][];
                     };
                 };
                 /** @description Not Found */
@@ -37452,6 +37515,97 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
+        CompactRowDto: {
+            /**
+             * @description Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, "1.5", 3, null]`.
+             *     Присутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.
+             */
+            c: unknown[];
+            /** @description IReadOnlyDictionary&lt;string, string&gt;? RowDto.Defaults; немає — `null`. */
+            d: null | {
+                [key: string]: string;
+            };
+            /** @description Ідентичність рядка (string RowDto.RowKey). */
+            k: string;
+            /** @description string? RowDto.Label; немає — `null`. */
+            l: null | string;
+            /**
+             * Format: int32
+             * @description int RowDto.Ordinal; немає — 0.
+             */
+            o: null | number;
+            s: null | components["schemas"]["CellStyleDto"];
+            /** @description string RowDto.RowKind. */
+            t: string;
+            /** @description Версія рядка (string RowDto.RowVersion). */
+            v: string;
+            /** @description bool RowDto.IsOrphaned; немає — `false`. */
+            x: null | boolean;
+        };
+        /**
+         * @description ✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість
+         *     IReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки
+         *     місяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.
+         */
+        CompactSubmissionTargetDto: {
+            /**
+             * Format: int32
+             * @description Як у SubmissionTargetDto.
+             */
+            anchorUnapprovedSourcePeriodKey: null | number;
+            /** @description Як у SubmissionTargetDto. */
+            monthColumnCodes: null | components["schemas"]["MonthColumnRefDto"][];
+            /** @description Стан кожного місяця, що має місячні колонки, за зростанням періоду. */
+            monthStates: components["schemas"]["MonthStateDto"][];
+            /** @description Таблиці, колонки яких мають стан місяця (у порядку IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes). */
+            monthTables: number[];
+            /**
+             * Format: int32
+             * @description Як у SubmissionTargetDto.
+             */
+            nextPeriodKey: null | number;
+            /** @description Як у SubmissionTargetDto. */
+            periods: components["schemas"]["SubmissionPeriodDto"][];
+            /**
+             * Format: int32
+             * @description Як у SubmissionTargetDto.
+             */
+            targetPeriodKey: null | number;
+        };
+        /** @description ✎ perf-doc93: елемент компактної пакетної відповіді цілей подання. */
+        CompactSubmissionTargetItemDto: {
+            full?: null | components["schemas"]["SubmissionTargetDto"];
+            /**
+             * Format: int64
+             * @description Копія аркуша; `null` — оригінал.
+             */
+            sheetCopyId: null | number;
+            /**
+             * Format: int32
+             * @description Аркуш.
+             */
+            sheetDefId: number;
+            target: null | components["schemas"]["CompactSubmissionTargetDto"];
+        };
+        /**
+         * @description ✎ perf-doc93: компактний зріз таблиці (`GET …/tables/{id}/compact`) — ТІ САМІ дані, що TableSliceDto,
+         *     але рядки без повторюваних ключів і без хвостових нулів десяткових.
+         */
+        CompactTableSliceDto: {
+            /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
+            cellColumns: string[];
+            /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
+            rows: components["schemas"]["CompactRowDto"][];
+            /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */
+            slice: components["schemas"]["TableSliceDto"];
+            /**
+             * Format: int32
+             * @description ✎ perf-doc93: лише відповідь «першого екрана» (`?rows=`) — скільки рядків у зрізі всього (IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows — перші з
+             *     них). Немає — це весь зріз.
+             */
+            totalRows?: null | number;
+        };
         /** @description Обчислена комірка перегляду рядково-локальних формул (HSE401). */
         ComputedCellDto: {
             /** @description Колонка-ціль формули. */
@@ -43442,6 +43596,30 @@ export interface components {
              * @description Версія.
              */
             templateVersionId: number;
+        };
+        /**
+         * @description ✎ perf-doc93: стан місяця аркуша — те, що MonthColumnStatusDto повторював у КОЖНІЙ місячній колонці
+         *     (стан, права й перешкода джерела залежать лише від періоду, не від колонки).
+         */
+        MonthStateDto: {
+            /** @description Як bool MonthColumnStatusDto.CanDecide. */
+            canDecide: boolean;
+            /** @description Як bool MonthColumnStatusDto.CanRecall. */
+            canRecall: boolean;
+            /** @description Як bool MonthColumnStatusDto.CanReturn. */
+            canReturn: boolean;
+            /**
+             * Format: int32
+             * @description Період місяця.
+             */
+            periodKey: number;
+            /** @description Стан аркуша за цей період. */
+            sheetStatus: components["schemas"]["DocumentStatus"];
+            /**
+             * Format: int32
+             * @description Як int? MonthColumnStatusDto.UnapprovedSourcePeriodKey.
+             */
+            unapprovedSourcePeriodKey: null | number;
         };
         /** @description Move an entry (re-parent and/or re-level and/or re-order). */
         MoveRegistryEntryRequest: {
@@ -51481,20 +51659,6 @@ export interface components {
              * @description Період, який подасть «Подати»: найраніший неподаний `Open`/`Grace`; `null` — подавати нічого.
              */
             targetPeriodKey: null | number;
-        };
-        /** @description ✎ perf-live-doc96: ціль подання одного аркуша в пакетній відповіді. */
-        SubmissionTargetItemDto: {
-            /**
-             * Format: int64
-             * @description Копія аркуша; `null` — оригінал.
-             */
-            sheetCopyId: null | number;
-            /**
-             * Format: int32
-             * @description Аркуш.
-             */
-            sheetDefId: number;
-            target: null | components["schemas"]["SubmissionTargetDto"];
         };
         /** @description Аварійний вимикач перерахунку залежних. */
         SwitchDocumentSourceFlagsRequest: {

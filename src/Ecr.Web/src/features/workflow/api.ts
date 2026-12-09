@@ -191,8 +191,46 @@ function fetchOneSubmissionTarget(
   );
 }
 
-/** Елемент пакетної відповіді `GET …/submission-targets`. */
-type SubmissionTargetItem = components['schemas']['SubmissionTargetItemDto'];
+/** Елемент компактної пакетної відповіді `GET …/submission-targets/compact`. */
+type CompactTargetItem = components['schemas']['CompactSubmissionTargetItemDto'];
+type CompactTarget = components['schemas']['CompactSubmissionTargetDto'];
+
+/**
+ * ✎ perf-doc93: повна ціль (та сама, що `GET …/submission-target`) з компактної: стан місяця сервер віддає раз на місяць
+ * (`monthStates`), а колонки місяців — у `monthColumnCodes`; `monthColumns` — колонки таблиць `monthTables` зі станом свого
+ * місяця, у порядку `monthColumnCodes` (так само, як збирає сервер, `CompactSubmissionTargetDto.Expand`).
+ */
+export function expandCompactTarget(compact: CompactTarget): SubmissionTarget {
+  const byMonth = new Map(compact.monthStates.map((state) => [state.periodKey % 100, state]));
+  const tables = new Set(compact.monthTables);
+  const monthColumns = (compact.monthColumnCodes ?? []).flatMap((code) => {
+    const state = tables.has(code.tableDefId) ? byMonth.get(code.monthNumber) : undefined;
+    return state === undefined
+      ? []
+      : [
+          {
+            tableDefId: code.tableDefId,
+            columnCode: code.columnCode,
+            monthNumber: code.monthNumber,
+            periodKey: state.periodKey,
+            sheetStatus: state.sheetStatus,
+            canDecide: state.canDecide,
+            canRecall: state.canRecall,
+            canReturn: state.canReturn,
+            unapprovedSourcePeriodKey: state.unapprovedSourcePeriodKey ?? null,
+          },
+        ];
+  });
+
+  return {
+    targetPeriodKey: compact.targetPeriodKey ?? null,
+    nextPeriodKey: compact.nextPeriodKey ?? null,
+    periods: compact.periods,
+    monthColumns,
+    anchorUnapprovedSourcePeriodKey: compact.anchorUnapprovedSourcePeriodKey ?? null,
+    monthColumnCodes: compact.monthColumnCodes ?? null,
+  } as SubmissionTarget;
+}
 
 interface PendingTarget {
   readonly sheetDefId: number;
@@ -205,7 +243,7 @@ const pendingTargets = new Map<string, { documentId: number; periodKey: number; 
 
 /**
  * ✎ perf-live-doc96: ціль подання аркуша — запити, зроблені в одному такті (вкладки, сітка, Issues річного документа
- * питають ВСІ аркуші разом), ідуть ОДНИМ `GET …/submission-targets`, а не по запиту на аркуш. Ключі кешу, відповіді й
+ * питають ВСІ аркуші разом), ідуть ОДНИМ `GET …/submission-targets/compact`, а не по запиту на аркуш. Ключі кешу, відповіді й
  * відмови для кожного аркуша — ті самі, що й раніше: аркуш без цілі в пакеті (сервер відмовив би) і будь-який збій
  * пакета питаються окремо, тож людина бачить ту саму помилку. Один аркуш — одразу окремий запит.
  *
@@ -268,7 +306,7 @@ async function flushSubmissionTargets(batchKey: string): Promise<void> {
   }
 }
 
-/** Найбільше аркушів в одному `GET …/submission-targets` (сервер приймає ≤ 200; рядок запиту лишається коротким). */
+/** Найбільше аркушів в одному `GET …/submission-targets/compact` (сервер приймає ≤ 200; рядок запиту лишається коротким). */
 export const SubmissionTargetsChunk = 50;
 
 /** Одна частина пакета; збій чи не-масив — порожньо (ці аркуші питаються окремо). */
@@ -285,12 +323,14 @@ async function fetchTargetsChunk(
 
   const byKey = new Map<string, SubmissionTarget>();
   try {
-    const reply = await apiFetch<SubmissionTargetItem[]>(
-      `/api/v1/documents/${String(documentId)}/submission-targets?${params.toString()}`,
+    // ✎ perf-doc93: компактна форма (Land, 20 аркушів: 3,0 МБ → 0,9 МБ), розгорнута в ту саму ціль.
+    const reply = await apiFetch<CompactTargetItem[]>(
+      `/api/v1/documents/${String(documentId)}/submission-targets/compact?${params.toString()}`,
     );
     if (Array.isArray(reply)) {
       for (const entry of reply) {
-        if (entry.target != null) byKey.set(sheetRefKey(entry.sheetDefId, entry.sheetCopyId ?? null), entry.target);
+        const target = entry.target != null ? expandCompactTarget(entry.target) : entry.full ?? null;
+        if (target !== null) byKey.set(sheetRefKey(entry.sheetDefId, entry.sheetCopyId ?? null), target);
       }
     }
   } catch {

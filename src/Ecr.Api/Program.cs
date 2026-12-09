@@ -184,6 +184,8 @@ Ecr.Infrastructure.Jobs.EditPathWarmupService.Register(
                 == Ecr.Infrastructure.Jobs.JobQueueMode.Quartz,
     servesEdits: true);
 // D-430 (LP-45): прогрів і фоновий рефреш карти застарілості гарячих періодів; Documents:StaleMapWarm:Enabled=false вимикає.
+// ✎ perf-doc93: запити користувачів, що виконуються, — прогрів після старту поступається їм (UserRequestActivity).
+builder.Services.AddSingleton<Ecr.Infrastructure.Jobs.UserRequestActivity>();
 builder.Services.AddScoped<Ecr.Infrastructure.Persistence.StaleMapWarmer>();
 builder.Services.AddHostedService<Ecr.Api.Startup.StaleMapWarmService>();
 // ⛔ U8: стандартні 30 с зупинки хоста обривали перерахунок, імпорт чи збір
@@ -320,6 +322,27 @@ await app.RunEcrStartupSequenceAsync();
  */
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<CorrelationIdMiddleware>();
+
+// ✎ perf-doc93: лічильник запитів /api/ для прогріву після старту — він чекає, поки запити користувачів виконуються.
+app.Use(async (context, next) =>
+{
+    if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+    {
+        await next(context).ConfigureAwait(false);
+        return;
+    }
+
+    var activity = context.RequestServices.GetRequiredService<Ecr.Infrastructure.Jobs.UserRequestActivity>();
+    activity.Enter();
+    try
+    {
+        await next(context).ConfigureAwait(false);
+    }
+    finally
+    {
+        activity.Exit();
+    }
+});
 
 // ⚠ Заголовки безпеки (`S-22`) — ВСЕРЕДИНІ обробника помилок, і це не суперечить
 // «заголовки в кожній відповіді»: middleware ставить їх через `OnStarting`, який

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { asWire, slicePathOf, sliceBody } from './sliceWire';
 
 /**
  * Перша комірка ДАНИХ сітки: прокручуваний в'юпорт (`rgCol`), не закріплена зона. Закріплена зліва (`colPinStart`) колонка
@@ -144,17 +145,18 @@ const ReadOnlyCell = 'revo-grid [data-cell-state="readOnly"]';
 async function openWithWaterLock(page: Page, { orphan = true }: { orphan?: boolean } = {}): Promise<{ key: string }> {
   let target: number | null = null;
   let firstRowKey = '';
-  await page.route(new RegExp(`/api/v1/documents/${DocumentId}/tables/(\\d+)$`), async (route) => {
+  await page.route(slicePathOf(DocumentId), async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
-    const body = (await response.json()) as {
+    const raw: unknown = await response.json();
+    const body = sliceBody<{
       tableInstanceId: number;
       columns: { code: string }[];
       rows: { rowKey: string; label: string | null; isOrphaned: boolean }[];
       cellPermissions: Record<string, string>;
-    };
+    }>(raw);
     if (target === null && body.rows.length > 0 && body.columns.length > 0) target = body.tableInstanceId;
-    if (body.tableInstanceId !== target) return route.fulfill({ response, json: body });
+    if (body.tableInstanceId !== target) return route.fulfill({ response, json: asWire(raw, body as unknown as Parameters<typeof asWire>[1]) });
 
     const [first, second] = body.rows;
     if (first !== undefined && orphan) {
@@ -167,7 +169,7 @@ async function openWithWaterLock(page: Page, { orphan = true }: { orphan?: boole
       for (const column of body.columns) body.cellPermissions[`${row.rowKey}:${column.code}`] = 'PeriodClosed';
     }
 
-    return route.fulfill({ response, json: body });
+    return route.fulfill({ response, json: asWire(raw, body as unknown as Parameters<typeof asWire>[1]) });
   });
 
   await signIn(page);

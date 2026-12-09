@@ -1,11 +1,11 @@
-import { useEffect, useMemo, type JSX } from 'react';
+import { useEffect, useMemo, useRef, type JSX } from 'react';
 import { Badge, Button, Drawer, Stack } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { helpHref, helpHrefFor } from '@/app/helpSections';
 import { helpImageUrl, loadHelpSections, type HelpSection } from '@/features/help/guideContent';
-import { helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
+import { HelpLanguages, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
 import { HelpMarkdown, type HelpLinkResolver } from '@/features/help/HelpMarkdown';
 import { documentTitle, parseMarkdown, withoutHiddenLinks } from '@/features/help/markdown';
 import { useSession } from '@/shared/session/useSession';
@@ -71,10 +71,23 @@ export function HelpPage(): JSX.Element {
   const me = useSession().data;
   const admin = isHelpAdmin(me);
 
-  // Мова довідки — мова інтерфейсу людини (меню користувача), не адреса: зміна мови в меню
-  // перемальовує каталог, і сторінка переходить на ту саму тему потрібною мовою.
+  // Мова довідки — мова інтерфейсу людини (меню користувача): зміна мови в меню перемальовує
+  // каталог, і сторінка переходить на ту саму тему потрібною мовою.
+  // ⚠ Але мова, названа в адресі явно (`/help/ru/index`, `/help/kz/…`), діє, доки мова
+  // інтерфейсу не змінилась: раніше будь-яка адреса з мовою ≠ мові інтерфейсу мовчки
+  // перенаправлялась на англійську, і ru/kz довідку не можна було відкрити за посиланням
+  // (b60: «/help/ru/index показує англійський індекс»).
   useCatalog();
-  const lang = helpLanguage(language());
+  const uiLanguage = helpLanguage(language());
+  const uiRef = useRef(uiLanguage);
+  const pinned = useRef<HelpLanguage | undefined>(
+    (HelpLanguages as readonly string[]).includes(params.lang ?? '') ? (params.lang as HelpLanguage) : undefined,
+  );
+  if (uiRef.current !== uiLanguage) {
+    uiRef.current = uiLanguage;
+    pinned.current = undefined;
+  }
+  const lang = pinned.current ?? uiLanguage;
   const narrow = useMediaQuery(NarrowQuery, false, { getInitialValueInEffect: false }) === true;
   const [tocOpened, toc] = useDisclosure(false);
   const requested = params.section ?? 'index';
@@ -150,7 +163,7 @@ export function HelpPage(): JSX.Element {
     return <Navigate replace to={helpHrefFor(lang, from, me)} />;
   }
 
-  // Мова в адресі ≠ мова людини (стара закладка, змінена мова) → та сама тема мовою людини.
+  // Мови немає в каталозі (`/help/fr/…`) або змінилась мова інтерфейсу → та сама тема мовою людини.
   if (params.lang !== lang) {
     return <Navigate replace to={`${helpHref(lang, { section: requested })}${location.hash}`} />;
   }

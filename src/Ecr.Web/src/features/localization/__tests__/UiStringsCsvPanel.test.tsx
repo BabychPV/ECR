@@ -40,11 +40,12 @@ const SlowEnvTimeout = 400_000;
  * відповідати на неї звідси означало б зробити його хибнозеленим.
  */
 const Strings: Record<string, string> = {
-  'uiStrings.csvLanguage': 'CSV language',
   'uiStrings.key': 'Key',
   'uiStrings.saved': 'Saved; the catalogue is now at revision {revision}.',
-  'uiStrings.exportCsv': 'Export CSV',
-  'uiStrings.importCsv': 'Import CSV…',
+  'uiStrings.exportCsvLang': 'Export CSV ({language})',
+  'uiStrings.importCsvLang': 'Import CSV… ({language})',
+  'uiStrings.csvChooseLanguage': 'Choose a translation language to export or import CSV',
+  'uiStrings.importLanguage': 'The file will be written to language: {language}',
   'uiStrings.importCounts': 'added {added}, updated {updated}, unchanged {unchanged}',
   'uiStrings.importBlockedHint':
     'Nothing has been written: fix the rows listed below and pick the file again.',
@@ -167,12 +168,12 @@ afterEach(() => {
 });
 
 /** Піднімає каталог і малює панель. */
-async function show(): Promise<void> {
+async function show(language = 'ru'): Promise<void> {
   await act(async () => {
     await loadCatalog('en', 'private');
   });
 
-  renderWithQuery(<UiStringsCsvPanel />);
+  renderWithQuery(<UiStringsCsvPanel language={language} />);
 }
 
 /** Кладе файл у прихований `input[type=file]` і повідомляє про вибір. */
@@ -354,27 +355,61 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
   );
 
   it(
-    'мови-еталона серед цілей немає: сервер відмовляє їй і в експорті, і в імпорті',
+    'окремого вибору мови CSV немає: мова береться з пропа, кнопки її називають',
     async () => {
-      await show();
+      await show('kz');
 
-      const field = (await screen.findByLabelText(
-        'CSV language',
+      // ⛔ Мутаційний доказ: поверни `Select` «CSV language» — перший `expect` почервоніє.
+      expect(screen.queryByLabelText('CSV language')).toBeNull();
+      expect(document.querySelector('[data-testid="ui-strings-csv-language"]')).toBeNull();
+
+      await screen.findByRole('button', { name: 'Export CSV (Қазақша)' }, { timeout: SlowEnvTimeout });
+      expect(screen.getByRole('button', { name: 'Import CSV… (Қазақша)' })).toBeTruthy();
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'мова-еталон (English): кнопки на місці, але вимкнені, і пояснено чому',
+    async () => {
+      await show('en');
+
+      const exportButton = (await screen.findByRole(
+        'button',
+        { name: /Export CSV/ },
+        { timeout: SlowEnvTimeout },
+      )) as HTMLButtonElement;
+
+      // ⛔ Мутаційний доказ: поверни `translationLanguages` без фільтра еталона / зніми `disabled` —
+      // кожен експорт еталоном дає 422 `uiStringCsvLanguage`.
+      expect(exportButton.disabled).toBe(true);
+      expect((screen.getByRole('button', { name: /Import CSV/ }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('ui-strings-csv-hint').textContent).toBe(
+        'Choose a translation language to export or import CSV',
+      );
+
+      fireEvent.click(exportButton);
+      expect(exportUrls).toHaveLength(0);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'вікно перегляду імпорту називає мову, у яку запишеться файл',
+    async () => {
+      await show('kz');
+      await importButton();
+
+      pick('kz.csv');
+
+      const dialogLanguage = await screen.findByTestId(
+        'ui-strings-import-language',
         {},
         { timeout: SlowEnvTimeout },
-      )) as HTMLInputElement;
+      );
 
-      // Перша мова перекладу з реєстру, а не еталон.
-      expect(field.value).toBe('Русский');
-
-      fireEvent.click(field);
-
-      const options = await screen.findAllByRole('option', {}, { timeout: SlowEnvTimeout });
-
-      // ⛔ Мутаційний доказ: віддай із `translationLanguages` перелік як є —
-      // серед варіантів з'явиться English, і кожен експорт нею дасть 422
-      // `uiStringCsvLanguage`.
-      expect(options.map((option) => option.textContent)).toEqual(['Русский', 'Қазақша']);
+      expect(dialogLanguage.textContent).toBe('The file will be written to language: Қазақша');
+      expect(imports[0]?.url).toContain('lang=kz');
     },
     SlowEnvTimeout,
   );
@@ -382,7 +417,7 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
   it(
     'експорт віддає файл з іменем, яке назвав сервер',
     async () => {
-      await show();
+      await show('kz');
 
       fireEvent.click(
         await screen.findByRole('button', { name: /Export CSV/ }, { timeout: SlowEnvTimeout }),
@@ -391,7 +426,7 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
       await waitFor(() => expect(downloads).toHaveLength(1), { timeout: SlowEnvTimeout });
 
       expect(downloads[0]).toBe('ui-strings-ru.csv');
-      expect(exportUrls[0]).toContain('lang=ru');
+      expect(exportUrls[0]).toContain('lang=kz');
     },
     SlowEnvTimeout,
   );

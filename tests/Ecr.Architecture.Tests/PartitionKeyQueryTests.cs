@@ -250,6 +250,12 @@ public sealed partial class PartitionKeyQueryTests
             return new List<int> { 1, 2 };
         }
 
+        // ✎ perf-doc93: ключі рядків першого екрана (`MonthRoutedCellStore.OwnerCellsQuery(…, rowKeys)`).
+        if (type == typeof(IReadOnlyList<string>) || type == typeof(IReadOnlyCollection<string>))
+        {
+            return new List<string> { "R1", "R2" };
+        }
+
         throw new NotSupportedException(
             $"Сторож WR-05 не вміє будувати зразок для параметра "
             + $"'{parameter.Member.DeclaringType?.Name}.{parameter.Member.Name}({type.Name} {parameter.Name})'. "
