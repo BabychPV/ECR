@@ -22,6 +22,8 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         "id", "code", "displayName", "entityPath", "transport", "isActive", "lastRun", "oldestGap",
         "dataSourceId", "dataSourceCode", "onMissingInSource", "validFromAttribute", "validToAttribute",
         "validToInclusive", "registryDefId",
+        // D-597: вид сутності й власник — не секрет, потрібні вкладці Entities.
+        "kind", "ownerEntityId",
     ];
 
     [Fact]
