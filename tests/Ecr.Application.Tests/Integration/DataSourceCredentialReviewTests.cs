@@ -26,7 +26,6 @@ namespace Ecr.Application.Tests.Integration;
 /// </remarks>
 public sealed class DataSourceCredentialReviewTests
 {
-    private const string Reason = "Огляд.";
     private const string PiEndpoint = "Driver={PI SQL Client};AF Server=af01;AF Database=ECR";
 
     private readonly string _sentinel = "ZZpwd-" + Guid.NewGuid().ToString("N");
@@ -195,7 +194,7 @@ public sealed class DataSourceCredentialReviewTests
             "SRC", Name(), ExternalTransport.Sql, "Server=flert", null, null, null, null,
             new SourceCredentialsInput((SourceAuthMode)7, "reader", new SecretString(_sentinel), false), default));
         var form = await Assert.ThrowsAsync<BusinessRuleException>(() => Handler().HandleAsync(
-            new DataSourceFormTest(null, ExternalTransport.Sql, "Server=flert", null, null, (SourceAuthMode)7, "reader", null, Reason), default));
+            new DataSourceFormTest(null, ExternalTransport.Sql, "Server=flert", null, null, (SourceAuthMode)7, "reader", null), default));
 
         Assert.Equal("authMode", save.Details!["field"]);
         Assert.Equal("authMode", form.Details!["field"]);
@@ -221,7 +220,7 @@ public sealed class DataSourceCredentialReviewTests
     private static Dictionary<string, string> Name() => new() { ["en"] = "S" };
 
     private static DataSourceFormTest Form(int? id, string endpoint, string user, string? password)
-        => new(id, ExternalTransport.PiSqlClient, endpoint, null, null, SourceAuthMode.UserPassword, user, SecretString.From(password), Reason);
+        => new(id, ExternalTransport.PiSqlClient, endpoint, null, null, SourceAuthMode.UserPassword, user, SecretString.From(password));
 
     private SaveDataSourceHandler Save()
         => new(_store, Substitute.For<ISecretProvider>(), _access, _uow, _audit, _user, _clock, credentials: _resolver);

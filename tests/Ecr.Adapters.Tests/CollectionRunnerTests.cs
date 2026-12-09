@@ -472,6 +472,40 @@ public sealed class CollectionRunnerTests
             Arg.Is<IReadOnlyList<TimeInterval>>(i => i.Count > 0), Arg.Any<CancellationToken>());
     }
 
+    [Fact(Timeout = 15000)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Defect", "source-test-hang")]
+    public async Task Драйвер_що_ігнорує_токен_не_тримає_прогін_довше_ліміту()
+    {
+        // ⛔ source-test-hang (AC-1): драйвер ODBC PI SQL Client на напіввідкритому сокеті НЕ виконує скасування токена
+        // — на відміну від `NeverAsync` вище. Було (CollectionRunner.cs, ReadAsync: `await adapter.ReadAsync(request,
+        // ct)` без `WaitAsync`): watchdog скасовував токен, але прогін чекав драйвер — тут до `Fact(Timeout)` 15 с.
+        var world = new World(maxRunDuration: TimeSpan.FromMilliseconds(200));
+        var release = new TaskCompletionSource<CollectionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        world.Source.ReadAsync(Arg.Any<CollectionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => release.Task); // ⛔ токен навмисно ігнорується
+
+        var stopwatch = Stopwatch.StartNew();
+
+        await world.Runner.RunAsync(
+            SourceEntityId, Now.AddDays(-1), Now, world.Progress, CancellationToken.None);
+
+        stopwatch.Stop();
+
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(5),
+            $"ліміт прогону мав повернути керування, хоча драйвер висить: минуло {stopwatch.Elapsed}.");
+        Assert.False(release.Task.IsCompleted);
+
+        await world.Store.Received().FinishRunAsync(
+            Arg.Any<long>(), "Degraded", Arg.Any<int>(),
+            Arg.Is<string?>(m => CollectionRunnerMessageEnvelopeTests.IsReason(m, "jobs.collectionTimeout", "ECR-INT-0503")),
+            Arg.Any<CancellationToken>());
+
+        release.SetCanceled();
+    }
+
     /// <summary>Імітує "напівживе" джерело: відповідь ніколи не приходить сама.</summary>
     private static async Task<CollectionResult> NeverAsync(CancellationToken ct)
     {

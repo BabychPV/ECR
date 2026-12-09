@@ -26,10 +26,10 @@ namespace Ecr.Application.Integration;
 /// <param name="AuthMode">Режим входу.</param>
 /// <param name="UserName">Логін.</param>
 /// <param name="Password">Пароль з форми.</param>
-/// <param name="Reason">Причина для журналу безпеки.</param>
+/// <remarks>✎ source-test-hang (2026-12-09): причини більше немає — перевірка не вводить її і не пише.</remarks>
 public sealed record DataSourceFormTest(
     int? SourceId, ExternalTransport Transport, string? Endpoint, string? SecondaryEndpoint, string? Catalog,
-    SourceAuthMode AuthMode, string? UserName, SecretString? Password, string? Reason);
+    SourceAuthMode AuthMode, string? UserName, SecretString? Password);
 
 /// <summary>
 /// Пауза перевірок цілі після відмов входу поспіль (Q-15: поріг блокування облікового запису AF ~20): після
@@ -83,8 +83,11 @@ public sealed partial class TestDataSourceFormHandler(
     IClock clock,
     ILogger<TestDataSourceFormHandler> logger,
     IDataSourceCredentialResolver? credentials = null,
-    IDataSourceCredentialRejections? rejections = null)
+    IDataSourceCredentialRejections? rejections = null,
+    SourceTestPolicy? policy = null)
 {
+    private readonly SourceTestPolicy deadline = policy ?? SourceTestPolicy.Default;
+
     /// <summary>Ключ: з тіла перевіряються лише PiSqlClient і Sql.</summary>
     public const string TransportKey = "err.ECR-REQ-0422.dataSourceTestTransport";
 
@@ -98,13 +101,6 @@ public sealed partial class TestDataSourceFormHandler(
 
         var profile = await PermissionCheck
             .RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct).ConfigureAwait(false);
-
-        var reason = (form.Reason ?? string.Empty).Trim();
-        if (reason.Length is 0 or > TestDataSourceConnectionHandler.MaxReasonLength)
-        {
-            throw ListDataSourcesHandler.Invalid(
-                "err.ECR-REQ-0422.dataSourceTestReason", "Перевірка з'єднання потребує причини: вона йде в журнал безпеки.");
-        }
 
         if (!DataSource.SupportsUserPassword(form.Transport))
         {
@@ -146,22 +142,30 @@ public sealed partial class TestDataSourceFormHandler(
         }
 
         DataSourceTestResult result;
+        bool timedOut;
         try
         {
-            result = outcome is { } failed
-                ? TestDataSourceConnectionHandler.Failed(failed)
-                : await ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, ct).ConfigureAwait(false);
+            // ⛔ source-test-hang: дедлайн поверх проби — замок цілі знімається за ним, а не за драйвером.
+            (result, timedOut) = outcome is { } failed
+                ? (TestDataSourceConnectionHandler.Failed(failed), false)
+                : await TestDataSourceConnectionHandler.WithDeadlineAsync(
+                        deadline,
+                        token => ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, token),
+                        logger,
+                        code,
+                        ct)
+                    .ConfigureAwait(false);
         }
         finally
         {
             gate.End(gateKey);
         }
 
-        // ⛔ (f): факт, причина й підсумок — без адреси, логіна й пароля.
+        // ⛔ (f): факт і підсумок — без адреси, логіна й пароля.
         await audit.WriteSecurityEventAsync(
             new SecurityEventRecord(
                 clock.UtcNow, TestDataSourceConnectionHandler.EventType, TargetUserId: null, TargetRoleId: null,
-                JsonSerializer.Serialize(new { id = form.SourceId, unsaved = true, reason, ok = result.Ok }),
+                JsonSerializer.Serialize(new { id = form.SourceId, unsaved = true, ok = result.Ok, timedOut }),
                 profile.UserId, currentUser.CorrelationId),
             ct).ConfigureAwait(false);
 

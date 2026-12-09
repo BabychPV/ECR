@@ -620,6 +620,8 @@ function DataSourceForm({
 
       {supportsCredentials(draft.transport) && (
         <FormTestConnection
+          // Код збереженого з'єднання — той самий ключ, що в картці (одна перевірка джерела за раз); у новому — вписаний.
+          code={source?.code ?? (draft.code.trim().length > 0 ? draft.code.trim() : 'new')}
           disabled={badChars !== null || draft.endpoint.trim().length === 0 || (userPassword && draft.userName.trim().length === 0)}
           sourceName={draft.name.trim().length > 0 ? draft.name.trim() : draft.code}
           onEnterPassword={() => patch({ changingPassword: true })}

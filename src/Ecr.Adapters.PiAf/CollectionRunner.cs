@@ -1091,8 +1091,12 @@ public sealed partial class CollectionRunner(
 
         try
         {
+            // ⛔ source-test-hang: драйвер ODBC (PI SQL Client) на напіввідкритому сокеті не виконує ні CommandTimeout,
+            // ні скасування токена — без WaitAsync годинник прогону (watchdog, ліміт прогону) спрацьовував би, лише коли
+            // стек TCP Windows закриє сокет (хвилини). Покинуте читання адаптер закриває сам: токен уже скасовано, і
+            // з'єднання не повертається в оренду (ConnectionSlot).
             return new ReadOutcome(
-                await adapter.ReadAsync(request, ct).ConfigureAwait(false), null, null);
+                await adapter.ReadAsync(request, ct).WaitAsync(ct).ConfigureAwait(false), null, null);
         }
         catch (OperationCanceledException)
         {

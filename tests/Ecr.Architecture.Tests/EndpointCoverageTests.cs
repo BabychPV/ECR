@@ -734,7 +734,7 @@ public sealed partial class EndpointCoverageTests
             "X5-02 catalogDetailOf: messageKey відмови без подробиці (сервер не прочитав каталог); лише через hasText."),
         new("features/notifications/probeResult.ts", "key", 1, null, [],
             "messageKey проби каналу й SMTP (категорія відмови транспорту) — спільний showProbeResult."),
-        new("features/integration/TestDataSourceModal.tsx", "key", 1, null, [], "messageKey проби джерела."),
+        new("features/integration/sourceTest.tsx", "key", 1, null, [], "messageKey проби джерела (source-test-hang: сповіщення перевірки з'єднання)."),
         new("features/jobs/JobFacts.tsx", "errorKey(errorCode)", 1, null, [], "errorCode провалу фонової задачі — код каталогу помилок сервера."),
         new("shared/ui/problemText.ts", "key", 1, null, [],
             "errorCodeText (X-04): errorCode провалу задачі — код каталогу помилок сервера; без рядка — запасний текст викликача."),

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { Notifications, notifications } from '@mantine/notifications';
 import { DataSourceFormModal } from '@/features/integration/DataSourceFormModal';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { renderKeepMounted } from '@/test/closedDialogProbe';
@@ -47,6 +48,7 @@ function serve(answer: (call: Call) => Response = () => json({})): void {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  notifications.clean();
 });
 
 const Base = {
@@ -74,7 +76,13 @@ const Base = {
 const Stored = { ...Base, authMode: 'UserPassword', userName: 'svc_ecr', hasPassword: true, password: Sentinel } as unknown as DataSource;
 
 function open(source: DataSource | null): void {
-  renderKeepMounted(<DataSourceFormModal opened source={source} onClose={() => undefined} />);
+  // Результат «Test connection» — у штатному сповіщенні (source-test-hang), тому корінь сповіщень поруч із формою.
+  renderKeepMounted(
+    <>
+      <Notifications />
+      <DataSourceFormModal opened source={source} onClose={() => undefined} />
+    </>,
+  );
 }
 
 const mode = (): HTMLElement => screen.getByLabelText('⟦sources.authMode⟧');
@@ -282,7 +290,6 @@ describe('Облікові дані джерела у формі', () => {
     serve(() => json({ ok: false, entities: 0, error: 'auth', messageKey: 'integration.test.failed.credentialsUnreadable' }));
     open(Stored);
 
-    type(screen.getByLabelText(/sources\.testReason⟧/), 'check');
     fireEvent.click(screen.getByRole('button', { name: '⟦sources.testConnection⟧' }));
 
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -293,8 +300,9 @@ describe('Облікові дані джерела у формі', () => {
       authMode: 'UserPassword',
       userName: 'svc_ecr',
       password: null,
-      reason: 'check',
     });
+    // source-test-hang: причини в тілі більше немає.
+    expect(calls[0]?.body).not.toHaveProperty('reason');
 
     // «Не читається» — з єдиною дією: ввести пароль заново.
     expect(await screen.findByText('⟦integration.test.failed.credentialsUnreadable (dataSource=Main)⟧')).toBeTruthy();
@@ -317,17 +325,18 @@ describe('Облікові дані джерела у формі', () => {
     expect(saveButton('⟦common.save⟧').disabled).toBe(true);
   });
 
-  it('429 при Test connection: ліміт проб і пауза цілі показують власні тексти біля кнопки', async () => {
+  it('429 при Test connection: ліміт проб і пауза цілі показують власні тексти у сповіщенні перевірки', async () => {
     const throttled = (key: string): Response =>
       json({ title: 'Too many', status: 429, errorCode: 'ECR-REQ-0429', correlationId: 'c-3', messageKey: key }, 429);
 
     serve(() => throttled('err.ECR-REQ-0429.tooManySourceTests'));
     open(Stored);
-    type(screen.getByLabelText(/sources\.testReason⟧/), 'check');
     fireEvent.click(screen.getByRole('button', { name: '⟦sources.testConnection⟧' }));
     expect(await screen.findByText('⟦err.ECR-REQ-0429.tooManySourceTests⟧')).toBeTruthy();
 
     serve(() => throttled('err.ECR-REQ-0429.sourceTestTargetPaused'));
+    // Перша перевірка завершилась — кнопка знову доступна (стан «йде» знято).
+    await waitFor(() => expect(screen.getByRole('button', { name: '⟦sources.testConnection⟧' }).hasAttribute('disabled')).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: '⟦sources.testConnection⟧' }));
     expect(await screen.findByText('⟦err.ECR-REQ-0429.sourceTestTargetPaused⟧')).toBeTruthy();
   });
@@ -416,7 +425,6 @@ describe('Облікові дані джерела у формі', () => {
   it('Test connection: connectFailedNoRetry показує текст каталогу з назвою зʼєднання', async () => {
     serve(() => json({ ok: false, entities: 0, error: 'other', messageKey: 'err.ECR-INT-0503.connectFailedNoRetry' }));
     open(Stored);
-    type(screen.getByLabelText(/sources\.testReason⟧/), 'check');
     fireEvent.click(screen.getByRole('button', { name: '⟦sources.testConnection⟧' }));
 
     expect(await screen.findByText('⟦err.ECR-INT-0503.connectFailedNoRetry (dataSource=Main)⟧')).toBeTruthy();

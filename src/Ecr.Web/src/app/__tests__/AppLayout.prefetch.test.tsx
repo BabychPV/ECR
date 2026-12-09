@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -115,9 +115,15 @@ describe('AppLayout — навбар прогріває маршрут за на
 
     await vi.advanceTimersByTimeAsync(150);
 
-    expect(
-      fetchMock.mock.calls.slice(callsBeforeHover).some((call) => String(call[0]).includes('/api/v1/templates')),
-    ).toBe(true);
+    // ⚠ Затримка наміру минула фальшивим часом; сам запит іде після ланцюжка лінивих `import()` прогріву, які під
+    // навантаженням (повний набір) не встигають за мікрозавдання — тому далі справжній час і `waitFor`, а не миттєва
+    // перевірка (половина прогонів червоніла саме тут, 09.12, без зміни AppLayout).
+    vi.useRealTimers();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.slice(callsBeforeHover).some((call) => String(call[0]).includes('/api/v1/templates')),
+      ).toBe(true),
+    );
 
     // Той самий hover прогріває й код-чанк `TemplatesPage` (fire-and-forget)
     // — дочекатись його явно, щоб не лишити необроблений `import()` після тесту.

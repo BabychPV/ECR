@@ -7753,6 +7753,14 @@
           "ok": {
             "description": "Чи джерело відповіло.",
             "type": "boolean"
+          },
+          "timeoutSeconds": {
+            "description": "Лише для відмови за дедлайном перевірки (`integration.test.timeout`): за скільки секунд джерело не відповіло\n(`Sources:TestTimeoutSeconds`); інакше `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -39843,7 +39851,7 @@
             "writeOnly": true
           },
           "reason": {
-            "description": "Причина; обов'язкова, потрапляє в журнал безпеки.",
+            "description": "⚠ Застаріле (source-test-hang): необов'язкове й ігнорується — див. TestDataSourceRequest.",
             "type": [
               "null",
               "string"
@@ -39887,13 +39895,13 @@
         "description": "Тіло перевірки з'єднання.",
         "properties": {
           "reason": {
-            "description": "Причина; обов'язкова, потрапляє в журнал безпеки.",
-            "type": "string"
+            "description": "⚠ Застаріле (source-test-hang, 2026-12-09): причина більше не вводиться і не пишеться в журнал безпеки. Поле\nлишається необов'язковим, щоб старий клієнт не отримав 400; значення ігнорується. Буде прибране з контракту.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
-        "required": [
-          "reason"
-        ],
         "type": "object"
       },
       "TraceLevel": {
@@ -46699,7 +46707,7 @@
     },
     "/api/v1/data-sources/{id}/test": {
       "post": {
-        "description": "⚠ `200`, а не `202`: проба читає ОДИН рівень каталогу джерела\nі вкладається у відповідь — на відміну від збору, який іде по діапазону\nі тому віддає `jobId`.\n\n⚠ Причина обов'язкова і йде в журнал безпеки; відмова джерела — це\n`{ ok: false, error, messageKey }`, а не помилка запиту. Проба цього ж\nджерела, яка вже виконується, — `409 ECR-JOB-0409`.\n\n⛔ `error` — лише категорія (`auth`, `unreachable`,\n`tls`, `timeout`, `notConfigured`, `query`, `other`,\n`adapterNotRegistered`), `messageKey` — `integration.test.failed.{категорія}`.\nСирий текст винятку — лише в серверному журналі (S3: інакше кнопка — сканер мережі).\nДжерело без запиту каталогу (FLERT, склад газу) перевіряється самим з'єднанням:\n`{ ok: true, entities: 0, messageKey: integration.test.connectedNoCatalog }`.",
+        "description": "⚠ `200`, а не `202`: проба читає ОДИН рівень каталогу джерела\nі вкладається у відповідь — на відміну від збору, який іде по діапазону\nі тому віддає `jobId`.\n\n⚠ Перевірка йде в журнал безпеки (без причини — source-test-hang); відмова джерела — це\n`{ ok: false, error, messageKey }`, а не помилка запиту. Проба цього ж\nджерела, яка вже виконується, — `409 ECR-JOB-0409`. Дедлайн перевірки —\n`Sources:TestTimeoutSeconds` (типово 90 с): за ним `{ ok: false, error: timeout,\nmessageKey: integration.test.timeout, timeoutSeconds }`, навіть якщо драйвер джерела ще висить.\n\n⛔ `error` — лише категорія (`auth`, `unreachable`,\n`tls`, `timeout`, `notConfigured`, `query`, `other`,\n`adapterNotRegistered`), `messageKey` — `integration.test.failed.{категорія}`.\nСирий текст винятку — лише в серверному журналі (S3: інакше кнопка — сканер мережі).\nДжерело без запиту каталогу (FLERT, склад газу) перевіряється самим з'єднанням:\n`{ ok: true, entities: 0, messageKey: integration.test.connectedNoCatalog }`.",
         "parameters": [
           {
             "in": "path",
