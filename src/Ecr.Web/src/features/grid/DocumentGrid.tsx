@@ -7,7 +7,8 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import { fetchTableSlice } from './sliceFetch';
+import { fetchTableSlice, fetchTableSliceHead } from './sliceFetch';
+import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -523,6 +524,18 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // самі дані (`A7-48`). Ловить це сторож параметрів запиту.
     queryFn: () =>
       fetchTableSlice(documentId, tableInstanceId),
+  });
+
+  // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком) — паралельно
+  // зі зрізом, лише поки його ще немає в кеші. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
+  // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
+  const head = useQuery({
+    queryKey: ['table-slice-head', tableInstanceId, periodKey],
+    queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
+    enabled: allowsDynamicRows && !hidden && slice.data === undefined,
+    structuralSharing: false,
+    staleTime: Infinity,
+    gcTime: 0,
   });
 
   // ✎ D-461: «Лише рядки з ручними значеннями». Індекс ручних комірок — раз на зріз (не на кожен рендер і не на
@@ -1249,16 +1262,24 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const registriesList = useQuery({
     ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
+    // ✎ perf-doc93: та сама свіжість, що в попереднього запиту, — інакше сітка питала б перелік удруге одразу по ньому.
+    staleTime: LookupEntriesStaleTimeMs,
 
     // ⚠ Перелік довідників міняється рідко (адміністративна дія, не робота
     // оператора) — довший `staleTime`, ніж дефолтний `App.tsx` (30 с), тут
     // не потрібен: дефолт і так рідко перезапитується в межах одного сеансу
     // роботи з документом.
   });
+  // ✎ perf-doc93: кеш переліку наповнює й попередній запит (вище) — до того, як відомо, чи є Lookup-колонки; читаємо його
+  // лише як масив (відповідь не-масивом — порожньо, а не збій сітки).
+  const registryTargets = useMemo(
+    () => (Array.isArray(registriesList.data) ? registriesList.data : []),
+    [registriesList.data],
+  );
 
   const lookupRegistryCodes = useMemo(() => {
     const byId = new Map(
-      (registriesList.data ?? []).map((registry) => [registry.id, registry] as const),
+      registryTargets.map((registry) => [registry.id, registry] as const),
     );
     return lookupRegistryDefIds
       .map((id) => {
@@ -1269,7 +1290,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         (entry): entry is { id: number; code: string; isTemporal: boolean } =>
           entry.code !== undefined,
       );
-  }, [lookupRegistryDefIds, registriesList.data]);
+  }, [lookupRegistryDefIds, registryTargets]);
 
   /*
    * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО, і
@@ -1417,7 +1438,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const rowLookupProblems = useMemo(() => {
     if (fullSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
-      (registriesList.data ?? []).filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
+      registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
     );
 
     return rowLookupProblemsOf(
@@ -1433,7 +1454,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       },
       (registryId) => permitRegistries.has(registryId),
     );
-  }, [fullSlice, registriesList.data, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
+  }, [fullSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
 
   // ✎ UAT 08.11 (Water Report): рядки з утраченим посиланням і закриті місяці — у спільне сховище, з якого
   // читають Issues (пункт і пояснення) і рядок стану збереження. Зріз той самий, що в сітці (`rowAttention.ts`).
@@ -1782,13 +1803,13 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // cell of a row with history and the month cells shared by two permits (`withPermitMarks`).
   const hasPermitColumn = useMemo(() => {
     const permitRegistries = new Set(
-      (registriesList.data ?? []).filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
+      registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
     );
 
     return (data?.columns ?? []).some(
       (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null && permitRegistries.has(column.lookupRegistryDefId),
     );
-  }, [data?.columns, registriesList.data]);
+  }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
   const permitMarks = useMemo(
     () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
@@ -3371,6 +3392,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           renderFull: () => patchBlock,
         },
   );
+
+  // ✎ perf-doc93: зрізу ще немає, перший екран є і він — не вся таблиця: показ перших рядків (лише читання).
+  if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
+    return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
+  }
 
   return (
     /*

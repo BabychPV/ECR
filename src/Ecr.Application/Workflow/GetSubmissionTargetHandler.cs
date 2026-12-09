@@ -199,6 +199,12 @@ public sealed class GetSubmissionTargetHandler(
 
         /// <summary>Проблеми джерела з пам'яттю на пакет; <c>null</c> — без пам'яті (одиночний запит).</summary>
         public ISourceIssueReader? SourceIssues { get; init; }
+
+        /// <summary>Чи вже прочитано <see cref="CanReadSheet"/>.</summary>
+        public bool SheetFilterRead { get; set; }
+
+        /// <summary>Видимість аркуша (<c>DocumentVisibility.SheetReadFilterAsync</c>); <c>null</c> — видно всі.</summary>
+        public Func<int, bool>? CanReadSheet { get; set; }
     }
 
     private async Task<SubmissionTargetDto> ForSheetAsync(
@@ -212,9 +218,27 @@ public sealed class GetSubmissionTargetHandler(
             throw DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
         }
 
-        await DocumentVisibility
-            .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, key, ct)
-            .ConfigureAwait(false);
+        if (shared.IncludedSheets is null)
+        {
+            await DocumentVisibility
+                .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, key, ct)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            // ✎ perf-doc93: пакет — те саме правило, межі читання раз на пакет (склад перевірено вище).
+            if (!shared.SheetFilterRead)
+            {
+                shared.CanReadSheet = await DocumentVisibility
+                    .SheetReadFilterAsync(access, profile, documentId, key, ct).ConfigureAwait(false);
+                shared.SheetFilterRead = true;
+            }
+
+            if (shared.CanReadSheet is { } canReadSheet && !canReadSheet(sheetDefId))
+            {
+                throw DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
+            }
+        }
 
         var calendar = await workflow
                            .GetSubmissionCalendarAsync(documentId, sheetDefId, clock.UtcNow, ct, sheetCopyId)

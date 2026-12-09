@@ -30,6 +30,19 @@ public interface ICellStore
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
+    /// ✎ perf-doc93: те саме, що <see cref="ReadSliceAsync(long, PeriodKey, CancellationToken)"/>, але лише комірки рядків
+    /// <paramref name="rowIds"/> — перший екран великої таблиці (HSE401: 292 тис. комірок, ~1 с SQL на весь зріз).
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням читає весь зріз і фільтрує (тестові двійники); сховище БД фільтрує в SQL.</remarks>
+    public async Task<IReadOnlyList<CellRecord>> ReadSliceOfRowsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var all = await ReadSliceAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
+        return [.. all.Where(c => rowIds.Contains(c.Address.TableRowId))];
+    }
+
+    /// <summary>
     /// Зрізи кількох таблиць ОДНИМ запитом; екземпляр без жодної непорожньої
     /// комірки в результат не потрапляє (шукай його ключ через
     /// <see cref="IReadOnlyDictionary{TKey,TValue}.TryGetValue"/>, а не

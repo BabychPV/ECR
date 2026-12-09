@@ -258,6 +258,30 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ perf-doc93: той самий запит, що й увесь зріз, з фільтром рядків у SQL (OPENJSON-параметр).</remarks>
+    public async Task<IReadOnlyList<CellRecord>> ReadSliceOfRowsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        if (rowIds.Count == 0)
+        {
+            return [];
+        }
+
+        long[] ids = [.. rowIds];
+        var rows = await SliceRowsAsync(
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey))
+                    .Where(r => ids.Contains(r.TableRowId)),
+                byInstance: false,
+                ct)
+            .ConfigureAwait(false);
+
+        // Архів (гаряча вибірка порожня чи частина року) — той самий вибір джерела, що й для всього зрізу, лише цих рядків.
+        var cells = await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ O3b: цей пакет лишився БЕЗ ключа партиції навмисно. Заміряно на
     /// <c>EcrPerfI2</c> (90 екземплярів документо-періоду):
@@ -321,10 +345,13 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// на комірку і без упаковки значень.</item>
     /// </list>
     /// </remarks>
-    private async Task<SliceRead> SliceRowsAsync(
+    private Task<SliceRead> SliceRowsAsync(
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
+        => SliceRowsAsync(SliceQuery(instances), byInstance, ct);
+
+    private async Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
-        var command = SliceCommand(SliceQuery(instances), out var parameterValues);
+        var command = SliceCommand(query, out var parameterValues);
         var connection = db.GetService<IRelationalConnection>();
         var logger = db.GetService<IRelationalCommandDiagnosticsLogger>();
 
@@ -620,7 +647,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         return result;
     }
 
-    /// <summary>Результат <see cref="SliceRowsAsync"/>: комірки (або групи за екземпляром) і періоди.</summary>
+    /// <summary>Результат <c>SliceRowsAsync</c>: комірки (або групи за екземпляром) і періоди.</summary>
     private sealed class SliceRead(bool byInstance)
     {
         /// <summary>Комірки одного зрізу в порядку читача; у пакетному читанні порожній.</summary>

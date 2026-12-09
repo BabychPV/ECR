@@ -51,4 +51,24 @@ public sealed class MonthOwnerCellsQueryShapeTests
         Assert.Contains("UNION ALL", sql, StringComparison.Ordinal);
         Assert.Contains("[cfg].[ColumnDef]", sql, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// ✎ perf-doc93: перший екран (<c>ReadSliceOfRowsAsync</c>) читає комірки власників лише СВОЇХ рядків (за RowKey):
+    /// без фільтра HSE401 читав 147 тис. комірок власників (~1,1 с SQL) на 100 рядків екрана. Без ключів — як було.
+    /// </summary>
+    [Fact]
+    [Trait("Decision", "Q-17")]
+    public void Запити_власників_з_ключами_рядків_фільтрують_рядки_а_без_них_ні()
+    {
+        using var db = Context();
+        var periods = Enumerable.Range(202601, 12).ToList();
+
+        var inputs = MonthRoutedCellStore.OwnerCellsQuery(db, 1L, periods, [724], [202601], ["r1", "r2"]).ToQueryString();
+        var computed = MonthRoutedCellStore.OwnerComputedCellsQuery(db, 1L, periods, [724], [202601], ["r1", "r2"]).ToQueryString();
+        var plain = MonthRoutedCellStore.OwnerCellsQuery(db, 1L, periods, [724], [202601]).ToQueryString();
+
+        Assert.Contains("[RowKey] IN", inputs, StringComparison.Ordinal);
+        Assert.Contains("[RowKey] IN", computed, StringComparison.Ordinal);
+        Assert.DoesNotContain("[RowKey] IN", plain, StringComparison.Ordinal);
+    }
 }

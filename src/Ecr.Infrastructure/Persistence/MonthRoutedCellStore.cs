@@ -83,6 +83,27 @@ public sealed class MonthRoutedCellStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ perf-doc93: фізичні комірки — лише цих рядків; маршрутизовані — ті самі, що й для всього зрізу, лише цих рядків.</remarks>
+    public async Task<IReadOnlyList<CellRecord>> ReadSliceOfRowsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var physical = await inner.ReadSliceOfRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
+        if (!router.Enabled)
+        {
+            return physical;
+        }
+
+        // Комірки власників читаються лише для цих рядків (за RowKey) — не для всієї таблиці × 12 періодів.
+        var routed = await RouteAsync(
+                new Dictionary<long, IReadOnlyList<CellRecord>> { [tableInstanceId] = physical },
+                [tableInstanceId], periodKey, ct, rowIds)
+            .ConfigureAwait(false);
+        var cells = routed.TryGetValue(tableInstanceId, out var found) ? found : physical;
+        return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
     {
@@ -128,6 +149,7 @@ public sealed class MonthRoutedCellStore(
     /// <param name="ownerPeriods">Періоди-власники (≤ 13 партицій).</param>
     /// <param name="tableDefIds">Таблиці, що читаються.</param>
     /// <param name="anchorPeriods">
+    /// <param name="rowKeys">✎ perf-doc93: лише рядки з цими ключами (перший екран); <c>null</c> — усі.</param>
     /// Підмножина <paramref name="ownerPeriods"/>, що є ЯКОРЕМ року (власник не-місячних введених колонок).
     /// </param>
     /// <returns>Незавершений запит без відстеження.</returns>
@@ -150,7 +172,8 @@ public sealed class MonthRoutedCellStore(
         long documentId,
         IReadOnlyCollection<int> ownerPeriods,
         IReadOnlyCollection<int> tableDefIds,
-        IReadOnlyCollection<int> anchorPeriods)
+        IReadOnlyCollection<int> anchorPeriods,
+        IReadOnlyCollection<string>? rowKeys = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(ownerPeriods);
@@ -164,12 +187,20 @@ public sealed class MonthRoutedCellStore(
         // якір — усі введені комірки періоду-якоря; решта — ЗВИЧАЙНЕ з'єднання за PK `cfg.ColumnDef` (місячна колонка
         // лише в періоді свого місяця). Гілки не перетинаються (друга виключає якорі), тож рядки ті самі, що й з OR
         // (`OwnerCellsQuery…EquivalenceTests`), а читань ~12 тис. і план послідовний.
+        // ✎ perf-doc93: з ключами рядків — лише ці рядки (перший екран). ⚠ Той самий замикач, що й решта запиту: EF ділить
+        // параметри періодів між гілками (окремий метод-помічник подвоював їх).
+        var liveRows = db.TableRows.AsNoTracking().Where(r => ownerPeriods.Contains(r.PeriodKeyValue) && !r.IsDeleted);
+        if (rowKeys is not null)
+        {
+            liveRows = liveRows.Where(r => rowKeys.Contains(r.RowKeyValue));
+        }
+
         var instancesRows =
             from instance in db.TableInstances.AsNoTracking().OriginalOnly()   // RS: Q-17 — лише оригінали
             where instance.DocumentId == documentId
                   && ownerPeriods.Contains(instance.PeriodKeyValue)
                   && tableDefIds.Contains(instance.TableDefId)
-            join row in db.TableRows.AsNoTracking().Where(r => ownerPeriods.Contains(r.PeriodKeyValue) && !r.IsDeleted)
+            join row in liveRows
                 on new { P = instance.PeriodKeyValue, I = instance.Id }
                 equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
             select new { row.PeriodKeyValue, row.Id, row.RowKeyValue };
@@ -242,7 +273,8 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> physical,
         IReadOnlyCollection<long> requestedIds,
         PeriodKey? period,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlySet<long>? rowFilter = null)
     {
         if (!router.Enabled || requestedIds.Count == 0)
         {
@@ -307,7 +339,7 @@ public sealed class MonthRoutedCellStore(
 
         foreach (var byDocument in plan.GroupBy(e => e.Instance.Document.DocumentId))
         {
-            await OverlayDocumentAsync([.. byDocument], result, ct).ConfigureAwait(false);
+            await OverlayDocumentAsync([.. byDocument], result, ct, rowFilter).ConfigureAwait(false);
         }
 
         var merged = new Dictionary<long, IReadOnlyList<CellRecord>>(physical);
@@ -323,7 +355,8 @@ public sealed class MonthRoutedCellStore(
     }
 
     private async Task OverlayDocumentAsync(
-        List<Entry> entries, Dictionary<long, List<CellRecord>> result, CancellationToken ct)
+        List<Entry> entries, Dictionary<long, List<CellRecord>> result, CancellationToken ct,
+        IReadOnlySet<long>? rowFilter = null)
     {
         var documentId = entries[0].Instance.Document.DocumentId;
 
@@ -339,6 +372,12 @@ public sealed class MonthRoutedCellStore(
 
             foreach (var row in rows)
             {
+                // ✎ perf-doc93: перший екран — лише рядки зрізу, що їх просили.
+                if (rowFilter is not null && !rowFilter.Contains(row.Id))
+                {
+                    continue;
+                }
+
                 if (!viewRows.TryGetValue(row.TableInstanceId, out var map))
                 {
                     viewRows[row.TableInstanceId] = map = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -351,11 +390,14 @@ public sealed class MonthRoutedCellStore(
         // ✎ LAND-YEAR L1: записи без чужих ВВЕДЕНИХ колонок у запит введених комірок не йдуть (у спадковому режимі
         // таких записів немає — набір і запит ті самі, що до L1).
         var inputEntries = entries.Where(e => e.ForeignInputs.Count > 0).ToList();
+        IReadOnlyCollection<string>? rowKeys = rowFilter is null
+            ? null
+            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
         var ownerCells = inputEntries.Count == 0
             ? []
-            : await LoadOwnerCellsAsync(documentId, inputEntries, ct).ConfigureAwait(false);
+            : await LoadOwnerCellsAsync(documentId, inputEntries, ct, rowKeys).ConfigureAwait(false);
 
-        await OverlayComputedAsync(documentId, entries, viewRows, result, ct).ConfigureAwait(false);
+        await OverlayComputedAsync(documentId, entries, viewRows, result, ct, rowKeys).ConfigureAwait(false);
 
         if (ownerCells.Count == 0)
         {
@@ -433,7 +475,8 @@ public sealed class MonthRoutedCellStore(
         List<Entry> entries,
         Dictionary<long, Dictionary<string, long>> viewRows,
         Dictionary<long, List<CellRecord>> result,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyCollection<string>? rowKeys = null)
     {
         var computedEntries = entries.Where(e => e.ForeignComputed.Count > 0).ToList();
         if (computedEntries.Count == 0)
@@ -448,7 +491,8 @@ public sealed class MonthRoutedCellStore(
                 computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
                 computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList(),
                 computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
-                    .Select(f => f.OwnerPeriod.Value)).Distinct().ToList())
+                    .Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
+                rowKeys)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -497,6 +541,7 @@ public sealed class MonthRoutedCellStore(
     /// <param name="ownerPeriods">Періоди-власники (≤ 13 партицій).</param>
     /// <param name="tableDefIds">Таблиці, що читаються.</param>
     /// <param name="anchorPeriods">Підмножина <paramref name="ownerPeriods"/> — якорі року (власники не-місячних).</param>
+    /// <param name="rowKeys">✎ perf-doc93: лише рядки з цими ключами (перший екран); <c>null</c> — усі.</param>
     /// <returns>Незавершений запит без відстеження.</returns>
     /// <remarks>
     /// ⛔ Ключ партиції — у предикаті кожної з трьох таблиць документа (як <see cref="OwnerCellsQuery"/>). Власника
@@ -508,18 +553,25 @@ public sealed class MonthRoutedCellStore(
         long documentId,
         IReadOnlyCollection<int> ownerPeriods,
         IReadOnlyCollection<int> tableDefIds,
-        IReadOnlyCollection<int> anchorPeriods)
+        IReadOnlyCollection<int> anchorPeriods,
+        IReadOnlyCollection<string>? rowKeys = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(ownerPeriods);
         ArgumentNullException.ThrowIfNull(tableDefIds);
         ArgumentNullException.ThrowIfNull(anchorPeriods);
 
+        var liveRows = db.TableRows.AsNoTracking().Where(r => ownerPeriods.Contains(r.PeriodKeyValue) && !r.IsDeleted);
+        if (rowKeys is not null)
+        {
+            liveRows = liveRows.Where(r => rowKeys.Contains(r.RowKeyValue));
+        }
+
         return from instance in db.TableInstances.AsNoTracking().OriginalOnly()
                where instance.DocumentId == documentId
                      && ownerPeriods.Contains(instance.PeriodKeyValue)
                      && tableDefIds.Contains(instance.TableDefId)
-               join row in db.TableRows.AsNoTracking().Where(r => ownerPeriods.Contains(r.PeriodKeyValue) && !r.IsDeleted)
+               join row in liveRows
                    on new { P = instance.PeriodKeyValue, I = instance.Id }
                    equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
                join cell in db.CellValues.AsNoTracking().Where(c => ownerPeriods.Contains(c.PeriodKeyValue))
@@ -563,8 +615,9 @@ public sealed class MonthRoutedCellStore(
     /// перерахунку — лише те, чого ще немає в кеші (документ × період-власник × таблиця).
     /// </summary>
     private async Task<IReadOnlyList<MonthOwnerCellRow>> LoadOwnerCellsAsync(
-        long documentId, List<Entry> entries, CancellationToken ct)
+        long documentId, List<Entry> entries, CancellationToken ct, IReadOnlyCollection<string>? rowKeys = null)
     {
+        // ✎ perf-doc93: фільтр рядків — лише без сесії перерахунку (кеш сесії тримає таблиці цілими).
         if (_ownerCache is null)
         {
             OwnerQueryCount++;
@@ -574,7 +627,8 @@ public sealed class MonthRoutedCellStore(
                     entries.SelectMany(e => e.ForeignInputs.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
                     entries.Select(e => e.Instance.TableDefId).Distinct().ToList(),
                     entries.SelectMany(e => e.ForeignInputs.Values.Where(f => !f.Column.IsMonthColumn).Select(f => f.OwnerPeriod.Value))
-                        .Distinct().ToList())
+                        .Distinct().ToList(),
+                    rowKeys)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
         }

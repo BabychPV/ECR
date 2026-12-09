@@ -83,3 +83,30 @@ export async function fetchTableSlice(documentId: number, tableInstanceId: numbe
 
   return isCompact(body) ? expandCompactSlice(body) : body;
 }
+
+/** Рядків першого екрана (≈ два екрани сітки `70vh` у щільній темі): решта зрізу ще читається. */
+export const HeadRows = 100;
+
+/** Перший екран зрізу: перші рядки в порядку сітки й скільки рядків у зрізі всього. */
+export interface TableSliceHead {
+  readonly slice: TableSliceDto;
+  readonly totalRows: number;
+}
+
+/**
+ * ✎ perf-doc93: перші `rows` рядків зрізу (`GET …/compact?rows=N`) — для показу, поки читається весь зріз. HSE401
+ * (6 430 рядків): ~0,6 с проти ~2,7 с. ⛔ Лише для ПОКАЗУ: правки, підсумки, пошук, копіювання й вставка працюють зі
+ * ЗРІЗОМ ЦІЛКОМ (кеш `table-slice`), не з цим.
+ */
+export async function fetchTableSliceHead(
+  documentId: number,
+  tableInstanceId: number,
+  rows: number = HeadRows,
+): Promise<TableSliceHead> {
+  const body = await apiFetch<CompactTableSliceDto>(
+    `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?rows=${String(rows)}`,
+  );
+  const slice = expandCompactSlice(body);
+
+  return { slice, totalRows: body.totalRows ?? slice.rows.length };
+}

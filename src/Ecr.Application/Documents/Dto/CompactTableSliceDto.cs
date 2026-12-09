@@ -19,10 +19,15 @@ namespace Ecr.Application.Documents.Dto;
 /// <param name="Slice">Зріз БЕЗ рядків (<see cref="TableSliceDto.Rows"/> порожній): колонки, мапи заборон, стилі тощо.</param>
 /// <param name="CellColumns">Коди колонок, на які посилаються індекси в <see cref="CompactRowDto.Cells"/>.</param>
 /// <param name="Rows">Рядки в тому самому порядку, що й у <see cref="TableSliceDto.Rows"/>.</param>
+/// <param name="TotalRows">
+/// ✎ perf-doc93: лише відповідь «першого екрана» (<c>?rows=</c>) — скільки рядків у зрізі всього (<see cref="Rows"/> — перші з
+/// них). Немає — це весь зріз.
+/// </param>
 public sealed record CompactTableSliceDto(
     TableSliceDto Slice,
     IReadOnlyList<string> CellColumns,
-    IReadOnlyList<CompactRowDto> Rows)
+    IReadOnlyList<CompactRowDto> Rows,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalRows = null)
 {
     /// <summary>Згортає повний зріз у компактний (ті самі дані, рядки — у тому самому порядку).</summary>
     /// <param name="slice">Повний зріз.</param>
