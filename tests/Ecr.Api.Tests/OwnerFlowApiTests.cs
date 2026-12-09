@@ -303,8 +303,14 @@ public sealed class OwnerFlowApiTests(SqlServerFixture sql) : IAsyncLifetime
             }).ConfigureAwait(false);
         return response.StatusCode;
     }
+
+    /// <remarks>
+    /// ✎ Подання/затвердження — лише коли власний перерахунок документа після попередньої правки завершився
+    /// (<see cref="DocumentRecalculationWait"/>): інакше гонитва з воротами <c>ownRecalculationPending</c> (422, CI 09.12).
+    /// </remarks>
     private static async Task StepAsync(HttpClient client, World w, string step, object body, EcrApiFactory app)
     {
+        await DocumentRecalculationWait.UntilSettledAsync(app, w.DocB, Period).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{Num(w.DocB)}/{step}", UriKind.Relative), body).ConfigureAwait(false);
         Assert.True(
