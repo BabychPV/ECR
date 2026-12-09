@@ -1,0 +1,141 @@
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations;
+
+/// <summary>
+/// ✎ integ-calc-subject (L1-API): права, 404 і 409 служби розрахунків без документа — до того, як щось ставиться в чергу
+/// чи погоджується.
+/// </summary>
+public sealed class CalcSubjectServiceTests
+{
+    private const int UserId = 7;
+
+    private static readonly CalcSubjectInfo Subject = new(
+        1, "FLERT_FG", "Flare FG", 2, "FLERT", ExternalTransport.Sql, "SELECT 1", ["EFID"], "StartTime", 3, "M_FG",
+        CalcSubjectGrain.Event, null, true);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Без_права_прогону_403_і_задача_не_ставиться()
+    {
+        var (service, store, jobs) = Create(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission));
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => service.StartRunAsync(1, 209803, default));
+
+        Assert.Equal("ECR-AUTH-0403", denied.ErrorCode);
+        Assert.Equal(CalcSubjectService.RunPermission, denied.Details!["permission"]);
+        await store.DidNotReceiveWithAnyArgs().FindAsync(default, default);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Без_права_погодження_403()
+    {
+        var (service, store, _) = Create(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.RunPermission));
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => service.ApproveAsync(1, 209803, default));
+
+        Assert.Equal(CalcSubjectService.ApprovePermission, denied.Details!["permission"]);
+        await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Невідомий_суб_єкт_404()
+    {
+        var (service, _, _) = Create(Everything());
+
+        var missing = await Assert.ThrowsAsync<NotFoundException>(() => service.ListPeriodsAsync(99, default));
+
+        Assert.Equal(RunCalcSubjectHandler.NotFoundKey, missing.Details!["messageKey"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task Прогін_погодженого_періоду_409_до_черги()
+    {
+        var (service, store, jobs) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Approved, 5, 3, 3, null, null, UserId, null));
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.StartRunAsync(1, 209803, default));
+
+        Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
+        Assert.Equal(RunCalcSubjectHandler.PeriodApprovedKey, refused.Details!["messageKey"]);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Погодження_непорахованого_періоду_409()
+    {
+        var (service, store, _) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(CalcSubjectApproveOutcome.NotCalculated);
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
+
+        Assert.Equal(CalcSubjectService.NotCalculatedKey, refused.Details!["messageKey"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Прогін_ставиться_злитою_задачею_з_ключем_суб_єкта_й_періоду()
+    {
+        var (service, store, jobs) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        jobs.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default).ReturnsForAnyArgs("job-1");
+
+        Assert.Equal("job-1", await service.StartRunAsync(1, 209803, default));
+
+        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+            "calc-subject:1:209803", new CalcSubjectRunRequest(1, 209803, UserId), Arg.Any<CancellationToken>(), UserId);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(2098)]
+    [InlineData(209813)]
+    [InlineData(189912)]
+    public async Task Ключ_періоду_не_YYYYMM_422(int periodKey)
+    {
+        var (service, _, _) = Create(Everything());
+
+        var invalid = await Assert.ThrowsAsync<BusinessRuleException>(() => service.StartRunAsync(1, periodKey, default));
+
+        Assert.Equal("ECR-CALC-0422", invalid.ErrorCode);
+    }
+
+    private static AccessBuilder Everything()
+        => new AccessBuilder { UserId = UserId }
+            .Permission(CalcSubjectService.ViewPermission)
+            .Permission(CalcSubjectService.RunPermission)
+            .Permission(CalcSubjectService.ApprovePermission);
+
+    private static (CalcSubjectService Service, ICalcSubjectStore Store, IBackgroundJobScheduler Jobs) Create(AccessBuilder profile)
+    {
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile.Build());
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(UserId);
+        var store = Substitute.For<ICalcSubjectStore>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(new DateTime(2098, 3, 10, 9, 0, 0, DateTimeKind.Utc));
+        return (new CalcSubjectService(store, access, user, jobs, clock), store, jobs);
+    }
+}
