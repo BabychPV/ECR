@@ -28,7 +28,6 @@ namespace Ecr.Application.Tests.Integration;
 public sealed class DataSourceFormTestHandlerTests
 {
     private const string SqlEndpoint = "Server=flert;Database=Vol";
-    private const string Reason = "Перевірка нового логіна.";
 
     private readonly string _sentinel = "ZZpwd-" + Guid.NewGuid().ToString("N");
     private readonly IDataSourceStore _store = Substitute.For<IDataSourceStore>();
@@ -74,14 +73,14 @@ public sealed class DataSourceFormTestHandlerTests
             _store, [adapter], new SourceProbeGate(), _access, _audit, _user, _clock,
             Substitute.For<ILogger<TestDataSourceConnectionHandler>>());
 
-        var first = await byId.HandleAsync(5, Reason, default);
+        var first = await byId.HandleAsync(5, default);
         Assert.Equal("credentialsRejected", first.Error);
         Assert.Equal(0, adapter.Calls);
 
         source.ReplaceCredentials(SourceAuthMode.UserPassword, "reader", [9, 9]);
         Assert.Null(source.CredentialsRejectedAt);
 
-        var second = await byId.HandleAsync(5, Reason, default);
+        var second = await byId.HandleAsync(5, default);
         Assert.True(second.Ok);
         Assert.Equal(1, adapter.Calls);
     }
@@ -216,7 +215,7 @@ public sealed class DataSourceFormTestHandlerTests
 
     private static DataSourceFormTest Form(
         int? id, ExternalTransport transport, string endpoint, SourceAuthMode mode, string? user, string? password)
-        => new(id, transport, endpoint, null, null, mode, user, SecretString.From(password), Reason);
+        => new(id, transport, endpoint, null, null, mode, user, SecretString.From(password));
 
     private TestDataSourceFormHandler Handler()
         => new(

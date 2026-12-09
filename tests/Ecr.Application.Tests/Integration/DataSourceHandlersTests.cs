@@ -25,7 +25,6 @@ public sealed class DataSourceHandlersTests
 {
     private const int Actor = 11;
     private const string Endpoint = "https://pi.corp.example/piwebapi";
-    private const string Reason = "Переїхав сервер AF, звіряємо доступ.";
 
     /// <summary>Значення секрету, яке середовище дає під джерело.</summary>
     private const string SecretValue = "IntegratedFallback-9d41";
@@ -69,7 +68,7 @@ public sealed class DataSourceHandlersTests
         await Assert.ThrowsAsync<AccessDeniedException>(
             () => Delete().HandleAsync(source.Id, Version(source), default));
         await Assert.ThrowsAsync<AccessDeniedException>(
-            () => Test().HandleAsync(source.Id, Reason, default));
+            () => Test().HandleAsync(source.Id, default));
 
         // …а перелік `Integration.View` відкриває.
         Assert.Single(await List().HandleAsync(default));
@@ -187,11 +186,11 @@ public sealed class DataSourceHandlersTests
 
         // ⚠ Подвійник адаптера тримають «усередині» проби — мережі тут немає
         // взагалі, і саме тому перевірку одночасності можна писати детерміновано.
-        var first = Test().HandleAsync(source.Id, Reason, CancellationToken.None);
+        var first = Test().HandleAsync(source.Id, CancellationToken.None);
         await _adapter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Test().HandleAsync(source.Id, Reason, CancellationToken.None));
+            () => Test().HandleAsync(source.Id, CancellationToken.None));
 
         Assert.Equal("ECR-JOB-0409", refused.ErrorCode);
         Assert.Equal("err.ECR-JOB-0409.dataSourceTestRunning", refused.Details!["messageKey"]);
@@ -200,7 +199,7 @@ public sealed class DataSourceHandlersTests
         // ⛔ Контроль: ворота стережуть ДЖЕРЕЛО, а не кнопку. Без цього
         // твердження обробник, що відмовляє на будь-яку активну пробу, виглядав
         // би правильним — і одна перевірка закривала б усі джерела системи.
-        var neighbour = Test().HandleAsync(other.Id, Reason, CancellationToken.None);
+        var neighbour = Test().HandleAsync(other.Id, CancellationToken.None);
 
         _adapter.Release.SetResult();
         var done = await first;
@@ -210,30 +209,20 @@ public sealed class DataSourceHandlersTests
         Assert.True((await neighbour).Ok);
 
         // Ворота звільняються після проби: наступна на те саме джерело проходить.
-        Assert.True((await Test().HandleAsync(source.Id, Reason, CancellationToken.None)).Ok);
+        Assert.True((await Test().HandleAsync(source.Id, CancellationToken.None)).Ok);
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "BE-21")]
-    public async Task Перевірка_потребує_причини_і_пише_її_в_журнал_безпеки()
+    public async Task Перевірка_без_причини_пишеться_в_журнал_безпеки_з_ok_і_timedOut()
     {
         var source = Add("PI_MAIN");
         _adapter.Release.SetResult();
 
-        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Test().HandleAsync(source.Id, "   ", default));
-
-        Assert.Equal("err.ECR-REQ-0422.dataSourceTestReason", refused.Details!["messageKey"]);
-        Assert.Empty(_events);
-
-        // ⚠ 401 символ ЛІТЕРАЛОМ, а не `MaxReasonLength + 1`: твердження проти
-        // константи з того самого модуля поїхало б разом із нею.
-        await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Test().HandleAsync(source.Id, new string('x', 401), default));
-        Assert.Equal(400, TestDataSourceConnectionHandler.MaxReasonLength);
-
-        var result = await Test().HandleAsync(source.Id, $"  {Reason}  ", default);
+        // ✎ source-test-hang (рішення замовника 09.12): причини немає — ні поля, ні 422. Було: `HandleAsync(id, "   ")`
+        // кидало `err.ECR-REQ-0422.dataSourceTestReason`.
+        var result = await Test().HandleAsync(source.Id, default);
 
         Assert.True(result.Ok);
 
@@ -244,8 +233,10 @@ public sealed class DataSourceHandlersTests
         // ⚠ Подробиці РОЗБИРАЮТЬСЯ, а не шукаються підрядком: серіалізатор
         // екранує кирилицю, тож пошук рядка був би зеленим лише для латиниці.
         var details = JsonDocument.Parse(recorded.DetailsJson ?? "{}").RootElement;
-        Assert.Equal(Reason, details.GetProperty("reason").GetString());
+        Assert.False(details.TryGetProperty("reason", out _));
         Assert.True(details.GetProperty("ok").GetBoolean());
+        Assert.False(details.GetProperty("timedOut").GetBoolean());
+        Assert.Equal("PI_MAIN", details.GetProperty("code").GetString());
     }
 
     [Fact]
@@ -506,7 +497,7 @@ public sealed class DataSourceHandlersTests
         {
             _adapter.Throw = error;
 
-            var result = await Test().HandleAsync(source.Id, Reason, default);
+            var result = await Test().HandleAsync(source.Id, default);
 
             Assert.False(result.Ok);
             Assert.Equal(category, result.Error);
@@ -533,7 +524,7 @@ public sealed class DataSourceHandlersTests
         var source = Add("FLERT", ExternalTransport.Sql, "Server=flert;Database=FLERT");
         var adapter = new CheckingAdapter { Throw = CatalogMissing() };
 
-        var result = await Test(adapter).HandleAsync(source.Id, Reason, default);
+        var result = await Test(adapter).HandleAsync(source.Id, default);
 
         Assert.True(result.Ok);
         Assert.Null(result.Error);
@@ -547,7 +538,7 @@ public sealed class DataSourceHandlersTests
 
         // Відмова САМОГО з'єднання класифікується, як і відмова каталогу.
         adapter.CheckThrows = new SourceAuthenticationException("ECR-INT-0502", "Login failed RAW-B14");
-        var refused = await Test(adapter).HandleAsync(source.Id, Reason, default);
+        var refused = await Test(adapter).HandleAsync(source.Id, default);
 
         Assert.False(refused.Ok);
         Assert.Equal("auth", refused.Error);
@@ -563,7 +554,7 @@ public sealed class DataSourceHandlersTests
 
         // Адаптер, що не вміє перевірити саме з'єднання, — чесне «не налаштовано», а не «недоступне».
         _adapter.Throw = CatalogMissing();
-        var plain = await Test().HandleAsync(source.Id, Reason, default);
+        var plain = await Test().HandleAsync(source.Id, default);
         Assert.Equal(("notConfigured", "integration.test.failed.notConfigured"), (plain.Error, plain.MessageKey));
 
         // Бракує не каталогу (рядок з'єднання) — з'єднання не перевіряється взагалі.
@@ -572,7 +563,7 @@ public sealed class DataSourceHandlersTests
             Throw = new SourceNotConfiguredException("ECR-INT-0503", "connection string broken"),
         };
         var sql = Add("FLERT_SQL", ExternalTransport.Sql, "Server=flert;Database=FLERT");
-        var broken = await Test(adapter).HandleAsync(sql.Id, Reason, default);
+        var broken = await Test(adapter).HandleAsync(sql.Id, default);
 
         Assert.Equal("notConfigured", broken.Error);
         Assert.Equal(0, adapter.Checks);
@@ -599,7 +590,7 @@ public sealed class DataSourceHandlersTests
         {
             _adapter.Throw = error;
 
-            var result = await Test().HandleAsync(source.Id, Reason, default);
+            var result = await Test().HandleAsync(source.Id, default);
 
             Assert.Equal((false, category), (result.Ok, result.Error));
             Assert.Equal($"integration.test.failed.{category}", result.MessageKey);

@@ -3376,9 +3376,11 @@ export interface paths {
          *     і вкладається у відповідь — на відміну від збору, який іде по діапазону
          *     і тому віддає `jobId`.
          *
-         *     ⚠ Причина обов'язкова і йде в журнал безпеки; відмова джерела — це
+         *     ⚠ Перевірка йде в журнал безпеки (без причини — source-test-hang); відмова джерела — це
          *     `{ ok: false, error, messageKey }`, а не помилка запиту. Проба цього ж
-         *     джерела, яка вже виконується, — `409 ECR-JOB-0409`.
+         *     джерела, яка вже виконується, — `409 ECR-JOB-0409`. Дедлайн перевірки —
+         *     `Sources:TestTimeoutSeconds` (типово 90 с): за ним `{ ok: false, error: timeout,
+         *     messageKey: integration.test.timeout, timeoutSeconds }`, навіть якщо драйвер джерела ще висить.
          *
          *     ⛔ `error` — лише категорія (`auth`, `unreachable`,
          *     `tls`, `timeout`, `notConfigured`, `query`, `other`,
@@ -38344,6 +38346,12 @@ export interface components {
             messageKey?: null | string;
             /** @description Чи джерело відповіло. */
             ok: boolean;
+            /**
+             * Format: int32
+             * @description Лише для відмови за дедлайном перевірки (`integration.test.timeout`): за скільки секунд джерело не відповіло
+             *     (`Sources:TestTimeoutSeconds`); інакше `null`.
+             */
+            timeoutSeconds?: null | number;
         };
         /** @description Джерело даних — рядок екрана конфігуратора (`BE-21`, ФВ-14.3). */
         DataSourceView: {
@@ -53266,7 +53274,7 @@ export interface components {
              * @description ⛔ Лише запис: пароль з форми; не зберігається, не повертається, не пишеться в журнал.
              */
             password?: null | string;
-            /** @description Причина; обов'язкова, потрапляє в журнал безпеки. */
+            /** @description ⚠ Застаріле (source-test-hang): необов'язкове й ігнорується — див. TestDataSourceRequest. */
             reason?: null | string;
             /** @description Запасна адреса; `null` — немає. */
             secondaryEndpoint?: null | string;
@@ -53283,8 +53291,11 @@ export interface components {
         };
         /** @description Тіло перевірки з'єднання. */
         TestDataSourceRequest: {
-            /** @description Причина; обов'язкова, потрапляє в журнал безпеки. */
-            reason: string;
+            /**
+             * @description ⚠ Застаріле (source-test-hang, 2026-12-09): причина більше не вводиться і не пишеться в журнал безпеки. Поле
+             *     лишається необов'язковим, щоб старий клієнт не отримав 400; значення ігнорується. Буде прибране з контракту.
+             */
+            reason?: null | string;
         };
         /**
          * @description Рівень деталізації трейсу розрахунку (ЗБР-3).

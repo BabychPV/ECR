@@ -191,9 +191,11 @@ public sealed class DataSourcesController(
     /// і вкладається у відповідь — на відміну від збору, який іде по діапазону
     /// і тому віддає <c>jobId</c>.
     ///
-    /// ⚠ Причина обов'язкова і йде в журнал безпеки; відмова джерела — це
+    /// ⚠ Перевірка йде в журнал безпеки (без причини — source-test-hang); відмова джерела — це
     /// <c>{ ok: false, error, messageKey }</c>, а не помилка запиту. Проба цього ж
-    /// джерела, яка вже виконується, — <c>409 ECR-JOB-0409</c>.
+    /// джерела, яка вже виконується, — <c>409 ECR-JOB-0409</c>. Дедлайн перевірки —
+    /// <c>Sources:TestTimeoutSeconds</c> (типово 90 с): за ним <c>{ ok: false, error: timeout,
+    /// messageKey: integration.test.timeout, timeoutSeconds }</c>, навіть якщо драйвер джерела ще висить.
     ///
     /// ⛔ <c>error</c> — лише категорія (<c>auth</c>, <c>unreachable</c>,
     /// <c>tls</c>, <c>timeout</c>, <c>notConfigured</c>, <c>query</c>, <c>other</c>,
@@ -213,7 +215,7 @@ public sealed class DataSourcesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return Ok(await test.HandleAsync(id, request.Reason, ct).ConfigureAwait(false));
+        return Ok(await test.HandleAsync(id, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -242,7 +244,7 @@ public sealed class DataSourcesController(
         return Ok(await testForm.HandleAsync(
             new DataSourceFormTest(
                 request.SourceId, request.Transport, request.Endpoint, request.SecondaryEndpoint, request.Catalog,
-                request.AuthMode, request.UserName, request.Password, request.Reason),
+                request.AuthMode, request.UserName, request.Password),
             ct).ConfigureAwait(false));
     }
 }
@@ -300,8 +302,11 @@ public sealed record SaveDataSourceRequest(
     bool ClearPassword = false);
 
 /// <summary>Тіло перевірки з'єднання.</summary>
-/// <param name="Reason">Причина; обов'язкова, потрапляє в журнал безпеки.</param>
-public sealed record TestDataSourceRequest(string Reason);
+/// <param name="Reason">
+/// ⚠ Застаріле (source-test-hang, 2026-12-09): причина більше не вводиться і не пишеться в журнал безпеки. Поле
+/// лишається необов'язковим, щоб старий клієнт не отримав 400; значення ігнорується. Буде прибране з контракту.
+/// </param>
+public sealed record TestDataSourceRequest(string? Reason = null);
 
 /// <summary>Тіло проби конфігурації мапінгу (ФВ-13.17).</summary>
 /// <param name="Path">Шлях мапінгу в джерелі, від 1 до 500 символів.</param>
@@ -322,7 +327,7 @@ public sealed record ProbeDataSourceRequest(string? Path);
 /// <param name="AuthMode">Як входити: <c>Windows</c> або <c>UserPassword</c>.</param>
 /// <param name="UserName">Логін за <c>UserPassword</c>.</param>
 /// <param name="Password">⛔ Лише запис: пароль з форми; не зберігається, не повертається, не пишеться в журнал.</param>
-/// <param name="Reason">Причина; обов'язкова, потрапляє в журнал безпеки.</param>
+/// <param name="Reason">⚠ Застаріле (source-test-hang): необов'язкове й ігнорується — див. <see cref="TestDataSourceRequest"/>.</param>
 public sealed record TestDataSourceConnectionRequest(
     int? SourceId,
     ExternalTransport Transport,
