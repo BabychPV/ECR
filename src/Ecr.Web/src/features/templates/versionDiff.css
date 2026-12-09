@@ -1,0 +1,37 @@
+/*
+ * ✎ fx-version-diff-wide (прохання людини: «для темплейтов версій нужно широкий екран»): діалоги порівняння версій —
+ * шаблону (`VersionDiff.tsx`) і методології (`VersionDiffModal.tsx`) — майже на весь екран; прокручується лише тіло
+ * таблиці, шапка липка. Колонки не з'їжджають у горизонтальну прокрутку: «Елемент» переноситься, «Було/Стало» беруть решту.
+ */
+.ecr-version-diff-scroll {
+  max-height: calc(100dvh - 22rem);
+  overflow: auto;
+}
+
+.ecr-version-diff-scroll table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.ecr-version-diff-scroll th,
+.ecr-version-diff-scroll td {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  vertical-align: top;
+}
+
+/* Перші три колонки — за змістом, решта — порівну між «Було» і «Стало». */
+.ecr-version-diff-scroll th:nth-child(1) { width: 26%; }
+.ecr-version-diff-scroll th:nth-child(2) { width: 11%; }
+.ecr-version-diff-scroll th:nth-child(3) { width: 13%; }
+
+/* Бейдж ризику/зміни показує свій текст повністю, а не «Б…». */
+.ecr-version-diff-scroll .mantine-Badge-root {
+  max-width: none;
+  overflow: visible;
+}
+
+.ecr-version-diff-scroll .mantine-Badge-label {
+  overflow: visible;
+  text-overflow: clip;
+}
