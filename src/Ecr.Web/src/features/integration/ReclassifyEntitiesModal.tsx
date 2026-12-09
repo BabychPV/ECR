@@ -4,6 +4,7 @@ import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { catalogKindLabel } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { reclassifySourceEntities, SourceEntitiesQueryKey } from './sourceEntityApi';
 
@@ -63,6 +64,7 @@ export function ReclassifyEntitiesModal({
       onClose();
     },
   });
+  const applyLoading = usePendingLoading(apply.isPending);
 
   useEffect(() => {
     runDry();
@@ -133,7 +135,7 @@ export function ReclassifyEntitiesModal({
           </Button>
           <Button
             disabled={!dry.isSuccess || changes === 0}
-            loading={apply.isPending}
+            loading={applyLoading}
             onClick={() => {
               if (apply.isPending) return;
               apply.mutate();
