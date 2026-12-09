@@ -6,7 +6,11 @@ import {
   cellKey,
   currentDocumentId,
   discardPendingRows,
+  discardPendingEdit,
+  hasFailedSave,
+  hasFailedSendable,
   hasPending,
+  noteSaveFailed,
   openDocument,
   pendingCount,
   pendingSlice,
@@ -194,5 +198,32 @@ describe('D14-12 · сховище правок рівня документа', 
     const first = pendingSlice(Table, Period);
 
     expect(pendingSlice(Table, Period)).toBe(first);
+  });
+});
+
+describe('fx-discard-chip · позначка невдалого збереження не переживає свій зріз', () => {
+  it('«Discard mine»: зріз спорожнів — позначки немає, наступна правка не наслідує чип', () => {
+    openDocument(5);
+    putPendingEdit(Table, Period, edit('R1', 'C1', 1));
+    noteSaveFailed(Table, Period);
+    expect(hasFailedSave(Table, Period)).toBe(true);
+
+    discardPendingEdit(Table, Period, { rowKey: 'R1', columnCode: 'C1' });
+
+    expect(hasFailedSave(Table, Period)).toBe(false);
+    putPendingEdit(Table, Period, edit('R2', 'C1', 2));
+    expect(hasFailedSendable()).toBe(false);
+  });
+
+  it('зміна документа скидає позначки попереднього: охорона виходу не бачить чужий зріз', () => {
+    openDocument(5);
+    putPendingEdit(Table, Period, edit('R1', 'C1', 1));
+    noteSaveFailed(Table, Period);
+
+    openDocument(6);
+    putPendingEdit(Table, Period, edit('R1', 'C1', 9));
+
+    expect(hasFailedSave(Table, Period)).toBe(false);
+    expect(hasFailedSendable()).toBe(false);
   });
 });
