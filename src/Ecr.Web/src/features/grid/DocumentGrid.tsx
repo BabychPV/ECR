@@ -3718,7 +3718,8 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
          * єдиний постійний слід відмови (банер може бути прокручений), а з
          * ним і `role="alert"`, на якому стоїть `DocumentGrid.a11y-status`.
          */}
-        {(((saveStatus === 'error' || (failedSave && pending.size > 0)) && !busyWaiting) || rejections.size > 0) && (
+        {/* ✎ fx-discard-chip: чип — лише поки є незбережені комірки; після «Discard mine» `saveStatus` лишається `error`, а правок уже немає. */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
           <Badge color="statusError" variant="light" role="alert" data-save-status="error">
             {t('grid.saveFailedMark')}
           </Badge>

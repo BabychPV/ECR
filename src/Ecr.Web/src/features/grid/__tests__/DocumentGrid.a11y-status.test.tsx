@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import type { SaveStatus } from '../useCellPatch';
 import { cancelAutosave } from '../autosave';
-import { resetPending } from '../pendingStore';
+import { discardPendingEdit, openDocument, putPendingEdit, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -164,13 +164,32 @@ describe('DocumentGrid: доступність індикатора автозб
 
   it('помилка збереження — role="alert" (читалка перериває читання, як і будь-яка інша помилка застосунку)', async () => {
     mockStatus = 'error';
+    // fx-discard-chip: реальна відмова завжди лишає комірку незбереженою — чип без неї не показується.
+    openDocument(1);
+    putPendingEdit(1, 202601, { rowKey: 'R1', columnCode: 'C1', value: 1, isEmpty: false, baseVersion: 'v1' });
     mockSliceFetch();
     show();
 
     await screen.findByTestId('revogrid-stub');
 
-    const indicator = screen.getByRole('alert');
-    expect(indicator.getAttribute('data-save-status')).toBe('error');
+    const indicator = screen.getAllByRole('alert').find((el) => el.getAttribute('data-save-status') === 'error');
+    expect(indicator).toBeDefined();
+  });
+
+  it('після «Discard mine» (комірки не лишилось) чип помилки зникає, хоч статус мутації ще error', async () => {
+    mockStatus = 'error';
+    openDocument(1);
+    putPendingEdit(1, 202601, { rowKey: 'R1', columnCode: 'C1', value: 1, isEmpty: false, baseVersion: 'v1' });
+    mockSliceFetch();
+    show();
+    await screen.findByTestId('revogrid-stub');
+    expect(document.querySelector('[data-save-status="error"]')).not.toBeNull();
+
+    act(() => {
+      discardPendingEdit(1, 202601, { rowKey: 'R1', columnCode: 'C1' });
+    });
+
+    expect(document.querySelector('[data-save-status="error"]')).toBeNull();
   });
 
   it('idle — індикатора взагалі немає (порожнє місце не привертає уваги)', async () => {

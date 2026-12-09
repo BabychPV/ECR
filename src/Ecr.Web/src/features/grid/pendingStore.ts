@@ -125,6 +125,9 @@ export function openDocument(documentId: number): void {
   openDocumentId = documentId;
   slices.clear();
   rejections.clear();
+  // ✎ fx-discard-chip: позначки невдалого збереження належать попередньому документові — інакше охорона виходу
+  // (`hasFailedSendable`) і чип «Not saved» бачили б чужий зріз.
+  resetFailedSaves();
   notify();
 }
 
@@ -162,6 +165,9 @@ export function replacePendingSlice(
   if (edits.size === 0) {
     if (!slices.has(key)) return;
     slices.delete(key);
+    // ✎ fx-discard-chip: зріз спорожнів (збережено, «Discard mine», Undo) — позначка невдалого збереження більше нічого не тримає
+    // і не має ні показувати чип «Not saved», ні лишатися в охороні виходу для наступних правок.
+    noteSaveSucceeded(tableInstanceId, periodKey);
   } else {
     slices.set(key, edits);
   }
