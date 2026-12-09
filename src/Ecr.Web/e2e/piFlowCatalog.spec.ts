@@ -73,7 +73,7 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
       await shot(page, `entities-${String(viewport.width)}`);
 
       await tab.locator('[data-add-entity-open]').click();
-      const dialog = page.getByRole('dialog');
+      const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-add-entity-save]') });
       await expect(dialog.locator('[data-catalog-item="PermitMetaDataArea"]')).toHaveAttribute('data-catalog-kind', 'ElementTemplate');
       await dialog.locator('[data-catalog-item="PermitMetaDataArea"]').getByRole('button', { name: 'Open' }).click();
       await expect(dialog.locator('[data-catalog-item="PermitMetaDataArea|Name_En"] [data-catalog-not-choosable]')).toBeVisible();
@@ -100,7 +100,8 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
 
       // Нічого не заводимо на стенді: інші spec бачать з'єднання з однією сутністю подій.
       await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(dialog).toHaveCount(0);
+      // Шухляда з'єднання — теж role=dialog; закрито має бути саме вікно додавання.
+      await expect(page.locator('[data-add-entity-save]')).toHaveCount(0);
     });
   }
 });

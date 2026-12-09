@@ -169,7 +169,8 @@ export function SourceEntitiesTab({
               return (
                 <Table.Tr key={entity.id} data-entity-row={entity.code}>
                   <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
+                    {/* Вид — над назвою: у вузькій колонці шухляди бейдж поруч із назвою стискався до «E…». */}
+                    <Stack gap="xs" align="flex-start">
                       {kind !== null && (
                         <Hint label={catalogKindHint(kind)} focusable>
                           <Badge size="xs" variant="light" color="gray" data-entity-kind={kind}>
@@ -178,7 +179,7 @@ export function SourceEntitiesTab({
                         </Hint>
                       )}
                       <Text size="sm">{label}</Text>
-                    </Group>
+                    </Stack>
                     {entity.entityPath !== null && (
                       <Text size="xs" c="dimmed" ff="monospace">
                         {entity.entityPath}
