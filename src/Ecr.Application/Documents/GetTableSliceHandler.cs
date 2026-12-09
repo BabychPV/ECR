@@ -307,7 +307,20 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false);
 
         // 3. Права — ОДИН виклик на весь зріз, не по комірці.
-        var decisions = await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
+        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки (`CanEditCellsAsync`), не на весь зріз.
+        var decisions = headRowIds is null
+            ? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
+            : await access.CanEditCellsAsync(
+                    profile,
+                    tableInstanceId,
+                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
+                    [
+                        .. headRowIds.SelectMany(rowId => table.Columns
+                            .Where(c => !c.IsDeleted)
+                            .Select(c => new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
+                    ],
+                    ct)
+                .ConfigureAwait(false);
 
         var keyById = rowIds.ToDictionary(kv => kv.Value, kv => kv.Key);
 

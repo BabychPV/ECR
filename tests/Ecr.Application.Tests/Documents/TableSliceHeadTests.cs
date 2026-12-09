@@ -17,7 +17,7 @@ namespace Ecr.Application.Tests.Documents;
 /// ✎ perf-doc93: перший екран зрізу (<see cref="GetTableSliceHandler.HandleHeadAsync"/>) — ПЕРШІ рядки того самого зрізу,
 /// що й <see cref="GetTableSliceHandler.HandleAsync"/> (порядок сітки, ті самі комірки), скільки рядків усього — і комірки
 /// читаються лише цих рядків (HSE401: 292 тис. комірок зрізу цілком). Мутації: брати рядки не в порядку сітки → червоне
-/// «перші рядки»; читати весь зріз → червоне «лише ці рядки».
+/// «перші рядки»; читати весь зріз чи рішення прав на весь зріз → червоне «лише ці рядки».
 /// </summary>
 public sealed class TableSliceHeadTests
 {
@@ -43,13 +43,18 @@ public sealed class TableSliceHeadTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public async Task Перший_екран_читає_комірки_лише_своїх_рядків()
+    public async Task Перший_екран_читає_комірки_й_права_лише_своїх_рядків()
     {
         var f = Build(10);
 
         var (head, _) = await f.Handler.HandleHeadAsync(700, TableInstance, Profile(), "en", 3, CancellationToken.None);
 
         await f.Cells.DidNotReceive().ReadSliceAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.Access.DidNotReceive().CanEditSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
+        await f.Access.Received(1).CanEditCellsAsync(
+            Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
+            Arg.Is<IReadOnlyCollection<CellAddress>>(a => a.Count == 3 && a.All(c => head.Rows.Any(r => f.RowIds[r.RowKey] == c.TableRowId))),
+            Arg.Any<CancellationToken>());
         await f.Cells.Received(1).ReadSliceOfRowsAsync(
             TableInstance,
             Arg.Any<PeriodKey>(),
@@ -121,6 +126,10 @@ public sealed class TableSliceHeadTests
             .Returns(EditDecision.Allow());
         access.CanEditSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>())
             .Returns(new Dictionary<CellAddress, EditDecision>());
+        access.CanEditCellsAsync(
+                Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<CellAddress, EditDecision>());
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(async _ => ReadScopes.Everything(await metadata.GetAsync(2, CancellationToken.None)));
         units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(
@@ -130,10 +139,11 @@ public sealed class TableSliceHeadTests
         styles.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<int, StyleDef>());
 
         return new Fixture(
-            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles), cells, rowIds);
+            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles), cells, access, rowIds);
     }
 
-    private sealed record Fixture(GetTableSliceHandler Handler, ICellStore Cells, Dictionary<string, long> RowIds);
+    private sealed record Fixture(
+        GetTableSliceHandler Handler, ICellStore Cells, IAccessDecisionService Access, Dictionary<string, long> RowIds);
 
     private static LocalizedText Text(string s) => new(new Dictionary<string, string> { ["en"] = s });
 
