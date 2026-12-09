@@ -13,7 +13,10 @@ namespace Ecr.Application.Integration;
 /// <param name="Code">Ім'я в джерелі.</param>
 /// <param name="DisplayName">Опис із джерела.</param>
 /// <param name="Path">Шлях в ієрархії AF.</param>
-/// <param name="Kind"><c>Element</c> або <c>Attribute</c>.</param>
+/// <param name="Kind">
+/// <c>Element</c> або <c>Attribute</c>; ієрархічний каталог PI SQL Client (PI-FLOW-A) — ще <c>ElementTemplate</c>,
+/// <c>TemplateAttribute</c>, <c>TemplateView</c>, <c>EventTemplate</c> (<see cref="SourceCatalogKinds"/>).
+/// </param>
 /// <param name="DataType">Тип значення в термінах джерела.</param>
 /// <param name="UnitSymbol">UOM джерела; <c>null</c> — джерело одиниці не назвало.</param>
 public sealed record SourceCatalogItem(
@@ -121,7 +124,7 @@ public sealed class BrowseSourceCatalogHandler(
             }
 
             return [.. found.Select(d => new SourceCatalogItem(
-                d.Code, d.DisplayName, d.EntityPath, d.DataType is "Element" ? "Element" : "Attribute",
+                d.Code, d.DisplayName, d.EntityPath, d.Kind ?? (d.DataType is "Element" ? "Element" : "Attribute"),
                 d.DataType, d.SourceUnitSymbol))];
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

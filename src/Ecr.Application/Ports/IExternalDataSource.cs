@@ -419,13 +419,57 @@ public sealed record WindowResult(
 /// Для атрибута — GUID елемента, якому він належить. <c>null</c> — джерело його не дає
 /// (SQL-джерело, перевизначений запит каталогу без колонки <c>ElementId</c>).
 /// </param>
+/// <param name="Kind">
+/// PI-FLOW-A: вид позиції ієрархічного каталогу (<see cref="SourceCatalogKinds"/>); <c>null</c> — старий
+/// плаский каталог, де вид виводиться з <paramref name="DataType"/> (<c>Element</c> чи атрибут).
+/// </param>
 public sealed record SourceEntityDescriptor(
     string Code,
     string? DisplayName,
     string? EntityPath,
     string? SourceUnitSymbol,
     string? DataType,
-    string? ExternalId = null);
+    string? ExternalId = null,
+    string? Kind = null);
+
+/// <summary>
+/// PI-FLOW-A: види позицій каталогу джерела (Q1 людини 09.12: «атрибут — сутність; шаблон — сутність;
+/// вʼюха на основі шаблону — теж сутність; івентфрейм і його шаблон також окремі сутності»).
+/// </summary>
+/// <remarks>
+/// ⚠ Рядки, а не enum: вони йдуть у контракт <c>SourceCatalogItem.Kind</c> як є, і клієнт гілкується саме за ними.
+/// </remarks>
+public static class SourceCatalogKinds
+{
+    /// <summary>Шаблон елементів AF; «Open» → його елементи й атрибути шаблону.</summary>
+    public const string ElementTemplate = "ElementTemplate";
+
+    /// <summary>Атрибут шаблону елементів — «за шаблоном», не ходить сам (Q2): підпис завжди <c>шаблон › атрибут</c>.</summary>
+    public const string TemplateAttribute = "TemplateAttribute";
+
+    /// <summary>Вʼюха PI SQL Client над шаблоном (<c>[Master].[Category].[…]</c>).</summary>
+    public const string TemplateView = "TemplateView";
+
+    /// <summary>Шаблон event frames.</summary>
+    public const string EventTemplate = "EventTemplate";
+
+    /// <summary>Елемент AF (екземпляр шаблону).</summary>
+    public const string Element = "Element";
+
+    /// <summary>Атрибут конкретного елемента: адреса збору <c>елемент|атрибут</c>.</summary>
+    public const string Attribute = "Attribute";
+
+    /// <summary>Порядок видів на рівні каталогу: спершу шаблони, потім вʼюхи, події, елементи, атрибути.</summary>
+    public static int Rank(string? kind) => kind switch
+    {
+        ElementTemplate => 0,
+        TemplateView => 1,
+        EventTemplate => 2,
+        TemplateAttribute => 3,
+        Element => 4,
+        _ => 5,
+    };
+}
 
 /// <summary>Запит на читання діапазону з джерела.</summary>
 /// <remarks>
