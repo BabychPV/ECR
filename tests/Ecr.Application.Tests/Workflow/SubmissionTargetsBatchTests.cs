@@ -108,6 +108,28 @@ public sealed class SubmissionTargetsBatchTests
         Assert.Null(CompactSubmissionTargetDto.TryFrom(full));
     }
 
+    /// <summary>
+    /// ✎ огляд #1079: той самий місяць двох років (грудень 2025 і 2026) — компактна форма зводить стан до коду колонки за
+    /// номером місяця й не розрізнила б їх; раніше `ToDictionary` падав винятком на весь пакет. Тепер — повна форма.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Той_самий_місяць_двох_років_дає_повну_форму_без_винятку()
+    {
+        var full = new SubmissionTargetDto(
+            null, null, [],
+            [
+                new MonthColumnStatusDto(10, "M12", 12, 202_512, DocumentStatus.Approved),
+                new MonthColumnStatusDto(11, "Y12", 12, 202_612, DocumentStatus.Draft),
+            ],
+            null, [new(10, "M12", 12), new(11, "Y12", 12)]);
+
+        Assert.Null(CompactSubmissionTargetDto.TryFrom(full));
+        var item = CompactSubmissionTargetItemDto.From(new SubmissionTargetItemDto(5, null, full));
+        Assert.Null(item.Target);
+        Assert.Same(full, item.Full);
+    }
+
     private static Fixture Build(int sheetCount, int hiddenSheet)
     {
         var workflow = Substitute.For<IWorkflowStore>();

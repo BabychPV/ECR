@@ -78,7 +78,64 @@ public sealed class TableSliceHeadTests
         Assert.Equal(2, head.Rows.Count);
     }
 
-    private static Fixture Build(int rowCount)
+    /// <summary>
+    /// ✎ perf-doc93 (огляд #1079): перший екран і зріз цілком паралельно відкривають не-якірний період місячної таблиці —
+    /// обидва читають склад ДО копії рядків якоря, копію робить лише один (другий: 0 добраних). Мутація: перечитувати склад
+    /// лише коли добрав саме цей запит → той, хто програв, віддає 2 рядки замість 5.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Паралельні_перший_екран_і_зріз_цілком_обидва_бачать_добрані_рядки_якоря()
+    {
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.AppliesToTable(Arg.Any<TableDef>()).Returns(true);
+        router.GetDocumentAsync(700, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(700, 1, 2));
+        router.AnchorOfAsync(1, Period / 100, Arg.Any<CancellationToken>()).Returns(new PeriodKey(Period + 1));
+        var f = Build(5, router);
+
+        // До копії в екземплярі лише 2 рядки; копія (5) з'являється, коли ПЕРШИЙ виклик добору її закомітить — після того,
+        // як обидва запити вже прочитали склад (бар'єр на 2 виклики добору).
+        var before = f.RowIds.Take(2).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        var copied = 0;
+        f.Rows.GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Volatile.Read(ref copied) == 1 ? f.RowIds : before);
+        var bothRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        f.Rows.MirrorAnchorRowsIntoInstanceAsync(
+                Arg.Any<TableInstanceRef>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    bothRead.SetResult();
+                    await committed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+                    return 0; // програв гонку: дубль ключа / замок — рядки щойно закомітив інший запит
+                }
+
+                await bothRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Volatile.Write(ref copied, 1);
+                committed.SetResult();
+
+                return 3;
+            });
+
+        var headTask = f.Handler.HandleHeadAsync(700, TableInstance, Profile(), "en", GetTableSliceHandler.MaxHeadRows, CancellationToken.None);
+        var fullTask = f.Handler.HandleAsync(700, TableInstance, Profile(), "en", CancellationToken.None);
+        var (head, total) = await headTask;
+        var full = await fullTask;
+
+        Assert.Equal(2, calls);
+        Assert.Equal(5, total);
+        Assert.Equal(5, head.Rows.Count);
+        Assert.Equal(5, full.Rows.Count);
+    }
+
+    private static Fixture Build(int rowCount, IMonthColumnRouter? monthRouter = null)
     {
         var rows = Substitute.For<IRowStore>();
         var cells = Substitute.For<ICellStore>();
@@ -139,11 +196,12 @@ public sealed class TableSliceHeadTests
         styles.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<int, StyleDef>());
 
         return new Fixture(
-            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles), cells, access, rowIds);
+            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles, monthRouter: monthRouter),
+            cells, access, rows, rowIds);
     }
 
     private sealed record Fixture(
-        GetTableSliceHandler Handler, ICellStore Cells, IAccessDecisionService Access, Dictionary<string, long> RowIds);
+        GetTableSliceHandler Handler, ICellStore Cells, IAccessDecisionService Access, IRowStore Rows, Dictionary<string, long> RowIds);
 
     private static LocalizedText Text(string s) => new(new Dictionary<string, string> { ["en"] = s });
 

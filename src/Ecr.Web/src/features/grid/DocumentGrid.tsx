@@ -1252,13 +1252,22 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
   const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
 
-  // ✎ perf-doc93: перелік цілей Lookup не залежить від зрізу — його запит іде одразу, паралельно зі зрізом, а не після
-  // нього (HSE401, 6 430 рядків: перелік чекав зріз, і його прихід ще раз перебудовував усю сітку перед першою коміркою).
+  // ✎ perf-doc93: перелік цілей Lookup не чекає зрізу цілком — його запит іде з першим екраном, паралельно зі зрізом
+  // (HSE401, 6 430 рядків: перелік чекав зріз, і його прихід ще раз перебудовував усю сітку перед першою коміркою).
   // `prefetchQuery` помилки не кидає й банера не дає: банер і далі лише в `registriesList`, коли Lookup-колонки є.
+  // ✎ огляд #1079: лише коли в таблиці Є Lookup-колонки — відомі з першого екрана (динамічні таблиці, ~0,6 с) раніше за
+  // зріз цілком; таблиця без Lookup переліку не питає взагалі.
+  const hasLookupColumns = (head.data?.slice.columns ?? data?.columns ?? []).some(
+    (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null,
+  );
   useEffect(() => {
+    if (!hasLookupColumns) {
+      return;
+    }
+
     const source = accessDocumentId === null ? lookupTargetsQuery() : documentLookupTargetsQuery(accessDocumentId);
     void queryClient.prefetchQuery({ ...source, staleTime: LookupEntriesStaleTimeMs });
-  }, [queryClient, accessDocumentId]);
+  }, [queryClient, accessDocumentId, hasLookupColumns]);
   const registriesList = useQuery({
     ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,

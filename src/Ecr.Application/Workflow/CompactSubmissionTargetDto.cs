@@ -79,6 +79,13 @@ public sealed record CompactSubmissionTargetDto(
             }
         }
 
+        // ✎ огляд #1079: стани зводяться до коду колонки за НОМЕРОМ місяця — два роки з тим самим місяцем (грудень
+        // минулого й поточного) компактна форма не розрізнить: лише повна.
+        if (states.Keys.Select(k => k % 100).Distinct().Count() != states.Count)
+        {
+            return null;
+        }
+
         var compact = new CompactSubmissionTargetDto(
             target.TargetPeriodKey, target.NextPeriodKey, target.Periods, [.. states.Values], tables,
             target.AnchorUnapprovedSourcePeriodKey, target.MonthColumnCodes);
@@ -90,7 +97,12 @@ public sealed record CompactSubmissionTargetDto(
     /// <summary>Повна форма — та сама, що дав би <c>GET …/submission-target</c>.</summary>
     public SubmissionTargetDto Expand()
     {
-        var byMonth = MonthStates.ToDictionary(s => s.PeriodKey % 100);
+        var byMonth = new Dictionary<int, MonthStateDto>();
+        foreach (var state in MonthStates)
+        {
+            byMonth.TryAdd(state.PeriodKey % 100, state); // однакові місяці різних років TryFrom не стискає
+        }
+
         var monthTables = MonthTables.ToHashSet();
         var columns = new List<MonthColumnStatusDto>();
         foreach (var code in MonthColumnCodes ?? [])

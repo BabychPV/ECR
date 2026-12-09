@@ -64,7 +64,7 @@ public sealed class CellsController(
     [ProducesResponseType<CompactTableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<CompactTableSliceDto>> GetCompactSlice(
-        long documentId, long tableInstanceId, CancellationToken ct, [FromQuery] int? rows = null)
+        long documentId, long tableInstanceId, [FromQuery] int? rows, CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
 

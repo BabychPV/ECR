@@ -253,23 +253,22 @@ public sealed class GetTableSliceHandler(
             {
                 // P2-1: добір рядків — best-effort. Документ під переносом версії/видаленням або зайнятий замок
                 // (`ECR-DOC-4091`) — слайс віддаємо без добору, а не 409 на читанні.
-                var mirrored = 0;
                 try
                 {
-                    mirrored = await rowStore
+                    _ = await rowStore
                         .MirrorAnchorRowsIntoInstanceAsync(instance, anchorKey, [.. rowIds.Keys], table.SheetDefId, ct)
                         .ConfigureAwait(false);
                 }
                 catch (Errors.EcrException ex) when (string.Equals(ex.ErrorCode, "ECR-DOC-4091", StringComparison.Ordinal))
                 {
-                    mirrored = 0;
+                    // Замок зайнятий — копію, можливо, робить паралельний запит; склад однаково перечитується нижче.
                 }
 
-                if (mirrored > 0)
-                {
-                    rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                                           .ConfigureAwait(false);
-                }
+                // ✎ perf-doc93 (огляд #1079): склад перечитується після БУДЬ-ЯКОЇ спроби добору, а не лише коли добрав саме
+                // цей запит. Перший екран і зріз цілком ідуть паралельно: той, хто програв гонку (0 добраних, дубль ключа,
+                // `ECR-DOC-4091`), інакше збирав би зріз із рядків, прочитаних ДО копії, — сітка без частини рядків.
+                rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                                       .ConfigureAwait(false);
             }
         }
 

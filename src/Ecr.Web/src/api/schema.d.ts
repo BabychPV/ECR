@@ -9613,68 +9613,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/documents/{id}/submission-targets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * ✎ perf-live-doc96: цілі подання кількох аркушів одним запитом — для кожного те саме, що
-         *     `GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Право `Document.View`.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description Період, відкритий на екрані. */
-                    periodKey?: number;
-                    /** @description Аркуші (повторюваний параметр). */
-                    sheetDefId?: number[];
-                    /** @description Копії аркушів у тому самому порядку (`0` — оригінал); без параметра — усі оригінали. */
-                    sheetCopyId?: number[];
-                };
-                header?: never;
-                path: {
-                    /** @description Документ. */
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SubmissionTargetItemDto"][];
-                        "text/json": components["schemas"]["SubmissionTargetItemDto"][];
-                        "text/plain": components["schemas"]["SubmissionTargetItemDto"][];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ProblemDetails"];
-                        "text/json": components["schemas"]["ProblemDetails"];
-                        "text/plain": components["schemas"]["ProblemDetails"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/documents/{id}/submission-targets/compact": {
         parameters: {
             query?: never;
@@ -9683,8 +9621,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * ✎ perf-doc93: те саме, що `GET …/submission-targets`, у компактній формі (CompactSubmissionTargetItemDto):
-         *     стан місяця — один раз на місяць, а не в кожній місячній колонці. Право `Document.View`.
+         * ✎ perf-live-doc96 / perf-doc93: цілі подання кількох аркушів одним запитом — для кожного те саме, що
+         *     `GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Компактна форма
+         *     (CompactSubmissionTargetItemDto): стан місяця — один раз на місяць, а не в кожній місячній колонці
+         *     (повна пакетна форма `GET …/submission-targets` прибрана: її єдиним споживачем був клієнт). Право `Document.View`.
          */
         get: {
             parameters: {
@@ -51719,20 +51659,6 @@ export interface components {
              * @description Період, який подасть «Подати»: найраніший неподаний `Open`/`Grace`; `null` — подавати нічого.
              */
             targetPeriodKey: null | number;
-        };
-        /** @description ✎ perf-live-doc96: ціль подання одного аркуша в пакетній відповіді. */
-        SubmissionTargetItemDto: {
-            /**
-             * Format: int64
-             * @description Копія аркуша; `null` — оригінал.
-             */
-            sheetCopyId: null | number;
-            /**
-             * Format: int32
-             * @description Аркуш.
-             */
-            sheetDefId: number;
-            target: null | components["schemas"]["SubmissionTargetDto"];
         };
         /** @description Аварійний вимикач перерахунку залежних. */
         SwitchDocumentSourceFlagsRequest: {
