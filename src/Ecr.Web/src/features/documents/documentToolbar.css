@@ -104,8 +104,10 @@ div.ecr-doc-actions {
     container-name: doc-status;
   }
 
-  /* Прогрес - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */
-  @container doc-status (max-width: 800px) {
+  /* Прогрес і перелік місяців - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */
+  /* ✎ ux-typing-1366 (live b60, 1366 px): поріг 800 -> 900 px - на 1366 стан був ~810 px, і «Tables wit…», «Submitted: Jan…» стояли
+     обрізаними впритул до чипів; відсутність краща за уламок, повні підсумки - у шапці й інспекторі. */
+  @container doc-status (max-width: 900px) {
     div.ecr-doc-status > [data-testid='document-progress'] {
       display: none;
     }

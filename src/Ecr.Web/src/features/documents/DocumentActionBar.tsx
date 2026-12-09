@@ -275,15 +275,19 @@ export function DocumentActionBar({
         // `UI-41` (пачка batch-3): F9 — та сама дія; клавішу видно й чути і в меню «More».
         aria-keyshortcuts="F9"
         rightSection={<RecalculateKbd />}
+        // ✎ ux-typing-1366: назва пункту — лише заголовок, підказка — опис; інакше два блоки склеюються
+        // («RecalculateRecalculate…»).
+        aria-labelledby="menu-recalculate-title"
+        aria-describedby="menu-recalculate-hint"
       >
-        <Text size="sm">
+        <Text size="sm" id="menu-recalculate-title">
           {actions.recalculate.running
             ? t('workflow.recalcRunning')
             : calculationsStale
               ? t('workflow.recalculateCalculations')
               : t('workflow.recalculate')}
         </Text>
-        <Text size="xs" c="dimmed" maw={280}>
+        <Text size="xs" c="dimmed" maw={280} id="menu-recalculate-hint">
           {actions.recalculate.blockedReason ?? actions.recalculate.queueText ?? t('workflow.recalculateHint')}
         </Text>
       </Menu.Item>
@@ -295,9 +299,11 @@ export function DocumentActionBar({
         disabled={actions.recalculate.loading}
         onClick={actions.recalculate.runFull}
         data-testid="document-recalculate-full"
+        aria-labelledby="menu-document-recalculate-full-title"
+        aria-describedby="menu-document-recalculate-full-hint"
       >
-        <Text size="sm">{t('workflow.recalculateFull')}</Text>
-        <Text size="xs" c="dimmed" maw={280}>
+        <Text size="sm" id="menu-document-recalculate-full-title">{t('workflow.recalculateFull')}</Text>
+        <Text size="xs" c="dimmed" maw={280} id="menu-document-recalculate-full-hint">
           {t('workflow.recalculateFullHint')}
         </Text>
       </Menu.Item>
@@ -310,9 +316,11 @@ export function DocumentActionBar({
         disabled={actions.recalculate.loading}
         onClick={actions.recalculate.runWholeDocument}
         data-testid="document-recalculate-whole"
+        aria-labelledby="menu-document-recalculate-whole-title"
+        aria-describedby="menu-document-recalculate-whole-hint"
       >
-        <Text size="sm">{t('workflow.recalculateWholeDocument')}</Text>
-        <Text size="xs" c="dimmed" maw={280}>
+        <Text size="sm" id="menu-document-recalculate-whole-title">{t('workflow.recalculateWholeDocument')}</Text>
+        <Text size="xs" c="dimmed" maw={280} id="menu-document-recalculate-whole-hint">
           {t('workflow.recalculateWholeDocumentHint')}
         </Text>
       </Menu.Item>

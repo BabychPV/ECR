@@ -243,10 +243,10 @@
 
   /*
    * Блок дій 25rem звузив стан: на 1440 він < 800 px, і `documentToolbar.css` ховав увесь прогрес разом із «This sheet: <стан> ·
-   * <період>» (e2e 48301542868, documentsBoardYear). У шапці місяць і чип уже стоять ліворуч сталої ширини, тож за 560–800 px
+   * <період>» (e2e 48301542868, documentsBoardYear). У шапці місяць і чип уже стоять ліворуч сталої ширини, тож за 560–900 px (поріг main — 900, ux-typing-1366)
    * лишається перший елемент прогресу (стан аркуша й період), а підсумок заповнення й лічильник — лише коли є місце (без уламків).
    */
-  @container doc-status (max-width: 800px) {
+  @container doc-status (max-width: 900px) {
     .ecr-doc-head div.ecr-doc-status > [data-testid='document-progress'] {
       display: flex;
     }

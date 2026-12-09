@@ -10,7 +10,7 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 /**
  * Кнопка «Справка» в шапці й сторінка довідки в обох темах — без блокуючих порушень axe.
  * Сторінка — перехід від кнопки (`?from=/documents/1`) на справжній розділ `04-dokument.md`:
- * заголовки, списки, таблиці, знімки. Мова — мова інтерфейсу (тут `en`), а не `ru` з адреси.
+ * заголовки, списки, таблиці, знімки. Мова — з адреси, якщо названа явно (тут `ru` при інтерфейсі `en`).
  */
 const me = vi.hoisted(() => ({ permissions: ['Document.View'] as string[], isSimulation: false }));
 
@@ -49,7 +49,7 @@ describe('Довідка — доступність', { timeout: 120_000 }, () =
           <HelpPage />
         </RouteShell>,
       );
-      await screen.findByRole('heading', { name: '4. Working in a document' });
+      await screen.findByRole('heading', { name: '4. Работа в документе' });
       expect(container.querySelector('[data-help-section="a05-bezopasnost"]')).toBeNull();
       expect(container.querySelector('[data-help-group="admin"]')).toBeNull();
       expect(container.querySelector('[data-help-section="01-vhod"]')).not.toBeNull();
@@ -75,6 +75,24 @@ describe('Довідка — доступність', { timeout: 120_000 }, () =
 
       const violations = await findViolations(container);
       expect(violations, describeViolations(violations)).toHaveLength(0);
+    });
+  }
+});
+
+describe('Довідка — мова з адреси', { timeout: 120_000 }, () => {
+  // b60: /help/ru/index і /help/kz/index при інтерфейсі en показували англійський індекс.
+  for (const [lang, title] of [
+    ['ru', 'ECR Web: руководство пользователя'],
+    ['kz', 'ECR Web: пайдаланушы нұсқаулығы'],
+  ] as const) {
+    it(`/help/${lang}/index при інтерфейсі en — довідка мовою адреси`, async () => {
+      const { container } = render(
+        <RouteShell colorScheme="light" path={routes.help.path} entry={`/help/${lang}/index`}>
+          <HelpPage />
+        </RouteShell>,
+      );
+      await screen.findByRole('heading', { name: title });
+      expect(container.querySelector('.ecr-help')?.getAttribute('lang')).toBe(lang === 'kz' ? 'kk' : 'ru');
     });
   }
 });
