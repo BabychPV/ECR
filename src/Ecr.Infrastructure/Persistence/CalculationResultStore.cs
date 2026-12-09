@@ -132,19 +132,31 @@ public sealed partial class CalculationResultStore(
 
         foreach (var (output, value) in values)
         {
-            var result = new CalculationResult(
-                calculationRunId,
-                value.MethodologyVersionId,
-                periodKey,
-                output.DocumentId,
-                output.SourceRowKey,
-                value.OutputCode,
-                value.Value,
-                value.UnitId,
+            // ✎ integ-calc-subject: прогін суб'єкта розрахунку пише результати без документа (CK_CRes_Owner).
+            var result = run.CalcSubjectId is { } subjectId
+                ? CalculationResult.ForSubject(
+                    calculationRunId,
+                    subjectId,
+                    value.MethodologyVersionId,
+                    periodKey,
+                    output.SourceRowKey,
+                    value.OutputCode,
+                    value.Value,
+                    value.UnitId,
+                    value.Kind)
+                : new CalculationResult(
+                    calculationRunId,
+                    value.MethodologyVersionId,
+                    periodKey,
+                    output.DocumentId,
+                    output.SourceRowKey,
+                    value.OutputCode,
+                    value.Value,
+                    value.UnitId,
 
-                // ⛔ HSE301 A3a (D-175): вид іде з модуля як є. Без нього проміжне
-                // значення лягло б як вихід і потрапило б у зріз `rpt.*`.
-                value.Kind);
+                    // ⛔ HSE301 A3a (D-175): вид іде з модуля як є. Без нього проміжне
+                    // значення лягло б як вихід і потрапило б у зріз `rpt.*`.
+                    value.Kind);
 
             typeof(Domain.Abstractions.Entity<long>)
                 .GetProperty(nameof(Domain.Abstractions.Entity<long>.Id))!
@@ -348,7 +360,7 @@ public sealed partial class CalculationResultStore(
             if (result.CalculationRunId == calculationRunId)
             {
                 found.TryAdd(
-                    (result.DocumentId, result.TableInstanceId, result.SourceRowKey, result.MethodologyVersionId,
+                    (result.DocumentId ?? 0, result.TableInstanceId, result.SourceRowKey, result.MethodologyVersionId,
                      result.OutputCode.ToUpperInvariant(), result.SubstanceEntryId),
                     result.Id);
             }
@@ -693,7 +705,7 @@ public sealed partial class CalculationResultStore(
         foreach (var row in source)
         {
             var copy = new CalculationResult(
-                calculationRunId, row.MethodologyVersionId, periodKey, row.DocumentId, row.SourceRowKey,
+                calculationRunId, row.MethodologyVersionId, periodKey, row.DocumentId!.Value, row.SourceRowKey,
                 row.OutputCode, row.Value, row.UnitId, row.Kind);
 
             typeof(Domain.Abstractions.Entity<long>)

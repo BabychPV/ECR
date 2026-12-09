@@ -253,6 +253,7 @@ public static class DependencyInjection
         services.AddScoped<IConstantStore, ConstantStore>();
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
+        services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
         services.AddScoped<IScriptRuntimeStore, ScriptRuntimeStore>();
         services.AddScoped<IScriptMigrationStore, ScriptMigrationStore>();
         services.AddScoped<IVersionSourceReader, VersionSourceReader>();
@@ -661,6 +662,7 @@ public static class DependencyInjection
 
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
         services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених

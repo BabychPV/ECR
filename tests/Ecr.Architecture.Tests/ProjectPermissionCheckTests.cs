@@ -178,6 +178,25 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Expressions.ValidateExpressionHandler::HandleAsync",
             ]),
         (
+            "Calculation.View",
+            "integ-calc-subject: розрахунок без документа (факели FLERT) не належить проєкту — суб'єкт і його періоди "
+            + "живуть поза doc.Project; роль з областю перегляду не дає (безпечний бік).",
+            [
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListPeriodsAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ResultsAsync",
+            ]),
+        (
+            "Calculation.Recalculate",
+            "integ-calc-subject: прогін розрахунку без документа — проєкту немає (суб'єкт поза doc.Project); роль з "
+            + "областю права не дає.",
+            ["Ecr.Application.Calculations.Subjects.CalcSubjectService::StartRunAsync"]),
+        (
+            "Document.ApproveAny",
+            "integ-calc-subject: погодження періоду розрахунку без документа — проєкту немає; лише глобальна роль "
+            + "погоджувача (безпечний бік).",
+            ["Ecr.Application.Calculations.Subjects.CalcSubjectService::ApproveAsync"]),
+        (
             "Project.Manage",
             "Створення проєкту (і клон — це створення нового), політики періодів спільні для всіх "
             + "проєктів: дія поза будь-яким наявним проєктом, роль з областю її не дає.",

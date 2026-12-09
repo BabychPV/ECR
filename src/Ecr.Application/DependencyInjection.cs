@@ -590,6 +590,8 @@ public static class DependencyInjection
         services.AddScoped<Reporting.GetCampaignSummaryHandler>();
         services.AddScoped<Integration.ListSourceEntitiesHandler>();
         services.AddScoped<Integration.CollectFromSourceHandler>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа
+        services.AddScoped<Calculations.Subjects.RunCalcSubjectHandler>();
         services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)
         services.AddScoped<Registries.FlaringRegistryLock>(); // DESIGN-sg-flaring §5.7 (C4): замкнені місяці довідників факелів
         services.AddScoped<Integration.GetJobStatusHandler>();

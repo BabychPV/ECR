@@ -1718,6 +1718,368 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Перелік суб'єктів і права поточного користувача. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectListDto"];
+                        "text/json": components["schemas"]["CalcSubjectListDto"];
+                        "text/plain": components["schemas"]["CalcSubjectListDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Періоди суб'єкта (стан, останній прогін), від нових до старих. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectPeriodDto"][];
+                        "text/json": components["schemas"]["CalcSubjectPeriodDto"][];
+                        "text/plain": components["schemas"]["CalcSubjectPeriodDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Погоджує період: після цього результати незмінні. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Період РРРРММ. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectPeriodDto"];
+                        "text/json": components["schemas"]["CalcSubjectPeriodDto"];
+                        "text/plain": components["schemas"]["CalcSubjectPeriodDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Результати актуального прогону суб'єкта за період. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Період РРРРММ. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectResultsDto"];
+                        "text/json": components["schemas"]["CalcSubjectResultsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectResultsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ставить прогін суб'єкта за період: 202 з `jobId`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Період РРРРММ. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/plain": components["schemas"]["JobAcceptedResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/campaign/summary": {
         parameters: {
             query?: never;
@@ -35886,6 +36248,104 @@ export interface components {
              * @description Відколи застаріло (перша правка входу чи зміна довідника після прогону), UTC.
              */
             since: null | string;
+        };
+        /** @description Суб'єкт розрахунку. */
+        CalcSubjectDto: {
+            /** @description Код. */
+            code: string;
+            /** @description Джерело. */
+            dataSourceCode: string;
+            /** @description Зернистість: Event, Day, Month. */
+            grain: string;
+            /**
+             * Format: int32
+             * @description Id.
+             */
+            id: number;
+            /** @description Активний. */
+            isActive: boolean;
+            /** @description Код методології. */
+            methodologyCode: string;
+            /**
+             * Format: int32
+             * @description Методологія.
+             */
+            methodologyId: number;
+            /** @description Назва. */
+            name: string;
+        };
+        /** @description Перелік суб'єктів і права поточного користувача. */
+        CalcSubjectListDto: {
+            /** @description Може погоджувати період. */
+            canApprove: boolean;
+            /** @description Може запускати прогін. */
+            canRun: boolean;
+            /** @description Суб'єкти. */
+            items: components["schemas"]["CalcSubjectDto"][];
+        };
+        /** @description Стан суб'єкта за період. */
+        CalcSubjectPeriodDto: {
+            /**
+             * Format: date-time
+             * @description Коли погоджено.
+             */
+            approvedAt: null | string;
+            /**
+             * Format: date-time
+             * @description Коли пораховано.
+             */
+            calculatedAt: null | string;
+            /**
+             * Format: int64
+             * @description Останній прогін.
+             */
+            lastRunId: null | number;
+            /**
+             * Format: int32
+             * @description Період РРРРММ.
+             */
+            periodKey: number;
+            /**
+             * Format: int32
+             * @description Результатів.
+             */
+            resultRows: number;
+            /**
+             * Format: int32
+             * @description Рядків джерела.
+             */
+            sourceRows: number;
+            /** @description Open або Approved. */
+            status: string;
+        };
+        /** @description Один результат. */
+        CalcSubjectResultDto: {
+            /**
+             * Format: int32
+             * @description Версія методології.
+             */
+            methodologyVersionId: number;
+            /** @description Вихід. */
+            outputCode: string;
+            /** @description Ключ рядка джерела. */
+            sourceRowKey: null | string;
+            /**
+             * Format: int32
+             * @description Одиниця.
+             */
+            unitId: number;
+            /**
+             * Format: decimal
+             * @description Значення.
+             */
+            value: string;
+        };
+        /** @description Результати актуального прогону. */
+        CalcSubjectResultsDto: {
+            /** @description Рядки. */
+            items: components["schemas"]["CalcSubjectResultDto"][];
+            /** @description Є ще рядки понад стелю. */
+            truncated: boolean;
         };
         /** @description Прив'язка виходу методології до колонки документа (`D-69`). */
         CalculationBindingDto: {

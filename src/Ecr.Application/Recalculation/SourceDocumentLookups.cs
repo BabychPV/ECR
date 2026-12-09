@@ -48,6 +48,29 @@ public static class SourceDocumentLookups
             return null;
         }
 
+        return await ForProjectAsync(values, projectId, templateCodes, year, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ integ-calc-subject: те саме для прогону БЕЗ документа, коли проєкт джерел названо явно (суб'єкт розрахунку,
+    /// <c>calc.CalcSubject.SourceProjectId</c> — HSE400 для FG-розрахунків факелів).
+    /// </summary>
+    /// <param name="values">Порт читання; <c>null</c> — немає.</param>
+    /// <param name="projectId">Проєкт документів-джерел.</param>
+    /// <param name="templateCodes">Шаблони-джерела; порожньо — <c>null</c>.</param>
+    /// <param name="year">Рік періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Значення джерел проєкту; <c>null</c> — формули джерел не читають або порту немає.</returns>
+    public static async Task<PreparedSourceDocuments?> ForProjectAsync(
+        ISourceDocumentValues? values, int projectId, IReadOnlyCollection<string> templateCodes, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCodes);
+
+        if (templateCodes.Count == 0 || values is null || projectId <= 0)
+        {
+            return null;
+        }
+
         var data = new Dictionary<string, SourceDocumentData?>(StringComparer.OrdinalIgnoreCase);
         foreach (var code in templateCodes.Distinct(StringComparer.OrdinalIgnoreCase))
         {

@@ -80,7 +80,7 @@ public sealed class ProjectPurgeStore(
         var counts = new ProjectPurgeCounts(
             Cells: documentRows.Sum(d => d.Cells),
             CalculationResults: await db.CalculationResults.AsNoTracking()
-                .LongCountAsync(r => docIds.Contains(r.DocumentId) || runIds.Contains(r.CalculationRunId), ct).ConfigureAwait(false),
+                .LongCountAsync(r => (r.DocumentId != null && docIds.Contains(r.DocumentId.Value)) || runIds.Contains(r.CalculationRunId), ct).ConfigureAwait(false),
             CalculationRuns: runIds.Count,
             CalculationIssues: await db.CalculationIssues.AsNoTracking()
                 .LongCountAsync(i => docIds.Contains(i.DocumentId) || runIds.Contains(i.CalculationRunId), ct).ConfigureAwait(false),

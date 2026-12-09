@@ -436,7 +436,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
-                "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync",
+                "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
                 "jobs.kind.reportViews",
@@ -1410,6 +1410,15 @@ public sealed partial class EndpointCoverageTests
     {
         // Викликається клієнтом опосередковано, всередині форми входу.
         "POST /api/v1/login/windows",
+
+        // integ-calc-subject (L1, DESIGN-pi-composition-methodology): розрахунки без документа — серверна частина; екран
+        // «Розрахунки» (список, періоди, результати, Перерахувати, Погодити) — лінія L3.
+        // ⚠ Звільнення тимчасове: прибрати в тому ж коміті L3, що додає виклики у `features/calc-subjects`.
+        "GET /api/v1/calc-subjects",
+        "GET /api/v1/calc-subjects/{p}/periods",
+        "GET /api/v1/calc-subjects/{p}/periods/{p}/results",
+        "POST /api/v1/calc-subjects/{p}/periods/{p}/run",
+        "POST /api/v1/calc-subjects/{p}/periods/{p}/approve",
 
         // ✎ 2026-11-07 Period clarity (п. c): старий маршрут закріплення поточного періоду — застарілий (`[Obsolete]`
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,

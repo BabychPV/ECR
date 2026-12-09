@@ -257,6 +257,17 @@ IF COL_LENGTH(N'arc.CalculationStep', N'TableInstanceId') IS NULL
     ALTER TABLE arc.CalculationStep ADD TableInstanceId bigint NULL;
 GO
 
+-- integ-calc-subject (L1): результат розрахунку без документа — `DocumentId` NULL і `CalcSubjectId` (дзеркало
+-- calc.CalculationResult, CHECK «рівно один власник» лише в джерелі). Ослаблення NOT NULL → NULL — метадані.
+IF COL_LENGTH(N'arc.CalculationResult', N'CalcSubjectId') IS NULL
+    ALTER TABLE arc.CalculationResult ADD CalcSubjectId int NULL;
+GO
+
+IF EXISTS (SELECT 1 FROM sys.columns
+            WHERE object_id = OBJECT_ID(N'arc.CalculationResult') AND name = N'DocumentId' AND is_nullable = 0)
+    ALTER TABLE arc.CalculationResult ALTER COLUMN DocumentId bigint NULL;
+GO
+
 -- D-565 (PERF-03): стиснений трейс кроку — GZIP(UTF-16LE), формат `COMPRESS(N'…')`; читати
 -- `COALESCE(TraceJson, CAST(DECOMPRESS(TraceJsonGz) AS nvarchar(max)))`.
 IF COL_LENGTH(N'arc.CalculationStep', N'TraceJsonGz') IS NULL

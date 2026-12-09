@@ -629,7 +629,9 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         // ⚠ Фільтр по `Status`, а не індекс по всій таблиці: знятих з
         // актуальності прогонів накопичуються мільйони, і вони мусять
         // співіснувати з чинним (ЗБР-1, «нічого не затирається»).
-        builder.HasIndex(x => new { x.ProjectId, x.PeriodKey, x.DocumentId })
+        // ✎ integ-calc-subject: четверта вісь — суб'єкт розрахунку (ProjectId NULL). Без неї прогони двох суб'єктів одного
+        // періоду (NULL, P, NULL) змагалися б за одну актуальність.
+        builder.HasIndex(x => new { x.ProjectId, x.PeriodKey, x.DocumentId, x.CalcSubjectId })
                .IsUnique()
                .HasFilter("[Status] = 'Current'")
                .HasDatabaseName("UX_CalculationRun_Current");
@@ -650,6 +652,16 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
 
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId)
                .HasConstraintName("FK_CR_Project");
+
+        // ✎ integ-calc-subject (DESIGN-pi-composition-methodology §4): прогін належить рівно одному власнику — проєкту
+        // (документні прогони, як і раніше) АБО суб'єкту розрахунку без документа.
+        builder.ToTable(t => t.HasCheckConstraint(
+            "CK_CalculationRun_Owner",
+            "([ProjectId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([ProjectId] IS NULL AND [CalcSubjectId] IS NOT NULL)"));
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CR_CalcSubject");
+        builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }, "IX_CalculationRun_CalcSubject")
+               .HasFilter("[CalcSubjectId] IS NOT NULL");
     }
 }
 
@@ -758,7 +770,12 @@ public sealed class CalculationResultConfiguration : IEntityTypeConfiguration<Ca
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("CalculationResult", "calc");
+        // ✎ integ-calc-subject (DESIGN-pi-composition-methodology §4.2, людина 09.12 Q4): власник результату — документ АБО
+        // суб'єкт розрахунку, рівно один. Без FK на суб'єкт: його тримає прогін (FK_CRes_Run → FK_CR_CalcSubject), а перевірка
+        // FK на партиційованій таблиці з мільйонами рядків коштувала б скану при кожному видаленні суб'єкта.
+        builder.ToTable("CalculationResult", "calc", t => t.HasCheckConstraint(
+            "CK_CRes_Owner",
+            "([DocumentId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([DocumentId] IS NULL AND [CalcSubjectId] IS NOT NULL)"));
         builder.HasKey(x => new { x.PeriodKey, x.Id }).HasName("PK_CalculationResult");
 
         // Id береться з SEQUENCE, а не з IDENTITY: значення потрібне ДО
@@ -786,6 +803,13 @@ public sealed class CalculationResultConfiguration : IEntityTypeConfiguration<Ca
         // його сирим SQL (ONLINE лише на Enterprise/Azure, вирівняно зі схемою
         // партиціонування таблиці); тут — лише форма для моделі.
         builder.HasIndex(x => x.UnitId).HasDatabaseName("IX_CalculationResult_UnitId");
+
+        // ✎ integ-calc-subject: читання результатів суб'єкта за період і прогоном. Фільтрований — документних рядків у ньому
+        // немає; без ON індекс успадковує схему партиціонування таблиці (ps_ByPeriodKey).
+        builder.HasIndex(x => new { x.PeriodKey, x.CalcSubjectId, x.CalculationRunId })
+               .HasDatabaseName("IX_CalculationResult_Subject")
+               .HasFilter("[CalcSubjectId] IS NOT NULL")
+               .IncludeProperties(x => new { x.MethodologyVersionId, x.SourceRowKey, x.OutputCode, x.Value, x.UnitId, x.Kind });
 
         builder.HasOne<CalculationRun>().WithMany().HasForeignKey(x => x.CalculationRunId)
                .HasConstraintName("FK_CRes_Run");

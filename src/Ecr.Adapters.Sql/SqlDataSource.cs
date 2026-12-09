@@ -41,11 +41,11 @@ namespace Ecr.Adapters.Sql;
 /// синхронізуються — master там ECR (D-50, D-199), а FLERT дає часові ряди, не
 /// атрибути елементів.
 /// ✎ <c>D-476</c> (людина 11.11): виняток — склад газу FLERT. Його master — FLERT, ECR тримає копію лише
-/// для читання; читає її не цей метод, а <see cref="ReadTableAsync"/> (весь довідник одним запитом
+/// для читання; читає її не цей метод, а <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> (весь довідник одним запитом
 /// <see cref="CompositionQueryKey"/>), і пише копію задача синку, а не адаптер.
 /// </para>
 /// <para>
-/// ⛔ Лише читання (<c>D-44</c>): <see cref="ReadTableAsync"/> виконує налаштований запит у транзакції, яку
+/// ⛔ Лише читання (<c>D-44</c>): <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> виконує налаштований запит у транзакції, яку
 /// ЗАВЖДИ відкочує, тож навіть запит із записом нічого в джерелі не лишить; доступ — окремий логін FLERT лише
 /// з <c>EXECUTE</c> на процедуру читання (інструкція встановлення). Сторож — <c>FlertReadOnlyAdapterTests</c>.
 /// </para>
@@ -118,7 +118,7 @@ public sealed partial class SqlDataSource(
     /// </remarks>
     public const string ValueQueryKey = "Sql:ValueQuery";
 
-    /// <summary>Ключ запиту складу газу FLERT (<c>D-476</c>) для <see cref="ReadTableAsync"/>.</summary>
+    /// <summary>Ключ запиту складу газу FLERT (<c>D-476</c>) для <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/>.</summary>
     /// <remarks>
     /// Колонки результату — форма <c>FLERT.dbo.usp_GetAllStreamDataFlattened</c> (72 колонки на локальній копії 11.11: потік, кейс,
     /// 52 значення, вікна дії; поточні й історичні версії). Типового тексту НЕМАЄ; еталонний текст —
@@ -347,6 +347,9 @@ public sealed partial class SqlDataSource(
             null);
     }
 
+    /// <summary>Порожній набір параметрів запиту таблиці.</summary>
+    private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>();
+
     /// <inheritdoc />
     /// <remarks>
     /// ⛔ Лише читання: запит іде в транзакції, яка НІКОЛИ не фіксується — явний відкат після читання, а на
@@ -362,10 +365,25 @@ public sealed partial class SqlDataSource(
     /// замовника (як у <see cref="DiscoverAsync"/>).
     /// </para>
     /// </remarks>
-    public async Task<ExternalTable> ReadTableAsync(
+    public Task<ExternalTable> ReadTableAsync(
         int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
+        => ReadTableAsync(dataSourceId, queryKey, fallbackQuery, NoParameters, maxRows, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-calc-subject: значення — параметри <see cref="SqlCommand"/> (не текст запиту); дата — <c>date</c>, решта —
+    /// виведений тип. Решта поведінки та сама: транзакція, яку завжди відкочують.
+    /// </remarks>
+    public async Task<ExternalTable> ReadTableAsync(
+        int dataSourceId,
+        string queryKey,
+        string? fallbackQuery,
+        IReadOnlyDictionary<string, object?> parameters,
+        int maxRows,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queryKey);
+        ArgumentNullException.ThrowIfNull(parameters);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
         if (!queryKey.StartsWith("Sql:", StringComparison.Ordinal))
         {
@@ -387,8 +405,18 @@ public sealed partial class SqlDataSource(
         var truncated = false;
 
         await using (var command = new SqlCommand(query, connection, transaction))
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
+            foreach (var (name, value) in parameters)
+            {
+                var parameter = command.Parameters.AddWithValue("@" + name, value ?? DBNull.Value);
+                if (value is DateOnly date)
+                {
+                    parameter.SqlDbType = SqlDbType.Date;
+                    parameter.Value = date.ToDateTime(TimeOnly.MinValue);
+                }
+            }
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             for (var i = 0; i < reader.FieldCount; i++)
             {
                 columns.Add(reader.GetName(i));
