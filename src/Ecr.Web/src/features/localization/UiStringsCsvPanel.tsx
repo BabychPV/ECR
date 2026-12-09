@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX } from 'react';
-import { Alert, Badge, Button, Group, Modal, Select, Stack, Table, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Modal, Stack, Table, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FallbackExportFileName,
@@ -61,26 +61,25 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
  */
 
 export function UiStringsCsvPanel({
-  preferredLanguage,
+  language,
 }: {
-  /** ✎ C-01: мова колонки «Translation» сторінки — стартове значення селектора CSV (коли вона придатна для перекладу). */
-  readonly preferredLanguage?: string | undefined;
-} = {}): JSX.Element | null {
+  /** Мова колонки «Translation» сторінки — єдина мова обох дій; окремого вибору мови CSV немає. */
+  readonly language: string;
+}): JSX.Element | null {
   const session = useSession();
   const languages = useLanguages();
   const queryClient = useQueryClient();
   const picker = useRef<HTMLInputElement>(null);
 
-  const targets = translationLanguages(languages.data);
-
   /*
-   * ⚠ Обрана мова — ОДНА на обидві дії. Два окремих поля («мова експорту» і
-   * «мова імпорту») дали б стан, у якому вивантажують казахську, а
-   * завантажують російську, і помітити це можна лише після запису.
+   * ⚠ Мова — ОДНА на обидві дії і береться зі сторінки: два окремих поля
+   * («мова експорту» і «мова імпорту») давали б стан, у якому вивантажують
+   * казахську, а завантажують російську. Еталон серед цілей не буває
+   * (`translationLanguages`): для нього кнопки є, але вимкнені з підказкою.
    */
-  const [chosen, setChosen] = useState<string | null>(null);
-  const preferred = targets.find((language) => language.code === preferredLanguage)?.code;
-  const lang = chosen ?? preferred ?? targets[0]?.code ?? null;
+  const target = translationLanguages(languages.data).find((item) => item.code === language);
+  const lang = target?.code ?? null;
+  const languageName = target?.nameNative ?? language;
 
   /*
    * ⛔ Зберігається сам `File`, а не його вміст і не «ознака, що файл був»:
@@ -123,13 +122,8 @@ export function UiStringsCsvPanel({
   // кількість хуків між рендерами, щойно відповідь `/me` доїде.
   if (!can(session.data, 'System.ManageLocalization')) return null;
 
-  // ⚠ Мов, придатних для перекладу, може не бути взагалі (реєстр із самим
-  // еталоном або відмова `GET /languages`). Елемент без даних не малюється
-  // (`D15-06`): обидві дії однаково вимагають мови-цілі.
-  if (lang === null) return null;
-
   const runExport = async (): Promise<void> => {
-    if (exporting) return;
+    if (exporting || lang === null) return;
     setExporting(true);
     setExportError(null);
 
@@ -152,22 +146,13 @@ export function UiStringsCsvPanel({
     <>
       <Stack gap="xs" mb="md">
         <Group gap="xs" align="end" justify="flex-end">
-          <Select
-            size="xs"
-            miw={160}
-            label={t('uiStrings.csvLanguage')}
-            data={targets.map((language) => ({
-              value: language.code,
-              label: language.nameNative,
-            }))}
-            value={lang}
-            onChange={(value) => setChosen(value)}
-            allowDeselect={false}
-            data-testid="ui-strings-csv-language"
-          />
-
-          <Button variant="default" loading={exporting} onClick={() => void runExport()}>
-            {t('uiStrings.exportCsv')}
+          <Button
+            variant="default"
+            loading={exporting}
+            disabled={lang === null}
+            onClick={() => void runExport()}
+          >
+            {t('uiStrings.exportCsvLang', { language: languageName })}
           </Button>
 
           {/* ⚠ Прихований `input[type=file]` за кнопкою: рідний елемент не
@@ -184,7 +169,7 @@ export function UiStringsCsvPanel({
             onChange={(event) => {
               const picked = event.currentTarget.files?.[0];
 
-              if (picked !== undefined) {
+              if (picked !== undefined && lang !== null) {
                 setFile(picked);
 
                 // ⛔ ЗАВЖДИ перевірка, ніколи запис: `dryRun` тут літерал у
@@ -203,11 +188,18 @@ export function UiStringsCsvPanel({
           <Button
             variant="default"
             loading={previewLoading}
+            disabled={lang === null}
             onClick={() => picker.current?.click()}
           >
-            {t('uiStrings.importCsv')}
+            {t('uiStrings.importCsvLang', { language: languageName })}
           </Button>
         </Group>
+
+        {lang === null && (
+          <Text size="xs" c="dimmed" ta="right" data-testid="ui-strings-csv-hint">
+            {t('uiStrings.csvChooseLanguage')}
+          </Text>
+        )}
 
         {exportError !== null && <ErrorAlert error={exportError} />}
       </Stack>
@@ -215,6 +207,9 @@ export function UiStringsCsvPanel({
       <Modal opened={report !== null} onClose={close} title={t('import.title')} size="xl">
         {report !== null && (
           <Stack gap="sm" data-testid="ui-strings-import-report">
+            <Text size="sm" fw={500} data-testid="ui-strings-import-language">
+              {t('uiStrings.importLanguage', { language: languageName })}
+            </Text>
             <Group gap="xs">
               <Badge variant="light">
                 {t('uiStrings.importCounts', {
@@ -278,7 +273,7 @@ export function UiStringsCsvPanel({
                 onClick={() => {
                   // ⛔ B149: спінер (`usePendingLoading`) вмикається лише через 100 мс, і поки запис летить чи
                   // каталог перечитується, кнопка активна — другий клік слав другий запис того самого файлу.
-                  if (file === null || apply.isPending) return;
+                  if (file === null || lang === null || apply.isPending) return;
                   apply.mutate({ lang, file });
                 }}
               >

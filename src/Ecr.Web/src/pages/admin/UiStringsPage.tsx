@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type JSX } from 'react';
 import { Group, Select, Switch, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -233,7 +233,7 @@ export function UiStringsPage(): JSX.Element {
   const revertKey = useCallback((key: string) => saveMutate({ key, value: '' }), [saveMutate]);
 
   /** Маячок у кінці списку; його появу й ловить спостерігач. */
-  const sentinel = useRef<HTMLDivElement | null>(null);
+  const [sentinelNode, setSentinelNode] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (shown >= keys.length) return;
@@ -249,7 +249,14 @@ export function UiStringsPage(): JSX.Element {
       return;
     }
 
-    const node = sentinel.current;
+    /*
+     * ⛔ Маячок — у СТАНІ (колбек-реф), а не в `useRef`: на зміні мови каталог
+     * новий, поки він вантажиться, `AsyncBoundary` малює скелет і маячка в DOM
+     * немає; `shown` і `keys.length` після приходу каталогу ті самі (9605 для
+     * кожної мови), тож ефект із ними самими не перезапускався б — і
+     * спостерігача не було б ніколи. Поява вузла сама перезапускає ефект.
+     */
+    const node = sentinelNode;
     if (node === null) return;
 
     const observer = new IntersectionObserver(
@@ -273,7 +280,7 @@ export function UiStringsPage(): JSX.Element {
      * велике вікно).
      */
     return () => observer.disconnect();
-  }, [shown, keys.length]);
+  }, [shown, keys.length, sentinelNode]);
 
   return (
     <>
@@ -353,7 +360,7 @@ export function UiStringsPage(): JSX.Element {
           віддати тисячу рядків термінологові й прийняти їх назад. Без цього
           екрана обидві серверні дії були недосяжні, і сторож
           `Кожна_дія_сервера_має_споживача_в_інтерфейсі` червонів саме на них. */}
-      <UiStringsCsvPanel preferredLanguage={lang} />
+      <UiStringsCsvPanel language={lang} />
 
       {/* ⚠ `Array.isArray`, а не довіра типові: тип обіцяє компілятор, а не
           мережа, і відповідь іншої форми мала б лишити сторінку без лічильників,
@@ -407,7 +414,7 @@ export function UiStringsPage(): JSX.Element {
           <UiStringsTable
             visible={visible}
             hasMore={shown < keys.length}
-            sentinel={sentinel}
+            sentinel={setSentinelNode}
             strings={strings}
             original={original}
             isDefault={isDefault}

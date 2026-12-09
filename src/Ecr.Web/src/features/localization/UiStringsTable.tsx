@@ -1,4 +1,4 @@
-import { memo, type JSX, type RefObject } from 'react';
+import { memo, type JSX, type Ref } from 'react';
 import { Badge, Button, Group, Table, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import './uiStringsTable.css';
@@ -8,7 +8,7 @@ interface UiStringsTableProps {
   visible: string[];
   /** Чи є ще що домальовувати — тоді останнім рядком стоїть маячок. */
   hasMore: boolean;
-  sentinel: RefObject<HTMLDivElement | null>;
+  sentinel: Ref<HTMLDivElement>;
   strings: Record<string, string>;
   original: Record<string, string>;
   isDefault: boolean;
