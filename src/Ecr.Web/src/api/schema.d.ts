@@ -6871,6 +6871,62 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.
+         * @description Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —
+         *     один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: number;
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactTableSliceDto"];
+                        "text/json": components["schemas"]["CompactTableSliceDto"];
+                        "text/plain": components["schemas"]["CompactTableSliceDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
         parameters: {
             query?: never;
@@ -37451,6 +37507,46 @@ export interface components {
             required: boolean;
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
+        };
+        /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
+        CompactRowDto: {
+            /**
+             * @description Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, "1.5", 3, null]`.
+             *     Присутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.
+             */
+            c: unknown[];
+            /** @description IReadOnlyDictionary&lt;string, string&gt;? RowDto.Defaults; немає — `null`. */
+            d: null | {
+                [key: string]: string;
+            };
+            /** @description Ідентичність рядка (string RowDto.RowKey). */
+            k: string;
+            /** @description string? RowDto.Label; немає — `null`. */
+            l: null | string;
+            /**
+             * Format: int32
+             * @description int RowDto.Ordinal; немає — 0.
+             */
+            o: null | number;
+            s: null | components["schemas"]["CellStyleDto"];
+            /** @description string RowDto.RowKind. */
+            t: string;
+            /** @description Версія рядка (string RowDto.RowVersion). */
+            v: string;
+            /** @description bool RowDto.IsOrphaned; немає — `false`. */
+            x: null | boolean;
+        };
+        /**
+         * @description ✎ perf-doc93: компактний зріз таблиці (`GET …/tables/{id}/compact`) — ТІ САМІ дані, що TableSliceDto,
+         *     але рядки без повторюваних ключів і без хвостових нулів десяткових.
+         */
+        CompactTableSliceDto: {
+            /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
+            cellColumns: string[];
+            /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
+            rows: components["schemas"]["CompactRowDto"][];
+            /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */
+            slice: components["schemas"]["TableSliceDto"];
         };
         /** @description Обчислена комірка перегляду рядково-локальних формул (HSE401). */
         ComputedCellDto: {

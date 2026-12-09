@@ -5606,6 +5606,111 @@
         ],
         "type": "object"
       },
+      "CompactRowDto": {
+        "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
+        "properties": {
+          "c": {
+            "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
+            "type": "array"
+          },
+          "d": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "IReadOnlyDictionary&lt;string, string&gt;? RowDto.Defaults; немає — `null`.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "k": {
+            "description": "Ідентичність рядка (string RowDto.RowKey).",
+            "type": "string"
+          },
+          "l": {
+            "description": "string? RowDto.Label; немає — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "o": {
+            "description": "int RowDto.Ordinal; немає — 0.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "s": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellStyleDto",
+                "description": "CellStyleDto? RowDto.Style; немає — `null`."
+              }
+            ]
+          },
+          "t": {
+            "description": "string RowDto.RowKind.",
+            "type": "string"
+          },
+          "v": {
+            "description": "Версія рядка (string RowDto.RowVersion).",
+            "type": "string"
+          },
+          "x": {
+            "description": "bool RowDto.IsOrphaned; немає — `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "k",
+          "v",
+          "c",
+          "o",
+          "t",
+          "l",
+          "x",
+          "s",
+          "d"
+        ],
+        "type": "object"
+      },
+      "CompactTableSliceDto": {
+        "description": "✎ perf-doc93: компактний зріз таблиці (`GET …/tables/{id}/compact`) — ТІ САМІ дані, що TableSliceDto,\nале рядки без повторюваних ключів і без хвостових нулів десяткових.",
+        "properties": {
+          "cellColumns": {
+            "description": "Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows.",
+            "items": {
+              "$ref": "#/components/schemas/CompactRowDto"
+            },
+            "type": "array"
+          },
+          "slice": {
+            "$ref": "#/components/schemas/TableSliceDto",
+            "description": "Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо."
+          }
+        },
+        "required": [
+          "slice",
+          "cellColumns",
+          "rows"
+        ],
+        "type": "object"
+      },
       "ComputedCellDto": {
         "description": "Обчислена комірка перегляду рядково-локальних формул (HSE401).",
         "properties": {
@@ -51815,6 +51920,79 @@
           }
         },
         "summary": "Користувацьке оформлення комірок: заливка, колір тексту, жирність.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
+      "get": {
+        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
         "tags": [
           "Cells"
         ]

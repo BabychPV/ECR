@@ -7,6 +7,7 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
+import { fetchTableSlice } from './sliceFetch';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -276,7 +277,12 @@ import './gridToolbar.css';
 export const NarrowToolbarQuery = '(max-width: 1100px)';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
-import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
+import {
+  documentLookupTargetsQuery,
+  isPermitTarget,
+  lookupTargetsQuery,
+  useLookupTargetsSource,
+} from '@/features/registries/lookupTargets';
 import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
 import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
@@ -516,7 +522,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // припускав, що період можна задати, а інший період мовчки дав би ті
     // самі дані (`A7-48`). Ловить це сторож параметрів запиту.
     queryFn: () =>
-      apiFetch<TableSliceDto>(`/api/v1/documents/${documentId}/tables/${tableInstanceId}`),
+      fetchTableSlice(documentId, tableInstanceId),
   });
 
   // ✎ D-461: «Лише рядки з ручними значеннями». Індекс ручних комірок — раз на зріз (не на кожен рендер і не на
@@ -1232,6 +1238,14 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // її ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`). Записи читає той самий
   // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
   const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
+
+  // ✎ perf-doc93: перелік цілей Lookup не залежить від зрізу — його запит іде одразу, паралельно зі зрізом, а не після
+  // нього (HSE401, 6 430 рядків: перелік чекав зріз, і його прихід ще раз перебудовував усю сітку перед першою коміркою).
+  // `prefetchQuery` помилки не кидає й банера не дає: банер і далі лише в `registriesList`, коли Lookup-колонки є.
+  useEffect(() => {
+    const source = accessDocumentId === null ? lookupTargetsQuery() : documentLookupTargetsQuery(accessDocumentId);
+    void queryClient.prefetchQuery({ ...source, staleTime: LookupEntriesStaleTimeMs });
+  }, [queryClient, accessDocumentId]);
   const registriesList = useQuery({
     ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
