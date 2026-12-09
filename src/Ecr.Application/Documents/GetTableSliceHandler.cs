@@ -135,8 +135,37 @@ public sealed class GetTableSliceHandler(
     public MethodologyRequiredColumnsCache RequiredColumnsCache => _required;
 
     /// <summary>Читає зріз.</summary>
-    public async Task<TableSliceDto> HandleAsync(long documentId, long tableInstanceId,
-                                                 AccessProfile profile, string language, CancellationToken ct)
+    public Task<TableSliceDto> HandleAsync(long documentId, long tableInstanceId,
+                                           AccessProfile profile, string language, CancellationToken ct)
+        => HandleCoreAsync(documentId, tableInstanceId, profile, language, rowLimit: null, head: null, ct);
+
+    /// <summary>Найбільше рядків «першого екрана» (<see cref="HandleHeadAsync"/>).</summary>
+    public const int MaxHeadRows = 1000;
+
+    /// <summary>
+    /// ✎ perf-doc93: перші <paramref name="rows"/> рядків зрізу в порядку сітки — ті самі права, накладки й мапи, що й у
+    /// <see cref="HandleAsync"/>, лише для цих рядків, — і скільки рядків у зрізі всього. Перший екран великої таблиці
+    /// (HSE401: 6 430 рядків) приходить, поки весь зріз ще читається.
+    /// </summary>
+    /// <returns>Зріз перших рядків і кількість рядків усього зрізу.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows)> HandleHeadAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, int rows, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        var head = new HeadInfo();
+        var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
+        return (slice, head.TotalRows);
+    }
+
+    private sealed class HeadInfo
+    {
+        public int TotalRows { get; set; }
+    }
+
+    private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
+                                                      AccessProfile profile, string language, int? rowLimit,
+                                                      HeadInfo? head, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -224,24 +253,46 @@ public sealed class GetTableSliceHandler(
             {
                 // P2-1: добір рядків — best-effort. Документ під переносом версії/видаленням або зайнятий замок
                 // (`ECR-DOC-4091`) — слайс віддаємо без добору, а не 409 на читанні.
-                var mirrored = 0;
+                // ✎ perf-doc93 (огляд #1079): перший екран і зріз цілком ідуть паралельно. Добір повертає, скільки рядків,
+                // яких цей запит НЕ бачив, тепер є (створив він сам або переможець гонки — дубль ключа теж), а зайнятий
+                // замок (`ECR-DOC-4091`) означає, що копію, можливо, саме робить інший запит: в обох випадках склад
+                // перечитується. Теплий запит (усе вже є) — без зайвого читання (бюджет команд Scheduled ≤ Open + 3).
+                bool reread;
                 try
                 {
-                    mirrored = await rowStore
+                    reread = await rowStore
                         .MirrorAnchorRowsIntoInstanceAsync(instance, anchorKey, [.. rowIds.Keys], table.SheetDefId, ct)
-                        .ConfigureAwait(false);
+                        .ConfigureAwait(false) > 0;
                 }
                 catch (Errors.EcrException ex) when (string.Equals(ex.ErrorCode, "ECR-DOC-4091", StringComparison.Ordinal))
                 {
-                    mirrored = 0;
+                    reread = true;
                 }
 
-                if (mirrored > 0)
+                if (reread)
                 {
                     rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
                                            .ConfigureAwait(false);
                 }
             }
+        }
+
+        // ✎ perf-doc93: перший екран — перші рядки В ПОРЯДКУ СІТКИ (той самий, що збирає рядки нижче: Ordinal опису
+        // рядка, далі Id); решта коду працює з цією підмножиною (усі мапи фільтруються за keyById).
+        HashSet<long>? headRowIds = null;
+        if (rowLimit is { } limit)
+        {
+            head!.TotalRows = rowIds.Count;
+            var ordinals = table.Rows.Where(r => !r.IsDeleted)
+                .GroupBy(r => r.RowKeyValue, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First().Ordinal, StringComparer.Ordinal);
+            var kept = rowIds
+                .OrderBy(kv => ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue)
+                .ThenBy(kv => kv.Value)
+                .Take(limit)
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            rowIds = kept;
+            headRowIds = [.. kept.Values];
         }
 
         var versions = await rowStore.GetRowVersionsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
@@ -251,12 +302,29 @@ public sealed class GetTableSliceHandler(
         //    1.5 с на 500×60 (tz/08 §8.2).
         //    ⚠ O3b: з періодом екземпляра — seek в одній партиції замість
         //    скану `doc.TableInstance` по всіх (1 984 → 2 читання).
-        var cells = await cellStore
-            .ReadSliceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-            .ConfigureAwait(false);
+        var cells = headRowIds is null
+            ? await cellStore
+                .ReadSliceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false)
+            : await cellStore
+                .ReadSliceOfRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), headRowIds, ct)
+                .ConfigureAwait(false);
 
         // 3. Права — ОДИН виклик на весь зріз, не по комірці.
-        var decisions = await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
+        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки (`CanEditCellsAsync`), не на весь зріз.
+        var decisions = headRowIds is null
+            ? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
+            : await access.CanEditCellsAsync(
+                    profile,
+                    tableInstanceId,
+                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
+                    [
+                        .. headRowIds.SelectMany(rowId => table.Columns
+                            .Where(c => !c.IsDeleted)
+                            .Select(c => new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
+                    ],
+                    ct)
+                .ConfigureAwait(false);
 
         var keyById = rowIds.ToDictionary(kv => kv.Value, kv => kv.Key);
 

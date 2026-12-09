@@ -203,6 +203,10 @@ public sealed class MonthScheduledPeriodRowsApiTests(SqlServerFixture sql, ITest
         {
             var text = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
             Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
+
+            // ✎ perf-doc93 (огляд #1079): КОЖНА паралельна відповідь — повний склад якоря, і та, що програла гонку добору
+            // (дубль ключа / «уже додав інший»), а не склад, прочитаний до копії.
+            Assert.Equal(AnchorRowCount, JsonDocument.Parse(text).RootElement.GetProperty("rows").GetArrayLength());
             response.Dispose();
         }
 

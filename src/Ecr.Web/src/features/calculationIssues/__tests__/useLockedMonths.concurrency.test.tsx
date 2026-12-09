@@ -32,7 +32,7 @@ describe('useLockedMonths — пакетне читання станів арк�
     apiFetchMock.mockImplementation(async (url: string) => {
       const ids = new URL(url, 'http://x').searchParams.getAll('sheetDefId').map(Number);
 
-      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { monthColumns: [] } }));
+      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { periods: [], monthStates: [], monthTables: [], monthColumnCodes: [] } }));
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
@@ -49,7 +49,7 @@ describe('useLockedMonths — пакетне читання станів арк�
     );
     const urls = apiFetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls).toHaveLength(1);
-    expect(urls[0]).toContain('/api/v1/documents/96/submission-targets?periodKey=202601');
+    expect(urls[0]).toContain('/api/v1/documents/96/submission-targets/compact?periodKey=202601');
     expect(new URL(urls[0] ?? '', 'http://x').searchParams.getAll('sheetDefId')).toHaveLength(20);
   });
 
@@ -57,7 +57,7 @@ describe('useLockedMonths — пакетне читання станів арк�
     apiFetchMock.mockImplementation(async (url: unknown) => {
       if (String(url).includes('/submission-targets')) {
         return [
-          { sheetDefId: 1, sheetCopyId: null, target: { monthColumns: [] } },
+          { sheetDefId: 1, sheetCopyId: null, target: { periods: [], monthStates: [], monthTables: [], monthColumnCodes: [] } },
           { sheetDefId: 2, sheetCopyId: null, target: null },
         ];
       }
@@ -79,7 +79,7 @@ describe('useLockedMonths — пакетне читання станів арк�
     apiFetchMock.mockImplementation(async (url: string) => {
       const ids = new URL(url, 'http://x').searchParams.getAll('sheetDefId').map(Number);
 
-      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { monthColumns: [] } }));
+      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { periods: [], monthStates: [], monthTables: [], monthColumnCodes: [] } }));
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
@@ -95,7 +95,7 @@ describe('useLockedMonths — пакетне читання станів арк�
       ).toHaveLength(120),
     );
     const sizes = apiFetchMock.mock.calls.map((call) => new URL(String(call[0]), 'http://x').searchParams.getAll('sheetDefId').length);
-    expect(apiFetchMock.mock.calls.every((call) => String(call[0]).includes('/submission-targets?'))).toBe(true);
+    expect(apiFetchMock.mock.calls.every((call) => String(call[0]).includes('/submission-targets/compact?'))).toBe(true);
     expect(sizes).toEqual([50, 50, 20]);
   });
 });

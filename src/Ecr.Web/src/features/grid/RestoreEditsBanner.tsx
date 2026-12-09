@@ -2,7 +2,7 @@ import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { useEffect, useState, type JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
+import { fetchTableSlice } from './sliceFetch';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { Banner } from '@/shared/ui/Banner';
@@ -80,10 +80,7 @@ async function loadVersions(
   try {
     const data = await queryClient.fetchQuery({
       queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey),
-      queryFn: () =>
-        apiFetch<TableSliceDto>(
-          `/api/v1/documents/${String(documentId)}/tables/${String(slice.tableInstanceId)}`,
-        ),
+      queryFn: () => fetchTableSlice(documentId, slice.tableInstanceId),
       staleTime: 0,
     });
 

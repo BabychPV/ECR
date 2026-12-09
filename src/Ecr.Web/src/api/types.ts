@@ -64,6 +64,8 @@ export type RowDto = Schemas['RowDto'];
  * більше за той самий зріз із даними.
  */
 export type TableSliceDto = Schemas['TableSliceDto'];
+/** ✎ perf-doc93: компактний зріз (`GET …/tables/{id}/compact`); розгортає `features/grid/sliceFetch.ts`. */
+export type CompactTableSliceDto = Schemas['CompactTableSliceDto'];
 
 /**
  * Зміна однієї комірки. Три різні операції (R-B4): значення — записати;

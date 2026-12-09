@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -144,7 +145,7 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ perf-live-doc96: <c>GET …/submission-targets</c> — ціль кожного аркуша ТА САМА, що й окремим
+    /// ✎ perf-live-doc96: <c>GET …/submission-targets/compact</c> (✎ perf-doc93: компактна форма, відновлена) — ціль кожного аркуша ТА САМА, що й окремим
     /// <c>GET …/submission-target</c> (до і після подання); аркуш, якого в документі немає, — <c>target: null</c>
     /// (клієнт спитає його окремо й покаже точну відмову), а не збій усього пакета.
     /// </summary>
@@ -176,7 +177,9 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
             var items = batch.EnumerateArray().ToList();
             Assert.Equal(2, items.Count);
             Assert.Equal(s.Doc.SheetDefId, items[0].GetProperty("sheetDefId").GetInt32());
-            Assert.Equal(single.GetRawText(), items[0].GetProperty("target").GetRawText());
+            Assert.Equal(
+                Canonical(JsonSerializer.Deserialize<SubmissionTargetDto>(single.GetRawText(), TargetJson)!),
+                Canonical(JsonSerializer.Deserialize<CompactSubmissionTargetDto>(items[0].GetProperty("target").GetRawText(), TargetJson)!.Expand()));
             Assert.Equal(missingSheet, items[1].GetProperty("sheetDefId").GetInt32());
             Assert.Equal(JsonValueKind.Null, items[1].GetProperty("target").ValueKind);
         }
@@ -229,9 +232,17 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("target").ValueKind);
     }
 
+    private static readonly JsonSerializerOptions TargetJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    /// <summary>Ціль у порівнюваному вигляді: та сама серіалізація для окремої відповіді й відновленої з компактної.</summary>
+    private static string Canonical(SubmissionTargetDto target) => JsonSerializer.Serialize(target, TargetJson);
+
     private static Uri BatchUri(TestDocument doc, int periodKey, params int[] sheetDefIds)
         => new(
-            $"/api/v1/documents/{doc.DocumentId}/submission-targets?periodKey={periodKey}"
+            $"/api/v1/documents/{doc.DocumentId}/submission-targets/compact?periodKey={periodKey}"
                 + string.Concat(sheetDefIds.Select(id => $"&sheetDefId={id}")),
             UriKind.Relative);
 

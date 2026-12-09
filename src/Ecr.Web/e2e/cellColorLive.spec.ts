@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page, type Response } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
+import { SlicePath, sliceBody } from './sliceWire';
 
 /**
  * CELL-STYLE L4: колір комірки «як в Excel» проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow
@@ -485,18 +486,18 @@ function watchSlice(page: Page): () => Promise<SliceRef> {
       (response) =>
         response.request().method() === 'GET' &&
         response.ok() &&
-        /^\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(response.url()).pathname),
+        SlicePath.test(new URL(response.url()).pathname),
       { timeout: 90_000 },
     )
     // Тіло читається ОДРАЗУ: після довгого очікування `response.json()` падає «No resource with given identifier found».
     .then(
       async (response) =>
-        (await response.json()) as {
+        sliceBody<{
           tableInstanceId?: number;
           periodKey?: number;
           columns?: { code: string }[];
           rows?: { rowKey: string }[];
-        },
+        }>(await response.json()),
     )
     .catch(() => null);
 

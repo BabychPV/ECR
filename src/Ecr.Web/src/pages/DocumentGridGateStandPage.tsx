@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import type { PatchCellStylesRequest } from '@/api/types';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
+import { compactSlice as compactOf } from '@/features/grid/sliceFetch';
 
 /**
  * Стенд швидкого вводу у СПРАВЖНЬОМУ `DocumentGrid` (T5-01) для
@@ -245,6 +246,8 @@ function installStandServer(): void {
       return json(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' });
     }
     if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}`) return json(slice());
+    // ✎ perf-doc93: сітка читає компактну форму — стенд віддає її так само, як сервер (`CompactTableSliceDto.From`).
+    if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}/compact`) return json(compactOf(slice() as unknown as Parameters<typeof compactOf>[0]));
     // ⛔ `/me/preferences` теж свій: у e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 →
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);

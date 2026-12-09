@@ -115,7 +115,8 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
  * третім символом. Збережено має бути 100 (а не 10), а після Enter комірка ні на мить не повертається до старого «5».
  */
 async function typingDuringRefetch(page: Page, arranged: Arranged, target: Locator): Promise<void> {
-  const sliceGet = new RegExp(`/api/v1/documents/${String(arranged.documentId)}/tables/\\d+(\\?|$)`);
+  // ✎ perf-doc93: зріз читається через `…/compact`.
+  const sliceGet = new RegExp(`/api/v1/documents/${String(arranged.documentId)}/tables/\\d+(/compact)?(\\?|$)`);
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;

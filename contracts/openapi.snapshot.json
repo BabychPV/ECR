@@ -5606,6 +5606,236 @@
         ],
         "type": "object"
       },
+      "CompactRowDto": {
+        "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
+        "properties": {
+          "c": {
+            "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
+            "type": "array"
+          },
+          "d": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "IReadOnlyDictionary&lt;string, string&gt;? RowDto.Defaults; немає — `null`.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "k": {
+            "description": "Ідентичність рядка (string RowDto.RowKey).",
+            "type": "string"
+          },
+          "l": {
+            "description": "string? RowDto.Label; немає — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "o": {
+            "description": "int RowDto.Ordinal; немає — 0.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "s": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellStyleDto",
+                "description": "CellStyleDto? RowDto.Style; немає — `null`."
+              }
+            ]
+          },
+          "t": {
+            "description": "string RowDto.RowKind.",
+            "type": "string"
+          },
+          "v": {
+            "description": "Версія рядка (string RowDto.RowVersion).",
+            "type": "string"
+          },
+          "x": {
+            "description": "bool RowDto.IsOrphaned; немає — `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "k",
+          "v",
+          "c",
+          "o",
+          "t",
+          "l",
+          "x",
+          "s",
+          "d"
+        ],
+        "type": "object"
+      },
+      "CompactSubmissionTargetDto": {
+        "description": "✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість\nIReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки\nмісяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.",
+        "properties": {
+          "anchorUnapprovedSourcePeriodKey": {
+            "description": "Як у SubmissionTargetDto.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "monthColumnCodes": {
+            "description": "Як у SubmissionTargetDto.",
+            "items": {
+              "$ref": "#/components/schemas/MonthColumnRefDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "monthStates": {
+            "description": "Стан кожного місяця, що має місячні колонки, за зростанням періоду.",
+            "items": {
+              "$ref": "#/components/schemas/MonthStateDto"
+            },
+            "type": "array"
+          },
+          "monthTables": {
+            "description": "Таблиці, колонки яких мають стан місяця (у порядку IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "nextPeriodKey": {
+            "description": "Як у SubmissionTargetDto.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "periods": {
+            "description": "Як у SubmissionTargetDto.",
+            "items": {
+              "$ref": "#/components/schemas/SubmissionPeriodDto"
+            },
+            "type": "array"
+          },
+          "targetPeriodKey": {
+            "description": "Як у SubmissionTargetDto.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "targetPeriodKey",
+          "nextPeriodKey",
+          "periods",
+          "monthStates",
+          "monthTables",
+          "anchorUnapprovedSourcePeriodKey",
+          "monthColumnCodes"
+        ],
+        "type": "object"
+      },
+      "CompactSubmissionTargetItemDto": {
+        "description": "✎ perf-doc93: елемент компактної пакетної відповіді цілей подання.",
+        "properties": {
+          "full": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubmissionTargetDto",
+                "description": "Повна ціль, якщо компактна форма її не відновила б без втрат (захист; на практиці `null`)."
+              }
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Копія аркуша; `null` — оригінал.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "Аркуш.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CompactSubmissionTargetDto",
+                "description": "Компактна ціль; `null` разом із Full — запитай окремо."
+              }
+            ]
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "sheetCopyId",
+          "target"
+        ],
+        "type": "object"
+      },
+      "CompactTableSliceDto": {
+        "description": "✎ perf-doc93: компактний зріз таблиці (`GET …/tables/{id}/compact`) — ТІ САМІ дані, що TableSliceDto,\nале рядки без повторюваних ключів і без хвостових нулів десяткових.",
+        "properties": {
+          "cellColumns": {
+            "description": "Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows.",
+            "items": {
+              "$ref": "#/components/schemas/CompactRowDto"
+            },
+            "type": "array"
+          },
+          "slice": {
+            "$ref": "#/components/schemas/TableSliceDto",
+            "description": "Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо."
+          },
+          "totalRows": {
+            "description": "✎ perf-doc93: лише відповідь «першого екрана» (`?rows=`) — скільки рядків у зрізі всього (IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows — перші з\nних). Немає — це весь зріз.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "slice",
+          "cellColumns",
+          "rows"
+        ],
+        "type": "object"
+      },
       "ComputedCellDto": {
         "description": "Обчислена комірка перегляду рядково-локальних формул (HSE401).",
         "properties": {
@@ -17947,6 +18177,49 @@
         "required": [
           "templateVersionId",
           "items"
+        ],
+        "type": "object"
+      },
+      "MonthStateDto": {
+        "description": "✎ perf-doc93: стан місяця аркуша — те, що MonthColumnStatusDto повторював у КОЖНІЙ місячній колонці\n(стан, права й перешкода джерела залежать лише від періоду, не від колонки).",
+        "properties": {
+          "canDecide": {
+            "description": "Як bool MonthColumnStatusDto.CanDecide.",
+            "type": "boolean"
+          },
+          "canRecall": {
+            "description": "Як bool MonthColumnStatusDto.CanRecall.",
+            "type": "boolean"
+          },
+          "canReturn": {
+            "description": "Як bool MonthColumnStatusDto.CanReturn.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Період місяця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetStatus": {
+            "$ref": "#/components/schemas/DocumentStatus",
+            "description": "Стан аркуша за цей період."
+          },
+          "unapprovedSourcePeriodKey": {
+            "description": "Як int? MonthColumnStatusDto.UnapprovedSourcePeriodKey.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "periodKey",
+          "sheetStatus",
+          "canDecide",
+          "canRecall",
+          "canReturn",
+          "unapprovedSourcePeriodKey"
         ],
         "type": "object"
       },
@@ -35197,41 +35470,6 @@
         ],
         "type": "object"
       },
-      "SubmissionTargetItemDto": {
-        "description": "✎ perf-live-doc96: ціль подання одного аркуша в пакетній відповіді.",
-        "properties": {
-          "sheetCopyId": {
-            "description": "Копія аркуша; `null` — оригінал.",
-            "format": "int64",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sheetDefId": {
-            "description": "Аркуш.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "target": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/SubmissionTargetDto",
-                "description": "Те саме, що відповідь `GET …/submission-target`; `null` — одиночний запит дав би відмову (запитай окремо)."
-              }
-            ]
-          }
-        },
-        "required": [
-          "sheetDefId",
-          "sheetCopyId",
-          "target"
-        ],
-        "type": "object"
-      },
       "SwitchDocumentSourceFlagsRequest": {
         "description": "Аварійний вимикач перерахунку залежних.",
         "properties": {
@@ -51820,6 +52058,87 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
+      "get": {
+        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..1000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rows",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactTableSliceDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
       "delete": {
         "description": "Лише рядки, додані користувачем; лише поки аркуш у Draft/Rejected; право — те саме, що на створення рядка.\nРядка немає або його вже видалено — однакова 404 (нерозкриття).",
@@ -55634,7 +55953,7 @@
         ]
       }
     },
-    "/api/v1/documents/{id}/submission-targets": {
+    "/api/v1/documents/{id}/submission-targets/compact": {
       "get": {
         "parameters": [
           {
@@ -55688,7 +56007,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                    "$ref": "#/components/schemas/CompactSubmissionTargetItemDto"
                   },
                   "type": "array"
                 }
@@ -55696,7 +56015,7 @@
               "text/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                    "$ref": "#/components/schemas/CompactSubmissionTargetItemDto"
                   },
                   "type": "array"
                 }
@@ -55704,7 +56023,7 @@
               "text/plain": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                    "$ref": "#/components/schemas/CompactSubmissionTargetItemDto"
                   },
                   "type": "array"
                 }
@@ -55733,7 +56052,7 @@
             "description": "Not Found"
           }
         },
-        "summary": "✎ perf-live-doc96: цілі подання кількох аркушів одним запитом — для кожного те саме, що\n`GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Право `Document.View`.",
+        "summary": "✎ perf-live-doc96 / perf-doc93: цілі подання кількох аркушів одним запитом — для кожного те саме, що\n`GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Компактна форма\n(CompactSubmissionTargetItemDto): стан місяця — один раз на місяць, а не в кожній місячній колонці\n(повна пакетна форма `GET …/submission-targets` прибрана: її єдиним споживачем був клієнт). Право `Document.View`.",
         "tags": [
           "DocumentWorkflowHistory"
         ]

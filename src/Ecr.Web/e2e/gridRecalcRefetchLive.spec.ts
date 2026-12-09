@@ -16,7 +16,7 @@ const cellAt = (page: Page, col: number, row: number) =>
 function countSliceGets(page: Page): { count: () => number } {
   let n = 0;
   page.on('request', (r) => {
-    if (r.method() === 'GET' && /\/api\/v1\/documents\/\d+\/tables\/\d+(\?|$)/.test(r.url())) n += 1;
+    if (r.method() === 'GET' && /\/api\/v1\/documents\/\d+\/tables\/\d+(\/compact)?(\?|$)/.test(r.url())) n += 1; // ✎ perf-doc93: зріз — через `…/compact`
   });
   return { count: () => n };
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
+import { SlicePath, sliceBody } from './sliceWire';
 
 /**
  * CELL-STYLE P1A: ознака «можна фарбувати» (`styleAccess` у зрізі) РІВНА рішенню запису `PATCH …/cell-styles` на
@@ -248,13 +249,13 @@ async function openSlice(page: Page, periodKey?: number): Promise<Slice> {
       (response) =>
         response.request().method() === 'GET' &&
         response.ok() &&
-        /^\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(response.url()).pathname),
+        SlicePath.test(new URL(response.url()).pathname),
       { timeout: 90_000 },
     )
     // Тіло читається ОДРАЗУ: після очікування `response.json()` падає «No resource with given identifier found».
     .then(
       async (response) =>
-        (await response.json()) as Omit<Slice, 'styleAccess'> & { styleAccess?: StyleAccess | null },
+        sliceBody<Omit<Slice, 'styleAccess'> & { styleAccess?: StyleAccess | null }>(await response.json()),
     )
     .catch(() => null);
 

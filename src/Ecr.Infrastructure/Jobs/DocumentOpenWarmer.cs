@@ -62,18 +62,30 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         var total = Stopwatch.StartNew();
         var done = new List<string>();
         var failed = new List<string>();
+
+        // ✎ perf-doc93: початок і кожен крок — у журнал (live b61: прогін ішов 43 с, а в журналі був лише підсумок, і тестер
+        // вирішив, що прогріву не було; без часу кроків не видно, який із них конкурує з першими користувачами).
+        LogStarted(logger, Steps.Count);
         foreach (var (name, run) in Steps)
         {
             ct.ThrowIfCancellationRequested();
+            var step = Stopwatch.StartNew();
             try
             {
                 var scope = scopes.CreateAsyncScope();
                 await using (scope.ConfigureAwait(false))
                 {
+                    // ✎ perf-doc93: крок прогріву не стартує, поки виконуються запити користувачів (≤ UserYieldMax).
+                    if (scope.ServiceProvider.GetService<UserRequestActivity>() is { } activity)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, ct).ConfigureAwait(false);
+                    }
+
                     await run(scope.ServiceProvider, ct).ConfigureAwait(false);
                 }
 
                 done.Add(name);
+                LogStep(logger, name, step.ElapsedMilliseconds);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -169,9 +181,22 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
             async (scope, documentId, periodKey, token) =>
             {
                 var plan = await HotOpenPlanAsync(scope, documentId, periodKey, token).ConfigureAwait(false);
-                foreach (var (_, call) in HotOpenCalls(scope, documentId, periodKey, plan, token))
+                var log = scope.GetService<ILogger<DocumentOpenWarmer>>();
+                var activity = scope.GetService<UserRequestActivity>();
+                foreach (var (name, call) in HotOpenCalls(scope, documentId, periodKey, plan, token))
                 {
+                    // ✎ perf-doc93: користувач першим — виклик прогріву чекає, доки його запити виконуються (≤ UserYieldMax).
+                    if (activity is not null)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, token).ConfigureAwait(false);
+                    }
+
+                    var watch = Stopwatch.StartNew();
                     await Guarded(call).ConfigureAwait(false);
+                    if (log is not null && watch.ElapsedMilliseconds >= SlowCallMs)
+                    {
+                        LogSlowCall(log, name, documentId, watch.ElapsedMilliseconds);
+                    }
                 }
             },
             ct).ConfigureAwait(false);
@@ -293,6 +318,16 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
             }
 
             calls.Add(("summary.all", () => summary.HandleAsync(null, periodKey, null, token)));
+
+            // ✎ perf-doc93: стартова сторінка — перелік документів за РІК (`?year=`), зі своїм зведенням; місячне зведення вище
+            // його запитів не гріє (copy b61: перший перелік 1,9 с + зведення 1,2 с проти 0,16 + 0,56 с теплих).
+            calls.Add(("summary.year", () => summary.HandleAsync(null, null, key.Year, token)));
+        }
+
+        if (scope.GetService<ListDocumentsHandler>() is { } list)
+        {
+            calls.Add(("list.year", () => list.HandleAsync(
+                null, null, null, false, null, null, null, null, null, null, null, key.Year, null, null, new Ecr.Application.Common.CursorRequest(), token)));
         }
 
         return calls;
@@ -384,6 +419,21 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         _ = await store.CalculatedAtAsync(NoId, NoId, [NoPeriod], ct).ConfigureAwait(false);
         _ = await store.LastFailureAsync(NoId, DateTime.UnixEpoch, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Виклик гарячого відкриття, довший за цей поріг, пишеться в журнал окремим рядком.</summary>
+    internal const long SlowCallMs = 1000;
+
+    /// <summary>✎ perf-doc93: найдовше очікування тиші перед кроком чи викликом прогріву (далі прогрів іде однаково).</summary>
+    internal static readonly TimeSpan UserYieldMax = TimeSpan.FromSeconds(2);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: виклик {Call} документа {DocumentId} — {ElapsedMs} мс.")]
+    private static partial void LogSlowCall(ILogger logger, string call, long documentId, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: старт, кроків {Steps}.")]
+    private static partial void LogStarted(ILogger logger, int steps);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: крок {Step} — {ElapsedMs} мс.")]
+    private static partial void LogStep(ILogger logger, string step, long elapsedMs);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: кроків {Done}, збоїв {Failed}, усього {ElapsedMs} мс.")]
     private static partial void LogWarmed(ILogger logger, int done, int failed, long elapsedMs);

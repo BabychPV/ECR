@@ -35,18 +35,20 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await submissionTarget.HandleAsync(id, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ perf-live-doc96: цілі подання кількох аркушів одним запитом — для кожного те саме, що
-    /// <c>GET …/submission-target</c>; аркуш, для якого той відмовив би, — елемент без <c>target</c>. Право <c>Document.View</c>.
+    /// ✎ perf-live-doc96 / perf-doc93: цілі подання кількох аркушів одним запитом — для кожного те саме, що
+    /// <c>GET …/submission-target</c>; аркуш, для якого той відмовив би, — елемент без <c>target</c>. Компактна форма
+    /// (<see cref="CompactSubmissionTargetItemDto"/>): стан місяця — один раз на місяць, а не в кожній місячній колонці
+    /// (повна пакетна форма <c>GET …/submission-targets</c> прибрана: її єдиним споживачем був клієнт). Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Документ.</param>
     /// <param name="periodKey">Період, відкритий на екрані.</param>
     /// <param name="sheetDefId">Аркуші (повторюваний параметр).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="sheetCopyId">Копії аркушів у тому самому порядку (<c>0</c> — оригінал); без параметра — усі оригінали.</param>
-    [HttpGet("{id:long}/submission-targets")]
-    [ProducesResponseType<IReadOnlyList<SubmissionTargetItemDto>>(StatusCodes.Status200OK)]
+    [HttpGet("{id:long}/submission-targets/compact")]
+    [ProducesResponseType<IReadOnlyList<CompactSubmissionTargetItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> SubmissionTargets(
+    public async Task<IActionResult> CompactSubmissionTargets(
         long id, [FromQuery] int periodKey, [FromQuery] int[] sheetDefId, CancellationToken ct,
         [FromQuery] long[]? sheetCopyId = null)
     {
@@ -56,7 +58,8 @@ public sealed class DocumentWorkflowHistoryController(
                 sheet,
                 sheetCopyId is { } copies && i < copies.Length && copies[i] > 0 ? copies[i] : null))
             .ToList();
-        return Ok(await submissionTarget.HandleManyAsync(id, periodKey, sheets, ct).ConfigureAwait(false));
+        var items = await submissionTarget.HandleManyAsync(id, periodKey, sheets, ct).ConfigureAwait(false);
+        return Ok(items.Select(CompactSubmissionTargetItemDto.From).ToList());
     }
 
     /// <summary>

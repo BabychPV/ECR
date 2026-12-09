@@ -1484,13 +1484,18 @@ public sealed class RowStore(
 
                     // Під замком перечитати ВСІ ключі екземпляра (разом з м'яко видаленими): переможець гонитви
                     // міг уже додати, а видалений ключ не воскрешається.
-                    var taken = (await db.TableRows
-                            .AsNoTracking()
-                            .Where(r => r.PeriodKeyValue == instance.PeriodKey && r.TableInstanceId == instance.TableInstanceId)
-                            .Select(r => r.RowKeyValue)
-                            .ToListAsync(token)
-                            .ConfigureAwait(false))
-                        .ToHashSet(StringComparer.Ordinal);
+                    var takenRows = await db.TableRows
+                        .AsNoTracking()
+                        .Where(r => r.PeriodKeyValue == instance.PeriodKey && r.TableInstanceId == instance.TableInstanceId)
+                        .Select(r => new { r.RowKeyValue, r.IsDeleted })
+                        .ToListAsync(token)
+                        .ConfigureAwait(false);
+                    var taken = takenRows.Select(r => r.RowKeyValue).ToHashSet(StringComparer.Ordinal);
+                    var liveTaken = takenRows.Where(r => !r.IsDeleted).Select(r => r.RowKeyValue).ToHashSet(StringComparer.Ordinal);
+
+                    // ✎ perf-doc93 (огляд #1079): живі рядки якоря, яких викликач НЕ бачив, а їх уже додав паралельний запит, —
+                    // теж «нові для викликача»: інакше той, хто програв гонку, збирав би зріз зі складу, прочитаного до копії.
+                    created = anchorRows.Count(r => !present.Contains(r.RowKeyValue) && liveTaken.Contains(r.RowKeyValue));
                     var toAdd = anchorRows.Where(r => !taken.Contains(r.RowKeyValue)).ToList();
                     if (toAdd.Count == 0)
                     {
@@ -1507,19 +1512,20 @@ public sealed class RowStore(
                     }
 
                     await db.SaveChangesAsync(token).ConfigureAwait(false);
-                    created = toAdd.Count;
+                    created += toAdd.Count;
                 },
                 ct).ConfigureAwait(false);
         }
         catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "UQ_TableRow_Key"))
         {
-            // Переможець гонитви додав те саме; наша транзакція відкочена.
+            // Переможець гонитви додав те саме; наша транзакція відкочена. Для викликача склад змінився — рядки, яких він
+            // не бачив, тепер є (✎ perf-doc93, огляд #1079): він має перечитати склад.
             foreach (var entry in db.ChangeTracker.Entries<TableRow>().Where(e => e.State == EntityState.Added).ToList())
             {
                 entry.State = EntityState.Detached;
             }
 
-            return 0;
+            return anchorRows.Count(r => !present.Contains(r.RowKeyValue));
         }
 
         return created;
