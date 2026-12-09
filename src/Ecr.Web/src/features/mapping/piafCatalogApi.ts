@@ -1,5 +1,6 @@
 import { EcrApiError, apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { t } from '@/shared/i18n';
 
 /**
  * Позиція каталогу джерела: елемент ієрархії AF або його атрибут (`ФВ-13.13`).
@@ -143,27 +144,43 @@ export function isChoosable(item: SourceCatalogItem): boolean {
 }
 
 /**
- * Ключі підпису й підказки виду в каталозі рядків.
+ * Підпис виду (перекладений).
  *
- * ⚠ Літерали, а не `piflow.kind.${kind}`: сторожі каталогу рядків шукають ключ як рядок у коді.
+ * ⚠ Кожен `t()` — з літералом: сторож `EndpointCoverageTests` має бачити ключі в тексті, а не в змінній.
  */
-const KindKeys: Readonly<Record<CatalogKind, { readonly label: string; readonly hint: string }>> = {
-  ElementTemplate: { label: 'piflow.kindElementTemplate', hint: 'piflow.kindElementTemplateHint' },
-  TemplateAttribute: { label: 'piflow.kindTemplateAttribute', hint: 'piflow.kindTemplateAttributeHint' },
-  TemplateView: { label: 'piflow.kindTemplateView', hint: 'piflow.kindTemplateViewHint' },
-  EventTemplate: { label: 'piflow.kindEventTemplate', hint: 'piflow.kindEventTemplateHint' },
-  Element: { label: 'piflow.kindElement', hint: 'piflow.kindElementHint' },
-  Attribute: { label: 'piflow.kindAttribute', hint: 'piflow.kindAttributeHint' },
-};
-
-/** Ключ підпису виду. */
-export function catalogKindKey(kind: CatalogKind): string {
-  return KindKeys[kind].label;
+export function catalogKindLabel(kind: CatalogKind): string {
+  switch (kind) {
+    case 'ElementTemplate':
+      return t('piflow.kindElementTemplate');
+    case 'TemplateAttribute':
+      return t('piflow.kindTemplateAttribute');
+    case 'TemplateView':
+      return t('piflow.kindTemplateView');
+    case 'EventTemplate':
+      return t('piflow.kindEventTemplate');
+    case 'Element':
+      return t('piflow.kindElement');
+    case 'Attribute':
+      return t('piflow.kindAttribute');
+  }
 }
 
-/** Ключ підказки, що означає вид. */
-export function catalogKindHintKey(kind: CatalogKind): string {
-  return KindKeys[kind].hint;
+/** Підказка «що означає вид» (перекладена). */
+export function catalogKindHint(kind: CatalogKind): string {
+  switch (kind) {
+    case 'ElementTemplate':
+      return t('piflow.kindElementTemplateHint');
+    case 'TemplateAttribute':
+      return t('piflow.kindTemplateAttributeHint');
+    case 'TemplateView':
+      return t('piflow.kindTemplateViewHint');
+    case 'EventTemplate':
+      return t('piflow.kindEventTemplateHint');
+    case 'Element':
+      return t('piflow.kindElementHint');
+    case 'Attribute':
+      return t('piflow.kindAttributeHint');
+  }
 }
 
 /** Підпис позиції: опис із джерела, а якщо його немає — ім'я. */

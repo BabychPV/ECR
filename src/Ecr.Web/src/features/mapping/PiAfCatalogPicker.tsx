@@ -24,7 +24,7 @@ import {
   fetchSourceCatalog,
   isAttribute,
   catalogKind,
-  catalogKindKey,
+  catalogKindLabel,
   isNavigable,
   isSourceOutage,
   type SourceCatalogItem,
@@ -377,7 +377,7 @@ function CatalogRow({
         <Text size="sm">{label}</Text>
 
         <Badge variant="light" color="gray">
-          {catalogKind(item) === 'ElementTemplate' ? t(catalogKindKey('ElementTemplate')) : t('mapping.catalogElement')}
+          {catalogKind(item) === 'ElementTemplate' ? catalogKindLabel('ElementTemplate') : t('mapping.catalogElement')}
         </Badge>
       </Group>
 

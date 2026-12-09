@@ -17,8 +17,8 @@ import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
 import {
   catalogKind,
-  catalogKindHintKey,
-  catalogKindKey,
+  catalogKindHint,
+  catalogKindLabel,
   catalogLabel,
   fetchSourceCatalog,
   isChoosable,
@@ -155,7 +155,7 @@ export function AddSourceEntityModal({
             ) : (
               <Stack gap="xs">
                 <Group gap="xs" wrap="nowrap">
-                  <Badge variant="light">{t(catalogKindKey(chosenKind))}</Badge>
+                  <Badge variant="light">{catalogKindLabel(chosenKind)}</Badge>
                   <Text size="sm">{t('sources.entityChosen', { code: catalogLabel(chosen) })}</Text>
                 </Group>
                 {chosen.path !== null && chosen.path.length > 0 && (
@@ -335,9 +335,9 @@ function CatalogLevel({
             data-catalog-kind={kind}
             data-catalog-selected={selected ? 'true' : undefined}
           >
-            <Hint label={t(catalogKindHintKey(kind))} focusable>
+            <Hint label={catalogKindHint(kind)} focusable>
               <Badge variant={selected ? 'filled' : 'light'} color="gray">
-                {t(catalogKindKey(kind))}
+                {catalogKindLabel(kind)}
               </Badge>
             </Hint>
             <Text size="sm" fw={selected ? 600 : undefined}>

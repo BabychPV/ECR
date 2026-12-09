@@ -11,7 +11,7 @@ import { useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { RegistrySyncPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { canEditRegistrySyncPolicy, RegistrySyncPolicyModal } from '@/features/sources/RegistrySyncPolicyModal';
-import { catalogKindHintKey, catalogKindKey } from '@/features/mapping/piafCatalogApi';
+import { catalogKindHint, catalogKindLabel } from '@/features/mapping/piafCatalogApi';
 import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
@@ -171,9 +171,9 @@ export function SourceEntitiesTab({
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap">
                       {kind !== null && (
-                        <Hint label={t(catalogKindHintKey(kind))} focusable>
+                        <Hint label={catalogKindHint(kind)} focusable>
                           <Badge size="xs" variant="light" color="gray" data-entity-kind={kind}>
-                            {t(catalogKindKey(kind))}
+                            {catalogKindLabel(kind)}
                           </Badge>
                         </Hint>
                       )}
