@@ -21,15 +21,17 @@ test.describe('docHeadRowInspector: шапка в рядку з Issues; шири
     await expect(link, 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
     await link.click();
 
-    const triggers = page.locator('[data-doc-headrow] > [data-inspector-triggers]');
+    // ✎ doc-header-redesign: рядок — ряд «Next step» шапки; кнопки й згорнута «Document header» — праворуч у ньому.
+    const triggers = page.locator('[data-testid="document-next-row"] [data-inspector-triggers]');
     await expect(triggers, 'кнопок Issues у рядку шапки немає').toBeVisible({ timeout: 60_000 });
-    const header = page.locator('[data-doc-headrow] > [data-testid="document-header-panel"]');
+    const header = page.locator('[data-testid="document-header-panel"]');
+    const headerToggle = page.locator('[data-testid="document-next-row"] [data-testid="document-header-toggle"]');
 
     for (const width of [1440, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       // Шапка розгорнута сама (поле вимагає уваги) — займає рядок цілком, порівнювати нічого.
       if ((await header.count()) > 0 && (await header.getAttribute('data-expanded')) === 'false') {
-        const a = await header.boundingBox();
+        const a = await headerToggle.boundingBox();
         const b = await triggers.boundingBox();
         expect(a !== null && b !== null, 'не виміряно').toBe(true);
         const centerA = (a?.y ?? 0) + (a?.height ?? 0) / 2;

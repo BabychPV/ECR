@@ -35,6 +35,8 @@ import { LockedRows } from './LockedRows';
 import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
+import { createPortal } from 'react-dom';
+import { useHeadSlot } from '../header/headSlots';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
@@ -608,9 +610,11 @@ function InspectorTriggers({
   const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
   const label = triggerLabel(totals, checked, single);
+  // ✎ doc-header-redesign: кнопки — у ряду «Next step» шапки (місце сталої ширини), без окремого рядка над сіткою.
+  const slot = useHeadSlot('inspector');
 
-  return (
-    <Group gap="xs" justify="flex-end" data-inspector-triggers="">
+  const group = (
+    <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
       <Button
         ref={issuesButton}
         size="xs"
@@ -653,6 +657,8 @@ function InspectorTriggers({
       </ActionIcon>
     </Group>
   );
+
+  return slot === null ? group : createPortal(group, slot);
 }
 
 /**

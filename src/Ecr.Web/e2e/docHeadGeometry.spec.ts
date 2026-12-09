@@ -264,6 +264,10 @@ for (const role of ['approver', 'owner'] as const) {
           await page.waitForTimeout(400);
           // Кнопки не обрізані сталою шириною блоку (було «Validat» / «Submit: November 2»).
           expect(await page.getByTestId('document-actions').evaluate((el) => el.scrollWidth - el.clientWidth), `місяць ${key}: дії обрізано`).toBeLessThanOrEqual(0);
+          // Кнопки інспектора — у ряду «Next step», не обрізані сталою шириною місця.
+          const tools = page.locator('[data-testid="document-next-row"] .ecr-head-tools-inspector');
+          await expect(tools.locator('[data-inspector-triggers]')).toBeVisible();
+          expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth), `місяць ${key}: Issues обрізано`).toBeLessThanOrEqual(0);
           samples.push({
             month: m,
             actions: await boxOf(page, 'document-actions'),

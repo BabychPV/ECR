@@ -1235,7 +1235,7 @@ function DocumentPageBody(): JSX.Element {
           Діалоги рідкісних дій — поза меню: меню розмонтовує вміст, щойно
           закривається, тобто саме тоді, коли діалог мав би відкритися. */}
       {active !== undefined && (
-        <Suspense fallback={<Skeleton h={92} mb="sm" data-document-action-bar-pending="" />}>
+        <Suspense fallback={<Skeleton h={86} mb="sm" data-document-action-bar-pending="" />}>
           <DocumentActionBar
             documentId={documentId}
             periodKey={periodKey}

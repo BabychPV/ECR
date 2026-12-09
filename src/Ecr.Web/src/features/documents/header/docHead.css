@@ -31,6 +31,8 @@
 .ecr-doc-head {
   display: flex;
   flex-direction: column;
+  container-name: doc-head;
+  container-type: inline-size;
   /* AC-4: три ряди не вищі за дотеперішню шапку — ряди впритул (sheetBottom: +11 px при 5 px і 1.75rem). */
   gap: 0;
 }
@@ -208,6 +210,67 @@
   font-size: var(--mantine-font-size-xs);
 }
 
+/*
+ * ✎ doc-header-redesign: праворуч у ряду 3 — «Document header» (згорнута, обрізається) і кнопки інспектора в місці СТАЛОЇ
+ * ширини (лічильники Issues змінюються — кнопки рухаються лише всередині місця, нічого поруч не зсувається).
+ */
+.ecr-head-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  margin-inline-start: auto;
+}
+
+.ecr-head-tools-header {
+  max-width: calc(14rem * var(--ecr-fs, 1));
+  min-width: 0;
+}
+
+.ecr-head-tools-header:empty {
+  display: none;
+}
+
+.ecr-head-tools-header h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.875rem;
+  white-space: nowrap;
+}
+
+.ecr-head-tools-header [data-testid='document-header-toggle'] {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ecr-head-tools-inspector {
+  display: flex;
+  justify-content: flex-end;
+  width: calc(22rem * var(--ecr-fs, 1));
+  overflow: hidden;
+}
+
+.ecr-head-tools-inspector:empty {
+  display: none;
+}
+
+/*
+ * Легенда — коли поруч із «Next step» і кнопками є місце; вужче (1366 з «Document header», відкрита панель) вона йде:
+ * стани місяців і так сказані словом у чипі й в aria-label кожного місяця смужки, а «Next step» важливіший.
+ */
+@container doc-head (max-width: 1250px) {
+  .ecr-doc-head:has(.ecr-head-tools-header:not(:empty)) .ecr-month-legend {
+    display: none;
+  }
+}
+
+@container doc-head (max-width: 1000px) {
+  .ecr-month-legend {
+    display: none;
+  }
+}
+
 .ecr-month-legend-item {
   display: inline-flex;
   align-items: center;
@@ -273,9 +336,10 @@
     overflow: hidden;
   }
 
+  /* Ряд 3 — висоти кнопки xs (кнопки інспектора тут), сталої. */
   .ecr-doc-head-row3 {
     flex-wrap: nowrap;
-    height: 1.375rem;
+    height: var(--button-height-xs, 1.875rem);
   }
 
   .ecr-next-step {

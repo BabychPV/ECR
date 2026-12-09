@@ -17,6 +17,7 @@ import { DecisionPeriodPicker } from './DecisionPeriodPicker';
 import { useActionMonth } from './useActionMonth';
 import { FactLabel, IdleNoteText, MonthHead, MonthStrip, NextStepLine, StatusLegend } from './header/DocumentHeadParts';
 import { idleNoteOf, nextStepOf } from './header/monthStatus';
+import { headSlotRef } from './header/headSlots';
 import { SubmitPeriodPicker } from './SubmitPeriodPicker';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
@@ -496,6 +497,12 @@ export function DocumentActionBar({
       <div className="ecr-doc-head-row3" data-testid="document-next-row">
         <NextStepLine step={nextStep} issues={calcIssues} />
         {month.active && <StatusLegend />}
+        {/* ✎ doc-header-redesign: «Document header» (згорнута) і «Issues · Discussion · History» — праворуч у цьому ряду
+            (порталом власників, `headSlots.ts`), а не окремим рядком над сіткою; місце інспектора — сталої ширини. */}
+        <div className="ecr-head-tools" data-testid="document-head-tools">
+          <div className="ecr-head-tools-header" ref={headSlotRef.header} />
+          <div className="ecr-head-tools-inspector" ref={headSlotRef.inspector} />
+        </div>
       </div>
       </div>
 
