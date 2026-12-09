@@ -214,7 +214,7 @@ export function AddSourceEntityModal({
             key={`${path ?? ''}|${term}`}
             dataSourceId={dataSourceId}
             path={path}
-            search={term}
+            term={term}
             chosenCode={chosen?.code ?? null}
             onOpen={(item) => goTo([...trail, { path: item.path ?? '', label: item.code }])}
             onChoose={setChosen}
@@ -277,14 +277,15 @@ export function AddSourceEntityModal({
 function CatalogLevel({
   dataSourceId,
   path,
-  search,
+  term,
   chosenCode,
   onOpen,
   onChoose,
 }: {
   readonly dataSourceId: number;
   readonly path: string | null;
-  readonly search: string;
+  /** Рядок пошуку — уже після debounce (`useDebouncedFilter` у власника). */
+  readonly term: string;
   readonly chosenCode: string | null;
   readonly onOpen: (item: SourceCatalogItem) => void;
   readonly onChoose: (item: SourceCatalogItem) => void;
@@ -293,8 +294,8 @@ function CatalogLevel({
 
   const pages = useQueries({
     queries: cursors.map((cursor) => ({
-      queryKey: ['piaf-catalog', dataSourceId, path ?? '', search, cursor] as const,
-      queryFn: () => fetchSourceCatalog(dataSourceId, { path, search, cursor }),
+      queryKey: ['piaf-catalog', dataSourceId, path ?? '', term, cursor] as const,
+      queryFn: () => fetchSourceCatalog(dataSourceId, { path, search: term, cursor }),
       // D11: каталог — інтерактивний вибір, не тло. Глобальне правило повторює 5xx двічі з
       // паузою (503 джерела → причина лише через ~20 с); тут людина сама натисне «повторити».
       retry: false,
