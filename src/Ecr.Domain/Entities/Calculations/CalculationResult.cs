@@ -56,6 +56,37 @@ public sealed class CalculationResult : Entity<long>
         UnitId = unitId;
     }
 
+    /// <summary>Результат розрахунку-суб'єкта (без документа): прогін <paramref name="runId"/> суб'єкта <paramref name="calcSubjectId"/>.</summary>
+    /// <param name="runId">Прогін суб'єкта.</param>
+    /// <param name="calcSubjectId">Суб'єкт розрахунку.</param>
+    /// <param name="methodologyVersionId">Версія, що дала число.</param>
+    /// <param name="periodKey">Період; він же ключ партиції.</param>
+    /// <param name="sourceRowKey">Ключ рядка джерела (EFID, EFID;DataForJoin…).</param>
+    /// <param name="outputCode">Код виходу методології.</param>
+    /// <param name="value">Значення.</param>
+    /// <param name="unitId">Одиниця результату.</param>
+    /// <param name="kind">Вихід чи проміжне значення.</param>
+    /// <returns>Результат без документа.</returns>
+    public static CalculationResult ForSubject(
+        long runId,
+        int calcSubjectId,
+        int methodologyVersionId,
+        int periodKey,
+        string? sourceRowKey,
+        string outputCode,
+        decimal value,
+        int unitId,
+        CalculationResultKind kind = CalculationResultKind.Output)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(calcSubjectId);
+        var result = new CalculationResult(runId, methodologyVersionId, periodKey, 0, sourceRowKey, outputCode, value, unitId, kind)
+        {
+            DocumentId = null,
+            CalcSubjectId = calcSubjectId,
+        };
+        return result;
+    }
+
     public long CalculationRunId { get; private set; }
 
     /// <summary>Версія, що дала число. Без неї результат неможливо пояснити.</summary>
@@ -63,8 +94,15 @@ public sealed class CalculationResult : Entity<long>
 
     public int PeriodKey { get; private set; }
 
-    /// <summary>Документ результату.</summary>
-    public long DocumentId { get; private set; }
+    /// <summary>Документ результату; <c>null</c> — результат розрахунку-суб'єкта (<see cref="CalcSubjectId"/>).</summary>
+    /// <remarks>
+    /// ⛔ Рівно один власник (CHECK <c>CK_CRes_Owner</c>): документ АБО суб'єкт розрахунку (DESIGN-pi-composition-methodology
+    /// §4, людина 09.12 Q4 «окремі сутності»). Документні читачі фільтрують <c>DocumentId = @doc</c> і рядків суб'єкта не бачать.
+    /// </remarks>
+    public long? DocumentId { get; private set; }
+
+    /// <summary>Суб'єкт розрахунку (<c>calc.CalcSubject</c>), що дав число; <c>null</c> — результат документа.</summary>
+    public int? CalcSubjectId { get; private set; }
 
     /// <summary>
     /// Рядок документа за КЛЮЧЕМ, а не за <c>Id</c>.

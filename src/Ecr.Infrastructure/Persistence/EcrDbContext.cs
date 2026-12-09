@@ -253,6 +253,12 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ R3 F2 (AC-8, AC-9): what each run did with each row per methodology (counted / excluded and why).</summary>
     public DbSet<CalculationRowStatus> CalculationRowStatuses => Set<CalculationRowStatus>();
 
+    /// <summary>✎ integ-calc-subject: суб'єкти розрахунку без документа (DESIGN-pi-composition-methodology §4).</summary>
+    public DbSet<CalcSubject> CalcSubjects => Set<CalcSubject>();
+
+    /// <summary>✎ integ-calc-subject: стан суб'єкта за період (Open/Approved, останній прогін).</summary>
+    public DbSet<CalcSubjectPeriod> CalcSubjectPeriods => Set<CalcSubjectPeriod>();
+
     /// <summary>✎ C-1: поточний стан помилок формул.</summary>
     public DbSet<FormulaError> FormulaErrors => Set<FormulaError>();
 

@@ -64,6 +64,9 @@ public sealed partial class CalculationResultStore
         ("SubstanceEntryId", typeof(int)),
         ("Kind", typeof(byte)),
         ("TableInstanceId", typeof(long)),
+
+        // ✎ integ-calc-subject: власник результату без документа (CK_CRes_Owner).
+        ("CalcSubjectId", typeof(int)),
     ];
 
     private bool UseBulk(int count, int? threshold)
@@ -88,17 +91,18 @@ public sealed partial class CalculationResultStore
                 r.Id,
                 r.CalculationRunId,
                 r.MethodologyVersionId,
-                r.DocumentId,
+                (object?)r.DocumentId ?? DBNull.Value,
                 (object?)r.SourceRowKey ?? DBNull.Value,
                 r.OutputCode,
                 r.Value,
                 r.UnitId,
                 (object?)(int?)r.SubstanceEntryId ?? DBNull.Value,
                 (byte)r.Kind,
-                (object?)r.TableInstanceId ?? DBNull.Value);
+                (object?)r.TableInstanceId ?? DBNull.Value,
+                (object?)r.CalcSubjectId ?? DBNull.Value);
 
             ids.TryAdd(
-                (r.DocumentId, r.TableInstanceId, r.SourceRowKey, r.MethodologyVersionId,
+                (r.DocumentId ?? 0, r.TableInstanceId, r.SourceRowKey, r.MethodologyVersionId,
                  r.OutputCode.ToUpperInvariant(), r.SubstanceEntryId),
                 r.Id);
         }

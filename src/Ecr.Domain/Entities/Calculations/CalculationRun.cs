@@ -53,7 +53,34 @@ public sealed class CalculationRun : Entity<long>
         Status = "Running";
     }
 
-    public int ProjectId { get; private set; }
+    /// <summary>Проєкт прогону; <c>null</c> — прогін суб'єкта розрахунку (<see cref="CalcSubjectId"/>).</summary>
+    /// <remarks>⛔ Рівно один власник (CHECK <c>CK_CalculationRun_Owner</c>): проєкт АБО суб'єкт.</remarks>
+    public int? ProjectId { get; private set; }
+
+    /// <summary>
+    /// Суб'єкт розрахунку (<c>calc.CalcSubject</c>, DESIGN-pi-composition-methodology §4); <c>null</c> — прогін проєкту/документа.
+    /// </summary>
+    /// <remarks>
+    /// Четверта вісь актуальності (<c>UX_CalculationRun_Current</c>): прогони різних суб'єктів одного періоду не змагаються
+    /// ні між собою, ні з прогонами проєктів.
+    /// </remarks>
+    public int? CalcSubjectId { get; private set; }
+
+    /// <summary>Старт прогону суб'єкта розрахунку за період — без проєкту й документа.</summary>
+    /// <param name="calcSubjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період (місяць).</param>
+    /// <param name="triggeredByUserId"><c>null</c> — автоматично.</param>
+    /// <param name="utcNow">Момент старту.</param>
+    /// <returns>Прогін у стані <c>Running</c>.</returns>
+    public static CalculationRun ForSubject(int calcSubjectId, int periodKey, int? triggeredByUserId, DateTime utcNow)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(calcSubjectId);
+        return new CalculationRun(0, periodKey, triggeredByUserId, utcNow)
+        {
+            ProjectId = null,
+            CalcSubjectId = calcSubjectId,
+        };
+    }
 
     /// <summary><c>null</c> — повний рік; інакше конкретний період.</summary>
     public int? PeriodKey { get; private set; }

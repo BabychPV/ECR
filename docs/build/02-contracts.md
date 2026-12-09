@@ -1538,6 +1538,42 @@ public sealed record ExternalTable(
     bool Truncated);
 ```
 
+✎ 2026-12-09 (integ-calc-subject, L1; DESIGN-pi-composition-methodology): перевантаження `ReadTableAsync` з параметрами
+запиту — `@PeriodStart` (перший день місяця, включно) і `@PeriodEnd` (перший день наступного, виключно); ключ запиту
+`Sql:CalcSubject:{Code}`, запасний текст — `calc.CalcSubject.SourceQuery`. Метод за замовчуванням у порту (без параметрів —
+старий шлях; з параметрами — лише SQL-адаптер).
+
+Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
+`ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
+«рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
+погоджений період (`Status = Approved`) не перераховується — `409 ECR-CALC-0409`
+(`err.ECR-CALC-0409.calcSubjectPeriodApproved`). API `api/v1/calc-subjects`: `GET` (перелік, `Calculation.View`),
+`GET {id}/periods`, `GET {id}/periods/{periodKey}/results`, `POST {id}/periods/{periodKey}/run` → `202 JobAcceptedResponse`
+(`Calculation.Recalculate`, злита задача `ICalcSubjectRunJob`, ціль `calc-subject:{id}:{periodKey}`),
+`POST {id}/periods/{periodKey}/approve` (`Document.ApproveAny`). Нових кодів помилок немає.
+
+```csharp
+// src/Ecr.Application/Ports/ICalcSubjectStore.cs
+public interface ICalcSubjectStore
+{
+    public Task<IReadOnlyList<CalcSubjectInfo>> ListAsync(CancellationToken ct);
+    public Task<CalcSubjectInfo?> FindAsync(int id, CancellationToken ct);
+    public Task<IReadOnlyList<CalcSubjectPeriodInfo>> ListPeriodsAsync(int subjectId, CancellationToken ct);
+    public Task<CalcSubjectPeriodInfo?> FindPeriodAsync(int subjectId, int periodKey, CancellationToken ct);
+    public Task<long> StartRunAsync(int subjectId, int periodKey, int? userId, DateTime utcNow, CancellationToken ct);
+    public Task<bool> CompleteRunAsync(long runId, int subjectId, int periodKey,
+        IReadOnlyList<CalculationOutput> outputs, int sourceRows, DateTime utcNow, CancellationToken ct);
+    public Task FailRunAsync(long runId, string error, DateTime utcNow, CancellationToken ct);
+    public Task<CalcSubjectApproveOutcome> ApproveAsync(int subjectId, int periodKey, int userId, DateTime utcNow, CancellationToken ct);
+    public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
+}
+
+public interface ICalcSubjectEvaluator
+{
+    public Task<CalcSubjectEvaluation> EvaluateAsync(CalcSubjectEvaluationRequest request, CancellationToken ct);
+}
+```
+
 ✎ 2026-11-25 (b14 source-test-flert, AC-2/AC-3): перевірка самого з'єднання для джерела без запиту каталогу (FLERT —
 склад газу). Проба `POST /api/v1/data-sources/{id}/test` іде каталогом, а при `SourceNotConfiguredException.CatalogOnly`
 — цим портом (відкриття + `SELECT 1`) і відповідає `{ ok: true, entities: 0, messageKey:
@@ -5505,6 +5541,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: значення і/або місяць версії; сусід тягнеться) | 8 |
 | `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
 | `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
+| `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |

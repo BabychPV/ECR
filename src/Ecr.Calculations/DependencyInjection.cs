@@ -49,6 +49,7 @@ public static class DependencyInjection
         // ✎ MS: порівняння старого й скриптового шляхів версії (паритет, план §8.4); нічого не пише.
         services.AddScoped<Scripting.Parity.ParityComparer>();
         services.AddScoped<Application.Ports.IScriptParityRunner, ScriptParityRunner>();
+        services.AddScoped<Application.Ports.ICalcSubjectEvaluator, CalcSubjectEvaluator>(); // ✎ integ-calc-subject
         services.AddScoped<CalculationOrchestrator>();
         services.AddScoped<ICalculationRunner>(p => p.GetRequiredService<CalculationOrchestrator>());
 

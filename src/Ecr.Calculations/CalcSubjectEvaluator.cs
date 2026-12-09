@@ -1,0 +1,102 @@
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Calculations;
+
+/// <summary>
+/// ✎ integ-calc-subject: обчислення рядків суб'єкта розрахунку методологією без документа (DESIGN-pi-composition-methodology
+/// §4.4) — той самий модуль скриптів, що й у документному прогоні, але межі періоду й проєкт джерел <c>DOCVALUE</c>
+/// задає суб'єкт, а рядок — віртуальний (екземпляр таблиці 0, документ 0).
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>Версія — чинна на дату рядка (<c>max EffectiveFrom ≤ дата</c>, як <see cref="Methodology.VersionOn"/>; дата
+/// рядка відсутня — кінець періоду). Рядок без чинної версії не рахується і лічиться в
+/// <see cref="CalcSubjectEvaluation.RowsWithoutVersion"/> — не тихий нуль.</item>
+/// <item>⛔ Лише рушій <see cref="MethodologyEngine.Script"/>: формульний модуль читає аргументи з колонок документа.</item>
+/// <item>Трейс не збирається (<see cref="TraceLevel.Off"/>): результати суб'єкта пишуться без <c>calc.CalculationStep</c>.</item>
+/// </list>
+/// </remarks>
+public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, ScriptCalculationModule module) : ICalcSubjectEvaluator
+{
+    /// <inheritdoc />
+    public async Task<CalcSubjectEvaluation> EvaluateAsync(CalcSubjectEvaluationRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var versions = await methodologies.GetPublishedVersionsAsync(request.MethodologyId, ct).ConfigureAwait(false);
+        var periodKey = new PeriodKey(request.PeriodKey);
+        var outputs = new List<CalculationOutput>(request.Rows.Count);
+        var withoutVersion = 0;
+        var withErrors = 0;
+
+        var byVersion = request.Rows
+            .Select(r => (Row: r, Version: VersionOn(versions, r.Date ?? request.Bounds.PeriodEnd)))
+            .ToList();
+        withoutVersion = byVersion.Count(x => x.Version is null);
+
+        foreach (var group in byVersion.Where(x => x.Version is not null).GroupBy(x => x.Version!.Id))
+        {
+            var version = group.First().Version!;
+            if (version.Engine != MethodologyEngine.Script)
+            {
+                throw new DomainException(
+                    "ECR-CALC-0422",
+                    $"Версія {version.Id} методології {request.MethodologyId} не на рушії Script: розрахунок без документа "
+                    + "рахує лише скрипти.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0422.calcSubjectEngine",
+                        ["methodologyVersionId"] = version.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    });
+            }
+
+            var descriptor = new MethodologyDescriptor(
+                request.MethodologyId,
+                version.Id,
+                version.Version,
+                version.Version,
+                version.Level,
+                version.NumericMode,
+                version.CalendarMode,
+                TraceLevel.Off,
+                version.Engine);
+
+            var binding = await module
+                .PrepareAsync(
+                    descriptor,
+                    0,
+                    periodKey,
+                    registries: null,
+                    new ScriptPrepareOptions { PeriodBounds = request.Bounds, SourceProjectId = request.SourceProjectId },
+                    ct)
+                .ConfigureAwait(false);
+
+            foreach (var (row, _) in group)
+            {
+                var input = new CalculationInput(descriptor, 0, 0, periodKey, row.Key, row.Arguments);
+                var output = await module.ExecuteAsync(binding, input, ct).ConfigureAwait(false);
+                if (output.StepError is not null)
+                {
+                    withErrors++;
+                }
+
+                outputs.Add(output);
+            }
+        }
+
+        return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors);
+    }
+
+    /// <summary>Версія, чинна на дату: найбільший <c>EffectiveFrom ≤ дата</c> (правило <see cref="Methodology.VersionOn"/>).</summary>
+    /// <param name="versions">Опубліковані версії.</param>
+    /// <param name="date">Дата рядка.</param>
+    internal static MethodologyVersion? VersionOn(IReadOnlyList<MethodologyVersion> versions, DateOnly date)
+        => versions
+            .Where(v => v.EffectiveFrom is not null && v.EffectiveFrom <= date)
+            .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
+            .FirstOrDefault();
+}
