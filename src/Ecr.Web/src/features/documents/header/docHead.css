@@ -31,8 +31,8 @@
 .ecr-doc-head {
   display: flex;
   flex-direction: column;
-  /* AC-4: три ряди не вищі за дотеперішню шапку — проміжки мінімальні (sheetBottom: +11 px при 5 px і 1.75rem). */
-  gap: 2px;
+  /* AC-4: три ряди не вищі за дотеперішню шапку — ряди впритул (sheetBottom: +11 px при 5 px і 1.75rem). */
+  gap: 0;
 }
 
 .ecr-head-month {
@@ -131,7 +131,7 @@
   align-items: center;
   justify-content: center;
   width: calc(2.25rem * var(--ecr-fs, 1));
-  height: 1.375rem;
+  height: 1.25rem;
   border: 1px solid var(--ecr-border);
   border-top: 4px solid var(--ecr-month-color, var(--ecr-border));
   border-radius: 2px;
@@ -159,7 +159,7 @@
 .ecr-month-strip-btn[aria-pressed='true']::after {
   position: absolute;
   right: 1px;
-  bottom: -5px;
+  bottom: -3px;
   left: 1px;
   height: 2px;
   border-radius: 1px;
@@ -173,7 +173,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
-  min-height: 1.5rem;
 }
 
 .ecr-next-step {
@@ -244,7 +243,7 @@
 
   .ecr-doc-head-row2 {
     flex-wrap: nowrap;
-    height: 1.5rem;
+    height: 1.375rem;
   }
 
   .ecr-doc-facts {

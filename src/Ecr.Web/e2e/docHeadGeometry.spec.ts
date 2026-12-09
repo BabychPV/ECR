@@ -247,23 +247,6 @@ for (const role of ['approver', 'owner'] as const) {
         const toolbarTop = (await boxOf(page, 'document-toolbar')).y;
         const top = await gridTop(page);
         console.log(`[docHead] ${role} ${String(size.width)}: toolbar top ${toolbarTop.toFixed(1)}, grid top ${top.toFixed(1)}, header ${(top - toolbarTop).toFixed(1)} px`);
-        // Розклад шапки по рядах (AC-4: звідки висота).
-        const rows = await page.evaluate(() =>
-          ['document-head', 'document-toolbar', 'document-facts-row', 'document-next-row', 'document-month-strip']
-            .map((id) => {
-              const el = document.querySelector(`[data-testid="${id}"]`);
-              const r = el?.getBoundingClientRect();
-              return r === undefined ? `${id}: —` : `${id}: y ${r.y.toFixed(1)} h ${r.height.toFixed(1)}`;
-            })
-            .concat(
-              Array.from(document.querySelector('[data-testid="document-head"]')?.parentElement?.children ?? []).map((el) => {
-                const r = el.getBoundingClientRect();
-                return `sibling ${el.tagName}.${String(el.className).slice(0, 40)}: y ${r.y.toFixed(1)} h ${r.height.toFixed(1)}`;
-              }),
-            )
-            .join(' | '),
-        );
-        console.log(`[docHead] ${role} ${String(size.width)} rows: ${rows}`);
         await shots(page, `${role}-${String(size.width)}`);
 
         // ⛔ Рядок, що падає ДО зміни: смужки місяців не було (меню «Month: …»).
