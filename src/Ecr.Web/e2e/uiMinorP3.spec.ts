@@ -114,11 +114,11 @@ async function makeSheetEditable(page: Page): Promise<void> {
   await expect(activeTab, 'у документа немає жодного аркуша').toBeVisible({ timeout: 30_000 });
   if (!/Submitted|Approved/.test((await activeTab.textContent()) ?? '')) return;
 
-  await page.getByRole('button', { name: /Return for edits|Повернути/i }).first().click();
+  await page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first().click();
   const dialog = page.getByRole('dialog');
   await expect(dialog, 'діалог причини не відкрився').toBeVisible({ timeout: 10_000 });
   await dialog.getByRole('textbox', { name: /Reason|Причина/i }).fill('e2e: uiMinorP3, повернення базової лінії');
-  await dialog.getByRole('button', { name: /Return for edits|Повернути/i }).click();
+  await dialog.getByRole('button', { name: /Reopen for edits|Повернути/i }).click();
   await expect(activeTab, 'аркуш не повернувся в Draft').toContainText('Draft', { timeout: 15_000 });
 }
 
@@ -303,7 +303,7 @@ test.describe('uiMinorP3: дрібні пункти проходу C', () => {
 
     try {
       await openDocument(page);
-      const opener = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+      const opener = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
       await expect(opener, 'у шапці немає кнопки повернення в роботу').toBeVisible({ timeout: 10_000 });
 
       for (let run = 1; run <= 5; run += 1) {

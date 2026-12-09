@@ -334,14 +334,14 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     expect(refused.status(), await refused.text()).toBe(403);
     await performer.goto(documentUrl());
     await expect(performer.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
-    await expect(performer.getByRole('button', { name: /Return for edits/i })).toHaveCount(0);
+    await expect(performer.getByRole('button', { name: /Reopen for edits/i })).toHaveCount(0);
     await performer.context().close();
 
     await owner.goto(documentUrl());
-    await owner.getByRole('button', { name: /Return for edits/i }).first().click({ timeout: 30_000 });
+    await owner.getByRole('button', { name: /Reopen for edits/i }).first().click({ timeout: 30_000 });
     const dialog = owner.getByRole('dialog');
     await dialog.getByRole('textbox').fill('e2e: власник виправляє затверджене');
-    await dialog.getByRole('button', { name: /Return for edits/i }).click();
+    await dialog.getByRole('button', { name: /Reopen for edits/i }).click();
     await expect.poll(state, { timeout: 30_000 }).toBe('Draft');
     await owner.context().close();
   });
@@ -380,10 +380,10 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await ok(await page.request.post(`${api}/submit`, { data: { ...body, acknowledgeWarnings: true } }), 'подання заступника');
     await ok(await page.request.post(`${api}/approve`, { data: { ...body, approved: true, reason: null } }), 'затвердження заступника');
     await page.reload();
-    await page.getByRole('button', { name: /Return for edits/i }).first().click({ timeout: 30_000 });
+    await page.getByRole('button', { name: /Reopen for edits/i }).first().click({ timeout: 30_000 });
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox').fill('e2e: заступник виправляє затверджене');
-    await dialog.getByRole('button', { name: /Return for edits/i }).click();
+    await dialog.getByRole('button', { name: /Reopen for edits/i }).click();
     await expect(page.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
 
     // Передач заступник не видає.

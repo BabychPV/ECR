@@ -271,7 +271,7 @@ test.describe('Live status: sheet state reaches the other open page without relo
       await expect(bBanner).toContainText(UserA.display);
       await expect(b.page.locator('[data-testid="sheet-live-host"]')).toHaveAttribute('aria-live', 'polite');
       await expect(b.page.getByTestId('document-sheet-banner')).toHaveAttribute('data-document-lock', 'sheetSubmitted');
-      const reject = b.page.getByRole('button', { name: /^(Reject|Отклонить|Қабылдамау)$/ }).first();
+      const reject = b.page.getByRole('button', { name: /^(Return for edits|Вернуть в работу|Жұмысқа қайтару)$/ }).first();
       await expect(reject, 'кнопка відхилення не з’явилась після живого оновлення').toBeVisible({ timeout: 30_000 });
       await expect(reject).not.toHaveAttribute('aria-disabled', 'true');
       await notReloaded(b.page);
@@ -295,7 +295,7 @@ test.describe('Live status: sheet state reaches the other open page without relo
       const dialog = b.page.getByRole('dialog');
       await expect(dialog).toBeVisible({ timeout: 15_000 });
       await dialog.getByRole('textbox').first().fill('e2e: Live status — повернути');
-      await dialog.getByRole('button', { name: /^(Reject|Отклонить|Қабылдамау)$/ }).click();
+      await dialog.getByRole('button', { name: /^(Return for edits|Вернуть в работу|Жұмысқа қайтару)$/ }).click();
       await expect(dialog).toBeHidden({ timeout: 30_000 });
 
       // ── 5. A: "Rejected" without reload ──
