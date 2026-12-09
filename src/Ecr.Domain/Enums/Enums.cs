@@ -924,3 +924,36 @@ public enum SourceEventLinkStatus : byte
     /// <summary>Стеля <c>MaxDynamicRows</c> таблиці — рядок не створено.</summary>
     RowLimit = 7,
 }
+
+/// <summary>Вид сутності збору в джерелі (<c>ext.SourceEntity.Kind</c>, <c>D-597</c>, DESIGN-PI-FLOW §1).</summary>
+/// <remarks>
+/// ⛔ Значення збережені в БД (tinyint) — не перенумеровувати. Типове в БД — <see cref="Element"/>: так наявні рядки
+/// читаються як раніше (корінь збору й синку). <see cref="Unclassified"/> — рядок, який команда перенесення не змогла
+/// віднести до виду (DESIGN §1, AC-R).
+/// </remarks>
+public enum SourceEntityKind : byte
+{
+    /// <summary>Елемент AF (екземпляр шаблону) або тег PI Web API — наявний вид.</summary>
+    Element = 0,
+
+    /// <summary>Атрибут конкретного елемента: код <c>елемент|атрибут</c>, власник — елемент.</summary>
+    Attribute = 1,
+
+    /// <summary>Шаблон елементів: елемент = запис довідника.</summary>
+    ElementTemplate = 2,
+
+    /// <summary>Атрибут шаблону: код <c>шаблон|атрибут</c>; при зборі розгортається на всі елементи шаблону.</summary>
+    TemplateAttribute = 3,
+
+    /// <summary>Вʼюха <c>Category</c> над шаблоном.</summary>
+    TemplateView = 4,
+
+    /// <summary>Шаблон event frames: рядки динамічної таблиці документа.</summary>
+    EventTemplate = 5,
+
+    /// <summary>Атрибут шаблону event frames: колонка таблиці подій.</summary>
+    EventTemplateAttribute = 6,
+
+    /// <summary>Наявний рядок, вид якого не визначено.</summary>
+    Unclassified = 7,
+}

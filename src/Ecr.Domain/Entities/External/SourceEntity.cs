@@ -22,13 +22,22 @@ public sealed class SourceEntity : Entity<int>
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="code">Код сутності в джерелі; входить у ключ унікальності.</param>
     /// <param name="sourceKind">Хто master для цих даних (ФВ-8.9).</param>
-    public SourceEntity(int dataSourceId, string code, RegistrySourceKind sourceKind)
+    /// <param name="kind">Вид сутності в джерелі (<c>D-597</c>); типово — <see cref="SourceEntityKind.Element"/>.</param>
+    /// <param name="ownerEntityId">Сутність-власник (шаблон для атрибута шаблону); <c>null</c> — без власника.</param>
+    public SourceEntity(
+        int dataSourceId,
+        string code,
+        RegistrySourceKind sourceKind,
+        SourceEntityKind kind = SourceEntityKind.Element,
+        int? ownerEntityId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
 
         DataSourceId = dataSourceId;
         Code = code;
         SourceKind = sourceKind;
+        Kind = kind;
+        OwnerEntityId = ownerEntityId;
         IsActive = true;
     }
 
@@ -42,6 +51,24 @@ public sealed class SourceEntity : Entity<int>
 
     /// <summary>Шлях в ієрархії джерела: <c>\\Server\Db\Element</c>.</summary>
     public string? EntityPath { get; private set; }
+
+    /// <summary>Вид сутності в джерелі (<c>D-597</c>): що саме в PI AF вона позначає.</summary>
+    public SourceEntityKind Kind { get; private set; }
+
+    /// <summary>
+    /// Сутність-власник: шаблон для атрибута шаблону, шаблон подій для його атрибута; <c>null</c> — власника немає
+    /// (наявні рядки, елементи, шаблони).
+    /// </summary>
+    public int? OwnerEntityId { get; private set; }
+
+    /// <summary>Перекласифіковує наявний рядок (команда перенесення, AC-R).</summary>
+    /// <param name="kind">Новий вид.</param>
+    /// <param name="ownerEntityId">Власник; <c>null</c> — без власника.</param>
+    public void Classify(SourceEntityKind kind, int? ownerEntityId)
+    {
+        Kind = kind;
+        OwnerEntityId = ownerEntityId;
+    }
 
     /// <summary>Хто master: зовнішня система, гібрид або ECR (ФВ-8.9).</summary>
     public RegistrySourceKind SourceKind { get; private set; }

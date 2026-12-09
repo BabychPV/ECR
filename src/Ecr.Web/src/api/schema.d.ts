@@ -38757,6 +38757,7 @@ export interface components {
             displayName: null | string;
             /** @description Шлях в ієрархії джерела. */
             entityPath: null | string;
+            kind?: null | components["schemas"]["SourceEntityKind"];
             sourceKind: null | components["schemas"]["RegistrySourceKind"];
         };
         /** @description Створення мапінгу подій. */
@@ -51341,8 +51342,15 @@ export interface components {
             id: number;
             /** @description Чи ввімкнено збір. */
             isActive: boolean;
+            /** @description Вид сутності в джерелі (`D-597`). */
+            kind?: components["schemas"]["SourceEntityKind"];
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
             onMissingInSource: components["schemas"]["RegistryMissingPolicy"];
+            /**
+             * Format: int32
+             * @description Сутність-власник; `null` — без власника.
+             */
+            ownerEntityId?: null | number;
             /**
              * Format: int32
              * @description Довідник; `null` — не прив'язана.
@@ -51357,6 +51365,12 @@ export interface components {
             /** @description Кінець у джерелі — останній чинний день. */
             validToInclusive: boolean;
         };
+        /**
+         * @description Вид сутності збору в джерелі (`ext.SourceEntity.Kind`, `D-597`, DESIGN-PI-FLOW §1).
+         * @default Element
+         * @enum {unknown}
+         */
+        SourceEntityKind: "Element" | "Attribute" | "ElementTemplate" | "TemplateAttribute" | "TemplateView" | "EventTemplate" | "EventTemplateAttribute" | "Unclassified";
         /** @description Сутність збору разом зі станом останнього прогону. */
         SourceEntityStatus: {
             /** @description Код у джерелі. */
@@ -51379,6 +51393,8 @@ export interface components {
             id: number;
             /** @description Чи ввімкнено збір. */
             isActive: boolean;
+            /** @description Вид сутності в джерелі (`D-597`). */
+            kind?: components["schemas"]["SourceEntityKind"];
             lastRun: null | components["schemas"]["CollectionRunStatus"];
             /**
              * Format: date-time
@@ -51387,6 +51403,11 @@ export interface components {
             oldestGap: null | string;
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
             onMissingInSource: components["schemas"]["RegistryMissingPolicy"];
+            /**
+             * Format: int32
+             * @description Сутність-власник; `null` — без власника.
+             */
+            ownerEntityId?: null | number;
             /**
              * Format: int32
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.

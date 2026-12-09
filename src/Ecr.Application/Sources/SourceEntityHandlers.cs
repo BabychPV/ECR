@@ -99,15 +99,26 @@ public sealed class CreateSourceEntityHandler(
 
         // ⚠ Перевірка ДО запису, а не спіймане порушення UQ_SourceEntity:
         // інакше відмова доїхала б як збій бази, а не як «такий код уже є».
-        if (await sources.SourceEntityCodeExistsAsync(dataSource.Id, code, ct).ConfigureAwait(false))
+        var entityKind = command.Kind ?? InferKind(code);
+        if (!Enum.IsDefined(entityKind) || entityKind == SourceEntityKind.Unclassified)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                "Невідомий вид сутності збору.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.sourceEntityInvalid", ["maxCode"] = MaxCodeLength, ["maxText"] = MaxTextLength });
+        }
+
+        if (await sources.FindSourceEntityIdAsync(dataSource.Id, entityKind, code, ct).ConfigureAwait(false) is not null)
         {
             throw CodeTaken(dataSource.Code, code);
         }
 
+        var owner = await ResolveOwnerAsync(dataSource, entityKind, code, ct).ConfigureAwait(false);
+
         var path = Blank(command.EntityPath);
         await RequirePathOfSourceAsync(dataSource, path, ct).ConfigureAwait(false);
 
-        var entity = new SourceEntity(dataSource.Id, code, kind);
+        var entity = new SourceEntity(dataSource.Id, code, kind, entityKind, owner);
         entity.Describe(Blank(command.DisplayName), path);
 
         // ФВ-12.10: заведення сутності збору лишає слід у журналі структурних змін (в одній транзакції).
@@ -144,6 +155,54 @@ public sealed class CreateSourceEntityHandler(
             });
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Вид за кодом, коли клієнт його не передав: <c>елемент|атрибут</c> — атрибут елемента, інакше — елемент.</summary>
+    /// <param name="code">Код сутності.</param>
+    public static SourceEntityKind InferKind(string code)
+        => code.Contains('|', StringComparison.Ordinal) ? SourceEntityKind.Attribute : SourceEntityKind.Element;
+
+    /// <summary>
+    /// Власник нової сутності (DESIGN-PI-FLOW §1, Q2 «атрибут сам собі не належить»): атрибут шаблону — шаблон
+    /// елементів, атрибут шаблону подій — шаблон подій (обидва обов'язкові, інакше <c>422 sourceEntityOwnerMissing</c>);
+    /// атрибут елемента — елемент, якщо його заведено (необов'язково); решта — без власника.
+    /// </summary>
+    private async Task<int?> ResolveOwnerAsync(DataSource dataSource, SourceEntityKind kind, string code, CancellationToken ct)
+    {
+        SourceEntityKind? ownerKind = kind switch
+        {
+            SourceEntityKind.TemplateAttribute => SourceEntityKind.ElementTemplate,
+            SourceEntityKind.EventTemplateAttribute => SourceEntityKind.EventTemplate,
+            SourceEntityKind.Attribute => SourceEntityKind.Element,
+            _ => null,
+        };
+        var required = kind is SourceEntityKind.TemplateAttribute or SourceEntityKind.EventTemplateAttribute;
+
+        if (ownerKind is null)
+        {
+            return null;
+        }
+
+        var bar = code.IndexOf('|', StringComparison.Ordinal);
+        var ownerCode = bar > 0 ? code[..bar] : string.Empty;
+        var ownerId = ownerCode.Length == 0
+            ? null
+            : await sources.FindSourceEntityIdAsync(dataSource.Id, ownerKind.Value, ownerCode, ct).ConfigureAwait(false);
+
+        if (ownerId is null && required)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Спершу заведіть власника «{ownerCode}» ({ownerKind}) у з'єднанні «{dataSource.Code}»: атрибут сам собі не належить.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.sourceEntityOwnerMissing",
+                    ["owner"] = ownerCode,
+                    ["dataSource"] = dataSource.Code,
+                });
+        }
+
+        return ownerId;
+    }
 
     /// <summary>
     /// База AF шляху — <c>\\сервер\база</c>; <c>null</c> — шлях не AF (SQL-джерело, відносний шлях) або коротший
@@ -363,12 +422,14 @@ public sealed class BindSourceEntityRegistryHandler(
 /// <param name="DisplayName">Підпис із каталогу.</param>
 /// <param name="EntityPath">Шлях в ієрархії джерела.</param>
 /// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>, як у схемі.</param>
+/// <param name="Kind">Вид сутності (<c>D-597</c>); <c>null</c> — за кодом (<see cref="CreateSourceEntityHandler.InferKind"/>).</param>
 public sealed record CreateSourceEntityCommand(
     int DataSourceId,
     string? Code,
     string? DisplayName,
     string? EntityPath,
-    RegistrySourceKind? SourceKind);
+    RegistrySourceKind? SourceKind,
+    SourceEntityKind? Kind = null);
 
 /// <summary>Сутність збору у відповіді на заведення чи прив'язку.</summary>
 /// <param name="Id">Ідентифікатор <c>ext.SourceEntity</c>.</param>
@@ -383,6 +444,8 @@ public sealed record CreateSourceEntityCommand(
 /// <param name="ValidFromAttribute">Атрибут початку чинності; <c>null</c> — не синхронізується.</param>
 /// <param name="ValidToAttribute">Атрибут кінця чинності; <c>null</c> — не синхронізується.</param>
 /// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
+/// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
+/// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
 public sealed record SourceEntityDto(
     int Id,
     int DataSourceId,
@@ -395,7 +458,9 @@ public sealed record SourceEntityDto(
     RegistryMissingPolicy OnMissingInSource,
     string? ValidFromAttribute,
     string? ValidToAttribute,
-    bool ValidToInclusive)
+    bool ValidToInclusive,
+    SourceEntityKind Kind = SourceEntityKind.Element,
+    int? OwnerEntityId = null)
 {
     /// <summary>DTO з сутності.</summary>
     /// <param name="entity">Сутність.</param>
@@ -406,6 +471,7 @@ public sealed record SourceEntityDto(
         return new(
             entity.Id, entity.DataSourceId, entity.Code, entity.DisplayName, entity.EntityPath,
             entity.SourceKind, entity.RegistryDefId, entity.IsActive,
-            entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive);
+            entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive,
+            entity.Kind, entity.OwnerEntityId);
     }
 }

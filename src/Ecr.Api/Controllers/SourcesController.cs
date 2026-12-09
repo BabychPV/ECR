@@ -76,7 +76,7 @@ public sealed class SourcesController(
         var created = await create
             .HandleAsync(
                 new Ecr.Application.Sources.CreateSourceEntityCommand(
-                    request.DataSourceId, request.Code, request.DisplayName, request.EntityPath, request.SourceKind),
+                    request.DataSourceId, request.Code, request.DisplayName, request.EntityPath, request.SourceKind, request.Kind),
                 ct)
             .ConfigureAwait(false);
 
@@ -195,12 +195,14 @@ public sealed record CollectRequest(DateTime FromUtc, DateTime ToUtc);
 /// <param name="DisplayName">Підпис із каталогу.</param>
 /// <param name="EntityPath">Шлях в ієрархії джерела.</param>
 /// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>.</param>
+/// <param name="Kind">Вид сутності в джерелі (D-597); <c>null</c> — за кодом.</param>
 public sealed record CreateSourceEntityRequest(
     int DataSourceId,
     string? Code,
     string? DisplayName,
     string? EntityPath,
-    Ecr.Domain.Enums.RegistrySourceKind? SourceKind);
+    Ecr.Domain.Enums.RegistrySourceKind? SourceKind,
+    Ecr.Domain.Enums.SourceEntityKind? Kind = null);
 
 /// <summary>Прив'язка сутності збору до довідника.</summary>
 /// <param name="RegistryDefId">Довідник; <c>null</c> — відв'язати.</param>

@@ -7476,6 +7476,17 @@
               "string"
             ]
           },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceEntityKind",
+                "description": "Вид сутності в джерелі (D-597); `null` — за кодом."
+              }
+            ]
+          },
           "sourceKind": {
             "oneOf": [
               {
@@ -33945,9 +33956,21 @@
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид сутності в джерелі (`D-597`)."
+          },
           "onMissingInSource": {
             "$ref": "#/components/schemas/RegistryMissingPolicy",
             "description": "Політика синку: зникнення елемента в джерелі (`D-212`)."
+          },
+          "ownerEntityId": {
+            "description": "Сутність-власник; `null` — без власника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "registryDefId": {
             "description": "Довідник; `null` — не прив'язана.",
@@ -33996,6 +34019,20 @@
         ],
         "type": "object"
       },
+      "SourceEntityKind": {
+        "default": "Element",
+        "description": "Вид сутності збору в джерелі (`ext.SourceEntity.Kind`, `D-597`, DESIGN-PI-FLOW §1).",
+        "enum": [
+          "Element",
+          "Attribute",
+          "ElementTemplate",
+          "TemplateAttribute",
+          "TemplateView",
+          "EventTemplate",
+          "EventTemplateAttribute",
+          "Unclassified"
+        ]
+      },
       "SourceEntityStatus": {
         "description": "Сутність збору разом зі станом останнього прогону.",
         "properties": {
@@ -34035,6 +34072,10 @@
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид сутності в джерелі (`D-597`)."
+          },
           "lastRun": {
             "oneOf": [
               {
@@ -34057,6 +34098,14 @@
           "onMissingInSource": {
             "$ref": "#/components/schemas/RegistryMissingPolicy",
             "description": "Політика синку: зникнення елемента в джерелі (`D-212`)."
+          },
+          "ownerEntityId": {
+            "description": "Сутність-власник; `null` — без власника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "registryDefId": {
             "description": "Довідник, до якого прив'язана сутність; `null` — не прив'язана.",
