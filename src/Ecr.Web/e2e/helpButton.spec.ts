@@ -161,9 +161,13 @@ test.describe('Help button', () => {
       }),
       'мова ru',
     );
+    // Мова в адресі, названа явно, діє (`/help/en/…` після перезавантаження лишається en);
+    // кнопка в шапці будує адресу мовою профілю — ru, на тій самій темі.
     await help.reload();
-    await expect(help).toHaveURL(/\/help\/ru\/a03-redaktirovanie-spravochnikov#sa3-1$/u);
-    await expect(help.locator('#sa3-1')).toBeVisible({ timeout: 30_000 });
+    await expect(help).toHaveURL(/\/help\/en\/a03-redaktirovanie-spravochnikov#sa3-1$/u);
+    const helpRu = await openHelp(page, '/admin/registries');
+    await expect(helpRu).toHaveURL(/\/help\/ru\/a03-redaktirovanie-spravochnikov#sa3-1$/u);
+    await expect(helpRu.locator('#sa3-1')).toBeVisible({ timeout: 30_000 });
     await page.context().close();
   });
 
