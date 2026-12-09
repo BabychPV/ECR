@@ -50841,7 +50841,10 @@ export interface components {
             dataType: null | string;
             /** @description Опис із джерела. */
             displayName: null | string;
-            /** @description `Element` або `Attribute`. */
+            /**
+             * @description `Element` або `Attribute`; ієрархічний каталог PI SQL Client (PI-FLOW-A) — ще `ElementTemplate`,
+             *             `TemplateAttribute`, `TemplateView`, `EventTemplate` (SourceCatalogKinds).
+             */
             kind: string;
             /** @description Шлях в ієрархії AF. */
             path: null | string;
