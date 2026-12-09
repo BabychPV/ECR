@@ -8,6 +8,7 @@ import { columnWidth } from './columnWidths';
 import { cellDisplay } from './cellValue';
 import { gridRows, RowLabelProp } from './gridRowModels';
 import { t } from '@/shared/i18n';
+import './sliceHeadPreview.css';
 
 /**
  * ✎ perf-doc93: перший екран великої таблиці, поки читається весь зріз (HSE401, 6 430 рядків: перші рядки за ~0,6 с
@@ -50,7 +51,7 @@ export function SliceHeadPreview({ slice, totalRows }: { slice: TableSliceDto; t
         readonly
         columns={columns}
         source={source}
-        style={{ height: '70vh' }}
+        className="ecr-slice-head-preview-grid"
       />
     </Stack>
   );
