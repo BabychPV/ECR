@@ -416,7 +416,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.dataSourceInvalid',               N'en', N'A data source needs a name in at least one language, a known transport, an address of up to 400 characters and a parallelism ceiling between 1 and 32.', 1),
     (N'err.ECR-REQ-0422.dataSourceCodeTaken',             N'en', N'A data source with code "{code}" already exists.', 1),
     (N'err.ECR-REQ-0422.dataSourceEndpointCarriesSecret', N'en', N'The address of a data source must not carry credentials. Enter the user name and password in the Authentication fields instead (PI SQL Client and Sql).', 1),
-    (N'err.ECR-REQ-0422.dataSourceTestReason',            N'en', N'A reason of up to 400 characters is required to test the connection: the attempt is recorded in the security journal.', 1),
     (N'err.ECR-JOB-0409.dataSourceInUse',                 N'en', N'This data source still carries {sourceEntities} collection entities and {collectionSchedules} schedules: disable it instead of deleting it.', 1),
     (N'err.ECR-JOB-0409.dataSourceTestRunning',           N'en', N'A connection test for data source "{code}" is already running: wait for it to finish.', 1),
     -- ⚠ Версія рядка з'єднання: той самий контракт If-Match, що в розкладах.
@@ -1744,8 +1743,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- імені службового запису, тому причина обов'язкова.
     (N'sources.testConnection',          N'en', N'Test connection', 1),
     (N'sources.testTitle',               N'en', N'Test connection: {name}', 1),
-    (N'sources.testReason',              N'en', N'Reason', 1),
-    (N'sources.testReasonHint',          N'en', N'Required: the test is written to the security log.', 1),
     (N'sources.testOk',                  N'en', N'The source answered', 1),
     (N'sources.testFailed',              N'en', N'The connection test did not pass', 1),
     (N'sources.testRunning',             N'en', N'A test of this connection is already running', 1),
