@@ -244,11 +244,16 @@
   white-space: nowrap;
 }
 
+/* Не вужче за 22rem (лічильники Issues не зсувають сусідів), але росте за вмістом — великі числа не обрізаються. */
 .ecr-head-tools-inspector {
   display: flex;
+  flex: none;
   justify-content: flex-end;
-  width: calc(22rem * var(--ecr-fs, 1));
-  overflow: hidden;
+  min-width: calc(22rem * var(--ecr-fs, 1));
+}
+
+.ecr-head-tools-inspector :is(button, a) {
+  flex-shrink: 0;
 }
 
 .ecr-head-tools-inspector:empty {
@@ -297,11 +302,20 @@
     margin-bottom: 0;
   }
 
+  /*
+   * ✎ рев'ю #1083: НЕ стала ширина з обрізанням, а не вужча за 25rem і росте за вмістом (погоджувач місячного документа:
+   * «Return for edits: November 2026 · More · Approve: November 2026» ≈ 500 px). Правий край притиснутий, тож за звичайних
+   * наборів (≤ 25rem) блок між місяцями не рухається; ширший набір стискає стан ліворуч, а не обрізає дію.
+   */
   .ecr-doc-head div.ecr-doc-actions--fixed {
     flex: none;
     justify-content: flex-end;
-    width: calc(25rem * var(--ecr-fs, 1));
-    overflow: hidden;
+    width: auto;
+    min-width: calc(25rem * var(--ecr-fs, 1));
+  }
+
+  .ecr-doc-head div.ecr-doc-actions--fixed :is(button, a, .ecr-action-group) {
+    flex-shrink: 0;
   }
 
   /*
