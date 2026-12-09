@@ -1227,6 +1227,22 @@ public sealed class SourceProbeGate
 
     /// <summary>Звільняє ціль.</summary>
     public void End(string targetKey) => inFlightTargets.TryRemove(targetKey, out _);
+
+    private readonly ConcurrentDictionary<string, byte> probesInFlight = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Займає слот проби до її СПРАВЖНЬОГО завершення (а не до дедлайну); <c>false</c> — попередня проба цього джерела
+    /// чи цілі ще висить у драйвері.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ fx-source-test-orphans AC-1: не більше однієї проби на джерело. Сирота за дедлайном тримає слот, доки драйвер не
+    /// поверне керування, — повторна перевірка не відкриває ще одне ODBC-з'єднання і (з UserPassword) ще одну спробу
+    /// входу, а одразу отримує тайм-аут.
+    /// </remarks>
+    public bool TryBeginProbe(string probeKey) => probesInFlight.TryAdd(probeKey, 0);
+
+    /// <summary>Звільняє слот проби.</summary>
+    public void EndProbe(string probeKey) => probesInFlight.TryRemove(probeKey, out _);
 }
 
 /// <summary>
@@ -1348,8 +1364,18 @@ public sealed partial class TestDataSourceConnectionHandler(
             // тримало б 409 на всі повторні перевірки цього джерела хвилинами.
             (result, timedOut) = source is { AuthMode: SourceAuthMode.UserPassword, CredentialsRejectedAt: not null }
                 ? (Failed(FailureCredentialsRejected), false)
-                : await WithDeadlineAsync(deadline, token => ProbeAsync(source, token), logger, source.Code, ct)
+                : await WithDeadlineAsync(
+                        deadline, token => ProbeAsync(source, token), logger, source.Code, gate, ProbeKey(id), ct)
                     .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // ⛔ fx-source-test-orphans AC-2: клієнт перервав запит — перевірка однаково лишає слід у журналі безпеки.
+            await WriteCancelledAsync(
+                    audit, clock, profile.UserId, currentUser.CorrelationId,
+                    new { id, code = source.Code, ok = false, timedOut = false, cancelled = true })
+                .ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -1386,44 +1412,81 @@ public sealed partial class TestDataSourceConnectionHandler(
         Func<CancellationToken, Task<DataSourceTestResult>> probe,
         ILogger logger,
         string dataSource,
+        SourceProbeGate gate,
+        string probeKey,
         CancellationToken ct)
     {
-        using var deadline = policy.StartDeadline();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        var started = policy.Time.GetTimestamp();
+        // ⛔ fx-source-test-orphans AC-1: попередня проба ще висить у драйвері — нову не стартуємо, а одразу тайм-аут.
+        if (!gate.TryBeginProbe(probeKey))
+        {
+            LogProbeStillOrphaned(logger, dataSource, policy.TimeoutSeconds);
+            return (TimedOut(policy), true);
+        }
 
-        // ⛔ Пробу — на пул потоків, а не на потоці виклику: OdbcConnection не має справжнього OpenAsync
-        // (DbConnection.OpenAsync виконує блокуючий Open()), тож драйвер, що повис ДО першого await, інакше тримав би
-        // цей потік і WaitAsync нижче не досягався б (рев'ю #1084). Токен знято до Task.Run: `linked` може бути
-        // звільнено, поки сирота ще не стартувала; сам Task.Run не скасовується, щоб проба не зникла без журналу.
-        var token = linked.Token;
-        var running = Task.Run(() => probe(token), CancellationToken.None);
-
+        var orphaned = false;
         try
         {
-            return (await running.WaitAsync(linked.Token).ConfigureAwait(false), false);
-        }
-        catch (OperationCanceledException) when (!running.IsCompleted || deadline.IsCancellationRequested)
-        {
-            Abandon(running, policy.Time, started, logger, dataSource);
+            using var deadline = policy.StartDeadline();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+            var started = policy.Time.GetTimestamp();
 
-            if (ct.IsCancellationRequested)
+            // ⛔ Пробу — на пул потоків, а не на потоці виклику: OdbcConnection не має справжнього OpenAsync
+            // (DbConnection.OpenAsync виконує блокуючий Open()), тож драйвер, що повис ДО першого await, інакше тримав би
+            // цей потік і WaitAsync нижче не досягався б (рев'ю #1084). Токен знято до Task.Run: `linked` може бути
+            // звільнено, поки сирота ще не стартувала; сам Task.Run не скасовується, щоб проба не зникла без журналу.
+            var token = linked.Token;
+            var running = Task.Run(() => probe(token), CancellationToken.None);
+
+            try
             {
-                throw;
+                return (await running.WaitAsync(linked.Token).ConfigureAwait(false), false);
             }
+            catch (OperationCanceledException) when (!running.IsCompleted || deadline.IsCancellationRequested)
+            {
+                // Слот проби тепер звільняє сирота — коли драйвер справді поверне керування.
+                orphaned = true;
+                Abandon(running, policy.Time, started, logger, dataSource, () => gate.EndProbe(probeKey));
 
-            LogProbeTimedOut(logger, dataSource, policy.TimeoutSeconds);
+                if (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
 
-            return (TimedOut(policy), true);
+                LogProbeTimedOut(logger, dataSource, policy.TimeoutSeconds);
+
+                return (TimedOut(policy), true);
+            }
+        }
+        finally
+        {
+            if (!orphaned)
+            {
+                gate.EndProbe(probeKey);
+            }
         }
     }
 
-    /// <summary>Дочікується повислої проби у фоні: виняток спостережено, тривалість — у журнал.</summary>
+    /// <summary>Ключ слота проби збереженого джерела (<see cref="SourceProbeGate.TryBeginProbe"/>).</summary>
+    internal static string ProbeKey(int dataSourceId)
+        => "source:" + dataSourceId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Журнал безпеки для перерваної клієнтом перевірки (AC-2): запис не залежить від токена запиту.</summary>
+    internal static Task WriteCancelledAsync(
+        IAuditWriter audit, IClock clock, int userId, string? correlationId, object details)
+        => audit.WriteSecurityEventAsync(
+            new SecurityEventRecord(
+                clock.UtcNow, EventType, TargetUserId: null, TargetRoleId: null,
+                JsonSerializer.Serialize(details), userId, correlationId),
+            CancellationToken.None);
+
+    /// <summary>Дочікується повислої проби у фоні: виняток спостережено, тривалість — у журнал, слот проби звільнено.</summary>
     private static void Abandon(
-        Task<DataSourceTestResult> running, TimeProvider time, long started, ILogger logger, string dataSource)
+        Task<DataSourceTestResult> running, TimeProvider time, long started, ILogger logger, string dataSource,
+        Action release)
         => _ = running.ContinueWith(
             finished =>
             {
+                release();
                 _ = finished.Exception; // спостережено: інакше UnobservedTaskException
                 var elapsed = time.GetElapsedTime(started);
                 LogOrphanFinished(logger, dataSource, elapsed, finished.Status);
@@ -1431,6 +1494,12 @@ public sealed partial class TestDataSourceConnectionHandler(
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+
+    /// <summary>Попередня проба джерела ще висить після дедлайну — нова не стартує.</summary>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Перевірка з'єднання з джерелом {DataSource}: попередня проба ще не повернулась із драйвера після дедлайну {Seconds} с — нова не стартує (одна проба на джерело), відповідь — тайм-аут.")]
+    private static partial void LogProbeStillOrphaned(ILogger logger, string dataSource, int seconds);
 
     /// <summary>Дедлайн перевірки спрацював раніше, ніж адаптер відповів.</summary>
     [LoggerMessage(

@@ -109,7 +109,7 @@ public sealed class SourceTestDeadlineTests
 
     [Fact]
     [Trait("Defect", "source-test-hang")]
-    public async Task AC0_друга_перевірка_після_тайм_ауту_проходить_а_не_дає_409()
+    public async Task AC0_друга_перевірка_після_тайм_ауту_і_завершення_сироти_проходить_а_не_дає_409()
     {
         Stored();
         var hanging = new HangingAdapter();
@@ -119,12 +119,65 @@ public sealed class SourceTestDeadlineTests
         _time.Advance(Policy.Timeout);
         Assert.Equal("timeout", (await first.WaitAsync(HangGuard)).Error);
 
-        // Мережа повернулась: наступна перевірка йде тим самим замком і проходить, хоча перша проба ще висить.
+        // Мережа повернулась і драйвер відпустив сироту: наступна перевірка тим самим замком проходить.
+        hanging.Release.SetResult();
+        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(SourceId));
         var second = await ById(new AnsweringAdapter()).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
 
         Assert.True(second.Ok);
         Assert.Null(second.TimeoutSeconds);
+    }
+
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public async Task AC1_поки_сирота_висить_повторна_перевірка_за_id_одразу_тайм_аут_без_нової_проби()
+    {
+        Stored();
+        var hanging = new HangingAdapter();
+
+        var first = ById(hanging).HandleAsync(SourceId, CancellationToken.None);
+        await hanging.Entered.Task.WaitAsync(HangGuard);
+        _time.Advance(Policy.Timeout);
+        Assert.Equal("timeout", (await first.WaitAsync(HangGuard)).Error);
+
+        // ⛔ Було (#1084): друга перевірка стартувала ще одну пробу — ще одне ODBC-з'єднання поруч із повислим.
+        var answering = new AnsweringAdapter();
+        var second = await ById(answering).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        Assert.False(second.Ok);
+        Assert.Equal("timeout", second.Error);
+        Assert.Equal(90, second.TimeoutSeconds);
+        Assert.Equal(0, answering.Calls);
+        Assert.True(JsonDocument.Parse(_events[1].DetailsJson ?? "{}").RootElement.GetProperty("timedOut").GetBoolean());
+
+        // Сирота завершилась — слот звільнено, проба знову доходить до адаптера.
         hanging.Release.SetResult();
+        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(SourceId));
+        var third = await ById(answering).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        Assert.True(third.Ok);
+        Assert.Equal(1, answering.Calls);
+    }
+
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public async Task AC1_поки_сирота_з_форми_висить_повторна_перевірка_цілі_не_робить_нової_спроби_входу()
+    {
+        var probe = new HangingProbe();
+        var handler = FromForm(probe);
+        var form = new DataSourceFormTest(
+            null, ExternalTransport.Sql, SqlEndpoint, null, null, SourceAuthMode.Windows, null, null);
+
+        var first = handler.HandleAsync(form, CancellationToken.None);
+        await probe.Entered.Task.WaitAsync(HangGuard);
+        _time.Advance(Policy.Timeout);
+        Assert.Equal("timeout", (await first.WaitAsync(HangGuard)).Error);
+
+        var again = await handler.HandleAsync(form, CancellationToken.None).WaitAsync(HangGuard);
+
+        Assert.Equal("integration.test.timeout", again.MessageKey);
+        Assert.Equal(1, probe.Calls);
+        probe.Release.SetResult();
     }
 
     [Fact]
@@ -149,11 +202,12 @@ public sealed class SourceTestDeadlineTests
         Assert.Equal("integration.test.timeout", result.MessageKey);
         Assert.Equal(90, result.TimeoutSeconds);
 
-        // Ворота цілі звільнено: ще одна перевірка тієї ж цілі не дає 409, а знову доходить до проби.
-        var again = handler.HandleAsync(form, CancellationToken.None);
-        await probe.EnteredTwice.Task.WaitAsync(HangGuard);
-        _time.Advance(Policy.Timeout);
-        Assert.Equal("timeout", (await again.WaitAsync(HangGuard)).Error);
+        // Ворота цілі звільнено: ще одна перевірка тієї ж цілі не дає 409 (а тайм-аут — сирота ще висить, AC-1).
+        var gateKey = "9|" + TestDataSourceFormHandler.Fingerprint(ExternalTransport.Sql, SqlEndpoint, null, null);
+        Assert.True(_gate.TryBegin(gateKey));
+        _gate.End(gateKey);
+        var again = await handler.HandleAsync(form, CancellationToken.None).WaitAsync(HangGuard);
+        Assert.Equal("timeout", again.Error);
 
         var details = JsonDocument.Parse(_events[0].DetailsJson ?? "{}").RootElement;
         Assert.True(details.GetProperty("timedOut").GetBoolean());
@@ -175,8 +229,34 @@ public sealed class SourceTestDeadlineTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probing.WaitAsync(HangGuard));
         Assert.True(_gate.TryBegin(SourceId));
-        Assert.Empty(_events);
+
+        // ⛔ fx-source-test-orphans AC-2: перервана клієнтом перевірка теж лишає слід — cancelled, а не timedOut.
+        var details = Single();
+        Assert.True(details.GetProperty("cancelled").GetBoolean());
+        Assert.False(details.GetProperty("timedOut").GetBoolean());
+        Assert.False(details.GetProperty("ok").GetBoolean());
         adapter.Release.SetResult();
+    }
+
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public async Task AC2_скасування_перевірки_з_форми_теж_пише_журнал_безпеки()
+    {
+        var probe = new HangingProbe();
+        using var request = new CancellationTokenSource();
+        var form = new DataSourceFormTest(
+            null, ExternalTransport.Sql, SqlEndpoint, null, null, SourceAuthMode.Windows, null, null);
+
+        var probing = FromForm(probe).HandleAsync(form, request.Token);
+        await probe.Entered.Task.WaitAsync(HangGuard);
+        await request.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probing.WaitAsync(HangGuard));
+        var details = Single();
+        Assert.True(details.GetProperty("cancelled").GetBoolean());
+        Assert.True(details.GetProperty("unsaved").GetBoolean());
+        Assert.False(details.TryGetProperty("reason", out _));
+        probe.Release.SetResult();
     }
 
     [Fact]
@@ -234,6 +314,19 @@ public sealed class SourceTestDeadlineTests
         {
             probe.Release.Set();
         }
+    }
+
+    /// <summary>Сирота звільняє слот у продовженні — дочікуємося його, а не вгадуємо паузою.</summary>
+    private async Task WaitProbeSlotFreeAsync(string probeKey)
+    {
+        var until = DateTime.UtcNow + HangGuard;
+        while (!_gate.TryBeginProbe(probeKey))
+        {
+            Assert.True(DateTime.UtcNow < until, "Слот проби не звільнився після завершення сироти.");
+            await Task.Delay(5);
+        }
+
+        _gate.EndProbe(probeKey);
     }
 
     private JsonElement Single()
@@ -325,10 +418,17 @@ public sealed class SourceTestDeadlineTests
     /// <summary>Джерело, що відповідає одразу.</summary>
     private sealed class AnsweringAdapter : IExternalDataSource
     {
+        private int calls;
+
+        public int Calls => Volatile.Read(ref calls);
+
         public ExternalTransport Transport => ExternalTransport.PiSqlClient;
 
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<SourceEntityDescriptor>>([new SourceEntityDescriptor("E|A", "A", "E", null, null)]);
+            {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult<IReadOnlyList<SourceEntityDescriptor>>([new SourceEntityDescriptor("E|A", "A", "E", null, null)]);
+        }
 
         public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
             => throw new NotSupportedException();
@@ -338,6 +438,8 @@ public sealed class SourceTestDeadlineTests
     private sealed class HangingProbe : IExternalConnectionProbe
     {
         private int calls;
+
+        public int Calls => Volatile.Read(ref calls);
 
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
