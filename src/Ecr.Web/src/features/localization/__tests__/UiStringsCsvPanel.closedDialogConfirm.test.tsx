@@ -63,7 +63,7 @@ describe('B149: UiStringsCsvPanel «Apply» — один запис на пер�
     renderKeepMounted(
       <>
         <Catalog />
-        <UiStringsCsvPanel />
+        <UiStringsCsvPanel language="ru" />
       </>,
     );
 
