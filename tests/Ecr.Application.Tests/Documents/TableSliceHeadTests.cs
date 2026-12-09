@@ -80,8 +80,9 @@ public sealed class TableSliceHeadTests
 
     /// <summary>
     /// ✎ perf-doc93 (огляд #1079): перший екран і зріз цілком паралельно відкривають не-якірний період місячної таблиці —
-    /// обидва читають склад ДО копії рядків якоря, копію робить лише один (другий: 0 добраних). Мутація: перечитувати склад
-    /// лише коли добрав саме цей запит → той, хто програв, віддає 2 рядки замість 5.
+    /// обидва читають склад ДО копії рядків якоря, копію робить лише один (другий упирається в замок, `ECR-DOC-4091`). Мутація:
+    /// не перечитувати склад після 4091 → той, хто програв, віддає 2 рядки замість 5. Дубль ключа й «уже додав інший» —
+    /// у <c>RowStore</c> (повертає рядки, яких викликач не бачив), перевіряє Api-тест гонки паралельних GET.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -114,7 +115,8 @@ public sealed class TableSliceHeadTests
                     bothRead.SetResult();
                     await committed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-                    return 0; // програв гонку: дубль ключа / замок — рядки щойно закомітив інший запит
+                    // Програв гонку на замку: рядки щойно закомітив інший запит.
+                    throw new Ecr.Application.Errors.EcrException("ECR-DOC-4091", "busy");
                 }
 
                 await bothRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -133,6 +135,32 @@ public sealed class TableSliceHeadTests
         Assert.Equal(5, total);
         Assert.Equal(5, head.Rows.Count);
         Assert.Equal(5, full.Rows.Count);
+    }
+
+    /// <summary>
+    /// ✎ perf-doc93 (CI #1079): теплий не-якірний період (добір нічого нового не дав) — склад читається ОДИН раз; зайве
+    /// читання підняло б бюджет команд Scheduled понад Open + 3 (<c>MonthScheduledPeriodRowsApiTests</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Теплий_не_якірний_період_читає_склад_один_раз()
+    {
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.AppliesToTable(Arg.Any<TableDef>()).Returns(true);
+        router.GetDocumentAsync(700, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(700, 1, 2));
+        router.AnchorOfAsync(1, Period / 100, Arg.Any<CancellationToken>()).Returns(new PeriodKey(Period + 1));
+        var f = Build(5, router);
+        f.Rows.MirrorAnchorRowsIntoInstanceAsync(
+                Arg.Any<TableInstanceRef>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(0);
+
+        var slice = await f.Handler.HandleAsync(700, TableInstance, Profile(), "en", CancellationToken.None);
+
+        Assert.Equal(5, slice.Rows.Count);
+        await f.Rows.Received(1).GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
     }
 
     private static Fixture Build(int rowCount, IMonthColumnRouter? monthRouter = null)

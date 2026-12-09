@@ -253,22 +253,27 @@ public sealed class GetTableSliceHandler(
             {
                 // P2-1: добір рядків — best-effort. Документ під переносом версії/видаленням або зайнятий замок
                 // (`ECR-DOC-4091`) — слайс віддаємо без добору, а не 409 на читанні.
+                // ✎ perf-doc93 (огляд #1079): перший екран і зріз цілком ідуть паралельно. Добір повертає, скільки рядків,
+                // яких цей запит НЕ бачив, тепер є (створив він сам або переможець гонки — дубль ключа теж), а зайнятий
+                // замок (`ECR-DOC-4091`) означає, що копію, можливо, саме робить інший запит: в обох випадках склад
+                // перечитується. Теплий запит (усе вже є) — без зайвого читання (бюджет команд Scheduled ≤ Open + 3).
+                bool reread;
                 try
                 {
-                    _ = await rowStore
+                    reread = await rowStore
                         .MirrorAnchorRowsIntoInstanceAsync(instance, anchorKey, [.. rowIds.Keys], table.SheetDefId, ct)
-                        .ConfigureAwait(false);
+                        .ConfigureAwait(false) > 0;
                 }
                 catch (Errors.EcrException ex) when (string.Equals(ex.ErrorCode, "ECR-DOC-4091", StringComparison.Ordinal))
                 {
-                    // Замок зайнятий — копію, можливо, робить паралельний запит; склад однаково перечитується нижче.
+                    reread = true;
                 }
 
-                // ✎ perf-doc93 (огляд #1079): склад перечитується після БУДЬ-ЯКОЇ спроби добору, а не лише коли добрав саме
-                // цей запит. Перший екран і зріз цілком ідуть паралельно: той, хто програв гонку (0 добраних, дубль ключа,
-                // `ECR-DOC-4091`), інакше збирав би зріз із рядків, прочитаних ДО копії, — сітка без частини рядків.
-                rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                                       .ConfigureAwait(false);
+                if (reread)
+                {
+                    rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                                           .ConfigureAwait(false);
+                }
             }
         }
 

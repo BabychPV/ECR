@@ -114,7 +114,8 @@ function installWideStand(config: { documentId: number; tableInstanceId: number;
 
       return json({ appliedCells: rows.length, rowVersions: {}, validation: [] });
     }
-    if (new RegExp(`/documents/${String(config.documentId)}/tables/${String(config.tableInstanceId)}$`).test(path)) {
+    // ✎ perf-doc93: сітка читає зріз через `…/compact` (клієнт приймає й повну форму).
+    if (new RegExp(`/documents/${String(config.documentId)}/tables/${String(config.tableInstanceId)}(/compact)?$`).test(path)) {
       return json(slice());
     }
     if (/\/(registries|units)$/.test(path)) return json([]);
