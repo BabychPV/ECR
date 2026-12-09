@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Button, Group, Loader, Select, Stack, Table, Text } from '@mantine/core';
+import { Badge, Button, Group, Loader, Select, Stack, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -11,7 +11,11 @@ import { useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { RegistrySyncPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { canEditRegistrySyncPolicy, RegistrySyncPolicyModal } from '@/features/sources/RegistrySyncPolicyModal';
-import { AddSourceEntityModal } from './AddSourceEntityModal';
+import { catalogKindHint, catalogKindLabel } from '@/features/mapping/piafCatalogApi';
+import { Hint } from '@/shared/ui/Hint';
+import { StatusBadge } from '@/shared/ui/StatusBadge';
+import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
+import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import type { DataSource } from './dataSourceApi';
 import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntityApi';
 
@@ -42,6 +46,10 @@ function policyOf(row: SourceEntityStatus): RegistrySyncPolicy {
  *
  * ⚠ Сутності — з того самого запиту `['sources']`, що й таблиця та вкладка
  * розкладу; довідники — з `queryKeys.registries.list()`, як у редакторі колонки.
+ *
+ * ✎ PI-FLOW-A (`D-597`, колега людини 09.12, «червоні» параметри): колонки — «Что в PI → Куда в ECR → Состояние»;
+ * сутність підписана видом і ланцюгом власників; «Registry» → «Справочник, куда пишем», «Sync policy» →
+ * «Если элемент исчез в PI»; кожен заголовок має підказку ⓘ.
  */
 export function SourceEntitiesTab({
   source,
@@ -127,19 +135,51 @@ export function SourceEntitiesTab({
         <Table data-entities="">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>{t('sources.entity')}</Table.Th>
-              <Table.Th>{t('sources.registry')}</Table.Th>
-              <Table.Th>{t('sources.syncPolicy')}</Table.Th>
+              <Table.Th>
+                <Group gap="xs" wrap="nowrap">
+                  {t('piflow.colWhat')}
+                  <InfoMark name={t('piflow.colWhat')} hint={t('piflow.colWhatHint')} />
+                </Group>
+              </Table.Th>
+              <Table.Th>
+                <Group gap="xs" wrap="nowrap">
+                  {t('piflow.colRegistry')}
+                  <InfoMark name={t('piflow.colRegistry')} hint={t('piflow.colRegistryHint')} />
+                </Group>
+              </Table.Th>
+              <Table.Th>
+                <Group gap="xs" wrap="nowrap">
+                  {t('piflow.colState')}
+                  <InfoMark name={t('piflow.colState')} hint={t('piflow.colStateHint')} />
+                </Group>
+              </Table.Th>
+              <Table.Th>
+                <Group gap="xs" wrap="nowrap">
+                  {t('piflow.colMissing')}
+                  <InfoMark name={t('piflow.colMissing')} hint={t('piflow.colMissingHint')} />
+                </Group>
+              </Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {own.map((entity) => {
-              const label = entity.displayName ?? entity.code;
+              const label = sourceEntityLabel(entity);
+              const kind = sourceEntityKind(entity);
 
               return (
                 <Table.Tr key={entity.id} data-entity-row={entity.code}>
                   <Table.Td>
-                    <Text size="sm">{label}</Text>
+                    {/* Вид — над назвою: у вузькій колонці шухляди бейдж поруч із назвою стискався до «E…». */}
+                    <Stack gap="xs" align="flex-start">
+                      {kind !== null && (
+                        <Hint label={catalogKindHint(kind)} focusable>
+                          <Badge size="xs" variant="light" color="gray" data-entity-kind={kind}>
+                            {catalogKindLabel(kind)}
+                          </Badge>
+                        </Hint>
+                      )}
+                      <Text size="sm">{label}</Text>
+                    </Stack>
                     {entity.entityPath !== null && (
                       <Text size="xs" c="dimmed" ff="monospace">
                         {entity.entityPath}
@@ -161,6 +201,20 @@ export function SourceEntitiesTab({
                       }
                       data-entity-registry={entity.code}
                     />
+                    {entity.registryDefId == null && (
+                      <Text size="xs" c="dimmed" data-entity-registry-note={entity.code}>
+                        {t('piflow.registryNotBoundNote')}
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    {entity.lastRun === null ? (
+                      <Text size="xs" c="dimmed">
+                        {t('piflow.stateNever')}
+                      </Text>
+                    ) : (
+                      <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
+                    )}
                   </Table.Td>
                   <Table.Td>
                     {/* Політика — лише для прив'язаної сутності й лише з правом на дані довідника. */}
@@ -172,9 +226,14 @@ export function SourceEntitiesTab({
                           onClick={() => setPolicyFor(entity.id)}
                           data-entity-sync-policy={entity.code}
                         >
-                          {t('sources.syncPolicy')}
+                          {t('piflow.missingPolicyButton')}
                         </Button>
                       )}
+                    {entity.registryDefId == null && (
+                      <Text size="xs" c="dimmed">
+                        {t('piflow.missingPolicyUnbound')}
+                      </Text>
+                    )}
                   </Table.Td>
                 </Table.Tr>
               );
@@ -196,7 +255,7 @@ export function SourceEntitiesTab({
         <RegistrySyncPolicyModal
           key={editing.id}
           entityId={editing.id}
-          entityLabel={editing.displayName ?? editing.code}
+          entityLabel={sourceEntityLabel(editing)}
           current={policyOf(editing)}
           opened
           onClose={() => setPolicyFor(null)}

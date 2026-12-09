@@ -1,5 +1,6 @@
 import { EcrApiError, apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { t } from '@/shared/i18n';
 
 /**
  * Позиція каталогу джерела: елемент ієрархії AF або його атрибут (`ФВ-13.13`).
@@ -95,6 +96,91 @@ export function isSourceOutage(error: unknown): boolean {
 /** Чи позиція каталогу — атрибут, тобто кінцевий вузол, який і мапиться. */
 export function isAttribute(item: SourceCatalogItem): boolean {
   return item.kind === 'Attribute';
+}
+
+/**
+ * PI-FLOW-A (`D-597`): види позицій каталогу. Плаский каталог дає лише `Element`/`Attribute`; ієрархічний
+ * PI SQL Client — ще шаблони елементів, атрибути шаблону, вʼюхи й шаблони подій (Q1 людини 09.12).
+ */
+export type CatalogKind =
+  | 'ElementTemplate'
+  | 'TemplateAttribute'
+  | 'TemplateView'
+  | 'EventTemplate'
+  | 'Element'
+  | 'Attribute';
+
+const KnownKinds: readonly string[] = [
+  'ElementTemplate',
+  'TemplateAttribute',
+  'TemplateView',
+  'EventTemplate',
+  'Element',
+  'Attribute',
+];
+
+/** Вид позиції; невідомий рядок від сервера читається як елемент (так було до PI-FLOW-A). */
+export function catalogKind(item: SourceCatalogItem): CatalogKind {
+  return KnownKinds.includes(item.kind) ? (item.kind as CatalogKind) : 'Element';
+}
+
+/** Чи має позиція дочірній рівень («Open»): шаблон елементів або елемент зі шляхом. */
+export function isNavigable(item: SourceCatalogItem): boolean {
+  const kind = catalogKind(item);
+
+  return (kind === 'ElementTemplate' || kind === 'Element') && item.path !== null && item.path.length > 0;
+}
+
+/**
+ * Чи можна позицію завести сутністю збору зараз (PI-FLOW-A).
+ *
+ * ⚠ Атрибут шаблону й вʼюха — не адреси збору, доки немає читання за шаблоном / з вʼюх (PI-FLOW-C): заведена
+ * сутність «успішно» збирала б нуль точок. Шаблон елементів — лише «Open».
+ */
+export function isChoosable(item: SourceCatalogItem): boolean {
+  const kind = catalogKind(item);
+
+  return kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate';
+}
+
+/**
+ * Підпис виду (перекладений).
+ *
+ * ⚠ Кожен `t()` — з літералом: сторож `EndpointCoverageTests` має бачити ключі в тексті, а не в змінній.
+ */
+export function catalogKindLabel(kind: CatalogKind): string {
+  switch (kind) {
+    case 'ElementTemplate':
+      return t('piflow.kindElementTemplate');
+    case 'TemplateAttribute':
+      return t('piflow.kindTemplateAttribute');
+    case 'TemplateView':
+      return t('piflow.kindTemplateView');
+    case 'EventTemplate':
+      return t('piflow.kindEventTemplate');
+    case 'Element':
+      return t('piflow.kindElement');
+    case 'Attribute':
+      return t('piflow.kindAttribute');
+  }
+}
+
+/** Підказка «що означає вид» (перекладена). */
+export function catalogKindHint(kind: CatalogKind): string {
+  switch (kind) {
+    case 'ElementTemplate':
+      return t('piflow.kindElementTemplateHint');
+    case 'TemplateAttribute':
+      return t('piflow.kindTemplateAttributeHint');
+    case 'TemplateView':
+      return t('piflow.kindTemplateViewHint');
+    case 'EventTemplate':
+      return t('piflow.kindEventTemplateHint');
+    case 'Element':
+      return t('piflow.kindElementHint');
+    case 'Attribute':
+      return t('piflow.kindAttributeHint');
+  }
 }
 
 /** Підпис позиції: опис із джерела, а якщо його немає — ім'я. */

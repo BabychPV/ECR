@@ -33852,7 +33852,7 @@
             ]
           },
           "kind": {
-            "description": "`Element` або `Attribute`.",
+            "description": "`Element` або `Attribute`; ієрархічний каталог PI SQL Client (PI-FLOW-A) — ще `ElementTemplate`,\n        `TemplateAttribute`, `TemplateView`, `EventTemplate` (SourceCatalogKinds).",
             "type": "string"
           },
           "path": {

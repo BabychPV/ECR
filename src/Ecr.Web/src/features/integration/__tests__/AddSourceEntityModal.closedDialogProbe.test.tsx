@@ -27,7 +27,7 @@ function Host(): JSX.Element {
 
 function read(url: string): unknown {
   if (url.endsWith('/api/v1/data-sources/3/catalog')) {
-    return { items: [{ code: 'Boiler1', displayName: 'Boiler 1', path: '\\\\AF\\Plant\\Boiler1', kind: 'Element' }], nextCursor: null };
+    return { items: [{ code: 'Boiler1', displayName: 'Boiler 1', path: '\\\\AF\\Plant\\Boiler1', kind: 'Element', dataType: 'Element', unitSymbol: null }], nextCursor: null };
   }
 
   return {};

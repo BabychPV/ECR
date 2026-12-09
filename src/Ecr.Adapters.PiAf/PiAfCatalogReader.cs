@@ -46,7 +46,10 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
 
         return descriptors
             .Where(d => adapter is IHierarchicalCatalogSource || IsChildOf(d.EntityPath, parentPath))
-            .OrderBy(d => d.Code, StringComparer.Ordinal)
+
+            // PI-FLOW-A: спершу шаблони, далі вʼюхи, шаблони подій, елементи — а не впереміш за абеткою.
+            .OrderBy(d => SourceCatalogKinds.Rank(d.Kind ?? (d.DataType is "Element" ? SourceCatalogKinds.Element : null)))
+            .ThenBy(d => d.Code, StringComparer.Ordinal)
             .Take(MaxNodesPerLevel)
             .ToList();
     }
