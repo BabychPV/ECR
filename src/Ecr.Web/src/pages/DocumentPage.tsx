@@ -26,7 +26,6 @@ import type {
   ValidationResultResponse,
 } from '@/api/types';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
-import { DocumentSaveState } from '@/features/documents/DocumentSaveState';
 import { useStaleResultsReminderHost } from '@/features/documents/useStaleResultsReminder';
 import { documentLockOf, hasLockedSheet, locksDataActions } from '@/features/documents/documentLock';
 import { useDocumentPeriodReopen } from '@/features/documents/periodReopen/useDocumentPeriodReopen';
@@ -1236,7 +1235,7 @@ function DocumentPageBody(): JSX.Element {
           Діалоги рідкісних дій — поза меню: меню розмонтовує вміст, щойно
           закривається, тобто саме тоді, коли діалог мав би відкритися. */}
       {active !== undefined && (
-        <Suspense fallback={<Skeleton h={36} mb="sm" data-document-action-bar-pending="" />}>
+        <Suspense fallback={<Skeleton h={92} mb="sm" data-document-action-bar-pending="" />}>
           <DocumentActionBar
             documentId={documentId}
             periodKey={periodKey}
@@ -1273,6 +1272,7 @@ function DocumentPageBody(): JSX.Element {
             decideMonth={decideParam}
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
+            workflowOff={document.workflowMode === 'None'}
             status={
               <>
                 {/* ✎ UI-15: чип стану аркуша і заповненість одним рядком
@@ -1291,7 +1291,7 @@ function DocumentPageBody(): JSX.Element {
                   stateScope={sheetStateScope}
                   stateOverride={sheetYearState}
                 />
-                <DocumentSaveState readOnly={readOnly} periodKey={periodKey} />
+                {/* ✎ doc-header-redesign: «Changes: …» (стан збереження) — факт другого рядка шапки (`DocumentActionBar`). */}
                 {/* ✎ DOCUX L8 (№9): копія на місяць — «Reopened until …» чипом у рядку стану (рік — `ReopenedMonthsChip` у шапці). */}
                 {yearLayout ? null : periodReopen.banner}
                 {/* PM-11 → ✎ DOCUX L8 (№11): «з дозволу» — чип у рядку стану (одна таблиця — чип і «Refresh»; кілька — перелік

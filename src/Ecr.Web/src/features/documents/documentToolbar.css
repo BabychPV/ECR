@@ -104,10 +104,9 @@ div.ecr-doc-actions {
     container-name: doc-status;
   }
 
-  /* Прогрес і перелік місяців - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */
+  /* Прогрес - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */
   @container doc-status (max-width: 800px) {
-    div.ecr-doc-status > [data-testid='document-progress'],
-    div.ecr-doc-status > [data-testid='year-months-status'] {
+    div.ecr-doc-status > [data-testid='document-progress'] {
       display: none;
     }
   }
@@ -120,8 +119,7 @@ div.ecr-doc-actions {
     flex-shrink: 0;
   }
 
-  div.ecr-doc-status > [data-testid='document-progress'],
-  div.ecr-doc-status > [data-testid='year-months-status'] {
+  div.ecr-doc-status > [data-testid='document-progress'] {
     flex: 0 1000 auto;
     min-width: 0;
     overflow: hidden;

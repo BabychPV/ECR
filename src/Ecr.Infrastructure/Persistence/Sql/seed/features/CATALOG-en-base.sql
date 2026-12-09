@@ -1915,8 +1915,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- затвердити документ через інтерфейс було неможливо, і робочий процес
     -- обривався на поданні.
     (N'workflow.approve',                N'en', N'Approve', 1),
-    (N'workflow.reject',                 N'en', N'Reject', 1),
-    (N'workflow.reopen',                 N'en', N'Return for edits', 1),
+    (N'workflow.reject',                 N'en', N'Return for edits', 1),
+    (N'workflow.reopen',                 N'en', N'Reopen for edits', 1),
     (N'workflow.recalculate',            N'en', N'Recalculate', 1),
 
     -- Прогалина 2 директиви паритету зі старою системою (Q-327 → Q-331):
@@ -1939,9 +1939,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.recalcDone',             N'en', N'Recalculation finished: the figures are up to date.', 1),
     (N'workflow.recalcFailed',           N'en', N'Recalculation failed. Open Jobs to see why.', 1),
     (N'workflow.reason',                 N'en', N'Reason', 1),
-    (N'workflow.rejectTitle',            N'en', N'Reject the sheet', 1),
+    (N'workflow.rejectTitle',            N'en', N'Return the sheet for edits', 1),
     (N'workflow.rejectHint',             N'en', N'Say what has to be corrected: the author sees this text and nothing else.', 1),
-    (N'workflow.reopenTitle',            N'en', N'Return the sheet for edits', 1),
+    (N'workflow.reopenTitle',            N'en', N'Reopen the sheet for edits', 1),
     (N'workflow.reopenHint',             N'en', N'Submitted figures are about to change. The reason stays in the audit trail for good.', 1),
     (N'workflow.recall',                 N'en', N'Recall', 1),
     (N'workflow.recalled',               N'en', N'The submission has been recalled: the sheet is a draft again.', 1),
@@ -3336,7 +3336,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'status.sheet.Draft',                N'en', N'Draft', 1),
     (N'status.sheet.Submitted',            N'en', N'Submitted', 1),
     (N'status.sheet.Approved',             N'en', N'Approved', 1),
-    (N'status.sheet.Rejected',             N'en', N'Rejected', 1),
+    (N'status.sheet.Rejected',             N'en', N'Returned', 1),
 
     -- `PeriodState` (Enums.cs).
     (N'status.period.Scheduled',           N'en', N'Not open yet', 1),

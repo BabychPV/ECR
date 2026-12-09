@@ -1,0 +1,258 @@
+/*
+ * ✎ doc-header-redesign (макет v5, людина 09.12): шапка документа — три рядки.
+ *   1) «<Month YYYY>» (стала ширина) + чип стану (стала ширина) + «This sheet: …» … праворуч блок дій СТАЛОЇ ширини;
+ *   2) факти (Submitted …, Last calculation, Changes) … праворуч смужка 12 місяців;
+ *   3) «Next step» / «Your decision» / «Nothing to do» + речення … праворуч легенда кольорів. Висота рядка стала.
+ * ⛔ «При перемиканні місяців нічого не смикається»: ширини місяця, чипа й блоку дій та висоти рядків не залежать від
+ * вибраного місяця (e2e `docHeadGeometry.spec.ts`: блок дій, рядок «Next step» і верх сітки ≤ 1 px по 12 місяцях).
+ */
+
+/* Одна палітра стану місяця (ті самі токени, що клітинки місяців у переліку документів): сірий — лише Draft. */
+:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='draft'] {
+  --ecr-month-color: var(--ecr-muted);
+}
+
+:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='submitted'] {
+  --ecr-month-color: var(--ecr-accent);
+}
+
+:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='returned'] {
+  --ecr-month-color: var(--ecr-warning);
+}
+
+:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='approved'] {
+  --ecr-month-color: var(--ecr-success);
+}
+
+:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='unknown'] {
+  --ecr-month-color: transparent;
+}
+
+.ecr-doc-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-head-month {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(8.5rem * var(--ecr-fs, 1));
+  overflow: hidden;
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-head-chip {
+  display: inline-flex;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  width: calc(7rem * var(--ecr-fs, 1));
+  height: 1.375rem;
+  padding-inline: calc(var(--mantine-spacing-xs) * 0.8);
+  overflow: hidden;
+  border: 1px solid var(--ecr-month-color, var(--ecr-border));
+  border-radius: var(--mantine-radius-xs);
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ecr-head-chip[data-cell='unknown'] {
+  border-color: var(--ecr-border);
+}
+
+.ecr-head-chip-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ecr-month-swatch {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--ecr-month-color, var(--ecr-border-strong));
+  border-radius: 2px;
+  background: var(--ecr-month-color, transparent);
+}
+
+/* ── Рядок 2: факти ліворуч, смужка місяців праворуч ─────────────────────────────────────────────────────────── */
+.ecr-doc-head-row2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
+}
+
+.ecr-doc-facts {
+  display: flex;
+  flex: 1 1 20rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
+  min-width: 0;
+}
+
+.ecr-doc-fact {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.ecr-month-strip {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding-bottom: 4px;
+}
+
+.ecr-month-strip-btn {
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: calc(2.25rem * var(--ecr-fs, 1));
+  height: 1.375rem;
+  border: 1px solid var(--ecr-border);
+  border-top: 4px solid var(--ecr-month-color, var(--ecr-border));
+  border-radius: 2px;
+  background: var(--ecr-surface);
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.ecr-month-strip-btn:hover {
+  background: var(--ecr-hover);
+}
+
+.ecr-month-strip-btn:focus-visible {
+  outline: 2px solid var(--ecr-focus);
+  outline-offset: 1px;
+}
+
+/* Вибраний — риска знизу поза рамкою (не змінює розміру кнопки) і жирний підпис у тій самій сталій ширині. */
+.ecr-month-strip-btn[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.ecr-month-strip-btn[aria-pressed='true']::after {
+  position: absolute;
+  right: 1px;
+  bottom: -5px;
+  left: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ecr-text);
+  content: '';
+}
+
+/* ── Рядок 3: «Next step» ліворуч, легенда праворуч; стала висота ─────────────────────────────────────────────── */
+.ecr-doc-head-row3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
+  min-height: 1.5rem;
+}
+
+.ecr-next-step {
+  display: flex;
+  flex: 1 1 20rem;
+  align-items: baseline;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.ecr-next-step-title {
+  flex: none;
+}
+
+.ecr-next-step-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ecr-next-step-issues {
+  flex: none;
+}
+
+.ecr-month-legend {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  margin-inline-start: auto;
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-month-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  white-space: nowrap;
+}
+
+.ecr-idle-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Широкий екран (як `documentToolbar.css`, ≥1181 px): рядки не переносяться й мають сталу висоту; блок дій — сталої ширини,
+ * кнопки міняються ВСЕРЕДИНІ нього (притиснуті праворуч), а сам блок, «More» поруч зі станом і сітка не рухаються.
+ * Ширина — під найширший набір дій за шкалою кнопок (`controls.css`, sm): «Return for edits · More · Approve» ≈ 300 px.
+ */
+@media (min-width: 1181px) {
+  .ecr-doc-head div[data-testid='document-toolbar'] {
+    margin-bottom: 0;
+  }
+
+  .ecr-doc-head div.ecr-doc-actions--fixed {
+    flex: none;
+    justify-content: flex-end;
+    width: calc(20rem * var(--ecr-fs, 1));
+    overflow: hidden;
+  }
+
+  .ecr-doc-head-row2 {
+    flex-wrap: nowrap;
+    height: 1.75rem;
+  }
+
+  .ecr-doc-facts {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .ecr-doc-head-row3 {
+    flex-wrap: nowrap;
+    height: 1.5rem;
+  }
+
+  .ecr-next-step {
+    flex: 1 1 0;
+    overflow: hidden;
+  }
+}
