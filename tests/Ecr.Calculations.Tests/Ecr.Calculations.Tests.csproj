@@ -20,4 +20,9 @@
     <PackageReference Include="coverlet.collector" />
   </ItemGroup>
 
+  <!-- Витяги паритету FLERT (tools/flert/extract_parity_fixture.py): FlertParityTests. -->
+  <ItemGroup>
+    <None Include="Scripting\FlertParity\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

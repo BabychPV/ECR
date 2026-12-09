@@ -1,0 +1,647 @@
+"""FLERT flaring methodologies: legacy AF_Formulas/AF_Constants (NCalc) -> ECR Script (DESIGN-pi-composition-methodology v2, L2).
+
+Inputs (committed, read-only extract of the legacy ECR database, MInfo_Name IN ('Flert','Common'), FInfo/CInfo_IsAvailable = 1):
+  legacy/af_formulas.txt   name~MInfo~start~end~text
+  legacy/af_constants.txt  name~category~value~start~end~MInfo
+  flert-subjects.json      subjects: code, row columns, key, date column (hand-written)
+Output: scripts/<CODE>@<yyyy-mm-dd>.ecrs, one per methodology version (legacy formula windows start on 2024-01-01 and 2025-01-01).
+
+Run:  python -X utf8 tools/flert/gen_flert_methodologies.py           (rewrites scripts/)
+      python -X utf8 tools/flert/gen_flert_methodologies.py --check   (exit 1 if scripts/ differ from the generator output)
+
+Translation rules (the legacy engine is NCalc over doubles; ECR Script in NumericMode Legacy reproduces double arithmetic and x/0 = 0):
+  !F -> var F (dependency order);  CST.k -> const k (a map by row.Category when the value depends on the flare location);
+  @GCV.X -> composition var GCV_X;  @Arg and bare Total/Duration/FlareUnitMode/IsPilot -> row.Arg, or a composition var for FG;
+  if(a, b, c) -> (a ? b : c);  = and <> -> == and !=;  'text' -> "text".
+"""
+import collections
+import datetime as dt
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VERSIONS = [dt.date(2024, 1, 1), dt.date(2025, 1, 1)]
+ROW_ARGS = {'Total', 'Duration', 'FlareUnitMode', 'IsPilot', 'Category', 'CategoryFlare'}
+
+# Composition args of the FG formulas (legacy: HSE400 calc result columns FG_Internal_<X> = HSE400 row F_<X>).
+FG_COMPOSITION = {
+    'MolecularWeight': 'F_MolecularWeight', 'Density': 'F_Density20', 'H2S_mass': 'F_H2S_mass',
+    'EMercaptan_mass': 'F_EMercaptan_mass', 'nPMercaptan_mass': 'F_nPMercaptan_mass', 'nBMercaptan_mass': 'F_nBMercaptan_mass',
+    'MMercaptan_mass': 'F_MMercaptan_mass', 'TotalSulphurContent': 'F_TotalSulphurContent',
+}
+FG_DENSITY_SLOTS = ['FG_Makat_Density', 'FG_HMB_Density', 'FG_Export_Density', 'FG_Internal_Density']
+
+# HSE400 tables (ECR HSE400 template) and the indicator rows they have; a missing row reads as 0, as in legacy.
+HSE400_ROWS = {
+    'FG_Internal': set(FG_COMPOSITION.values()),
+    'FG_HMB': set(FG_COMPOSITION.values()),
+    'LPG_HMB': set(FG_COMPOSITION.values()),
+    'LPG_Internal': set(FG_COMPOSITION.values()),
+    'FG_Makat': {'F_MolecularWeight', 'F_Density20', 'F_H2S_mass', 'F_EMercaptan_mass', 'F_TotalSulphurContent'},
+    'FG_Export': {'F_MolecularWeight', 'F_Density20', 'F_H2S_mass', 'F_EMercaptan_mass', 'F_TotalSulphurContent'},
+}
+
+# B2/D1 fix (human 09.12): CONT_FG takes the composition of its fuel gas type (FLERT.dbo.FuelGasType Id -> HSE400 table, legacy
+# density slot). LPG types go to the slot of their owner (assumption: LPG (HMB) -> HMB, LPG (Internal) -> Internal).
+FUEL_TYPES = [(1, 'FG_Internal', 'FG_Internal_Density'), (2, 'FG_Makat', 'FG_Makat_Density'), (3, 'FG_HMB', 'FG_HMB_Density'),
+              (4, 'FG_Export', 'FG_Export_Density'), (7, 'LPG_HMB', 'FG_HMB_Density'), (8, 'LPG_Internal', 'FG_Internal_Density')]
+
+# Component columns of the legacy formulas (GCV_<X>) -> ECR COMPONENT code (FlertCompositionSchema.ComponentColumns).
+COMPONENT_ALIAS = {'Carbon_Monoxide': 'CO', 'Hydrogen': 'H2', 'Oxygen': 'O2'}
+LEGACY_ZERO = {'Helium', 'C2H6S'}
+
+# LP sour analyzers split (AF LP_Sour_Analyzers_StreamIDs; FlaringRegistryProvisioner.Slots): onshore 317 takes all.
+SOUR_SPLIT = {
+    dt.date(2024, 1, 1): {'317': '1', '19': '0.4285714', '21': '0.4285714', '146': '0.1428571'},
+    dt.date(2025, 1, 1): {'317': '1', '19': '0.4', '21': '0.4', '146': '0.2'},
+}
+
+SG_TEXT_COLUMNS = {'Check1', 'Check2', 'Check3', 'Check4', 'Check5', 'An_Volmax', 'An_Vpred', 'An_SO2', 'An_SO2pred'}
+SG_RESULT = ('Density,MolecularWeight,TotalSulphurContent,TotalSumComposition,Nitrogen_mass,CO2_mass,H2S_mass,Methane_mass,'
+             'Ethane_mass,Propane_mass,IC4_1_mass,NC4_1_mass,IC5_1_mass,NC5_1_mass,C6_1_mass,Benzene_mass,C7_1_mass,Toluene_mass,'
+             'C8_1_mass,pXylene_mass,EBenzene_mass,C9_1_mass,C10_1_mass,C11_1_mass,C12_1_mass,C13_1_mass,C14_1_mass,CN1_2_mass,'
+             'CN2_2_mass,CN3_1_mass,MMercaptan_mass,EMercaptan_mass,nPMercaptan_mass,nBMercaptan_mass,CS2_mass,COS_mass,H2O_mass,'
+             'TEGlycol_mass,SO2_mass,O2_mass,NH3_mass,H2_mass,CO_mass,C2H7NO_mass,Sulfur_mass,C2H6S2_mass,C3H8S2_mass,C4H10S2_mass,'
+             'C4H11NO2_mass,TotalSumComposition_mass,FuelLowerHeating,TJThousand,GHGEmissionFactor,VolumeFlaredSourGas,EC_NO2_tonn,'
+             'EC_NO_tonn,EC_Soot_tonn,EC_SO2_tonn,EC_H2S_tonn,EC_CO_tonn,EC_CH4_tonn,EC_C4H10S_tonn,EC_CH4S_tonn,EC_C5H8S_tonn,'
+             'EC_C2H6S_tonn,EC_Wist_Wzv,EC_Wist,EC_Wzv,EC_NO2_gsec,EC_NO_gsec,EC_Soot_gsec,EC_SO2_gsec,EC_H2S_gsec,EC_CO_gsec,'
+             'EC_CH4_gsec,EC_C4H10S_gsec,EC_CH4S_gsec,EC_C5H8S_gsec,EC_C2H6S_gsec,GHG_CO2_tonn,GHG_CH4_tonn,GHG_N2O_tonn').split(',')
+FG_RESULT = ('EC_NO2_tonn,EC_NO_tonn,EC_Soot_tonn,EC_SO2_tonn,EC_H2S_tonn,EC_CO_tonn,EC_CH4_tonn,EC_C4H10S_tonn,EC_CH4S_tonn,'
+             'EC_C5H8S_tonn,EC_C2H6S_tonn,EC_Wist_Wzv,EC_Wist,EC_Wzv,EC_NO2_gsec,EC_NO_gsec,EC_Soot_gsec,EC_SO2_gsec,EC_H2S_gsec,'
+             'EC_CO_gsec,EC_CH4_gsec,EC_C4H10S_gsec,EC_CH4S_gsec,EC_C5H8S_gsec,EC_C2H6S_gsec,FG_Makat_tonn,FG_HMB_tonn,'
+             'FG_Export_tonn,FG_Internal_tonn,FG_Total_tonn').split(',')
+
+
+def unit_of(column):
+    if column.endswith('_tonn'):
+        return 't'
+    if column.endswith('_gsec'):
+        return 'g_per_s'
+    if column == 'Density':
+        return 'kg_per_m3'
+    if column == 'MolecularWeight':
+        return 'g_per_mol'
+    return 'one'
+
+
+# ───────────────────────────── legacy extract ─────────────────────────────
+
+def read_tilde(name, n):
+    with open(os.path.join(HERE, 'legacy', name), encoding='utf-8-sig') as f:
+        for line in f:
+            line = line.rstrip('\r\n')
+            if '~' not in line:
+                continue
+            p = line.split('~')
+            if len(p) >= n:
+                yield p
+
+
+def day(s):
+    return dt.datetime.strptime(s.strip()[:10], '%Y-%m-%d').date()
+
+
+FORMULAS = collections.defaultdict(list)
+for p in read_tilde('af_formulas.txt', 5):
+    FORMULAS[p[0].strip()].append((day(p[2]), day(p[3]), '~'.join(p[4:]).strip()))
+
+CONSTS = collections.defaultdict(list)
+for p in read_tilde('af_constants.txt', 6):
+    CONSTS[p[0].strip()].append((p[1].strip(), p[2], day(p[3]), day(p[4])))
+
+
+def formula(name, when):
+    found = sorted(((s, e, t) for s, e, t in FORMULAS.get(name, []) if s <= when <= e), key=lambda x: (-x[0].toordinal(), x[1]))
+    if not found:
+        raise KeyError(f'formula {name} @ {when}: no text')
+    # Overlapping windows (only HSE30X_Cont_FG_EC_Wist in 2024): the narrower window is the version of that year.
+    return found[0][2]
+
+
+def const_values(name, when):
+    """category -> raw value valid on the date (legacy: '_GCV_' constants ignore the category)."""
+    out = {}
+    for cat, val, s, e in CONSTS.get(name, []):
+        if s <= when <= e:
+            out[cat] = val
+    if not out:
+        raise KeyError(f'constant {name} @ {when}')
+    return out
+
+
+# ───────────────────────────── NCalc parser ─────────────────────────────
+
+TOKEN = re.compile(r"""\s*(?:
+    (?P<num>\d+\.\d*(?:[eE][-+]?\d+)?|\d+(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)
+  | (?P<str>'[^']*')
+  | (?P<gcv>@GCV\.\w+)
+  | (?P<arg>@\w+)
+  | (?P<ref>!\w+)
+  | (?P<cst>CST\.\w+)
+  | (?P<id>[A-Za-z_]\w*)
+  | (?P<op>&&|\|\||<>|<=|>=|==|!=|[-+*/%(),<>=!])
+)""", re.X)
+
+
+def tokenize(text):
+    text = text.strip().rstrip(';').strip()
+    pos, out = 0, []
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m or m.end() == pos:
+            if text[pos:].strip() == '':
+                break
+            raise SyntaxError(f'bad token at {pos}: {text[pos:pos + 30]!r} in {text!r}')
+        pos = m.end()
+        kind = m.lastgroup
+        out.append((kind, m.group(kind)))
+    out.append(('end', ''))
+    return out
+
+
+class Parser:
+    """NCalc precedence: || < && < equality/relational < additive < multiplicative < unary."""
+
+    def __init__(self, text):
+        self.t = tokenize(text)
+        self.i = 0
+        self.text = text
+
+    def peek(self):
+        return self.t[self.i]
+
+    def take(self, value=None):
+        tok = self.t[self.i]
+        if value is not None and tok[1] != value:
+            raise SyntaxError(f'expected {value!r}, got {tok!r} in {self.text!r}')
+        self.i += 1
+        return tok
+
+    def parse(self):
+        node = self.orx()
+        if self.peek()[0] != 'end':
+            raise SyntaxError(f'trailing {self.peek()!r} in {self.text!r}')
+        return node
+
+    def orx(self):
+        node = self.andx()
+        while self.peek()[1] in ('||',) or self.peek()[1].lower() == 'or':
+            self.take()
+            node = ('bin', '||', node, self.andx())
+        return node
+
+    def andx(self):
+        node = self.cmp()
+        while self.peek()[1] in ('&&',) or self.peek()[1].lower() == 'and':
+            self.take()
+            node = ('bin', '&&', node, self.cmp())
+        return node
+
+    def cmp(self):
+        node = self.add()
+        while self.peek()[1] in ('=', '==', '!=', '<>', '<', '<=', '>', '>='):
+            op = {'=': '==', '<>': '!='}.get(self.take()[1], self.t[self.i - 1][1])
+            node = ('bin', op, node, self.add())
+        return node
+
+    def add(self):
+        node = self.mul()
+        while self.peek()[1] in ('+', '-'):
+            op = self.take()[1]
+            node = ('bin', op, node, self.mul())
+        return node
+
+    def mul(self):
+        node = self.unary()
+        while self.peek()[1] in ('*', '/', '%'):
+            op = self.take()[1]
+            node = ('bin', op, node, self.unary())
+        return node
+
+    def unary(self):
+        if self.peek()[1] in ('-', '!'):
+            op = self.take()[1]
+            return ('un', op, self.unary())
+        if self.peek()[1].lower() == 'not':
+            self.take()
+            return ('un', '!', self.unary())
+        return self.primary()
+
+    def primary(self):
+        kind, value = self.take()
+        if kind == 'num':
+            return ('num', value)
+        if kind == 'str':
+            return ('str', value[1:-1])
+        if kind == 'gcv':
+            return ('gcv', value[5:])
+        if kind == 'arg':
+            return ('arg', value[1:])
+        if kind == 'ref':
+            return ('ref', value[1:])
+        if kind == 'cst':
+            return ('cst', value[4:])
+        if value == '(':
+            node = self.orx()
+            self.take(')')
+            return node
+        if kind == 'id':
+            if self.peek()[1] == '(':
+                self.take('(')
+                args = []
+                if self.peek()[1] != ')':
+                    args.append(self.orx())
+                    while self.peek()[1] == ',':
+                        self.take(',')
+                        args.append(self.orx())
+                self.take(')')
+                return ('call', value, args)
+            if value.lower() in ('true', 'false'):
+                return ('bool', value.lower())
+            if value in ROW_ARGS:
+                return ('arg', value)
+            raise SyntaxError(f'unknown bare name {value!r} in {self.text!r}')
+        raise SyntaxError(f'unexpected {value!r} in {self.text!r}')
+
+
+FUNCS = {'pow': 'Pow', 'round': 'Round', 'floor': 'Floor', 'max': 'Max', 'min': 'Min', 'abs': 'Abs'}
+
+
+def number(text):
+    if text.startswith('.'):
+        text = '0' + text
+    if text.endswith('.'):
+        text = text + '0'
+    return text
+
+
+def walk(node, visit):
+    visit(node)
+    kind = node[0]
+    if kind == 'bin':
+        walk(node[2], visit)
+        walk(node[3], visit)
+    elif kind == 'un':
+        walk(node[2], visit)
+    elif kind == 'call':
+        for a in node[2]:
+            walk(a, visit)
+
+
+# ───────────────────────────── script writer ─────────────────────────────
+
+class Ctx:
+    """Name resolution of one methodology version."""
+
+    def __init__(self, when, args):
+        self.when = when
+        self.args = args            # legacy @Arg name -> script expression
+        self.consts = {}            # const name -> script declaration
+        self.row_columns = set()
+
+    def const_ref(self, name):
+        values = const_values(name, self.when)
+        if name not in self.consts:
+            if '_GCV_' in name or len(set(values.values())) == 1:
+                self.consts[name] = f'const {name} = {literal(next(iter(values.values())))};'
+            else:
+                body = ', '.join(f'"{k}": {literal(v)}' for k, v in sorted(values.items()))
+                self.consts[name] = f'const {name} = {{ {body} }};'
+        return name if ('_GCV_' in name or len(set(values.values())) == 1) else f'{name}[flare]'
+
+    def arg_ref(self, name):
+        if name in self.args:
+            return self.args[name]
+        self.row_columns.add(name)
+        return f'row.{name}'
+
+
+def literal(raw):
+    v = raw.strip()
+    if v.lower() in ('true', 'false'):
+        return v.lower()
+    try:
+        float(v)
+        return number(v)
+    except ValueError:
+        return '"' + raw.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def emit(node, ctx, refs):
+    kind = node[0]
+    if kind == 'num':
+        return number(node[1])
+    if kind == 'str':
+        return '"' + node[1] + '"'
+    if kind == 'bool':
+        return node[1]
+    if kind == 'gcv':
+        refs['gcv'].add(node[1])
+        return 'GCV_' + node[1]
+    if kind == 'arg':
+        return ctx.arg_ref(node[1])
+    if kind == 'ref':
+        refs['ref'].add(node[1])
+        return node[1]
+    if kind == 'cst':
+        return ctx.const_ref(node[1])
+    if kind == 'un':
+        return f'{node[1]}({emit(node[2], ctx, refs)})'
+    if kind == 'bin':
+        return f'({emit(node[2], ctx, refs)} {node[1]} {emit(node[3], ctx, refs)})'
+    if kind == 'call':
+        name = node[1].lower()
+        args = [emit(a, ctx, refs) for a in node[2]]
+        if name == 'if':
+            if len(args) != 3:
+                raise SyntaxError('if() needs 3 arguments')
+            return f'({args[0]} ? {args[1]} : {args[2]})'
+        if name not in FUNCS:
+            raise SyntaxError(f'function {node[1]} is not ported')
+        return f'{FUNCS[name]}({", ".join(args)})'
+    raise ValueError(node)
+
+
+def chain(names, ctx, gcv_needed):
+    """Formulas reachable from `names`, translated, in dependency order: [(name, script_expr)]."""
+    order, state, texts = [], {}, {}
+
+    def visit(name):
+        if state.get(name) == 2:
+            return
+        if state.get(name) == 1:
+            raise ValueError(f'cycle at {name}')
+        state[name] = 1
+        refs = {'gcv': set(), 'ref': set()}
+        texts[name] = emit(Parser(formula(name, ctx.when)).parse(), ctx, refs)
+        gcv_needed.update(refs['gcv'])
+        for r in sorted(refs['ref']):
+            visit(r)
+        state[name] = 2
+        order.append(name)
+
+    for n in names:
+        visit(n)
+    return [(n, texts[n]) for n in order]
+
+
+def result_formula(prefix, column):
+    if column == 'Density':
+        return f'{prefix}_DensityReport'
+    if column.startswith('FG_') and column.endswith('_tonn'):
+        return f'{prefix}_{column[3:]}'
+    return f'{prefix}_{column}'
+
+
+def outputs_of(prefix, columns, when):
+    found = []
+    for c in columns:
+        n = result_formula(prefix, c)
+        if any(s <= when <= e for s, e, _ in FORMULAS.get(n, [])):
+            found.append((c, n))
+    return found
+
+
+def header(code, when, lines):
+    out = [f'// {code}, methodology version from {when.isoformat()}. GENERATED by tools/flert/gen_flert_methodologies.py from the',
+           '// legacy AF_Formulas/AF_Constants extract (tools/flert/legacy). Do not edit by hand: change the generator and rerun it.']
+    out += [f'// {line}' for line in lines]
+    return out
+
+
+def block(statements, indent):
+    return [(' ' * indent) + s for s in statements]
+
+
+def write_chain(steps, outputs, indent, common):
+    lines = []
+    for name, expr in steps:
+        if name in common:
+            continue
+        lines.append(f'var {name} = {expr};')
+    for column, name in outputs:
+        lines.append(f'output {column} : {unit_of(column)} = {name};')
+    return block(lines, indent)
+
+
+def composition_vars(gcv, prefix_lines):
+    lines = []
+    for x in sorted(gcv):
+        if x == 'Temperature':
+            lines.append('var case_has_no_temperature = REGFIELD(gas_case, "T_C") == null;')
+            lines.append('reject when case_has_no_temperature;')
+            lines.append('var GCV_Temperature = REGFIELD(gas_case, "T_C");')
+        elif x in LEGACY_ZERO:
+            lines.append(f'var GCV_{x} = 0;')
+        else:
+            component = COMPONENT_ALIAS.get(x, x)
+            lines.append(f'var GCV_{x} = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case && ROW.COMPONENT == REGFIND("COMPONENT", "{component}"), ROW.MOL_PCT);')
+    return prefix_lines + lines
+
+
+GUARDS_TAIL = [
+    'var composition_case_not_found = REGCOUNT("STREAM_CASE", ROW.STREAM == gas_stream && {case_cond}) != 1;',
+    'reject when composition_case_not_found;',
+    'var gas_case = REGONE("STREAM_CASE", ROW.STREAM == gas_stream && {case_cond});',
+    'var case_marked_no_composition = REGFIELD(gas_case, "NO_COMPOSITION") == true;',
+    'reject when case_marked_no_composition;',
+    'var case_composition_empty = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case, ROW.MOL_PCT) == 0;',
+    'reject when case_composition_empty;',
+]
+
+
+def sg_script(code, kind, when, subject):
+    """INT_SG / CONT_SG: onshore -> HSE300_*, offshore -> HSE30X_* (both families share Common_WtCi_*)."""
+    on, off = (f'HSE300_{kind}_SG', f'HSE30X_{kind}_SG')
+    ctx = Ctx(when, {})
+    out_on = outputs_of(on, [c for c in SG_RESULT if c not in SG_TEXT_COLUMNS], when)
+    out_off = outputs_of(off, [c for c in SG_RESULT if c not in SG_TEXT_COLUMNS], when)
+
+    if kind == 'Int':
+        notes = ['Row = AF_FlaringsIntermittent_SG event (key EFID); composition: FLERT stream x case on the event end (registry as of).',
+                 'Onshore events: HSE300_Int_SG_* formulas, offshore: HSE30X_Int_SG_*. Legacy text diagnostics (Check1..5, An_*) are',
+                 'not results here. D-580: an event without a unique stream/case or with an empty composition is rejected, not zero.']
+        date = 'EndTime'
+        select = [
+            'var onshore = row.IsOnshore == 1;',
+            'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == row.StreamId && ROW.IS_ONSHORE == onshore) != 1;',
+            'reject when stream_not_found;',
+            'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == row.StreamId && ROW.IS_ONSHORE == onshore);',
+            'var case_name = row.CaseName;',
+        ]
+        case_cond = 'ROW.CASE_NAME == case_name'
+    else:
+        notes = ['Row = AF_FlaringsContinuous day x LP sour analyzer stream (key EFID;DataForJoin = "<column> <stream>").',
+                 'Onshore: stream 317, SOR case, HSE300_Cont_SG_*; D Island: streams 19/21/146 x split, Summer (Apr-Sep) or Winter',
+                 'case, HSE30X_Cont_SG_*. Output FCID = the legacy composition id of the case (legacy parity key).']
+        date = 'StartTime'
+        select = [
+            'var onshore = row.IsOnshore == 1;',
+            'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == row.StreamId) != 1;',
+            'reject when stream_not_found;',
+            'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == row.StreamId);',
+            'var case_fragment = onshore ? "SOR" : (asof.Month >= 4 && asof.Month <= 9 ? "Summer" : "Winter");',
+        ]
+        case_cond = 'CONTAINS(ROW.CASE_NAME, case_fragment)'
+        split = SOUR_SPLIT[when]
+        ctx.consts['sour_split'] = 'const sour_split = { ' + ', '.join(f'"{k}": {v}' for k, v in split.items()) + ' };'
+        ctx.args['Total'] = 'split_total'
+
+    gcv = set()
+    steps_on = chain([n for _, n in out_on], ctx, gcv)
+    steps_off = chain([n for _, n in out_off], ctx, gcv)
+    common = [(n, t) for n, t in steps_on if n.startswith('Common_')]
+    common += [(n, t) for n, t in steps_off if n.startswith('Common_') and n not in dict(common)]
+    common_names = {n for n, _ in common}
+    for n, t in steps_off + steps_on:
+        if n in common_names and dict(common)[n] != t:
+            raise ValueError(f'{n} differs between branches')
+
+    check_columns(code, ctx, subject)
+    lines = header(code, when, notes)
+    lines.append(f'rows from {code};')
+    lines.append(f'registry as of row.{date};')
+    lines += sorted(ctx.consts.values(), key=lambda s: s.split()[1].lower())
+    lines.append('var flare = row.Category;')
+    if kind == 'Cont':
+        lines.append('var split_total = row.Total * sour_split[row.StreamId];')
+    lines += select
+    lines += [g.format(case_cond=case_cond) for g in GUARDS_TAIL]
+    lines = composition_vars(gcv, lines)
+    lines += [f'var {n} = {t};' for n, t in common]
+    if kind == 'Cont':
+        lines.append('output FCID : one = REGFIELD(gas_case, "LEGACY_COMPOSITION_ID");')
+    lines.append('if (onshore) {')
+    lines += write_chain(steps_on, out_on, 4, common_names)
+    lines.append('} else {')
+    lines += write_chain(steps_off, out_off, 4, common_names)
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
+def docvalue(table, row):
+    return f'DOCVALUE("HSE400", "{table}", "{row}")' if row in HSE400_ROWS[table] else '0'
+
+
+def fg_script(code, kind, when, subject):
+    prefix = f'HSE30X_{kind}_FG'
+    ctx = Ctx(when, {})
+    for arg in FG_COMPOSITION:
+        ctx.args[arg] = f'gas_{arg}'
+    for slot in FG_DENSITY_SLOTS:
+        ctx.args[slot] = slot
+    pre = []
+    if code == 'FLERT_CONT_FG':
+        notes = ['Row = AF_FlaringsContinuous day x purge/pilot/sweet-analyzer column (key EFID;DataForJoin = column).',
+                 'Composition: HSE400 document of the project, month of the row, table of the row fuel gas type (FuelType: 1 FG_Internal,',
+                 '2 FG_Makat, 3 FG_HMB, 4 FG_Export, 7 LPG_HMB, 8 LPG_Internal). This FIXES legacy defect D1 for continuous flaring',
+                 '(human decision 09.12, B2): legacy always read FG_Internal. No HSE400 value for the month -> row rejected (no result).']
+        pre.append('var fuel_type = row.FuelType;')
+        pre.append('var fuel_type_unknown = !(fuel_type in (' + ', '.join(str(t) for t, _, _ in FUEL_TYPES) + '));')
+        pre.append('reject when fuel_type_unknown;')
+        for arg, row in FG_COMPOSITION.items():
+            expr = docvalue('FG_Internal', row)
+            for t, table, _ in reversed([x for x in FUEL_TYPES if x[0] != 1]):
+                expr = f'(fuel_type == {t} ? {docvalue(table, row)} : {expr})'
+            pre.append(f'var gas_{arg} = {expr};')
+        for slot in FG_DENSITY_SLOTS:
+            types = [str(t) for t, _, s in FUEL_TYPES if s == slot]
+            pre.append(f'var {slot} = fuel_type in ({", ".join(types)}) ? gas_Density : 0;')
+    else:
+        notes = ['Row = AF_FlaringsIntermittent_FG event (key EFID). Composition: HSE400 document of the project, month of the event,',
+                 'ALWAYS table FG_Internal - legacy defect D1 is reproduced on purpose for intermittent flaring (human decision 09.12,',
+                 'B2: intermittent FG stays 1:1 with legacy). No HSE400 value for the month -> row rejected (no result), as legacy.']
+        if code == 'FLERT_INT_FG_N2':
+            notes = ['Row = AF_FlaringsIntermittent_FG nitrogen event (fluid is not fuel gas, stream Nitrogen; key EFID).',
+                     'D2 (human 09.12: not a defect, kept): the nitrogen tonnage goes to the FG column of the previous fuel gas type; with D1',
+                     'that type is always FG_Internal, so FG_Internal_tonn = FG_Total_tonn = Nitrogen_tonn and the emissions are 0. Legacy',
+                     'computes nitrogen only in a month that has HSE400 composition, so the row is rejected without it, as legacy.']
+        for arg, row in FG_COMPOSITION.items():
+            pre.append(f'var gas_{arg} = {docvalue("FG_Internal", row)};')
+        for slot in FG_DENSITY_SLOTS:
+            pre.append(f'var {slot} = {"gas_Density" if slot == "FG_Internal_Density" else "0"};')
+    pre.append('var hse400_composition_missing = gas_Density == null;')
+    pre.append('reject when hse400_composition_missing;')
+
+    gcv = set()
+    if code == 'FLERT_INT_FG_N2':
+        steps = chain([f'{prefix}_Nitrogen_tonn'], ctx, gcv)
+        outs = [(c, '0') for c in FG_RESULT if not c.startswith('FG_')]
+        outs += [('FG_Makat_tonn', '0'), ('FG_HMB_tonn', '0'), ('FG_Export_tonn', '0'),
+                 ('FG_Internal_tonn', f'{prefix}_Nitrogen_tonn'), ('FG_Total_tonn', f'{prefix}_Nitrogen_tonn')]
+    else:
+        outs = outputs_of(prefix, FG_RESULT, when)
+        steps = chain([n for _, n in outs], ctx, gcv)
+    if gcv:
+        raise ValueError(f'{code}: FG formulas read gas composition {sorted(gcv)}')
+
+    check_columns(code, ctx, subject)
+    lines = header(code, when, notes)
+    lines.append(f'rows from {code};')
+    lines += sorted(ctx.consts.values(), key=lambda s: s.split()[1].lower())
+    lines.append('var flare = row.Category;')
+    lines += pre
+    lines += write_chain(steps, outs, 0, set())
+    return '\n'.join(lines) + '\n'
+
+
+def check_columns(code, ctx, subject):
+    missing = sorted(ctx.row_columns - set(subject['columns']))
+    if missing:
+        raise ValueError(f'{code}: formulas read row columns {missing} that the subject query does not return')
+
+
+GENERATORS = {
+    'FLERT_INT_SG': lambda w, s: sg_script('FLERT_INT_SG', 'Int', w, s),
+    'FLERT_CONT_SG': lambda w, s: sg_script('FLERT_CONT_SG', 'Cont', w, s),
+    'FLERT_INT_FG': lambda w, s: fg_script('FLERT_INT_FG', 'Int', w, s),
+    'FLERT_INT_FG_N2': lambda w, s: fg_script('FLERT_INT_FG_N2', 'Int', w, s),
+    'FLERT_CONT_FG': lambda w, s: fg_script('FLERT_CONT_FG', 'Cont', w, s),
+}
+
+
+def generate():
+    with open(os.path.join(HERE, 'flert-subjects.json'), encoding='utf-8') as f:
+        subjects = json.load(f)['subjects']
+    files = {}
+    for subject in subjects:
+        code = subject['code']
+        texts = [(w, GENERATORS[code](w, subject)) for w in VERSIONS]
+        previous = None
+        for when, text in texts:
+            body = text.split('\n', 2)[2]
+            if previous is not None and body == previous:
+                continue   # same formulas and constants -> no new version
+            previous = body
+            files[f'{code}@{when.isoformat()}.ecrs'] = text
+    return files
+
+
+def main():
+    out = os.path.join(HERE, 'scripts')
+    files = generate()
+    if '--check' in sys.argv:
+        bad = []
+        present = set(os.listdir(out)) if os.path.isdir(out) else set()
+        for name, text in files.items():
+            path = os.path.join(out, name)
+            if not os.path.exists(path) or open(path, encoding='utf-8', newline='').read() != text:
+                bad.append(name)
+        bad += sorted(present - set(files))
+        print('scripts up to date' if not bad else 'scripts differ: ' + ', '.join(bad))
+        return 1 if bad else 0
+    os.makedirs(out, exist_ok=True)
+    for name in os.listdir(out):
+        if name.endswith('.ecrs') and name not in files:
+            os.remove(os.path.join(out, name))
+    for name, text in files.items():
+        with open(os.path.join(out, name), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+    print('\n'.join(f'{n}: {len(t.splitlines())} lines' for n, t in sorted(files.items())))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

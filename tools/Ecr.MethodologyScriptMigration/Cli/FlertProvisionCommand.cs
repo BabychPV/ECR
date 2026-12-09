@@ -1,0 +1,346 @@
+// tools/Ecr.MethodologyScriptMigration/Cli/FlertProvisionCommand.cs
+using System.Globalization;
+using Ecr.Application.Calculations.Scripting;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.MethodologyScriptMigration.Flaring;
+using Ecr.Scripting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Ecr.MethodologyScriptMigration.Cli;
+
+/// <summary>
+/// ✎ integ-flert-methodologies (DESIGN-pi-composition-methodology v2, етап L2): <c>flert-provision</c> — методології факелів
+/// FLERT (<see cref="FlertMethodologies"/>: рушій Script, режим Legacy, версії з 2024-01-01 і 2025-01-01) і суб'єкти розрахунку
+/// над джерелом FLERT. Типово — сухий прогін (усе в транзакції, звіт, відкат); <c>--apply</c> — комміт. Автор — <c>svc-integration</c>.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>Ідемпотентно: методологія за кодом, версія — за датою початку й хешем тексту, суб'єкт — за кодом. Наявне не змінюється;
+/// версія з тією самою датою, але ІНШИМ текстом — конфлікт, нічого не записано (нова редакція — нова дата або руками).</item>
+/// <item>Текст перевіряється тим самим аналізатором, що й редактор, у ЦІЙ базі (довідники складу, одиниці); дозволена лише
+/// діагностика «таблиці <c>rows from</c> немає» — у суб'єкта рядки дає запит джерела, не таблиця шаблону. Решта — відмова.</item>
+/// <item>Виходи й ребра читання довідників пише той самий матеріалізатор, що й збереження скрипта; публікація —
+/// <see cref="Methodology.PublishVersion"/> з <c>testsPassed</c>: доказ — паритет зі старою системою
+/// (<c>FlertParityTests</c>, <c>tools/flert/Compare-FlertParity.ps1</c>), а не золотий набір документа: документа в суб'єкта немає.</item>
+/// <item>Проєкт <c>DOCVALUE</c> (HSE400) для FG — <c>--hse400-project</c> або єдиний проєкт із документом HSE400.</item>
+/// </list>
+/// ⚠ Чому не сід: файли <c>Sql/seed/features</c> лише наповнюють тимчасові таблиці текстів (<c>SeedSplitLayoutTests</c>).
+/// </remarks>
+public static class FlertProvisionCommand
+{
+    /// <summary>Рядок використання.</summary>
+    public const string Usage =
+        "  Ecr.MethodologyScriptMigration flert-provision --connection <рядок> [--data-source FLERT] [--hse400-project <id>] [--apply]   (типово сухий прогін)";
+
+    /// <summary>Причина публікації версій.</summary>
+    public const string Reason = "FLERT flaring methodologies ported from legacy AF_Formulas (integ-flert-methodologies, parity FlertParityTests)";
+
+    /// <summary>Розбирає аргументи й виконує.</summary>
+    /// <param name="args">Аргументи (перший — назва команди).</param>
+    /// <param name="output">Звіт.</param>
+    /// <param name="error">Помилки.</param>
+    /// <param name="ct">Скасування.</param>
+    public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        string? connection = null;
+        var dataSource = "FLERT";
+        int? project = null;
+        var apply = false;
+        string? suffix = null;
+        for (var i = 1; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--connection" when i + 1 < args.Length:
+                    connection = args[++i];
+                    break;
+                case "--data-source" when i + 1 < args.Length:
+                    dataSource = args[++i];
+                    break;
+                case "--hse400-project" when i + 1 < args.Length && int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out var id):
+                    project = id;
+                    i++;
+                    break;
+                case "--apply":
+                    apply = true;
+                    break;
+                case "--code-suffix" when i + 1 < args.Length:   // лише тести: коди зі спільної тестової бази
+                    suffix = args[++i];
+                    break;
+                default:
+                    await error.WriteLineAsync($"Невідомий або неповний параметр: {args[i]}\n{Usage}").ConfigureAwait(false);
+                    return MigrationCli.UsageOrEnvironment;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(connection))
+        {
+            await error.WriteLineAsync("flert-provision потребує --connection.\n" + Usage).ConfigureAwait(false);
+            return MigrationCli.UsageOrEnvironment;
+        }
+
+        await using var provider = SgfProvisionCommand.Build(connection);
+        var report = await ProvisionAsync(provider, new FlertProvisionOptions(dataSource, project, apply, suffix), ct).ConfigureAwait(false);
+        if (report.Refusal is { } refusal)
+        {
+            await error.WriteLineAsync("flert-provision: REFUSED — nothing written. " + refusal).ConfigureAwait(false);
+            return MigrationCli.UsageOrEnvironment;
+        }
+
+        await output.WriteLineAsync(apply ? "flert-provision: APPLIED (committed)." : "flert-provision: DRY RUN — nothing written (rolled back).")
+            .ConfigureAwait(false);
+        foreach (var line in report.Lines)
+        {
+            await output.WriteLineAsync(line).ConfigureAwait(false);
+        }
+
+        await output.WriteLineAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Created: methodologies {report.Methodologies}, versions {report.Versions}, subjects {report.Subjects}."))
+            .ConfigureAwait(false);
+        return MigrationCli.Ok;
+    }
+
+    /// <summary>Провізія в одній транзакції; без <see cref="FlertProvisionOptions.Apply"/> — відкат.</summary>
+    /// <param name="provider">Сервіси (<see cref="SgfProvisionCommand.Build"/>).</param>
+    /// <param name="options">Параметри.</param>
+    /// <param name="ct">Скасування.</param>
+    public static async Task<FlertProvisionReport> ProvisionAsync(IServiceProvider provider, FlertProvisionOptions options, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(options);
+        await using var scope = provider.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<EcrDbContext>();
+
+        var source = await db.DataSources.AsNoTracking()
+            .Where(s => s.Code == options.DataSource)
+            .Select(s => new { s.Id, s.Transport })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (source is null)
+        {
+            return FlertProvisionReport.Refused($"Data source «{options.DataSource}» not found (ext.DataSource): create the FLERT source first.");
+        }
+
+        if (source.Transport != ExternalTransport.Sql)
+        {
+            return FlertProvisionReport.Refused($"Data source «{options.DataSource}» is {source.Transport}, the FLERT subject queries need Sql.");
+        }
+
+        var project = options.Hse400Project ?? await Hse400ProjectAsync(db, ct).ConfigureAwait(false);
+        if (project is null)
+        {
+            return FlertProvisionReport.Refused("HSE400 project not found or ambiguous: pass --hse400-project <id> (fuel gas composition, DOCVALUE).");
+        }
+
+        if (!await db.Projects.AsNoTracking().AnyAsync(p => p.Id == project, ct).ConfigureAwait(false))
+        {
+            return FlertProvisionReport.Refused(string.Create(CultureInfo.InvariantCulture, $"Project {project} not found."));
+        }
+
+        var userId = await db.Users.AsNoTracking()
+            .Where(u => u.UserName == IntegrationActor.UserName)
+            .Select(u => u.Id)
+            .FirstAsync(ct).ConfigureAwait(false);
+        using var author = await services.GetRequiredService<IntegrationActor>().EnterAsync(ct).ConfigureAwait(false);
+        var clock = services.GetRequiredService<IClock>();
+        var analyzer = services.GetRequiredService<ScriptAnalyzer>();
+        var materializer = services.GetRequiredService<ScriptMaterializer>();
+        var report = new FlertProvisionReport();
+        try
+        {
+            await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                async tx =>
+                {
+                    foreach (var subject in FlertMethodologies.Subjects)
+                    {
+                        var code = options.Suffix is null ? subject.Code : $"{subject.Code}_{options.Suffix}";
+                        var refusal = await ProvisionSubjectAsync(
+                                db, analyzer, materializer, clock, report, subject, code, source.Id, subject.UsesHse400 ? project : null, userId, tx)
+                            .ConfigureAwait(false);
+                        if (refusal is not null)
+                        {
+                            report.Refusal = refusal;
+                            throw new DryRunRollback();
+                        }
+                    }
+
+                    if (!options.Apply)
+                    {
+                        throw new DryRunRollback();
+                    }
+                },
+                ct).ConfigureAwait(false);
+        }
+        catch (DryRunRollback)
+        {
+            // Сухий прогін або відмова: транзакцію відкочено навмисно, звіт уже є.
+        }
+
+        return report;
+    }
+
+    private static async Task<string?> ProvisionSubjectAsync(
+        EcrDbContext db,
+        ScriptAnalyzer analyzer,
+        ScriptMaterializer materializer,
+        IClock clock,
+        FlertProvisionReport report,
+        FlertSubject subject,
+        string code,
+        int sourceId,
+        int? project,
+        int userId,
+        CancellationToken ct)
+    {
+        var methodology = await db.Methodologies.Include(m => m.Versions)
+            .FirstOrDefaultAsync(m => m.Code == code, ct).ConfigureAwait(false);
+        if (methodology is null)
+        {
+            methodology = new Methodology(EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = subject.Name }));
+            methodology.SetKind(MethodologyKind.Bespoke);
+            methodology.SetGroup(FlertMethodologies.Group);
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            report.Methodologies++;
+            report.Lines.Add($"{code}: methodology created");
+        }
+
+        foreach (var script in FlertMethodologies.VersionsOf(subject.Code))
+        {
+            var hash = ScriptCompiler.Hash(script.Text);
+            var same = methodology.Versions.FirstOrDefault(v => v.IsPublished && v.EffectiveFrom == script.EffectiveFrom);
+            if (same is not null)
+            {
+                if (same.ScriptHash is { } existing && existing.AsSpan().SequenceEqual(hash))
+                {
+                    report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: unchanged (version {same.Version})");
+                    continue;
+                }
+
+                return $"{code}: a published version from {script.EffectiveFrom:yyyy-MM-dd} ({same.Version}) has another text; not replaced.";
+            }
+
+            var number = string.Create(CultureInfo.InvariantCulture, $"{methodology.Versions.Count + 1}.0");
+            var version = new MethodologyVersion(methodology.Id, number, CalculationLevel.Configuration, userId, clock.UtcNow, MethodologyEngine.Script);
+            version.SetModes(NumericMode.Legacy, CalendarMode.Actual, TraceLevel.Off);
+            methodology.AddVersion(version);
+
+            var analysis = await analyzer.AnalyzeAsync(script.Text, methodology, version, ct).ConfigureAwait(false);
+            var blocking = analysis.Diagnostics.Where(d => !IsSubjectRowsTable(d, subject.Code)).ToList();
+            if (blocking.Count > 0 || analysis.Compilation.Script is not { } compiled || analysis.Environment is not { } environment)
+            {
+                return $"{code} from {script.EffectiveFrom:yyyy-MM-dd}: script diagnostics: "
+                       + string.Join("; ", blocking.Take(5).Select(d => $"{d.Line}:{d.Column} {d.Code} {d.Message}"));
+            }
+
+            version.SetScript(script.Text, hash);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await materializer.MaterializeAsync(version.Id, methodology.Id, compiled, environment, new ScriptMaterializeOptions(Publish: false), ct)
+                .ConfigureAwait(false);
+            methodology.PublishVersion(version, userId, Reason, script.EffectiveFrom, testsPassed: true, clock.UtcNow);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            report.Versions++;
+            report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: version {number} published ({compiled.Outputs.Count} outputs)");
+        }
+
+        if (await db.CalcSubjects.AsNoTracking().AnyAsync(s => s.Code == code, ct).ConfigureAwait(false))
+        {
+            report.Lines.Add($"{code}: calc subject exists (not changed)");
+            return null;
+        }
+
+        db.CalcSubjects.Add(new CalcSubject(
+            code, subject.Name, sourceId, subject.Query, subject.Key, subject.Date, methodology.Id, subject.Grain, project));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        report.Subjects++;
+        report.Lines.Add(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{code}: calc subject created ({subject.Grain}, key {subject.Key}, date {subject.Date}{(project is { } p ? $", HSE400 project {p}" : string.Empty)})"));
+        return null;
+    }
+
+    /// <summary>«Таблиці немає» саме для <c>rows from &lt;код суб'єкта&gt;</c>: рядки суб'єкта дає запит джерела.</summary>
+    private static bool IsSubjectRowsTable(ScriptDiagnostic diagnostic, string subjectCode)
+        => diagnostic.Code == ScriptDiagnosticCodes.UnknownTable
+           && diagnostic.Message.Contains($"'{subjectCode}'", StringComparison.Ordinal);
+
+    /// <summary>Єдиний проєкт із документом шаблону HSE400 (свій шаблон документа або основний шаблон проєкту); інакше <c>null</c>.</summary>
+    private static async Task<int?> Hse400ProjectAsync(EcrDbContext db, CancellationToken ct)
+    {
+        var template = await db.Templates.AsNoTracking().Where(t => t.Code == "HSE400").Select(t => (int?)t.Id).FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (template is null)
+        {
+            return null;
+        }
+
+        var byDocument = db.Documents.AsNoTracking().Where(d => d.TemplateId == template).Select(d => d.ProjectId);
+        var byProject = from p in db.Projects.AsNoTracking()
+                        join v in db.TemplateVersions.AsNoTracking() on p.TemplateVersionId equals v.Id
+                        where v.TemplateId == template
+                        select p.Id;
+        var projects = await byDocument.Union(byProject).Distinct().Take(2).ToListAsync(ct).ConfigureAwait(false);
+        return projects.Count == 1 ? projects[0] : null;
+    }
+
+    private sealed class DryRunRollback : Exception
+    {
+        public DryRunRollback()
+            : base("dry run")
+        {
+        }
+
+        public DryRunRollback(string message)
+            : base(message)
+        {
+        }
+
+        public DryRunRollback(string message, Exception inner)
+            : base(message, inner)
+        {
+        }
+    }
+}
+
+/// <summary>Параметри <c>flert-provision</c>.</summary>
+/// <param name="DataSource">Код джерела FLERT (<c>ext.DataSource</c>).</param>
+/// <param name="Hse400Project">Проєкт HSE400; <c>null</c> — знайти єдиний.</param>
+/// <param name="Apply">Записати.</param>
+/// <param name="Suffix">Лише тести: суфікс кодів методологій і суб'єктів.</param>
+public sealed record FlertProvisionOptions(string DataSource, int? Hse400Project, bool Apply, string? Suffix = null);
+
+/// <summary>Звіт <c>flert-provision</c>.</summary>
+public sealed class FlertProvisionReport
+{
+    /// <summary>Рядки звіту.</summary>
+    public List<string> Lines { get; } = [];
+
+    /// <summary>Створено методологій.</summary>
+    public int Methodologies { get; set; }
+
+    /// <summary>Опубліковано версій.</summary>
+    public int Versions { get; set; }
+
+    /// <summary>Створено суб'єктів.</summary>
+    public int Subjects { get; set; }
+
+    /// <summary>Чому нічого не записано; <c>null</c> — провізія пройшла.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Відмова до транзакції.</summary>
+    /// <param name="reason">Причина.</param>
+    public static FlertProvisionReport Refused(string reason) => new() { Refusal = reason };
+}
