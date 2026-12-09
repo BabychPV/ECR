@@ -501,7 +501,7 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
       const state = (await activeTab.textContent()) ?? '';
       if (!/Submitted|Approved/.test(state)) return;
 
-      const reopen = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+      const reopen = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
       await expect(reopen, 'у шапці немає кнопки повернення в роботу').toBeVisible({
         timeout: 10_000,
       });
@@ -516,7 +516,7 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
         .getByRole('textbox', { name: /Reason|Причина/i })
         .fill('e2e: повернення базової лінії стенда');
 
-      const confirm = dialog.getByRole('button', { name: /Return for edits|Повернути/i });
+      const confirm = dialog.getByRole('button', { name: /Reopen for edits|Повернути/i });
       await confirm.focus();
       const reopened = waitForWrite(page, 'POST', 'reopen');
       await page.keyboard.press('Enter');

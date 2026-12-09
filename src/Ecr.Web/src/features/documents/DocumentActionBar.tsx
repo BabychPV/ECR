@@ -6,7 +6,7 @@ import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type Sheet
 import { Hint } from '@/shared/ui/Hint';
 import type { DocumentLock } from './documentLock';
 import { DocumentSheetBanner } from './DocumentSheetBanner';
-import { YearMonthsStatus } from './YearMonthsStatus';
+import { DocumentSaveState } from './DocumentSaveState';
 import { DocumentToolbar } from './DocumentToolbar';
 // ⛔ Статично, НЕ `lazy()`: ▾ і «Next to submit: …» розширюють групу дій, і з лінивим чанком вона
 // переносилась на другий рядок через ~0,5 с ПІСЛЯ появи «Подати», зсуваючи «More» під курсором. Клік,
@@ -14,8 +14,10 @@ import { DocumentToolbar } from './DocumentToolbar';
 // відкривалось (e2e-stand 39994116932, 40023308269 — «Edit access» не з'являвся 45 с). Модуль — кілька
 // сотень байтів із `Menu`/`Button`/`Text`, що вже в чанку маршруту (`D-132`).
 import { DecisionPeriodPicker } from './DecisionPeriodPicker';
-import { ActionMonthPicker } from './ActionMonthPicker';
 import { useActionMonth } from './useActionMonth';
+import { FactLabel, IdleNoteText, MonthHead, MonthStrip, NextStepLine, StatusLegend } from './header/DocumentHeadParts';
+import { idleNoteOf, nextStepOf } from './header/monthStatus';
+import { headSlotRef } from './header/headSlots';
 import { SubmitPeriodPicker } from './SubmitPeriodPicker';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
@@ -77,6 +79,8 @@ interface DocumentActionBarProps {
   readonly decideMonth?: number | null;
   /** ✎ D-6: `?decide` застосовано (чи аркуш змінився) — сторінка прибирає його з адреси. */
   readonly onDecideConsumed?: () => void;
+  /** ✎ B143 (B75): шаблон без подання й затвердження — чипа стану й рядка процесу немає («Nothing to do»). */
+  readonly workflowOff?: boolean;
 }
 
 /**
@@ -119,6 +123,7 @@ export function DocumentActionBar({
   yearLayout = false,
   decideMonth = null,
   onDecideConsumed,
+  workflowOff = false,
 }: DocumentActionBarProps): JSX.Element {
   // ✎ perf-live-doc96 (бюджет D-132): пункти «More» від лінивого `DocumentMenuActionsHost` сторінки — після переданих.
   const publishedItems = useDocumentMenuItems();
@@ -171,6 +176,32 @@ export function DocumentActionBar({
       }
     : { submit: actions.submit, approve: actions.approve, reject: actions.reject, reopen: actions.reopen, recall: actions.recall };
   const labelPeriod = (key: number | null): number | null => (month.active ? null : key);
+
+  /*
+   * ✎ doc-header-redesign (макет v5): шапка показує ОДИН місяць — вибраний у смужці (річний документ) чи період сторінки — і
+   * його стан. Немає місяця з діями цієї людини — місяць, про який доти казав банер (найраніший поданий, далі затверджений,
+   * `monthBanner`), інакше період сторінки, якщо він серед місяців, інакше перший. Стан — лише з відповіді сервера
+   * (`monthColumns`), до неї — невідомий (`null`).
+   */
+  const shownMonth: number | null = month.active
+    ? (month.selected ??
+      actions.monthBanner?.periodKey ??
+      (actions.monthStates.some((m) => m.periodKey === periodKey) ? periodKey : (actions.monthStates[0]?.periodKey ?? null)))
+    : periodKey;
+  const shownStatus: string | null = month.active
+    ? (actions.monthStates.find((m) => m.periodKey === shownMonth)?.status ?? null)
+    : state;
+  const headActions = { submit: eff.submit !== null, decide: eff.approve !== null || eff.reject !== null, reopen: eff.reopen !== null };
+  const nextStep = actionsPending ? null : nextStepOf(shownStatus, headActions, workflowOff);
+  const idleNote = actionsPending ? null : idleNoteOf(shownStatus, headActions, workflowOff);
+  // «Submitted … by …» / «Approved … by …» — про місяць шапки (річний документ), а не про найраніший поданий.
+  const factTarget = !yearLayout
+    ? undefined
+    : !month.active
+      ? actions.monthBanner
+      : shownMonth !== null && (shownStatus === 'Submitted' || shownStatus === 'Approved')
+        ? { periodKey: shownMonth, state: shownStatus as 'Submitted' | 'Approved', canDecide: headActions.decide }
+        : null;
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
@@ -350,71 +381,22 @@ export function DocumentActionBar({
 
   return (
     <>
+      <div className="ecr-doc-head" data-testid="document-head" data-year-layout={month.active || undefined}>
       <DocumentToolbar
         status={
           <>
+            {/* ✎ doc-header-redesign (макет v5, рядок 1): «<Month YYYY>» + чип стану місяця (стала ширина), далі — аркуш. */}
+            {shownMonth !== null && !workflowOff && <MonthHead periodKey={shownMonth} status={shownStatus} />}
             {status}
-            {/* ✎ DOCUX L4 (Q2, Q3): стан розрахунку — один чип у рядку стану (актуально / застаріло · Recalculate / у черзі /
-                рахується / збій · Retry; закриті місяці — сіра довідка). Стан — `GET …/calc-status` (сервер), до відповіді — картка. */}
-            <Suspense fallback={null}>
-              <CalcStatusChip
-                documentId={documentId}
-                periodKey={periodKey}
-                card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
-                issues={calcIssues}
-                issuesPending={calcIssuesPending}
-                local={{
-                  running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
-                  queued: actions.recalculate?.queued === true,
-                  failed: actions.recalculate?.failed ?? null,
-                }}
-                recalculate={
-                  actions.recalculate === null
-                    ? null
-                    : { run: actions.recalculate.run, loading: actions.recalculate.loading, blockedReason: actions.recalculate.blockedReason }
-                }
-              />
-            </Suspense>
-            {/* ✎ DOCUX L8 (Q7): «Submitted / Approved … by …» — чип у рядку стану (пояснення — ⓘ), а не банер під ним. */}
-            <DocumentSheetBanner
-                  part="chips"
-                  documentId={documentId}
-                  periodKey={periodKey}
-                  sheetCode={sheetCode}
-                  sheetCopyId={sheetCopyId}
-                  state={state}
-                  lock={lock}
-                  // ✎ D-6: річна розкладка — банер місяця (поданий / затверджений), а не «увесь аркуш»; якірний Rejected — свій.
-                  monthTarget={yearLayout ? actions.monthBanner : undefined}
-                  canDecide={actions.approve !== null || actions.reject !== null}
-                  recalculatedAfterSubmission={recalculatedAfterSubmission}
-                  periodAction={periodAction}
-                  yearLayout={yearLayout}
-                />
-            {/* ✎ submitted-months AC-2: річний аркуш — місяці за станами, а не один якір і не найгірший стан року. */}
-            {yearLayout && <YearMonthsStatus months={actions.monthStates} />}
-            {/* Задача експорту триває — «Building…» тут, поруч зі станом. */}
-            {canExport && startExport.mounted && (
-              <Suspense fallback={null}>
-                <ExportButton
-                  documentId={documentId}
-                  periodKey={periodKey}
-                  language={language}
-                  withTrigger={false}
-                  startRef={startExport.ref}
-                />
-              </Suspense>
-            )}
           </>
         }
         more={items}
         primary={primary}
         pending={actionsPending}
+        fixedActions
       >
-        {/* ✎ P-1204-ACTION-BAR-A: спершу місяць (із станом текстом), далі — лише його дії. */}
-        {month.active && month.selected !== null && (
-          <ActionMonthPicker months={actions.monthStates} selected={month.selected} onSelect={month.choose} />
-        )}
+        {/* ✎ doc-header-redesign (макет v5): дії над місяцем немає — словами, чого чекаємо (у межах того самого блоку). */}
+        {idleNote !== null && <IdleNoteText note={idleNote} />}
 
         {validateVisible && validateButton}
 
@@ -450,6 +432,79 @@ export function DocumentActionBar({
           </>
         )}
       </DocumentToolbar>
+
+      {/* ✎ doc-header-redesign (макет v5, рядок 2): факти лише з даних сервера — хто/коли подав чи затвердив (журнал переходів),
+          останній розрахунок (`calc-status`), збереження; праворуч — смужка місяців (вибір місяця замість меню «Month: …»). */}
+      <div className="ecr-doc-head-row2" data-testid="document-facts-row">
+        <div className="ecr-doc-facts" data-testid="document-facts">
+          <DocumentSheetBanner
+            part="chips"
+            documentId={documentId}
+            periodKey={periodKey}
+            sheetCode={sheetCode}
+            sheetCopyId={sheetCopyId}
+            state={state}
+            lock={lock}
+            monthTarget={factTarget}
+            canDecide={actions.approve !== null || actions.reject !== null}
+            recalculatedAfterSubmission={recalculatedAfterSubmission}
+            periodAction={periodAction}
+            yearLayout={yearLayout}
+          />
+          {/* ✎ DOCUX L4 (Q2, Q3): стан розрахунку — один чип (актуально / застаріло · Recalculate / у черзі / рахується / збій ·
+              Retry; закриті місяці — сіра довідка). Стан — `GET …/calc-status` (сервер), до відповіді — картка. */}
+          <Suspense fallback={null}>
+            <CalcStatusChip
+              documentId={documentId}
+              periodKey={periodKey}
+              card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
+              issues={calcIssues}
+              issuesPending={calcIssuesPending}
+              label={t('document.facts.lastCalculation')}
+              local={{
+                running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
+                queued: actions.recalculate?.queued === true,
+                failed: actions.recalculate?.failed ?? null,
+              }}
+              recalculate={
+                actions.recalculate === null
+                  ? null
+                  : { run: actions.recalculate.run, loading: actions.recalculate.loading, blockedReason: actions.recalculate.blockedReason }
+              }
+            />
+          </Suspense>
+          <span className="ecr-doc-fact">
+            <FactLabel>{t('document.facts.changes')}</FactLabel>
+            <DocumentSaveState readOnly={readOnly} periodKey={periodKey} />
+          </span>
+          {/* Задача експорту триває — «Building…» тут, поруч зі станом. */}
+          {canExport && startExport.mounted && (
+            <Suspense fallback={null}>
+              <ExportButton
+                documentId={documentId}
+                periodKey={periodKey}
+                language={language}
+                withTrigger={false}
+                startRef={startExport.ref}
+              />
+            </Suspense>
+          )}
+        </div>
+        {month.active && <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={month.choose} />}
+      </div>
+
+      {/* ✎ doc-header-redesign (макет v5, рядок 3, стала висота): «Your decision» / «Next step» / «Nothing to do»; легенда кольорів. */}
+      <div className="ecr-doc-head-row3" data-testid="document-next-row">
+        <NextStepLine step={nextStep} issues={calcIssues} />
+        {month.active && <StatusLegend />}
+        {/* ✎ doc-header-redesign: «Document header» (згорнута) і «Issues · Discussion · History» — праворуч у цьому ряду
+            (порталом власників, `headSlots.ts`), а не окремим рядком над сіткою; місце інспектора — сталої ширини. */}
+        <div className="ecr-head-tools" data-testid="document-head-tools">
+          <div className="ecr-head-tools-header" ref={headSlotRef.header} />
+          <div className="ecr-head-tools-inspector" ref={headSlotRef.inspector} />
+        </div>
+      </div>
+      </div>
 
       {/* ⛔ `F-18`: ЧОМУ тут нічого не змінити — одразу під рядком дій, до
           будь-якої сітки; ✎ UI-26: для поданого, затвердженого й

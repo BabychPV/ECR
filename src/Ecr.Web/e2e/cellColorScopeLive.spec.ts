@@ -467,14 +467,14 @@ async function makeSheetEditable(page: Page): Promise<void> {
   const state = (await activeTab.textContent()) ?? '';
   if (!/Submitted|Approved/.test(state)) return;
 
-  const reopen = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+  const reopen = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
   await expect(reopen, 'у шапці немає кнопки повернення в роботу').toBeVisible({ timeout: 10_000 });
   await reopen.click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog, 'діалог причини не відкрився').toBeVisible({ timeout: 10_000 });
   await dialog.getByRole('textbox', { name: /Reason|Причина/i }).fill('e2e: cellColorScope, повернення базової лінії');
-  await dialog.getByRole('button', { name: /Return for edits|Повернути/i }).click();
+  await dialog.getByRole('button', { name: /Reopen for edits|Повернути/i }).click();
 
   await expect(activeTab, 'аркуш не повернувся в Draft').toContainText('Draft', { timeout: 15_000 });
 }

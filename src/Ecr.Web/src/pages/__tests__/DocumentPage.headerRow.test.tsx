@@ -31,7 +31,9 @@ afterEach(() => {
 });
 
 describe('DocumentPage: шапка документа в одному рядку з Issues (AC-4)', () => {
-  it('згорнута шапка і кнопки інспектора — в одному рядку [data-doc-headrow], шапка ліворуч', async () => {
+  // ✎ doc-header-redesign: той самий рядок тепер — ряд «Next step» шапки (`document-head-tools` праворуч), окремого
+  // рядка `[data-doc-headrow]` над сіткою для них немає (він лишається лише для розгорнутої шапки).
+  it('згорнута шапка і кнопки інспектора — праворуч у ряду «Next step» шапки, шапка ліворуч від кнопок', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -84,19 +86,22 @@ describe('DocumentPage: шапка документа в одному рядку
     const toggle = await screen.findByTestId('document-header-toggle', {}, { timeout: SlowEnvTimeout });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     const panel = await screen.findByTestId('document-header-panel', {}, { timeout: SlowEnvTimeout });
+
+    const tools = await screen.findByTestId('document-head-tools', {}, { timeout: SlowEnvTimeout });
+    // Кнопки інспектора — лінивий чанк: спершу на своєму місці, щойно є місце в шапці — порталом у нього.
     const triggerGroup = await waitFor(
       () => {
-        const found = document.querySelector<HTMLElement>('[data-inspector-triggers]');
+        const found = tools.querySelector<HTMLElement>('[data-inspector-triggers]');
         expect(found).not.toBeNull();
         return found as HTMLElement;
       },
       { timeout: SlowEnvTimeout },
     );
-
-    const row = panel.parentElement as HTMLElement;
-    expect(row.hasAttribute('data-doc-headrow')).toBe(true);
-    expect(triggerGroup.parentElement).toBe(row);
+    expect(tools.contains(screen.getByTestId('document-header-toggle'))).toBe(true);
+    expect(screen.getByTestId('document-next-row').contains(tools)).toBe(true);
+    // Тіло шапки — у рядку під шапкою документа; згорнуте — рядок без видимого вмісту.
+    expect((panel.parentElement as HTMLElement).hasAttribute('data-doc-headrow')).toBe(true);
     // Шапка ліворуч (раніше в DOM), кнопки праворуч.
-    expect(panel.compareDocumentPosition(triggerGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('document-header-toggle').compareDocumentPosition(triggerGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, SlowEnvTimeout);
 });

@@ -1,0 +1,538 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * ✎ doc-header-redesign AC-0 / AC-4 / AC-5 (картка `doc-header-redesign`, макет v5; людина 09.12: «при перемиканні місяців не має
+ * нічого дергатися коли додаються кнопки») на РЕАЛЬНОМУ стенді (workflow `e2e-stand`, `grep: docHeadGeometry`).
+ *
+ * Документ «рік» (`YearWithMonthColumns`, минулий рік — усі місяці відкриті), стани місяців: січень — затверджено, лютий —
+ * подано, березень — повернуто, квітень–грудень — чернетка. Дві ролі:
+ *  - погоджувач (`e2e-admin`: `Document.ApproveAny`, `Document.Reopen`, подає теж);
+ *  - власник (новий користувач, грант `Submit` на проєкт, без права погодження).
+ * На 1366×768 і 1600×900 перемикання всіх 12 місяців смужкою: блок дій (x, y, ширина, висота), рядок «Next step» і верх сітки
+ * зсуваються ≤ 1 px; кнопки міняються лише ВСЕРЕДИНІ блоку. Висота шапки (верх рядка дій → верх сітки) — у виводі (AC-4).
+ * Знімки (1366/1600 × light/dark) — у `DOCWF_SHOTS` або `test-results/doc-head-shots` (артефакт workflow).
+ *
+ * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard).
+ */
+test.describe.configure({ mode: 'serial', timeout: 600_000 });
+
+const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+const OwnerPassword = 'E2E-Head0wner-Work-2026!';
+const OwnerIssued = 'E2E-Head0wner-2026!';
+const Widths = [
+  { width: 1366, height: 768 },
+  { width: 1600, height: 900 },
+] as const;
+const ShotsDir = process.env['DOCWF_SHOTS'] ?? 'test-results/doc-head-shots';
+
+async function ok<T>(response: APIResponse, what: string): Promise<T> {
+  const body = await response.text();
+  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
+
+  return (body.length > 0 ? JSON.parse(body) : {}) as T;
+}
+
+function column(ordinal: number, header: string, dataType: 'String' | 'Decimal', month: number | null): Record<string, unknown> {
+  return {
+    headerL10n: { en: header },
+    ordinal,
+    dataType,
+    isRequired: false,
+    isReadOnly: false,
+    isHidden: false,
+    precision: dataType === 'Decimal' ? 18 : null,
+    scale: dataType === 'Decimal' ? 2 : null,
+    defaultValue: null,
+    displayFormat: null,
+    lookupFilter: null,
+    lookupRegistryDefId: null,
+    styleId: null,
+    unitId: null,
+    ...(month === null ? {} : { isMonthColumn: true, monthNumber: month }),
+  };
+}
+
+interface Arranged {
+  readonly documentId: number;
+  readonly anchor: number;
+  readonly year: number;
+  readonly sheetDefId: number;
+  readonly projectId: number;
+  readonly ownerUserName: string;
+  /** ✎ рев'ю #1083: місячний документ того ж року — лютий поданий, березень — чернетка. */
+  readonly monthlyDocumentId: number;
+}
+
+async function signedIn(browser: Browser, userName: string, password: string): Promise<BrowserContext> {
+  const context = await browser.newContext();
+  const login = await context.request.post('/api/v1/login/local', { data: { userName, password } });
+  expect(login.ok(), `вхід ${userName}: ${String(login.status())}`).toBe(true);
+
+  return context;
+}
+
+/** Шаблон (рік — `YearWithMonthColumns`, інакше місячний), проєкт минулого року, документ; таблиці всіх 12 місяців створено. */
+async function arrangeDocument(
+  request: APIRequestContext,
+  stamp: string,
+  year: number,
+  yearly: boolean,
+): Promise<{ documentId: number; projectId: number; sheetDefId: number }> {
+
+  const template = await ok<{ templateId: number }>(
+    await request.post('/api/v1/templates', { data: { code: `E2EHead${yearly ? 'Y' : 'M'}${stamp}`, nameL10n: { en: `E2E doc head ${stamp}` } } }),
+    'шаблон',
+  );
+  const version = await ok<{ versionId: number }>(
+    await request.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }),
+    'версія',
+  );
+  const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  if (yearly) await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'розкладка «рік»');
+  await ok(
+    await request.put(`${base}/sheets/S1`, { data: { nameL10n: { en: 'Year sheet' }, ordinal: 1, isMandatory: true, isVisible: true, sheetGroup: null } }),
+    'аркуш S1',
+  );
+  const table = await ok<{ id: number }>(
+    await request.put(`${base}/sheets/S1/tables/T1`, {
+      data: {
+        nameL10n: { en: yearly ? 'Year table' : 'Month table' },
+        ordinal: 0,
+        layoutKind: yearly ? 'MonthsInColumns' : 'Static',
+        rowMode: 'Dynamic',
+        maxDynamicRows: 20,
+      },
+    }),
+    'таблиця T1',
+  );
+  const columns: [string, Record<string, unknown>][] = yearly
+    ? [
+        ['NAME', column(0, 'Name', 'String', null)],
+        ...Array.from({ length: 12 }, (_, i): [string, Record<string, unknown>] => [
+          `M${String(i + 1).padStart(2, '0')}`,
+          column(i + 1, `Month ${String(i + 1).padStart(2, '0')}`, 'Decimal', i + 1),
+        ]),
+      ]
+    : [
+        ['NAME', column(0, 'Name', 'String', null)],
+        ['VAL', column(1, 'Value', 'Decimal', null)],
+      ];
+  for (const [code, body] of columns) {
+    await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець T1.${code}`);
+  }
+  await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: геометрія шапки документа' } }), 'публікація');
+
+  const policy = await ok<{ id: number }>(
+    await request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2EHeadP${yearly ? 'Y' : 'M'}${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
+    }),
+    'політика періодів',
+  );
+  const project = await ok<{ projectId: number }>(
+    await request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy',
+        code: `E2EHeadPrj${yearly ? 'Y' : 'M'}${stamp}`, nameL10n: { en: `E2E doc head ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
+        templateVersionId: version.versionId, periodPolicyId: policy.id, year,
+      },
+    }),
+    'проєкт',
+  );
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація');
+
+  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await request.get(`${base}/structure`), 'структура');
+  const sheetDefId = structure.sheets.find((s) => s.code === 'S1')?.id ?? 0;
+  const document = await ok<{ documentId: number }>(
+    await request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: version.versionId },
+    }),
+    'документ',
+  );
+  for (let m = 1; m <= 12; m += 1) {
+    await ok(await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(year * 100 + m)}`), `таблиці ${String(m)}`);
+  }
+
+  return { documentId: document.documentId, projectId: project.projectId, sheetDefId };
+}
+
+/**
+ * Документ «рік»: Jan — Approved, Feb — Submitted, Mar — Rejected, решта — Draft. ✎ рев'ю #1083: і місячний документ —
+ * лютий поданий (погоджувач бачить «Return for edits: <місяць>» + «Approve: <місяць>»), березень — чернетка (власник).
+ */
+async function arrange(browser: Browser, request: APIRequestContext): Promise<Arranged> {
+  const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
+  const year = new Date().getUTCFullYear() - 1;
+  const yearDoc = await arrangeDocument(request, stamp, year, true);
+  const monthDoc = await arrangeDocument(request, stamp, year, false);
+  const document = { documentId: yearDoc.documentId };
+  const project = { projectId: yearDoc.projectId };
+  const sheetDefId = yearDoc.sheetDefId;
+  for (const m of [1, 2]) {
+    await ok(
+      await request.post(`/api/v1/documents/${String(monthDoc.documentId)}/submit`, { data: { sheetDefId: monthDoc.sheetDefId, periodKey: year * 100 + m } }),
+      `подання місячного документа ${String(m)}`,
+    );
+  }
+  const docApi = `/api/v1/documents/${String(document.documentId)}`;
+
+  // Стани місяців: Jan — Approved, Feb — Submitted, Mar — Rejected (повернуто з причиною).
+  for (const m of [1, 2, 3]) {
+    await ok(await request.post(`${docApi}/submit`, { data: { sheetDefId, periodKey: year * 100 + m } }), `подання ${String(m)}`);
+  }
+  await ok(await request.post(`${docApi}/approve`, { data: { sheetDefId, periodKey: year * 100 + 1, approved: true, reason: null } }), 'затвердження січня');
+  await ok(
+    await request.post(`${docApi}/approve`, { data: { sheetDefId, periodKey: year * 100 + 3, approved: false, reason: 'e2e: виправити березень' } }),
+    'повернення березня',
+  );
+
+  // Власник: роль без права погодження, грант `Submit` на цей проєкт.
+  const roleCode = `E2EHeadOwner${stamp}`;
+  const role = await ok<{ roleId: number }>(
+    await request.post('/api/v1/roles', { data: { code: roleCode, nameL10n: { en: 'E2E doc head owner' }, permissionCodes: ['Document.View', 'Document.Create'] } }),
+    'роль власника',
+  );
+  const current = await request.get(`/api/v1/roles/${String(role.roleId)}/grants`);
+  const etag = current.headers()['etag'];
+  if (etag === undefined) throw new Error('GET /roles/{id}/grants returned no ETag');
+  await ok(
+    await request.put(`/api/v1/roles/${String(role.roleId)}/grants`, {
+      headers: { 'If-Match': etag },
+      data: {
+        grants: [project.projectId, monthDoc.projectId].map((resourceId) => ({ resourceKind: 'Project', resourceId, level: 'Submit', isDeny: false })),
+      },
+    }),
+    'грант власника',
+  );
+  const ownerUserName = `e2e-head-${stamp.toLowerCase()}`;
+  await ok(
+    await request.post('/api/v1/users', {
+      data: { userName: ownerUserName, provider: 'Local', sid: null, displayName: 'E2E head owner', initialPassword: OwnerIssued, roleCodes: [roleCode] },
+    }),
+    'користувач-власник',
+  );
+  const first = await signedIn(browser, ownerUserName, OwnerIssued);
+  try {
+    await ok(await first.request.post('/api/v1/auth/change-password', { data: { currentPassword: OwnerIssued, newPassword: OwnerPassword } }), 'пароль власника');
+  } finally {
+    await first.close();
+  }
+
+  return {
+    documentId: document.documentId,
+    anchor: year * 100 + 1,
+    year,
+    sheetDefId,
+    projectId: project.projectId,
+    ownerUserName,
+    monthlyDocumentId: monthDoc.documentId,
+  };
+}
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+async function boxOf(page: Page, testId: string): Promise<Box> {
+  const box = await page.getByTestId(testId).first().boundingBox();
+  if (box === null) throw new Error(`${testId}: немає на екрані`);
+
+  return box;
+}
+
+const gridTop = async (page: Page): Promise<number> => (await page.locator('revo-grid').first().boundingBox())?.y ?? Number.NaN;
+
+const spread = (values: readonly number[]): number => Math.max(...values) - Math.min(...values);
+
+/**
+ * ✎ рев'ю #1083: жодна дія шапки не обрізана — для КОЖНОЇ кнопки/посилання блоку дій і місця кнопок інспектора: прямокутник
+ * усередині свого блоку й вікна, а підпис (кнопка й нащадки з `overflow` ≠ visible) не ширший за видиму частину. Повертає
+ * перелік проблем (порожній — усе видно).
+ */
+async function clippedActions(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const viewport = document.documentElement.clientWidth;
+    const blocks: [string, Element | null][] = [
+      ['actions', document.querySelector('[data-testid="document-actions"]')],
+      ['inspector', document.querySelector('[data-testid="document-next-row"] .ecr-head-tools-inspector')],
+    ];
+    for (const [name, block] of blocks) {
+      if (block === null) continue;
+      const outer = block.getBoundingClientRect();
+      if (outer.left < -0.5 || outer.right > viewport + 0.5) problems.push(`${name}: блок поза вікном`);
+      for (const element of Array.from(block.querySelectorAll('button, a'))) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        const label = (element.textContent ?? '').trim() || (element.getAttribute('aria-label') ?? '?');
+        if (rect.left < outer.left - 0.5 || rect.right > outer.right + 0.5) problems.push(`${name}: «${label}» за межами блоку`);
+        if (rect.left < -0.5 || rect.right > viewport + 0.5) problems.push(`${name}: «${label}» за межами вікна`);
+        for (const node of [element, ...Array.from(element.querySelectorAll('*'))]) {
+          const html = node as HTMLElement;
+          if (getComputedStyle(html).overflowX === 'visible') continue;
+          if (html.scrollWidth > html.clientWidth + 1) problems.push(`${name}: «${label}» обрізано (${String(html.scrollWidth)} > ${String(html.clientWidth)})`);
+        }
+      }
+    }
+    return problems;
+  });
+}
+
+async function setLanguage(page: Page, language: string | null): Promise<void> {
+  const response =
+    language === null
+      ? await page.request.delete('/api/v1/me/preferences/language')
+      : await page.request.put('/api/v1/me/preferences/language', { data: JSON.stringify(language), headers: { 'Content-Type': 'application/json' } });
+  expect([200, 204, 404], `мова профілю: ${String(response.status())}`).toContain(response.status());
+}
+
+/** Відкрити місячний документ на періоді й дочекатися дій. */
+async function openMonthly(page: Page, documentId: number, periodKey: number): Promise<void> {
+  await page.goto(`/documents/${String(documentId)}?periodKey=${String(periodKey)}`);
+  await expect(page.getByTestId('document-actions'), 'рядка дій немає').toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', String(periodKey), { timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+}
+
+async function shots(page: Page, name: string): Promise<void> {
+  mkdirSync(ShotsDir, { recursive: true });
+  const html = page.locator('html');
+  const original = await html.getAttribute('data-mantine-color-scheme');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.evaluate((value) => document.documentElement.setAttribute('data-mantine-color-scheme', value), scheme);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(ShotsDir, `${name}-${scheme}.png`) });
+  }
+  await page.evaluate((value) => document.documentElement.setAttribute('data-mantine-color-scheme', value ?? 'light'), original);
+}
+
+/** Відкрити документ і дочекатися сітки та дій (скелет дій зник). */
+async function openDocument(page: Page, arranged: Arranged): Promise<void> {
+  await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.anchor)}`);
+  await expect(page.locator('revo-grid').first(), 'сітка не з’явилась').toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId('document-actions'), 'рядка дій немає').toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+  await page.waitForTimeout(1_500);
+}
+
+let arranged: Arranged;
+
+test.beforeAll(async ({ browser }) => {
+  const admin = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    arranged = await arrange(browser, admin.request);
+  } finally {
+    await admin.close();
+  }
+});
+
+for (const role of ['approver', 'owner'] as const) {
+  test(`docHeadGeometry: ${role} — 12 months at 1366 and 1600: actions block, Next step and grid top move ≤ 1 px (AC-0)`, async ({ browser }) => {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      for (const size of Widths) {
+        await page.setViewportSize(size);
+        await openDocument(page, arranged);
+
+        // AC-4: висота шапки до першого перемикання — у вивід (порівняння до/після змін).
+        const toolbarTop = (await boxOf(page, 'document-toolbar')).y;
+        const top = await gridTop(page);
+        console.log(`[docHead] ${role} ${String(size.width)}: toolbar top ${toolbarTop.toFixed(1)}, grid top ${top.toFixed(1)}, header ${(top - toolbarTop).toFixed(1)} px`);
+        await shots(page, `${role}-${String(size.width)}`);
+
+        // ⛔ Рядок, що падає ДО зміни: смужки місяців не було (меню «Month: …»).
+        const strip = page.getByTestId('document-month-strip');
+        await expect(strip, 'смужка місяців').toBeVisible({ timeout: 30_000 });
+
+        const samples: { month: number; actions: Box; next: Box; grid: number; buttons: string }[] = [];
+        for (let m = 1; m <= 12; m += 1) {
+          const key = String(arranged.year * 100 + m);
+          const button = strip.locator(`[data-action-month="${key}"]`);
+          await button.click();
+          await expect(button).toHaveAttribute('aria-pressed', 'true');
+          await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key);
+          await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
+          await page.waitForTimeout(400);
+          // Кнопки інспектора — у ряду «Next step»; жодна дія не обрізана (кожна кнопка, рев'ю #1083).
+          await expect(page.locator('[data-testid="document-next-row"] [data-inspector-triggers]')).toBeVisible();
+          expect(await clippedActions(page), `${role} ${String(size.width)} місяць ${key}`).toEqual([]);
+          samples.push({
+            month: m,
+            actions: await boxOf(page, 'document-actions'),
+            next: await boxOf(page, 'document-next-step'),
+            grid: await gridTop(page),
+            buttons: (await page.getByTestId('document-actions').locator('button, [data-testid="document-idle-note"]').allInnerTexts()).join(' · '),
+          });
+        }
+        for (const s of samples) {
+          console.log(
+            `[docHead] ${role} ${String(size.width)} m${String(s.month)}: actions ${s.actions.x.toFixed(1)},${s.actions.y.toFixed(1)} ${s.actions.width.toFixed(1)}×${s.actions.height.toFixed(1)}; next y ${s.next.y.toFixed(1)} h ${s.next.height.toFixed(1)}; grid ${s.grid.toFixed(1)}; [${s.buttons}]`,
+          );
+        }
+
+        const where = `${role} @ ${String(size.width)}`;
+        expect(spread(samples.map((s) => s.actions.x)), `${where}: блок дій зсувається по x`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.actions.y)), `${where}: блок дій зсувається по y`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.actions.width)), `${where}: ширина блоку дій змінюється`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.actions.height)), `${where}: висота блоку дій змінюється`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.next.y)), `${where}: рядок «Next step» зсувається`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.next.height)), `${where}: висота рядка «Next step» змінюється`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.grid)), `${where}: верх сітки зсувається`).toBeLessThanOrEqual(1);
+        // Сторінка без горизонтальної прокрутки (UX-чекліст, 1366 і 1600).
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${where}: горизонтальна прокрутка`).toBeLessThanOrEqual(0);
+
+        // Випадок людини (AC-0): Jan → Feb → Dec — кнопки міняються лише всередині блоку.
+        for (const m of [1, 2, 12]) {
+          await strip.locator(`[data-action-month="${String(arranged.year * 100 + m)}"]`).click();
+          await page.waitForTimeout(400);
+          await shots(page, `${role}-${String(size.width)}-m${String(m).padStart(2, '0')}`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('docHeadGeometry: approver — the approve / return / reopen actions work from the new header (AC-2)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openDocument(page, arranged);
+    const strip = page.getByTestId('document-month-strip');
+    const month = (m: number): string => String(arranged.year * 100 + m);
+
+    // Лютий поданий: «Your decision», Approve + «Return for edits».
+    await strip.locator(`[data-action-month="${month(2)}"]`).click();
+    await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision');
+    await expect(page.getByTestId('document-reject')).toHaveText('Return for edits');
+    await page.getByTestId('document-approve').click();
+    const approveDialog = page.getByRole('dialog');
+    await approveDialog.getByRole('button', { name: /^Approve$/ }).click();
+    await expect(strip.locator(`[data-action-month="${month(2)}"]`)).toHaveAttribute('data-month-status', 'Approved', { timeout: 30_000 });
+
+    // Затверджений лютий: «Reopen for edits» з причиною → чернетка.
+    await expect(page.getByTestId('document-reopen')).toHaveText('Reopen for edits', { timeout: 30_000 });
+    await page.getByTestId('document-reopen').click();
+    const reopenDialog = page.getByRole('dialog');
+    await reopenDialog.getByRole('textbox').fill('e2e: повернути лютий');
+    await reopenDialog.getByRole('button', { name: /^Reopen for edits$/ }).click();
+    await expect(strip.locator(`[data-action-month="${month(2)}"]`)).toHaveAttribute('data-month-status', 'Draft', { timeout: 30_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('docHeadGeometry: owner — submit from the new header; Submitted month waits for the approver (AC-2)', async ({ browser }) => {
+  const context = await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+  try {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openDocument(page, arranged);
+    const strip = page.getByTestId('document-month-strip');
+    const april = String(arranged.year * 100 + 4);
+
+    await strip.locator(`[data-action-month="${april}"]`).click();
+    await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'next');
+    const submit = page.getByTestId('document-submit');
+    await expect(submit).toHaveAttribute('data-period-key', april, { timeout: 30_000 });
+    await submit.click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Submit$/ }).click();
+    await expect(strip.locator(`[data-action-month="${april}"]`)).toHaveAttribute('data-month-status', 'Submitted', { timeout: 30_000 });
+    await expect(page.getByTestId('document-idle-note')).toHaveAttribute('data-idle-note', 'waitingApprover', { timeout: 30_000 });
+    await expect(page.getByTestId('document-approve')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('docHeadGeometry: monthly document — month and status in the header, no month strip (AC-5)', async ({ browser }) => {
+  const documentId = process.env['ECR_E2E_DOCUMENT'] ?? '';
+  const periodKey = process.env['ECR_E2E_PERIOD'] ?? '';
+  expect(documentId, 'ECR_E2E_DOCUMENT (стенд)').not.toBe('');
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const size of Widths) {
+      await page.setViewportSize(size);
+      await page.goto(`/documents/${documentId}?periodKey=${periodKey}`);
+      await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+      await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', periodKey, { timeout: 30_000 });
+      await expect(page.getByTestId('document-month-strip')).toHaveCount(0);
+      await expect(page.getByTestId('document-next-step')).toBeVisible();
+      await page.waitForTimeout(1_000);
+      expect(await clippedActions(page), `місячний стенда ${String(size.width)}`).toEqual([]);
+      await shots(page, `monthly-${String(size.width)}`);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('docHeadGeometry: approver on a monthly Submitted sheet and owner on Draft — no action is clipped (review #1083)', async ({ browser }) => {
+  const february = arranged.year * 100 + 2;
+  const march = arranged.year * 100 + 3;
+  const approver = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await approver.newPage();
+    for (const size of Widths) {
+      await page.setViewportSize(size);
+      await openMonthly(page, arranged.monthlyDocumentId, february);
+      await expect(page.getByTestId('document-approve'), 'погоджувач без «Approve»').toBeVisible();
+      await expect(page.getByTestId('document-reject'), 'погоджувач без «Return for edits»').toBeVisible();
+      expect(await clippedActions(page), `погоджувач, місячний Submitted, ${String(size.width)}`).toEqual([]);
+      await shots(page, `approver-monthly-submitted-${String(size.width)}`);
+    }
+  } finally {
+    await approver.close();
+  }
+
+  const owner = await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+  try {
+    const page = await owner.newPage();
+    for (const size of Widths) {
+      await page.setViewportSize(size);
+      await openMonthly(page, arranged.monthlyDocumentId, march);
+      await expect(page.getByTestId('document-submit'), 'власник без «Submit»').toBeVisible();
+      expect(await clippedActions(page), `власник, місячний Draft, ${String(size.width)}`).toEqual([]);
+      await shots(page, `owner-monthly-draft-${String(size.width)}`);
+    }
+  } finally {
+    await owner.close();
+  }
+});
+
+for (const language of ['ru', 'kz'] as const) {
+  test(`docHeadGeometry: ${language} at 1366 — yearly and monthly approver, nothing clipped (review #1083)`, async ({ browser }) => {
+    const context = await signedIn(browser, Admin.userName, Admin.password);
+    const page = await context.newPage();
+    await setLanguage(page, language);
+    try {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await openDocument(page, arranged);
+      const strip = page.getByTestId('document-month-strip');
+      for (const m of [1, 2, 3, 4]) {
+        await strip.locator(`[data-action-month="${String(arranged.year * 100 + m)}"]`).click();
+        await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
+        await page.waitForTimeout(400);
+        expect(await clippedActions(page), `${language} рік, місяць ${String(m)}`).toEqual([]);
+      }
+      await shots(page, `approver-year-${language}-1366`);
+      await openMonthly(page, arranged.monthlyDocumentId, arranged.year * 100 + 2);
+      expect(await clippedActions(page), `${language} місячний Submitted`).toEqual([]);
+      await shots(page, `approver-monthly-submitted-${language}-1366`);
+    } finally {
+      await setLanguage(page, null);
+      await context.close();
+    }
+  });
+}

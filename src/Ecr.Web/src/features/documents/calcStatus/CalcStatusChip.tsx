@@ -29,6 +29,8 @@ interface CalcStatusChipProps {
    * бути), тому чип «актуально» мовчить, доки відповідь не прийшла. Стани «застаріло / у черзі / помилка» — правдиві й без неї.
    */
   readonly issuesPending?: boolean;
+  /** ✎ doc-header-redesign (макет v5): підпис факту перед чипом («Last calculation:»); немає чипа — немає й підпису. */
+  readonly label?: string;
 }
 
 const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
@@ -81,6 +83,7 @@ export function CalcStatusChip({
   recalculate,
   issues = false,
   issuesPending = false,
+  label: heading,
 }: CalcStatusChipProps): JSX.Element | null {
   const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
   // Пояснення — опис чипа (`aria-describedby`), не частина назви: «Recalculate» лишається назвою лише кнопки дії.
@@ -158,6 +161,11 @@ export function CalcStatusChip({
       data-calc-issues={withIssues || undefined}
       aria-live="polite"
     >
+      {heading !== undefined && (
+        <Text span size="xs" c="dimmed" className="ecr-fact-label">
+          {heading}
+        </Text>
+      )}
       {label !== null && (
         <Popover position="bottom-start" withArrow shadow="md" width={360} disabled={detail === null}>
           <Popover.Target>

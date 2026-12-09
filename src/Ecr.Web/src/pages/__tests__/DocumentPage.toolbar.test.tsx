@@ -260,7 +260,7 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
   );
 
   it(
-    'експорт і подання в роботі не додають рядку дій елементів; «Building…» — у стані ліворуч',
+    'експорт і подання в роботі не додають рядку дій елементів; «Building…» — у рядку фактів',
     async () => {
       show(AllRights);
       const row = await actionsRow();
@@ -269,7 +269,8 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
       fireEvent.click(within(row).getByRole('button', More));
       fireEvent.click(await screen.findByRole('menuitem', { name: '⟦document.exportFormatCsv⟧' }));
 
-      const status = screen.getByTestId('document-status');
+      // ✎ doc-header-redesign: «Building…» — у рядку фактів шапки (поруч зі «Changes:»), а не в стані рядка дій.
+      const status = screen.getByTestId('document-facts');
       await waitFor(() =>
         expect(status.querySelector('[data-export-state]')?.getAttribute('data-export-state')).toBe('running'),
       );

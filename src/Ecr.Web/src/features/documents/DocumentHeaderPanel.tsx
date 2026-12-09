@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { createPortal } from 'react-dom';
+import { useHeadSlot } from './header/headSlots';
 import {
   Alert,
   Badge,
@@ -385,6 +387,8 @@ export function DocumentHeaderPanel({
   periodKey,
 }: DocumentHeaderPanelProps): JSX.Element | null {
   const queryClient = useQueryClient();
+  // ✎ doc-header-redesign: згорнута «Document header» — кнопкою в ряду «Next step» шапки; тіло розгортається тут.
+  const toggleSlot = useHeadSlot('header');
   // ✎ RC16-Z35: поля, з яких людина вже пішла (blur) — помилка «обов'язкове» з'являється після цього.
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const markTouched = (code: string): void =>
@@ -1056,33 +1060,37 @@ export function DocumentHeaderPanel({
     );
   }
 
+  const toggle = (
+    <Title order={2} size="h4">
+      <UnstyledButton
+        aria-expanded={expanded}
+        aria-controls={bodyId}
+        aria-disabled={mustStayOpen || undefined}
+        onClick={() => {
+          if (!mustStayOpen) setOpened((value) => !value);
+        }}
+        data-testid="document-header-toggle"
+        style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--mantine-spacing-xs)', maxWidth: '100%' }}
+      >
+        <span aria-hidden="true" style={{ display: 'inline-block', width: '1em' }}>
+          {expanded ? '▾' : '▸'}
+        </span>
+        <span>{t('document.header.title')}</span>
+        {!expanded && summary.length > 0 && (
+          <Text component="span" size="sm" c="dimmed" fw={400} truncate="end" data-testid="document-header-summary">
+            {`· ${summary.join(' · ')}`}
+          </Text>
+        )}
+      </UnstyledButton>
+    </Title>
+  );
+
   return (
     <Stack gap="xs" data-testid="document-header-panel" data-expanded={expanded}>
       {/* ⚠ Кнопка всередині заголовка (шаблон «акордеон»): читалка чує рівень
           заголовка й стан «згорнуто/розгорнуто». Під час `mustStayOpen`
           кнопка не згортає — `aria-disabled` і пояснення в підсумку. */}
-      <Title order={2} size="h4">
-        <UnstyledButton
-          aria-expanded={expanded}
-          aria-controls={bodyId}
-          aria-disabled={mustStayOpen || undefined}
-          onClick={() => {
-            if (!mustStayOpen) setOpened((value) => !value);
-          }}
-          data-testid="document-header-toggle"
-          style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--mantine-spacing-xs)', maxWidth: '100%' }}
-        >
-          <span aria-hidden="true" style={{ display: 'inline-block', width: '1em' }}>
-            {expanded ? '▾' : '▸'}
-          </span>
-          <span>{t('document.header.title')}</span>
-          {!expanded && summary.length > 0 && (
-            <Text component="span" size="sm" c="dimmed" fw={400} truncate="end" data-testid="document-header-summary">
-              {`· ${summary.join(' · ')}`}
-            </Text>
-          )}
-        </UnstyledButton>
-      </Title>
+      {toggleSlot === null ? toggle : createPortal(toggle, toggleSlot)}
 
       <Collapse in={expanded} id={bodyId}>
         <Stack gap="xs">{body}</Stack>

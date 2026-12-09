@@ -6,7 +6,7 @@ import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
  * ✎ submitted-months AC-2/AC-3 (card `integ-submitted-months-view`) на РЕАЛЬНОМУ стенді (`tools/e2e-stand.ps1 -Grep
  * submittedMonthsView`, workflow `e2e-stand`) — два браузерні контексти одного користувача, документ «рік»
  * (`YearWithMonthColumns`, минулий рік: усі місяці відкриті):
- *  - AC-2: рядок стану називає місяці за станами («Submitted: January–March · Draft: April–December»), а не один якір;
+ *  - AC-2: місяці за станами (✎ doc-header-redesign: смужка шапки, стан у aria-label), а не один якір;
  *  - AC-3: інше вікно подало місяць раніше — друге вікно, натиснувши «Подати», бачить «This month is already
  *    submitted» (не «Only a draft or rejected sheet…»), а рядок стану сам показує новий місяць; ще один місяць,
  *    поданий у чужому вікні, з'являється в рядку без дій (опитування станів усіх місяців, до ~30 с).
@@ -151,8 +151,16 @@ test.describe('submittedMonthsView: місяці за станами й пода
       const page = await windowB.newPage();
       await page.setViewportSize({ width: 1920, height: 1080 });
       await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.anchor)}`);
-      const line = page.getByTestId('year-months-status');
-      await expect(line, 'рядок місяців за станами').toHaveText(/Submitted: January.{1,3}March · Draft: April.{1,3}December/, { timeout: 90_000 });
+      // ✎ doc-header-redesign: стани місяців — смужка шапки (стан словом в aria-label кожного місяця), а не рядок-зведення.
+      const strip = page.getByTestId('document-month-strip');
+      const statesOf = async (): Promise<string> =>
+        (await strip.locator('[data-action-month]').evaluateAll((items) => items.map((item) => item.getAttribute('data-month-status') ?? '?'))).join(',');
+      const expected = (submitted: number): string => Array.from({ length: 12 }, (_, i) => (i < submitted ? 'Submitted' : 'Draft')).join(',');
+      await expect.poll(statesOf, { message: 'смужка місяців за станами', timeout: 90_000 }).toBe(expected(3));
+      await expect(strip.locator(`[data-action-month="${String(Math.trunc(arranged.anchor / 100) * 100 + 1)}"]`)).toHaveAttribute(
+        'aria-label',
+        /January \d{4} — Submitted/,
+      );
 
       // AC-3: поки вікно B показує «квітень — чернетка», вікно А подає квітень.
       // ✎ P-1204-ACTION-BAR-A: дії — лише над ВИБРАНИМ місяцем (за замовчуванням — найстаріший, що чекає: квітень уже
@@ -163,12 +171,12 @@ test.describe('submittedMonthsView: місяці за станами й пода
       await submitAndConfirm(page, submit);
       await expect(page.getByText('This month is already submitted', { exact: false }).first(), 'зрозуміла відмова').toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/Only a draft or rejected sheet/)).toHaveCount(0);
-      // Без F5: рядок стану показує і квітень.
-      await expect(line).toHaveText(/Submitted: January.{1,3}April · Draft: May.{1,3}December/, { timeout: 30_000 });
+      // Без F5: смужка показує і квітень.
+      await expect.poll(statesOf, { timeout: 30_000 }).toBe(expected(4));
 
-      // Місяць, поданий у чужому вікні, з'являється в рядку й без жодної дії (опитування станів усіх місяців, 30 с).
+      // Місяць, поданий у чужому вікні, з'являється в смужці й без жодної дії (опитування станів усіх місяців, 30 с).
       await submitMonth(5);
-      await expect(line).toHaveText(/Submitted: January.{1,3}May · Draft: June.{1,3}December/, { timeout: 75_000 });
+      await expect.poll(statesOf, { timeout: 75_000 }).toBe(expected(5));
     } finally {
       await windowA.close();
       await windowB.close();

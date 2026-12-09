@@ -41,3 +41,24 @@
     text-overflow: ellipsis;
   }
 }
+
+/*
+ * ✎ doc-header-redesign AC-4: шапка документа (три ряди макета v5) не вища за дотеперішню. Над нею стояли ДВА проміжки —
+ * `mb="md"` заголовка сторінки (`PageHeader`) і проміжок `Stack` сторінки (24 px, e2e 48298050906: заголовок до 100, шапка з
+ * 124). Тут шапка (і її скелет до чанка — без стрибка при завантаженні) підтягується на `md`: лишається один проміжок.
+ */
+@media (min-width: 1181px) {
+  .ecr-doc-head,
+  [data-document-action-bar-pending] {
+    margin-top: calc(-1 * var(--mantine-spacing-md));
+  }
+}
+
+/*
+ * ✎ doc-header-redesign: кнопки інспектора й згорнута «Document header» — у ряду «Next step» шапки; рядок тут лишається для
+ * РОЗГОРНУТОЇ шапки документа. Порожній (нічого видимого) — без висоти й без власного проміжку `Stack` сторінки.
+ */
+.ecr-doc-headrow:not(:has([data-expanded='true'], [data-inspector-triggers], [data-testid='document-header-toggle'])) {
+  height: 0;
+  margin-top: calc(-1 * var(--stack-gap, var(--mantine-spacing-md)));
+}

@@ -108,8 +108,7 @@ div.ecr-doc-actions {
   /* ✎ ux-typing-1366 (live b60, 1366 px): поріг 800 -> 900 px - на 1366 стан був ~810 px, і «Tables wit…», «Submitted: Jan…» стояли
      обрізаними впритул до чипів; відсутність краща за уламок, повні підсумки - у шапці й інспекторі. */
   @container doc-status (max-width: 900px) {
-    div.ecr-doc-status > [data-testid='document-progress'],
-    div.ecr-doc-status > [data-testid='year-months-status'] {
+    div.ecr-doc-status > [data-testid='document-progress'] {
       display: none;
     }
   }
@@ -122,8 +121,7 @@ div.ecr-doc-actions {
     flex-shrink: 0;
   }
 
-  div.ecr-doc-status > [data-testid='document-progress'],
-  div.ecr-doc-status > [data-testid='year-months-status'] {
+  div.ecr-doc-status > [data-testid='document-progress'] {
     flex: 0 1000 auto;
     min-width: 0;
     overflow: hidden;
