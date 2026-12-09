@@ -97,6 +97,75 @@ export function isAttribute(item: SourceCatalogItem): boolean {
   return item.kind === 'Attribute';
 }
 
+/**
+ * PI-FLOW-A (`D-597`): види позицій каталогу. Плаский каталог дає лише `Element`/`Attribute`; ієрархічний
+ * PI SQL Client — ще шаблони елементів, атрибути шаблону, вʼюхи й шаблони подій (Q1 людини 09.12).
+ */
+export type CatalogKind =
+  | 'ElementTemplate'
+  | 'TemplateAttribute'
+  | 'TemplateView'
+  | 'EventTemplate'
+  | 'Element'
+  | 'Attribute';
+
+const KnownKinds: readonly string[] = [
+  'ElementTemplate',
+  'TemplateAttribute',
+  'TemplateView',
+  'EventTemplate',
+  'Element',
+  'Attribute',
+];
+
+/** Вид позиції; невідомий рядок від сервера читається як елемент (так було до PI-FLOW-A). */
+export function catalogKind(item: SourceCatalogItem): CatalogKind {
+  return KnownKinds.includes(item.kind) ? (item.kind as CatalogKind) : 'Element';
+}
+
+/** Чи має позиція дочірній рівень («Open»): шаблон елементів або елемент зі шляхом. */
+export function isNavigable(item: SourceCatalogItem): boolean {
+  const kind = catalogKind(item);
+
+  return (kind === 'ElementTemplate' || kind === 'Element') && item.path !== null && item.path.length > 0;
+}
+
+/**
+ * Чи можна позицію завести сутністю збору зараз (PI-FLOW-A).
+ *
+ * ⚠ Атрибут шаблону й вʼюха — не адреси збору, доки немає читання за шаблоном / з вʼюх (PI-FLOW-C): заведена
+ * сутність «успішно» збирала б нуль точок. Шаблон елементів — лише «Open».
+ */
+export function isChoosable(item: SourceCatalogItem): boolean {
+  const kind = catalogKind(item);
+
+  return kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate';
+}
+
+/**
+ * Ключі підпису й підказки виду в каталозі рядків.
+ *
+ * ⚠ Літерали, а не `piflow.kind.${kind}`: сторожі каталогу рядків шукають ключ як рядок у коді.
+ */
+const KindKeys: Readonly<Record<CatalogKind, { readonly label: string; readonly hint: string }>> = {
+  ElementTemplate: { label: 'piflow.kindElementTemplate', hint: 'piflow.kindElementTemplateHint' },
+  TemplateAttribute: { label: 'piflow.kindTemplateAttribute', hint: 'piflow.kindTemplateAttributeHint' },
+  TemplateView: { label: 'piflow.kindTemplateView', hint: 'piflow.kindTemplateViewHint' },
+  EventTemplate: { label: 'piflow.kindEventTemplate', hint: 'piflow.kindEventTemplateHint' },
+  Element: { label: 'piflow.kindElement', hint: 'piflow.kindElementHint' },
+  Attribute: { label: 'piflow.kindAttribute', hint: 'piflow.kindAttributeHint' },
+};
+
+/** Ключ підпису виду. */
+export function catalogKindKey(kind: CatalogKind): string {
+  return KindKeys[kind].label;
+}
+
+/** Ключ підказки, що означає вид. */
+export function catalogKindHintKey(kind: CatalogKind): string {
+  return KindKeys[kind].hint;
+}
+
 /** Підпис позиції: опис із джерела, а якщо його немає — ім'я. */
 export function catalogLabel(item: SourceCatalogItem): string {
   return item.displayName !== null && item.displayName.length > 0 ? item.displayName : item.code;

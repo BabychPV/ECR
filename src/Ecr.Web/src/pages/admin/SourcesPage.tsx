@@ -17,6 +17,7 @@ import { ListPage } from '@/shared/ui/ListPage';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
+import { sourceEntityLabel } from '@/features/integration/sourceEntityKind';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
 
 // ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
@@ -165,10 +166,11 @@ export function SourcesPage(): JSX.Element {
               key: 'entity',
               label: t('sources.entity'),
               minWidth: 220,
-              sortValue: (source) => source.displayName ?? source.code,
+              sortValue: (source) => sourceEntityLabel(source),
               render: (source) => (
                 <>
-                  {source.displayName ?? source.code}
+                  {/* PI-FLOW-A: атрибут — з власником (`елемент › атрибут`), а не голе ім'я. */}
+                  {sourceEntityLabel(source)}
                   {!source.isActive && (
                     <Badge ml="xs" size="xs" variant="outline" color="gray">
                       {t('sources.inactive')}

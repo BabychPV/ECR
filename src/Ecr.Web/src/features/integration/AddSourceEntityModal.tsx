@@ -1,17 +1,59 @@
 import { useState, type JSX } from 'react';
-import { Anchor, Badge, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Modal,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import type { components } from '@/api/schema';
 import {
+  catalogKind,
+  catalogKindHintKey,
+  catalogKindKey,
   catalogLabel,
   fetchSourceCatalog,
-  isAttribute,
+  isChoosable,
+  isNavigable,
   type SourceCatalogItem,
 } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { Hint } from '@/shared/ui/Hint';
+import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { createSourceEntity, SourceEntitiesQueryKey } from './sourceEntityApi';
+
+type RegistrySourceKind = components['schemas']['RegistrySourceKind'];
+
+/** Рівень стежки каталогу: шлях для сервера й підпис для людини. */
+interface TrailStep {
+  readonly path: string;
+  readonly label: string;
+}
+
+/**
+ * Значок «ⓘ» з підказкою (PI-FLOW-A, AC-5): кожен елемент вікна пояснено ru/en/kz.
+ *
+ * ⚠ `Hint focusable`, а не `title`: `title` недосяжний з клавіатури й на дотику.
+ */
+export function InfoMark({ hint, name }: { readonly hint: string; readonly name: string }): JSX.Element {
+  return (
+    <Hint label={hint} focusable>
+      <Text component="span" size="xs" c="dimmed" aria-label={name} data-info-mark="">
+        ⓘ
+      </Text>
+    </Hint>
+  );
+}
 
 /**
  * Форма «Додати сутність збору» (`ФВ-13.11`, `ФВ-13.13`).
@@ -20,10 +62,14 @@ import { createSourceEntity, SourceEntitiesQueryKey } from './sourceEntityApi';
  * вписаний руками, відрізняється від справжнього одним символом рівно тоді,
  * коли це найважче помітити, — і збір за ним «успішно» віддає нуль точок.
  *
+ * ✎ PI-FLOW-A (`D-597`, колега людини 09.12): «Вибрано» — угорі, закріплене, з видом, ланцюгом власників і шляхом
+ * (раніше — під списком, і показувало ім'я елемента `0001` замість атрибута); пошук у гілці (раніше `search: ''`);
+ * вибір «хто master» (External/Hybrid/Local; раніше завжди `null`); стежка підписана іменами, а не технічними шляхами;
+ * кожен вид позиції і кожен елемент вікна має підказку; після «Add» — «що далі».
+ *
  * ⚠ Не `PiAfCatalogPicker` із мапінгу: той завершує вибір лише АТРИБУТОМ (поле
- * мапінгу), а сутність збору — це найчастіше ЕЛЕМЕНТ AF. Тут обрати можна будь-
- * яку позицію, а в елемент — ще й зайти. Кеш сторінок каталогу спільний із
- * тим переглядачем (той самий ключ і та сама форма даних).
+ * мапінгу), а сутність збору — це найчастіше ЕЛЕМЕНТ AF. Кеш сторінок каталогу
+ * спільний із тим переглядачем (той самий ключ і та сама форма даних).
  */
 export function AddSourceEntityModal({
   dataSourceId,
@@ -38,11 +84,14 @@ export function AddSourceEntityModal({
 }): JSX.Element {
   const queryClient = useQueryClient();
 
-  /** Шлях поточного рівня; порожній стек — корінь каталогу. */
-  const [trail, setTrail] = useState<readonly string[]>([]);
+  /** Стежка поточного рівня; порожня — корінь каталогу. */
+  const [trail, setTrail] = useState<readonly TrailStep[]>([]);
   const [chosen, setChosen] = useState<SourceCatalogItem | null>(null);
+  const [search, setSearch] = useState('');
+  const [sourceKind, setSourceKind] = useState<RegistrySourceKind>('External');
+  const term = useDebouncedFilter(search.trim());
 
-  const path = trail.length === 0 ? null : (trail[trail.length - 1] ?? null);
+  const path = trail.length === 0 ? null : (trail[trail.length - 1]?.path ?? null);
 
   const create = useMutation({
     // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
@@ -53,59 +102,145 @@ export function AddSourceEntityModal({
         code: item.code,
         displayName: item.displayName,
         entityPath: item.path,
-        sourceKind: null,
+        sourceKind,
       }),
-    onSuccess: () => {
+    onSuccess: (_entity, item) => {
       void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
       void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
-      notifications.show({ message: t('sources.entityCreated') });
+      notifications.show({
+        title: t('sources.entityCreated'),
+        message: t('piflow.addedNext', { name: catalogLabel(item) }),
+        autoClose: 12000,
+      });
       setChosen(null);
       onClose();
     },
   });
+
+  const goTo = (next: readonly TrailStep[]): void => {
+    setTrail(next);
+    setSearch('');
+  };
+
+  const chosenKind = chosen === null ? null : catalogKind(chosen);
 
   return (
     <Modal
       opened={opened}
       onClose={onClose}
       title={t('sources.addEntityTitle', { name: sourceName })}
-      size="lg"
+      size="xl"
     >
       <Stack gap="sm" data-add-entity={dataSourceId}>
+        {/* ⛔ AC-5: «Вибрано» — угорі й закріплене: після «Choose» не треба гортати в кінець списку. */}
+        <Paper
+          withBorder
+          p="xs"
+          pos="sticky"
+          top={0}
+          bg="var(--mantine-color-body)"
+          style={{ zIndex: 2 }}
+          data-entity-chosen={chosen?.code ?? ''}
+          aria-live="polite"
+        >
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <Text size="sm" fw={600}>
+              {t('piflow.chosen')}
+            </Text>
+            <InfoMark name={t('piflow.chosen')} hint={t('piflow.chosenHint')} />
+            {chosen === null || chosenKind === null ? (
+              <Text size="sm" c="dimmed">
+                {t('piflow.chosenNothing')}
+              </Text>
+            ) : (
+              <Stack gap="xs">
+                <Group gap="xs" wrap="nowrap">
+                  <Badge variant="light">{t(catalogKindKey(chosenKind))}</Badge>
+                  <Text size="sm">{t('sources.entityChosen', { code: catalogLabel(chosen) })}</Text>
+                </Group>
+                {chosen.path !== null && chosen.path.length > 0 && (
+                  <Text size="xs" c="dimmed" ff="monospace">
+                    {chosen.path}
+                  </Text>
+                )}
+              </Stack>
+            )}
+          </Group>
+        </Paper>
+
         <Text size="sm" c="dimmed">
-          {t('sources.addEntityHint')}
+          {t('sources.addEntityHint')} {t('piflow.treeHint')}
         </Text>
 
-        <Group gap="xs">
-          <Button
-            size="xs"
-            variant="default"
-            disabled={trail.length === 0}
-            onClick={() => setTrail((prev) => prev.slice(0, -1))}
-          >
-            {t('sources.catalogUp')}
-          </Button>
-          <Text size="xs" ff="monospace" data-catalog-path="">
-            {path ?? t('sources.catalogRoot')}
+        <Group gap="xs" wrap="nowrap">
+          <Hint label={t('piflow.upHint')}>
+            <Button size="xs" variant="default" disabled={trail.length === 0} onClick={() => goTo(trail.slice(0, -1))}>
+              {t('sources.catalogUp')}
+            </Button>
+          </Hint>
+          <Text size="xs" component="div" data-catalog-path={path ?? ''}>
+            <Anchor component="button" type="button" size="xs" onClick={() => goTo([])} disabled={trail.length === 0}>
+              {t('sources.catalogRoot')}
+            </Anchor>
+            {trail.map((step, index) => (
+              <span key={step.path}>
+                {' › '}
+                {index === trail.length - 1 ? (
+                  <span>{step.label}</span>
+                ) : (
+                  <Anchor component="button" type="button" size="xs" onClick={() => goTo(trail.slice(0, index + 1))}>
+                    {step.label}
+                  </Anchor>
+                )}
+              </span>
+            ))}
           </Text>
+          <InfoMark name={t('sources.catalogRoot')} hint={t('piflow.pathHint')} />
         </Group>
 
-        {/* ⚠ `key` — рівень: сторінки попереднього рівня тут не значать нічого. */}
+        <TextInput
+          size="xs"
+          label={t('piflow.search')}
+          placeholder={t('piflow.searchPlaceholder')}
+          description={t('piflow.searchHint')}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+          data-catalog-search=""
+        />
+
+        {/* ⚠ `key` — рівень і пошук: сторінки іншого рівня чи іншого пошуку тут не значать нічого. */}
         {opened && (
           <CatalogLevel
-            key={path ?? ''}
+            key={`${path ?? ''}|${term}`}
             dataSourceId={dataSourceId}
             path={path}
-            onOpen={(next) => setTrail((prev) => [...prev, next])}
+            search={term}
+            chosenCode={chosen?.code ?? null}
+            onOpen={(item) => goTo([...trail, { path: item.path ?? '', label: item.code }])}
             onChoose={setChosen}
           />
         )}
 
-        {chosen !== null && (
-          <Text size="sm" data-entity-chosen={chosen.code}>
-            {t('sources.entityChosen', { code: chosen.path ?? chosen.code })}
-          </Text>
-        )}
+        <Stack gap="xs">
+          <Group gap="xs">
+            <Text size="sm" fw={500} id={`piflow-source-kind-${dataSourceId}`}>
+              {t('piflow.sourceKind')}
+            </Text>
+            <InfoMark name={t('piflow.sourceKind')} hint={t('piflow.sourceKindHint')} />
+          </Group>
+          <SegmentedControl
+            size="xs"
+            aria-labelledby={`piflow-source-kind-${dataSourceId}`}
+            value={sourceKind}
+            onChange={(value) => setSourceKind(value as RegistrySourceKind)}
+            data={[
+              { value: 'External', label: t('piflow.sourceKindExternal') },
+              { value: 'Hybrid', label: t('piflow.sourceKindHybrid') },
+              { value: 'Local', label: t('piflow.sourceKindLocal') },
+            ]}
+            data-source-kind=""
+          />
+        </Stack>
 
         {create.error !== null && <ErrorAlert error={create.error} />}
 
@@ -142,20 +277,24 @@ export function AddSourceEntityModal({
 function CatalogLevel({
   dataSourceId,
   path,
+  search,
+  chosenCode,
   onOpen,
   onChoose,
 }: {
   readonly dataSourceId: number;
   readonly path: string | null;
-  readonly onOpen: (path: string) => void;
+  readonly search: string;
+  readonly chosenCode: string | null;
+  readonly onOpen: (item: SourceCatalogItem) => void;
   readonly onChoose: (item: SourceCatalogItem) => void;
 }): JSX.Element {
   const [cursors, setCursors] = useState<readonly (string | null)[]>([null]);
 
   const pages = useQueries({
     queries: cursors.map((cursor) => ({
-      queryKey: ['piaf-catalog', dataSourceId, path ?? '', '', cursor] as const,
-      queryFn: () => fetchSourceCatalog(dataSourceId, { path, search: '', cursor }),
+      queryKey: ['piaf-catalog', dataSourceId, path ?? '', search, cursor] as const,
+      queryFn: () => fetchSourceCatalog(dataSourceId, { path, search, cursor }),
       // D11: каталог — інтерактивний вибір, не тло. Глобальне правило повторює 5xx двічі з
       // паузою (503 джерела → причина лише через ~20 с); тут людина сама натисне «повторити».
       retry: false,
@@ -183,24 +322,53 @@ function CatalogLevel({
 
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
-      {items.map((item) => (
-        <Group key={`${item.path ?? ''}|${item.code}`} gap="xs" wrap="nowrap" data-catalog-item={item.code}>
-          <Text size="sm">{catalogLabel(item)}</Text>
-          <Badge variant="light" color="gray">
-            {isAttribute(item) ? t('mapping.catalogAttribute') : t('mapping.catalogElement')}
-          </Badge>
+      {items.map((item) => {
+        const kind = catalogKind(item);
+        const selected = item.code === chosenCode;
 
-          {!isAttribute(item) && item.path !== null && item.path.length > 0 && (
-            <Anchor component="button" type="button" size="sm" onClick={() => onOpen(item.path ?? '')}>
-              {t('sources.catalogOpenLevel')}
-            </Anchor>
-          )}
+        return (
+          <Group
+            key={`${kind}:${item.path ?? ''}|${item.code}`}
+            gap="xs"
+            wrap="nowrap"
+            data-catalog-item={item.code}
+            data-catalog-kind={kind}
+            data-catalog-selected={selected ? 'true' : undefined}
+          >
+            <Hint label={t(catalogKindHintKey(kind))} focusable>
+              <Badge variant={selected ? 'filled' : 'light'} color="gray">
+                {t(catalogKindKey(kind))}
+              </Badge>
+            </Hint>
+            <Text size="sm" fw={selected ? 600 : undefined}>
+              {catalogLabel(item)}
+            </Text>
+            {item.unitSymbol !== null && item.unitSymbol.length > 0 && (
+              <Text size="xs" c="dimmed">
+                {item.unitSymbol}
+              </Text>
+            )}
 
-          <Anchor component="button" type="button" size="sm" onClick={() => onChoose(item)}>
-            {t('sources.catalogChoose')}
-          </Anchor>
-        </Group>
-      ))}
+            {isNavigable(item) && (
+              <Anchor component="button" type="button" size="sm" onClick={() => onOpen(item)}>
+                {t('sources.catalogOpenLevel')}
+              </Anchor>
+            )}
+
+            {isChoosable(item) ? (
+              <Anchor component="button" type="button" size="sm" onClick={() => onChoose(item)}>
+                {t('sources.catalogChoose')}
+              </Anchor>
+            ) : (
+              kind !== 'ElementTemplate' && (
+                <Text size="xs" c="dimmed" data-catalog-not-choosable="">
+                  {t('piflow.notChoosable')}
+                </Text>
+              )
+            )}
+          </Group>
+        );
+      })}
 
       {next !== null && (
         <Button
