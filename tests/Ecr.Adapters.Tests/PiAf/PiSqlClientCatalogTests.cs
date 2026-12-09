@@ -88,9 +88,12 @@ public sealed class PiSqlClientCatalogTests
         Assert.Equal("PermitMetaDataArea|Name_En", attributes[0].Code);
 
         var elements = items.Where(i => i.Kind == SourceCatalogKinds.Element).ToList();
-        Assert.Equal([("0001", "0001", "PermitMetaDataArea › 0001"), ("0004", "0004", "PermitMetaDataArea › 0004")],
-            elements.Select(e => (e.Code, e.EntityPath, e.DisplayName)));
+        Assert.Equal([("0001", "PermitMetaDataArea › 0001"), ("0004", "PermitMetaDataArea › 0004")],
+            elements.Select(e => (e.Code, e.DisplayName)));
         Assert.All(elements, e => Assert.NotNull(e.ExternalId));
+
+        // ✎ Огляд #1089: вузол елемента — за його ID (імена елементів AF не унікальні).
+        Assert.All(elements, e => Assert.Equal(PiSqlClientDataSource.ElementNode(e.ExternalId!), e.EntityPath));
     }
 
     [Fact]

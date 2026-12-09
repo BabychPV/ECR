@@ -6,6 +6,7 @@ using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -149,7 +150,7 @@ public sealed partial class CollectionRunner(
 
         var maps = await store.GetFieldMapsAsync(sourceEntityId, ct).ConfigureAwait(false);
         var units = await unitConverter.UnitsAsync(ct).ConfigureAwait(false);
-        var paths = Paths(entity, maps);
+        var paths = await PathsAsync(adapter, entity, maps, ct).ConfigureAwait(false);
 
         var window = new TimeInterval(fromUtc, toUtc);
         var (work, requested) = await PlanAsync(sourceEntityId, fromUtc, toUtc, ct).ConfigureAwait(false);
@@ -161,6 +162,18 @@ public sealed partial class CollectionRunner(
         var runId = await store
             .StartRunAsync(sourceEntityId, work.Min(w => w.FromUtc), toUtc, isCatchUp, null, ct)
             .ConfigureAwait(false);
+
+        if (paths.Count == 0)
+        {
+            // ⛔ PI-FLOW-C: шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій (чи атрибут шаблону без
+            // елементів) точками не збираються — прогін успішний, нуль точок і зрозуміла причина, а не виняток.
+            await store.FinishRunAsync(runId, "Succeeded", 0, null, ct).ConfigureAwait(false);
+            await progress
+                .ReportKeyAsync(100, "jobs.collectionNothingToRead", Params(("kind", entity.Kind.ToString())), ct)
+                .ConfigureAwait(false);
+
+            return new CollectionRunSummary(fromUtc, 0, Degraded: false, ResumeFromUtc: null);
+        }
 
         var covered = new List<TimeInterval>();
         var retrieved = 0;
@@ -1391,11 +1404,61 @@ public sealed partial class CollectionRunner(
     /// <remarks>
     /// Мапінги полів задають, ЩО саме читати. Якщо їх немає, читається сама
     /// сутність — це нормальний випадок для одноатрибутного тега.
+    /// <para>
+    /// ⛔ FEATURE-PI-DATA-FLOW §2.9: сутність, збережена пласким каталогом, має код <c>0001|Name_En</c> і шлях
+    /// <c>0001</c> (ім'я елемента) — шлях давав пару (0001, 0001) → 0 точок. Шлях без <c>|</c>, що є префіксом
+    /// коду до <c>|</c>, — це шлях елемента, а адреса атрибута — код.
+    /// </para>
+    /// <para>
+    /// PI-FLOW-C: види, що не є атрибутами (шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій), точками
+    /// не збираються — порожньо.
+    /// </para>
     /// </remarks>
-    private static List<string> Paths(SourceEntity entity, IReadOnlyList<EntityFieldMap> maps)
-        => maps.Count > 0
-            ? maps.Select(m => m.SourceField).ToList()
-            : [entity.EntityPath ?? entity.Code];
+    internal static List<string> Paths(SourceEntity entity, IReadOnlyList<EntityFieldMap> maps)
+    {
+        if (entity.Kind is SourceEntityKind.ElementTemplate or SourceEntityKind.TemplateView
+            or SourceEntityKind.EventTemplate or SourceEntityKind.EventTemplateAttribute)
+        {
+            return [];
+        }
+
+        if (maps.Count > 0)
+        {
+            return [.. maps.Select(m => m.SourceField)];
+        }
+
+        if (entity.EntityPath is { } path
+            && !path.Contains('|', StringComparison.Ordinal)
+            && entity.Code.StartsWith(path + "|", StringComparison.Ordinal))
+        {
+            return [entity.Code];
+        }
+
+        return [entity.EntityPath ?? entity.Code];
+    }
+
+    /// <summary>
+    /// <see cref="Paths"/> + PI-FLOW-C (DESIGN §1a): атрибут шаблону без мапінгів (<c>шаблон|атрибут</c>) адаптер
+    /// розгортає на <c>елемент|атрибут</c> кожного елемента шаблону; сирі ключі — <c>елемент|атрибут</c>.
+    /// </summary>
+    internal static async Task<List<string>> PathsAsync(
+        IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
+    {
+        var paths = Paths(entity, maps);
+
+        if (entity.Kind != SourceEntityKind.TemplateAttribute || maps.Count > 0)
+        {
+            return paths;
+        }
+
+        var expanded = new List<string>();
+        foreach (var path in paths)
+        {
+            expanded.AddRange(await adapter.ExpandTemplateAttributeAsync(entity.DataSourceId, path, ct).ConfigureAwait(false));
+        }
+
+        return [.. expanded.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     private static int Percent(int done, int total)
         => total <= 0 ? 100 : Math.Clamp(done * 100 / total, 0, 99);

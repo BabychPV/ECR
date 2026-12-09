@@ -102,6 +102,20 @@ public interface IExternalDataSource
                 ["transport"] = Transport.ToString(),
             }));
 
+    /// <summary>
+    /// PI-FLOW-C (DESIGN §1a): атрибут шаблону <c>шаблон|атрибут</c> → адреси збору <c>елемент|атрибут</c> для кожного
+    /// елемента шаблону.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Типова реалізація повертає вхід без змін: транспорт без шаблонів (PI Web API, SQL) читає адресу як є.
+    /// </remarks>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<string>> ExpandTemplateAttributeAsync(
+        int dataSourceId, string templateAttribute, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>([templateAttribute]);
+
     /// <summary>Ім'я виду запиту «перелік елементів» у деталях відмови.</summary>
     public const string ElementListQueryKind = "ElementList";
 
@@ -458,6 +472,15 @@ public static class SourceCatalogKinds
 
     /// <summary>Атрибут конкретного елемента: адреса збору <c>елемент|атрибут</c>.</summary>
     public const string Attribute = "Attribute";
+
+    /// <summary>
+    /// Позначка «рівень обрізано»: останній рядок рівня, коли рядків більше, ніж каталог показує. Підпис — скільки
+    /// показано; шляху немає (не відкривається й не обирається) — клієнт пише «список обрізано, уточніть пошук».
+    /// </summary>
+    public const string Truncated = "Truncated";
+
+    /// <summary>Код позиції <see cref="Truncated"/>: <c>?</c> заборонений в іменах AF, тож з іменем не збігається.</summary>
+    public const string TruncatedCode = "?truncated";
 
     /// <summary>Порядок видів на рівні каталогу: спершу шаблони, потім вʼюхи, події, елементи, атрибути.</summary>
     public static int Rank(string? kind) => kind switch
