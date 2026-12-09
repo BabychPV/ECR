@@ -50,8 +50,8 @@ public sealed class DataSourcesController(
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityReclassifyReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Reclassify(int id, [FromQuery] bool apply = false, CancellationToken ct = default)
-        => Ok(await reclassify.HandleAsync(id, apply, ct).ConfigureAwait(false));
+    public async Task<IActionResult> Reclassify(int id, [FromQuery] bool? apply, CancellationToken ct)
+        => Ok(await reclassify.HandleAsync(id, apply ?? false, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Каталог імен джерела для мапінгу (ФВ-13.13). Право <c>Integration.Manage</c>.

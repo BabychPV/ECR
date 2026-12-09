@@ -26,6 +26,7 @@ import {
   catalogKind,
   catalogKindLabel,
   isNavigable,
+  isTruncatedMarker,
   isSourceOutage,
   type SourceCatalogItem,
 } from './piafCatalogApi';
@@ -276,6 +277,11 @@ function CatalogLevel({
     <Stack gap="xs" data-catalog-level={path ?? ''}>
       {/* PI-FLOW-A: атрибут шаблону, вʼюха й шаблон подій полем мапінгу не бувають — лише шаблон (розгорнути),
           елемент (розгорнути) і атрибут (обрати). */}
+      {items.filter(isTruncatedMarker).map((marker) => (
+        <Text key="truncated" size="xs" c="dimmed" data-catalog-truncated="">
+          {t('piflow.truncated', { count: marker.displayName ?? '' })}
+        </Text>
+      ))}
       {items.filter(isMappable).map((item) => (
         <CatalogRow
           key={`${item.kind}:${item.path ?? item.code}`}
@@ -398,6 +404,7 @@ function CatalogRow({
 
 /** Чи може позиція бути на шляху до поля мапінгу (PI-FLOW-A, `D-597`). */
 function isMappable(item: SourceCatalogItem): boolean {
+  if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);
 
   return kind === 'Attribute' || kind === 'Element' || kind === 'ElementTemplate';

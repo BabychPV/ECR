@@ -15,6 +15,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
+import type { SourceEntityStatus } from '@/api/types';
 import {
   catalogKind,
   catalogKindHint,
@@ -23,6 +24,8 @@ import {
   fetchSourceCatalog,
   isChoosable,
   isNavigable,
+  isTruncatedMarker,
+  templateNameOf,
   type SourceCatalogItem,
 } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
@@ -48,7 +51,7 @@ interface TrailStep {
 export function InfoMark({ hint, name }: { readonly hint: string; readonly name: string }): JSX.Element {
   return (
     <Hint label={hint} focusable>
-      <Text component="span" size="xs" c="dimmed" aria-label={name} data-info-mark="">
+      <Text component="span" size="xs" c="dimmed" role="img" aria-label={name} data-info-mark="">
         ⓘ
       </Text>
     </Hint>
@@ -76,9 +79,12 @@ export function AddSourceEntityModal({
   sourceName,
   opened,
   onClose,
+  existing = [],
 }: {
   readonly dataSourceId: number;
   readonly sourceName: string;
+  /** Сутності цього з'єднання: атрибут шаблону можна завести, лише коли сутність-шаблон уже є (власник). */
+  readonly existing?: readonly SourceEntityStatus[];
   readonly opened: boolean;
   readonly onClose: () => void;
 }): JSX.Element {
@@ -102,6 +108,7 @@ export function AddSourceEntityModal({
         code: item.code,
         displayName: item.displayName,
         entityPath: item.path,
+        kind: catalogKind(item),
         sourceKind,
       }),
     onSuccess: (_entity, item) => {
@@ -215,6 +222,7 @@ export function AddSourceEntityModal({
             dataSourceId={dataSourceId}
             path={path}
             term={term}
+            existing={existing}
             chosenCode={chosen?.code ?? null}
             onOpen={(item) => goTo([...trail, { path: item.path ?? '', label: item.code }])}
             onChoose={setChosen}
@@ -278,6 +286,7 @@ function CatalogLevel({
   dataSourceId,
   path,
   term,
+  existing,
   chosenCode,
   onOpen,
   onChoose,
@@ -286,6 +295,7 @@ function CatalogLevel({
   readonly path: string | null;
   /** Рядок пошуку — уже після debounce (`useDebouncedFilter` у власника). */
   readonly term: string;
+  readonly existing: readonly SourceEntityStatus[];
   readonly chosenCode: string | null;
   readonly onOpen: (item: SourceCatalogItem) => void;
   readonly onChoose: (item: SourceCatalogItem) => void;
@@ -324,6 +334,15 @@ function CatalogLevel({
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
       {items.map((item) => {
+        // ⛔ Маркер «показано перші N» — не позиція: ні вибору, ні відкриття, ні бейджа.
+        if (isTruncatedMarker(item)) {
+          return (
+            <Text key="truncated" size="xs" c="dimmed" data-catalog-truncated="">
+              {t('piflow.truncated', { count: item.displayName ?? '' })}
+            </Text>
+          );
+        }
+
         const kind = catalogKind(item);
         const selected = item.code === chosenCode;
 
@@ -356,16 +375,18 @@ function CatalogLevel({
               </Anchor>
             )}
 
-            {isChoosable(item) ? (
+            {(kind === 'TemplateAttribute' ? hasOwner(item, existing) : isChoosable(item)) ? (
               <Anchor component="button" type="button" size="sm" onClick={() => onChoose(item)}>
                 {t('sources.catalogChoose')}
               </Anchor>
+            ) : kind === 'TemplateAttribute' ? (
+              <Text size="xs" c="dimmed" data-catalog-not-choosable="" data-catalog-needs-template="">
+                {t('piflow.addTemplateFirst', { template: templateNameOf(item) ?? '' })}
+              </Text>
             ) : (
-              kind !== 'ElementTemplate' && (
-                <Text size="xs" c="dimmed" data-catalog-not-choosable="">
-                  {t('piflow.notChoosable')}
-                </Text>
-              )
+              <Text size="xs" c="dimmed" data-catalog-not-choosable="">
+                {t('piflow.notChoosable')}
+              </Text>
             )}
           </Group>
         );
@@ -383,4 +404,11 @@ function CatalogLevel({
       )}
     </Stack>
   );
+}
+
+/** Чи є в з'єднанні сутність-шаблон, якому належить атрибут шаблону (код сутності = ім'я шаблону). */
+function hasOwner(item: SourceCatalogItem, existing: readonly SourceEntityStatus[]): boolean {
+  const template = templateNameOf(item);
+
+  return template !== null && existing.some((entity) => entity.kind === 'ElementTemplate' && entity.code === template);
 }

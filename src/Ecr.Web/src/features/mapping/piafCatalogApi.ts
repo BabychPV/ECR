@@ -108,7 +108,15 @@ export type CatalogKind =
   | 'TemplateView'
   | 'EventTemplate'
   | 'Element'
-  | 'Attribute';
+  | 'Attribute'
+  /** Лише для збережених сутностей (`ext.SourceEntity.Kind`); каталог цих видів не віддає. */
+  | 'EventTemplateAttribute'
+  | 'Unclassified';
+
+/** Позиція-маркер «показано перші N» (`kind = Truncated`, `code = ?truncated`, `displayName` = кількість показаних). */
+export function isTruncatedMarker(item: SourceCatalogItem): boolean {
+  return item.kind === 'Truncated';
+}
 
 const KnownKinds: readonly string[] = [
   'ElementTemplate',
@@ -126,6 +134,7 @@ export function catalogKind(item: SourceCatalogItem): CatalogKind {
 
 /** Чи має позиція дочірній рівень («Open»): шаблон елементів або елемент зі шляхом. */
 export function isNavigable(item: SourceCatalogItem): boolean {
+  if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);
 
   return (kind === 'ElementTemplate' || kind === 'Element') && item.path !== null && item.path.length > 0;
@@ -134,13 +143,14 @@ export function isNavigable(item: SourceCatalogItem): boolean {
 /**
  * Чи можна позицію завести сутністю збору зараз (PI-FLOW-A).
  *
- * ⚠ Атрибут шаблону й вʼюха — не адреси збору, доки немає читання за шаблоном / з вʼюх (PI-FLOW-C): заведена
- * сутність «успішно» збирала б нуль точок. Шаблон елементів — лише «Open».
+ * ✎ ui2: шаблон елементів тепер теж можна завести (і «Open»). Атрибут шаблону — лише коли в з'єднанні вже є сутність
+ * цього шаблону (`templateAttributeOwner`); вʼюха — довідка.
  */
 export function isChoosable(item: SourceCatalogItem): boolean {
+  if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);
 
-  return kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate';
+  return kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate' || kind === 'ElementTemplate';
 }
 
 /**
@@ -162,6 +172,10 @@ export function catalogKindLabel(kind: CatalogKind): string {
       return t('piflow.kindElement');
     case 'Attribute':
       return t('piflow.kindAttribute');
+    case 'EventTemplateAttribute':
+      return t('piflow.kindEventTemplateAttribute');
+    case 'Unclassified':
+      return t('piflow.kindUnclassified');
   }
 }
 
@@ -180,7 +194,18 @@ export function catalogKindHint(kind: CatalogKind): string {
       return t('piflow.kindElementHint');
     case 'Attribute':
       return t('piflow.kindAttributeHint');
+    case 'EventTemplateAttribute':
+      return t('piflow.kindEventTemplateAttributeHint');
+    case 'Unclassified':
+      return t('piflow.kindUnclassifiedHint');
   }
+}
+
+/** Назва шаблону для атрибута шаблону: код `Шаблон|Атрибут` → `Шаблон`; `null` — коду без `|`. */
+export function templateNameOf(item: SourceCatalogItem): string | null {
+  const separator = item.code.indexOf('|');
+
+  return separator > 0 ? item.code.slice(0, separator) : null;
 }
 
 /** Підпис позиції: опис із джерела, а якщо його немає — ім'я. */

@@ -47195,7 +47195,6 @@
             "in": "query",
             "name": "apply",
             "schema": {
-              "default": false,
               "type": "boolean"
             }
           }

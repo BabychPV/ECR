@@ -15,6 +15,7 @@ import { catalogKindHint, catalogKindLabel } from '@/features/mapping/piafCatalo
 import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
+import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import type { DataSource } from './dataSourceApi';
 import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntityApi';
@@ -61,6 +62,7 @@ export function SourceEntitiesTab({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [reclassifying, setReclassifying] = useState(false);
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
 
@@ -115,9 +117,18 @@ export function SourceEntitiesTab({
           {t('sources.registryHint')}
         </Text>
         {!readOnly && (
-          <Button onClick={() => setAdding(true)} data-add-entity-open="">
-            {t('sources.addEntity')}
-          </Button>
+          <Group gap="xs" wrap="nowrap">
+            {own.length > 0 && (
+              <Hint label={t('piflow.reclassifyHint')}>
+                <Button variant="default" onClick={() => setReclassifying(true)} data-reclassify-open="">
+                  {t('piflow.reclassifyButton')}
+                </Button>
+              </Hint>
+            )}
+            <Button onClick={() => setAdding(true)} data-add-entity-open="">
+              {t('sources.addEntity')}
+            </Button>
+          </Group>
         )}
       </Group>
 
@@ -247,9 +258,14 @@ export function SourceEntitiesTab({
         key={source.id}
         dataSourceId={source.id}
         sourceName={source.code}
+        existing={own}
         opened={adding}
         onClose={() => setAdding(false)}
       />
+
+      {reclassifying && (
+        <ReclassifyEntitiesModal dataSourceId={source.id} onClose={() => setReclassifying(false)} />
+      )}
 
       {editing !== undefined && (
         <RegistrySyncPolicyModal

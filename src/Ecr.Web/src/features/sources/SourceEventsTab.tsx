@@ -17,6 +17,9 @@ import { SourceEventFrequency } from './SourceEventFrequency';
 import { SourceEventMapsPanel } from './SourceEventMapsPanel';
 import { SourceEventsTable } from './SourceEventsTable';
 
+/** Атрибут шаблоном подій не буває (ні атрибут елемента, ні шаблону, ні шаблону подій). */
+const AttributeKinds: ReadonlySet<string | null> = new Set(['Attribute', 'TemplateAttribute', 'EventTemplateAttribute']);
+
 /**
  * Форма мапінгу — за `import()`: сітка «колонка ↔ атрибут», редактор відповідностей і проба потрібні лише тому,
  * хто натиснув «Створити» чи «Змінити», а не кожному, хто відкрив вкладку.
@@ -73,7 +76,7 @@ export function SourceEventsTab({
   const own = useMemo(
     () =>
       (entities.data ?? []).filter(
-        (entity) => entity.dataSourceId === source.id && sourceEntityKind(entity) !== 'Attribute',
+        (entity) => entity.dataSourceId === source.id && !AttributeKinds.has(sourceEntityKind(entity)),
       ),
     [entities.data, source.id],
   );

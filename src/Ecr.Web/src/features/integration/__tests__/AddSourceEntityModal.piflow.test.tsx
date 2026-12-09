@@ -89,7 +89,7 @@ describe('PI-FLOW-A: Add collection entity — випадки колеги лю�
     // Атрибут шаблону — лише довідка: «Вибрати» немає (Q2: атрибут не ходить сам).
     const templateAttribute = await row(dialog, 'PermitMetaDataArea|Name_En');
     expect(within(templateAttribute).queryByRole('button', { name: /sources\.catalogChoose/ })).toBeNull();
-    expect(within(templateAttribute).getByText(/piflow\.notChoosable/)).toBeTruthy();
+    expect(within(templateAttribute).getByText(/piflow\.addTemplateFirst/)).toBeTruthy();
 
     fireEvent.click(within(await row(dialog, '0001')).getByRole('button', { name: /sources\.catalogOpenLevel/ }));
     const attribute = await row(dialog, '0001|Name_En');
@@ -111,6 +111,7 @@ describe('PI-FLOW-A: Add collection entity — випадки колеги лю�
       code: '0001|Name_En',
       displayName: 'PermitMetaDataArea › 0001 › Name_En',
       entityPath: '0001|Name_En',
+      kind: 'Attribute',
       sourceKind: 'External',
     });
   });

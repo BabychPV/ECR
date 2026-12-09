@@ -2,17 +2,21 @@ import type { SourceEntityStatus } from '@/api/types';
 import type { CatalogKind } from '@/features/mapping/piafCatalogApi';
 
 /** Те, що потрібно від рядка сутності, щоб назвати її вид і підпис. */
-type EntityLike = Pick<SourceEntityStatus, 'code' | 'displayName' | 'entityPath' | 'transport'>;
+type EntityLike = Pick<SourceEntityStatus, 'code' | 'displayName' | 'entityPath' | 'transport'> & {
+  readonly kind?: SourceEntityStatus['kind'] | undefined;
+};
 
 /**
  * Вид збереженої сутності збору (PI-FLOW-A, `D-597`).
  *
- * ⚠ Виводиться з форми коду/шляху, а не читається з бази: колонки `ext.SourceEntity.Kind` ще немає (міграція —
- * окремим PR, одна міграція в польоті). Правила — ті самі, якими каталог PI SQL Client заводить позиції:
+ * ✎ ui2: вид читається з API (`kind`, колонка `ext.SourceEntity.Kind`); `Unclassified` — власний бейдж (старі сутності
+ * з порожнім шляхом не підписуються вигаданим видом). Виведення з форми коду/шляху — лише запасне, коли `kind` не
+ * прийшов (старий сервер). Його правила — ті самі, якими каталог PI SQL Client заводить позиції:
  * `елемент|атрибут` — атрибут; PI SQL Client без шляху — шаблон подій (каталог не дає йому шляху);
  * решта — елемент. Невідоме — `null`, бейджа немає (краще без підпису, ніж із вигаданим).
  */
 export function sourceEntityKind(entity: EntityLike): CatalogKind | null {
+  if (entity.kind !== undefined && entity.kind !== null) return entity.kind;
   if (entity.code.includes('|')) return 'Attribute';
   if (entity.transport === 'PiSqlClient' && (entity.entityPath === null || entity.entityPath.length === 0)) {
     return 'EventTemplate';

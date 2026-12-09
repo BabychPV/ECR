@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readSeedSql } from '@/test/seedSql';
+import { readSeedSql, seedDir } from '@/test/seedSql';
 
 /**
  * PI-FLOW-A (`D-597`, AC-5): кожен ключ `piflow.*`, який просять вікно «Add collection entity», вкладка Entities і
@@ -13,7 +13,9 @@ const webRoot = process.cwd();
 const files = [
   path.resolve(webRoot, 'src', 'features', 'integration', 'AddSourceEntityModal.tsx'),
   path.resolve(webRoot, 'src', 'features', 'integration', 'SourceEntitiesTab.tsx'),
+  path.resolve(webRoot, 'src', 'features', 'integration', 'ReclassifyEntitiesModal.tsx'),
   path.resolve(webRoot, 'src', 'features', 'mapping', 'piafCatalogApi.ts'),
+  path.resolve(webRoot, 'src', 'features', 'mapping', 'PiAfCatalogPicker.tsx'),
 ];
 
 const used = new Set<string>();
@@ -37,6 +39,14 @@ function valueOf(key: string, lang: 'en' | 'ru' | 'kz'): string | undefined {
 const placeholders = (text: string): string => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
 describe('PI-FLOW-A: ключі каталогу рядків у сіді', () => {
+  it('ключі ui2 лежать у PIFLOW-ui2.sql, а не лише в каталозі', () => {
+    const ui2 = readFileSync(path.join(seedDir, 'features', 'PIFLOW-ui2.sql'), 'utf8');
+    for (const key of ['piflow.truncated', 'piflow.addTemplateFirst', 'piflow.reclassifyButton', 'piflow.reasonConflict']) {
+      expect(used.has(key), key).toBe(true);
+      expect(ui2.includes(`N'${key}'`), key).toBe(true);
+    }
+  });
+
   it('код справді просить ключі (регулярка не порожня)', () => {
     expect(used.size).toBeGreaterThan(30);
     expect(used.has('piflow.kindTemplateAttributeHint')).toBe(true);
