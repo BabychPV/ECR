@@ -87,7 +87,8 @@ public sealed partial class CollectionRunner
 
         try
         {
-            var items = await batch.ReadBatchAsync(dataSource, requests, ct).ConfigureAwait(false);
+            // source-test-hang: WaitAsync — ліміт прогону повертає керування, навіть якщо адаптер ігнорує токен.
+            var items = await batch.ReadBatchAsync(dataSource, requests, ct).WaitAsync(ct).ConfigureAwait(false);
 
             return items.Count == requests.Count
                 ? [.. items.Select(Outcome)]

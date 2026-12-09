@@ -64,8 +64,10 @@ public sealed partial class PiSqlClientDataSource(
     /// адаптера (scope задачі) і повертається сюди після УСПІШНОГО читання; читання з помилкою своє з'єднання
     /// закриває (зламане ODBC-з'єднання далі не використовується). Одночасні читання не ділять з'єднання:
     /// хто не взяв вільне — відкриває власне, а «зайве» при поверненні закривається.
+    /// ✎ source-test-hang: оренда й повернення — у <see cref="ConnectionSlot{TConnection}"/>; читання, покинуте
+    /// викликачем (скасований токен), своє з'єднання не повертає.
     /// </remarks>
-    private IdleConnection? idle;
+    private readonly ConnectionSlot<OdbcConnection> slot = new(static c => c.State == ConnectionState.Open);
 
     /// <summary>Шаблони елементів, уже знайдені цим екземпляром: (джерело, елемент) → шаблон.</summary>
     /// <remarks>⚠ Лише знайдені однозначно: «немає» і «неоднозначно» перепитуються — їх може виправити людина в AF.</remarks>
@@ -161,7 +163,9 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
 
-        return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct)
+        // ⛔ source-test-hang: каталог — це й перевірка з'єднання: завжди НОВЕ з'єднання, а не вільне з оренди —
+        // перевірка має перевіряти мережу зараз, а не сокет, відкритий до обриву.
+        return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct, fresh: true)
             .ConfigureAwait(false);
     }
 
@@ -1829,79 +1833,24 @@ public sealed partial class PiSqlClientDataSource(
     /// (тайм-аут, обрив, відмова даних) закриває своє з'єднання, і наступне читання відкриває нове — тим самим
     /// <see cref="OpenAsync"/>, тобто з тим самим перемиканням на запасну адресу (D-462).
     /// </remarks>
-    private async Task<T> WithConnectionAsync<T>(
-        Domain.Entities.External.DataSource source, Func<OdbcConnection, Task<T>> read, CancellationToken ct)
-    {
-        var connection = await LeaseAsync(source, ct).ConfigureAwait(false);
-        var reusable = false;
+    private Task<T> WithConnectionAsync<T>(
+        Domain.Entities.External.DataSource source, Func<OdbcConnection, Task<T>> read, CancellationToken ct,
+        bool fresh = false)
+        => slot.UseAsync(AddressOf(source), fresh, () => OpenAsync(source, ct), read, ct);
 
-        try
-        {
-            var result = await read(connection).ConfigureAwait(false);
-            reusable = true;
-            return result;
-        }
-        finally
-        {
-            await ReturnAsync(connection, source, reusable).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Вільне з'єднання і джерело, з яким його відкрито.</summary>
-    /// <param name="Connection">Відкрите з'єднання.</param>
-    /// <param name="SourceId">Джерело.</param>
-    /// <param name="Address">Обидві адреси джерела на момент відкриття: змінене джерело — нове з'єднання.</param>
-    private sealed record IdleConnection(OdbcConnection Connection, int SourceId, string Address);
-
-    /// <remarks>✎ R-20: і версія рядка — після заміни облікових даних вільне з'єднання зі старим паролем не береться.</remarks>
+    /// <remarks>
+    /// ✎ R-20: і версія рядка — після заміни облікових даних вільне з'єднання зі старим паролем не береться.
+    /// Джерело — теж частина ключа: змінене джерело чи інше джерело — нове з'єднання.
+    /// </remarks>
     private static string AddressOf(Domain.Entities.External.DataSource source)
-        => source.Endpoint + "\u001f" + source.SecondaryEndpoint + "\u001f" + Convert.ToBase64String(source.RowVersion);
-
-    /// <summary>Бере вільне з'єднання цього джерела або відкриває нове.</summary>
-    private async Task<OdbcConnection> LeaseAsync(Domain.Entities.External.DataSource source, CancellationToken ct)
-    {
-        if (Interlocked.Exchange(ref idle, null) is { } free)
-        {
-            if (free.SourceId == source.Id
-                && string.Equals(free.Address, AddressOf(source), StringComparison.Ordinal)
-                && free.Connection.State == ConnectionState.Open)
-            {
-                return free.Connection;
-            }
-
-            await free.Connection.DisposeAsync().ConfigureAwait(false);
-        }
-
-        return await OpenAsync(source, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Повертає з'єднання на повторне використання або закриває його.</summary>
-    /// <param name="connection">З'єднання з оренди.</param>
-    /// <param name="source">Джерело.</param>
-    /// <param name="reusable"><c>false</c> — читання впало: з'єднання могло зламатися, закриваємо.</param>
-    private async Task ReturnAsync(OdbcConnection connection, Domain.Entities.External.DataSource source, bool reusable)
-    {
-        if (reusable
-            && connection.State == ConnectionState.Open
-            && Interlocked.CompareExchange(ref idle, new IdleConnection(connection, source.Id, AddressOf(source)), null) is null)
-        {
-            return;
-        }
-
-        await connection.DisposeAsync().ConfigureAwait(false);
-    }
+        => source.Id.ToString(CultureInfo.InvariantCulture) + "" + source.Endpoint + ""
+           + source.SecondaryEndpoint + "" + Convert.ToBase64String(source.RowVersion);
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref idle, null) is { } free)
-        {
-            await free.Connection.DisposeAsync().ConfigureAwait(false);
-        }
-    }
+    public ValueTask DisposeAsync() => slot.DisposeAsync();
 
     /// <inheritdoc />
-    public void Dispose() => Interlocked.Exchange(ref idle, null)?.Connection.Dispose();
+    public void Dispose() => slot.Dispose();
 
     private static BusinessRuleException Unavailable(string message, int dataSourceId)
         => new(

@@ -70,15 +70,17 @@ export function deleteDataSource(id: number, rowVersion: string): Promise<void> 
 /**
  * Перевіряє з'єднання з джерелом.
  *
- * ⚠ Причина обов'язкова: спроба йде в журнал безпеки. Відмова джерела приходить
- * як `{ ok: false, error, messageKey }` зі статусом `200` — це відповідь, а не
- * збій запиту; `error` — категорія, не текст винятку (S3). `409` означає, що
- * проба цього джерела вже виконується.
+ * ⚠ Тіло порожнє: причина більше не вводиться (source-test-hang, 2026-12-09); подію в журнал безпеки сервер пише сам.
+ * Відмова джерела приходить як `{ ok: false, error, messageKey }` зі статусом `200` — це відповідь, а не збій
+ * запиту; `error` — категорія, не текст винятку (S3). За серверним дедлайном — `messageKey: 'integration.test.timeout'`
+ * і `timeoutSeconds`. `409` означає, що проба цього джерела вже виконується. `signal` — «Отменить» і клієнтський
+ * тайм-аут (`sourceTest.tsx`).
  */
-export function testDataSource(id: number, reason: string): Promise<DataSourceTestResult> {
+export function testDataSource(id: number, signal?: AbortSignal): Promise<DataSourceTestResult> {
   return apiFetch<DataSourceTestResult>(`/api/v1/data-sources/${id}/test`, {
     method: 'POST',
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({}),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -93,9 +95,10 @@ export type TestConnectionBody = components['schemas']['TestDataSourceConnection
  * Перевіряє з'єднання за значеннями форми, нічого не зберігаючи. Відповідь — та сама, що в `testDataSource`
  * (категорія відмови, не текст винятку). `429` — ліміт проб; відмова входу з тіла не ставить «відхилено».
  */
-export function testConnectionFromBody(body: TestConnectionBody): Promise<DataSourceTestResult> {
+export function testConnectionFromBody(body: TestConnectionBody, signal?: AbortSignal): Promise<DataSourceTestResult> {
   return apiFetch<DataSourceTestResult>('/api/v1/data-sources/test-connection', {
     method: 'POST',
     body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
   });
 }

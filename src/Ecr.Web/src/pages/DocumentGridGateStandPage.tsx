@@ -50,6 +50,7 @@ const calcTotals = new Map<string, number>();
 const CalcLagMs = 1_500;
 let calcJobSeq = 0;
 let calcJobDoneAt = 0;
+let calcJobPending = false;
 
 // L3: `?calc=periods` - задача формул документа повідомляє записані періоди (період правки серед них);
 // `?calc=other` - записано лише в ІНШИЙ період (202610): зріз періоду правки перечитувати не треба.
@@ -83,6 +84,22 @@ function finishCalcJob(): void {
   }
 }
 
+/**
+ * ✎ e2e-gridrecalc-flake: чи завершилась задача — ЄДИНЕ рішення для стану задачі (`settle`, `GET jobs/{id}`) і для зрізу.
+ * Раніше результат писав окремий `setTimeout(finishCalcJob, CalcLagMs)`, а стан «Succeeded» віддавався за `Date.now()`:
+ * на завантаженому раннері таймер `settle` спрацьовував ДО таймера результату — сітка бачила «Succeeded», один раз
+ * перечитувала зріз без TOTAL і більше не перечитувала (gridRecalcRefetchLive :36/:52 червоні з першого разу). Як на
+ * справжньому сервері, результат записано ДО того, як задачу видно завершеною.
+ */
+function calcJobDone(): boolean {
+  if (Date.now() < calcJobDoneAt) return false;
+  if (calcJobPending) {
+    calcJobPending = false;
+    finishCalcJob();
+  }
+  return true;
+}
+
 function column(code: string, ordinal: number, dataType: string, isReadOnly: boolean, unitSymbol: string | null = null): Record<string, unknown> {
   return {
     code,
@@ -114,6 +131,7 @@ function headerStyle(): Record<string, unknown> | undefined {
 }
 
 function slice(): Record<string, unknown> {
+  calcJobDone(); // зріз після завершення задачі — уже з її результатом, хоч би який таймер спрацював першим
   return {
     headerStyle: headerStyle(),
     cellConfirmations: {},
@@ -177,8 +195,9 @@ function installStandServer(): void {
       if (calcEnabled()) {
         calcJobSeq += 1;
         calcJobDoneAt = Date.now() + CalcLagMs;
+        calcJobPending = true;
         const jobId = `StandRecalcJob#${String(calcJobSeq)}`;
-        window.setTimeout(finishCalcJob, CalcLagMs);
+        window.setTimeout(calcJobDone, CalcLagMs);
 
         return json({ appliedCells: rows.length, rowVersions: {}, validation: [], recalculationJobId: jobId });
       }
@@ -226,7 +245,7 @@ function installStandServer(): void {
       if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
       const jobId = decodeURIComponent(path.split('/').at(-2) ?? '');
       return json({
-        job: { jobId, percent: 100, ...(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' }) },
+        job: { jobId, percent: 100, ...(calcJobDone() ? finishedJobStatus() : { state: 'Running' }) },
         calcStatus: {
           documentId: StandDocumentId,
           periodKey: StandPeriodKey,
@@ -243,7 +262,7 @@ function installStandServer(): void {
     }
     // ⚠ Без літерала адреси: сторож `EndpointCoverageTests` звіряє кожен шлях клієнта з сервером.
     if (/\/StandRecalcJob(%23|#)\d+$/.test(path)) {
-      return json(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' });
+      return json(calcJobDone() ? finishedJobStatus() : { state: 'Running' });
     }
     if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}`) return json(slice());
     // ✎ perf-doc93: сітка читає компактну форму — стенд віддає її так само, як сервер (`CompactTableSliceDto.From`).

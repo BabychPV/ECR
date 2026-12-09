@@ -34,7 +34,7 @@ describe('features/integration/dataSourceApi', () => {
     await listDataSources();
     await createDataSource(body);
     await updateDataSource(3, { ...body, isActive: false }, RowVersion);
-    await testDataSource(3, 'Перевіряємо після переїзду сервера.');
+    await testDataSource(3);
     await deleteDataSource(3, RowVersion);
 
     expect(apiFetch.mock.calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
@@ -51,7 +51,7 @@ describe('features/integration/dataSourceApi', () => {
     await createDataSource(body);
     await updateDataSource(3, body, RowVersion);
     await deleteDataSource(3, RowVersion);
-    await testDataSource(3, 'Перевіряємо після переїзду сервера.');
+    await testDataSource(3);
 
     // ⛔ Без заголовка сервер відповідає 422, а зі старою версією — 409: дві
     // одночасні правки одного з'єднання більше не затирають одна одну мовчки.
@@ -60,15 +60,14 @@ describe('features/integration/dataSourceApi', () => {
     expect(headers).toEqual([null, null, `"${RowVersion}"`, `"${RowVersion}"`, null]);
   });
 
-  it('перевірка з’єднання несе причину, а вимкнення йде зміною, не видаленням', async () => {
+  it('перевірка з’єднання йде без причини й зі signal скасування, а вимкнення — зміною, не видаленням', async () => {
+    const stop = new AbortController();
     await updateDataSource(3, { ...body, isActive: false }, RowVersion);
-    await testDataSource(3, 'Перевіряємо після переїзду сервера.');
+    await testDataSource(3, stop.signal);
 
-    // ⛔ Причина обов'язкова на сервері (422 без неї) і потрапляє в журнал
-    // безпеки — тому вона в тілі, а не в адресі: адреса їде в лог проксі.
-    expect(JSON.parse(String(apiFetch.mock.calls[1]?.[1]?.body))).toEqual({
-      reason: 'Перевіряємо після переїзду сервера.',
-    });
+    // ⛔ source-test-hang: причини більше немає — тіло порожнє; `signal` доходить до `fetch` («Отменить», тайм-аут).
+    expect(JSON.parse(String(apiFetch.mock.calls[1]?.[1]?.body))).toEqual({});
+    expect(apiFetch.mock.calls[1]?.[1]?.signal).toBe(stop.signal);
 
     // ⛔ Джерело із сутностями збору сервер не видаляє (409): єдиний спосіб
     // припинити збір — `isActive: false`, і він оборотний.
