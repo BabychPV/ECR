@@ -191,17 +191,54 @@ public sealed class DocumentOpenWarmerTests : IDisposable
             .AddScoped(_ => Uninitialized<Ecr.Application.Workflow.GetSubmissionTargetHandler>())
             .AddScoped(_ => Uninitialized<Ecr.Application.Documents.GetTableSliceHandler>())
             .AddScoped(_ => Uninitialized<Ecr.Application.Documents.GetDocumentListSummaryHandler>())
+            .AddScoped(_ => Uninitialized<Ecr.Application.Documents.ListDocumentsHandler>())
             .AddScoped(_ => Substitute.For<Ecr.Application.Security.IAccessDecisionService>())
             .BuildServiceProvider();
         var plan = new DocumentOpenWarmer.HotOpenPlan([5, 6], [11, 12], ProjectId: 3, UserId: 7);
 
         var names = DocumentOpenWarmer.HotOpenCalls(provider, 96, 202_601, plan, CancellationToken.None).Select(c => c.Name).ToList();
 
-        Assert.Equal(["submissionTarget", "submissionTargets", "slice:11", "slice:12", "summary.project", "summary.all"], names);
+        Assert.Equal(["submissionTarget", "submissionTargets", "slice:11", "slice:12", "summary.project", "summary.all", "summary.year", "list.year"], names);
 
         var anonymous = DocumentOpenWarmer.HotOpenCalls(provider, 96, 202_601, plan with { UserId = null, ProjectId = null }, CancellationToken.None)
             .Select(c => c.Name).ToList();
-        Assert.Equal(["submissionTarget", "submissionTargets", "summary.all"], anonymous);
+        Assert.Equal(["submissionTarget", "submissionTargets", "summary.all", "summary.year", "list.year"], anonymous);
+    }
+
+    /// <summary>
+    /// perf-doc93: прохід пише в журнал старт і час КОЖНОГО кроку, а не лише підсумок (live b61: тестер не бачив прогріву).
+    /// Мутація: прибрати <c>LogStarted</c> чи <c>LogStep</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Прохід_пише_старт_і_час_кожного_кроку()
+    {
+        provider = new ServiceCollection().BuildServiceProvider();
+        var log = new ListLogger();
+        var warmer = new DocumentOpenWarmer(provider.GetRequiredService<IServiceScopeFactory>(), log)
+        {
+            Steps = [("a", (_, _) => Task.CompletedTask), ("b", (_, _) => Task.CompletedTask)],
+        };
+
+        await warmer.WarmAsync(CancellationToken.None);
+
+        Assert.Contains(log.Lines, l => l.Contains("старт", StringComparison.Ordinal) && l.Contains('2'));
+        Assert.Contains(log.Lines, l => l.Contains("крок a", StringComparison.Ordinal));
+        Assert.Contains(log.Lines, l => l.Contains("крок b", StringComparison.Ordinal));
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<DocumentOpenWarmer>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
     }
 
     private static T Uninitialized<T>() where T : class
