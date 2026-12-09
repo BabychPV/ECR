@@ -1391,7 +1391,13 @@ public sealed partial class TestDataSourceConnectionHandler(
         using var deadline = policy.StartDeadline();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var started = policy.Time.GetTimestamp();
-        var running = probe(linked.Token);
+
+        // ⛔ Пробу — на пул потоків, а не на потоці виклику: OdbcConnection не має справжнього OpenAsync
+        // (DbConnection.OpenAsync виконує блокуючий Open()), тож драйвер, що повис ДО першого await, інакше тримав би
+        // цей потік і WaitAsync нижче не досягався б (рев'ю #1084). Токен знято до Task.Run: `linked` може бути
+        // звільнено, поки сирота ще не стартувала; сам Task.Run не скасовується, щоб проба не зникла без журналу.
+        var token = linked.Token;
+        var running = Task.Run(() => probe(token), CancellationToken.None);
 
         try
         {

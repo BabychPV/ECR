@@ -25,7 +25,8 @@ namespace Ecr.Application.Tests.Integration;
 /// <para>
 /// Мутації (кожна збирається): прибрати <c>WaitAsync</c> у <c>WithDeadlineAsync</c> (лишити лише токен) — червоніють
 /// обидва «висить» тести (перевірка не повертається); перенести <c>gate.End</c> у продовження проби — червоніє «замок
-/// знято»; прибрати <c>timedOut</c> із журналу — червоніє журнал.
+/// знято»; прибрати <c>timedOut</c> із журналу — червоніє журнал; викликати пробу на потоці виклику без <c>Task.Run</c>
+/// — червоніють обидва «блокує потік» тести (рев'ю #1084).
 /// </para>
 /// </remarks>
 public sealed class SourceTestDeadlineTests
@@ -178,6 +179,63 @@ public sealed class SourceTestDeadlineTests
         adapter.Release.SetResult();
     }
 
+    [Fact]
+    [Trait("Defect", "source-test-hang")]
+    public async Task AC0_за_id_дедлайн_діє_і_коли_драйвер_блокує_потік_до_першого_await()
+    {
+        // Рев'ю #1084: OdbcConnection.OpenAsync — це блокуючий Open(); повислий драйвер тримає потік ДО першого await.
+        Stored();
+        using var adapter = new BlockingAdapter();
+        var handler = ById(adapter);
+
+        // Тест сам не блокується: виклик — з пулу; без Task.Run у WithDeadlineAsync проба тримала б і цей потік,
+        // WaitAsync не досягався б, і дедлайн нічого не міняв би (WaitAsync(HangGuard) нижче — TimeoutException).
+        var probing = Task.Run(() => handler.HandleAsync(SourceId, CancellationToken.None));
+        try
+        {
+            await adapter.Entered.Task.WaitAsync(HangGuard);
+            _time.Advance(Policy.Timeout);
+
+            var result = await probing.WaitAsync(HangGuard);
+
+            Assert.Equal("timeout", result.Error);
+            Assert.Equal(90, result.TimeoutSeconds);
+            Assert.True(_gate.TryBegin(SourceId));
+            _gate.End(SourceId);
+            Assert.True(Single().GetProperty("timedOut").GetBoolean());
+        }
+        finally
+        {
+            adapter.Release.Set();
+        }
+    }
+
+    [Fact]
+    [Trait("Defect", "source-test-hang")]
+    public async Task AC0_з_форми_дедлайн_діє_і_коли_драйвер_блокує_потік_до_першого_await()
+    {
+        using var probe = new BlockingProbe();
+        var handler = FromForm(probe);
+        var form = new DataSourceFormTest(
+            null, ExternalTransport.Sql, SqlEndpoint, null, null, SourceAuthMode.Windows, null, null);
+
+        var probing = Task.Run(() => handler.HandleAsync(form, CancellationToken.None));
+        try
+        {
+            await probe.Entered.Task.WaitAsync(HangGuard);
+            _time.Advance(Policy.Timeout);
+
+            var result = await probing.WaitAsync(HangGuard);
+
+            Assert.Equal("integration.test.timeout", result.MessageKey);
+            Assert.Equal(90, result.TimeoutSeconds);
+        }
+        finally
+        {
+            probe.Release.Set();
+        }
+    }
+
     private JsonElement Single()
         => JsonDocument.Parse(Assert.Single(_events).DetailsJson ?? "{}").RootElement;
 
@@ -221,6 +279,47 @@ public sealed class SourceTestDeadlineTests
 
         public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
             => throw new NotSupportedException();
+    }
+
+    /// <summary>Драйвер, що блокує потік СИНХРОННО до першого await (як блокуючий Open() під OpenAsync).</summary>
+    private sealed class BlockingAdapter : IExternalDataSource, IDisposable
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public ExternalTransport Transport => ExternalTransport.PiSqlClient;
+
+        public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            Release.Wait(CancellationToken.None); // ⛔ навмисно синхронно і без ct
+            return Task.FromResult<IReadOnlyList<SourceEntityDescriptor>>([new SourceEntityDescriptor("E|A", "A", "E", null, null)]);
+        }
+
+        public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public void Dispose() => Release.Set();
+    }
+
+    /// <summary>Проба з форми, що блокує потік синхронно до першого await.</summary>
+    private sealed class BlockingProbe : IExternalConnectionProbe, IDisposable
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public ExternalTransport Transport => ExternalTransport.Sql;
+
+        public Task ProbeAsync(DataSource spec, ResolvedCredentials? credentials, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            Release.Wait(CancellationToken.None); // ⛔ навмисно синхронно і без ct
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() => Release.Set();
     }
 
     /// <summary>Джерело, що відповідає одразу.</summary>
