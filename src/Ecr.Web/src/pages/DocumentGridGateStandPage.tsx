@@ -216,6 +216,30 @@ function installStandServer(): void {
 
       return json({ appliedCells: items.length, resetCells: 0 });
     }
+    // ✎ perf phase 2 (CI e2e 48184407608): сітка після правки чекає задачу через `GET …/jobs/{id}/settle` — стенд моделює і його,
+    // як сервер: тримає запит до кінця задачі (не довше `waitMs`) і віддає стан задачі разом зі станом розрахунку. Без цього
+    // запит ішов на справжній API e2e-стенду, той відповідав 401 (сесії немає), і сторінка йшла на /login.
+    if (/\/StandRecalcJob(%23|#)\d+\/settle$/.test(path)) {
+      const waitMs = Number(new URL(url, window.location.origin).searchParams.get('waitMs') ?? '0');
+      const left = Math.min(Math.max(calcJobDoneAt - Date.now(), 0), Number.isFinite(waitMs) ? waitMs : 0);
+      if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+      const jobId = decodeURIComponent(path.split('/').at(-2) ?? '');
+      return json({
+        job: { jobId, percent: 100, ...(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' }) },
+        calcStatus: {
+          documentId: StandDocumentId,
+          periodKey: StandPeriodKey,
+          year: null,
+          calculatedAt: null,
+          lastFailure: null,
+          resultsStale: false,
+          resultsStaleSince: null,
+          resultsStaleUndetermined: null,
+          activeJobs: [],
+          staleMonths: [],
+        },
+      });
+    }
     // ⚠ Без літерала адреси: сторож `EndpointCoverageTests` звіряє кожен шлях клієнта з сервером.
     if (/\/StandRecalcJob(%23|#)\d+$/.test(path)) {
       return json(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' });
