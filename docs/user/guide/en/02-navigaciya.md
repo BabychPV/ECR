@@ -9,6 +9,8 @@ This section describes how the screen is arranged: the left menu, the top bar, q
 
 On the left there is a menu split into groups: “Work”, “Configure”, “Interfaces”, “Reports”, “Access”. An administrator also has the group “Operate”.
 
+![The administrator left menu: groups “Work”, “Configure”, “Interfaces”, “Reports”](img/admin/admin-menu.webp)
+
 - You see only the items you have rights for. A group in which no item is available to you is not shown at all.
 - “Documents” (the main page) and “My groups” are available to everyone.
 - The items of the “Configure” group (“Templates”, “Registries”, “Permits”, “Methodologies”, “Units”) open for an ordinary user in read-only mode. See section 7.
