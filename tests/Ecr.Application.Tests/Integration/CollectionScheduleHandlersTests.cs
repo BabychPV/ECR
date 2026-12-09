@@ -578,6 +578,22 @@ public sealed class CollectionScheduleHandlersTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task D597_розклад_для_шаблону_подій_не_створюється_бо_збирав_би_0_точок()
+    {
+        // Мутація: прибрати RequireCollectableKind зі створення → розклад записано, тест червоний.
+        _store.Entities[78] = ("HSE_401_Air", null);
+        _store.EntityKinds[78] = SourceEntityKind.EventTemplate;
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Create().HandleAsync(78, Nightly, true, lookbackDays: null, CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.sourceEntityNotCollectable", refused.Details!["messageKey"]);
+        Assert.Empty(_store.Rows);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ФВ-12.8")]
     public async Task ФВ_12_8_розклад_для_власної_форми_не_створюється_навіть_вимкненим()
     {
@@ -842,6 +858,9 @@ public sealed class CollectionScheduleHandlersTests
         /// <summary>Сутності-власні форми (ФВ-12.8); решта — <see cref="RegistrySourceKind.External"/>.</summary>
         public HashSet<int> LocalEntities { get; } = [];
 
+        /// <summary>Вид сутності (D-597) за ідентифікатором; немає — Element.</summary>
+        public Dictionary<int, SourceEntityKind> EntityKinds { get; } = [];
+
         public RegistrySourceKind KindOf(int sourceEntityId)
             => LocalEntities.Contains(sourceEntityId) ? RegistrySourceKind.Local : RegistrySourceKind.External;
 
@@ -860,7 +879,8 @@ public sealed class CollectionScheduleHandlersTests
                         Rows.Find(r => r.Schedule.SourceEntityId == sourceEntityId)?.Schedule.Id,
                         3,
                         "SRC-3",
-                        KindOf(sourceEntityId))
+                        KindOf(sourceEntityId),
+                        EntityKinds.GetValueOrDefault(sourceEntityId, SourceEntityKind.Element))
                     : null);
 
         /// <summary>Узяті замки залежностей: з'єднання і чи було це всередині транзакції.</summary>

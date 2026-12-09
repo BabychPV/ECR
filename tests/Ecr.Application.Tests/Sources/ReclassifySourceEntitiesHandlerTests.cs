@@ -1,0 +1,204 @@
+// tests/Ecr.Application.Tests/Sources/ReclassifySourceEntitiesHandlerTests.cs
+using Ecr.Application.Common;
+using Ecr.Application.Integration;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Application.Sources;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Xunit;
+
+namespace Ecr.Application.Tests.Sources;
+
+/// <summary>
+/// AC-R (DESIGN-PI-FLOW §1 «Перенесення наявних»): команда перекласифікації наявних сутностей збору — пробний прогін
+/// нічого не змінює; запис класифікує кожен клас рядків PI_AIR; каталог недоступний — рядки <c>x|y</c> не чіпаються.
+/// </summary>
+/// <remarks>
+/// Мутація (збирається): у <c>Decide</c> перевірку <c>templates.Contains(owner)</c> замінити на <c>false</c> —
+/// червоніє «запис класифікує кожен клас» (<c>PermitMetaDataArea|Name_En</c> стає Attribute, а не TemplateAttribute).
+/// </remarks>
+public sealed class ReclassifySourceEntitiesHandlerTests
+{
+    private const int AirId = 7;
+    private const int WebId = 8;
+
+    private readonly ICollectionStore _sources = Substitute.For<ICollectionStore>();
+    private readonly IDataSourceStore _dataSources = Substitute.For<IDataSourceStore>();
+    private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
+    private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
+    private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
+    private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
+    private readonly ISourceCatalogReader _catalog = Substitute.For<ISourceCatalogReader>();
+    private readonly List<StructureChangeRecord> _changes = [];
+    private readonly List<SourceEntity> _air = [];
+
+    private readonly SourceEntity _attrOfElement;
+    private readonly SourceEntity _attrOfTemplate;
+    private readonly SourceEntity _eventTemplate;
+    private readonly SourceEntity _element;
+    private readonly SourceEntity _template;
+    private readonly SourceEntity _alreadyAttribute;
+
+    public ReclassifySourceEntitiesHandlerTests()
+    {
+        _user.UserId.Returns(9);
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 9 }.Permission(CreateSourceEntityHandler.Permission).Build());
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
+        _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(_changes.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+        Source(AirId, "PI_AIR", ExternalTransport.PiSqlClient);
+        Source(WebId, "PI_WEB", ExternalTransport.PiWebApi);
+
+        _element = Entity(11, AirId, "0001");
+        _attrOfElement = Entity(12, AirId, "0001|Name_En");
+        _template = Entity(13, AirId, "PermitMetaDataArea", SourceEntityKind.ElementTemplate);
+        _attrOfTemplate = Entity(14, AirId, "PermitMetaDataArea|Name_En");
+        _eventTemplate = Entity(15, AirId, "FlaringEvent");
+        _alreadyAttribute = Entity(16, AirId, "0002|Flow", SourceEntityKind.Attribute);
+        _air.AddRange([_element, _attrOfElement, _template, _attrOfTemplate, _eventTemplate, _alreadyAttribute]);
+
+        _sources.ListSourceEntitiesForReclassifyAsync(AirId, Arg.Any<CancellationToken>()).Returns(_air);
+        _sources.ListEventMappedSourceEntityIdsAsync(AirId, Arg.Any<CancellationToken>()).Returns([15]);
+        _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+            new SourceEntityDescriptor("0001", "0001", @"\\AF\ECR_01_Air\0001", null, null),
+        ]);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task Пробний_прогін_звітує_але_нічого_не_змінює()
+    {
+        var report = await Handler().HandleAsync(AirId, apply: false, CancellationToken.None);
+
+        Assert.False(report.Applied);
+        Assert.Equal(SourceEntityKind.Attribute, Item(report, 12).ToKind);
+        Assert.Equal(SourceEntityKind.Element, _attrOfElement.Kind);
+        Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
+        Assert.Equal(SourceEntityKind.Element, _eventTemplate.Kind);
+        await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
+        await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
+        Assert.Empty(_changes);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task Запис_класифікує_кожен_клас_рядків_PI_AIR_і_пише_журнал()
+    {
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.True(report.Applied);
+
+        // 0001|Name_En: 0001 — елемент, не шаблон → атрибут елемента, власник — наявний елемент 0001.
+        Assert.Equal(SourceEntityKind.Attribute, _attrOfElement.Kind);
+        Assert.Equal(11, _attrOfElement.OwnerEntityId);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonElementAttribute, Item(report, 12).Reason);
+
+        // PermitMetaDataArea|Name_En: шаблон у корені каталогу → атрибут шаблону, власник — наявний рядок шаблону.
+        Assert.Equal(SourceEntityKind.TemplateAttribute, _attrOfTemplate.Kind);
+        Assert.Equal(13, _attrOfTemplate.OwnerEntityId);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonElementTemplate, Item(report, 14).Reason);
+
+        // Рядок мапінгу подій → шаблон подій.
+        Assert.Equal(SourceEntityKind.EventTemplate, _eventTemplate.Kind);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonEventMap, Item(report, 15).Reason);
+
+        // Без `|` — лишається елементом; уже класифіковані — не в звіті й не змінені.
+        Assert.Equal(SourceEntityKind.Element, _element.Kind);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonStaysElement, Item(report, 11).Reason);
+        Assert.DoesNotContain(report.Items, i => i.Id is 13 or 16);
+        Assert.Equal(SourceEntityKind.Attribute, _alreadyAttribute.Kind);
+
+        // ФВ-12.10: по запису на кожен змінений рядок, одна транзакція.
+        Assert.Equal([12, 14, 15], _changes.Select(c => c.EntityId).Order());
+        Assert.All(_changes, c => Assert.Equal(ReclassifySourceEntitiesHandler.AuditOperation, c.Operation));
+        await _uow.ReceivedWithAnyArgs(1).ExecuteInTransactionAsync(default!, default);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task PI_Web_API_шлях_з_атрибутом_лишається_елементом_і_каталог_не_читається()
+    {
+        var path = Entity(21, WebId, @"\\AF\DB\El|attr");
+        _sources.ListSourceEntitiesForReclassifyAsync(WebId, Arg.Any<CancellationToken>()).Returns([path]);
+        _sources.ListEventMappedSourceEntityIdsAsync(WebId, Arg.Any<CancellationToken>()).Returns([]);
+
+        var report = await Handler().HandleAsync(WebId, apply: true, CancellationToken.None);
+
+        Assert.Equal(SourceEntityKind.Element, path.Kind);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonStaysElement, Assert.Single(report.Items).Reason);
+        Assert.False(report.Applied);
+        await _catalog.DidNotReceiveWithAnyArgs().BrowseAsync(default, default, default);
+        Assert.Empty(_changes);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task Каталог_недоступний_рядки_x_y_не_змінюються_а_подія_класифікується()
+    {
+        _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("PI мовчить"));
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal(SourceEntityKind.Element, _attrOfElement.Kind);
+        Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable, Item(report, 12).Reason);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable, Item(report, 14).Reason);
+        Assert.Equal(SourceEntityKind.Element, Item(report, 14).ToKind);
+
+        // Правило мапінгу подій від каталогу не залежить.
+        Assert.Equal(SourceEntityKind.EventTemplate, _eventTemplate.Kind);
+        Assert.Equal([15], _changes.Select(c => c.EntityId));
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task Зайнята_цільова_пара_вид_код_дає_conflict_і_рядок_не_змінюється()
+    {
+        // Атрибут 0001|Name_En уже заведено окремим рядком виду Attribute (UQ_SourceEntity: DataSourceId, Kind, Code).
+        _air.Add(Entity(17, AirId, "0001|Name_En", SourceEntityKind.Attribute));
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonConflict, Item(report, 12).Reason);
+        Assert.Equal(SourceEntityKind.Element, Item(report, 12).ToKind);
+        Assert.Equal(SourceEntityKind.Element, _attrOfElement.Kind);
+        Assert.DoesNotContain(_changes, c => c.EntityId == 12);
+    }
+
+    private static SourceEntityReclassifyItem Item(SourceEntityReclassifyReport report, int id)
+        => Assert.Single(report.Items, i => i.Id == id);
+
+    private ReclassifySourceEntitiesHandler Handler()
+        => new(
+            _sources, _dataSources, _access, _user, _uow, _audit,
+            new TestClock(new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc)), _catalog,
+            new SourceCatalogPolicy(TimeSpan.FromSeconds(30)));
+
+    private void Source(int id, string code, ExternalTransport transport)
+    {
+        var source = new DataSource(
+            EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }),
+            transport, transport == ExternalTransport.PiWebApi ? "https://pi/piwebapi" : "Server=pi", "DataSource." + code);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(source, id);
+        _dataSources.FindAsync(id, Arg.Any<CancellationToken>()).Returns(source);
+    }
+
+    private static SourceEntity Entity(
+        int id, int dataSourceId, string code, SourceEntityKind kind = SourceEntityKind.Element)
+    {
+        var entity = new SourceEntity(dataSourceId, code, RegistrySourceKind.External, kind);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);
+        return entity;
+    }
+}

@@ -275,6 +275,33 @@ public sealed class ListCollectionSchedulesHandler(
     }
 
     /// <summary>
+    /// PI-FLOW-C: відмовляє в розкладі для виду сутності, що точками не збирається.
+    /// </summary>
+    /// <param name="kind">Вид сутності в джерелі (<c>D-597</c>).</param>
+    /// <param name="sourceEntityCode">Код сутності — для тексту відмови.</param>
+    /// <exception cref="BusinessRuleException">Шаблон елементів, вʼюха, шаблон подій чи атрибут шаблону подій — 422.</exception>
+    /// <remarks>
+    /// ⛔ Шаблон подій із каталогу зберігається без шляху, і розклад для нього щопрогону збирав би 0 точок —
+    /// «зелений» розклад, що нічого не дає. Події читає синк подій, шаблон — синк довідника.
+    /// </remarks>
+    internal static void RequireCollectableKind(SourceEntityKind kind, string sourceEntityCode)
+    {
+        if (kind is SourceEntityKind.EventTemplate or SourceEntityKind.ElementTemplate
+            or SourceEntityKind.TemplateView or SourceEntityKind.EventTemplateAttribute)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Сутність «{sourceEntityCode}» виду {kind} точками не збирається: розклад збору для неї заборонено.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.sourceEntityNotCollectable",
+                    ["kind"] = kind.ToString(),
+                    ["code"] = sourceEntityCode,
+                });
+        }
+    }
+
+    /// <summary>
     /// Доводить уже збережений розклад до планувальника; невдача лишається в
     /// рядку і у відповіді.
     /// </summary>
@@ -450,6 +477,7 @@ public sealed class SaveCollectionScheduleHandler(
         if (isEnabled)
         {
             ListCollectionSchedulesHandler.RequireCollectableSource(row.SourceKind, row.SourceEntityCode);
+            ListCollectionSchedulesHandler.RequireCollectableKind(row.EntityKind, row.SourceEntityCode);
         }
 
         var before = IntegrationConfigAudit.Snapshot(row.Schedule);
@@ -603,6 +631,7 @@ public sealed class CreateCollectionScheduleHandler(
         }
 
         ListCollectionSchedulesHandler.RequireCollectableSource(entity.SourceKind, entity.Code);
+        ListCollectionSchedulesHandler.RequireCollectableKind(entity.EntityKind, entity.Code);
 
         if (dependsOnScheduleId is { } dependsOn)
         {
@@ -684,7 +713,7 @@ public sealed class CreateCollectionScheduleHandler(
 
         return ListCollectionSchedulesHandler.ToView(
             new ScheduledSourceEntity(
-                schedule, entity.Code, entity.Name, entity.DataSourceId, entity.DataSourceCode, entity.SourceKind));
+                schedule, entity.Code, entity.Name, entity.DataSourceId, entity.DataSourceCode, entity.SourceKind, entity.EntityKind));
     }
 
     /// <summary>Сутність уже має розклад — <c>409 ECR-JOB-0409 collectionScheduleExists</c> з його ключем.</summary>

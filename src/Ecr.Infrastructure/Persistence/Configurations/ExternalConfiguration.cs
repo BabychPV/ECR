@@ -83,9 +83,9 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.HasIndex(x => new { x.DataSourceId, x.Kind, x.Code })
                .IsUnique().HasDatabaseName("UQ_SourceEntity");
 
-        // Власник — та сама таблиця; NO ACTION: сутності не видаляються каскадом (вимикаються, D-212).
+        // Власник — та сама таблиця; поведінка видалення — Restrict для всіх ключів (EcrDbContext, DeleteBehaviorTests).
         builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.OwnerEntityId)
-               .OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_SE_Owner");
+               .HasConstraintName("FK_SE_Owner");
 
         // AN-34 L4-01: один довідник - одна сутність у з'єднанні. Зв'язки синку
         // (dic.RegistryExternalKey) беруться за (DataSourceId, RegistryDefId) без

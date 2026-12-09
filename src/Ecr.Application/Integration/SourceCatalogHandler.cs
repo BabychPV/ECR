@@ -92,11 +92,16 @@ public sealed class BrowseSourceCatalogHandler(
         }
 
         var source = await ListDataSourcesHandler.FindAsync(store, id, ct).ConfigureAwait(false);
-        var items = await ReadAsync(source, string.IsNullOrWhiteSpace(path) ? null : path, ct).ConfigureAwait(false);
+        var items = await ReadAsync(
+            source, string.IsNullOrWhiteSpace(path) ? null : path, string.IsNullOrEmpty(term) ? null : term, ct)
+            .ConfigureAwait(false);
 
+        // Пошук і на боці джерела (ISearchableSourceCatalogReader), і тут — для джерел без нього. ⚠ Позначка «список
+        // обрізано» (Kind Truncated) лишається завжди: інакше пошук ховав би саме підказку «уточніть пошук».
         if (!string.IsNullOrEmpty(term))
         {
-            items = [.. items.Where(i => i.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
+            items = [.. items.Where(i => i.Kind == SourceCatalogKinds.Truncated
+                                         || i.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
                                          || (i.DisplayName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false))];
         }
 
@@ -108,19 +113,23 @@ public sealed class BrowseSourceCatalogHandler(
         return new SourceCatalogPage(page, next);
     }
 
-    private async Task<List<SourceCatalogItem>> ReadAsync(DataSource source, string? path, CancellationToken ct)
+    private async Task<List<SourceCatalogItem>> ReadAsync(DataSource source, string? path, string? term, CancellationToken ct)
     {
         using var deadline = policy.StartDeadline();
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
 
         try
         {
-            var found = new List<SourceEntityDescriptor>(
-                await reader.BrowseAsync(source.Id, path, bounded.Token).ConfigureAwait(false));
+            var searchable = reader as ISearchableSourceCatalogReader;
+            var found = new List<SourceEntityDescriptor>(searchable is not null
+                ? await searchable.BrowseAsync(source.Id, path, term, bounded.Token).ConfigureAwait(false)
+                : await reader.BrowseAsync(source.Id, path, bounded.Token).ConfigureAwait(false));
 
             if (path is not null)
             {
-                found.AddRange(await reader.AttributesAsync(source.Id, path, bounded.Token).ConfigureAwait(false));
+                found.AddRange(searchable is not null
+                    ? await searchable.AttributesAsync(source.Id, path, term, bounded.Token).ConfigureAwait(false)
+                    : await reader.AttributesAsync(source.Id, path, bounded.Token).ConfigureAwait(false));
             }
 
             return [.. found.Select(d => new SourceCatalogItem(

@@ -31,8 +31,28 @@ public sealed class DataSourcesController(
     TestDataSourceConnectionHandler test,
     TestDataSourceFormHandler testForm,
     BrowseSourceCatalogHandler catalog,
-    ProbeSourcePathHandler probe) : ControllerBase
+    ProbeSourcePathHandler probe,
+    Ecr.Application.Sources.ReclassifySourceEntitiesHandler reclassify) : ControllerBase
 {
+    /// <summary>
+    /// Перекласифікація наявних сутностей збору з'єднання на види <c>D-597</c> (DESIGN-PI-FLOW §1, AC-R).
+    /// Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">З'єднання (<c>ext.DataSource</c>).</param>
+    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис однією транзакцією з журналом.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⚠ Чіпає лише рядки виду <c>Element</c>; уже класифіковані не змінює, нових рядків не створює. Каталог PI не
+    /// прочитався — рядки <c>x|y</c> лишаються з причиною <c>catalogUnavailable</c>; зайнята цільова пара —
+    /// <c>conflict</c>.
+    /// </remarks>
+    [HttpPost("{id:int}/entities/reclassify")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceEntityReclassifyReport>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Reclassify(int id, [FromQuery] bool apply = false, CancellationToken ct = default)
+        => Ok(await reclassify.HandleAsync(id, apply, ct).ConfigureAwait(false));
+
     /// <summary>
     /// Каталог імен джерела для мапінгу (ФВ-13.13). Право <c>Integration.Manage</c>.
     /// </summary>

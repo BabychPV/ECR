@@ -3461,6 +3461,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/entities/reclassify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перекласифікація наявних сутностей збору з'єднання на види `D-597` (DESIGN-PI-FLOW §1, AC-R).
+         *     Право `Integration.Manage`.
+         * @description ⚠ Чіпає лише рядки виду `Element`; уже класифіковані не змінює, нових рядків не створює. Каталог PI не
+         *     прочитався — рядки `x|y` лишаються з причиною `catalogUnavailable`; зайнята цільова пара —
+         *     `conflict`.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description `false` (типово) — лише звіт; `true` — запис однією транзакцією з журналом. */
+                    apply?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description З'єднання (`ext.DataSource`). */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceEntityReclassifyReport"];
+                        "text/json": components["schemas"]["SourceEntityReclassifyReport"];
+                        "text/plain": components["schemas"]["SourceEntityReclassifyReport"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/event-templates": {
         parameters: {
             query?: never;
@@ -51367,10 +51439,45 @@ export interface components {
         };
         /**
          * @description Вид сутності збору в джерелі (`ext.SourceEntity.Kind`, `D-597`, DESIGN-PI-FLOW §1).
-         * @default Element
          * @enum {unknown}
          */
         SourceEntityKind: "Element" | "Attribute" | "ElementTemplate" | "TemplateAttribute" | "TemplateView" | "EventTemplate" | "EventTemplateAttribute" | "Unclassified";
+        /** @description Рядок звіту перекласифікації. */
+        SourceEntityReclassifyItem: {
+            /** @description Код у джерелі. */
+            code: string;
+            /** @description Вид до. */
+            fromKind: components["schemas"]["SourceEntityKind"];
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            id: number;
+            /**
+             * Format: int32
+             * @description Власник після; `null` — без власника.
+             */
+            ownerEntityId: null | number;
+            /**
+             * @description `eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,
+             *             `conflict`.
+             */
+            reason: string;
+            /** @description Вид після (дорівнює FromKind — рядок не змінюється). */
+            toKind: components["schemas"]["SourceEntityKind"];
+        };
+        /** @description Звіт перекласифікації сутностей збору (AC-R). */
+        SourceEntityReclassifyReport: {
+            /** @description `true` — зміни записано; `false` — пробний прогін або змінювати нічого. */
+            applied: boolean;
+            /**
+             * Format: int32
+             * @description З'єднання.
+             */
+            dataSourceId: number;
+            /** @description Кожен рядок виду `Element`: що з ним стало б (чи стало). */
+            items: components["schemas"]["SourceEntityReclassifyItem"][];
+        };
         /** @description Сутність збору разом зі станом останнього прогону. */
         SourceEntityStatus: {
             /** @description Код у джерелі. */

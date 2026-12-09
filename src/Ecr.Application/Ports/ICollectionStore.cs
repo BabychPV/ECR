@@ -276,6 +276,14 @@ public interface ICollectionStore
     /// на поле довідника перевіряє обидва (<c>ФВ-8.11</c>).
     /// </remarks>
     public Task<int?> FindRegistryFieldOwnerAsync(int registryFieldDefId, CancellationToken ct);
+
+    /// <summary>
+    /// Усі сутності збору з'єднання (активні й вимкнені) — ВІДСТЕЖУВАНІ, для перекласифікації (DESIGN-PI-FLOW §1, AC-R).
+    /// </summary>
+    public Task<IReadOnlyList<SourceEntity>> ListSourceEntitiesForReclassifyAsync(int dataSourceId, CancellationToken ct);
+
+    /// <summary>Сутності з'єднання, на які посилається <c>ext.SourceEventMap</c> (шаблони подій, AC-R).</summary>
+    public Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct);
 }
 
 /// <summary>Сутність збору разом зі станом останнього прогону.</summary>

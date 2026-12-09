@@ -5570,6 +5570,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/pause` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/resume` | `Integration.Manage` | 5 |

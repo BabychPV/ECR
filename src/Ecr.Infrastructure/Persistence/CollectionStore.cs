@@ -1013,4 +1013,21 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Where(x => x.Unit is not null)
             .ToDictionary(x => x.Symbol, x => (int?)x.Unit!.Id, StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEntity>> ListSourceEntitiesForReclassifyAsync(int dataSourceId, CancellationToken ct)
+        => await db.SourceEntities
+            .Where(e => e.DataSourceId == dataSourceId)
+            .OrderBy(e => e.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct)
+        => await db.SourceEventMaps.AsNoTracking()
+            .Where(m => db.SourceEntities.Any(e => e.Id == m.SourceEntityId && e.DataSourceId == dataSourceId))
+            .Select(m => m.SourceEntityId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 }

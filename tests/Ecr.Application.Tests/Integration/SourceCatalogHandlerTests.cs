@@ -160,6 +160,28 @@ public sealed class SourceCatalogHandlerTests
     private static SourceEntityDescriptor Element(string name)
         => new(name, null, $@"\Db\{name}", null, "Element");
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task Огляд_1089_пошук_іде_в_джерело_а_позначка_обрізаного_списку_лишається()
+    {
+        // Мутація: передати term = null у searchable.BrowseAsync → Received(...) червоний; прибрати виняток для
+        // Truncated у фільтрі → позначка зникає, тест червоний.
+        var searchable = Substitute.For<ISearchableSourceCatalogReader>();
+        searchable.BrowseAsync(SourceId, null, "flare", Arg.Any<CancellationToken>()).Returns(
+        [
+            Element("Flare-01"),
+            new SourceEntityDescriptor(SourceCatalogKinds.TruncatedCode, "200", null, null, null, Kind: SourceCatalogKinds.Truncated),
+        ]);
+        var handler = new BrowseSourceCatalogHandler(_store, searchable, new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user);
+
+        var page = await handler.HandleAsync(SourceId, null, "flare", null, null, default);
+
+        await searchable.Received(1).BrowseAsync(SourceId, null, "flare", Arg.Any<CancellationToken>());
+        Assert.Equal(["Flare-01", SourceCatalogKinds.TruncatedCode], page.Items.Select(i => i.Code));
+        Assert.Equal(SourceCatalogKinds.Truncated, page.Items[1].Kind);
+    }
+
     private BrowseSourceCatalogHandler Handler()
         => new(_store, _reader, new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user);
 
