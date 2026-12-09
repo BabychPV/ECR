@@ -1,6 +1,7 @@
 import { Alert, Box, useComputedColorScheme } from '@mantine/core';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { t } from '@/shared/i18n';
+import { useInResizableModal } from '@/shared/ui/resizableModalContext';
 import type { MonacoModule } from '../expressions/monaco';
 import { registerScriptLanguage, ScriptLanguageId } from './scriptLanguage';
 
@@ -27,6 +28,7 @@ type TextModel = ReturnType<MonacoModule['editor']['createModel']>;
 export function ScriptDiffEditor(props: ScriptDiffEditorProps): JSX.Element {
   const { original, modified, ariaLabel, height = 420 } = props;
   const scheme = useComputedColorScheme('light');
+  const grow = useInResizableModal();
 
   const host = useRef<HTMLDivElement | null>(null);
   const editor = useRef<DiffEditor | null>(null);
@@ -109,5 +111,18 @@ export function ScriptDiffEditor(props: ScriptDiffEditorProps): JSX.Element {
     );
   }
 
+  // ✎ ux-typing-1366: у вікні, що змінює розмір, `height` — нижня межа, решту добирає flex (`data-rm-grow`,
+  // FormModal.css): порівняння займає всю висоту діалогу і в звичайному, і в розгорнутому вигляді.
+  // `automaticLayout` Monaco перекладає редактор при зміні розміру (розгортання/повернення).
+  if (grow) {
+    return (
+      <Box
+        ref={host}
+        data-rm-grow
+        style={{ flex: '1 1 0', minHeight: height, width: '100%', overflow: 'hidden' }}
+        data-testid="script-diff-editor"
+      />
+    );
+  }
   return <Box ref={host} h={height} style={{ minHeight: 160 }} data-testid="script-diff-editor" />;
 }

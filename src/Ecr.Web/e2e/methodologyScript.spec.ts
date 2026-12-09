@@ -594,6 +594,22 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     const compare = ui.getByRole('dialog');
     await expect(compare).toBeVisible({ timeout: 30_000 });
     await shot(ui, 'ms-ui-compare-light');
+    // ✎ ux-typing-1366: порівняння займає ≥ 80 % висоти тіла діалогу — звичайний і розгорнутий вигляд.
+    await compare.getByRole('textbox').first().click();
+    await ui.getByRole('option').first().click();
+    const diff = compare.getByTestId('script-diff-editor');
+    await expect(diff.locator('.monaco-diff-editor')).toBeVisible({ timeout: 30_000 });
+    const fillRatio = async (): Promise<number> => {
+      const body = await compare.locator('.ecr-rm-body').boundingBox();
+      const box = await diff.boundingBox();
+      return (box?.height ?? 0) / (body?.height ?? 1);
+    };
+    await expect.poll(fillRatio, { timeout: 10_000 }).toBeGreaterThanOrEqual(0.8);
+    await shot(ui, 'ms-ui-compare-normal');
+    await compare.getByRole('button', { name: 'Full screen' }).click();
+    await expect.poll(fillRatio, { timeout: 10_000 }).toBeGreaterThanOrEqual(0.8);
+    await shot(ui, 'ms-ui-compare-maximized');
+    await compare.getByRole('button', { name: 'Full screen' }).click();
     await ui.keyboard.press('Escape');
     await expect(compare).toBeHidden({ timeout: 10_000 });
 
