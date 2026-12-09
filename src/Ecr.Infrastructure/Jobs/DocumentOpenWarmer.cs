@@ -75,6 +75,12 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
                 var scope = scopes.CreateAsyncScope();
                 await using (scope.ConfigureAwait(false))
                 {
+                    // ✎ perf-doc93: крок прогріву не стартує, поки виконуються запити користувачів (≤ UserYieldMax).
+                    if (scope.ServiceProvider.GetService<UserRequestActivity>() is { } activity)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, ct).ConfigureAwait(false);
+                    }
+
                     await run(scope.ServiceProvider, ct).ConfigureAwait(false);
                 }
 
@@ -176,8 +182,15 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
             {
                 var plan = await HotOpenPlanAsync(scope, documentId, periodKey, token).ConfigureAwait(false);
                 var log = scope.GetService<ILogger<DocumentOpenWarmer>>();
+                var activity = scope.GetService<UserRequestActivity>();
                 foreach (var (name, call) in HotOpenCalls(scope, documentId, periodKey, plan, token))
                 {
+                    // ✎ perf-doc93: користувач першим — виклик прогріву чекає, доки його запити виконуються (≤ UserYieldMax).
+                    if (activity is not null)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, token).ConfigureAwait(false);
+                    }
+
                     var watch = Stopwatch.StartNew();
                     await Guarded(call).ConfigureAwait(false);
                     if (log is not null && watch.ElapsedMilliseconds >= SlowCallMs)
@@ -409,6 +422,9 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
 
     /// <summary>Виклик гарячого відкриття, довший за цей поріг, пишеться в журнал окремим рядком.</summary>
     internal const long SlowCallMs = 1000;
+
+    /// <summary>✎ perf-doc93: найдовше очікування тиші перед кроком чи викликом прогріву (далі прогрів іде однаково).</summary>
+    internal static readonly TimeSpan UserYieldMax = TimeSpan.FromSeconds(2);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: виклик {Call} документа {DocumentId} — {ElapsedMs} мс.")]
     private static partial void LogSlowCall(ILogger logger, string call, long documentId, long elapsedMs);

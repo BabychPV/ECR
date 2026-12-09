@@ -227,6 +227,46 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         Assert.Contains(log.Lines, l => l.Contains("крок b", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// perf-doc93: крок прогріву не стартує, поки виконується запит користувача, і стартує, щойно той закінчився.
+    /// Мутація: не чекати <see cref="UserRequestActivity.WaitQuietAsync"/> перед кроком → червоне (крок іде під запитом).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Крок_прогріву_чекає_запиту_користувача()
+    {
+        var activity = new UserRequestActivity();
+        provider = new ServiceCollection().AddSingleton(activity).BuildServiceProvider();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmer = new DocumentOpenWarmer(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DocumentOpenWarmer>.Instance)
+        {
+            Steps = [("a", (_, _) => { started.TrySetResult(); return Task.CompletedTask; })],
+        };
+
+        activity.Enter();
+        var pass = warmer.WarmAsync(CancellationToken.None);
+        await Task.Delay(300);
+        Assert.False(started.Task.IsCompleted);
+
+        activity.Exit();
+        await started.Task.WaitAsync(Safety);
+        await pass.WaitAsync(Safety);
+    }
+
+    /// <summary>perf-doc93: тиша не настає — прогрів однаково йде після межі очікування, а не стоїть назавжди.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Очікування_тиші_обмежене()
+    {
+        var activity = new UserRequestActivity();
+        Assert.True(await activity.WaitQuietAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
+
+        activity.Enter();
+        Assert.False(await activity.WaitQuietAsync(TimeSpan.FromMilliseconds(100), CancellationToken.None));
+        activity.Exit();
+        Assert.Equal(0, activity.InFlight);
+    }
+
     private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<DocumentOpenWarmer>
     {
         public List<string> Lines { get; } = [];
