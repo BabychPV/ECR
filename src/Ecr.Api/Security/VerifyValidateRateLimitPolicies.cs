@@ -70,10 +70,41 @@ public abstract class UserPerMinuteRateLimitPolicy : IRateLimiterPolicy<string>
 }
 
 /// <summary>Межа <c>POST /api/v1/documents/{id}/validate</c> (P1-08): кожен прогін читає документ і дописує результат.</summary>
-/// <param name="configuration">Конфігурація застосунку.</param>
-public sealed class DocumentValidateRateLimitPolicy(IConfiguration configuration)
-    : UserPerMinuteRateLimitPolicy(configuration, PermitKey, DetailKey, DetailFallback)
+/// <remarks>
+/// ✎ огляд #1078 (2): <c>POST …/revalidate</c> перевіряє до 13 місяців за запит — розділ користувача тепер у
+/// <see cref="DocumentValidateBudget"/>, і той ендпоінт доплачує з того самого лічильника по дозволу за кожен місяць понад перший.
+/// </remarks>
+public sealed class DocumentValidateRateLimitPolicy
+    : UserPerMinuteRateLimitPolicy, IRateLimiterPolicy<string>
 {
+    private readonly DocumentValidateBudget _budget;
+
+    /// <summary>Політика зі спільним лічильником застосунку (DI).</summary>
+    /// <param name="configuration">Конфігурація застосунку.</param>
+    /// <param name="budget">Спільний лічильник прогонів перевірки.</param>
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public DocumentValidateRateLimitPolicy(IConfiguration configuration, DocumentValidateBudget budget)
+        : base(configuration, PermitKey, DetailKey, DetailFallback)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
+        _budget = budget;
+    }
+
+    /// <summary>Політика з власним лічильником (тести межі).</summary>
+    /// <param name="configuration">Конфігурація застосунку.</param>
+    public DocumentValidateRateLimitPolicy(IConfiguration configuration)
+        : this(configuration, new DocumentValidateBudget(configuration))
+    {
+    }
+
+    /// <summary>Розділ користувача — лічильник із <see cref="DocumentValidateBudget"/>, спільний із <c>revalidate</c>.</summary>
+    /// <param name="httpContext">Запит.</param>
+    public new RateLimitPartition<string> GetPartition(HttpContext httpContext)
+    {
+        var key = DocumentValidateBudget.PartitionKeyOf(httpContext);
+        return RateLimitPartition.Get(key, _budget.LimiterFor);
+    }
+
     /// <summary>Ім'я політики для <c>[EnableRateLimiting]</c>.</summary>
     public const string PolicyName = "document-validate";
 
@@ -85,4 +116,65 @@ public sealed class DocumentValidateRateLimitPolicy(IConfiguration configuration
 
     /// <summary>Запасна подробиця відмови — коли каталог недоступний.</summary>
     public const string DetailFallback = "Too many document validation requests. Wait a moment and try again.";
+}
+
+/// <summary>
+/// ✎ огляд #1078 (2): ОДИН лічильник прогонів перевірки на користувача на хвилину — і для <c>validate</c> (обмежувач ASP.NET бере
+/// дозвіл на запит), і для <c>revalidate</c> (доплачує дозвіл за кожен місяць понад перший), тож 13 місяців однієї тихої
+/// перевірки коштують 13 дозволів, як 13 окремих <c>validate</c>.
+/// </summary>
+/// <param name="configuration">Конфігурація застосунку (межа — <see cref="DocumentValidateRateLimitPolicy.PermitKey"/>).</param>
+public sealed class DocumentValidateBudget(IConfiguration configuration)
+{
+    private readonly int _permit = (configuration ?? throw new ArgumentNullException(nameof(configuration)))
+        .GetValue(DocumentValidateRateLimitPolicy.PermitKey, UserPerMinuteRateLimitPolicy.DefaultPermitPerMinute);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RateLimiter> _limiters = new(StringComparer.Ordinal);
+
+    /// <summary>Ключ розділу: користувач із заявки; анонім — один закритий розділ.</summary>
+    /// <param name="httpContext">Запит.</param>
+    public static string PartitionKeyOf(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        var userId = httpContext.User.FindFirstValue(AuthenticationSetup.UserIdClaim);
+        return string.IsNullOrEmpty(userId) ? "anonymous" : "user:" + userId;
+    }
+
+    /// <summary>Лічильник розділу — обгортка, яку обмежувач ASP.NET не може звільнити (лічильник спільний).</summary>
+    /// <param name="key">Ключ розділу.</param>
+    public RateLimiter LimiterFor(string key) => new Shared(Inner(key));
+
+    /// <summary>Доплата <paramref name="permits"/> дозволів із лічильника користувача запиту; <c>false</c> — межу вичерпано.</summary>
+    /// <param name="httpContext">Запит.</param>
+    /// <param name="permits">Скільки дозволів (0 — нічого).</param>
+    public bool TryCharge(HttpContext httpContext, int permits)
+    {
+        if (permits <= 0)
+        {
+            return true;
+        }
+
+        using var lease = Inner(PartitionKeyOf(httpContext)).AttemptAcquire(Math.Min(permits, _permit));
+        return lease.IsAcquired;
+    }
+
+    private RateLimiter Inner(string key) => _limiters.GetOrAdd(key, _ => new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = _permit,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0,
+        AutoReplenishment = true,
+    }));
+
+    private sealed class Shared(RateLimiter inner) : RateLimiter
+    {
+        public override TimeSpan? IdleDuration => null;
+
+        public override RateLimiterStatistics? GetStatistics() => inner.GetStatistics();
+
+        protected override RateLimitLease AttemptAcquireCore(int permitCount) => inner.AttemptAcquire(permitCount);
+
+        protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
+            => inner.AcquireAsync(permitCount, cancellationToken);
+    }
 }

@@ -115,6 +115,9 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
     /// <summary>Скількох перших активних користувачів перебрати в пошуках того, хто має право <c>Document.View</c>.</summary>
     internal const int MaxActorCandidates = 20;
 
+    /// <summary>Скільки таблиць першого аркуша гарячого документа гріти справжнім зрізом.</summary>
+    internal const int MaxWarmSlices = 3;
+
     /// <summary>
     /// ✎ b31: справжній перший виклик панелі проблем на справжніх даних — документ і період із НАЙБІЛЬШИМ числом
     /// проблем розрахунку, рік <c>year=true</c>. Холодна панель після прогріву «порожняками» ще коштувала ~3 с (JIT
@@ -165,34 +168,134 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
             sp,
             async (scope, documentId, periodKey, token) =>
             {
-                var db = scope.GetRequiredService<EcrDbContext>();
-                var sheetDefId = await db.DocumentSheets.AsNoTracking()
-                    .Where(x => x.DocumentId == documentId && x.CopyOfId == null)
-                    .OrderBy(x => x.Id)
-                    .Select(x => (int?)x.SheetDefId)
-                    .FirstOrDefaultAsync(token).ConfigureAwait(false);
-                var key = Ecr.Domain.ValueObjects.PeriodKey.Parse(periodKey);
-
-                await Guarded(() => scope.GetRequiredService<GetDocumentHandler>().HandleAsync(documentId, periodKey, includeStepApprovers: true, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetDocumentTablesHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetTableStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetDocumentHeaderHandler>().HandleAsync(documentId, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetCalculationRunStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadAsync(documentId, key, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadYearAsync(documentId, key, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token, null, year: true)).ConfigureAwait(false);
-                if (scope.GetService<GetDocumentCalcStatusHandler>() is { } calcStatus)
+                var plan = await HotOpenPlanAsync(scope, documentId, periodKey, token).ConfigureAwait(false);
+                foreach (var (_, call) in HotOpenCalls(scope, documentId, periodKey, plan, token))
                 {
-                    await Guarded(() => calcStatus.HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                }
-
-                if (sheetDefId is { } sheet && scope.GetService<GetSubmissionTargetHandler>() is { } target)
-                {
-                    await Guarded(() => target.HandleAsync(documentId, sheet, periodKey, token)).ConfigureAwait(false);
+                    await Guarded(call).ConfigureAwait(false);
                 }
             },
             ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Що гріти в гарячому документі: оригінальні аркуші, таблиці першого аркуша за місяцем, проєкт, читач.</summary>
+    internal sealed record HotOpenPlan(IReadOnlyList<int> SheetDefIds, IReadOnlyList<long> FirstSheetInstanceIds, int? ProjectId, int? UserId);
+
+    private static async Task<HotOpenPlan> HotOpenPlanAsync(IServiceProvider scope, long documentId, int periodKey, CancellationToken token)
+    {
+        var db = scope.GetRequiredService<EcrDbContext>();
+        var sheetDefIds = await db.DocumentSheets.AsNoTracking()
+            .Where(x => x.DocumentId == documentId && x.CopyOfId == null)
+            .OrderBy(x => x.Id)
+            .Select(x => x.SheetDefId)
+            .Take(GetSubmissionTargetHandler.MaxSheetsPerBatch)
+            .ToListAsync(token).ConfigureAwait(false);
+        IReadOnlyList<long> instanceIds = [];
+        if (sheetDefIds.Count > 0)
+        {
+            var firstSheet = sheetDefIds[0];
+            instanceIds = await db.TableInstances.AsNoTracking()
+                .Where(t => t.DocumentId == documentId && t.SheetCopyId == null && t.PeriodKeyValue == periodKey)
+                .Join(db.TableDefs.AsNoTracking().Where(d => d.SheetDefId == firstSheet), t => t.TableDefId, d => d.Id, (t, d) => new { t.Id, d.Ordinal })
+                .OrderBy(x => x.Ordinal)
+                .Select(x => x.Id)
+                .Take(MaxWarmSlices)
+                .ToListAsync(token).ConfigureAwait(false);
+        }
+
+        var projectId = await db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => (int?)d.ProjectId)
+            .FirstOrDefaultAsync(token).ConfigureAwait(false);
+        return new HotOpenPlan(sheetDefIds, instanceIds, projectId, scope.GetService<ICurrentUser>()?.UserId);
+    }
+
+    /// <summary>
+    /// Іменовані читання відкриття гарячого документа в тому порядку, у якому їх кличе сторінка документа. Кожне — окремий виклик
+    /// обробника; відповіді відкидаються. ✎ perf phase 2: додано пакет цілей подання по всіх аркушах (<c>submissionTargets</c>),
+    /// зрізи зі СПРАВЖНІМИ рядками таблиць першого аркуша (<c>slice:&lt;id&gt;</c>, не порожній NoId-зріз FirstEditWarmer) і
+    /// зведення переліку документів за місяцем (<c>summary.project</c>, <c>summary.all</c>) — інакше першим їх платить користувач
+    /// (JIT, плани SQL, буферний пул). Обробника в scope немає — його виклики пропускаються.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, Func<Task> Call)> HotOpenCalls(
+        IServiceProvider scope, long documentId, int periodKey, HotOpenPlan plan, CancellationToken token)
+    {
+        var key = Ecr.Domain.ValueObjects.PeriodKey.Parse(periodKey);
+        var calls = new List<(string, Func<Task>)>();
+        if (scope.GetService<GetDocumentHandler>() is { } document)
+        {
+            calls.Add(("document", () => document.HandleAsync(documentId, periodKey, includeStepApprovers: true, token)));
+        }
+
+        if (scope.GetService<GetDocumentTablesHandler>() is { } tables)
+        {
+            calls.Add(("tables", () => tables.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetTableStatusHandler>() is { } status)
+        {
+            calls.Add(("tableStatus", () => status.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetDocumentHeaderHandler>() is { } header)
+        {
+            calls.Add(("header", () => header.HandleAsync(documentId, token)));
+        }
+
+        if (scope.GetService<GetCalculationRunStatusHandler>() is { } runStatus)
+        {
+            calls.Add(("runStatus", () => runStatus.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetValidationResultHandler>() is { } validation)
+        {
+            calls.Add(("validation", () => validation.ReadAsync(documentId, key, token)));
+            calls.Add(("validation.year", () => validation.ReadYearAsync(documentId, key, token)));
+        }
+
+        if (scope.GetService<GetWorkflowHistoryHandler>() is { } history)
+        {
+            calls.Add(("history", () => history.HandleAsync(documentId, periodKey, token)));
+            calls.Add(("history.year", () => history.HandleAsync(documentId, periodKey, token, null, year: true)));
+        }
+
+        if (scope.GetService<GetDocumentCalcStatusHandler>() is { } calcStatus)
+        {
+            calls.Add(("calcStatus", () => calcStatus.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (plan.SheetDefIds.Count > 0 && scope.GetService<GetSubmissionTargetHandler>() is { } target)
+        {
+            var first = plan.SheetDefIds[0];
+            calls.Add(("submissionTarget", () => target.HandleAsync(documentId, first, periodKey, token)));
+            var refs = plan.SheetDefIds.Select(id => new SubmissionSheetRef(id, null)).ToList();
+            calls.Add(("submissionTargets", () => target.HandleManyAsync(documentId, periodKey, refs, token)));
+        }
+
+        if (plan.UserId is { } userId && scope.GetService<GetTableSliceHandler>() is { } slice)
+        {
+            var access = scope.GetRequiredService<IAccessDecisionService>();
+            Task<AccessProfile>? profile = null;
+            foreach (var instanceId in plan.FirstSheetInstanceIds)
+            {
+                calls.Add(($"slice:{instanceId}", async () =>
+                {
+                    profile ??= access.BuildProfileAsync(userId, token);
+                    _ = await slice.HandleAsync(documentId, instanceId, await profile.ConfigureAwait(false), "en", token).ConfigureAwait(false);
+                }));
+            }
+        }
+
+        if (scope.GetService<GetDocumentListSummaryHandler>() is { } summary)
+        {
+            if (plan.ProjectId is { } projectId)
+            {
+                calls.Add(("summary.project", () => summary.HandleAsync(projectId, periodKey, null, token)));
+            }
+
+            calls.Add(("summary.all", () => summary.HandleAsync(null, periodKey, null, token)));
+        }
+
+        return calls;
     }
 
     /// <summary>Виклик, чия відмова доступу чи «не знайдено» (<see cref="Ecr.Application.Errors.EcrException"/>) — не збій прогріву.</summary>

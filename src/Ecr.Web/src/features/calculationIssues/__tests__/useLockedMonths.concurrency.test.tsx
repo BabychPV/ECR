@@ -73,4 +73,29 @@ describe('useLockedMonths — пакетне читання станів арк�
     await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(2));
     expect(String(apiFetchMock.mock.calls[1]?.[0])).toContain('/submission-target?sheetDefId=2&periodKey=202601');
   });
+
+  // ✎ perf-phase2 (огляд #1077): 120 аркушів — три пакетні запити по ≤ 50, жодного окремого.
+  it('120 аркушів: пакет частинами по 50, без окремих запитів', async () => {
+    apiFetchMock.mockImplementation(async (url: string) => {
+      const ids = new URL(url, 'http://x').searchParams.getAll('sheetDefId').map(Number);
+
+      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { monthColumns: [] } }));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const tables = Array.from({ length: 120 }, (_, index) => tableOf(1000 + index));
+
+    renderHook(() => useLockedMonths(96, 202601, true, tables), { wrapper });
+
+    await waitFor(() =>
+      expect(
+        client.getQueryCache().findAll({ queryKey: ['submission-target', 96] }).filter((q) => q.state.status === 'success'),
+      ).toHaveLength(120),
+    );
+    const sizes = apiFetchMock.mock.calls.map((call) => new URL(String(call[0]), 'http://x').searchParams.getAll('sheetDefId').length);
+    expect(apiFetchMock.mock.calls.every((call) => String(call[0]).includes('/submission-targets?'))).toBe(true);
+    expect(sizes).toEqual([50, 50, 20]);
+  });
 });

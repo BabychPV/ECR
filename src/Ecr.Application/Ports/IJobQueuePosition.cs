@@ -5,7 +5,8 @@ namespace Ecr.Application.Ports;
 /// людина, яка чекає «Перерахувати», бачила не лише «у черзі».
 /// </summary>
 /// <remarks>
-/// Лише черга в базі й лейн перерахунку; режим Quartz (черги в базі немає) — без реалізації, поля стану порожні.
+/// Черга в базі — лейн перерахунку (<c>DbJobQueuePosition</c>); ✎ perf-phase2: режим Quartz — черга чекаючих глобальної стелі
+/// перерахунків у процесі (<c>QuartzJobQueuePosition</c>), без орієнтовного старту.
 /// </remarks>
 public interface IJobQueuePosition
 {

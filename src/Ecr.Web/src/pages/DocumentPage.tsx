@@ -4,12 +4,13 @@ import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import type { SavedCell } from '@/features/documents/issues/savedEdits';
-import { monthsOfSaved, ownerMonthOf, validateMonths } from '@/features/documents/issues/validateMonths';
+import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validateMonths';
 import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
+import { setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
@@ -20,6 +21,8 @@ import type {
   DocumentSummary,
   DocumentTableDto,
   PeriodCalendarDto,
+  RevalidateRequest,
+  RevalidateResponse,
   ValidationResultResponse,
 } from '@/api/types';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
@@ -543,17 +546,30 @@ function DocumentPageBody(): JSX.Element {
               queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, copyId))?.monthColumns)
           : null,
       );
+      // ✎ perf phase 2 (комірка ≤ 3 запити): ОДИН запит — перевірка місяців, стан таблиць, стан розрахунку і (документ «рік»)
+      // річний результат, усе прочитане сервером після перевірки. Доти: POST validate на кожен місяць, далі tables/status,
+      // calc-status і GET validation?year=true.
+      let result: RevalidateResponse;
+      const askedAt = Date.now();
       try {
-        await validateMonths(months.length > 0 ? months : [periodKey], async (month) => {
-          const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
-            method: 'POST',
-            body: JSON.stringify({ periodKey: month } satisfies DocumentPeriodRequest),
-          });
-          if (month === periodKey) setFresh({ scope, result, at: new Date() });
+        result = await apiFetch<RevalidateResponse>(`/api/v1/documents/${documentId}/revalidate`, {
+          method: 'POST',
+          body: JSON.stringify({ periodKey, months: months.length > 0 ? months : [periodKey], year: yearDocument } satisfies RevalidateRequest),
         });
-      } finally {
+      } catch (error) {
         refreshTableStatus(queryClient, documentId);
         if (yearDocument) await lastValidationRef.current.refetch();
+        throw error;
+      }
+      const own = result.validations.find((validation) => validation.periodKey === periodKey);
+      if (own !== undefined) setFresh({ scope, result: own, at: new Date() });
+      // Інші періоди документа — застарілі без перезапиту; період екрана — свіжий з відповіді.
+      void queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId], refetchType: 'none' });
+      queryClient.setQueryData(tableStatusKey(documentId, periodKey), result.tableStatus);
+      // ✎ огляд #1078 (3): новіший знімок (опитування чипа після старту цього запиту) не перезаписується.
+      setCalcStatusIfNotNewer(queryClient, documentId, periodKey, result.calcStatus, askedAt);
+      if (yearDocument && result.yearValidation) {
+        queryClient.setQueryData(['validation', documentId, periodKey, 'year'], result.yearValidation);
       }
     },
     [documentId, periodKey, scope, yearDocument, queryClient, tables.data],
