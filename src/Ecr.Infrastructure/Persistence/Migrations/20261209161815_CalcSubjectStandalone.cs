@@ -108,13 +108,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     table.PrimaryKey("PK_CalcSubjectPeriod", x => new { x.CalcSubjectId, x.PeriodKey });
                     table.CheckConstraint("CK_CalcSubjectPeriod_Status", "[Status] IN (0, 1)");
                     table.ForeignKey(
-                        name: "FK_CalcSubjectPeriod_Run",
-                        column: x => x.LastRunId,
-                        principalSchema: "calc",
-                        principalTable: "CalculationRun",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                    table.ForeignKey(
                         name: "FK_CalcSubjectPeriod_Subject",
                         column: x => x.CalcSubjectId,
                         principalSchema: "calc",

@@ -56,10 +56,9 @@ public sealed class CalcSubjectPeriodConfiguration : IEntityTypeConfiguration<Ca
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectPeriod_Subject");
 
-        // ⚠ FK на прогін (NO ACTION): прибиральник неактуальних прогонів (SupersededResultsPurger) видаляє лише Superseded,
-        // а LastRunId завжди вказує на Current прогін суб'єкта.
-        builder.HasOne<CalculationRun>().WithMany().HasForeignKey(x => x.LastRunId)
-               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectPeriod_Run");
+        // ⚠ LastRunId — вказівник без FK: зовнішній ключ на calc.CalculationRun зробив би таблицю «дочірньою прогону» для
+        // перенесення документа (tools/document-move: Reverse видаляє дочірні рядки прогонів), хоча прогін суб'єкта ніколи
+        // не належить документу. Пише його лише CalcSubjectStore в транзакції прогону; вказує на Current прогін.
         builder.HasIndex(x => x.LastRunId).HasDatabaseName("IX_CalcSubjectPeriod_LastRun");
     }
 }

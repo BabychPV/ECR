@@ -7704,12 +7704,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_CalcSubjectPeriod_Subject");
-
-                    b.HasOne("Ecr.Domain.Entities.Calculations.CalculationRun", null)
-                        .WithMany()
-                        .HasForeignKey("LastRunId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("FK_CalcSubjectPeriod_Run");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationInputRow", b =>
