@@ -135,6 +135,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_CalcSubject_Code");
 
+                    b.HasIndex("SourceEntityId")
+                        .HasDatabaseName("IX_CalcSubject_SourceEntity")
+                        .HasFilter("[SourceEntityId] IS NOT NULL");
+
                     b.ToTable("CalcSubject", "calc", t =>
                         {
                             t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)");
@@ -170,6 +174,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("CalcSubjectId", "Ordinal")
                         .HasName("PK_CalcSubjectMethodologyRule");
+
+                    b.HasIndex("MethodologyId")
+                        .HasDatabaseName("IX_CalcSubjectMethodologyRule_Methodology");
 
                     b.ToTable("CalcSubjectMethodologyRule", "calc", t =>
                         {
@@ -394,6 +401,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("DeletedRows")
                         .HasColumnType("int");
+
+                    b.Property<string>("DeferredPeriods")
+                        .HasMaxLength(4000)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(4000)");
+
+                    b.Property<string>("DirtyPeriods")
+                        .HasMaxLength(4000)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(4000)");
 
                     b.Property<int>("DroppedSlots")
                         .HasColumnType("int");

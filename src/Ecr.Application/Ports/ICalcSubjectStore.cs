@@ -216,11 +216,20 @@ public interface ICalcSubjectSyncStore
 
     /// <summary>
     /// ОДНІЄЮ транзакцією: upsert і видалення рядків, проблеми B69 (зміни в погоджених періодах), стан синку з НОВИМ
-    /// водяним знаком. ⛔ Водяний знак пишеться лише тут — після невдалого запису він не рухається.
+    /// водяним знаком, «брудні» й відкладені періоди. ⛔ Водяний знак пишеться лише тут — після невдалого запису він не
+    /// рухається. ⛔ review LOW-2: погоджені періоди читаються В ЦІЙ транзакції — рядок періоду, погодженого після
+    /// планування, не змінюється й не видаляється (лише проблема й відкладений період).
     /// </summary>
     /// <param name="write">Що записати.</param>
     /// <param name="ct">Скасування.</param>
-    public Task CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct);
+    /// <returns>Брудні періоди (прогін ще не поставлено) і відкладені.</returns>
+    public Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct);
+
+    /// <summary>review MED-1: знімає з брудних періоди, для яких прогін поставлено.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="enqueued">Поставлені періоди.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct);
 
     /// <summary>Невдалий синк: стан <c>Failed</c> з причиною; водяний знак і діапазон не змінюються.</summary>
     /// <param name="subjectId">Потік.</param>
@@ -293,7 +302,14 @@ public sealed record CalcSubjectSyncStateInfo(
     int SkippedDeletes,
     int DroppedSlots,
     int ApprovedConflicts,
-    string? Message);
+    string? Message)
+{
+    /// <summary>review MED-1: змінені відкриті періоди, прогін яких ще не поставлено.</summary>
+    public IReadOnlyList<int> DirtyPeriods { get; init; } = [];
+
+    /// <summary>review MED-4: погоджені періоди зі змінами джерела, що чекають повторного відкриття.</summary>
+    public IReadOnlyList<int> DeferredPeriods { get; init; } = [];
+}
 
 /// <summary>Голова збереженого рядка.</summary>
 /// <param name="RowKey">Ключ.</param>
@@ -335,6 +351,8 @@ public sealed record CalcSubjectSyncConflict(string RowKey, int PeriodKey, strin
 /// <param name="DroppedSlots">Відкинуто слотів.</param>
 /// <param name="Message">Повідомлення.</param>
 /// <param name="UtcNow">Момент.</param>
+/// <param name="ChangedPeriods">Періоди, які змінює запис (нові й старі періоди змінених рядків, періоди видалених).</param>
+/// <param name="ResolvedDeferred">Відкладені періоди, які цей синк перечитав повністю, поки вони відкриті.</param>
 public sealed record CalcSubjectSyncWrite(
     int SubjectId,
     IReadOnlyList<CalcSubjectRowWrite> Upserts,
@@ -347,7 +365,15 @@ public sealed record CalcSubjectSyncWrite(
     int SkippedDeletes,
     int DroppedSlots,
     string? Message,
-    DateTime UtcNow);
+    DateTime UtcNow,
+    IReadOnlyList<int>? ChangedPeriods = null,
+    IReadOnlyList<int>? ResolvedDeferred = null);
+
+/// <summary>Підсумок запису синку.</summary>
+/// <param name="DirtyPeriods">Брудні періоди — поставити прогін і зняти (<see cref="ICalcSubjectSyncStore.ClearDirtyPeriodsAsync"/>).</param>
+/// <param name="Conflicts">Змін у погоджених періодах (після перевірки в транзакції).</param>
+/// <param name="DeferredPeriods">Відкладені періоди.</param>
+public sealed record CalcSubjectSyncCommit(IReadOnlyList<int> DirtyPeriods, int Conflicts, IReadOnlyList<int> DeferredPeriods);
 
 /// <summary>Стан суб'єкта за період.</summary>
 /// <param name="PeriodKey">Період.</param>

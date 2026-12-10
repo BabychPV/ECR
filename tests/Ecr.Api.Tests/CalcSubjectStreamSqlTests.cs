@@ -125,6 +125,162 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         Assert.Equal(1, await db.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == f.SubjectId));
     }
 
+    /// <remarks>review MED-3: звʼязок потоку з проєктом (FK Restrict) не блокує видалення проєкту — прибирається разом із ним.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Видалення_проєкту_прибирає_його_звʼязки_з_потоком_а_потік_лишає()
+    {
+        var f = await ArrangeAsync();
+        ProjectPurgeFacts? facts = null;
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Ecr.Infrastructure.Persistence.EcrDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IProjectPurgeStore>();
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync();
+                facts = (await store.ReadFactsAsync(f.ProjectB, lockForDelete: true, CancellationToken.None))!;
+                await store.PurgeAsync(f.ProjectB, [.. facts.Documents.Select(d => d.DocumentId)], CancellationToken.None);
+                await tx.CommitAsync();
+            });
+        }
+
+        Assert.Empty(facts!.Dependants); // звʼязок — не блокер видалення
+        Assert.StartsWith("STREAM_", Assert.Single(facts.CalcSubjectStreams!), StringComparison.Ordinal); // і названий у перегляді
+        await using var check = f.Builder.CreateContext();
+        Assert.False(await check.Projects.AnyAsync(p => p.Id == f.ProjectB));
+        Assert.False(await check.CalcSubjectProjects.AnyAsync(l => l.ProjectId == f.ProjectB));
+        Assert.False(await check.CalcSubjectProjectFilters.AnyAsync(l => l.ProjectId == f.ProjectB));
+        Assert.True(await check.CalcSubjectProjects.AnyAsync(l => l.ProjectId == f.ProjectA && l.CalcSubjectId == f.SubjectId));
+        Assert.True(await check.CalcSubjects.AnyAsync(x => x.Id == f.SubjectId));
+    }
+
+    /// <remarks>
+    /// review LOW-2: погоджені періоди читаються В ТРАНЗАКЦІЇ запису — план, зроблений поки період був відкритий, не змінює й
+    /// не видаляє рядки періоду, погодженого між плануванням і записом: лише проблема B69.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Запис_синку_перевіряє_погодження_у_своїй_транзакції()
+    {
+        var f = await ArrangeAsync();
+        f.View.Ids = ["E1", "E2"];
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m), Row("E2", Utc(2026, 3, 6), "North", 2m)];
+        await SyncAsync(f);
+        await RunAsync(f, 202603);
+        await ApproveAsync(f, 202603);
+
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>();
+            var state = await store.FindSyncStateAsync(f.SubjectId, default);
+            await store.CommitSyncAsync(
+                new CalcSubjectSyncWrite(
+                    f.SubjectId, [new CalcSubjectRowWrite("E1", "E1", Utc(2026, 3, 5), 202603, null, Utc(2026, 3, 9), "{}", "changed")],
+                    ["E2"], [], state!.RangeSignature!, Utc(2026, 3, 9), true, 1, 0, 0, null, Now),
+                default);
+        }
+
+        await using var db = f.Builder.CreateContext();
+        var rows = await db.CalcSubjectSourceRows.AsNoTracking().Where(r => r.CalcSubjectId == f.SubjectId).OrderBy(r => r.RowKey).ToListAsync();
+        Assert.Equal(["E1", "E2"], rows.Select(r => r.RowKey));
+        Assert.NotEqual("changed", rows[0].ValuesHash);
+        Assert.Equal(2, await db.CalculationIssues.CountAsync(
+            i => i.CalcSubjectId == f.SubjectId && i.Kind == CalculationIssue.SourceChangedAfterApprovalKind));
+    }
+
+    /// <remarks>
+    /// review MED-4: зміна в погодженому періоді — лише проблема, і водяний знак її проходить; після повторного відкриття періоду
+    /// наступний синк мусить її підхопити, а не загубити.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Відкладена_зміна_погодженого_періоду_доходить_після_повторного_відкриття()
+    {
+        var f = await ArrangeAsync();
+        f.View.Ids = ["E1", "E2"];
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m), Row("E2", Utc(2026, 4, 5), "North", 1m)];
+        await SyncAsync(f);
+        await RunAsync(f, 202603);
+        await ApproveAsync(f, 202603);
+
+        // E1 змінено в джерелі пізніше за водяний знак; E2 — ще пізніше (водяний знак проходить E1).
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 7m, Utc(2026, 6, 1)), Row("E2", Utc(2026, 4, 5), "North", 2m, Utc(2026, 6, 2))];
+        var approved = await SyncAsync(f);
+        Assert.Equal(1, approved.ApprovedConflicts);
+        Assert.DoesNotContain(202603, approved.EnqueuedPeriods);
+
+        await ReopenAsync(f, 202603);
+        var reopened = await SyncAsync(f);
+
+        Assert.Contains(202603, reopened.EnqueuedPeriods);
+        await using var db = f.Builder.CreateContext();
+        var e1 = await db.CalcSubjectSourceRows.AsNoTracking().SingleAsync(r => r.CalcSubjectId == f.SubjectId && r.RowKey == "E1");
+        Assert.Contains("7", e1.ValuesJson, StringComparison.Ordinal);
+    }
+
+    /// <remarks>
+    /// review MED-1: прогін ставиться ПІСЛЯ коміту; збій постановки не губить «брудний» період — він записаний у стані синку
+    /// тією ж транзакцією, і наступний синк ставить його, навіть коли нових змін немає.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Збій_постановки_прогону_не_губить_змінений_період()
+    {
+        var f = await ArrangeAsync();
+        f.View.Ids = ["E1"];
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
+        var broken = Substitute.For<IBackgroundJobScheduler>();
+        broken.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
+            .ReturnsForAnyArgs(Task.FromException<string>(new InvalidOperationException("queue down")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SyncAsync(f, broken));
+
+        var next = await SyncAsync(f);
+
+        Assert.Equal(0, next.RowsUpserted);
+        Assert.Equal([202603], next.EnqueuedPeriods);
+    }
+
+    /// <remarks>review LOW-3: FK потоку на сутність джерела й правила на методологію — з індексом (перевірки видалення й пошук).</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("CalcSubject", "SourceEntityId")]
+    [InlineData("CalcSubjectMethodologyRule", "MethodologyId")]
+    public async Task Ключі_потоку_мають_індекс(string table, string column)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await using var db = builder.CreateContext();
+        var count = await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value
+              FROM sys.index_columns ic
+              JOIN sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+             WHERE ic.object_id = OBJECT_ID(N'calc.' + {table}) AND ic.key_ordinal = 1 AND COL_NAME(ic.object_id, ic.column_id) = {column}
+            """).SingleAsync();
+        Assert.True(count > 0, $"calc.{table}.{column}: немає індексу з цією колонкою першою");
+    }
+
+    private async Task ApproveAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var period = await db.CalcSubjectPeriods.SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == periodKey);
+        period.Approve(7, Now);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task ReopenAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE calc.CalcSubjectPeriod SET Status = 0, ApprovedAt = NULL, ApprovedByUserId = NULL WHERE CalcSubjectId = {f.SubjectId} AND PeriodKey = {periodKey}");
+    }
+
     private sealed record Fixture(TestDocumentBuilder Builder, int SubjectId, int ProjectA, int ProjectB, FakeView View);
 
     private async Task<Fixture> ArrangeAsync()
@@ -180,11 +336,12 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 
     private static DateTime Utc(int y, int m, int d) => new(y, m, d, 10, 0, 0, DateTimeKind.Utc);
 
-    private static object?[] Row(string id, DateTime start, string field, decimal volume) => [id, start, start.AddHours(1), field, volume];
+    private static object?[] Row(string id, DateTime start, string field, decimal volume, DateTime? modified = null)
+        => [id, start, modified ?? start.AddHours(1), field, volume];
 
-    private async Task<CalcSubjectSyncResult> SyncAsync(Fixture f)
+    private async Task<CalcSubjectSyncResult> SyncAsync(Fixture f, IBackgroundJobScheduler? jobs = null)
     {
-        await using var provider = Provider(f.View);
+        await using var provider = Provider(f.View, jobs);
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<CalcSubjectSyncHandler>().SyncAsync(f.SubjectId, 7, CancellationToken.None);
     }
@@ -208,7 +365,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             r => ProjectScope.ProjectsOf(r.RowDate, r.SourceTime, RowUnpacker.Lookup(CalcSubjectValues.FromJson(r.ValuesJson)), links));
     }
 
-    private ServiceProvider Provider(FakeView view)
+    private ServiceProvider Provider(FakeView view, IBackgroundJobScheduler? jobs = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -221,7 +378,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         services.AddEcrApplication();
         services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
         services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(Now));
-        services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        services.AddScoped(_ => jobs ?? Substitute.For<IBackgroundJobScheduler>());
         services.AddSingleton<IExternalTableSource>(view);
         services.AddSingleton<IExternalEventIdSource>(view);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
@@ -251,7 +408,11 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             => Failure is not null
                 ? throw Failure
                 : Task.FromResult(new ExternalTable(
-                    ["EventId", "StartTime", "Modified", "Field", "Volume"], [.. Rows.Select(r => (IReadOnlyList<object?>)r)], false));
+                    ["EventId", "StartTime", "Modified", "Field", "Volume"],
+                    [.. Rows
+                        .Where(r => !parameters.TryGetValue("Modified", out var mark) || mark is not DateTime m || (DateTime)r[2]! > m)
+                        .Select(r => (IReadOnlyList<object?>)r)],
+                    false));
 
         public Task<ExternalEventIds> ReadEventIdsAsync(
             int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds, CancellationToken ct)

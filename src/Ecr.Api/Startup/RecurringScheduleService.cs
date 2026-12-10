@@ -692,8 +692,8 @@ public sealed partial class RecurringScheduleService(
             }
 
             await scheduler
-                .ScheduleAsync<Application.Calculations.Subjects.CalcSubjectSync.ICalcSubjectSyncJob>(
-                    cron, new Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncRequest(subjectId), CancellationToken.None)
+                .ScheduleAsync<Application.Calculations.Subjects.ICalcSubjectSyncJob>(
+                    cron, new Application.Calculations.Subjects.CalcSubjectSyncRequest(subjectId), CancellationToken.None)
                 .ConfigureAwait(false);
             applied++;
         }

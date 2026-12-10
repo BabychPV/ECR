@@ -57,6 +57,7 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
 
         builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_SourceEntity");
+        builder.HasIndex(x => x.SourceEntityId).HasDatabaseName("IX_CalcSubject_SourceEntity").HasFilter("[SourceEntityId] IS NOT NULL");
     }
 }
 
@@ -93,6 +94,7 @@ public sealed class CalcSubjectMethodologyRuleConfiguration : IEntityTypeConfigu
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectMethodologyRule_Subject");
         builder.HasOne<Methodology>().WithMany().HasForeignKey(x => x.MethodologyId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectMethodologyRule_Methodology");
+        builder.HasIndex(x => x.MethodologyId).HasDatabaseName("IX_CalcSubjectMethodologyRule_Methodology");
     }
 }
 
@@ -174,6 +176,8 @@ public sealed class CalcSubjectSyncStateConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.LastSyncAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.LastStatus).HasMaxLength(16).IsRequired();
         builder.Property(x => x.Message).HasMaxLength(CalcSubjectSyncState.MaxMessageLength);
+        builder.Property(x => x.DirtyPeriods).HasMaxLength(CalcSubjectSyncState.MaxPeriodsLength).IsUnicode(false);
+        builder.Property(x => x.DeferredPeriods).HasMaxLength(CalcSubjectSyncState.MaxPeriodsLength).IsUnicode(false);
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSyncState_Subject");
     }

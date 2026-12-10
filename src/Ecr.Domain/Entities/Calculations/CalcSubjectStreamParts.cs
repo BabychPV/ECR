@@ -263,6 +263,9 @@ public sealed class CalcSubjectSyncState
     /// <summary>Найдовший підпис діапазону.</summary>
     public const int MaxRangeSignatureLength = 2000;
 
+    /// <summary>Найдовший перелік періодів (<c>yyyyMM,…</c>).</summary>
+    public const int MaxPeriodsLength = 4000;
+
     private CalcSubjectSyncState() { }
 
     /// <summary>Створює стан.</summary>
@@ -308,6 +311,64 @@ public sealed class CalcSubjectSyncState
 
     /// <summary>Повідомлення.</summary>
     public string? Message { get; private set; }
+
+    /// <summary>
+    /// review MED-1: «брудні» відкриті періоди (<c>yyyyMM,…</c>) — змінені синком, прогін ще не поставлено. Пишуться в
+    /// транзакції рядків; знімаються лише після успішної постановки прогону.
+    /// </summary>
+    public string? DirtyPeriods { get; private set; }
+
+    /// <summary>
+    /// review MED-4: відкладені періоди (<c>yyyyMM,…</c>) — зміни джерела в погодженому періоді (лише issue, водяний знак їх
+    /// пройшов); після повторного відкриття періоду синк перечитує діапазон повністю.
+    /// </summary>
+    public string? DeferredPeriods { get; private set; }
+
+    /// <summary>Брудні періоди.</summary>
+    public IReadOnlyList<int> Dirty() => Parse(DirtyPeriods);
+
+    /// <summary>Відкладені періоди.</summary>
+    public IReadOnlyList<int> Deferred() => Parse(DeferredPeriods);
+
+    /// <summary>Задає брудні й відкладені періоди (у транзакції запису синку).</summary>
+    /// <param name="dirty">Брудні.</param>
+    /// <param name="deferred">Відкладені.</param>
+    public void SetPeriods(IEnumerable<int> dirty, IEnumerable<int> deferred)
+    {
+        DirtyPeriods = Format(dirty);
+        DeferredPeriods = Format(deferred);
+    }
+
+    /// <summary>Знімає з брудних періоди, для яких прогін поставлено.</summary>
+    /// <param name="enqueued">Поставлені.</param>
+    public void ClearDirty(IEnumerable<int> enqueued)
+    {
+        ArgumentNullException.ThrowIfNull(enqueued);
+        var done = enqueued.ToHashSet();
+        DirtyPeriods = Format(Dirty().Where(p => !done.Contains(p)));
+    }
+
+    /// <summary>Розбирає перелік періодів.</summary>
+    /// <param name="text">Текст <c>yyyyMM,…</c>.</param>
+    public static IReadOnlyList<int> Parse(string? text)
+        => string.IsNullOrWhiteSpace(text)
+            ? []
+            : [.. text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => int.Parse(x, System.Globalization.CultureInfo.InvariantCulture))
+                .Distinct()
+                .Order()];
+
+    private static string? Format(IEnumerable<int> periods)
+    {
+        ArgumentNullException.ThrowIfNull(periods);
+        var text = string.Join(',', periods.Distinct().Order().Select(p => p.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        if (text.Length > MaxPeriodsLength)
+        {
+            throw new InvalidOperationException($"Перелік періодів довший за {MaxPeriodsLength} символів.");
+        }
+
+        return text.Length == 0 ? null : text;
+    }
 
     /// <summary>Успішний синк — пишеться в тій самій транзакції, що й рядки.</summary>
     /// <param name="rangeSignature">Підпис діапазону.</param>

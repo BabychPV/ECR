@@ -1,4 +1,5 @@
 // src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncPlan.cs
+using System.Globalization;
 using Ecr.Application.Ports;
 
 namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
@@ -14,6 +15,12 @@ public sealed record ReconcilePlan(
     /// <summary>Звірку виконано (не пропущено запобіжником).</summary>
     public bool Reconciled => SkipReason is null;
 }
+
+/// <summary>ID подій джерела за інтервал проєкту.</summary>
+/// <param name="Interval">Інтервал.</param>
+/// <param name="Ids">ID подій.</param>
+/// <param name="Truncated">Перелік обрізано стелею.</param>
+public sealed record IntervalIds(SyncInterval Interval, IReadOnlyCollection<string> Ids, bool Truncated);
 
 /// <summary>Рішення дельти.</summary>
 /// <param name="Upserts">Нові й змінені рядки відкритих періодів.</param>
@@ -81,6 +88,54 @@ public static class SyncPlan
             .ToList();
         var deletes = missing.Where(r => !approvedPeriods.Contains(r.PeriodKey)).Select(r => r.RowKey).ToList();
         return new ReconcilePlan(deletes, conflicts, 0, null);
+    }
+
+    /// <summary>
+    /// review HIGH-1: ID-звірка ПО ІНТЕРВАЛУ кожного привʼязаного проєкту — запобіжники («порожньо», «×2 менше», «обрізано»)
+    /// рахуються на рядках САМЕ цього інтервалу. Рядок, який пропустив запобіжник хоч одного інтервалу, що його містить, не
+    /// видаляється.
+    /// </summary>
+    /// <param name="reads">Прочитані ID подій кожного інтервалу.</param>
+    /// <param name="stored">Наші рядки.</param>
+    /// <param name="approvedPeriods">Погоджені періоди.</param>
+    public static ReconcilePlan ReconcileIntervals(
+        IReadOnlyList<IntervalIds> reads, IReadOnlyList<CalcSubjectRowHead> stored, IReadOnlySet<int> approvedPeriods)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(approvedPeriods);
+
+        var deletes = new HashSet<string>(StringComparer.Ordinal);
+        var conflicts = new Dictionary<string, CalcSubjectSyncConflict>(StringComparer.Ordinal);
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
+        var reasons = new List<string>();
+        foreach (var read in reads)
+        {
+            var inInterval = stored.Where(h => read.Interval.Contains(h.SourceTime)).ToList();
+            var plan = Reconcile(read.Ids, read.Truncated, inInterval, approvedPeriods);
+            if (!plan.Reconciled)
+            {
+                var ids = read.Ids as IReadOnlySet<string> ?? read.Ids.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                skipped.UnionWith(inInterval.Where(h => !ids.Contains(h.EventId)).Select(h => h.RowKey));
+                reasons.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{plan.SkipReason} ({read.Interval.FromUtc:yyyy-MM-dd}..{read.Interval.ToUtc:yyyy-MM-dd})"));
+                continue;
+            }
+
+            deletes.UnionWith(plan.DeleteKeys);
+            foreach (var conflict in plan.Conflicts)
+            {
+                conflicts.TryAdd(conflict.RowKey, conflict);
+            }
+        }
+
+        deletes.ExceptWith(skipped);
+        return new ReconcilePlan(
+            [.. deletes.Order(StringComparer.Ordinal)],
+            [.. conflicts.Values.Where(c => !skipped.Contains(c.RowKey))],
+            skipped.Count,
+            reasons.Count == 0 ? null : string.Join("; ", reasons));
     }
 
     /// <summary>Дельта: нові й змінені (за хешем) рядки; у погоджених періодах — лише проблема.</summary>

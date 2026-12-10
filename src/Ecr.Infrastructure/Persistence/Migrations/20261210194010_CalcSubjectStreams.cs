@@ -260,7 +260,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     SkippedDeletes = table.Column<int>(type: "int", nullable: false),
                     DroppedSlots = table.Column<int>(type: "int", nullable: false),
                     ApprovedConflicts = table.Column<int>(type: "int", nullable: false),
-                    Message = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true)
+                    Message = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                    DirtyPeriods = table.Column<string>(type: "varchar(4000)", unicode: false, maxLength: 4000, nullable: true),
+                    DeferredPeriods = table.Column<string>(type: "varchar(4000)", unicode: false, maxLength: 4000, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -338,6 +340,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 sql: "[UnpackKind] IN (0, 1)");
 
             migrationBuilder.CreateIndex(
+                name: "IX_CalcSubject_SourceEntity",
+                schema: "calc",
+                table: "CalcSubject",
+                column: "SourceEntityId",
+                filter: "[SourceEntityId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CalcSubjectMethodologyRule_Methodology",
+                schema: "calc",
+                table: "CalcSubjectMethodologyRule",
+                column: "MethodologyId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_CalcSubjectProject_Project",
                 schema: "calc",
                 table: "CalcSubjectProject",
@@ -378,6 +393,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropForeignKey(
                 name: "FK_CalcSubject_SourceEntity",
+                schema: "calc",
+                table: "CalcSubject");
+
+            migrationBuilder.DropIndex(
+                name: "IX_CalcSubject_SourceEntity",
                 schema: "calc",
                 table: "CalcSubject");
 

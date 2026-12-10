@@ -28,6 +28,10 @@ namespace Ecr.Application.Projects;
 /// ✎ b29 AC-5: попереднє видалення проєкту порціями обірвалось — видалено N з M документів; повторне видалення продовжить.
 /// <c>null</c> — видалення не починалось (або завершене).
 /// </param>
+/// <param name="CalcSubjectStreams">
+/// ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із
+/// ним (потік лишається); не блокує.
+/// </param>
 public sealed record ProjectPurgePreviewDto(
     int ProjectId,
     string Code,
@@ -41,7 +45,8 @@ public sealed record ProjectPurgePreviewDto(
     IReadOnlyList<int> ApprovedMonths,
     IReadOnlyList<string> Warnings,
     string? Blocker,
-    ProjectPurgeProgress? Incomplete = null);
+    ProjectPurgeProgress? Incomplete = null,
+    IReadOnlyList<string>? CalcSubjectStreams = null);
 
 /// <summary>Тіло запиту видалення проєкту з даними.</summary>
 /// <param name="Code">Код проєкту, набраний людиною (має збігтися точно).</param>
@@ -152,7 +157,8 @@ public sealed class PurgeProjectHandler(
             facts.ApprovedMonths,
             facts.Warnings,
             blocker,
-            facts.Incomplete);
+            facts.Incomplete,
+            facts.CalcSubjectStreams ?? []);
     }
 
     /// <summary>Видаляє проєкт з усіма даними.</summary>

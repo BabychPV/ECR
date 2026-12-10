@@ -37311,11 +37311,15 @@ export interface components {
              * @description Змін у погоджених періодах.
              */
             approvedConflicts: number;
+            /** @description review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття. */
+            deferredPeriods: number[];
             /**
              * Format: int32
              * @description Видалено останнім синком.
              */
             deletedRows: number;
+            /** @description review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить). */
+            dirtyPeriods: number[];
             /**
              * Format: int32
              * @description Відкинуто слотів.
@@ -47786,6 +47790,11 @@ export interface components {
             archivedPeriodKeys: number[];
             /** @description Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у відмові 409). */
             blocker: null | string;
+            /**
+             * @description ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із
+             *     ним (потік лишається); не блокує.
+             */
+            calcSubjectStreams?: null | string[];
             /** @description Код (людина набирає його для підтвердження). */
             code: string;
             /** @description Кількості рядків. */

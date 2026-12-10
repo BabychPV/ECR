@@ -36,4 +36,25 @@ public static class ProjectScope
 
         return result;
     }
+
+    /// <summary>
+    /// review MED-2: пояс, у якому рахується період рядка без колонки дати, — пояс проєкту, що бачить рядок (найменший Id серед
+    /// таких, як у <see cref="ProjectsOf"/>); рядок поза всіма проєктами — пояс проєкту з найменшим Id.
+    /// </summary>
+    /// <param name="sourceTimeUtc">Час події, UTC.</param>
+    /// <param name="values">Значення рядка (без регістру імені).</param>
+    /// <param name="links">Звʼязки потоку (непорожньо).</param>
+    /// <exception cref="ArgumentException">Звʼязків немає.</exception>
+    public static string ZoneOf(DateTime sourceTimeUtc, IReadOnlyDictionary<string, object?> values, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (links.Count == 0)
+        {
+            throw new ArgumentException("Потік не привʼязано до жодного проєкту.", nameof(links));
+        }
+
+        var ordered = links.OrderBy(l => l.ProjectId).ToList();
+        var seeing = ProjectsOf(null, sourceTimeUtc, values, ordered);
+        return (seeing.Count > 0 ? ordered.First(l => l.ProjectId == seeing[0]) : ordered[0]).TimeZoneId;
+    }
 }

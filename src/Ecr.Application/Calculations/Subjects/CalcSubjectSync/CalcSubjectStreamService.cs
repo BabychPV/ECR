@@ -113,7 +113,9 @@ public sealed class CalcSubjectStreamService(
             state?.SkippedDeletes ?? 0,
             state?.DroppedSlots ?? 0,
             state?.ApprovedConflicts ?? 0,
-            state?.Message);
+            state?.Message,
+            state?.DirtyPeriods ?? [],
+            state?.DeferredPeriods ?? []);
     }
 
     /// <summary>
@@ -453,6 +455,8 @@ public sealed record CalcSubjectRangeDto(DateTime FromUtc, DateTime ToUtc);
 /// <param name="DroppedSlots">Відкинуто слотів.</param>
 /// <param name="ApprovedConflicts">Змін у погоджених періодах.</param>
 /// <param name="Message">Повідомлення.</param>
+/// <param name="DirtyPeriods">review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить).</param>
+/// <param name="DeferredPeriods">review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття.</param>
 public sealed record CalcSubjectSyncStateDto(
     int SubjectId,
     string LastStatus,
@@ -466,7 +470,9 @@ public sealed record CalcSubjectSyncStateDto(
     int SkippedDeletes,
     int DroppedSlots,
     int ApprovedConflicts,
-    string? Message);
+    string? Message,
+    IReadOnlyList<int> DirtyPeriods,
+    IReadOnlyList<int> DeferredPeriods);
 
 /// <summary>Ланцюг стану потоку.</summary>
 /// <param name="SubjectId">Потік.</param>

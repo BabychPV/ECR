@@ -136,6 +136,56 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(string.Empty, written.RangeSignature);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Запобіжник_звірки_діє_на_період_кожного_проєкту_а_не_на_обʼєднання()
+    {
+        // review HIGH-1: 2025 — 900 наших подій, джерело за 2025 порожнє; 2026 — 1000 і всі є. Обʼєднаний діапазон бачив
+        // 1000 × 2 ≥ 1900 і видаляв 900 рядків 2025-го; за проєктом 2025 джерело порожнє — видалення пропускаються.
+        var p2025 = new CalcSubjectProjectLink(2, "P25", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [p2025, Project2026]);
+        var y2025 = Enumerable.Range(0, 900).Select(i => $"A{i}").ToList();
+        var y2026 = Enumerable.Range(0, 1000).Select(i => $"B{i}").ToList();
+        source.IdsFor = (from, to) => from.Year == 2025 && to.Year == 2026 ? [] : y2026;
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+            [.. y2025.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202506, "x")),
+             .. y2026.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202606, "x"))]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Empty(written!.DeleteKeys);
+        Assert.Equal(900, written.SkippedDeletes);
+        Assert.False(written.Reconciled);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Період_рядка_без_колонки_дати_за_поясом_проєкту_що_його_бачить()
+    {
+        // review MED-2: 31.01 21:00Z — у UTC+5 це вже лютий, в UTC — січень. Рядок бачить лише проєкт UTC (фільтр UTC+5 його
+        // відкидає) — період січень, а не пояс проєкту з меншим Id.
+        var east = new CalcSubjectProjectLink(
+            1, "EAST", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0,
+            [new CalcSubjectRuleInfo(0, "Value", CalcSubjectRuleOp.Equals, "99")]);
+        var utc = new CalcSubjectProjectLink(2, "UTC", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [east, utc]);
+        source.Ids = ["E1", "E2"];
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 1, 31, 21, 0, 0, DateTimeKind.Utc), null, 1m],
+            ["E2", new DateTime(2026, 1, 31, 21, 0, 0, DateTimeKind.Utc), null, 99m],
+        ];
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(202601, written!.Upserts.Single(u => u.RowKey == "E1").PeriodKey);
+        Assert.Equal(202602, written.Upserts.Single(u => u.RowKey == "E2").PeriodKey); // бачать обидва — пояс меншого Id
+    }
+
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
         IReadOnlyList<CalcSubjectProjectLink>? links = null)
     {
@@ -144,6 +194,10 @@ public sealed class CalcSubjectSyncHandlerTests
             .Returns(new CalcSubjectStreamConfig(Subject, "View_A", Stream, [], links ?? [Project2026]));
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns([]);
         store.ApprovedPeriodsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
+        store.CommitSyncAsync(Arg.Any<CalcSubjectSyncWrite>(), Arg.Any<CancellationToken>())
+            .Returns(ci => ci.Arg<CalcSubjectSyncWrite>() is { } w
+                ? new CalcSubjectSyncCommit(w.ChangedPeriods ?? [], w.Conflicts.Count, [])
+                : new CalcSubjectSyncCommit([], 0, []));
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(Now);
@@ -157,6 +211,8 @@ public sealed class CalcSubjectSyncHandlerTests
         public IReadOnlyList<object?[]> Rows { get; set; } = [];
 
         public IReadOnlyCollection<string> Ids { get; set; } = [];
+
+        public Func<DateTime, DateTime, IReadOnlyCollection<string>>? IdsFor { get; set; }
 
         public Exception? Failure { get; set; }
 
@@ -184,7 +240,7 @@ public sealed class CalcSubjectSyncHandlerTests
 
         public Task<ExternalEventIds> ReadEventIdsAsync(
             int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds, CancellationToken ct)
-            => Task.FromResult(new ExternalEventIds(Ids, false));
+            => Task.FromResult(new ExternalEventIds(IdsFor?.Invoke(fromUtc, toUtc) ?? Ids, false));
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "SELECT * FROM " + view;
     }

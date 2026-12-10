@@ -131,4 +131,21 @@ public sealed class SyncPlanTests
         Assert.Equal(t1, SyncPlan.Watermark(t1, []));
         Assert.Null(SyncPlan.Watermark(null, [Read("a", "E")]));
     }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Рядок_спільний_для_двох_інтервалів_не_видаляється_якщо_запобіжник_спрацював_хоч_в_одному()
+    {
+        // review HIGH-1: інтервали проєктів перекриваються; у першому джерело порожнє (запобіжник), у другому подія E1
+        // зникла. Рядок E1 належить обом — запобіжник першого інтервалу має перемогти видалення з другого.
+        var stored = new[] { Head("x", "E1"), Head("y", "E2"), Head("z", "E3") };
+        var a = new SyncInterval(new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        var b = new SyncInterval(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var plan = SyncPlan.ReconcileIntervals([new IntervalIds(a, [], false), new IntervalIds(b, ["E2", "E3"], false)], stored, NoneApproved);
+
+        Assert.Empty(plan.DeleteKeys);
+        Assert.Equal(3, plan.SkippedDeletes);
+        Assert.False(plan.Reconciled);
+    }
 }

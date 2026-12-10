@@ -2741,10 +2741,26 @@
             "format": "int32",
             "type": "integer"
           },
+          "deferredPeriods": {
+            "description": "review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "deletedRows": {
             "description": "Видалено останнім синком.",
             "format": "int32",
             "type": "integer"
+          },
+          "dirtyPeriods": {
+            "description": "review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
           },
           "droppedSlots": {
             "description": "Відкинуто слотів.",
@@ -2826,7 +2842,9 @@
           "skippedDeletes",
           "droppedSlots",
           "approvedConflicts",
-          "message"
+          "message",
+          "dirtyPeriods",
+          "deferredPeriods"
         ],
         "type": "object"
       },
@@ -24608,6 +24626,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "calcSubjectStreams": {
+            "description": "✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із\nним (потік лишається); не блокує.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "code": {
