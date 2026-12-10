@@ -75,7 +75,7 @@ function Get-H30SgColumns {
     $c.Add((New-H30Col Location String 'Location' -Values @('ONSHORE', 'A_ISLAND', 'D_ISLAND') -Source 'EF Location via ValueMap (Q13); unmatched -> Unmapped'))
     foreach ($n in 'Area', 'Unit', 'Equipment', 'TagNumber', 'FlareUnit', 'Category') { $c.Add((New-H30Col $n String $n -Source 'EF, Direct')) }
     foreach ($n in 'IsAuto', 'IsOnshore', 'IsHMB') { $c.Add((New-H30Col $n Bool $n -Hidden $true -Source 'EF, Direct')) }
-    $c.Add((New-H30Col FlertStreamId Int 'FLERT stream id' -Hidden $true -Source 'INT: EF GasCompositionID; CONT_ON: 317; CONT_OFF: map constant 19/21/146'))
+    $c.Add((New-H30Col FlertStreamId Int 'FLERT stream id' -Hidden $true -Source 'INT: EF GasCompositionID; CONT_ON/CONT_OFF: stream ids from the local flaring-registry.json (ECR_FLERT_LEGACY_DIR)'))
     $c.Add((New-H30Col FlertCaseText String 'FLERT case text' -Hidden $true -Source 'INT: EF StreamType; CONT_ON: map constant (exact SOR case name)'))
     $c.Add((New-H30Col FlertCaseName String 'FLERT case name' -Hidden $true -Expr "IF([VARIANT] = 'CONT_OFF', $($script:H30Season), [FlertCaseText])"))
     $link = "IF([VARIANT] = 'INT', $(Get-H30CaseLink INT), IF([VARIANT] = 'CONT_ON', $(Get-H30CaseLink CONT_ON), " +

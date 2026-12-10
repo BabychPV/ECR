@@ -478,7 +478,7 @@ public sealed class RegistrySyncPlannerTests
         var input = Unlinked(
             RegistrySourceKind.External,
             complete: true,
-            new RegistrySyncSourceElement("NEW-GUID", null, Attrs(), Name: "ПК-3 (370-220) лето"),
+            new RegistrySyncSourceElement("NEW-GUID", null, Attrs(), Name: "ТК-7 (700-701) лето"),
             Limit) with
         {
             CodeMode = RegistryCodeMode.Auto,
@@ -487,7 +487,7 @@ public sealed class RegistrySyncPlannerTests
         var create = Assert.Single(RegistrySyncPlanner.Plan(input).Creates);
 
         Assert.Null(create.Code);
-        Assert.Equal("ПК-3 (370-220) лето", create.DisplayName);
+        Assert.Equal("ТК-7 (700-701) лето", create.DisplayName);
         Assert.Empty(create.Values);
     }
 
@@ -495,7 +495,7 @@ public sealed class RegistrySyncPlannerTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "D-212")]
     [InlineData("FL-99")]
-    [InlineData("ПК-3 (370-220) лето")]
+    [InlineData("ТК-7 (700-701) лето")]
     public void L4_13_Manual_не_створює_запис_з_імені_AF_а_пише_подію_з_причиною(string name)
     {
         // Q6=C (HU-11): ім'я не нормалізується й не стає кодом; створення лише в Auto.

@@ -326,9 +326,18 @@ public sealed class FlertCompositionSyncJob(
 
                     // ✎ SGF-flaring (DESIGN-sg-flaring §5.7): довідники факелів — разом зі складом, коли потоки й кейси вже є.
                     // Лише створення відсутніх; наявні веде адміністратор. Закріплення без потоку/кейсу — зауваження, не відмова.
-                    var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                        .EnsureAsync(FlaringCodes(codes), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
-                    issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
+                    // ✎ fx-flert-stream-ids: без локального файла рядків факелів провізія відмовляє ДО запису — склад газу
+                    // імпортується, довідники факелів не заводяться (зауваження; далі — sgf-provision, коли файл з'явиться).
+                    try
+                    {
+                        var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
+                            .EnsureAsync(FlaringCodes(codes), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
+                        issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
+                    }
+                    catch (FlaringRegistrySeedMissingException ex)
+                    {
+                        issues.Add(new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", FlaringRegistrySeed.FileName, ex.Message));
+                    }
 
                     // 4. Вимкнення відсутніх і ввімкнення повернутих. «Присутнє» — усе, що є у ЗНІМКУ FLERT, зокрема
                     // відхилене writer'ом і склад відхилених кейсів: його стан лишається попереднім, а не вимикається.

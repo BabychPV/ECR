@@ -36,7 +36,7 @@ const version = (id: number, from: string, to: string | null, locks: GasVersion[
 
 const stream = (versions: GasVersion[]): GasStreamDetail => ({
   id: 11,
-  streamId: 317,
+  streamId: 9130,
   number: '416',
   name: 'Flare 416',
   isOnshore: true,

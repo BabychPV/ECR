@@ -14,12 +14,12 @@ public enum SgFlaringConsumer
     /// <summary>Періодичні факели, острови A/D (стара HSE30X_Int_SG, TypeReportID 301/302).</summary>
     IntOffshore,
 
-    /// <summary>Постійні факели, сухопутні LP-аналізатори (стара HSE300_Cont_SG, потік 416 = id 317).</summary>
+    /// <summary>Постійні факели, сухопутні LP-аналізатори (стара HSE300_Cont_SG, потік 416; Id потоку — з локального flaring-registry.json).</summary>
     ContOnshore,
 
     /// <summary>
     /// Постійні факели, LP-аналізатори острова D (стара HSE30X_Cont_SG): ОДНА методологія, рядок таблиці несе слот 1/2/3
-    /// розподілу 19/21/146 (рішення людини 26.11).
+    /// розподілу (Id — з локального flaring-registry.json) (рішення людини 26.11).
     /// </summary>
     ContOffshore,
 
@@ -48,7 +48,7 @@ public enum SgFlaringConsumer
 /// <item>Потік/кейс/закріплення не знайдено, кейс «без складу» чи Σ = 0 — рядок відхилено; причина — ім'я змінної-умови.</item>
 /// <item>Helium, C2H6S (є лише у формулах ТОх, у FLERT і ECR їх немає) — літерал 0, як стара система.</item>
 /// <item>ТОх: <c>GCV_SOR_*</c> і <c>GCV_EOR_*</c> — з кейсу ТИПУ РЯДКА (H3: EOR — склад EOR, L1 виправлено); поїзд обирає
-/// закріплення <c>TOX_GAS_STREAM</c> (стовпець + поїзд, H10/L6); 417 → потік 575 (H5). Передформула 481
+/// закріплення <c>TOX_GAS_STREAM</c> (стовпець + поїзд, H10/L6); 417 → потік із flaring-registry.json (H5). Передформула 481
 /// <c>HSE_TO_SG_481_&lt;T&gt;_H2S</c> підміняє <c>GCV_&lt;T&gt;_H2S</c> для стовпця 481 — у тексті скрипта ОДРАЗУ після неї
 /// (рішення людини 26.11), до першого читання.</item>
 /// <item>Сезон (острів D): <c>asof.Month</c> 4…9 → <c>CASE_SUMMER</c>, інакше <c>CASE_WINTER</c> (H6); слот — <c>row.SLOT</c>.</item>

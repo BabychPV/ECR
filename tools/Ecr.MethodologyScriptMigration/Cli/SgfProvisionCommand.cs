@@ -16,13 +16,14 @@ namespace Ecr.MethodologyScriptMigration.Cli;
 /// ✎ SGF-flaring: <c>sgf-provision</c> — завести довідники факелів (<see cref="FlaringRegistryProvisioner"/>) БЕЗ повторного
 /// імпорту складу газу (на live імпорт разовий). Типово — сухий прогін: усе в транзакції, звіт «що буде створено», відкат.
 /// <c>--apply</c> — комміт. Ідемпотентно: наявний довідник не чіпається, повтор нічого не створює. Автор — <c>svc-integration</c>,
-/// як у задачі імпорту.
+/// як у задачі імпорту. ✎ fx-flert-stream-ids: рядки — з локального файла <see cref="FlaringRegistrySeed"/> (<c>--catalog</c>,
+/// інакше <c>ECR_FLERT_LEGACY_DIR</c>, інакше типовий каталог); немає файла, а записати є що — відмова, нічого не створено.
 /// </summary>
 public static class SgfProvisionCommand
 {
     /// <summary>Рядок використання.</summary>
     public const string Usage =
-        "  Ecr.MethodologyScriptMigration sgf-provision --connection <рядок> [--apply]   (типово сухий прогін: нічого не пише)";
+        "  Ecr.MethodologyScriptMigration sgf-provision --connection <рядок> [--catalog <каталог даних FLERT>] [--apply]   (типово сухий прогін: нічого не пише)";
 
     /// <summary>Розбирає аргументи й виконує.</summary>
     /// <param name="args">Аргументи (перший — назва команди).</param>
@@ -38,12 +39,16 @@ public static class SgfProvisionCommand
         string? connection = null;
         var apply = false;
         string? suffix = null;
+        string? catalog = null;
         for (var i = 1; i < args.Length; i++)
         {
             switch (args[i])
             {
                 case "--connection" when i + 1 < args.Length:
                     connection = args[++i];
+                    break;
+                case "--catalog" when i + 1 < args.Length:
+                    catalog = args[++i];
                     break;
                 case "--apply":
                     apply = true;
@@ -66,8 +71,18 @@ public static class SgfProvisionCommand
         var gas = suffix is null
             ? FlertRegistryCodes.Default
             : new FlertRegistryCodes($"STREAM_{suffix}", $"STREAM_CASE_{suffix}", $"GAS_COMPOSITION_{suffix}", $"COMPONENT_{suffix}");
-        await using var provider = Build(connection);
-        var report = await ProvisionAsync(provider, gas, apply, ct).ConfigureAwait(false);
+        await using var provider = Build(connection, catalog);
+        FlaringRegistryReport? report;
+        try
+        {
+            report = await ProvisionAsync(provider, gas, apply, ct).ConfigureAwait(false);
+        }
+        catch (FlaringRegistrySeedMissingException ex)
+        {
+            await error.WriteLineAsync(ex.Message).ConfigureAwait(false);
+            return MigrationCli.UsageOrEnvironment;
+        }
+
         if (report is null)
         {
             await error.WriteLineAsync($"Немає довідників складу газу {gas.Stream}/{gas.Case}: спершу склад газу (імпорт FLERT).").ConfigureAwait(false);
@@ -137,7 +152,8 @@ public static class SgfProvisionCommand
 
     /// <summary>Граф сервісів: сховища, застосунок, автор задачі (<c>svc-integration</c>).</summary>
     /// <param name="connectionString">Рядок підключення.</param>
-    public static ServiceProvider Build(string connectionString)
+    /// <param name="catalog">Каталог даних FLERT із <see cref="FlaringRegistrySeed.FileName"/>; <c>null</c> — змінна чи типовий.</param>
+    public static ServiceProvider Build(string connectionString, string? catalog = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = connectionString })
@@ -146,6 +162,7 @@ public static class SgfProvisionCommand
         services.AddLogging();
         services.AddEcrApplication();
         services.AddEcrInfrastructure(configuration);
+        services.AddSingleton(new FlaringRegistrySeedSource(catalog));
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoRequestUser(), sp.GetRequiredService<JobActorScope>()));
         services.AddScoped(_ => new NoJobs());

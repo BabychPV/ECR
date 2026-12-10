@@ -34,23 +34,35 @@ public sealed class SgfProvisionCommandTests(SqlServerFixture sql)
 
         await GasRegistriesAsync(gas);
 
-        var dry = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag);
+        // fx-flert-stream-ids: реальних рядків у репозиторії немає — без локального файла відмова, нічого не створено.
+        var noSeedDir = Path.Combine(Path.GetTempPath(), "ecr-sgf-noseed-" + _tag);
+        Directory.CreateDirectory(noSeedDir);
+        var noSeed = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--catalog", noSeedDir, "--apply");
+        Assert.Equal(MigrationCli.UsageOrEnvironment, noSeed.Code);
+        Assert.Contains(FlaringRegistrySeed.FileName, noSeed.Error, StringComparison.Ordinal);
+        Assert.Equal(0, await CountAsync(flaring));
+
+        var dry = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--catalog", Catalog);
         Assert.Equal(MigrationCli.Ok, dry.Code);
         Assert.Contains("DRY RUN", dry.Output, StringComparison.Ordinal);
         Assert.Contains(flaring.Pin, dry.Output, StringComparison.Ordinal);
         Assert.Contains("Rows: 26", dry.Output, StringComparison.Ordinal);
         Assert.Equal(0, await CountAsync(flaring));
 
-        var applied = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--apply");
+        var applied = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--catalog", Catalog, "--apply");
         Assert.Equal(MigrationCli.Ok, applied.Code);
         Assert.Contains("APPLIED", applied.Output, StringComparison.Ordinal);
         Assert.Equal(3, await CountAsync(flaring));
 
-        var again = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--apply");
+        // Повтор: довідники вже з рядками — файл не потрібен (без --catalog і з порожнім каталогом однаково «нічого»).
+        var again = await CliAsync("sgf-provision", "--connection", sql.ConnectionString, "--registry-suffix", _tag, "--catalog", noSeedDir, "--apply");
         Assert.Equal(MigrationCli.Ok, again.Code);
         Assert.Contains("none", again.Output, StringComparison.Ordinal);
         Assert.Contains("Rows: 0", again.Output, StringComparison.Ordinal);
     }
+
+    /// <summary>Каталог із вигаданою фікстурою <c>flaring-registry.json</c>.</summary>
+    private static string Catalog => Path.GetDirectoryName(TestFixtures.Path(FlaringRegistrySeed.FileName))!;
 
     private async Task GasRegistriesAsync(FlertRegistryCodes gas)
     {

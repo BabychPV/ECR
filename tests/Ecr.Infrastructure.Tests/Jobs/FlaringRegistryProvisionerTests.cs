@@ -27,7 +27,8 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
 {
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-    private static readonly int[] StreamIds = [19, 21, 146, 313, 316, 317, 361, 573, 574, 575];
+    /// <summary>Вигадані Id потоків (фікстура <c>Fixtures/flaring-registry.json</c>); 9110 навмисно відсутній — зауваження.</summary>
+    private static readonly int[] StreamIds = [9001, 9002, 9003, 9111, 9112, 9113, 9114, 9120, 9121, 9122, 9130];
 
     private FlertRegistryCodes Gas => new($"STREAM_{_tag}", $"STREAM_CASE_{_tag}", $"GAS_COMPOSITION_{_tag}", $"COMPONENT_{_tag}");
 
@@ -45,18 +46,18 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
 
         Assert.Equal([codes.Location, codes.Split, codes.Pin], first.Created);
         Assert.Equal(5 + 6 + 15, first.Rows);
-        Assert.Contains(first.Warnings, w => w.Contains("LEGACY_ID 572", StringComparison.Ordinal));
+        Assert.Contains(first.Warnings, w => w.Contains("LEGACY_ID 9110", StringComparison.Ordinal));
         Assert.Contains(first.Warnings, w => w.Contains("417/Train 1", StringComparison.Ordinal) && w.Contains("2 SOR cases", StringComparison.Ordinal));
 
         await using (var db = Context())
         {
             var values = await ValuesAsync(db, codes.Pin, "P481_TRAIN1");
-            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S574"), values["STREAM"].ValueRefEntryId);
+            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S9121"), values["STREAM"].ValueRefEntryId);
             Assert.Equal("481A SOR", values["CASE_SOR"].ValueString);
             Assert.Equal("481A EOR", values["CASE_EOR"].ValueString);
 
             var t2 = await ValuesAsync(db, codes.Pin, "P481_TRAIN2");
-            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S573"), t2["STREAM"].ValueRefEntryId);
+            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S9122"), t2["STREAM"].ValueRefEntryId);
 
             var ambiguous = await ValuesAsync(db, codes.Pin, "P417_TRAIN1");
             Assert.False(ambiguous.ContainsKey("CASE_SOR") && ambiguous["CASE_SOR"].ValueString is not null);
@@ -67,10 +68,10 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
             Assert.Equal(new DateOnly(2025, 1, 1), slot.ValidTo);
             var slotValues = await ValuesAsync(db, codes.Split, "S3_2025");
             Assert.Equal(0.2m, slotValues["COEF"].ValueNumeric);
-            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S146"), slotValues["STREAM"].ValueRefEntryId);
+            Assert.Equal(await EntryIdAsync(db, Gas.Stream, "S9003"), slotValues["STREAM"].ValueRefEntryId);
 
             var location = await ValuesAsync(db, codes.Location, "D_ISLAND_LP");
-            Assert.Equal("D Island - LP Flare", location["AF_NAME"].ValueString);
+            Assert.Equal("Isle East - LP Flare", location["AF_NAME"].ValueString);
             Assert.False(location["IS_ONSHORE"].ValueBool);
             Assert.Equal(302m, location["TYPE_REPORT"].ValueNumeric);
         }
@@ -78,6 +79,41 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
         var second = await EnsureAsync(provider, codes);
         Assert.Empty(second.Created);
         Assert.Equal(0, second.Rows);
+
+        // fx-flert-stream-ids: довідники вже з рядками — локальний файл не потрібен, його відсутність не заважає.
+        await using var noSeed = BuildProvider(EmptyDirectory());
+        var third = await EnsureAsync(noSeed, codes);
+        Assert.Empty(third.Created);
+        Assert.Equal(0, third.Rows);
+    }
+
+    /// <summary>
+    /// fx-flert-stream-ids: реальних Id потоків у репозиторії немає; немає локального файла, а записати є що — зрозуміла
+    /// відмова з шляхом і змінною середовища, і ЖОДНОГО створеного довідника (відмова до запису).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "SGF-FLARING-REGISTRIES")]
+    public async Task Без_локального_файла__відмова_до_запису()
+    {
+        var dir = EmptyDirectory();
+        await using var provider = BuildProvider(dir);
+        var codes = FlertCompositionSyncJob.FlaringCodes(Gas);
+
+        var ex = await Assert.ThrowsAsync<FlaringRegistrySeedMissingException>(() => EnsureAsync(provider, codes));
+
+        Assert.Equal(Path.Combine(dir, FlaringRegistrySeed.FileName), ex.SeedPath);
+        Assert.Contains(FlaringRegistrySeedSource.DirectoryVariable, ex.Message, StringComparison.Ordinal);
+        await using var db = Context();
+        Assert.False(await db.RegistryDefs.AnyAsync(d => d.Code == codes.Location || d.Code == codes.Split || d.Code == codes.Pin));
+    }
+
+    private static string EmptyDirectory()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ecr-flaring-noseed-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        return dir;
     }
 
     /// <summary>Огляд M4: наявний ПОРОЖНІЙ довідник заповнюється; наявний з даними — не чіпається.</summary>
@@ -151,8 +187,8 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
                     .Where(e => e.RegistryDefId == set.Stream.Id).ToDictionaryAsync(e => e.Code, e => e.Id, tx);
                 var cases = new (string Stream, string Name)[]
                 {
-                    ("S574", "481A SOR"), ("S574", "481A EOR"), ("S573", "481B SOR"), ("S573", "481B EOR"),
-                    ("S575", "417 SOR"), ("S575", "417 SOR Rev2"), ("S575", "417 EOR"), ("S317", "Units 331-332 - SOR Rev D04"),
+                    ("S9121", "481A SOR"), ("S9121", "481A EOR"), ("S9122", "481B SOR"), ("S9122", "481B EOR"),
+                    ("S9120", "417 SOR"), ("S9120", "417 SOR Rev2"), ("S9120", "417 EOR"), ("S9130", "North units - SOR Rev A"),
                 };
                 await writer.WriteAsync(new RegistryEntryWriteBatch(set.Case!.Id, [.. cases.Select((c, i) => new RegistryEntryWrite(
                     $"C{i}", new Dictionary<string, object?>
@@ -192,7 +228,7 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
             .ToDictionaryAsync(x => x.Code, x => x.v);
     }
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(string? seedDirectory = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -204,6 +240,8 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddEcrApplication();
         services.AddEcrInfrastructure(configuration);
+        services.AddSingleton(new FlaringRegistrySeedSource(
+            seedDirectory ?? Path.GetDirectoryName(TestFixtures.Path(FlaringRegistrySeed.FileName))));
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(
             new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
