@@ -24,7 +24,7 @@ DECLARE @kg int = (SELECT Id FROM uom.Unit WHERE Code = N'kg');
 IF @kg IS NULL THROW 50555, 'flaring-seed: unit kg not found', 1;
 
 INSERT INTO ext.DataSource (Code, NameL10n, Transport, Endpoint, SecretName)
-VALUES (N'E2E_FLR_SRC_$(Tag)', N'{"en":"E2E flaring source"}', 2, N'e2e-unreachable', N'');
+VALUES (N'E2E_FLR_SRC_$(Tag)', N'{"en":"E2E flaring source"}', 2, N'e2e-unreachable', N'e2e-flaring-none'); -- непорожнє: /data-sources читає секрет за іменем
 DECLARE @source int = SCOPE_IDENTITY();
 
 INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'E2E_FLR_$(Tag)', N'{"en":"E2E flaring"}');
