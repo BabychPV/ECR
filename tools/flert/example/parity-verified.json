@@ -1,50 +1,87 @@
 {
-  "note": "FICTIONAL example catalog: every script version, checked in CI against expected values the test computes on its own (FlertParityTests). Regenerate the scripts (gen_flert_methodologies.py --dir tools/flert/example) -> update the hashes here.",
+  "note": "FICTIONAL example catalog: every script version, checked in CI against expected values the test computes on its own (FlertParityTests). Regenerate the scripts (gen_flert_methodologies.py --dir tools/flert/example) -> update the hashes here. Each entry: months compared and rows compared (0 differing) — flert-provision prints them.",
   "verified": [
     {
       "script": "FLERT_CONT_FG@2024-01-01",
       "sha256": "9ef668685c0970fd63551e00bfdd6e73a15b5916dd3d4fe2d250026e3c76fcb4",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11"
+      ],
+      "rows": 19
     },
     {
       "script": "FLERT_CONT_FG@2025-01-01",
       "sha256": "97a80aedc306989c1f6fdfdba58cfa275259e685e0b6ee2b6b785833d7a10c54",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2025-07"
+      ],
+      "rows": 19
     },
     {
       "script": "FLERT_CONT_SG@2024-01-01",
       "sha256": "c19f5b736c4b7ea9fbf08bfe441322d0eb700966a1f551d3163c0bcf851c2c8b",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11"
+      ],
+      "rows": 24
     },
     {
       "script": "FLERT_CONT_SG@2025-01-01",
       "sha256": "55868f20c4e4e91ec96992095509f33a5199e82374b57dda20c1da9dd6afb35d",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2025-07"
+      ],
+      "rows": 24
     },
     {
       "script": "FLERT_INT_FG@2024-01-01",
       "sha256": "27d5d73101e03e57ce7e59567b68106bb75cee5c158948a9ef30b4622c0009e3",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11"
+      ],
+      "rows": 8
     },
     {
       "script": "FLERT_INT_FG@2025-01-01",
       "sha256": "d91007d93a985b8d8a6236b880ef0f62ed7e7051314663be588843d31b297683",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2025-07"
+      ],
+      "rows": 8
     },
     {
       "script": "FLERT_INT_FG_N2@2024-01-01",
       "sha256": "feabfc1dbcfe4027cb410a25f7c93d5c7f82810ce2e3532168d882c0d18dd5d7",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11",
+        "2025-07"
+      ],
+      "rows": 16
     },
     {
       "script": "FLERT_INT_SG@2024-01-01",
       "sha256": "aa6534c8822cb9a360e4a2b3725e4828b08f0c79cfbb495347a9d8323880676c",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11"
+      ],
+      "rows": 15
     },
     {
       "script": "FLERT_INT_SG@2025-01-01",
       "sha256": "3e67af8d87541e1753298515bbdcea8c17013dbec8305b7a75150e727ca5322f",
-      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test"
+      "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
+      "months": [
+        "2025-07"
+      ],
+      "rows": 15
     }
   ]
 }

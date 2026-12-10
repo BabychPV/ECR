@@ -6,7 +6,7 @@ C:/EcrData/flert-legacy, or --dir) holds the inputs and receives the output; fle
   af_constants.txt      name~category~value~start~end~MInfo   (legacy AF_Constants, same filter)
   flert-subjects.json   subjects (code, row columns, key, date column, query), "versions" (methodology version dates) and
                         "sourSplit" (version date -> sour analyzer stream id -> share); written by hand
-  parity-verified.json  hashes of the script texts proven equal to the legacy system (written after Compare-FlertParity.ps1)
+  parity-verified.json  per script text: sha256, months and rows compared with the legacy system (0 differing; written after Compare-FlertParity.ps1)
 Output: <catalog>/scripts/<CODE>@<yyyy-mm-dd>.ecrs, one per methodology version.
 The repository holds only a FICTIONAL catalog (tools/flert/example: invented formulas, constants, names and ids) used by CI.
 

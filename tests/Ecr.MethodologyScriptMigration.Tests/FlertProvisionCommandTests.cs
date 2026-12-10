@@ -27,6 +27,8 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
 {
     private static readonly DateOnly VerifiedMonth = new(2025, 3, 1);
 
+    private static readonly string[] VerifiedMonths = ["2025-03"];
+
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
     private readonly string _catalog = Directory.CreateTempSubdirectory("flert-catalog-").FullName;
@@ -51,6 +53,8 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             script = v.Name,
             sha256 = Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(v.Text)),
             evidence = "test",
+            months = VerifiedMonths,
+            rows = 7,
         });
         File.WriteAllText(Path.Combine(_catalog, FlertCatalog.ManifestFile), System.Text.Json.JsonSerializer.Serialize(new { verified }));
         return Task.CompletedTask;
@@ -119,8 +123,15 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.Contains(Example.Versions, v => !IsVerified(v));
         foreach (var unverified in Example.Versions.Where(v => !IsVerified(v)))
         {
-            Assert.Contains($"{unverified.Code}_{_tag} from {unverified.EffectiveFrom:yyyy-MM-dd}: SKIPPED", dry.Output, StringComparison.Ordinal);
+            // ✎ fx-calc-subject-followups AC-12: маніфест — у теці каталогу, а не старий tools/flert/parity-verified.json.
+            Assert.Contains(
+                $"{unverified.Code}_{_tag} from {unverified.EffectiveFrom:yyyy-MM-dd}: SKIPPED — text not parity-verified ({Path.Combine(_catalog, FlertCatalog.ManifestFile)})",
+                dry.Output,
+                StringComparison.Ordinal);
         }
+
+        // ✎ AC-9: у звіті — доказ (місяці й рядки звірки), а не лише прапор.
+        Assert.Contains("parity: months 2025-03, 7 rows compared; test", dry.Output, StringComparison.Ordinal);
 
         Assert.Equal(0, await CountMethodologiesAsync());
 
@@ -198,6 +209,86 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(MigrationCli.UsageOrEnvironment, run.Code);
         Assert.Contains($"{code}: calc subject exists but points to methodology", run.Error, StringComparison.Ordinal);
         Assert.Equal(1, await CountMethodologiesAsync());   // лише OTHER_<tag>: транзакцію відкочено
+    }
+
+    /// <summary>✎ fx-calc-subject-followups AC-14: вигаданий каталог поза тестами (без --code-suffix) — відмова до бази.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Acceptance", "AC-14")]
+    public async Task Вигаданий_каталог_поза_тестами__відмова()
+    {
+        Assert.True(FlertCatalog.Load(_catalog).IsFictional);
+
+        var run = await CliAsync("flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--apply");
+
+        Assert.Equal(MigrationCli.UsageOrEnvironment, run.Code);
+        Assert.Contains("REFUSED", run.Error, StringComparison.Ordinal);
+        Assert.Contains("FICTIONAL example", run.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("APPLIED", run.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>✎ fx-calc-subject-followups AC-10: методологія з тим самим кодом, але не FLERT/Script — відмова, нічого не записано.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-10")]
+    public async Task Чужа_методологія_з_тим_самим_кодом__відмова_нічого_не_записано()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        var code = $"{Example.Subjects[0].Code}_{_tag}";
+        await using (var db = Context())
+        {
+            var foreign = new Methodology(EcrCode.Create(code), Name("foreign"));
+            foreign.SetGroup("OTHER");
+            db.Methodologies.Add(foreign);
+            await db.SaveChangesAsync();
+        }
+
+        var run = await CliAsync(
+            "flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--data-source", source,
+            "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag, "--apply");
+
+        Assert.Equal(MigrationCli.UsageOrEnvironment, run.Code);
+        Assert.Contains($"{code}: methodology", run.Error, StringComparison.Ordinal);
+        Assert.Contains("is not a FLERT Script methodology", run.Error, StringComparison.Ordinal);
+        Assert.Equal(1, await CountMethodologiesAsync());   // лише чужа: транзакцію відкочено
+        await using var check = Context();
+        Assert.False(await check.CalcSubjects.AnyAsync(s => s.Code.EndsWith("_" + _tag)));
+    }
+
+    /// <summary>✎ fx-calc-subject-followups AC-13: усі версії суб'єкта SKIPPED (маніфест порожній) — відмова, суб'єкта без версій немає.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-13")]
+    public async Task Усі_версії_SKIPPED__відмова_замість_суб_єкта_без_версій()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        await File.WriteAllTextAsync(Path.Combine(_catalog, FlertCatalog.ManifestFile), """{ "verified": [] }""");
+
+        var run = await CliAsync(
+            "flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--data-source", source,
+            "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag, "--apply");
+
+        Assert.Equal(MigrationCli.UsageOrEnvironment, run.Code);
+        Assert.Contains("no parity-verified version to publish", run.Error, StringComparison.Ordinal);
+        Assert.Equal(0, await CountMethodologiesAsync());
+        await using var check = Context();
+        Assert.False(await check.CalcSubjects.AnyAsync(s => s.Code.EndsWith("_" + _tag)));
+    }
+
+    /// <summary>✎ AC-9: запис маніфесту старого формату (без місяців і рядків) — у звіті попередження, а не мовчазний прапор.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Acceptance", "AC-9")]
+    public void Доказ_паритету_без_місяців_і_рядків__попередження()
+    {
+        Assert.StartsWith("WARNING", new FlertParityEvidence("X@2025-01-01", "00", "old").Describe(), StringComparison.Ordinal);
+        Assert.Equal(
+            "months 2025-03, 2026-03, 12 rows compared; e",
+            new FlertParityEvidence("X@2025-01-01", "00", "e", ["2025-03", "2026-03"], 12).Describe());
     }
 
     [Fact]
