@@ -25599,6 +25599,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/{id}/column-chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * PI-FLOW-B (`D-600`): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,
+         *     що її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою
+         *     редакцією. Лише метадані; право `ReportDataset.View`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Код колонки набору. */
+                    column?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportDatasetColumnChainDto"];
+                        "text/json": components["schemas"]["ReportDatasetColumnChainDto"];
+                        "text/plain": components["schemas"]["ReportDatasetColumnChainDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/{id}/draft": {
         parameters: {
             query?: never;
@@ -37921,6 +37991,77 @@ export interface components {
             /** @description Підпис сутності; `null` — каталог джерела його не дав. */
             sourceEntityName: null | string;
         };
+        /** @description Гілка набору (джерело) для обраної колонки. */
+        ColumnChainBranchDto: {
+            /** @description Колонки таблиці шаблону з родоводом. */
+            columns: components["schemas"]["ColumnChainColumnDto"][];
+            /** @description Колонка з приєднаної вʼюхи: вид приєднання (`PermitHeader`, `Registry`, …) або `null`. */
+            joinKind: null | string;
+            /** @description Підпис джерела. */
+            label: null | string;
+            /** @description `column`, `firstNonEmpty`, `constant`, `empty`, `service`. */
+            mapKind: string;
+            /** @description Аркуш. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Номер джерела, з 1.
+             */
+            sourceOrdinal: number;
+            /** @description Таблиця (для приєднаної таблиці шаблону — вона). */
+            tableCode: string;
+            /** @description Шаблон. */
+            templateCode: string;
+            /** @description Для `constant` — значення, для `service` — службове значення. */
+            value: null | string;
+        };
+        /** @description Хто збирає колонку: джерело → сутність збору → поле джерела. */
+        ColumnChainCollectorDto: {
+            /** @description Код сутності. */
+            entityCode: string;
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            entityId: number;
+            /** @description Вид сутності (`D-597`). */
+            entityKind: string;
+            /** @description Власник сутності (шаблон PI) або `null`. */
+            ownerCode: null | string;
+            /** @description Код джерела. */
+            sourceCode: string;
+            /** @description Поле (атрибут) джерела, з якого береться значення. */
+            sourceField: string;
+            /**
+             * Format: int32
+             * @description Джерело даних.
+             */
+            sourceId: number;
+        };
+        /** @description Колонка таблиці шаблону, з якої гілка бере значення. */
+        ColumnChainColumnDto: {
+            /** @description Збір пише в колонку напряму. */
+            collectedBy: components["schemas"]["ColumnChainCollectorDto"][];
+            /** @description Код колонки (стабільної вʼюхи). */
+            columnCode: string;
+            /** @description Чи є така колонка в таблиці хоч однієї версії шаблону (інакше — службова колонка вʼюхи). */
+            found: boolean;
+            /** @description Методології, що пишуть у колонку. */
+            writtenBy: components["schemas"]["ColumnChainMethodologyDto"][];
+        };
+        /** @description Вхід методології — поле таблиці, яке читає скрипт (`D-568`), і хто його збирає. */
+        ColumnChainInputDto: {
+            collectedBy: components["schemas"]["ColumnChainCollectorDto"][];
+            fieldCode: string;
+        };
+        /** @description Методологія, що пише в колонку таблиці (`cfg.CalculationBinding`). */
+        ColumnChainMethodologyDto: {
+            code: string;
+            /** Format: int32 */
+            id: number;
+            inputs: components["schemas"]["ColumnChainInputDto"][];
+            outputCode: string;
+        };
         /** @description Колонка у відповіді на запис/читання через цей обробник. */
         ColumnDefDto: {
             code: string;
@@ -39361,7 +39502,8 @@ export interface components {
             fromKind: string;
             /**
              * @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,
-             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія).
+             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія),
+             *             `collects` (✎ PI-FLOW-B, `D-600`: джерело → сутність збору → шаблон чи довідник).
              */
             kind: string;
             /**
@@ -39432,13 +39574,20 @@ export interface components {
         DependencyNodeDto: {
             /** @description Код. */
             code: string;
+            /** @description Для `sourceEntity`: вид сутності (`D-597`: `Element`, `TemplateAttribute`, …). */
+            entityKind?: null | string;
             /**
              * Format: int32
-             * @description Id шаблону / довідника / методології.
+             * @description Id шаблону / довідника / методології / джерела / сутності (простір Id — свій для кожного виду).
              */
             id: number;
-            /** @description `template`, `registry` або `methodology`. */
+            /**
+             * @description `template`, `registry`, `methodology`; ✎ PI-FLOW-B (`D-600`): `source` (джерело даних) і
+             *             `sourceEntity` (сутність збору).
+             */
             kind: string;
+            /** @description Для `sourceEntity`: код сутності-власника (шаблону PI) або `null`. */
+            ownerCode?: null | string;
         };
         /** @description Згорнуте ребро «документ шаблону-джерела → документи шаблону-споживача». */
         DependencyTemplateLinkDto: {
@@ -48850,6 +48999,23 @@ export interface components {
             canPublish: boolean;
             /** @description Зауваження. */
             diagnostics: components["schemas"]["DatasetDiagnostic"][];
+        };
+        /**
+         * @description «Показати ланцюг» колонки звітного набору (PI-FLOW-B, `D-600`): колонка `rpt.ds_*` → колонка таблиці шаблону →
+         *     методологія, що її пише, → входи методології → сутність збору → джерело.
+         */
+        ReportDatasetColumnChainDto: {
+            /** @description Гілки (джерела набору) у порядку вʼюхи. */
+            branches: components["schemas"]["ColumnChainBranchDto"][];
+            /** @description Колонка набору. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description Набір.
+             */
+            datasetId: number;
+            /** @description Ланцюг за чернеткою (як у редакторі), інакше — за діючою редакцією. */
+            fromDraft: boolean;
         };
         /**
          * @description Тип колонки набору — тип, до якого вʼюха явно приводить значення кожного джерела.
