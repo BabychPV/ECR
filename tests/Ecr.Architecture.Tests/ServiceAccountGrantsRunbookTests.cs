@@ -37,6 +37,7 @@ public sealed partial class ServiceAccountGrantsRunbookTests
         var paragraph = RunbookParagraph();
         var named = BacktickedObject().Matches(paragraph).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
         var granted = ServiceAccountGrants.TableTypes.Concat(ServiceAccountGrants.Procedures).Concat(ServiceAccountGrants.Functions)
+            .Concat(ServiceAccountGrants.TableFunctions)
             .ToHashSet(StringComparer.Ordinal);
 
         Assert.True(
