@@ -101,6 +101,79 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         Assert.Empty(queued);
     }
 
+    /// <summary>
+    /// ✎ огляд #1100 №1: періоди, пораховані до штампів (<c>CompositionStamp = NULL</c>), після викатки — не «склад змінено»:
+    /// прохід не ставить відкритий на перерахунок і не позначає погоджений, а ставить обом вихідний штамп; наступна правка
+    /// складу вже видна. ⛔ Доказ: прибрати гілку <c>CompositionStamp is null</c> у проході — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task Період_без_штампа_отримує_вихідний_штамп_без_перерахунку()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209707);
+        await RunAsync(f, 209708);
+        await ApproveAsync(f, 209708);
+        await using (var db = f.Builder.CreateContext())
+        {
+            // Як після викатки: прогони до цієї гілки штампа не писали.
+            await db.CalcSubjectPeriods.Where(p => p.CalcSubjectId == f.SubjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.CompositionStamp, (string?)null));
+        }
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((0, 0), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Empty(queued);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+            var stamp = await store.CompositionStampAsync(f.SubjectId, default);
+            Assert.All(await store.ListPeriodsAsync(f.SubjectId, default), p => Assert.Equal(stamp, p.CompositionStamp));
+        }
+
+        // Наступна правка складу — уже зміна: відкритий ставиться, погоджений лічиться.
+        await SetFactorAsync(f, 3m);
+        var after = await SweepAsync(f, queued);
+        Assert.Equal((1, 1), (after.Queued, after.ApprovedChanged));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1100 №2: прогін, що впав на поточному складі, не ставиться знову кожні 10 хв; нова правка складу — ставиться.
+    /// ⛔ Доказ: прибрати перевірку <c>FailedAttemptStampAsync</c> у проході — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Прогін_що_впав_на_тому_самому_складі_не_ставиться_знову()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209709);
+        await SetFactorAsync(f, 3m);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+
+        // Поставлений прогін падає (джерело недоступне) — штамп періоду лишається старим.
+        f.Source.Fail = true;
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209709, userId: null));
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209709));
+
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+        Assert.Empty(queued);
+
+        // Новий склад — нова спроба.
+        f.Source.Fail = false;
+        await SetFactorAsync(f, 4m);
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -288,6 +361,9 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
 
         public int Month { get; set; } = 3;
 
+        /// <summary>Джерело недоступне: прогін падає (огляд #1100 №2).</summary>
+        public bool Fail { get; set; }
+
         public ExternalTransport Transport => ExternalTransport.Sql;
 
         public Task<ExternalTable> ReadTableAsync(
@@ -301,7 +377,9 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
             IReadOnlyDictionary<string, object?> parameters,
             int maxRows,
             CancellationToken ct)
-            => Task.FromResult(new ExternalTable(
+            => Fail
+                ? throw new InvalidOperationException("source unavailable (test)")
+                : Task.FromResult(new ExternalTable(
                 ["EFID", "StartTime", "Volume"],
                 [.. Rows.Select(r => (IReadOnlyList<object?>)new object?[] { r[0], new DateTime(2097, Month, 5, 10, 0, 0), r[2] })],
                 false));

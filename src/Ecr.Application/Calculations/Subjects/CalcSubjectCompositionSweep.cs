@@ -29,6 +29,8 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
         var queued = 0;
         var approvedChanged = 0;
         var failed = 0;
+        var backfilled = 0;
+        var failedSameStamp = 0;
         Exception? firstError = null;
 
         foreach (var subject in await store.ListAsync(ct).ConfigureAwait(false))
@@ -46,9 +48,32 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                     continue;
                 }
 
+                // ✎ огляд #1100 №1: пораховано до штампів — склад невідомий; не «змінився». Поточний штамп стає вихідною
+                // точкою: без примусового перерахунку всіх відкритих і без хибної позначки на погоджених після викатки.
+                if (period.CompositionStamp is null)
+                {
+                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, stamp, ct).ConfigureAwait(false))
+                    {
+                        backfilled++;
+                    }
+
+                    continue;
+                }
+
                 if (period.Status == CalcSubjectPeriodStatus.Approved)
                 {
                     approvedChanged++;
+                    continue;
+                }
+
+                // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
+                // (інший штамп) чи кнопка «Перерахувати» спробують знову.
+                if (string.Equals(
+                        await store.FailedAttemptStampAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false),
+                        stamp,
+                        StringComparison.Ordinal))
+                {
+                    failedSameStamp++;
                     continue;
                 }
 
@@ -70,7 +95,11 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             }
         }
 
-        return new CalcSubjectSweepResult(queued, approvedChanged, failed, firstError);
+        return new CalcSubjectSweepResult(queued, approvedChanged, failed, firstError)
+        {
+            Backfilled = backfilled,
+            SkippedFailedSameStamp = failedSameStamp,
+        };
     }
 }
 
@@ -79,7 +108,14 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
 /// <param name="ApprovedChanged">Погоджених періодів, чий склад змінився після погодження (не перераховуються).</param>
 /// <param name="Failed">Збоїв постановки.</param>
 /// <param name="FirstError">Перший збій постановки; <c>null</c> — збоїв немає.</param>
-public sealed record CalcSubjectSweepResult(int Queued, int ApprovedChanged, int Failed, Exception? FirstError);
+public sealed record CalcSubjectSweepResult(int Queued, int ApprovedChanged, int Failed, Exception? FirstError)
+{
+    /// <summary>✎ огляд #1100 №1: періодів, пораховані до штампів, яким поставлено вихідний штамп (без перерахунку).</summary>
+    public int Backfilled { get; init; }
+
+    /// <summary>✎ огляд #1100 №2: застарілих відкритих періодів, не поставлених знову — останній прогін упав на цьому складі.</summary>
+    public int SkippedFailedSameStamp { get; init; }
+}
 
 /// <summary>✎ integ-flert-ui: маркер задачі «перерахувати розрахунки-суб'єкти, чий склад газу змінився».</summary>
 public interface ICalcSubjectCompositionJob : IBackgroundJob;

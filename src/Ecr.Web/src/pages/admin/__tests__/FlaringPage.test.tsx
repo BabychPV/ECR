@@ -39,8 +39,11 @@ const Open = {
   resultRows: 4,
   calculatedAt: '2097-04-02T08:00:00Z',
   approvedAt: null,
-  compositionChanged: true,
+  compositionChanged: false,
 };
+
+/** Відкритий період, чий склад змінився після прогону (у черзі на перерахунок). */
+const Stale = { ...Open, periodKey: 209704, lastRunId: 42, compositionChanged: true };
 
 const Approved = {
   periodKey: 209702,
@@ -73,7 +76,7 @@ function serve(options: { canRun?: boolean; canApprove?: boolean } = {}): Return
     if (url.endsWith('/api/v1/calc-subjects')) {
       return json({ items: [Subject], canRun: options.canRun ?? true, canApprove: options.canApprove ?? true });
     }
-    if (url.endsWith('/api/v1/calc-subjects/7/periods')) return json([Open, Approved]);
+    if (url.endsWith('/api/v1/calc-subjects/7/periods')) return json([Stale, Open, Approved]);
     if (url.includes('/api/v1/calc-subjects/7/periods/') && url.endsWith('/results')) {
       return json({
         truncated: false,
@@ -139,10 +142,20 @@ describe('integ-flert-ui: екран «Факели»', () => {
     await loadCatalog('en', 'private');
     show('/admin/flaring?panel=subject-7');
 
-    await screen.findByTestId('flaring-recalc-209703');
+    await screen.findByTestId('flaring-recalc-209704');
     const badges = screen.getAllByTestId('flaring-composition-changed').map((b) => b.textContent);
     expect(badges).toContain(text('flaring.compositionChangedOpen'));
     expect(badges).toContain(text('flaring.compositionChangedApproved'));
+  });
+
+  it('відкритий період зі зміненим складом: «Погодити» вимкнене, «Перерахувати» — ні (огляд #1100 №3)', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/flaring?panel=subject-7');
+
+    const approve = await screen.findByTestId('flaring-approve-209704');
+    expect((approve as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('flaring-recalc-209704') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('без права погодження «Погодити» вимкнене і на відкритому періоді', async () => {

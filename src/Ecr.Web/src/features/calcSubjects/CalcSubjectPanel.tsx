@@ -169,7 +169,15 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
       render: (p) => {
         const approved = p.status === 'Approved';
         const recalcReason = approved ? t('flaring.approvedLocked') : runDisabledReason;
-        const approveReason = !canApprove ? t('flaring.noApproveRight') : approved ? t('flaring.approvedLocked') : null;
+        // ✎ огляд #1100 №3: відкритий період зі зміненим складом стоїть у черзі на перерахунок — погодити його зараз означало б
+        // заморозити старі числа (сервер однаково відмовить 409).
+        const approveReason = !canApprove
+          ? t('flaring.noApproveRight')
+          : approved
+            ? t('flaring.approvedLocked')
+            : p.compositionChanged === true
+              ? t('flaring.compositionStaleApprove')
+              : null;
         return (
           <Group gap="xs" wrap="nowrap" onClick={(event) => event.stopPropagation()}>
             <Tooltip label={recalcReason ?? ''} disabled={recalcReason === null} multiline w={240}>

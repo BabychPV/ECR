@@ -25,7 +25,8 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
         var result = await sweep.RunAsync(ct).ConfigureAwait(false);
         var message = string.Create(
             CultureInfo.InvariantCulture,
-            $"queued {result.Queued}, approved with changed composition {result.ApprovedChanged}, failed {result.Failed}");
+            $"queued {result.Queued}, approved with changed composition {result.ApprovedChanged}, failed {result.Failed}, "
+            + $"baseline stamps {result.Backfilled}, skipped after failed run {result.SkippedFailedSameStamp}");
         await progress.ReportAsync(100, message, ct).ConfigureAwait(false);
 
         if (result.FirstError is not null)

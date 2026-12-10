@@ -79,6 +79,7 @@ public sealed class RunCalcSubjectHandler(
         // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.
         var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
         var runId = await store.StartRunAsync(subjectId, periodKey, userId, clock.UtcNow, ct).ConfigureAwait(false);
+        await store.RecordAttemptStampAsync(runId, stamp, ct).ConfigureAwait(false);
         string? summary = null;
         try
         {

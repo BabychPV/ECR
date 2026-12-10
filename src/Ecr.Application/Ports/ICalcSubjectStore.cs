@@ -76,6 +76,36 @@ public interface ICalcSubjectStore
     public Task<string> CompositionStampAsync(int subjectId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>), — склад «невідомий»:
+    /// пише поточний штамп як вихідну точку (лише поки там <c>NULL</c>). Результатів не чіпає; погоджений період теж отримує
+    /// мітку — це не зміна його чисел.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="stamp">Поточний штамп.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — мітку поставлено.</returns>
+    public Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string stamp, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №2): запам'ятовує в прогоні штамп складу, на якому його запущено
+    /// (<c>CalculationRun.SourceStateJson</c>; у прогонів суб'єктів це поле інакше порожнє).
+    /// </summary>
+    /// <param name="runId">Прогін.</param>
+    /// <param name="stamp">Штамп.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №2): штамп складу НАЙНОВІШОГО прогону суб'єкта × періоду, якщо той прогін упав;
+    /// інакше <c>null</c>. Прохід не ставить знову період, чий останній прогін уже впав на тому самому складі.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct);
+
+    /// <summary>
     /// ✎ integ-flert-ui: рядки експорту результатів розрахунків-суб'єктів за період з <c>rpt.v_FlaringResults</c> (той самий
     /// вид, що читають звіти), упорядковані за суб'єктом, рядком і виходом.
     /// </summary>

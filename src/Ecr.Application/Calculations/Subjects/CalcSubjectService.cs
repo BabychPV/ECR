@@ -37,6 +37,12 @@ public sealed class CalcSubjectService(
     /// <summary>Ключ: період ще не пораховано — погоджувати нічого.</summary>
     public const string NotCalculatedKey = "err.ECR-CALC-0409.calcSubjectNotCalculated";
 
+    /// <summary>
+    /// ✎ огляд #1100 №3: склад газу змінився після прогону — період уже в черзі на перерахунок; погодити зараз означало б
+    /// заморозити числа на старому складі.
+    /// </summary>
+    public const string CompositionStaleKey = "err.ECR-CALC-0409.calcSubjectCompositionStale";
+
     /// <summary>Стеля рядків результатів у відповіді.</summary>
     public const int MaxResultRows = 5_000;
 
@@ -117,6 +123,21 @@ public sealed class CalcSubjectService(
         _ = RunCalcSubjectHandler.Bounds(periodKey);
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
 
+        var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
+        if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Open } open
+            && IsStale(open, stamp))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Склад газу періоду {periodKey} розрахунку {subject.Code} змінився після прогону: спершу перерахунок, потім погодження.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = CompositionStaleKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
         var outcome = await store.ApproveAsync(subjectId, periodKey, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         switch (outcome)
         {
@@ -136,7 +157,7 @@ public sealed class CalcSubjectService(
 
         var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
-        return Dto(period, await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false));
+        return Dto(period, stamp);
     }
 
     private static CalcSubjectDto Dto(CalcSubjectInfo s)
@@ -146,8 +167,16 @@ public sealed class CalcSubjectService(
     private static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string currentStamp)
         => new(p.PeriodKey, p.Status.ToString(), p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt)
         {
-            CompositionChanged = p.LastRunId is not null && !string.Equals(p.CompositionStamp, currentStamp, StringComparison.Ordinal),
+            CompositionChanged = IsStale(p, currentStamp),
         };
+
+    /// <summary>
+    /// Пораховано на іншому складі, ніж поточний. ✎ огляд #1100 №1: штамп <c>NULL</c> (прогін до штампів) — склад невідомий,
+    /// не «змінився»: прохід поставить йому вихідний штамп.
+    /// </summary>
+    private static bool IsStale(CalcSubjectPeriodInfo p, string currentStamp)
+        => p.LastRunId is not null && p.CompositionStamp is not null
+           && !string.Equals(p.CompositionStamp, currentStamp, StringComparison.Ordinal);
 }
 
 /// <summary>Маркер задачі прогону суб'єкта розрахунку.</summary>

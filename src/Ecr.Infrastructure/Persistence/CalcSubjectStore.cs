@@ -203,6 +203,45 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
     }
 
     /// <inheritdoc />
+    public async Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string stamp, CancellationToken ct)
+        => await db.CalcSubjectPeriods
+            .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey && p.CompositionStamp == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.CompositionStamp, stamp), ct)
+            .ConfigureAwait(false) == 1;
+
+    /// <inheritdoc />
+    public Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct)
+    {
+        var json = AttemptJson(stamp);
+        return db.CalculationRuns
+            .Where(r => r.Id == runId && r.CalcSubjectId != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.SourceStateJson, json), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        var last = await db.CalculationRuns
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey)
+            .OrderByDescending(r => r.Id)
+            .Select(r => new { r.Status, r.SourceStateJson })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (last is null || last.Status != "Failed" || last.SourceStateJson is null)
+        {
+            return null;
+        }
+
+        using var doc = System.Text.Json.JsonDocument.Parse(last.SourceStateJson);
+        return doc.RootElement.TryGetProperty(AttemptStampProperty, out var value) ? value.GetString() : null;
+    }
+
+    private const string AttemptStampProperty = "compositionStamp";
+
+    private static string AttemptJson(string stamp)
+        => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [AttemptStampProperty] = stamp });
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(
         int periodKey, int? subjectId, int maxRows, CancellationToken ct)
     {
