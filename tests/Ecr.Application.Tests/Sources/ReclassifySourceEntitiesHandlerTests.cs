@@ -161,6 +161,30 @@ public sealed class ReclassifySourceEntitiesHandlerTests
         Assert.Equal([15], _changes.Select(c => c.EntityId));
     }
 
+    /// <summary>
+    /// Самоогляд #1092: і шаблон, і елемент кореня звуться `PermitMetaDataArea` — `x|y` міг означати атрибут ОДНОГО
+    /// елемента; не вгадуємо, рядок лишається елементом із причиною <c>conflict</c>.
+    /// Мутація: прибрати перевірку <c>ambiguous</c> у <c>Decide</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task Шаблон_і_елемент_з_одним_іменем_x_y_не_стає_атрибутом_шаблону()
+    {
+        _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", @"\\AF\ECR_01_Air\PermitMetaDataArea", null, null, Kind: SourceCatalogKinds.Element),
+            new SourceEntityDescriptor("0001", "0001", @"\\AF\ECR_01_Air\0001", null, null),
+        ]);
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonConflict), (Item(report, 14).ToKind, Item(report, 14).Reason));
+        Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
+        Assert.DoesNotContain(_changes, c => c.EntityId == 14);
+        Assert.Equal(SourceEntityKind.Attribute, Item(report, 12).ToKind);
+    }
+
     [Fact]
     [Trait("Card", "PI-FLOW-A")]
     public async Task Зайнята_цільова_пара_вид_код_дає_conflict_і_рядок_не_змінюється()

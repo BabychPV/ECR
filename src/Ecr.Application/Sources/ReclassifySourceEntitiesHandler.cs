@@ -115,7 +115,9 @@ public sealed class ReclassifySourceEntitiesHandler(
 
         var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient
                            && candidates.Any(e => !eventMapped.Contains(e.Id) && OwnerCode(e.Code) is not null);
-        var templates = needsCatalog ? await TemplatesAsync(dataSource.Id, ct).ConfigureAwait(false) : null;
+        var (templates, ambiguous) = needsCatalog
+            ? await TemplatesAsync(dataSource.Id, ct).ConfigureAwait(false)
+            : (null, null);
 
         // Зайняті пари (вид, код) — з усіх рядків з'єднання, далі поповнюються цілями цього ж прогону.
         var taken = all.Select(e => (e.Kind, e.Code)).ToHashSet();
@@ -123,7 +125,7 @@ public sealed class ReclassifySourceEntitiesHandler(
         var plan = new List<(SourceEntity Entity, SourceEntityKind To, string Reason)>();
         foreach (var entity in candidates)
         {
-            var (to, reason) = Decide(entity, dataSource.Transport, eventMapped, templates);
+            var (to, reason) = Decide(entity, dataSource.Transport, eventMapped, templates, ambiguous);
             plan.Add((entity, to, reason));
         }
 
@@ -236,7 +238,11 @@ public sealed class ReclassifySourceEntitiesHandler(
 
     /// <summary>Вид-ціль і причина для рядка <see cref="SourceEntityKind.Element"/>.</summary>
     private static (SourceEntityKind To, string Reason) Decide(
-        SourceEntity entity, ExternalTransport transport, HashSet<int> eventMapped, HashSet<string>? templates)
+        SourceEntity entity,
+        ExternalTransport transport,
+        HashSet<int> eventMapped,
+        HashSet<string>? templates,
+        HashSet<string>? ambiguous)
     {
         if (eventMapped.Contains(entity.Id))
         {
@@ -251,6 +257,13 @@ public sealed class ReclassifySourceEntitiesHandler(
         if (templates is null)
         {
             return (SourceEntityKind.Element, ReasonCatalogUnavailable);
+        }
+
+        // ⛔ Самоогляд #1092: є і шаблон, і елемент з іменем `x` (напр. `Constant_El_V`) — `x|y` міг означати атрибут
+        // ОДНОГО елемента; атрибут шаблону розгорнувся б на всі його елементи. Не вгадуємо — лишаємо як є.
+        if (ambiguous is not null && ambiguous.Contains(owner))
+        {
+            return (SourceEntityKind.Element, ReasonConflict);
         }
 
         return templates.Contains(owner)
@@ -270,7 +283,9 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// Імена шаблонів елементів у корені каталогу; <c>null</c> — каталог не прочитався (відмова, межа очікування
     /// або порожній корінь — «не знаємо», а не «шаблонів немає»: інакше кожен <c>x|y</c> став би атрибутом елемента).
     /// </summary>
-    private async Task<HashSet<string>?> TemplatesAsync(int dataSourceId, CancellationToken ct)
+    /// <returns>Шаблони і неоднозначні імена (є і шаблон, і елемент кореня з тим самим іменем).</returns>
+    private async Task<(HashSet<string>? Templates, HashSet<string>? Ambiguous)> TemplatesAsync(
+        int dataSourceId, CancellationToken ct)
     {
         using var deadline = catalogPolicy.StartDeadline();
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
@@ -280,13 +295,20 @@ public sealed class ReclassifySourceEntitiesHandler(
             var root = await catalog.BrowseAsync(dataSourceId, null, bounded.Token).ConfigureAwait(false);
             if (root.Count == 0)
             {
-                return null;
+                return (null, null);
             }
 
-            return root
+            var templates = root
                 .Where(i => string.Equals(i.Kind, SourceCatalogKinds.ElementTemplate, StringComparison.Ordinal))
                 .Select(i => i.Code)
                 .ToHashSet(StringComparer.Ordinal);
+            var ambiguous = root
+                .Where(i => (i.Kind is null || string.Equals(i.Kind, SourceCatalogKinds.Element, StringComparison.Ordinal))
+                            && templates.Contains(i.Code))
+                .Select(i => i.Code)
+                .ToHashSet(StringComparer.Ordinal);
+
+            return (templates, ambiguous);
         }
 
         // ⚠ Будь-яка відмова читання — «каталог недоступний»; скасування самого запиту не ковтається.
@@ -294,7 +316,7 @@ public sealed class ReclassifySourceEntitiesHandler(
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
 #pragma warning restore CA1031
         {
-            return null;
+            return (null, null);
         }
     }
 }
