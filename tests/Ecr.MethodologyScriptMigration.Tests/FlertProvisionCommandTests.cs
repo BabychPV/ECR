@@ -22,9 +22,47 @@ namespace Ecr.MethodologyScriptMigration.Tests;
 /// (<c>tools/flert/parity-verified.json</c>); суб'єкт з тим самим кодом над іншою методологією — конфлікт.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class FlertProvisionCommandTests(SqlServerFixture sql)
+public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    /// <summary>Методологій до тесту немає (теги унікальні).</summary>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// Прибирає свої методології (<c>*_&lt;тег&gt;</c>), версії з дочірніми рядками, суб'єкти й джерело: база тестів спільна, а
+    /// <c>convert</c> (<c>MigrationDbTests</c>) рахує ВСІ методології бази — залишені Script-версії давали йому «skipped» +5.
+    /// </summary>
+    public async Task DisposeAsync()
+    {
+        await using var db = Context();
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DECLARE @m TABLE (Id int PRIMARY KEY);
+            INSERT @m SELECT Id FROM calc.Methodology WHERE Code LIKE '%[_]' + {0};
+            DECLARE @v TABLE (Id int PRIMARY KEY);
+            INSERT @v SELECT Id FROM calc.MethodologyVersion WHERE MethodologyId IN (SELECT Id FROM @m);
+            DELETE calc.CalcSubject WHERE MethodologyId IN (SELECT Id FROM @m) OR Code LIKE '%[_]' + {0};
+            DELETE calc.CategoryRule WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyCategory WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyConstant WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyFormula WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyImport WHERE MethodologyVersionId IN (SELECT Id FROM @v) OR ImportedMethodologyId IN (SELECT Id FROM @m);
+            DELETE calc.MethodologyOutput WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyReadField WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyReadTable WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyRequiredInput WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyRule WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologySubstance WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.TestCase WHERE MethodologyVersionId IN (SELECT Id FROM @v);
+            DELETE calc.MethodologyDependency WHERE FromMethodologyId IN (SELECT Id FROM @m) OR ToMethodologyId IN (SELECT Id FROM @m);
+            DELETE calc.MethodologyVersion WHERE Id IN (SELECT Id FROM @v);
+            DELETE calc.Methodology WHERE Id IN (SELECT Id FROM @m);
+            DELETE ext.DataSource WHERE Code = 'FLERT_' + {0}
+                AND NOT EXISTS (SELECT 1 FROM ext.SourceEntity e WHERE e.DataSourceId = ext.DataSource.Id);
+            """,
+            _tag);
+    }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -180,6 +218,27 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql)
             async tx => await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(FlertRegistryCodes.Default, tx),
             CancellationToken.None);
         return document.ProjectId;
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Прибирання_знімає_свої_методології_й_суб_єкти()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        var applied = await CliAsync(
+            "flert-provision", "--connection", sql.ConnectionString, "--data-source", source,
+            "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag, "--apply");
+        Assert.True(applied.Code == MigrationCli.Ok, applied.Error + applied.Output);
+        Assert.Equal(FlertMethodologies.Subjects.Count, await CountMethodologiesAsync());
+
+        await DisposeAsync();
+
+        Assert.Equal(0, await CountMethodologiesAsync());
+        await using var db = Context();
+        Assert.False(await db.CalcSubjects.AnyAsync(s => s.Code.EndsWith("_" + _tag)));
+        Assert.False(await db.DataSources.AnyAsync(s => s.Code == source));
     }
 
     private async Task<int> CountMethodologiesAsync()
