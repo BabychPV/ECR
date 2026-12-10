@@ -28522,6 +28522,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/key-attribute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Задає або знімає атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). Право `Integration.Manage`.
+         * @description ⚠ Порожній чи довший за 128 символів атрибут — `422 ECR-REQ-0422` (`keyAttributeInvalid`).
+         *     Зміна пишеться в журнал структурних змін; повтор того самого значення — без запису.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetSourceEntityKeyAttributeRequest"];
+                    "application/json": components["schemas"]["SetSourceEntityKeyAttributeRequest"];
+                    "text/json": components["schemas"]["SetSourceEntityKeyAttributeRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceEntityDto"];
+                        "text/json": components["schemas"]["SourceEntityDto"];
+                        "text/plain": components["schemas"]["SourceEntityDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/mapping/preview": {
         parameters: {
             query?: never;
@@ -39053,6 +39138,8 @@ export interface components {
             displayName: null | string;
             /** @description Шлях в ієрархії джерела. */
             entityPath: null | string;
+            /** @description Атрибут бізнес-ключа рядка вʼюхи чи шаблону (AC-8); `null` — зіставлення за `ID` AF. */
+            keyAttribute?: null | string;
             kind?: null | components["schemas"]["SourceEntityKind"];
             sourceKind: null | components["schemas"]["RegistrySourceKind"];
         };
@@ -51179,6 +51266,11 @@ export interface components {
             /** @description `КОД_ДОВІДНИКА:КОД_ЗАПИСУ`, наприклад `LAND_GENERIC_EQUIPSTATUS:Running`; `null` — зняти. */
             filter: null | string;
         };
+        /** @description Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). */
+        SetSourceEntityKeyAttributeRequest: {
+            /** @description Атрибут ключа; `null` — зіставлення за `ID` AF. */
+            keyAttribute: null | string;
+        };
         /** @description ✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт. */
         SetTemplateDocumentPolicyRequest: {
             /**
@@ -51663,6 +51755,8 @@ export interface components {
             id: number;
             /** @description Чи ввімкнено збір. */
             isActive: boolean;
+            /** @description Атрибут бізнес-ключа (AC-8); `null` — зіставлення за `ID`. */
+            keyAttribute?: null | string;
             /** @description Вид сутності в джерелі (`D-597`). */
             kind?: components["schemas"]["SourceEntityKind"];
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
@@ -51749,6 +51843,8 @@ export interface components {
             id: number;
             /** @description Чи ввімкнено збір. */
             isActive: boolean;
+            /** @description Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); `null` — зіставлення за `ID`. */
+            keyAttribute?: null | string;
             /** @description Вид сутності в джерелі (`D-597`). */
             kind?: components["schemas"]["SourceEntityKind"];
             lastRun: null | components["schemas"]["CollectionRunStatus"];
