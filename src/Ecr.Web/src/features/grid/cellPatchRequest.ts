@@ -252,7 +252,10 @@ export function refreshStaleness(
   if (becameStale || calcStatusQuiet) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
   if (!becameStale) return;
 
-  void queryClient.invalidateQueries({ queryKey: summaryKey, exact: true });
+  // ✎ ux-b48-meds AC-1: перехід `resultsStale` false -> true відомий клієнту без запиту (власна правка входу; сервер виводить
+  // ознаку з часу правки) — картка документа оновлюється локально, а не `GET /documents/{id}` на першу правку.
+  queryClient.setQueryData<{ resultsStale?: boolean | null }>(summaryKey, (card) => (card === undefined ? card : { ...card, resultsStale: true }));
+  void queryClient.invalidateQueries({ queryKey: summaryKey, exact: true, refetchType: 'none' });
   void queryClient.invalidateQueries({ queryKey: calculationResultsKey(documentId, periodKey), exact: true });
 }
 
