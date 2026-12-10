@@ -132,9 +132,18 @@ public sealed class FlertParityTests(ITestOutputHelper log)
 
             // Версія місяця має бути в маніфесті паритету: саме за ним flert-provision ставить testsPassed.
             var month = DateOnly.ParseExact(data.Month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (catalog.VersionOn(subject.Code, month) is { } used && catalog.EvidenceFor(used, HashOf(used)) is null)
+            if (catalog.VersionOn(subject.Code, month) is { } used)
             {
-                problems.Add($"{subject.Code}: version {used.Name} (in effect in {data.Month}) is not in {catalog.Directory}/parity-verified.json");
+                var evidence = catalog.EvidenceFor(used, HashOf(used));
+                if (evidence is null)
+                {
+                    problems.Add($"{subject.Code}: version {used.Name} (in effect in {data.Month}) is not in {catalog.Directory}/parity-verified.json");
+                }
+                else if (evidence.Months is { Count: > 0 } months && (!months.Contains(data.Month) || evidence.Rows is not > 0))
+                {
+                    // ✎ fx-calc-subject-followups AC-9: доказ у маніфесті — місяці й кількість рядків; місяць цього прогону серед них.
+                    problems.Add($"{subject.Code}: manifest entry {used.Name} lists months {string.Join(", ", months)} / rows {evidence.Rows}, not {data.Month}");
+                }
             }
         }
 
