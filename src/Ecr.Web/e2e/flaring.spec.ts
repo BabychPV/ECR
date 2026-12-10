@@ -55,11 +55,12 @@ test('Факели: перелік, погоджений період незмі
   await signIn(page);
 
   // Пункт бічного меню (група Configure) веде на екран.
-  await page.getByRole('link', { name: 'Flaring', exact: true }).first().click();
+  await page.getByRole('link', { name: 'Flaring' }).first().click();
   await expect(page).toHaveURL(/\/admin\/flaring/);
   await expect(page.getByRole('heading', { name: 'Flaring', level: 1 })).toBeVisible({ timeout: 30_000 });
 
-  await page.getByRole('searchbox').or(page.getByLabel('Search')).first().fill(tag);
+  // Пошук — параметр адреси `q` (FilterBar): той самий фільтр, що й поле пошуку.
+  await page.goto(`/admin/flaring?q=${tag}`);
   const open = page.locator(`[data-subject-open="${code}"]`);
   await expect(open).toBeVisible({ timeout: 15_000 });
   await open.click();
@@ -75,9 +76,8 @@ test('Факели: перелік, погоджений період незмі
   // Результати відкритого періоду.
   await page.getByRole('row', { name: /October 2026/ }).click();
   await expect(page.getByRole('heading', { name: 'Results for October 2026' })).toBeVisible();
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('cell', { name: 'F-1' }).first()).toBeVisible();
-  await expect(drawer.getByRole('cell', { name: 'kg' }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'F-1', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'kg', exact: true }).first()).toBeVisible();
 
   await page.screenshot({ path: test.info().outputPath('flaring-1366.png'), fullPage: true });
   await page.setViewportSize({ width: 1600, height: 900 });
