@@ -20,6 +20,7 @@ import {
   type SourceChange,
 } from '@/features/dependencyGraph/api';
 import { buildDiagramModel, type DiagramLink } from '@/features/dependencyGraph/diagramModel';
+import { CollectedBlock } from '@/features/dependencyGraph/CollectedBlock';
 import { DependencyDiagram, matchesQuery, type DiagramSelection } from '@/features/dependencyGraph/DependencyDiagram';
 import {
   buildGraphView,
@@ -329,7 +330,8 @@ function TemplateDetails({
       </Text>
       <SourceBlock template={template} source={source} busy={busy} onRequest={onRequest} />
       <ReadsBlock reads={template.reads} />
-      {template.consumerCodes.length === 0 && source === undefined && template.reads.length === 0 ? (
+      <CollectedBlock items={template.collectedFrom} />
+      {template.consumerCodes.length === 0 && source === undefined && template.reads.length === 0 && template.collectedFrom.length === 0 ? (
         <Text size="sm" c="dimmed">
           {t('dependencyGraph.noLinks')}
         </Text>

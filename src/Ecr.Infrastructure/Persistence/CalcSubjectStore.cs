@@ -53,7 +53,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
     /// <inheritdoc />
     public Task<CalcSubjectCompleteOutcome> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
-        IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, DateTime utcNow, CancellationToken ct)
+        IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(outputs);
         ArgumentNullException.ThrowIfNull(rejections);
@@ -134,7 +134,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
                 db.CalcSubjectPeriods.Add(period);
             }
 
-            period.RecordRun(runId, sourceRows, outputs.Sum(o => o.Values.Count), null, utcNow);
+            period.RecordRun(runId, sourceRows, outputs.Sum(o => o.Values.Count), compositionStamp, utcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return CalcSubjectCompleteOutcome.Written;
@@ -220,15 +220,137 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
         var rows = await (
                 from r in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on r.CalculationRunId equals run.Id
+                join u in db.Units.AsNoTracking() on r.UnitId equals u.Id
                 where r.PeriodKey == periodKey && r.CalcSubjectId == subjectId
                       && run.Status == CalculationRun.CurrentStatus && run.CalcSubjectId == subjectId
                       && r.Kind == Domain.Enums.CalculationResultKind.Output
                 orderby r.SourceRowKey, r.OutputCode
-                select new CalcSubjectResultRow(r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.MethodologyVersionId))
+                select new CalcSubjectResultRow(r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.MethodologyVersionId, u.Code))
             .Take(maxRows)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return rows;
+    }
+
+    /// <inheritdoc />
+    public async Task<string> CompositionStampAsync(int subjectId, CancellationToken ct)
+    {
+        var methodologyId = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.Id == subjectId)
+            .Select(s => (int?)s.MethodologyId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        var versions = db.MethodologyVersions.AsNoTracking().Where(v => v.MethodologyId == methodologyId).Select(v => v.Id);
+        var registries = await db.RegistryDefs.AsNoTracking()
+            .Where(rd => db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
+                                                  && u.RegistryDefId == rd.Id
+                                                  && versions.Contains(u.SourceId)))
+            .OrderBy(rd => rd.Id)
+            .Select(rd => new { rd.Id, rd.DataRevision })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return Stamp(registries.Select(r => (r.Id, r.DataRevision)));
+    }
+
+    /// <summary>Штамп складу: SHA-256 тексту <c>r{Id}:{DataRevision};…</c> (порядок — за Id), 64 шістнадцяткові символи.</summary>
+    /// <param name="registries">Довідники й ревізії їхніх даних.</param>
+    public static string Stamp(IEnumerable<(int Id, int DataRevision)> registries)
+    {
+        ArgumentNullException.ThrowIfNull(registries);
+        var text = string.Concat(registries
+            .OrderBy(r => r.Id)
+            .Select(r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"r{r.Id}:{r.DataRevision};")));
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string stamp, CancellationToken ct)
+        => await db.CalcSubjectPeriods
+            .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey && p.CompositionStamp == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.CompositionStamp, stamp), ct)
+            .ConfigureAwait(false) == 1;
+
+    /// <inheritdoc />
+    public Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct)
+    {
+        var json = AttemptJson(stamp);
+        return db.CalculationRuns
+            .Where(r => r.Id == runId && r.CalcSubjectId != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.SourceStateJson, json), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        var last = await db.CalculationRuns
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey)
+            .OrderByDescending(r => r.Id)
+            .Select(r => new { r.Status, r.SourceStateJson })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (last is null || last.Status != "Failed" || last.SourceStateJson is null)
+        {
+            return null;
+        }
+
+        using var doc = System.Text.Json.JsonDocument.Parse(last.SourceStateJson);
+        return doc.RootElement.TryGetProperty(AttemptStampProperty, out var value) ? value.GetString() : null;
+    }
+
+    private const string AttemptStampProperty = "compositionStamp";
+
+    private static string AttemptJson(string stamp)
+        => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [AttemptStampProperty] = stamp });
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(
+        int periodKey, int? subjectId, int maxRows, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+
+        // Вид звітів, а не власний запит: експорт екрана й звіт SSRS бачать ті самі рядки (лише актуальні прогони).
+        var rows = await db.Database
+            .SqlQuery<ExportRow>($"""
+                SELECT CalcSubjectId, SubjectCode, SubjectName, PeriodKey, PeriodStatus, SourceRowKey, OutputCode, [Value],
+                       UnitCode, MethodologyCode, MethodologyVersion
+                  FROM rpt.v_FlaringResults
+                """)
+            .Where(r => r.PeriodKey == periodKey && (subjectId == null || r.CalcSubjectId == subjectId))
+            .OrderBy(r => r.SubjectCode).ThenBy(r => r.SourceRowKey).ThenBy(r => r.OutputCode)
+            .Take(maxRows)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => new CalcSubjectExportRow(
+            r.SubjectCode, r.SubjectName, r.PeriodKey, r.PeriodStatus, r.SourceRowKey, r.OutputCode, r.Value, r.UnitCode,
+            r.MethodologyCode, r.MethodologyVersion))];
+    }
+
+    /// <summary>Рядок <c>rpt.v_FlaringResults</c> для <c>SqlQuery</c> (властивості — за іменами колонок).</summary>
+    private sealed class ExportRow
+    {
+        public int CalcSubjectId { get; init; }
+
+        public string SubjectCode { get; init; } = string.Empty;
+
+        public string SubjectName { get; init; } = string.Empty;
+
+        public int PeriodKey { get; init; }
+
+        public string PeriodStatus { get; init; } = string.Empty;
+
+        public string? SourceRowKey { get; init; }
+
+        public string OutputCode { get; init; } = string.Empty;
+
+        public decimal Value { get; init; }
+
+        public string UnitCode { get; init; } = string.Empty;
+
+        public string MethodologyCode { get; init; } = string.Empty;
+
+        public string MethodologyVersion { get; init; } = string.Empty;
     }
 
     /// <summary>Суб'єкти з кодами джерела й методології; фільтр за Id — до проєкції (record EF не транслює).</summary>

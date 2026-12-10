@@ -37,6 +37,12 @@ public sealed class CalcSubjectService(
     /// <summary>Ключ: період ще не пораховано — погоджувати нічого.</summary>
     public const string NotCalculatedKey = "err.ECR-CALC-0409.calcSubjectNotCalculated";
 
+    /// <summary>
+    /// ✎ огляд #1100 №3: склад газу змінився після прогону — період уже в черзі на перерахунок; погодити зараз означало б
+    /// заморозити числа на старому складі.
+    /// </summary>
+    public const string CompositionStaleKey = "err.ECR-CALC-0409.calcSubjectCompositionStale";
+
     /// <summary>Стеля рядків результатів у відповіді.</summary>
     public const int MaxResultRows = 5_000;
 
@@ -66,7 +72,8 @@ public sealed class CalcSubjectService(
         _ = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
         _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         var periods = await store.ListPeriodsAsync(subjectId, ct).ConfigureAwait(false);
-        return [.. periods.Select(Dto)];
+        var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
+        return [.. periods.Select(p => Dto(p, stamp))];
     }
 
     /// <summary>Результати актуального прогону за період (до <see cref="MaxResultRows"/>).</summary>
@@ -80,7 +87,7 @@ public sealed class CalcSubjectService(
         _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         var rows = await store.ReadResultsAsync(subjectId, periodKey, MaxResultRows + 1, ct).ConfigureAwait(false);
         return new CalcSubjectResultsDto(
-            [.. rows.Take(MaxResultRows).Select(r => new CalcSubjectResultDto(r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.MethodologyVersionId))],
+            [.. rows.Take(MaxResultRows).Select(r => new CalcSubjectResultDto(r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.MethodologyVersionId) { UnitCode = r.UnitCode })],
             rows.Count > MaxResultRows);
     }
 
@@ -116,6 +123,21 @@ public sealed class CalcSubjectService(
         _ = RunCalcSubjectHandler.Bounds(periodKey);
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
 
+        var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
+        if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Open } open
+            && IsStale(open, stamp))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Склад газу періоду {periodKey} розрахунку {subject.Code} змінився після прогону: спершу перерахунок, потім погодження.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = CompositionStaleKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
         var outcome = await store.ApproveAsync(subjectId, periodKey, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         switch (outcome)
         {
@@ -135,14 +157,26 @@ public sealed class CalcSubjectService(
 
         var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
-        return Dto(period);
+        return Dto(period, stamp);
     }
 
     private static CalcSubjectDto Dto(CalcSubjectInfo s)
         => new(s.Id, s.Code, s.Name, s.DataSourceCode, s.MethodologyId, s.MethodologyCode, s.Grain.ToString(), s.IsActive);
 
-    private static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p)
-        => new(p.PeriodKey, p.Status.ToString(), p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt);
+    /// <summary>Стан періоду; <c>CompositionChanged</c> — пораховано на іншому складі, ніж поточний (AC-4).</summary>
+    private static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string currentStamp)
+        => new(p.PeriodKey, p.Status.ToString(), p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt)
+        {
+            CompositionChanged = IsStale(p, currentStamp),
+        };
+
+    /// <summary>
+    /// Пораховано на іншому складі, ніж поточний. ✎ огляд #1100 №1: штамп <c>NULL</c> (прогін до штампів) — склад невідомий,
+    /// не «змінився»: прохід поставить йому вихідний штамп.
+    /// </summary>
+    private static bool IsStale(CalcSubjectPeriodInfo p, string currentStamp)
+        => p.LastRunId is not null && p.CompositionStamp is not null
+           && !string.Equals(p.CompositionStamp, currentStamp, StringComparison.Ordinal);
 }
 
 /// <summary>Маркер задачі прогону суб'єкта розрахунку.</summary>
@@ -181,7 +215,14 @@ public sealed record CalcSubjectDto(
 /// <param name="CalculatedAt">Коли пораховано.</param>
 /// <param name="ApprovedAt">Коли погоджено.</param>
 public sealed record CalcSubjectPeriodDto(
-    int PeriodKey, string Status, long? LastRunId, int SourceRows, int ResultRows, DateTime? CalculatedAt, DateTime? ApprovedAt);
+    int PeriodKey, string Status, long? LastRunId, int SourceRows, int ResultRows, DateTime? CalculatedAt, DateTime? ApprovedAt)
+{
+    /// <summary>
+    /// ✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,
+    /// погоджений лишається як є (екран: «склад змінено після погодження»).
+    /// </summary>
+    public bool CompositionChanged { get; init; }
+}
 
 /// <summary>Результати актуального прогону.</summary>
 /// <param name="Items">Рядки.</param>
@@ -194,4 +235,8 @@ public sealed record CalcSubjectResultsDto(IReadOnlyList<CalcSubjectResultDto> I
 /// <param name="Value">Значення.</param>
 /// <param name="UnitId">Одиниця.</param>
 /// <param name="MethodologyVersionId">Версія методології.</param>
-public sealed record CalcSubjectResultDto(string? SourceRowKey, string OutputCode, decimal Value, int UnitId, int MethodologyVersionId);
+public sealed record CalcSubjectResultDto(string? SourceRowKey, string OutputCode, decimal Value, int UnitId, int MethodologyVersionId)
+{
+    /// <summary>✎ integ-flert-ui: код одиниці для екрана.</summary>
+    public string UnitCode { get; init; } = string.Empty;
+}

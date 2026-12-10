@@ -437,6 +437,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
+                "jobs.kind.calcSubjectComposition",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
                 "jobs.kind.reportViews",
@@ -786,7 +787,7 @@ public sealed partial class EndpointCoverageTests
         "registries.data.title",
         "nav.permits", "permits.types.title", "permits.typeEditor.title", "permits.lists.title",
         "permits.bindings.title", "permits.binding.title", "permits.detail.title",
-        "nav.piData", "nav.gasComposition",
+        "nav.piData", "nav.gasComposition", "nav.flaring",
         "projects.tab.periods", "projects.tab.templates", "projects.tab.lifecycle", "projects.tab.general",
     ];
 
@@ -803,7 +804,7 @@ public sealed partial class EndpointCoverageTests
         "nav.jobs.description", "nav.audit.description",
         "nav.consistency.description", "nav.uiStrings.description", "nav.health.description", "nav.dependencyGraph.description",
         "nav.permits.description", "permits.types.description", "permits.lists.description",
-        "permits.bindings.description", "nav.piData.description", "nav.gasComposition.description",
+        "permits.bindings.description", "nav.piData.description", "nav.gasComposition.description", "nav.flaring.description",
     ];
 
     /// <summary>Назви прав <c>permission.&lt;Code&gt;</c> — 45 прав каталогу <c>sec.Permission</c>.</summary>
@@ -1410,15 +1411,6 @@ public sealed partial class EndpointCoverageTests
     {
         // Викликається клієнтом опосередковано, всередині форми входу.
         "POST /api/v1/login/windows",
-
-        // integ-calc-subject (L1, DESIGN-pi-composition-methodology): розрахунки без документа — серверна частина; екран
-        // «Розрахунки» (список, періоди, результати, Перерахувати, Погодити) — лінія L3.
-        // ⚠ Звільнення тимчасове: прибрати в тому ж коміті L3, що додає виклики у `features/calc-subjects`.
-        "GET /api/v1/calc-subjects",
-        "GET /api/v1/calc-subjects/{p}/periods",
-        "GET /api/v1/calc-subjects/{p}/periods/{p}/results",
-        "POST /api/v1/calc-subjects/{p}/periods/{p}/run",
-        "POST /api/v1/calc-subjects/{p}/periods/{p}/approve",
 
         // ✎ 2026-11-07 Period clarity (п. c): старий маршрут закріплення поточного періоду — застарілий (`[Obsolete]`
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,

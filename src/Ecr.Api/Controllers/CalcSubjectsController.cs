@@ -15,7 +15,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
-public sealed class CalcSubjectsController(CalcSubjectService service) : ControllerBase
+public sealed class CalcSubjectsController(CalcSubjectService service, ExportCalcSubjectResultsHandler export) : ControllerBase
 {
     /// <summary>Перелік суб'єктів і права поточного користувача.</summary>
     /// <param name="ct">Скасування.</param>
@@ -75,4 +75,26 @@ public sealed class CalcSubjectsController(CalcSubjectService service) : Control
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Approve(int id, int periodKey, CancellationToken ct)
         => Ok(await service.ApproveAsync(id, periodKey, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з
+    /// <c>rpt.v_FlaringResults</c>.
+    /// </summary>
+    /// <param name="periodKey">Період РРРРММ.</param>
+    /// <param name="subjectId">Суб'єкт; без нього — усі.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("export")]
+    // ⚠ Відповідь — ФАЙЛ, а не JSON.
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
+    [Produces(ExportCalcSubjectResultsHandler.ContentType)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Export([FromQuery] int periodKey, [FromQuery] int? subjectId, CancellationToken ct)
+    {
+        var file = await export.HandleAsync(periodKey, subjectId, ct).ConfigureAwait(false);
+
+        // ⚠ Потік, а не байти: книга лежить у тимчасовому файлі, і FileResult закриває його сам.
+        return File(file.Content, file.ContentType, file.FileName);
+    }
 }

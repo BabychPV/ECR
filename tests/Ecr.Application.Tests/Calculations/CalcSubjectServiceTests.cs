@@ -120,6 +120,52 @@ public sealed class CalcSubjectServiceTests
         Assert.Equal("ECR-CALC-0422", invalid.ErrorCode);
     }
 
+    /// <summary>
+    /// ✎ огляд #1100 №3: відкритий період зі зміненим складом (у черзі на перерахунок) не погоджується — інакше його числа
+    /// замерзли б на старому складі. ⛔ Доказ: прибрати перевірку <c>IsStale</c> в <c>ApproveAsync</c> — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task Погодження_відкритого_періоду_зі_зміненим_складом_409_до_запису()
+    {
+        var (service, store, _) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.CompositionStampAsync(1, Arg.Any<CancellationToken>()).Returns("new");
+        store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, "old"));
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
+
+        Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
+        Assert.Equal(CalcSubjectService.CompositionStaleKey, refused.Details!["messageKey"]);
+        await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1100 №1: період, пораховано до штампів (<c>CompositionStamp = NULL</c>), — склад невідомий: без позначки
+    /// «склад змінено» і без заборони погодження. ⛔ Доказ: прибрати <c>p.CompositionStamp is not null</c> в <c>IsStale</c> — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Період_без_штампа_не_застарілий_і_погоджується()
+    {
+        var (service, store, _) = Create(Everything());
+        var legacy = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, null);
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.CompositionStampAsync(1, Arg.Any<CancellationToken>()).Returns("new");
+        store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([legacy]);
+        store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>()).Returns(legacy);
+        store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(CalcSubjectApproveOutcome.Approved);
+
+        var periods = await service.ListPeriodsAsync(1, default);
+        Assert.False(Assert.Single(periods).CompositionChanged);
+
+        var approved = await service.ApproveAsync(1, 209803, default);
+        Assert.False(approved.CompositionChanged);
+    }
+
     private static AccessBuilder Everything()
         => new AccessBuilder { UserId = UserId }
             .Permission(CalcSubjectService.ViewPermission)

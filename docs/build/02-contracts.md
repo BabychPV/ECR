@@ -4951,7 +4951,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-PRJ-4091` | 409 | P-1129-ACCESS: `PUT /projects/{id}/document-access-mode` у `OwnerScoped`, поки в проєкті є подані аркуші, надіслані власникові й не погоджені передачі або діючі передачі від не-власника; деталі `submittedCount`, `filledCount`, `foreignCount` і `items` (лише видимі викликачу документи). Константа — `ErrorCodes.ProjectAccessModeBusy`; `messageKey` `accessModeBusy` |
 | `ECR-SRC-0409` | 409 | B80 N5 (D-554): дія над джерелом чекає підтвердження наслідків для залежних документів — `Warn` без `confirmedImpact.hash` (`impactConfirmationRequired`) або відбиток застарів, вплив змінився (`impactChanged`); тіло несе `impactHash`, `policy`, `approvedDependents`, `dependents` |
 | `ECR-SRC-0422` | 422 | B80 N5 (D-554): політика зв'язки забороняє дію, доки залежні періоди затверджені (`sourceImpactBlocked`, `Block`), або підтвердженню бракує причини (`impactReasonRequired`, `ConfirmWithReason`; `recalculateApprovedReasonRequired` — для «перерахувати також затверджені») |
-| `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft` |
+| `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft`, `column` (✎ D-600: колонки немає в наборі) |
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
 
@@ -5232,6 +5232,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
 | `DELETE` | `/api/v1/report-datasets/{id}` | `ReportDataset.Edit` | 7 |
 | `POST` | `/api/v1/report-datasets/{id}/archive` | `ReportDataset.Edit` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/column-chain` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -5546,6 +5547,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
+| `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |
@@ -7241,6 +7243,15 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   відкочує публікацію; золотий набір відхиляється раніше за відмову циклу.
 - Клієнт: екран `/admin/dependency-graph` (право `Calculation.ManageSourceBinding`), ключі каталогу `dependencyGraph.*`,
   `nav.dependencyGraph`, `nav.dependencyGraph.description` — сід `B179-dependency-graph.sql` (en/ru/kz; kz — на звірку).
+- ✎ **PI-FLOW-B (D-600) — збір у графі.** Лише додаванням; міграції немає. `nodes[]` отримує види `source` (`ext.DataSource`)
+  і `sourceEntity` (активна `ext.SourceEntity`; нові необов'язкові поля вузла `entityKind` — вид сутності D-597 — і
+  `ownerCode` — код сутності-власника; підпис на екрані «вид · власник › код»). Новий вид ребра **`collects`** (дані
+  течуть за стрілкою; ⚠ не `fills`): `source → sourceEntity` (доказ `membership`), `sourceEntity → template` (доказ
+  `entityFieldMap` — мапінг поля в колонку таблиці шаблону, `detail` «таблиця.колонка ← поле»; `sourceEventMap` — мапа
+  подій у таблицю), `sourceEntity → registry` (`entityFieldMap` у поле довідника; `registrySync` — довідник сутності).
+  `scope` ребер збору — `all`; стеля 5000 ребер спільна (`truncated`). Шаблон чи довідник цілі, якого немає серед вузлів,
+  додається вузлом. Знімок графа (рівні, цикли, каскад перерахунку) збору не бачить. Призупинений мапінг у ребрах лишається. Порт читання —
+  `IDataLineageReader` (`DataLineageReader`: `ext.*`, `cfg.*`, `calc.MethodologyReadField`; він же дає «Показати ланцюг»).
 - ✎ B80 N5 (D-554) — вплив затвердження й повернення аркуша-джерела на залежні документи; контракт лише додаванням:
   - **`GET /api/v1/documents/{id}/source-impact?sheetDefId=&periodKey=&action=approve|reopen[&sheetCopyId=]`** →
     `SourceImpactDto` (`action`, `policy` — `None|Warn|ConfirmWithReason|Block`, `required`, `blocked`, `reasonRequired`,
@@ -7575,6 +7586,19 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     чернетки (без неї — діючої редакції): рядків джерела в його межі, рядків без пари (зокрема з порожнім ключем) і
     рядків із кількома парами — такі в наборі розмножаться, суми по них подвояться. ⚠ Читає дані джерела (лише
     лічить), тому під `ReportDataset.Edit` і на вимогу. Приєднання в редакції немає або опис не збирається → `422`.
+- ✎ **«Показати ланцюг» (PI-FLOW-B, D-600).** `GET /api/v1/report-datasets/{id}/column-chain?column=<код колонки набору>` →
+  `ReportDatasetColumnChainDto` (`datasetId`, `columnCode`, `fromDraft` — за чернеткою, як редактор, інакше за діючою
+  редакцією, `branches[]`). Гілка — джерело набору: `sourceOrdinal`, `label`, `templateCode`, `sheetCode`, `tableCode`,
+  `mapKind` (`column`, `firstNonEmpty`, `constant`, `empty`, `service`), `value` (стале чи службове значення),
+  `joinKind` (колонка з довідкового приєднання — `PermitHeader`, `PermitTable`, `Registry`; приєднана таблиця того самого
+  шаблону веде в свою таблицю), `columns[]` — колонки таблиці шаблону: `columnCode`, `found` (є в таблиці хоч однієї
+  версії шаблону), `collectedBy[]` (збір пише напряму: `sourceId`, `sourceCode`, `entityId`, `entityKind`, `ownerCode`,
+  `entityCode`, `sourceField`), `writtenBy[]` (методології з `cfg.CalculationBinding`: `id`, `code`, `outputCode`,
+  `inputs[]` — поля, які читає скрипт опублікованих версій (D-568), кожне з `collectedBy[]`). Колонки зіставляються за
+  кодом у всіх версіях шаблону (перейменування `cfg.ColumnRename` не розгортаються). Лише метадані, даних не читає.
+  Право `ReportDataset.View` (без нього 403 `ECR-AUTH-0403`); набору немає — 404 `ECR-RDS-0404` `dataset`; колонки немає
+  в наборі — 404 `ECR-RDS-0404`, `messageKey` `err.ECR-RDS-0404.column`. Клієнт: кнопка «Показати ланцюг» у редакторі
+  набору, ключі `piflow.chain.*` — сід `PIFLOW-chain.sql` (en/ru/kz; kz — на звірку).
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`, тексти зауважень перевірки й покриття (`rds.check.*`, `rds.coverage.*`) — `RDS-report-dataset-checks.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

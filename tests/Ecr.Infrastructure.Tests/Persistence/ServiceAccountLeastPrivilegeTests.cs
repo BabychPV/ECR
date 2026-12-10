@@ -592,7 +592,7 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
             Assert.Equal(
                 Application.Ports.CalcSubjectCompleteOutcome.Written,
                 await store.CompleteRunAsync(
-                    runId, subjectId, 202602, [output], 1, [new Application.Ports.CalcSubjectRejection("EF2", "row.V < 0", 2)], null, Now,
+                    runId, subjectId, 202602, [output], 1, [new Application.Ports.CalcSubjectRejection("EF2", "row.V < 0", 2)], null, null, Now,
                     CancellationToken.None));
             Assert.Equal(1, await db.CalculationIssues.CountAsync(i => i.CalculationRunId == runId && i.CalcSubjectId == subjectId));
             Assert.Equal(

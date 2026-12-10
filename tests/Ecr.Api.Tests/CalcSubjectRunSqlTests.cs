@@ -128,7 +128,7 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
         {
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
             var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(f.VersionId, null, "Y", 777m, f.UnitId)], []);
-            var outcome = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, [], null, Now, default);
+            var outcome = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, [], null, null, Now, default);
             Assert.Equal(CalcSubjectCompleteOutcome.PeriodApproved, outcome);
         }
 
@@ -376,7 +376,7 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
             await using var db = f.Builder.CreateContext();
             Assert.Equal(
                 CalcSubjectCompleteOutcome.Written,
-                await Store(db).CompleteRunAsync(runId, f.SubjectId, 209703, [output], 2, rejected, null, Now, default));
+                await Store(db).CompleteRunAsync(runId, f.SubjectId, 209703, [output], 2, rejected, null, null, Now, default));
         }
 
         await using var check = f.Builder.CreateContext();
@@ -405,12 +405,12 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
 
         await using (var db = f.Builder.CreateContext())
         {
-            Assert.Equal(CalcSubjectCompleteOutcome.Written, await Store(db).CompleteRunAsync(newer, f.SubjectId, 209704, [Output(f, 2m)], 1, [], null, Now, default));
+            Assert.Equal(CalcSubjectCompleteOutcome.Written, await Store(db).CompleteRunAsync(newer, f.SubjectId, 209704, [Output(f, 2m)], 1, [], null, null, Now, default));
         }
 
         await using (var db = f.Builder.CreateContext())
         {
-            Assert.Equal(CalcSubjectCompleteOutcome.NewerRunCurrent, await Store(db).CompleteRunAsync(older, f.SubjectId, 209704, [Output(f, 1m)], 1, [], null, Now, default));
+            Assert.Equal(CalcSubjectCompleteOutcome.NewerRunCurrent, await Store(db).CompleteRunAsync(older, f.SubjectId, 209704, [Output(f, 1m)], 1, [], null, null, Now, default));
         }
 
         Assert.Equal(["EF1|2"], await CurrentShapeAsync(f, 209704));
@@ -454,7 +454,7 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
                     approveError = await TryApproveAsync(f, 209705);
                     await inner.WriteResultsAsync(call.Arg<long>(), call.Arg<IReadOnlyList<CalculationOutput>>(), call.Arg<CancellationToken>());
                 });
-            await new CalcSubjectStore(db, racing).CompleteRunAsync(runId, f.SubjectId, 209705, [Output(f, 7m)], 1, [], null, Now, default);
+            await new CalcSubjectStore(db, racing).CompleteRunAsync(runId, f.SubjectId, 209705, [Output(f, 7m)], 1, [], null, null, Now, default);
         }
 
         await using var check = f.Builder.CreateContext();

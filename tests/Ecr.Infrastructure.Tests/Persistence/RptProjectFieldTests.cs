@@ -101,12 +101,13 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>15 статичних вʼюх (імена колонок - публічний контракт D-53): <c>ProjectId</c>/<c>ProjectCode</c>.</summary>
+    /// <summary>Статичні вʼюхи (імена колонок - публічний контракт D-53): <c>ProjectId</c>/<c>ProjectCode</c>.</summary>
     private static readonly string[] StaticViews =
     [
         "v_DocumentCells", "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_DocumentCellsByPermit",
         "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
         "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue", "v_CalculationRowStatus",
+        "v_FlaringResults",  // ✎ integ-flert-ui: calc subjects (no project: ProjectId/Code NULL)
         "v_DatasetColumn",   // звітні набори (17-rpt-datasets.sql): довідник колонок, спільний для проєктів
     ];
 

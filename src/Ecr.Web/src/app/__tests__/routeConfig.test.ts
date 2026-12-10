@@ -95,6 +95,7 @@ describe('app/routes — реєстр маршрутів', () => {
           '/admin/units',
           '/admin/gas-composition',
           '/admin/dependency-graph',
+          '/admin/flaring',
         ],
       ],
       // ✎ людина 08.12: «Data pipeline, PI data і подібне це інтерфейси»; Report datasets — власна група.
@@ -138,6 +139,7 @@ describe('app/routes — реєстр маршрутів', () => {
         '/admin/methodologies',
         '/admin/units',
         '/admin/gas-composition',
+        '/admin/flaring',
         '/admin/sources',
         '/admin/dependency-graph',
         '/admin/mapping',

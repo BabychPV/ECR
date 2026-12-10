@@ -185,6 +185,8 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListPeriodsAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ResultsAsync",
+                // ✎ integ-flert-ui: вивантаження «Flaring» (rpt.v_FlaringResults) — той самий суб'єкт поза doc.Project.
+                "Ecr.Application.Calculations.Subjects.ExportCalcSubjectResultsHandler::HandleAsync",
             ]),
         (
             "Calculation.Recalculate",

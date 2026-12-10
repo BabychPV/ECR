@@ -78,7 +78,11 @@ public sealed class RunCalcSubjectHandler(
 
         await EnsureOpenAsync(subject, periodKey, ct).ConfigureAwait(false);
 
+        // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
+        // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.
+        var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
         var runId = await store.StartRunAsync(subjectId, periodKey, userId, clock.UtcNow, ct).ConfigureAwait(false);
+        await store.RecordAttemptStampAsync(runId, stamp, ct).ConfigureAwait(false);
         string? summary = null;
         IReadOnlyList<CalcSubjectRejection> rejections = [];
         try
@@ -108,7 +112,7 @@ public sealed class RunCalcSubjectHandler(
             summary = Summary(rows.Count, resultRows, evaluation, warning);
 
             var outcome = await store
-                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, rejections, summary, clock.UtcNow, ct)
+                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, rejections, summary, stamp, clock.UtcNow, ct)
                 .ConfigureAwait(false);
             switch (outcome)
             {

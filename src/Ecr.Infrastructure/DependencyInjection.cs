@@ -160,6 +160,7 @@ public static class DependencyInjection
         services.AddScoped<ITemplateImportStateReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplatePackageDraftWriter, TemplatePackageDraftWriter>(); // пакет шаблону (запис чернетки)
         services.AddScoped<IReportDatasetStore, ReportDatasetStore>(); // звітні набори: описи
+        services.AddScoped<IDataLineageReader, DataLineageReader>(); // PI-FLOW-B (D-600): збір у графі й ланцюг колонки
         services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>(); // звітні набори: вʼюхи rpt.ds_*
         services.AddSingleton<ITemplateImportFaultProbe, NoTemplateImportFault>(); // шов тесту атомарності імпорту
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -664,6 +665,9 @@ public static class DependencyInjection
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
+        // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
+        services.AddScoped<Jobs.CalcSubjectCompositionJob>();
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених

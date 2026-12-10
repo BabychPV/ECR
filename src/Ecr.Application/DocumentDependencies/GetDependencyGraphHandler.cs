@@ -8,10 +8,15 @@ using Ecr.Expressions.Binding;
 namespace Ecr.Application.DocumentDependencies;
 
 /// <summary>Вузол графа залежностей.</summary>
-/// <param name="Kind"><c>template</c>, <c>registry</c> або <c>methodology</c>.</param>
-/// <param name="Id">Id шаблону / довідника / методології.</param>
+/// <param name="Kind">
+/// <c>template</c>, <c>registry</c>, <c>methodology</c>; ✎ PI-FLOW-B (<c>D-600</c>): <c>source</c> (джерело даних) і
+/// <c>sourceEntity</c> (сутність збору).
+/// </param>
+/// <param name="Id">Id шаблону / довідника / методології / джерела / сутності (простір Id — свій для кожного виду).</param>
 /// <param name="Code">Код.</param>
-public sealed record DependencyNodeDto(string Kind, int Id, string Code);
+/// <param name="EntityKind">Для <c>sourceEntity</c>: вид сутності (<c>D-597</c>: <c>Element</c>, <c>TemplateAttribute</c>, …).</param>
+/// <param name="OwnerCode">Для <c>sourceEntity</c>: код сутності-власника (шаблону PI) або <c>null</c>.</param>
+public sealed record DependencyNodeDto(string Kind, int Id, string Code, string? EntityKind = null, string? OwnerCode = null);
 
 /// <summary>Доказ ребра: звідки відомо.</summary>
 /// <param name="Source">
@@ -26,7 +31,8 @@ public sealed record DependencyEvidenceDto(string Source, int Id, int? VersionId
 /// <summary>Ребро графа: дані течуть від <c>From</c> до <c>To</c>.</summary>
 /// <param name="Kind">
 /// <c>fills</c>, <c>templateFormula</c>, <c>methodology</c>, <c>writesInto</c>, <c>registryRule</c>, <c>methodologyResult</c>,
-/// <c>documentReference</c> (✎ hse400-direct-ref P2: <c>DOCVALUE</c>, шаблон-джерело → шаблон чи методологія).
+/// <c>documentReference</c> (✎ hse400-direct-ref P2: <c>DOCVALUE</c>, шаблон-джерело → шаблон чи методологія),
+/// <c>collects</c> (✎ PI-FLOW-B, <c>D-600</c>: джерело → сутність збору → шаблон чи довідник).
 /// </param>
 /// <param name="FromKind">Вид вузла-початку.</param>
 /// <param name="FromId">Id вузла-початку.</param>
@@ -109,7 +115,8 @@ public sealed record DependencyGraphDto(
 public sealed class GetDependencyGraphHandler(
     IDependencyGraphProvider graph,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IDataLineageReader lineage)
 {
     /// <summary>Право (те саме, що <c>DocumentSourceBindings.Permission</c>).</summary>
     public const string Permission = "Calculation.ManageSourceBinding";
@@ -125,7 +132,10 @@ public sealed class GetDependencyGraphHandler(
     public async Task<DependencyGraphDto> HandleAsync(CancellationToken ct)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        return ToDto(await graph.GetAsync(ct).ConfigureAwait(false));
+        var dto = ToDto(await graph.GetAsync(ct).ConfigureAwait(false));
+
+        // ✎ PI-FLOW-B (D-600): вузли джерел і ребра збору — поверх знімка (у каскаді перерахунку не беруть участі).
+        return CollectionGraph.Append(dto, await lineage.ReadCollectLinksAsync(ct).ConfigureAwait(false));
     }
 
     /// <summary>Складає DTO зі знімка графа.</summary>

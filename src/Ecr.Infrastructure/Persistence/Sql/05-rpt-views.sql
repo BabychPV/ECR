@@ -3150,6 +3150,28 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
 GO
+-- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
+-- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results
+-- stay in rpt.v_CalculationResult (it joins doc.Document, so subject rows never appear there, and vice versa).
+-- PeriodStatus: Open | Approved (an approved period is immutable, B69). A subject belongs to no project (ProjectId/Code NULL).
+CREATE OR ALTER VIEW rpt.v_FlaringResults
+AS
+SELECT CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
+       cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
+       CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
+       cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
+       mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
+       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt
+  FROM calc.CalculationResult  AS cr
+  JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
+                                     AND run.CalcSubjectId = cr.CalcSubjectId
+  JOIN calc.CalcSubject        AS s   ON s.Id = cr.CalcSubjectId
+  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = cr.CalcSubjectId AND p.PeriodKey = cr.PeriodKey
+  JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
+  JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
+ WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0;
+GO
 CREATE OR ALTER VIEW rpt.v_CalculationIssue
 AS
 SELECT i.Id AS IssueId, d.ProjectId, pr.Code AS ProjectCode, i.DocumentId, d.BusinessKey AS DocumentKey, i.PeriodKey,

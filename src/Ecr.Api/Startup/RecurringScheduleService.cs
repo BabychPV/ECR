@@ -405,6 +405,12 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.PeriodStateJob>(TenMinuteCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // ✎ integ-flert-ui (AC-4): розрахунки-суб'єкти (факели), чий склад газу змінився, перераховуються самі — будь-яким шляхом
+        // правки довідника (екран складу, імпорт FLERT, редактор довідників); погоджені періоди не чіпаються.
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.CalcSubjectCompositionJob>(TenMinuteCron, null, CancellationToken.None)
+            .ConfigureAwait(false);
+
         // ⛔ І ОДИН РАЗ ОДРАЗУ. Стан періоду — функція від дати, а не подія:
         // поки задача не спрацювала вперше, кожен період лишається в стані, у
         // якому його створили. Після розгортання це означало, що система до
