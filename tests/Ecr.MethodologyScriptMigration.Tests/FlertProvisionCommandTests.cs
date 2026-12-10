@@ -101,6 +101,11 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.True(again.Code == MigrationCli.Ok, again.Error + again.Output);
         Assert.Contains("Created: methodologies 0, versions 0, subjects 0.", again.Output, StringComparison.Ordinal);
         Assert.Contains("unchanged", again.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("WARNING", again.Output, StringComparison.Ordinal);
+
+        var otherDb = await CliAsync([.. common[..^2], "--legacy-db", "OTHER_" + _tag]);
+        Assert.True(otherDb.Code == MigrationCli.Ok, otherDb.Error + otherDb.Output);
+        Assert.Contains("its source query differs from the catalog", otherDb.Output, StringComparison.Ordinal);
     }
 
     private async Task AssertProvisionedAsync(int project)

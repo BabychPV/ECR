@@ -20,16 +20,26 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
         var result = await handler
             .RunAsync(request.SubjectId, request.PeriodKey, request.UserId, ct)
             .ConfigureAwait(false);
-        await progress
-            .ReportAsync(
-                100,
-                string.Create(
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    $"run {result.RunId}: {result.SourceRows} rows, {result.ResultRows} results, "
-                    + $"{result.RowsWithoutVersion} without version, {result.RowsWithErrors} with errors, {result.RowsRejected} rejected")
-                + string.Concat(result.Rejections.Take(5).Select(r => $"; rejected {r.RowKey}: {r.Reason}")),
-                ct)
-            .ConfigureAwait(false);
+        await progress.ReportAsync(100, ProgressMessage(result), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>
+    public const int MaxProgressMessageLength = 400;
+
+    /// <summary>
+    /// Підсумок прогону для журналу задачі: лічильники й до 5 відхилених рядків (ключ, причина), обрізано до
+    /// <see cref="MaxProgressMessageLength"/>. Повний перелік — у підсумку прогону (<c>CalculationRun.ModulesProfileJson</c>).
+    /// </summary>
+    /// <param name="result">Результат прогону.</param>
+    public static string ProgressMessage(CalcSubjectRunResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var message = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"run {result.RunId}: {result.SourceRows} rows, {result.ResultRows} results, "
+                + $"{result.RowsWithoutVersion} without version, {result.RowsWithErrors} with errors, {result.RowsRejected} rejected")
+            + string.Concat(result.Rejections.Take(5).Select(r => $"; rejected {r.RowKey}: {r.Reason}"));
+        return message.Length <= MaxProgressMessageLength ? message : message[..(MaxProgressMessageLength - 1)] + "…";
     }
 
     private static CalcSubjectRunRequest Parse(object? payload)

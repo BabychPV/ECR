@@ -280,7 +280,7 @@ public static class FlertProvisionCommand
 
         var existingSubject = await db.CalcSubjects.AsNoTracking()
             .Where(s => s.Code == code)
-            .Select(s => new { s.MethodologyId })
+            .Select(s => new { s.MethodologyId, s.SourceQuery })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (existingSubject is not null)
         {
@@ -291,7 +291,10 @@ public static class FlertProvisionCommand
                     $"{code}: calc subject exists but points to methodology {existingSubject.MethodologyId}, not {methodology.Id} ({code}); not changed.");
             }
 
-            report.Lines.Add($"{code}: calc subject exists (not changed)");
+            // Наявний суб'єкт не переписується (його міг правити адміністратор), але розбіжність запиту — видно у звіті.
+            report.Lines.Add(existingSubject.SourceQuery == FlertMethodologies.QueryFor(subject, legacyDb)
+                ? $"{code}: calc subject exists (not changed)"
+                : $"{code}: calc subject exists (not changed) — WARNING: its source query differs from the catalog (--legacy-db {legacyDb}); review it by hand");
             return null;
         }
 
