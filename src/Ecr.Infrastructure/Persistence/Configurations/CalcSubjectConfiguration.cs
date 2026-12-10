@@ -15,7 +15,13 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.ToTable("CalcSubject", "calc", t =>
-            t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)"));
+        {
+            t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)");
+
+            // ✎ integ-calc-pi-1: потік — сутність джерела разом із колонкою ID події.
+            t.HasCheckConstraint("CK_CalcSubject_Stream", "[SourceEntityId] IS NULL OR [EventIdColumn] IS NOT NULL");
+            t.HasCheckConstraint("CK_CalcSubject_UnpackKind", "[UnpackKind] IN (0, 1)");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(CalcSubject.MaxCodeLength).IsRequired();
         builder.Property(x => x.Name).HasMaxLength(CalcSubject.MaxNameLength).IsRequired();
@@ -33,6 +39,179 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_Methodology");
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.SourceProjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_SourceProject");
+
+        // ✎ integ-calc-pi-1: потік — уся конфігурація як дані (DESIGN calc-universal-pi §2; людина 10.12 — проєкт + зміщення).
+        builder.Property(x => x.EventIdColumn).HasMaxLength(CalcSubject.MaxColumnLength);
+        builder.Property(x => x.ModifiedColumn).HasMaxLength(CalcSubject.MaxColumnLength);
+        builder.Property(x => x.RangeColumn).HasMaxLength(CalcSubject.MaxColumnLength);
+        builder.Property(x => x.ScheduleCron).HasMaxLength(CalcSubject.MaxCronLength);
+        builder.Property(x => x.PermitFormColumn).HasMaxLength(CalcSubject.MaxColumnLength);
+        builder.Property(x => x.PermitTypeCode).HasMaxLength(64);
+        builder.Property(x => x.UnpackKind).HasConversion<byte>()
+               .HasDefaultValue(CalcSubjectUnpackKind.None, "DF_CalcSubject_UnpackKind").ValueGeneratedNever();
+        builder.Property(x => x.UnpackColumnPattern).HasMaxLength(CalcSubject.MaxColumnLength);
+        builder.Property(x => x.UnpackSeparator).HasMaxLength(4);
+        builder.Property(x => x.UnpackDropWithoutSeparator).HasDefaultValue(false, "DF_CalcSubject_UnpackDrop").ValueGeneratedNever();
+        builder.Property(x => x.UnpackKeySlots).HasMaxLength(200);
+        builder.Ignore(x => x.IsStream);
+
+        builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_SourceEntity");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: слоти розпакування потоку.</summary>
+public sealed class CalcSubjectSlotConfiguration : IEntityTypeConfiguration<CalcSubjectSlot>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectSlot> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectSlot", "calc");
+        builder.HasKey(x => new { x.CalcSubjectId, x.Ordinal }).HasName("PK_CalcSubjectSlot");
+        builder.Property(x => x.Name).HasMaxLength(CalcSubjectSlot.MaxNameLength).IsRequired();
+        builder.Property(x => x.DataType).HasMaxLength(16).IsRequired();
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSlot_Subject");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: правила методології рядка.</summary>
+public sealed class CalcSubjectMethodologyRuleConfiguration : IEntityTypeConfiguration<CalcSubjectMethodologyRule>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectMethodologyRule> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectMethodologyRule", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectMethodologyRule_Op", "[Op] BETWEEN 1 AND 5"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.Ordinal }).HasName("PK_CalcSubjectMethodologyRule");
+        builder.Property(x => x.Column).HasMaxLength(CalcSubject.MaxColumnLength).IsRequired();
+        builder.Property(x => x.Op).HasConversion<byte>().IsRequired();
+        builder.Property(x => x.Value).HasMaxLength(CalcSubjectRules.MaxValueLength);
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectMethodologyRule_Subject");
+        builder.HasOne<Methodology>().WithMany().HasForeignKey(x => x.MethodologyId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectMethodologyRule_Methodology");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: правила дозволу.</summary>
+public sealed class CalcSubjectPermitRuleConfiguration : IEntityTypeConfiguration<CalcSubjectPermitRule>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectPermitRule> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectPermitRule", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectPermitRule_Op", "[Op] BETWEEN 1 AND 5"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.Ordinal }).HasName("PK_CalcSubjectPermitRule");
+        builder.Property(x => x.Op).HasConversion<byte>().IsRequired();
+        builder.Property(x => x.Value).HasMaxLength(CalcSubjectRules.MaxValueLength);
+        builder.Property(x => x.PermitFlagField).HasMaxLength(CalcSubject.MaxColumnLength).IsRequired();
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectPermitRule_Subject");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: колонки широкого вигляду потоку.</summary>
+public sealed class CalcSubjectViewColumnConfiguration : IEntityTypeConfiguration<CalcSubjectViewColumn>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectViewColumn> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectViewColumn", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectViewColumn_Kind", "[Kind] BETWEEN 1 AND 4"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.Ordinal }).HasName("PK_CalcSubjectViewColumn");
+        builder.Property(x => x.Kind).HasConversion<byte>().IsRequired();
+        builder.Property(x => x.SourceName).HasMaxLength(CalcSubject.MaxColumnLength).IsRequired();
+        builder.Property(x => x.ColumnName).HasMaxLength(CalcSubject.MaxColumnLength).IsRequired();
+        builder.Property(x => x.DataType).HasMaxLength(16).IsRequired();
+        builder.HasIndex(x => new { x.CalcSubjectId, x.ColumnName }).IsUnique().HasDatabaseName("UX_CalcSubjectViewColumn_Name");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectViewColumn_Subject");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: вхідні рядки потоку (поточний стан джерела).</summary>
+public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration<CalcSubjectSourceRow>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectSourceRow> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectSourceRow", "calc");
+        builder.HasKey(x => new { x.CalcSubjectId, x.RowKey }).HasName("PK_CalcSubjectSourceRow");
+        builder.Property(x => x.RowKey).HasMaxLength(CalcSubjectSourceRow.MaxRowKeyLength).IsRequired();
+        builder.Property(x => x.EventId).HasMaxLength(CalcSubjectSourceRow.MaxEventIdLength).IsRequired();
+        builder.Property(x => x.SourceTime).HasColumnType("datetime2(3)");
+        builder.Property(x => x.RowDate).HasColumnType("datetime2(3)");
+        builder.Property(x => x.ModifiedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.SyncedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.ValuesJson).HasColumnType("nvarchar(max)").IsRequired();
+        builder.Property(x => x.ValuesHash).HasMaxLength(64).IsUnicode(false).IsRequired();
+        builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectSourceRow_Period");
+        builder.HasIndex(x => new { x.CalcSubjectId, x.SourceTime }).HasDatabaseName("IX_CalcSubjectSourceRow_Range");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSourceRow_Subject");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: стан синку потоку за проєктом.</summary>
+public sealed class CalcSubjectSyncStateConfiguration : IEntityTypeConfiguration<CalcSubjectSyncState>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectSyncState> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectSyncState", "calc");
+        builder.HasKey(x => x.CalcSubjectId).HasName("PK_CalcSubjectSyncState");
+        builder.Property(x => x.CalcSubjectId).ValueGeneratedNever();
+        builder.Property(x => x.RangeSignature).HasMaxLength(CalcSubjectSyncState.MaxRangeSignatureLength).IsUnicode(false);
+        builder.Property(x => x.WatermarkModified).HasColumnType("datetime2(3)");
+        builder.Property(x => x.LastReconcileAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.LastSyncAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.LastStatus).HasMaxLength(16).IsRequired();
+        builder.Property(x => x.Message).HasMaxLength(CalcSubjectSyncState.MaxMessageLength);
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSyncState_Subject");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1 (людина 10.12): звʼязок потоку з проєктом.</summary>
+public sealed class CalcSubjectProjectConfiguration : IEntityTypeConfiguration<CalcSubjectProject>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectProject> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectProject", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectProject_Offsets", "[OffsetBeforeDays] BETWEEN 0 AND 366 AND [OffsetAfterDays] BETWEEN 0 AND 366"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.ProjectId }).HasName("PK_CalcSubjectProject");
+        builder.HasIndex(x => x.ProjectId).HasDatabaseName("IX_CalcSubjectProject_Project");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectProject_Subject");
+        builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectProject_Project");
+    }
+}
+
+/// <summary>✎ integ-calc-pi-1: фільтр обʼєкта звʼязку потоку з проєктом.</summary>
+public sealed class CalcSubjectProjectFilterConfiguration : IEntityTypeConfiguration<CalcSubjectProjectFilter>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectProjectFilter> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectProjectFilter", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectProjectFilter_Op", "[Op] BETWEEN 1 AND 5"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.ProjectId, x.Ordinal }).HasName("PK_CalcSubjectProjectFilter");
+        builder.Property(x => x.Column).HasMaxLength(CalcSubject.MaxColumnLength).IsRequired();
+        builder.Property(x => x.Op).HasConversion<byte>().IsRequired();
+        builder.Property(x => x.Value).HasMaxLength(CalcSubjectRules.MaxValueLength);
+        builder.HasOne<CalcSubjectProject>().WithMany().HasForeignKey(x => new { x.CalcSubjectId, x.ProjectId })
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectProjectFilter_Link");
     }
 }
 

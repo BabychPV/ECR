@@ -411,6 +411,10 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.CalcSubjectCompositionJob>(TenMinuteCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // ✎ integ-calc-pi-1 (AC-3): синк потоків розрахунку з PI — розклад кожного активного потоку (cron з конфігурації);
+        // невалідний cron — у журнал і пропуск, решта ставиться.
+        await ScheduleCalcSubjectStreamsAsync(scope.ServiceProvider, scheduler, logger).ConfigureAwait(false);
+
         // ⛔ І ОДИН РАЗ ОДРАЗУ. Стан періоду — функція від дати, а не подія:
         // поки задача не спрацювала вперше, кожен період лишається в стані, у
         // якому його створили. Після розгортання це означало, що система до
@@ -668,6 +672,39 @@ public sealed partial class RecurringScheduleService(
 
         return applied;
     }
+
+    /// <summary>✎ integ-calc-pi-1: розклади синку потоків (ключ — завдання з Id потоку, тож кожен потік — свій тригер).</summary>
+    /// <param name="provider">Область служб старту.</param>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="logger">Журнал.</param>
+    /// <returns>Скільки поставлено.</returns>
+    internal static async Task<int> ScheduleCalcSubjectStreamsAsync(IServiceProvider provider, IBackgroundJobScheduler scheduler, ILogger logger)
+    {
+        var streams = await provider.GetRequiredService<Application.Ports.ICalcSubjectSyncStore>()
+            .ListScheduledAsync(CancellationToken.None).ConfigureAwait(false);
+        var applied = 0;
+        foreach (var (subjectId, cron) in streams)
+        {
+            if (!scheduler.IsValidCron(cron, out var cronError))
+            {
+                LogCalcSubjectCronInvalid(logger, subjectId, cron, cronError ?? string.Empty);
+                continue;
+            }
+
+            await scheduler
+                .ScheduleAsync<Application.Calculations.Subjects.CalcSubjectSync.ICalcSubjectSyncJob>(
+                    cron, new Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncRequest(subjectId), CancellationToken.None)
+                .ConfigureAwait(false);
+            applied++;
+        }
+
+        return applied;
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Старт: розклад синку потоку розрахунку {CalcSubjectId} ПРОПУЩЕНО — невалідний cron «{CronExpression}»: {CronError}.")]
+    private static partial void LogCalcSubjectCronInvalid(ILogger logger, int calcSubjectId, string cronExpression, string cronError);
 
     [LoggerMessage(
         Level = LogLevel.Error,

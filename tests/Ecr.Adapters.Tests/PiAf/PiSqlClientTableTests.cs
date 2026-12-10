@@ -1,0 +1,98 @@
+using System.Data;
+using Ecr.Adapters.PiAf;
+using Ecr.Application.Errors;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Adapters.Tests.PiAf;
+
+/// <summary>
+/// ✎ integ-calc-pi-1 (AC-2): таблиця з вʼюхи PI SQL Client — іменовані параметри → позиційні <c>?</c> ODBC, лише один
+/// <c>SELECT</c>, текст запиту рядків і ID подій з іменами в дужках.
+/// </summary>
+public sealed class PiSqlClientTableTests
+{
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Іменовані_параметри_стають_позиційними_в_порядку_появи()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var (text, values) = PiSqlClientDataSource.Positional(
+            "SELECT * FROM [v@x] WHERE T >= @PeriodStart AND N = '@PeriodEnd' -- @Modified\n AND T < @periodend AND S >= @PeriodStart",
+            new Dictionary<string, object?> { ["PeriodStart"] = start, ["PeriodEnd"] = end, ["Unused"] = 1 });
+
+        Assert.Equal("SELECT * FROM [v@x] WHERE T >= ? AND N = '@PeriodEnd' -- @Modified\n AND T < ? AND S >= ?", text);
+        Assert.Equal([start, end, start], values);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Параметр_якого_не_передано_відмова()
+    {
+        var error = Assert.Throws<BusinessRuleException>(
+            () => PiSqlClientDataSource.Positional("SELECT 1 WHERE A = @Missing", new Dictionary<string, object?>()));
+
+        Assert.Equal(PiSqlClientDataSource.ParameterMissingKey, error.Details!["messageKey"]);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("SELECT * FROM [Master].[Category].[V]")]
+    [InlineData("  -- коментар\n select 1;")]
+    [InlineData("/* x; y */ SELECT 'a;b' AS c")]
+    public void Один_SELECT_дозволено(string text)
+        => Assert.Equal(text, PiSqlClientDataSource.RequireSelectOnly(text));
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("EXEC sp_who")]
+    [InlineData("SELECT 1; SELECT 2")]
+    [InlineData("WITH x AS (SELECT 1) SELECT * FROM x")]
+    [InlineData("")]
+    public void Інше_відмова_до_зʼєднання(string text)
+    {
+        var error = Assert.Throws<BusinessRuleException>(() => PiSqlClientDataSource.RequireSelectOnly(text));
+
+        Assert.Equal(PiSqlClientDataSource.SelectOnlyKey, error.Details!["messageKey"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Текст_рядків_вʼюхи_імена_в_дужках_водяний_знак_включно()
+    {
+        Assert.Equal(
+            "SELECT * FROM [Master].[Category].[Flare]]View] WHERE [Start] >= @PeriodStart AND [Start] < @PeriodEnd ORDER BY [Start]",
+            PiSqlClientDataSource.ViewRowsQuery("Flare]View", "Start", null));
+        Assert.EndsWith(
+            "AND [Modified] >= @Modified ORDER BY [StartTime]",
+            PiSqlClientDataSource.ViewRowsQuery("V", "StartTime", "Modified"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Текст_ID_подій_з_конфігурованого_шаблону()
+        => Assert.Equal(
+            "SELECT [EFID] FROM [Master].[Category].[V] WHERE [StartTime] >= ? AND [StartTime] < ?",
+            PiSqlClientDataSource.EventIdQuery(PiSqlClientDataSource.DefaultViewEventIdQuery, "V", "EFID", "StartTime"));
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Рядки_до_стелі_з_ознакою_обрізання()
+    {
+        using var data = new DataTable();
+        data.Columns.Add("Id", typeof(string));
+        data.Columns.Add("V", typeof(decimal));
+        data.Rows.Add("a", 1m);
+        data.Rows.Add("b", DBNull.Value);
+        data.Rows.Add("c", 3m);
+
+        using var reader = data.CreateDataReader();
+        var table = await PiSqlClientDataSource.ReadTableRowsAsync(reader, 2, default);
+
+        Assert.Equal(["Id", "V"], table.Columns);
+        Assert.Equal(2, table.Rows.Count);
+        Assert.Null(table.Rows[1][1]);
+        Assert.True(table.Truncated);
+    }
+}

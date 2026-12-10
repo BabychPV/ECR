@@ -593,6 +593,8 @@ public static class DependencyInjection
         services.AddScoped<Integration.CollectFromSourceHandler>();
         services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа
         services.AddScoped<Calculations.Subjects.RunCalcSubjectHandler>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncHandler>(); // ✎ integ-calc-pi-1
+        services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService>();
         services.AddScoped<Calculations.Subjects.CalcSubjectCompositionSweep>(); // ✎ integ-flert-ui (AC-4)
         services.AddScoped<Calculations.Subjects.ExportCalcSubjectResultsHandler>(); // ✎ integ-flert-ui: вивантаження «Flaring»
         services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)

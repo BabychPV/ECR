@@ -259,6 +259,30 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ integ-calc-subject: стан суб'єкта за період (Open/Approved, останній прогін).</summary>
     public DbSet<CalcSubjectPeriod> CalcSubjectPeriods => Set<CalcSubjectPeriod>();
 
+    /// <summary>✎ integ-calc-pi-1: слоти розпакування потоку.</summary>
+    public DbSet<CalcSubjectSlot> CalcSubjectSlots => Set<CalcSubjectSlot>();
+
+    /// <summary>✎ integ-calc-pi-1: правила методології рядка.</summary>
+    public DbSet<CalcSubjectMethodologyRule> CalcSubjectMethodologyRules => Set<CalcSubjectMethodologyRule>();
+
+    /// <summary>✎ integ-calc-pi-1: правила дозволу.</summary>
+    public DbSet<CalcSubjectPermitRule> CalcSubjectPermitRules => Set<CalcSubjectPermitRule>();
+
+    /// <summary>✎ integ-calc-pi-1: колонки широкого вигляду потоку.</summary>
+    public DbSet<CalcSubjectViewColumn> CalcSubjectViewColumns => Set<CalcSubjectViewColumn>();
+
+    /// <summary>✎ integ-calc-pi-1: вхідні рядки потоку.</summary>
+    public DbSet<CalcSubjectSourceRow> CalcSubjectSourceRows => Set<CalcSubjectSourceRow>();
+
+    /// <summary>✎ integ-calc-pi-1: стан синку потоку.</summary>
+    public DbSet<CalcSubjectSyncState> CalcSubjectSyncStates => Set<CalcSubjectSyncState>();
+
+    /// <summary>✎ integ-calc-pi-1 (людина 10.12): звʼязки потоку з проєктами.</summary>
+    public DbSet<CalcSubjectProject> CalcSubjectProjects => Set<CalcSubjectProject>();
+
+    /// <summary>✎ integ-calc-pi-1: фільтри обʼєкта звʼязків потоку з проєктами.</summary>
+    public DbSet<CalcSubjectProjectFilter> CalcSubjectProjectFilters => Set<CalcSubjectProjectFilter>();
+
     /// <summary>✎ C-1: поточний стан помилок формул.</summary>
     public DbSet<FormulaError> FormulaErrors => Set<FormulaError>();
 

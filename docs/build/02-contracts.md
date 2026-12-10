@@ -1543,6 +1543,18 @@ public sealed record ExternalTable(
 `Sql:CalcSubject:{Code}`, запасний текст — `calc.CalcSubject.SourceQuery`. Метод за замовчуванням у порту (без параметрів —
 старий шлях; з параметрами — лише SQL-адаптер).
 
+✎ 2026-12-10 (integ-calc-pi-1, DESIGN calc-universal-pi §2–3): потоки розрахунку з PI (RTQP-вʼюхи). Порти:
+`IExternalEventIdSource` (ID подій вікна для звірки + `ViewQuery`; адаптер `PiSqlClientDataSource`, лише SELECT,
+`@PeriodStart/@PeriodEnd/@Modified` → позиційні `?`), `ICalcSubjectSyncStore` (конфігурація потоку, привʼязки до
+проєктів, збережені рядки, коміт синку однією транзакцією з водяним знаком), `ICalcSubjectRowSource` (збережені рядки
+і правила методології для `RunCalcSubjectHandler`), `ICalcSubjectStreamAdminStore` (CRUD конфігурації, перевірки
+існування, лічильники ланцюга). Дані потоку зберігаються один раз (`calc.CalcSubjectSourceRow`, ключ — ID події);
+`calc.CalcSubjectProject` + `calc.CalcSubjectProjectFilter` приєднують потік до проєктів; діапазон синку — обʼєднання
+періодів привʼязаних проєктів (+ `YearGraceOffsetDays` і зміщення звʼязку). Зміна рядка в погодженому періоді — лише
+issue `SourceChangedAfterApproval` (B69). Ендпоінти — у таблиці «Етап 5» (`…/stream`, `…/streams`, `…/sync`,
+`…/sync-state`, `…/pipeline`, `GET /api/v1/sources/{id}/views/{name}/preview`). Ключі:
+`err.ECR-INT-0422.querySelectOnly`, `err.ECR-INT-0422.queryParameterMissing`.
+
 Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
 `ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
 «рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
@@ -5549,6 +5561,13 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік) | 5 |
+| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/sync-state` | `Calculation.View` (стан синку: діапазон з проєктів, водяний знак, лічильники запобіжників) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/pipeline` | `Calculation.View` (ланцюг стану: джерело → рядки → по проєктах → поза проєктами → періоди → результати) | 5 |
+| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |

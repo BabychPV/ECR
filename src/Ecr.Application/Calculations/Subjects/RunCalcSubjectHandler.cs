@@ -24,7 +24,8 @@ public sealed class RunCalcSubjectHandler(
     ICalcSubjectStore store,
     ICalcSubjectEvaluator evaluator,
     IEnumerable<IExternalTableSource> sources,
-    IClock clock)
+    IClock clock,
+    ICalcSubjectRowSource streamRows)
 {
     /// <summary>Стеля рядків джерела за період; більше — відмова (знімок неповний).</summary>
     public const int MaxSourceRows = 200_000;
@@ -87,11 +88,21 @@ public sealed class RunCalcSubjectHandler(
         IReadOnlyList<CalcSubjectRejection> rejections = [];
         try
         {
-            var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
-            var rows = RowsOf(subject, table, periodKey);
-            var evaluation = await evaluator
-                .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId, periodKey, bounds, subject.SourceProjectId, rows), ct)
-                .ConfigureAwait(false);
+            IReadOnlyList<CalcSubjectRow> rows;
+            CalcSubjectEvaluation evaluation;
+            if (subject.SourceEntityId is null)
+            {
+                var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
+                rows = RowsOf(subject, table, periodKey);
+                evaluation = await evaluator
+                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId, periodKey, bounds, subject.SourceProjectId, rows), ct)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                (rows, evaluation) = await EvaluateStreamAsync(subject, periodKey, bounds, ct).ConfigureAwait(false);
+            }
+
             var resultRows = evaluation.Outputs.Sum(o => o.Values.Count);
             rejections = evaluation.Rejections;
             summary = Summary(rows.Count, resultRows, evaluation, null);
@@ -145,6 +156,65 @@ public sealed class RunCalcSubjectHandler(
             throw;
         }
     }
+
+    /// <summary>
+    /// ✎ integ-calc-pi-1 (AC-5): потік рахується зі збережених рядків (<c>calc.CalcSubjectSourceRow</c>), без звернення до
+    /// джерела; методологія рядка — за правилами потоку (перше, що збіглося), рядки однієї методології — одним викликом
+    /// рушія. Рядок без методології — відхилений з причиною, як рядок, відхилений скриптом.
+    /// </summary>
+    private async Task<(IReadOnlyList<CalcSubjectRow> Rows, CalcSubjectEvaluation Evaluation)> EvaluateStreamAsync(
+        CalcSubjectInfo subject, int periodKey, PeriodBounds bounds, CancellationToken ct)
+    {
+        var stored = await streamRows.ReadRowsAsync(subject.Id, periodKey, ct).ConfigureAwait(false);
+        var rules = await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false);
+        var rows = new List<CalcSubjectRow>(stored.Count);
+        var groups = new Dictionary<int, List<int>>();
+        var rejections = new List<CalcSubjectRejection>();
+        for (var i = 0; i < stored.Count; i++)
+        {
+            var values = CalcSubjectSync.CalcSubjectValues.FromJson(stored[i].ValuesJson);
+            var date = stored[i].RowDate is { } d ? DateOnly.FromDateTime(d) : (DateOnly?)null;
+            rows.Add(new CalcSubjectRow(stored[i].RowKey, date, [.. values.Select(v => Argument(v.Key, v.Value))]));
+            var methodology = CalcSubjectSync.RuleMatcher.MethodologyFor(rules, CalcSubjectSync.RowUnpacker.Lookup(values), subject.MethodologyId);
+            if (methodology is null)
+            {
+                rejections.Add(new CalcSubjectRejection(stored[i].RowKey, NoMethodologyReason, i + 1));
+                continue;
+            }
+
+            if (!groups.TryGetValue(methodology.Value, out var group))
+            {
+                groups[methodology.Value] = group = [];
+            }
+
+            group.Add(i);
+        }
+
+        var outputs = new List<CalculationOutput>();
+        var withoutVersion = 0;
+        var withErrors = 0;
+        foreach (var (methodologyId, indexes) in groups.OrderBy(g => g.Key))
+        {
+            var groupRows = indexes.Select(i => rows[i]).ToList();
+            var evaluation = await evaluator
+                .EvaluateAsync(new CalcSubjectEvaluationRequest(methodologyId, periodKey, bounds, subject.SourceProjectId, groupRows), ct)
+                .ConfigureAwait(false);
+            outputs.AddRange(evaluation.Outputs);
+            withoutVersion += evaluation.RowsWithoutVersion;
+            withErrors += evaluation.RowsWithErrors;
+            rejections.AddRange(evaluation.Rejections.Select(r => r.RowNumber is > 0 and var n && n <= indexes.Count
+                ? r with { RowNumber = indexes[n - 1] + 1 }
+                : r));
+        }
+
+        return (rows, new CalcSubjectEvaluation(outputs, withoutVersion, withErrors)
+        {
+            Rejections = [.. rejections.OrderBy(r => r.RowNumber)],
+        });
+    }
+
+    /// <summary>Причина відхилення: жодне правило методології потоку не збіглося.</summary>
+    public const string NoMethodologyReason = "no methodology rule of the stream matched the row";
 
     /// <summary>Межі місяця РРРРММ: перший і останній день (включно).</summary>
     /// <param name="periodKey">Період.</param>

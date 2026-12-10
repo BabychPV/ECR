@@ -255,6 +255,10 @@ public static class DependencyInjection
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
         services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
+        services.AddScoped<CalcSubjectSyncStore>(); // ✎ integ-calc-pi-1: синк потоку й збережені рядки
+        services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
+        services.AddScoped<ICalcSubjectRowSource>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
+        services.AddScoped<ICalcSubjectStreamAdminStore, CalcSubjectStreamAdminStore>();
         services.AddScoped<IScriptRuntimeStore, ScriptRuntimeStore>();
         services.AddScoped<IScriptMigrationStore, ScriptMigrationStore>();
         services.AddScoped<IVersionSourceReader, VersionSourceReader>();
@@ -665,6 +669,7 @@ public static class DependencyInjection
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
+        services.AddScoped<Application.Calculations.Subjects.CalcSubjectSync.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();

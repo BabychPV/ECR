@@ -376,7 +376,10 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
             row.MethodologyCode,
             row.Subject.Grain,
             row.Subject.SourceProjectId,
-            row.Subject.IsActive);
+            row.Subject.IsActive)
+        {
+            SourceEntityId = row.Subject.SourceEntityId,
+        };
 
     private static CalcSubjectPeriodInfo Info(CalcSubjectPeriod p)
         => new(p.PeriodKey, p.Status, p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt, p.ApprovedByUserId,

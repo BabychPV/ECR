@@ -45,6 +45,12 @@ public sealed class CalculationIssue : Entity<long>
     /// </summary>
     public const string RowInactiveKind = "RowInactive";
 
+    /// <summary>
+    /// ✎ integ-calc-pi-1 (B69): рядок потоку змінився, зʼявився чи зник у джерелі ПІСЛЯ погодження періоду — числа періоду не
+    /// змінюються, лише проблема до чинного прогону періоду.
+    /// </summary>
+    public const string SourceChangedAfterApprovalKind = "SourceChangedAfterApproval";
+
     /// <summary>Стеля колонки <see cref="RowKey"/>.</summary>
     public const int MaxRowKeyLength = 100;
 
