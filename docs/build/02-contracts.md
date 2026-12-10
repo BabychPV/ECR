@@ -5547,6 +5547,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
+| `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |

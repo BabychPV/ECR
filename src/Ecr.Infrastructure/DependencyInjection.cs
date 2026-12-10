@@ -665,6 +665,9 @@ public static class DependencyInjection
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
+        // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
+        services.AddScoped<Jobs.CalcSubjectCompositionJob>();
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених

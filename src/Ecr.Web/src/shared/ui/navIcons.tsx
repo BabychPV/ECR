@@ -130,6 +130,16 @@ function GasCompositionIcon(): JSX.Element {
   );
 }
 
+/** Flaring — полум'я факела над стволом. */
+function FlaringIcon(): JSX.Element {
+  return (
+    <Icon>
+      <path d="M12 3c1.8 2.2 3 3.8 3 5.6A3 3 0 0 1 9 8.6C9 6.8 10.2 5.2 12 3Z" />
+      <path d="M12 12v9M9 21h6" />
+    </Icon>
+  );
+}
+
 /** Security — щит із позначкою. */
 function SecurityIcon(): JSX.Element {
   return (
@@ -311,6 +321,7 @@ const navIcons: Record<string, () => JSX.Element> = {
   methodologies: MethodologiesIcon,
   units: UnitsIcon,
   gasComposition: GasCompositionIcon,
+  flaring: FlaringIcon,
   security: SecurityIcon,
   periods: PeriodsIcon,
   sources: SourcesIcon,
