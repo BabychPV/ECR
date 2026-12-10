@@ -368,8 +368,8 @@ public sealed class PiSqlClientCatalogReviewTests
 
         var summary = await runner.RunAsync(42, from, from.AddDays(1), progress, CancellationToken.None);
 
-        // ✎ Огляд #1092: нічого не прочитано — підсумок Degraded (watermark не рухається), рядок прогону — Succeeded.
-        Assert.Equal((0, true), (summary.PointsWritten, summary.Degraded));
+        // ✎ Огляд #1092: нічого не прочитано — підсумок NothingRead (watermark не рухається), не Degraded; рядок — Succeeded.
+        Assert.Equal((0, false, true), (summary.PointsWritten, summary.Degraded, summary.NothingRead));
         await source.DidNotReceiveWithAnyArgs().ReadAsync(default!, default);
         await store.Received(1).FinishRunAsync(77L, "Succeeded", 0, null, Arg.Any<CancellationToken>());
         await progress.Received(1).ReportAsync(
