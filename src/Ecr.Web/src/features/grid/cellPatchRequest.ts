@@ -217,6 +217,11 @@ export function refreshStaleness(
   periodKey: number,
   savedRowKeys: readonly string[] = [],
   saved?: Pick<PatchCellsRequest, 'tableInstanceId' | 'rows'>,
+  /**
+   * ✎ ux-b48-rest AC-1: відповідь PATCH несе задачу перерахунку, і слідкувач одразу піде в `…/settle`, чия відповідь САМА кладе
+   * `calc-status` у кеш — окремий `GET calc-status` після збереження зайвий (запитів на коміт: PATCH + settle [+ зведення]).
+   */
+  settleFollows = false,
 ): void {
   // ✎ D-584: збережені комірки — Issues позначає їхні зауваження «перевіряється знову», сторінка тихо перевіряє ще раз.
   if (saved !== undefined) noteSavedCells(documentId, saved.tableInstanceId, periodKey, saved.rows);
@@ -249,7 +254,7 @@ export function refreshStaleness(
     calcStatus.calculatedAt !== null &&
     !(Array.isArray(calcStatus.activeJobs) && calcStatus.activeJobs.length > 0) &&
     calcStatus.resultsStale !== true;
-  if (becameStale || calcStatusQuiet) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
+  if (!settleFollows && (becameStale || calcStatusQuiet)) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
   if (!becameStale) return;
 
   // ✎ ux-b48-meds AC-1: перехід `resultsStale` false -> true відомий клієнту без запиту (власна правка входу; сервер виводить

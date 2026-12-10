@@ -67,6 +67,33 @@ describe('refreshStaleness', () => {
     expect(invalidated(client, ['document', 7, 202609])).toBe(false);
   });
 
+  // ✎ ux-b48-rest AC-1: коміт комірки ≤ 3 запити. Відповідь PATCH несе задачу — `…/settle` сам кладе calc-status, тож
+  // `GET calc-status` після збереження не йде; зведення переліку лишається одним запитом (перехід «застаріло», AN-108).
+  // ⛔ Мутаційний доказ: прибери `!settleFollows &&` у `refreshStaleness` - тест почервоніє.
+  it('задача правки вже слідкується (settle) - зведення один запит, GET calc-status і картки немає: разом з PATCH і settle <= 3', async () => {
+    const client = clientWith({ resultsStale: false });
+    const statusFn = vi.fn(() => Promise.resolve({ resultsStale: true, activeJobs: [], staleMonths: [], calculatedAt: 'x' }));
+    const summaryFn = vi.fn(() => Promise.resolve({}));
+    const cardFn = vi.fn(() => Promise.resolve({ resultsStale: true }));
+    client.setQueryData(['document', 7, 202609, 'calc-status'], { resultsStale: false, activeJobs: [], staleMonths: [], calculatedAt: 'x' });
+    client.setQueryData(['documents', 'summary', 202609], {});
+    const observers = [
+      new QueryObserver(client, { queryKey: ['document', 7, 202609, 'calc-status'], queryFn: statusFn, staleTime: Infinity }),
+      new QueryObserver(client, { queryKey: ['documents', 'summary', 202609], queryFn: summaryFn, staleTime: Infinity }),
+      new QueryObserver(client, { queryKey: ['document', 7, 202609], queryFn: cardFn, staleTime: Infinity }),
+    ];
+    const unsubscribe = observers.map((observer) => observer.subscribe(() => undefined));
+    statusFn.mockClear(); summaryFn.mockClear(); cardFn.mockClear();
+    refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(statusFn).not.toHaveBeenCalled();
+    expect(cardFn).not.toHaveBeenCalled();
+    expect(summaryFn).toHaveBeenCalledTimes(1);
+    const PatchAndSettle = 2;
+    expect(PatchAndSettle + summaryFn.mock.calls.length + statusFn.mock.calls.length).toBeLessThanOrEqual(3);
+    unsubscribe.forEach((stop) => stop());
+  });
+
   it('чужий документ чи період не чіпається', () => {
     const client = clientWith({ resultsStale: false });
     refreshStaleness(client, 8, 202609);

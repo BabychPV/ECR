@@ -450,7 +450,7 @@ export function useCellPatch(documentId: number): {
         versions.current = { ...versions.current, ...response.rowVersions };
 
         applyPatchLocally(queryClient, request, response);
-        refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
+        refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId));
       refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
 
         // ⚠ `BE-05`: `null` у відповіді означає «перерахунку не поставлено»
