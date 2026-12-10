@@ -37,7 +37,6 @@ import {
 } from '@/features/reportDatasets/draftModel';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
 import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
-import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
 
@@ -59,6 +58,8 @@ const PublishDatasetDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
 }));
 const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
+// Панель джерел (таймлайн, діалоги з'єднань) — окремим чанком: бюджет маршруту D-132.
+const SourcesPanel = lazy(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
 // PI-FLOW-B (D-600): «Показати ланцюг» — діалог за кліком, окремим чанком.
 const ColumnChainModal = lazy(async () => ({
   default: (await import('@/features/reportDatasets/ColumnChainModal')).ColumnChainModal,
@@ -321,6 +322,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Title order={2} size="h4">
             {t('reportDatasets.editor.sources')}
           </Title>
+          <Suspense fallback={null}>
           <SourcesPanel
             datasetId={initial.datasetId}
             spec={spec}
@@ -339,6 +341,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               changeNow(() => next);
             }}
           />
+          </Suspense>
         </Stack>
       </Card>
 
