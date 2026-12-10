@@ -116,6 +116,18 @@ public static class FlertProvisionCommand
         }
 
         await output.WriteLineAsync($"flert-provision: catalog {catalog.Directory}").ConfigureAwait(false);
+
+        // ✎ fx-calc-subject-followups AC-14: вигаданий каталог (tools/flert/example) на справжній базі опублікував би вигадані
+        // скрипти з testsPassed — лише тести (--code-suffix) можуть його провізувати.
+        if (catalog.IsFictional && suffix is null)
+        {
+            await error.WriteLineAsync(
+                    $"flert-provision: REFUSED — nothing written. Catalog «{catalog.Directory}» is the FICTIONAL example (\"fictional\": true in "
+                    + $"{FlertCatalog.SubjectsFile}): it is for tests only; pass the real catalog (--catalog / {FlertMethodologies.DirectoryVariable}).")
+                .ConfigureAwait(false);
+            return MigrationCli.UsageOrEnvironment;
+        }
+
         await using var provider = SgfProvisionCommand.Build(connection);
         var report = await ProvisionAsync(provider, new FlertProvisionOptions(catalog, dataSource, project, apply, suffix, legacyDb), ct).ConfigureAwait(false);
         if (report.Refusal is { } refusal)
@@ -149,6 +161,11 @@ public static class FlertProvisionCommand
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<EcrDbContext>();
+
+        if (options.Catalog.IsFictional && options.Suffix is null)
+        {
+            return FlertProvisionReport.Refused($"Catalog «{options.Catalog.Directory}» is the FICTIONAL example: for tests only (AC-14).");
+        }
 
         var source = await db.DataSources.AsNoTracking()
             .Where(s => s.Code == options.DataSource)
@@ -239,6 +256,18 @@ public static class FlertProvisionCommand
     {
         var methodology = await db.Methodologies.Include(m => m.Versions)
             .FirstOrDefaultAsync(m => m.Code == code, ct).ConfigureAwait(false);
+
+        // ✎ fx-calc-subject-followups AC-10: методологія з тим самим кодом, але чужа (не група FLERT чи не рушій Script) — відмова,
+        // як для суб'єкта над іншою методологією: інакше версії факелів дописались би до чужої методології.
+        if (methodology is not null
+            && (methodology.Group != FlertMethodologies.Group || methodology.Versions.Any(v => v.Engine != MethodologyEngine.Script)))
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"{code}: methodology {methodology.Id} exists but is not a FLERT Script methodology (group «{methodology.Group}», engines "
+                + $"{string.Join("/", methodology.Versions.Select(v => v.Engine).Distinct())}); not changed.");
+        }
+
         if (methodology is null)
         {
             methodology = new Methodology(EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = subject.Name }));
@@ -269,7 +298,7 @@ public static class FlertProvisionCommand
             var evidence = catalog.EvidenceFor(script, Convert.ToHexStringLower(hash));
             if (evidence is null)
             {
-                report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: SKIPPED — text not parity-verified (tools/flert/parity-verified.json)");
+                report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: SKIPPED — text not parity-verified ({Path.Combine(catalog.Directory, FlertCatalog.ManifestFile)})");
                 continue;
             }
 
@@ -293,7 +322,14 @@ public static class FlertProvisionCommand
             methodology.PublishVersion(version, userId, Reason, script.EffectiveFrom, testsPassed: true /* evidence: parity-verified.json */, clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             report.Versions++;
-            report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: version {number} published ({compiled.Outputs.Count} outputs; parity: {evidence.Evidence})");
+            report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: version {number} published ({compiled.Outputs.Count} outputs; parity: {evidence.Describe()})");
+        }
+
+        // ✎ fx-calc-subject-followups AC-13: жодної опублікованої версії (усі SKIPPED) — суб'єкт без методики рахувати нічим; відмова.
+        if (!methodology.Versions.Any(v => v.IsPublished))
+        {
+            return $"{code}: no parity-verified version to publish (all SKIPPED, {Path.Combine(catalog.Directory, FlertCatalog.ManifestFile)}); "
+                   + "calc subject not created.";
         }
 
         var existingSubject = await db.CalcSubjects.AsNoTracking()

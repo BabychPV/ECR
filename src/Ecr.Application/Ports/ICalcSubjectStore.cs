@@ -54,20 +54,83 @@ public interface ICalcSubjectStore
     /// <param name="utcNow">Момент.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>
-    /// <c>true</c> — записано; <c>false</c> — період погоджено, нічого не записано, прогін позначено <c>Failed</c>.
+    /// <see cref="CalcSubjectCompleteOutcome.Written"/> — записано; інакше нічого не записано, прогін позначено <c>Failed</c>.
+    /// ✎ fx-calc-subject-followups AC-1: повтор стратегії EF після вже зафіксованої транзакції не пише вдруге — повертає
+    /// те, що зафіксовано.
     /// </returns>
+    /// <param name="rejections">✎ AC-7: відхилені рядки — рядки <c>calc.CalculationIssue</c> прогону (перші <see cref="MaxIssues"/>).</param>
     /// <param name="summaryJson">✎ integ-flert-methodologies: підсумок прогону (відхилені рядки) — у профіль прогону.</param>
-    public Task<bool> CompleteRunAsync(
+    /// <param name="compositionStamp">
+    /// ✎ integ-flert-ui (AC-4): штамп складу (<see cref="CompositionStampAsync"/>), узятий ДО читання джерела, — у стан періоду.
+    /// </param>
+    public Task<CalcSubjectCompleteOutcome> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
-        string? summaryJson, DateTime utcNow, CancellationToken ct);
+        IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Позначає прогін невдалим (результатів у нього немає).</summary>
+    /// <summary>
+    /// ✎ integ-flert-ui (AC-4, DESIGN §4.5): поточний штамп складу суб'єкта — SHA-256 переліку «довідник:ревізія даних»
+    /// (<c>cfg.RegistryDef.DataRevision</c>) усіх довідників, які читає будь-яка версія методології суб'єкта
+    /// (<c>cfg.RegistryUse</c>, джерело — версія методології). Нова версія складу газу (правка <c>dic.*</c>) піднімає ревізію →
+    /// штамп інший → період, пораховано на старому складі, застарів.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>64 шістнадцяткові символи; суб'єкт без довідників — штамп порожнього переліку (не <c>null</c>).</returns>
+    public Task<string> CompositionStampAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>), — склад «невідомий»:
+    /// пише поточний штамп як вихідну точку (лише поки там <c>NULL</c>). Результатів не чіпає; погоджений період теж отримує
+    /// мітку — це не зміна його чисел.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="stamp">Поточний штамп.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — мітку поставлено.</returns>
+    public Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string stamp, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №2): запам'ятовує в прогоні штамп складу, на якому його запущено
+    /// (<c>CalculationRun.SourceStateJson</c>; у прогонів суб'єктів це поле інакше порожнє).
+    /// </summary>
+    /// <param name="runId">Прогін.</param>
+    /// <param name="stamp">Штамп.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui (огляд #1100 №2): штамп складу НАЙНОВІШОГО прогону суб'єкта × періоду, якщо той прогін упав;
+    /// інакше <c>null</c>. Прохід не ставить знову період, чий останній прогін уже впав на тому самому складі.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-flert-ui: рядки експорту результатів розрахунків-суб'єктів за період з <c>rpt.v_FlaringResults</c> (той самий
+    /// вид, що читають звіти), упорядковані за суб'єктом, рядком і виходом.
+    /// </summary>
+    /// <param name="periodKey">Період РРРРММ.</param>
+    /// <param name="subjectId">Суб'єкт; <c>null</c> — усі.</param>
+    /// <param name="maxRows">Стеля рядків.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(int periodKey, int? subjectId, int maxRows, CancellationToken ct);
+
+    /// <summary>Позначає прогін невдалим (результатів у нього немає); незавершений — лише раз (повтор нічого не змінює).</summary>
     /// <param name="runId">Прогін.</param>
     /// <param name="message">Причина.</param>
+    /// <param name="rejections">✎ AC-7: відхилені рядки — рядки <c>calc.CalculationIssue</c> прогону.</param>
     /// <param name="utcNow">Момент.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="summaryJson">✎ integ-flert-methodologies: підсумок прогону (відхилені рядки) — у профіль прогону.</param>
-    public Task FailRunAsync(long runId, string message, string? summaryJson, DateTime utcNow, CancellationToken ct);
+    public Task FailRunAsync(
+        long runId, string message, IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, DateTime utcNow,
+        CancellationToken ct);
+
+    /// <summary>Стеля рядків <c>calc.CalculationIssue</c> одного прогону суб'єкта (решта — лише лічильник у підсумку).</summary>
+    public const int MaxIssues = 1000;
 
     /// <summary>Погоджує період суб'єкта.</summary>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -144,8 +207,48 @@ public sealed record CalcSubjectPeriodInfo(
 /// <param name="Value">Значення.</param>
 /// <param name="UnitId">Одиниця.</param>
 /// <param name="MethodologyVersionId">Версія.</param>
+/// <param name="UnitCode">✎ integ-flert-ui: код одиниці.</param>
 public sealed record CalcSubjectResultRow(
-    string? SourceRowKey, string OutputCode, decimal Value, int UnitId, int MethodologyVersionId);
+    string? SourceRowKey, string OutputCode, decimal Value, int UnitId, int MethodologyVersionId, string UnitCode = "");
+
+/// <summary>✎ integ-flert-ui: рядок експорту результатів суб'єкта (<c>rpt.v_FlaringResults</c>).</summary>
+/// <param name="SubjectCode">Код суб'єкта.</param>
+/// <param name="SubjectName">Назва суб'єкта.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="PeriodStatus">Open або Approved.</param>
+/// <param name="SourceRowKey">Ключ рядка джерела.</param>
+/// <param name="OutputCode">Вихід.</param>
+/// <param name="Value">Значення.</param>
+/// <param name="UnitCode">Одиниця.</param>
+/// <param name="MethodologyCode">Методологія.</param>
+/// <param name="MethodologyVersion">Версія методології.</param>
+public sealed record CalcSubjectExportRow(
+    string SubjectCode,
+    string SubjectName,
+    int PeriodKey,
+    string PeriodStatus,
+    string? SourceRowKey,
+    string OutputCode,
+    decimal Value,
+    string UnitCode,
+    string MethodologyCode,
+    string MethodologyVersion);
+
+/// <summary>✎ fx-calc-subject-followups: чим закінчився запис прогону суб'єкта.</summary>
+public enum CalcSubjectCompleteOutcome
+{
+    /// <summary>Результати записано, прогін актуальний.</summary>
+    Written,
+
+    /// <summary>Період погоджено: нічого не записано, прогін <c>Failed</c>.</summary>
+    PeriodApproved,
+
+    /// <summary>
+    /// AC-3: актуальним уже є прогін, що стартував пізніше (більший Id): старіший не перезаписує новіших чисел, прогін
+    /// <c>Failed</c>.
+    /// </summary>
+    NewerRunCurrent,
+}
 
 /// <summary>Результат погодження періоду.</summary>
 public enum CalcSubjectApproveOutcome
@@ -210,4 +313,5 @@ public sealed record CalcSubjectEvaluation(
 /// <summary>✎ integ-flert-methodologies: відхилений рядок суб'єкта (проблема виду <c>CategoryRuleRejected</c>).</summary>
 /// <param name="RowKey">Ключ рядка джерела.</param>
 /// <param name="Reason">Причина: умова <c>reject when</c> або причина <c>registry as of</c>.</param>
-public sealed record CalcSubjectRejection(string RowKey, string Reason);
+/// <param name="RowNumber">✎ AC-7: номер рядка в результаті запиту джерела, з 1; 0 — невідомо.</param>
+public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0);

@@ -51,6 +51,9 @@ public sealed class CalculationIssue : Entity<long>
     /// <summary>Стеля колонки <see cref="StepCode"/> (код формули методики).</summary>
     public const int MaxStepCodeLength = 100;
 
+    /// <summary>Стеля колонки <see cref="Reason"/>.</summary>
+    public const int MaxReasonLength = 400;
+
     /// <summary>Стеля колонки <see cref="ErrorCode"/> (<c>#VALUE</c>, <c>#DIV/0</c>…).</summary>
     public const int MaxErrorCodeLength = 16;
 
@@ -105,12 +108,55 @@ public sealed class CalculationIssue : Entity<long>
         AffectedCount = affectedCount;
     }
 
+    /// <summary>
+    /// ✎ fx-calc-subject-followups AC-7: відхилений рядок суб'єкта розрахунку (без документа й таблиці) — проблема прогону
+    /// суб'єкта з причиною. Власник — <see cref="CalcSubjectId"/> (CHECK <c>CK_CIssue_Owner</c>: рівно один власник).
+    /// </summary>
+    /// <param name="calcSubjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="rowKey">Ключ рядка джерела (обрізається до <see cref="MaxRowKeyLength"/>).</param>
+    /// <param name="rowNumber">Номер рядка джерела, з 1.</param>
+    /// <param name="methodologyId">Методологія суб'єкта.</param>
+    /// <param name="calculationRunId">Прогін.</param>
+    /// <param name="detectedAt">Момент (UTC).</param>
+    /// <param name="kind">Вид (<see cref="CategoryRuleRejectedKind"/>).</param>
+    /// <param name="reason">Причина (обрізається до <see cref="MaxReasonLength"/>).</param>
+    public static CalculationIssue ForSubject(
+        int calcSubjectId, int periodKey, string rowKey, int rowNumber, int methodologyId, long calculationRunId,
+        DateTime detectedAt, string kind, string? reason)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(rowKey);
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        return new CalculationIssue
+        {
+            CalcSubjectId = calcSubjectId,
+            PeriodKey = periodKey,
+            RowKey = Truncate(rowKey, MaxRowKeyLength)!,
+            RowNumber = rowNumber,
+            Kind = kind,
+            MethodologyId = methodologyId,
+            CalculationRunId = calculationRunId,
+            DetectedAt = detectedAt,
+            Reason = Truncate(reason, MaxReasonLength),
+        };
+    }
+
     private static string? Truncate(string? value, int max)
         => string.IsNullOrEmpty(value) ? null : value.Length <= max ? value : value[..max];
 
-    public long DocumentId { get; private set; }
+    /// <summary>Документ; <c>null</c> — проблема суб'єкта розрахунку (<see cref="CalcSubjectId"/>).</summary>
+    public long? DocumentId { get; private set; }
+
     public int PeriodKey { get; private set; }
-    public int TableDefId { get; private set; }
+
+    /// <summary>Таблиця шаблону; <c>null</c> — проблема суб'єкта розрахунку.</summary>
+    public int? TableDefId { get; private set; }
+
+    /// <summary>✎ fx-calc-subject-followups AC-7: суб'єкт розрахунку; <c>null</c> — проблема документа.</summary>
+    public int? CalcSubjectId { get; private set; }
+
+    /// <summary>✎ AC-7: причина відхилення рядка суб'єкта (текст скрипту); у документа — <c>null</c> (причину виводить читання).</summary>
+    public string? Reason { get; private set; }
 
     /// <summary>Копія аркуша (<c>doc.TableInstance.SheetCopyId</c>); <c>null</c> — оригінал.</summary>
     public long? SheetCopyId { get; private set; }

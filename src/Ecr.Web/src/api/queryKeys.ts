@@ -344,6 +344,22 @@ const gasComposition = {
 };
 
 /**
+ * Домен `calcSubjects` (✎ integ-flert-ui): розрахунки без документа (факели). `['calcSubjects']` — префікс; періоди й
+ * результати суб'єкта — під `subject(id)`, тож одна інвалідація після прогону чи погодження оновлює шторку цілком.
+ */
+const calcSubjects = {
+  all: () => ['calcSubjects'] as const,
+  /** `GET /api/v1/calc-subjects` — перелік і права. */
+  list: () => ['calcSubjects', 'list'] as const,
+  /** Префікс усього, що стосується одного суб'єкта. */
+  subject: (id: number) => ['calcSubjects', 'subject', id] as const,
+  /** `GET /api/v1/calc-subjects/{id}/periods`. */
+  periods: (id: number) => ['calcSubjects', 'subject', id, 'periods'] as const,
+  /** `GET /api/v1/calc-subjects/{id}/periods/{periodKey}/results`. */
+  results: (id: number, periodKey: number | null) => ['calcSubjects', 'subject', id, 'results', periodKey] as const,
+};
+
+/**
  * Єдина точка правди для ключів TanStack Query.
  *
  * Охоплює домени, потрібні для першого зрізу навігаційної архітектури —
@@ -397,4 +413,5 @@ export const queryKeys = {
   units,
   reportDatasets,
   gasComposition,
+  calcSubjects,
 };

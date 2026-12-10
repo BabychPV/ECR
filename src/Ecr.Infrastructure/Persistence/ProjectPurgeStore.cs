@@ -83,7 +83,7 @@ public sealed class ProjectPurgeStore(
                 .LongCountAsync(r => (r.DocumentId != null && docIds.Contains(r.DocumentId.Value)) || runIds.Contains(r.CalculationRunId), ct).ConfigureAwait(false),
             CalculationRuns: runIds.Count,
             CalculationIssues: await db.CalculationIssues.AsNoTracking()
-                .LongCountAsync(i => docIds.Contains(i.DocumentId) || runIds.Contains(i.CalculationRunId), ct).ConfigureAwait(false),
+                .LongCountAsync(i => (i.DocumentId != null && docIds.Contains(i.DocumentId.Value)) || runIds.Contains(i.CalculationRunId), ct).ConfigureAwait(false),
             ApprovalEvents: await db.ApprovalEvents.AsNoTracking()
                 .LongCountAsync(e => docIds.Contains(e.DocumentId), ct).ConfigureAwait(false),
             ApprovalStates: await db.ApprovalStates.AsNoTracking()

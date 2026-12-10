@@ -16,6 +16,10 @@ const files = [
   path.resolve(webRoot, 'src', 'features', 'integration', 'ReclassifyEntitiesModal.tsx'),
   path.resolve(webRoot, 'src', 'features', 'mapping', 'piafCatalogApi.ts'),
   path.resolve(webRoot, 'src', 'features', 'mapping', 'PiAfCatalogPicker.tsx'),
+  // PI-FLOW-B (D-600): «Показати ланцюг» і збір у графі.
+  path.resolve(webRoot, 'src', 'features', 'reportDatasets', 'ColumnChainModal.tsx'),
+  path.resolve(webRoot, 'src', 'features', 'dependencyGraph', 'CollectedBlock.tsx'),
+  path.resolve(webRoot, 'src', 'pages', 'admin', 'ReportDatasetEditorPage.tsx'),
 ];
 
 const used = new Set<string>();
@@ -44,6 +48,14 @@ describe('PI-FLOW-A: ключі каталогу рядків у сіді', () =
     for (const key of ['piflow.truncated', 'piflow.addTemplateFirst', 'piflow.reclassifyButton', 'piflow.reasonConflict']) {
       expect(used.has(key), key).toBe(true);
       expect(ui2.includes(`N'${key}'`), key).toBe(true);
+    }
+  });
+
+  it('ключі ланцюга (D-600) лежать у PIFLOW-chain.sql і їх просить код', () => {
+    const chain = readFileSync(path.join(seedDir, 'features', 'PIFLOW-chain.sql'), 'utf8');
+    for (const key of ['piflow.chainButton', 'piflow.chainCollected', 'piflow.chainWrittenBy', 'piflow.graphCollectedItem']) {
+      expect(used.has(key), key).toBe(true);
+      expect(chain.includes(`N'${key}'`), key).toBe(true);
     }
   });
 

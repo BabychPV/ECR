@@ -1,0 +1,90 @@
+-- PIFLOW:chain ── PI-FLOW-B (D-600): збір у графі залежностей і «Показати ланцюг» колонки звітного набору ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'piflow.chainButton', N'en', N'Show chain', 1),
+    (N'piflow.chainButtonHint', N'en', N'Where the values of this column come from: the template column, the methodology that writes it, its inputs, the collection entity and the data source.', 1),
+    (N'piflow.chainTitle', N'en', N'Where column {column} gets its values', 1),
+    (N'piflow.chainFromDraft', N'en', N'Built from the saved draft of the dataset.', 1),
+    (N'piflow.chainFromPublished', N'en', N'Built from the published revision of the dataset.', 1),
+    (N'piflow.chainUnsaved', N'en', N'Unsaved changes on the screen are not included.', 1),
+    (N'piflow.chainLoading', N'en', N'Tracing the chain…', 1),
+    (N'piflow.chainBranch', N'en', N'Source {ordinal}: {template} › {sheet} › {table}', 1),
+    (N'piflow.chainConstant', N'en', N'A constant value in this source: {value}', 1),
+    (N'piflow.chainService', N'en', N'A service value of the row in this source: {value}', 1),
+    (N'piflow.chainEmpty', N'en', N'Empty in this source.', 1),
+    (N'piflow.chainJoined', N'en', N'Taken from a joined view ({kind}); its origin is not traced here.', 1),
+    (N'piflow.chainColumn', N'en', N'Template column {column}', 1),
+    (N'piflow.chainNotFound', N'en', N'Not a column of the template table (a service column of the view).', 1),
+    (N'piflow.chainManual', N'en', N'Entered in the document: no collection and no methodology writes this column.', 1),
+    (N'piflow.chainCollected', N'en', N'Collected from {source}: {entity}, field {field}', 1),
+    (N'piflow.chainMethodologyBadge', N'en', N'Methodology', 1),
+    (N'piflow.chainWrittenBy', N'en', N'Calculated by {methodology} (output {output})', 1),
+    (N'piflow.chainReads', N'en', N'Reads {field}', 1),
+    (N'piflow.chainInputEntered', N'en', N'Reads {field} — entered or calculated in the document', 1),
+    (N'piflow.chainClose', N'en', N'Close', 1),
+    (N'piflow.graphCollected', N'en', N'Collected from sources', 1),
+    (N'piflow.graphCollectedHint', N'en', N'Collection entities (PI and other sources) whose values are written into the tables of this template.', 1),
+    (N'piflow.graphCollectedItem', N'en', N'{source}: {entity}', 1),
+    (N'err.ECR-RDS-0404.column', N'en', N'Report dataset {datasetId} has no column {column}.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'piflow.chainButton', N'ru', N'Показать цепочку'),
+    (N'piflow.chainButton', N'kz', N'Тізбекті көрсету'),
+    (N'piflow.chainButtonHint', N'ru', N'Откуда берутся значения этого столбца: столбец шаблона, методология, которая его пишет, её входы, сущность сбора и источник данных.'),
+    (N'piflow.chainButtonHint', N'kz', N'Осы бағанның мәндері қайдан алынады: үлгі бағаны, оны жазатын әдістеме, оның кірістері, жинау нысаны және деректер көзі.'),
+    (N'piflow.chainTitle', N'ru', N'Откуда берёт значения столбец {column}'),
+    (N'piflow.chainTitle', N'kz', N'{column} бағаны мәндерді қайдан алады'),
+    (N'piflow.chainFromDraft', N'ru', N'Построено по сохранённому черновику набора.'),
+    (N'piflow.chainFromDraft', N'kz', N'Жиынтықтың сақталған жобасы бойынша құрылды.'),
+    (N'piflow.chainFromPublished', N'ru', N'Построено по опубликованной редакции набора.'),
+    (N'piflow.chainFromPublished', N'kz', N'Жиынтықтың жарияланған редакциясы бойынша құрылды.'),
+    (N'piflow.chainUnsaved', N'ru', N'Несохранённые изменения на экране не учтены.'),
+    (N'piflow.chainUnsaved', N'kz', N'Экрандағы сақталмаған өзгерістер ескерілмеген.'),
+    (N'piflow.chainLoading', N'ru', N'Прослеживаем цепочку…'),
+    (N'piflow.chainLoading', N'kz', N'Тізбек анықталуда…'),
+    (N'piflow.chainBranch', N'ru', N'Источник {ordinal}: {template} › {sheet} › {table}'),
+    (N'piflow.chainBranch', N'kz', N'{ordinal}-көз: {template} › {sheet} › {table}'),
+    (N'piflow.chainConstant', N'ru', N'Постоянное значение в этом источнике: {value}'),
+    (N'piflow.chainConstant', N'kz', N'Осы көздегі тұрақты мән: {value}'),
+    (N'piflow.chainService', N'ru', N'Служебное значение строки в этом источнике: {value}'),
+    (N'piflow.chainService', N'kz', N'Осы көздегі жолдың қызметтік мәні: {value}'),
+    (N'piflow.chainEmpty', N'ru', N'В этом источнике пусто.'),
+    (N'piflow.chainEmpty', N'kz', N'Бұл көзде бос.'),
+    (N'piflow.chainJoined', N'ru', N'Берётся из присоединённой вьюхи ({kind}); её происхождение здесь не прослеживается.'),
+    (N'piflow.chainJoined', N'kz', N'Қосылған көріністен алынады ({kind}); оның шығу тегі мұнда қадағаланбайды.'),
+    (N'piflow.chainColumn', N'ru', N'Столбец шаблона {column}'),
+    (N'piflow.chainColumn', N'kz', N'Үлгі бағаны {column}'),
+    (N'piflow.chainNotFound', N'ru', N'Это не столбец таблицы шаблона (служебный столбец вьюхи).'),
+    (N'piflow.chainNotFound', N'kz', N'Бұл үлгі кестесінің бағаны емес (көріністің қызметтік бағаны).'),
+    (N'piflow.chainManual', N'ru', N'Вводится в документе: ни сбор, ни методология этот столбец не пишут.'),
+    (N'piflow.chainManual', N'kz', N'Құжатта енгізіледі: бұл бағанды жинау да, әдістеме де жазбайды.'),
+    (N'piflow.chainCollected', N'ru', N'Собирается из {source}: {entity}, поле {field}'),
+    (N'piflow.chainCollected', N'kz', N'{source} көзінен жиналады: {entity}, өріс {field}'),
+    (N'piflow.chainMethodologyBadge', N'ru', N'Методология'),
+    (N'piflow.chainMethodologyBadge', N'kz', N'Әдістеме'),
+    (N'piflow.chainWrittenBy', N'ru', N'Рассчитывается методологией {methodology} (выход {output})'),
+    (N'piflow.chainWrittenBy', N'kz', N'{methodology} әдістемесімен есептеледі ({output} шығысы)'),
+    (N'piflow.chainReads', N'ru', N'Читает {field}'),
+    (N'piflow.chainReads', N'kz', N'{field} оқиды'),
+    (N'piflow.chainInputEntered', N'ru', N'Читает {field} — вводится или рассчитывается в документе'),
+    (N'piflow.chainInputEntered', N'kz', N'{field} оқиды — құжатта енгізіледі немесе есептеледі'),
+    (N'piflow.chainClose', N'ru', N'Закрыть'),
+    (N'piflow.chainClose', N'kz', N'Жабу'),
+    (N'piflow.graphCollected', N'ru', N'Собирается из источников'),
+    (N'piflow.graphCollected', N'kz', N'Көздерден жиналады'),
+    (N'piflow.graphCollectedHint', N'ru', N'Сущности сбора (PI и другие источники), значения которых пишутся в таблицы этого шаблона.'),
+    (N'piflow.graphCollectedHint', N'kz', N'Мәндері осы үлгінің кестелеріне жазылатын жинау нысандары (PI және басқа көздер).'),
+    (N'piflow.graphCollectedItem', N'ru', N'{source}: {entity}'),
+    (N'piflow.graphCollectedItem', N'kz', N'{source}: {entity}'),
+    (N'err.ECR-RDS-0404.column', N'ru', N'В отчётном наборе {datasetId} нет столбца {column}.'),
+    (N'err.ECR-RDS-0404.column', N'kz', N'{datasetId} есептік жиынтығында {column} бағаны жоқ.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIFLOW:chain ── кінець секції ──

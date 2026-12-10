@@ -588,7 +588,13 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new FixedClock(Now)));
             var runId = await store.StartRunAsync(subjectId, 202602, UserId, Now, CancellationToken.None);
             var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(versionId, null, "Y", 1.5m, unitId)], []);
-            Assert.True(await store.CompleteRunAsync(runId, subjectId, 202602, [output], 1, null, Now, CancellationToken.None));
+            // ✎ fx-calc-subject-followups AC-7: відхилений рядок — рядок calc.CalculationIssue під обмеженим логіном.
+            Assert.Equal(
+                Application.Ports.CalcSubjectCompleteOutcome.Written,
+                await store.CompleteRunAsync(
+                    runId, subjectId, 202602, [output], 1, [new Application.Ports.CalcSubjectRejection("EF2", "row.V < 0", 2)], null, null, Now,
+                    CancellationToken.None));
+            Assert.Equal(1, await db.CalculationIssues.CountAsync(i => i.CalculationRunId == runId && i.CalcSubjectId == subjectId));
             Assert.Equal(
                 Application.Ports.CalcSubjectApproveOutcome.Approved,
                 await store.ApproveAsync(subjectId, 202602, UserId, Now, CancellationToken.None));

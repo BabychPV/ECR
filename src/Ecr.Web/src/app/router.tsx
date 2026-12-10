@@ -16,6 +16,7 @@ import {
   DependencyGraphPage,
   DocumentPage,
   DocumentsPage,
+  FlaringPage,
   GasCompositionPage,
   HealthPage,
   JobsPage,
@@ -641,6 +642,11 @@ export const router = createBrowserRouter(withRootErrorElement([
             path: relativePath(routes.adminGasComposition, 'admin'),
             element: guarded(routes.adminGasComposition.handle, <GasCompositionPage />),
             handle: routes.adminGasComposition.handle,
+          },
+          {
+            path: relativePath(routes.adminFlaring, 'admin'),
+            element: guarded(routes.adminFlaring.handle, <FlaringPage />),
+            handle: routes.adminFlaring.handle,
           },
           {
             path: relativePath(routes.adminConsistency, 'admin'),

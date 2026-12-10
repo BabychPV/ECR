@@ -35,7 +35,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
         var rejected = new List<CalcSubjectRejection>();
 
         var byVersion = request.Rows
-            .Select(r => (Row: r, Version: VersionOn(versions, r.Date ?? request.Bounds.PeriodEnd)))
+            .Select((r, i) => (Row: r, Number: i + 1, Version: VersionOn(versions, r.Date ?? request.Bounds.PeriodEnd)))
             .ToList();
         withoutVersion = byVersion.Count(x => x.Version is null);
 
@@ -76,7 +76,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                     ct)
                 .ConfigureAwait(false);
 
-            foreach (var (row, _) in group)
+            foreach (var (row, number, _) in group)
             {
                 var input = new CalculationInput(descriptor, 0, 0, periodKey, row.Key, row.Arguments);
                 CalculationOutput output;
@@ -88,7 +88,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                 {
                     // ✎ integ-flert-methodologies: відхилений рядок (D-580: немає складу, кейсу, HSE400 місяця…) — без
                     // результату, а не зупинка всього прогону на першому такому рядку.
-                    rejected.Add(new CalcSubjectRejection(row.Key, Reason(error)));
+                    rejected.Add(new CalcSubjectRejection(row.Key, Reason(error), number));
                     outputs.Add(new CalculationOutput(0, row.Key, [], []));
                     continue;
                 }

@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<ReportDatasets.ReportDatasetChecker>(); // звітні набори (вʼюхи rpt.ds_*)
         services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
         services.AddScoped<ReportDatasets.ReportDatasetQueries>();
+        services.AddScoped<ReportDatasets.ReportDatasetColumnChainHandler>(); // PI-FLOW-B (D-600): «Показати ланцюг»
         services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
@@ -592,6 +593,8 @@ public static class DependencyInjection
         services.AddScoped<Integration.CollectFromSourceHandler>();
         services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа
         services.AddScoped<Calculations.Subjects.RunCalcSubjectHandler>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectCompositionSweep>(); // ✎ integ-flert-ui (AC-4)
+        services.AddScoped<Calculations.Subjects.ExportCalcSubjectResultsHandler>(); // ✎ integ-flert-ui: вивантаження «Flaring»
         services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)
         services.AddScoped<Registries.FlaringRegistryLock>(); // DESIGN-sg-flaring §5.7 (C4): замкнені місяці довідників факелів
         services.AddScoped<Integration.GetJobStatusHandler>();

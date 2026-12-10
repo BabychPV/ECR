@@ -2237,6 +2237,10 @@
               "string"
             ]
           },
+          "compositionChanged": {
+            "description": "✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,\nпогоджений лишається як є (екран: «склад змінено після погодження»).",
+            "type": "boolean"
+          },
           "lastRunId": {
             "description": "Останній прогін.",
             "format": "int64",
@@ -2294,6 +2298,10 @@
               "null",
               "string"
             ]
+          },
+          "unitCode": {
+            "description": "✎ integ-flert-ui: код одиниці для екрана.",
+            "type": "string"
           },
           "unitId": {
             "description": "Одиниця.",
@@ -5405,6 +5413,201 @@
           "dataSourceId",
           "dataSourceCode",
           "lookbackDays"
+        ],
+        "type": "object"
+      },
+      "ColumnChainBranchDto": {
+        "description": "Гілка набору (джерело) для обраної колонки.",
+        "properties": {
+          "columns": {
+            "description": "Колонки таблиці шаблону з родоводом.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainColumnDto"
+            },
+            "type": "array"
+          },
+          "joinKind": {
+            "description": "Колонка з приєднаної вʼюхи: вид приєднання (`PermitHeader`, `Registry`, …) або `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "description": "Підпис джерела.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mapKind": {
+            "description": "`column`, `firstNonEmpty`, `constant`, `empty`, `service`.",
+            "type": "string"
+          },
+          "sheetCode": {
+            "description": "Аркуш.",
+            "type": "string"
+          },
+          "sourceOrdinal": {
+            "description": "Номер джерела, з 1.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tableCode": {
+            "description": "Таблиця (для приєднаної таблиці шаблону — вона).",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Шаблон.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Для `constant` — значення, для `service` — службове значення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sourceOrdinal",
+          "label",
+          "templateCode",
+          "sheetCode",
+          "tableCode",
+          "mapKind",
+          "value",
+          "joinKind",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "ColumnChainCollectorDto": {
+        "description": "Хто збирає колонку: джерело → сутність збору → поле джерела.",
+        "properties": {
+          "entityCode": {
+            "description": "Код сутності.",
+            "type": "string"
+          },
+          "entityId": {
+            "description": "Сутність збору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "entityKind": {
+            "description": "Вид сутності (`D-597`).",
+            "type": "string"
+          },
+          "ownerCode": {
+            "description": "Власник сутності (шаблон PI) або `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceCode": {
+            "description": "Код джерела.",
+            "type": "string"
+          },
+          "sourceField": {
+            "description": "Поле (атрибут) джерела, з якого береться значення.",
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "Джерело даних.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceId",
+          "sourceCode",
+          "entityId",
+          "entityKind",
+          "ownerCode",
+          "entityCode",
+          "sourceField"
+        ],
+        "type": "object"
+      },
+      "ColumnChainColumnDto": {
+        "description": "Колонка таблиці шаблону, з якої гілка бере значення.",
+        "properties": {
+          "collectedBy": {
+            "description": "Збір пише в колонку напряму.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainCollectorDto"
+            },
+            "type": "array"
+          },
+          "columnCode": {
+            "description": "Код колонки (стабільної вʼюхи).",
+            "type": "string"
+          },
+          "found": {
+            "description": "Чи є така колонка в таблиці хоч однієї версії шаблону (інакше — службова колонка вʼюхи).",
+            "type": "boolean"
+          },
+          "writtenBy": {
+            "description": "Методології, що пишуть у колонку.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainMethodologyDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "columnCode",
+          "found",
+          "collectedBy",
+          "writtenBy"
+        ],
+        "type": "object"
+      },
+      "ColumnChainInputDto": {
+        "description": "Вхід методології — поле таблиці, яке читає скрипт (`D-568`), і хто його збирає.",
+        "properties": {
+          "collectedBy": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainCollectorDto"
+            },
+            "type": "array"
+          },
+          "fieldCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "collectedBy"
+        ],
+        "type": "object"
+      },
+      "ColumnChainMethodologyDto": {
+        "description": "Методологія, що пише в колонку таблиці (`cfg.CalculationBinding`).",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainInputDto"
+            },
+            "type": "array"
+          },
+          "outputCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "outputCode",
+          "inputs"
         ],
         "type": "object"
       },
@@ -8765,7 +8968,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,\n        `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія).",
+            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,\n        `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія),\n        `collects` (✎ PI-FLOW-B, `D-600`: джерело → сутність збору → шаблон чи довідник).",
             "type": "string"
           },
           "monthMask": {
@@ -8932,14 +9135,28 @@
             "description": "Код.",
             "type": "string"
           },
+          "entityKind": {
+            "description": "Для `sourceEntity`: вид сутності (`D-597`: `Element`, `TemplateAttribute`, …).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "id": {
-            "description": "Id шаблону / довідника / методології.",
+            "description": "Id шаблону / довідника / методології / джерела / сутності (простір Id — свій для кожного виду).",
             "format": "int32",
             "type": "integer"
           },
           "kind": {
-            "description": "`template`, `registry` або `methodology`.",
+            "description": "`template`, `registry`, `methodology`; ✎ PI-FLOW-B (`D-600`): `source` (джерело даних) і\n        `sourceEntity` (сутність збору).",
             "type": "string"
+          },
+          "ownerCode": {
+            "description": "Для `sourceEntity`: код сутності-власника (шаблону PI) або `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -28260,6 +28477,38 @@
         ],
         "type": "object"
       },
+      "ReportDatasetColumnChainDto": {
+        "description": "«Показати ланцюг» колонки звітного набору (PI-FLOW-B, `D-600`): колонка `rpt.ds_*` → колонка таблиці шаблону →\nметодологія, що її пише, → входи методології → сутність збору → джерело.",
+        "properties": {
+          "branches": {
+            "description": "Гілки (джерела набору) у порядку вʼюхи.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainBranchDto"
+            },
+            "type": "array"
+          },
+          "columnCode": {
+            "description": "Колонка набору.",
+            "type": "string"
+          },
+          "datasetId": {
+            "description": "Набір.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fromDraft": {
+            "description": "Ланцюг за чернеткою (як у редакторі), інакше — за діючою редакцією.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "datasetId",
+          "columnCode",
+          "fromDraft",
+          "branches"
+        ],
+        "type": "object"
+      },
       "ReportDatasetColumnKind": {
         "description": "Тип колонки набору — тип, до якого вʼюха явно приводить значення кожного джерела.",
         "enum": [
@@ -44830,6 +45079,76 @@
           }
         },
         "summary": "Перелік суб'єктів і права поточного користувача.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/export": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Період РРРРММ.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Суб'єкт; без нього — усі.",
+            "in": "query",
+            "name": "subjectId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з\n`rpt.v_FlaringResults`.",
         "tags": [
           "CalcSubjects"
         ]
@@ -78481,6 +78800,97 @@
           }
         },
         "summary": "Архівує опублікований набір: вʼюха `rpt.ds_&lt;Код&gt;` прибирається, редакції й журнал лишаються. Якщо вʼюху\nчитає інший обʼєкт бази — 409 зі списком залежних, нічого не змінюється. Право `ReportDataset.Edit`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/column-chain": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код колонки набору.",
+            "in": "query",
+            "name": "column",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetColumnChainDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetColumnChainDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetColumnChainDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "PI-FLOW-B (`D-600`): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,\nщо її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою\nредакцією. Лише метадані; право `ReportDataset.View`.",
         "tags": [
           "ReportDatasets"
         ]

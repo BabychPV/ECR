@@ -137,19 +137,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "CalculationRun",
                 sql: "([ProjectId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([ProjectId] IS NULL AND [CalcSubjectId] IS NOT NULL)");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_CalculationResult_Subject",
-                schema: "calc",
-                table: "CalculationResult",
-                columns: new[] { "PeriodKey", "CalcSubjectId", "CalculationRunId" },
-                filter: "[CalcSubjectId] IS NOT NULL")
-                .Annotation("SqlServer:Include", new[] { "MethodologyVersionId", "SourceRowKey", "OutputCode", "Value", "UnitId", "Kind" });
+            // ✎ fx-calc-subject-followups AC-5 (WINDOW-NEXT р.8): calc.CalculationResult — найбільша таблиця live, а вікно оновлення
+            // тримає її під блокуванням схеми. Тому (1) індекс суб'єкта — ONLINE там, де редакція вміє (Enterprise/Developer/Azure;
+            // на Standard/Express — офлайн, як D463RawDataReadIndexes), і з перевіркою наявності; (2) CHECK власника — WITH NOCHECK:
+            // без скану мільйонів рядків, бо наявні рядки задовольняють його за побудовою (DocumentId був NOT NULL, CalcSubjectId —
+            // нова порожня колонка); нові рядки CHECK перевіряє так само. Довіру обмеженню (is_not_trusted = 0) за бажання
+            // повертає окремий крок поза вікном — CalcSubjectIssues.ValidateOwnerConstraintsSql. Модель і знімок не змінюються.
+            migrationBuilder.Sql(CreateSubjectResultIndexSql(D463RawDataReadIndexes.EngineEditionExpression));
 
-            migrationBuilder.AddCheckConstraint(
-                name: "CK_CRes_Owner",
-                schema: "calc",
-                table: "CalculationResult",
-                sql: "([DocumentId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([DocumentId] IS NULL AND [CalcSubjectId] IS NOT NULL)");
+            // EXEC: в ідемпотентному migration.sql усе йде одним пакетом, і пряме посилання на щойно додану колонку не компілюється.
+            migrationBuilder.Sql("""
+                EXEC(N'ALTER TABLE calc.CalculationResult WITH NOCHECK ADD CONSTRAINT CK_CRes_Owner
+                    CHECK (([DocumentId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([DocumentId] IS NULL AND [CalcSubjectId] IS NOT NULL))');
+                """);
 
             migrationBuilder.CreateIndex(
                 name: "UX_CalcSubject_Code",
@@ -174,6 +174,21 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 principalColumn: "Id",
                 onDelete: ReferentialAction.Restrict);
         }
+
+        /// <summary>T-SQL індексу результатів суб'єкта: ONLINE для редакцій 3/5/8, інакше офлайн; повторно не створює.</summary>
+        /// <param name="engineEdition">Вираз T-SQL типу <c>int</c> (<see cref="D463RawDataReadIndexes.EngineEditionExpression"/> або літерал у тесті).</param>
+        /// <returns>Текст T-SQL.</returns>
+        public static string CreateSubjectResultIndexSql(string engineEdition)
+            => $"""
+                DECLARE @csEdition int = {engineEdition};
+                DECLARE @csCreate nvarchar(max) =
+                      N'CREATE NONCLUSTERED INDEX IX_CalculationResult_Subject ON calc.CalculationResult (PeriodKey, CalcSubjectId, CalculationRunId) '
+                    + N'INCLUDE (MethodologyVersionId, SourceRowKey, OutputCode, Value, UnitId, Kind) WHERE [CalcSubjectId] IS NOT NULL'
+                    + CASE WHEN @csEdition IN (3, 5, 8) THEN N' WITH (ONLINE = ON)' ELSE N'' END
+                    + N';';
+                IF INDEXPROPERTY(OBJECT_ID(N'calc.CalculationResult'), N'IX_CalculationResult_Subject', 'IndexID') IS NULL
+                    EXEC sys.sp_executesql @csCreate;
+                """;
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

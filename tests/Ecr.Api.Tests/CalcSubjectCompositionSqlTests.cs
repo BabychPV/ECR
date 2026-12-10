@@ -1,0 +1,387 @@
+using Ecr.Application;
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Calculations;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Scripting;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.5–4.6) на РЕАЛЬНОМУ SQL Server: перерахунок розрахунку-суб'єкта за
+/// зміною складу (AC-4, A→B без ручних кроків: правка довідника → прохід штампів → прогін → нове число; погоджений період
+/// незмінний — AC-3) і експорт із <c>rpt.v_FlaringResults</c>.
+/// </summary>
+/// <remarks>
+/// Дані — вигадані (правило власника 10.12): довідник <c>CSX_*</c>, вихід <c>Y = Volume × FACTOR</c>, періоди 2097xx.
+/// Довідник читає скрипт (<c>REGFIELD(REGFIND(…))</c>); ребро «версія → довідник» — <c>cfg.RegistryUse</c>, як його пише
+/// <c>ScriptMaterializer</c> при публікації. Правка значення — разом із <c>BumpDataRevision</c>, як у <c>RegistryEntryWriter</c>.
+/// Мутаційні докази (локально, не комітити): (1) у <see cref="CalcSubjectCompositionSweep"/> не порівнювати штамп (ставити
+/// кожен відкритий) — червоніє <see cref="Свіжий_період_не_ставиться_повторно"/>; (2) ставити й погоджені — червоніє
+/// <see cref="Зміна_складу_перераховує_відкритий_період_сама__погоджений_не_чіпає"/>; (3) <c>CompleteRunAsync</c> не пише
+/// штамп — червоніють обидва.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Now = new(2097, 3, 10, 9, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task Зміна_складу_перераховує_відкритий_період_сама__погоджений_не_чіпає()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m), Row("EF2", 5m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        Assert.Equal(["EF1|20", "EF2|10"], await CurrentShapeAsync(f, 209703));
+
+        // A: нова версія складу — значення довідника змінено, ревізія даних піднялась (як пише RegistryEntryWriter).
+        await SetFactorAsync(f, 3m);
+
+        // Прохід штампів (розклад кожні 10 хв або постановка з екрана складу) — без жодної дії людини.
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((1, 1, 0), (sweep.Queued, sweep.ApprovedChanged, sweep.Failed));
+        var request = Assert.Single(queued);
+        Assert.Equal((f.SubjectId, 209703, (int?)null), (request.SubjectId, request.PeriodKey, request.UserId));
+
+        // Поставлену задачу виконує черга — тим самим обробником, що й кнопка «Перерахувати».
+        await RunAsync(f, request.PeriodKey, userId: null);
+
+        // B: числа відкритого періоду — на новому складі; погоджений — незмінний.
+        Assert.Equal(["EF1|30", "EF2|15"], await CurrentShapeAsync(f, 209703));
+        Assert.Equal(["EF1|20", "EF2|10"], await CurrentShapeAsync(f, 209704));
+
+        // Після перерахунку відкритий свіжий; погоджений лишається «склад змінено після погодження».
+        queued.Clear();
+        var again = await SweepAsync(f, queued);
+        Assert.Equal((0, 1), (again.Queued, again.ApprovedChanged));
+        Assert.Empty(queued);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task Свіжий_період_не_ставиться_повторно()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209705);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var period = await db.CalcSubjectPeriods.AsNoTracking().SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209705);
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+            Assert.Equal(await store.CompositionStampAsync(f.SubjectId, default), period.CompositionStamp);
+            Assert.Equal(64, period.CompositionStamp!.Length);
+        }
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal(0, sweep.Queued);
+        Assert.Empty(queued);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1100 №1: періоди, пораховані до штампів (<c>CompositionStamp = NULL</c>), після викатки — не «склад змінено»:
+    /// прохід не ставить відкритий на перерахунок і не позначає погоджений, а ставить обом вихідний штамп; наступна правка
+    /// складу вже видна. ⛔ Доказ: прибрати гілку <c>CompositionStamp is null</c> у проході — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task Період_без_штампа_отримує_вихідний_штамп_без_перерахунку()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209707);
+        await RunAsync(f, 209708);
+        await ApproveAsync(f, 209708);
+        await using (var db = f.Builder.CreateContext())
+        {
+            // Як після викатки: прогони до цієї гілки штампа не писали.
+            await db.CalcSubjectPeriods.Where(p => p.CalcSubjectId == f.SubjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.CompositionStamp, (string?)null));
+        }
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((0, 0), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Empty(queued);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+            var stamp = await store.CompositionStampAsync(f.SubjectId, default);
+            Assert.All(await store.ListPeriodsAsync(f.SubjectId, default), p => Assert.Equal(stamp, p.CompositionStamp));
+        }
+
+        // Наступна правка складу — уже зміна: відкритий ставиться, погоджений лічиться.
+        await SetFactorAsync(f, 3m);
+        var after = await SweepAsync(f, queued);
+        Assert.Equal((1, 1), (after.Queued, after.ApprovedChanged));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1100 №2: прогін, що впав на поточному складі, не ставиться знову кожні 10 хв; нова правка складу — ставиться.
+    /// ⛔ Доказ: прибрати перевірку <c>FailedAttemptStampAsync</c> у проході — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Прогін_що_впав_на_тому_самому_складі_не_ставиться_знову()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209709);
+        await SetFactorAsync(f, 3m);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+
+        // Поставлений прогін падає (джерело недоступне) — штамп періоду лишається старим.
+        f.Source.Fail = true;
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209709, userId: null));
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209709));
+
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+        Assert.Empty(queued);
+
+        // Новий склад — нова спроба.
+        f.Source.Fail = false;
+        await SetFactorAsync(f, 4m);
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Експорт_читає_rpt_v_FlaringResults__лише_актуальний_прогін_і_фільтр_суб_єкта()
+    {
+        var a = await ArrangeAsync(factor: 2m);
+        var b = await ArrangeAsync(factor: 1m);
+        a.Source.Rows = [Row("EF1", 10m)];
+        b.Source.Rows = [Row("EF9", 4m)];
+        await RunAsync(a, 209706);
+        a.Source.Rows = [Row("EF1", 7m), Row("EF2", 1m)];
+        await RunAsync(a, 209706);   // заміняє перший: у виді — лише другий прогін
+        await RunAsync(b, 209706);
+        await ApproveAsync(b, 209706);
+
+        await using var db = a.Builder.CreateContext();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+
+        var onlyA = await store.ReadExportAsync(209706, a.SubjectId, 100, default);
+        Assert.Equal(
+            [$"{a.Code}|EF1|Y|14|Open", $"{a.Code}|EF2|Y|2|Open"],
+            onlyA.Select(r => $"{r.SubjectCode}|{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}|{r.PeriodStatus}").ToList());
+        Assert.All(onlyA, r => Assert.Equal(a.UnitCode, r.UnitCode));
+
+        var all = await store.ReadExportAsync(209706, null, 100, default);
+        Assert.Contains(all, r => r.SubjectCode == b.Code && r.SourceRowKey == "EF9" && r.Value == 4m && r.PeriodStatus == "Approved");
+        Assert.Equal(3, all.Count(r => r.SubjectCode == a.Code || r.SubjectCode == b.Code));
+
+        // Стеля — у запиті, а не після читання.
+        Assert.Single(await store.ReadExportAsync(209706, a.SubjectId, 1, default));
+    }
+
+    // ─── Допоміжне ────────────────────────────────────────────────────────────
+
+    private sealed record Fixture(
+        TestDocumentBuilder Builder, int SubjectId, string Code, int RegistryId, long EntryId, int FieldId, string UnitCode, FakeTableSource Source);
+
+    private async Task<Fixture> ArrangeAsync(decimal factor)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using var db = builder.CreateContext();
+
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => new { u.Id, u.Code }).FirstAsync();
+
+        // Вигаданий довідник складу: запис C1 з числовим полем FACTOR.
+        var registry = new RegistryDef(EcrCode.Create("CSX_" + tag), Name("composition"), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        var field = new RegistryFieldDef(registry.Id, EcrCode.Create("FACTOR"), Name("factor"), CellDataType.Decimal, 1);
+        db.RegistryFieldDefs.Add(field);
+        var entry = new RegistryEntry(registry.Id, EcrCode.Create("C1"), Name("c1"), 1, Now);
+        entry.SetOrdinal(1);
+        db.RegistryEntries.Add(entry);
+        await db.SaveChangesAsync();
+        var value = new RegistryValue(entry.Id, field.Id);
+        value.Set(CellDataType.Decimal, factor, null);
+        db.RegistryValues.Add(value);
+
+        var methodology = new Methodology(EcrCode.Create("CSC_" + tag), Name("subject"));
+        db.Methodologies.Add(methodology);
+        var source = new DataSource(EcrCode.Create("SRC_" + tag), Name("source"), ExternalTransport.Sql, "sql://test", "secret-" + tag);
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var text = $"rows from FLERT;\nvar factor = REGFIELD(REGFIND(\"CSX_{tag}\", \"C1\"), \"FACTOR\");\noutput Y: kg = row.Volume * factor;";
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        version.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+        version.SetScript(text, ScriptCompiler.Hash(text));
+        version.Publish(2, "test", new DateOnly(2097, 1, 1), testsPassed: true, Now);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+
+        var output = new MethodologyOutput(version.Id, EcrCode.Create("Y"), unit.Id, 1);
+        output.SetPerSubstance(false);
+        db.MethodologyOutputs.Add(output);
+
+        // Ребро «версія читає довідник» — як ScriptMaterializer.ReplaceRegistryUsesAsync при публікації.
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "script", registry.Id, fieldPath: null));
+
+        var code = "FLERT_TEST_" + tag;
+        var subject = new CalcSubject(
+            code, "Test " + tag, source.Id,
+            "SELECT EFID, StartTime, Volume FROM t WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd",
+            "EFID", "StartTime", methodology.Id, CalcSubjectGrain.Event);
+        db.CalcSubjects.Add(subject);
+        await db.SaveChangesAsync();
+
+        return new Fixture(builder, subject.Id, code, registry.Id, entry.Id, field.Id, unit.Code, new FakeTableSource());
+    }
+
+    private static async Task SetFactorAsync(Fixture f, decimal factor)
+    {
+        await using var db = f.Builder.CreateContext();
+        var value = await db.RegistryValues.SingleAsync(v => v.RegistryEntryId == f.EntryId && v.RegistryFieldDefId == f.FieldId);
+        value.Set(CellDataType.Decimal, factor, null);
+        var registry = await db.RegistryDefs.SingleAsync(r => r.Id == f.RegistryId);
+        registry.BumpDataRevision();
+        await db.SaveChangesAsync();
+    }
+
+    private static object?[] Row(string efid, decimal volume) => [efid, new DateTime(2097, 3, 5, 10, 0, 0), volume];
+
+    private async Task RunAsync(Fixture f, int periodKey, int? userId = 7)
+    {
+        f.Source.Month = periodKey % 100;
+        await using var provider = Provider(f.Source, Substitute.For<IBackgroundJobScheduler>());
+        await using var scope = provider.CreateAsyncScope();
+        _ = await scope.ServiceProvider.GetRequiredService<RunCalcSubjectHandler>()
+            .RunAsync(f.SubjectId, periodKey, userId, CancellationToken.None);
+    }
+
+    private async Task<CalcSubjectSweepResult> SweepAsync(Fixture f, List<CalcSubjectRunRequest> queued)
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
+            .ReturnsForAnyArgs(call =>
+            {
+                var request = (CalcSubjectRunRequest)call.ArgAt<object?>(1)!;
+                Assert.Equal(CalcSubjectService.TargetKey(request.SubjectId, request.PeriodKey), call.ArgAt<string>(0));
+
+                // Прохід бачить усі суб'єкти спільної тестової бази — беремо лише свій.
+                if (request.SubjectId == f.SubjectId)
+                {
+                    queued.Add(request);
+                }
+
+                return "job-" + request.PeriodKey;
+            });
+
+        await using var provider = Provider(f.Source, jobs);
+        await using var scope = provider.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<CalcSubjectCompositionSweep>().RunAsync(CancellationToken.None);
+
+        // Лічильники — лише свого суб'єкта: прохід бачить і суб'єкти інших тестів спільної бази.
+        await using var db = f.Builder.CreateContext();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        var stamp = await store.CompositionStampAsync(f.SubjectId, default);
+        var approvedChanged = (await store.ListPeriodsAsync(f.SubjectId, default))
+            .Count(p => p.Status == CalcSubjectPeriodStatus.Approved && p.LastRunId is not null && p.CompositionStamp != stamp);
+        Assert.Equal(0, result.Failed);
+        return new CalcSubjectSweepResult(queued.Count, approvedChanged, result.Failed, result.FirstError);
+    }
+
+    private async Task ApproveAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        Assert.Equal(CalcSubjectApproveOutcome.Approved, await store.ApproveAsync(f.SubjectId, periodKey, 7, Now, default));
+    }
+
+    private static async Task<List<string>> CurrentShapeAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var rows = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
+            .ReadResultsAsync(f.SubjectId, periodKey, 100, default);
+        return [.. rows.Select(r => $"{r.SourceRowKey}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+    }
+
+    private ServiceProvider Provider(FakeTableSource source, IBackgroundJobScheduler jobs)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEcrInfrastructure(configuration);
+        services.AddEcrCalculations();
+        services.AddEcrApplication();
+        services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
+        services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(Now));
+        services.AddScoped(_ => jobs);
+        services.AddSingleton<IExternalTableSource>(source);
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+    }
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    /// <summary>Джерело-фейк SQL: віддає задані рядки (дата — у місяці прогону).</summary>
+    private sealed class FakeTableSource : IExternalTableSource
+    {
+        public IReadOnlyList<object?[]> Rows { get; set; } = [];
+
+        public int Month { get; set; } = 3;
+
+        /// <summary>Джерело недоступне: прогін падає (огляд #1100 №2).</summary>
+        public bool Fail { get; set; }
+
+        public ExternalTransport Transport => ExternalTransport.Sql;
+
+        public Task<ExternalTable> ReadTableAsync(
+            int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
+            => ReadTableAsync(dataSourceId, queryKey, fallbackQuery, new Dictionary<string, object?>(), maxRows, ct);
+
+        public Task<ExternalTable> ReadTableAsync(
+            int dataSourceId,
+            string queryKey,
+            string? fallbackQuery,
+            IReadOnlyDictionary<string, object?> parameters,
+            int maxRows,
+            CancellationToken ct)
+            => Fail
+                ? throw new InvalidOperationException("source unavailable (test)")
+                : Task.FromResult(new ExternalTable(
+                ["EFID", "StartTime", "Volume"],
+                [.. Rows.Select(r => (IReadOnlyList<object?>)new object?[] { r[0], new DateTime(2097, Month, 5, 10, 0, 0), r[2] })],
+                false));
+    }
+}

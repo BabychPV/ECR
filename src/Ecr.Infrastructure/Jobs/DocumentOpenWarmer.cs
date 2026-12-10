@@ -363,7 +363,8 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
 
         var db = sp.GetRequiredService<EcrDbContext>();
         var hot = await db.CalculationIssues.AsNoTracking()
-            .GroupBy(i => new { i.DocumentId, i.PeriodKey })
+            .Where(i => i.DocumentId != null)
+            .GroupBy(i => new { DocumentId = i.DocumentId!.Value, i.PeriodKey })
             .Select(g => new { g.Key.DocumentId, g.Key.PeriodKey, Rows = g.Count() })
             .OrderByDescending(x => x.Rows)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);

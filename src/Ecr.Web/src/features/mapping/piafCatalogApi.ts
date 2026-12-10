@@ -227,3 +227,24 @@ export function catalogLabel(item: SourceCatalogItem): string {
 export function catalogValueOf(item: SourceCatalogItem): string {
   return item.path !== null && item.path.length > 0 ? item.path : item.code;
 }
+
+const EntityKinds: ReadonlySet<string> = new Set<CatalogKind>([
+  'ElementTemplate',
+  'TemplateAttribute',
+  'TemplateView',
+  'EventTemplate',
+  'Element',
+  'Attribute',
+  'EventTemplateAttribute',
+  'Unclassified',
+]);
+
+/**
+ * PI-FLOW-B (`D-600`): підпис збереженої сутності збору — «вид · власник › код» (власника немає — «вид · код»). Невідомий
+ * вид читається як елемент (так було до `D-597`).
+ */
+export function sourceEntityLabel(kind: string | null | undefined, ownerCode: string | null | undefined, code: string): string {
+  const label = catalogKindLabel(kind !== null && kind !== undefined && EntityKinds.has(kind) ? (kind as CatalogKind) : 'Element');
+
+  return ownerCode !== null && ownerCode !== undefined && ownerCode.length > 0 ? `${label} · ${ownerCode} › ${code}` : `${label} · ${code}`;
+}
