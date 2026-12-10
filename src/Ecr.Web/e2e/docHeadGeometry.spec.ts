@@ -74,6 +74,37 @@ async function signedIn(browser: Browser, userName: string, password: string): P
   return context;
 }
 
+const HeaderValues: Record<string, string> = {
+  Area: 'Island Northern Terminal Extension Block 7',
+  Facility: 'Stationary Equipment Compressor Station Alpha',
+  Unit: 'Gas Processing Unit 12',
+};
+
+/** Довгі значення шапки (після подань: збереження шапки ставить документ на перерахунок, а він блокує подання). */
+async function fillHeader(request: APIRequestContext, documentId: number): Promise<void> {
+  const header = await ok<{ version: string }>(await request.get(`/api/v1/documents/${String(documentId)}/header`), 'шапка');
+  await ok(
+    await request.patch(`/api/v1/documents/${String(documentId)}/header`, {
+      data: { fields: Object.entries(HeaderValues).map(([code, value]) => ({ code, isEmpty: false, value })), baseVersion: header.version },
+    }),
+    'значення шапки',
+  );
+}
+
+/** Подання/затвердження: збереження шапки ставить документ на перерахунок, а той блокує подання («try again in a minute») - чекаємо. */
+async function postRetry(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const response = await request.post(url, { data });
+    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) {
+      await ok(response, what);
+
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error(`${what}: документ усе ще перераховується`);
+}
+
 /** Шаблон (рік — `YearWithMonthColumns`, інакше місячний), проєкт минулого року, документ; таблиці всіх 12 місяців створено. */
 async function arrangeDocument(
   request: APIRequestContext,
@@ -123,6 +154,18 @@ async function arrangeDocument(
   for (const [code, body] of columns) {
     await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець T1.${code}`);
   }
+  // ✎ fx-doc-header-overlap: довгий підсумок згорнутої шапки («Document header · Area Island …») - випадок людини (live b62).
+  const headerValues = HeaderValues;
+  let headerOrdinal = 0;
+  for (const code of Object.keys(headerValues)) {
+    await ok(
+      await request.put(`${base}/header-fields/${code}`, {
+        data: { labelL10n: { en: code }, ordinal: headerOrdinal, dataType: 'String', isRequired: false, lookupRegistryDefId: null, lookupFilter: null, unitId: null, defaultValue: null },
+      }),
+      `поле шапки ${code}`,
+    );
+    headerOrdinal += 1;
+  }
   await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: геометрія шапки документа' } }), 'публікація');
 
   const policy = await ok<{ id: number }>(
@@ -151,6 +194,7 @@ async function arrangeDocument(
     }),
     'документ',
   );
+  await fillHeader(request, document.documentId);
   for (let m = 1; m <= 12; m += 1) {
     await ok(await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(year * 100 + m)}`), `таблиці ${String(m)}`);
   }
@@ -171,22 +215,16 @@ async function arrange(browser: Browser, request: APIRequestContext): Promise<Ar
   const project = { projectId: yearDoc.projectId };
   const sheetDefId = yearDoc.sheetDefId;
   for (const m of [1, 2]) {
-    await ok(
-      await request.post(`/api/v1/documents/${String(monthDoc.documentId)}/submit`, { data: { sheetDefId: monthDoc.sheetDefId, periodKey: year * 100 + m } }),
-      `подання місячного документа ${String(m)}`,
-    );
+    await postRetry(request, `/api/v1/documents/${String(monthDoc.documentId)}/submit`, { sheetDefId: monthDoc.sheetDefId, periodKey: year * 100 + m }, `подання місячного документа ${String(m)}`);
   }
   const docApi = `/api/v1/documents/${String(document.documentId)}`;
 
   // Стани місяців: Jan — Approved, Feb — Submitted, Mar — Rejected (повернуто з причиною).
   for (const m of [1, 2, 3]) {
-    await ok(await request.post(`${docApi}/submit`, { data: { sheetDefId, periodKey: year * 100 + m } }), `подання ${String(m)}`);
+    await postRetry(request, `${docApi}/submit`, { sheetDefId, periodKey: year * 100 + m }, `подання ${String(m)}`);
   }
-  await ok(await request.post(`${docApi}/approve`, { data: { sheetDefId, periodKey: year * 100 + 1, approved: true, reason: null } }), 'затвердження січня');
-  await ok(
-    await request.post(`${docApi}/approve`, { data: { sheetDefId, periodKey: year * 100 + 3, approved: false, reason: 'e2e: виправити березень' } }),
-    'повернення березня',
-  );
+  await postRetry(request, `${docApi}/approve`, { sheetDefId, periodKey: year * 100 + 1, approved: true, reason: null }, 'затвердження січня');
+  await postRetry(request, `${docApi}/approve`, { sheetDefId, periodKey: year * 100 + 3, approved: false, reason: 'e2e: виправити березень' }, 'повернення березня');
 
   // Власник: роль без права погодження, грант `Submit` на цей проєкт.
   const roleCode = `E2EHeadOwner${stamp}`;
@@ -283,6 +321,80 @@ async function clippedActions(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * ✎ fx-doc-header-overlap (людина 10.12, live b62, ~1730 px): рядок рішення («Your decision … Open issues»), легенда статусів,
+ * згорнута «Document header», лічильник проблем, Discussion/History і смужка місяців — прямокутники НЕ перетинаються, а
+ * «Open issues» не обрізано всередині рядка рішення. Повертає перелік проблем (порожній — усе на своїх місцях).
+ */
+async function headOverlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const parts: [string, Element][] = [];
+    const add = (name: string, selector: string, root: ParentNode = document): void => {
+      Array.from(root.querySelectorAll(selector)).forEach((element, index) => parts.push([index === 0 ? name : `${name}#${String(index)}`, element]));
+    };
+    add('decision line', '[data-testid="document-next-step"]');
+    add('legend', '[data-testid="document-month-legend"]');
+    add('Document header toggle', '[data-testid="document-header-toggle"]');
+    add('month strip', '[data-testid="document-month-strip"]');
+    add('facts', '[data-testid="document-facts"]');
+    add('actions', '[data-testid="document-actions"]');
+    const triggers = document.querySelector('[data-inspector-triggers]');
+    if (triggers !== null) Array.from(triggers.querySelectorAll('button')).forEach((button, i) => parts.push([`inspector button ${String(i)} «${(button.textContent ?? '').trim().slice(0, 24)}»`, button]));
+
+    const rects = parts
+      .map(([name, element]) => ({ name, element, rect: element.getBoundingClientRect() }))
+      .filter((entry) => entry.rect.width > 0 && entry.rect.height > 0);
+    const problems: string[] = [];
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i];
+        const b = rects[j];
+        if (a === undefined || b === undefined) continue;
+        // Вкладені (рядок дій у блоці тощо) не рахуються: перетином є лише взаємне накладання сусідів.
+        if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+        const dx = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+        const dy = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+        if (dx > 1 && dy > 1) problems.push(`«${a.name}» перетинає «${b.name}» (${dx.toFixed(0)}×${dy.toFixed(0)} px)`);
+      }
+    }
+    // Кожна частина лишається всередині свого ряду (смужка місяців не виходить за ряд «facts», кнопки — за ряд «Next step»).
+    for (const [rowSelector, partSelectors] of [
+      ['[data-testid="document-facts-row"]', ['[data-testid="document-month-strip"]', '[data-testid="document-facts"]']],
+      ['[data-testid="document-next-row"]', ['[data-testid="document-head-tools"]', '[data-testid="document-month-legend"]', '[data-testid="document-next-step"]']],
+    ] as const) {
+      const row = document.querySelector(rowSelector);
+      if (row === null) continue;
+      const r = row.getBoundingClientRect();
+      for (const selector of partSelectors) {
+        const part = document.querySelector(selector);
+        if (part === null) continue;
+        const p = part.getBoundingClientRect();
+        if (p.width > 0 && (p.right > r.right + 1 || p.left < r.left - 1 || p.bottom > r.bottom + 1 || p.top < r.top - 1)) {
+          problems.push(`${selector} виходить за свій ряд ${rowSelector}`);
+        }
+      }
+    }
+    // Праворуч від відкритого інспектора нічого не лишається: смужка місяців і кнопки — у видимій області (переносяться, не виходять).
+    const aside = document.querySelector('aside.ecr-insp');
+    // Від 1181 px інспектор СТИСКАЄ робочу область (inspector.css); нижче - шар поверх неї, тож межа - вікно.
+    const limit = aside === null || document.documentElement.clientWidth <= 1180 ? document.documentElement.clientWidth : aside.getBoundingClientRect().left;
+    for (const selector of ['[data-testid="document-month-strip"]', '[data-testid="document-head-tools"]', '[data-testid="document-next-step"]']) {
+      const part = document.querySelector(selector);
+      if (part === null) continue;
+      const p = part.getBoundingClientRect();
+      if (p.width > 0 && p.right > limit + 1) problems.push(`${selector} виходить за видиму область (${p.right.toFixed(0)} > ${limit.toFixed(0)})`);
+    }
+    const step = document.querySelector('[data-testid="document-next-step"]');
+    const link = document.querySelector('[data-testid="document-next-step-issues"]');
+    if (step !== null && link !== null) {
+      const s = step.getBoundingClientRect();
+      const l = link.getBoundingClientRect();
+      if (l.right > s.right + 0.5 || l.left < s.left - 0.5) problems.push('«Open issues» виходить за рядок рішення (обрізано)');
+    }
+    return problems;
+  });
+}
+
 async function setLanguage(page: Page, language: string | null): Promise<void> {
   const response =
     language === null
@@ -324,6 +436,7 @@ async function openDocument(page: Page, arranged: Arranged): Promise<void> {
 let arranged: Arranged;
 
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
   const admin = await signedIn(browser, Admin.userName, Admin.password);
   try {
     arranged = await arrange(browser, admin.request);
@@ -394,6 +507,43 @@ for (const role of ['approver', 'owner'] as const) {
           await strip.locator(`[data-action-month="${String(arranged.year * 100 + m)}"]`).click();
           await page.waitForTimeout(400);
           await shots(page, `${role}-${String(size.width)}-m${String(m).padStart(2, '0')}`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const role of ['approver', 'owner'] as const) {
+  test(`docHeadGeometry: ${role} — header parts do not overlap at 1366, 1600, 1730 and at 125%/150% zoom (1280, 1093, 1067, 911 CSS px), inspector closed and open (fx-doc-header-overlap)`, async ({ browser }) => {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      // Розмір тексту (налаштування «Text size»: звичайний / extra large) - людина 10.12: «текст більший» - теж без накладання.
+      for (const textSize of ['normal', 'xlarge'] as const) {
+        for (const width of [1366, 1600, 1730, 1280, 1093, 1067, 911]) {
+          await page.setViewportSize({ width, height: 900 });
+          await openDocument(page, arranged);
+          const aside = page.locator('aside.ecr-insp');
+          const issues = page.locator('[data-inspector-issues]');
+          // Інспектор міг лишитись відкритим з попереднього проходу - закриваємо (клік DOM-ом: вузьке вікно).
+          if ((await aside.count()) > 0) await issues.evaluate((element) => (element as HTMLElement).click());
+          await expect(aside).toHaveCount(0, { timeout: 15_000 });
+          if (textSize === 'xlarge') await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+          const where = `${role} ${String(width)} текст ${textSize}`;
+          for (const month of [2, 3]) {
+            await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(arranged.year * 100 + month)}"]`).click();
+            await page.waitForTimeout(400);
+            expect.soft(await headOverlaps(page), `${where}, місяць ${String(month)}, інспектор закрито`).toEqual([]);
+          }
+          await shots(page, `overlap-${role}-${String(width)}-${textSize}-closed`);
+          await issues.evaluate((element) => (element as HTMLElement).click());
+          await expect(aside).toBeVisible({ timeout: 15_000 });
+          await page.waitForTimeout(600);
+          expect.soft(await headOverlaps(page), `${where}, відкрито Issues`).toEqual([]);
+          await shots(page, `overlap-${role}-${String(width)}-${textSize}-issues`);
         }
       }
     } finally {
