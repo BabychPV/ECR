@@ -31,6 +31,10 @@ public sealed partial class FlertReadOnlyAdapterTests
         "src/Ecr.Application/Ports/IExternalTableSource.cs",
         "src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs",
         "src/Ecr.Application/Registries/Flert/FlertCompositionMapping.cs",
+
+        // ✎ integ-calc-pi-1: таблиця з вʼюхи PI SQL Client для потоків розрахунку (той самий порт, той самий запис-заборонено).
+        "src/Ecr.Adapters.PiAf/PiSqlClientTable.cs",
+        "src/Ecr.Application/Ports/IExternalEventIdSource.cs",
     ];
 
     [Fact]

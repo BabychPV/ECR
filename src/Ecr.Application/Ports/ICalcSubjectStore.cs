@@ -178,7 +178,202 @@ public sealed record CalcSubjectInfo(
     string MethodologyCode,
     CalcSubjectGrain Grain,
     int? SourceProjectId,
-    bool IsActive);
+    bool IsActive)
+{
+    /// <summary>✎ integ-calc-pi-1: потік — сутність джерела; <c>null</c> — суб'єкт із запитом на кожен прогін (як раніше).</summary>
+    public int? SourceEntityId { get; init; }
+}
+
+/// <summary>
+/// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): сховище синку потоку — конфігурація потоку, стан, голови рядків і
+/// атомарний запис (рядки + стан + водяний знак однією транзакцією).
+/// </summary>
+public interface ICalcSubjectSyncStore
+{
+    /// <summary>Конфігурація потоку для синку; <c>null</c> — немає суб'єкта або він не потік.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CalcSubjectStreamConfig?> FindStreamAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Активні потоки з розкладом (для <c>RecurringScheduleService</c>).</summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledAsync(CancellationToken ct);
+
+    /// <summary>Стан синку; <c>null</c> — ще не синкався.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CalcSubjectSyncStateInfo?> FindSyncStateAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Голови всіх рядків потоку (ключ, ID події, час, період, хеш).</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectRowHead>> ListRowHeadsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Погоджені періоди потоку.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlySet<int>> ApprovedPeriodsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>
+    /// ОДНІЄЮ транзакцією: upsert і видалення рядків, проблеми B69 (зміни в погоджених періодах), стан синку з НОВИМ
+    /// водяним знаком, «брудні» й відкладені періоди. ⛔ Водяний знак пишеться лише тут — після невдалого запису він не
+    /// рухається. ⛔ review LOW-2: погоджені періоди читаються В ЦІЙ транзакції — рядок періоду, погодженого після
+    /// планування, не змінюється й не видаляється (лише проблема й відкладений період).
+    /// </summary>
+    /// <param name="write">Що записати.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Брудні періоди (прогін ще не поставлено) і відкладені.</returns>
+    public Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct);
+
+    /// <summary>review MED-1: знімає з брудних періоди, для яких прогін поставлено.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="enqueued">Поставлені періоди.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct);
+
+    /// <summary>Невдалий синк: стан <c>Failed</c> з причиною; водяний знак і діапазон не змінюються.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="message">Причина.</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task RecordSyncFailureAsync(int subjectId, string message, DateTime utcNow, CancellationToken ct);
+}
+
+/// <summary>Конфігурація потоку для синку.</summary>
+/// <param name="Subject">Суб'єкт.</param>
+/// <param name="ViewName">Ім'я вʼюхи (код сутності джерела).</param>
+/// <param name="Stream">Налаштування потоку.</param>
+/// <param name="Slots">Слоти розпакування.</param>
+/// <param name="Projects">Привʼязані проєкти з періодами й фільтрами.</param>
+public sealed record CalcSubjectStreamConfig(
+    CalcSubjectInfo Subject,
+    string ViewName,
+    CalcSubjectStreamSettings Stream,
+    IReadOnlyList<CalcSubjectSlotInfo> Slots,
+    IReadOnlyList<CalcSubjectProjectLink> Projects);
+
+/// <summary>Слот розпакування.</summary>
+/// <param name="Ordinal">Номер, з 0.</param>
+/// <param name="Name">Ім'я.</param>
+/// <param name="DataType">Тип.</param>
+public sealed record CalcSubjectSlotInfo(short Ordinal, string Name, string DataType);
+
+/// <summary>Звʼязок потоку з проєктом (людина 10.12).</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="PeriodStart">Перший день проєкту.</param>
+/// <param name="PeriodEnd">Останній день проєкту.</param>
+/// <param name="TimeZoneId">Пояс проєкту.</param>
+/// <param name="YearGraceOffsetDays">Пільговий строк проєкту, днів (після кінця).</param>
+/// <param name="OffsetBeforeDays">Зміщення звʼязку до початку.</param>
+/// <param name="OffsetAfterDays">Зміщення звʼязку після кінця.</param>
+/// <param name="Filter">Фільтр обʼєкта; порожньо — усі рядки.</param>
+public sealed record CalcSubjectProjectLink(
+    int ProjectId,
+    string ProjectCode,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    string TimeZoneId,
+    int YearGraceOffsetDays,
+    short OffsetBeforeDays,
+    short OffsetAfterDays,
+    IReadOnlyList<CalcSubjectRuleInfo> Filter);
+
+/// <summary>Стан синку.</summary>
+/// <param name="RangeSignature">Підпис діапазону.</param>
+/// <param name="WatermarkModified">Водяний знак.</param>
+/// <param name="LastReconcileAt">Остання звірка.</param>
+/// <param name="LastSyncAt">Останній синк.</param>
+/// <param name="LastStatus">Стан.</param>
+/// <param name="SourceRows">Рядків у діапазоні.</param>
+/// <param name="DeletedRows">Видалено.</param>
+/// <param name="SkippedDeletes">Пропущено видалень (накопичувально).</param>
+/// <param name="DroppedSlots">Відкинуто слотів.</param>
+/// <param name="ApprovedConflicts">Змін у погоджених періодах.</param>
+/// <param name="Message">Повідомлення.</param>
+public sealed record CalcSubjectSyncStateInfo(
+    string? RangeSignature,
+    DateTime? WatermarkModified,
+    DateTime? LastReconcileAt,
+    DateTime? LastSyncAt,
+    string LastStatus,
+    int SourceRows,
+    int DeletedRows,
+    int SkippedDeletes,
+    int DroppedSlots,
+    int ApprovedConflicts,
+    string? Message)
+{
+    /// <summary>review MED-1: змінені відкриті періоди, прогін яких ще не поставлено.</summary>
+    public IReadOnlyList<int> DirtyPeriods { get; init; } = [];
+
+    /// <summary>review MED-4: погоджені періоди зі змінами джерела, що чекають повторного відкриття.</summary>
+    public IReadOnlyList<int> DeferredPeriods { get; init; } = [];
+}
+
+/// <summary>Голова збереженого рядка.</summary>
+/// <param name="RowKey">Ключ.</param>
+/// <param name="EventId">ID події.</param>
+/// <param name="SourceTime">Час події (UTC).</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="ValuesHash">Хеш значень.</param>
+public sealed record CalcSubjectRowHead(string RowKey, string EventId, DateTime SourceTime, int PeriodKey, string ValuesHash);
+
+/// <summary>Рядок до запису.</summary>
+/// <param name="RowKey">Ключ.</param>
+/// <param name="EventId">ID події.</param>
+/// <param name="SourceTime">Час події (UTC).</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="RowDate">Дата рядка.</param>
+/// <param name="ModifiedAt">Час зміни.</param>
+/// <param name="ValuesJson">Значення.</param>
+/// <param name="ValuesHash">Хеш.</param>
+public sealed record CalcSubjectRowWrite(
+    string RowKey, string EventId, DateTime SourceTime, int PeriodKey, DateTime? RowDate, DateTime? ModifiedAt, string ValuesJson,
+    string ValuesHash);
+
+/// <summary>Зміна в погодженому періоді (B69): лише проблема, рядок не змінюється.</summary>
+/// <param name="RowKey">Ключ.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="Reason">Що сталося.</param>
+public sealed record CalcSubjectSyncConflict(string RowKey, int PeriodKey, string Reason);
+
+/// <summary>Запис синку.</summary>
+/// <param name="SubjectId">Потік.</param>
+/// <param name="Upserts">Нові й змінені рядки.</param>
+/// <param name="DeleteKeys">Ключі рядків, яких більше немає в джерелі.</param>
+/// <param name="Conflicts">Зміни в погоджених періодах.</param>
+/// <param name="RangeSignature">Підпис діапазону.</param>
+/// <param name="Watermark">Новий водяний знак.</param>
+/// <param name="Reconciled">ID-звірку виконано.</param>
+/// <param name="SourceRows">Рядків у діапазоні після запису.</param>
+/// <param name="SkippedDeletes">Пропущено видалень запобіжником.</param>
+/// <param name="DroppedSlots">Відкинуто слотів.</param>
+/// <param name="Message">Повідомлення.</param>
+/// <param name="UtcNow">Момент.</param>
+/// <param name="ChangedPeriods">Періоди, які змінює запис (нові й старі періоди змінених рядків, періоди видалених).</param>
+/// <param name="ResolvedDeferred">Відкладені періоди, які цей синк перечитав повністю, поки вони відкриті.</param>
+public sealed record CalcSubjectSyncWrite(
+    int SubjectId,
+    IReadOnlyList<CalcSubjectRowWrite> Upserts,
+    IReadOnlyList<string> DeleteKeys,
+    IReadOnlyList<CalcSubjectSyncConflict> Conflicts,
+    string RangeSignature,
+    DateTime? Watermark,
+    bool Reconciled,
+    int SourceRows,
+    int SkippedDeletes,
+    int DroppedSlots,
+    string? Message,
+    DateTime UtcNow,
+    IReadOnlyList<int>? ChangedPeriods = null,
+    IReadOnlyList<int>? ResolvedDeferred = null);
+
+/// <summary>Підсумок запису синку.</summary>
+/// <param name="DirtyPeriods">Брудні періоди — поставити прогін і зняти (<see cref="ICalcSubjectSyncStore.ClearDirtyPeriodsAsync"/>).</param>
+/// <param name="Conflicts">Змін у погоджених періодах (після перевірки в транзакції).</param>
+/// <param name="DeferredPeriods">Відкладені періоди.</param>
+public sealed record CalcSubjectSyncCommit(IReadOnlyList<int> DirtyPeriods, int Conflicts, IReadOnlyList<int> DeferredPeriods);
 
 /// <summary>Стан суб'єкта за період.</summary>
 /// <param name="PeriodKey">Період.</param>

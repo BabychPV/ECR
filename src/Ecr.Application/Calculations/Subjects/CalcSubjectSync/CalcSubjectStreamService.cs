@@ -1,0 +1,493 @@
+// src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectStreamService.cs
+using System.Globalization;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Errors;
+
+namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+
+/// <summary>
+/// ✎ integ-calc-pi-1 (AC-6): конфігурація потоків розрахунку з PI — читання, створення, зміна (з перевіркою на 20 рядках
+/// вʼюхи), постановка синку, стан синку, ланцюг стану й перегляд вʼюхи.
+/// </summary>
+/// <remarks>
+/// Права: запис, синк і перегляд вʼюхи — <see cref="ManagePermission"/>; читання конфігурації, стану й ланцюга —
+/// <see cref="CalcSubjectService.ViewPermission"/>. ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
+/// </remarks>
+public sealed class CalcSubjectStreamService(
+    ICalcSubjectStreamAdminStore admin,
+    ICalcSubjectSyncStore syncStore,
+    IEnumerable<IExternalTableSource> tables,
+    IEnumerable<IExternalEventIdSource> eventIds,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IBackgroundJobScheduler jobs,
+    Domain.Abstractions.IClock clock)
+{
+    /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
+    public const string ManagePermission = "Integration.Manage";
+
+    /// <summary>Рядків перевірки/перегляду вʼюхи.</summary>
+    public const int PreviewRows = 20;
+
+    /// <summary>Вікно перегляду вʼюхи за замовчуванням, днів до «зараз».</summary>
+    public const int PreviewDays = 31;
+
+    /// <summary>Ключ: конфігурація потоку неправильна.</summary>
+    public const string InvalidKey = "err.ECR-CALC-0422.calcSubjectStreamInvalid";
+
+    /// <summary>Ключ: код зайнятий.</summary>
+    public const string CodeTakenKey = "err.ECR-CALC-0409.calcSubjectCodeTaken";
+
+    /// <summary>Конфігурація потоку.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectStreamDto> GetAsync(int id, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
+        return await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+    }
+
+    /// <summary>Створює потік.</summary>
+    /// <param name="config">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectStreamDto> CreateAsync(CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        await ValidateAsync(null, config, ct).ConfigureAwait(false);
+        var id = await admin.SaveAsync(null, config, ct).ConfigureAwait(false);
+        await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
+        return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>Змінює потік цілком.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="config">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectStreamDto> UpdateAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        await ValidateAsync(id, config, ct).ConfigureAwait(false);
+        await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
+        await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
+        return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>Ставить синк потоку: 202 з <c>jobId</c>.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<string> StartSyncAsync(int id, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        return await jobs
+            .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
+                CalcSubjectSyncHandler.TargetKey(id), new CalcSubjectSyncRequest(id, profile.UserId), ct, profile.UserId)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Стан синку.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectSyncStateDto> SyncStateAsync(int id, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
+        var config = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
+        var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);
+        var range = SyncRange.Union(links);
+        return new CalcSubjectSyncStateDto(
+            config.Id ?? id,
+            state?.LastStatus ?? "Never",
+            state?.LastSyncAt,
+            state?.LastReconcileAt,
+            state?.WatermarkModified,
+            [.. range.Select(r => new CalcSubjectRangeDto(r.FromUtc, r.ToUtc))],
+            state is not null && !string.Equals(state.RangeSignature, SyncRange.Signature(range), StringComparison.Ordinal),
+            state?.SourceRows ?? 0,
+            state?.DeletedRows ?? 0,
+            state?.SkippedDeletes ?? 0,
+            state?.DroppedSlots ?? 0,
+            state?.ApprovedConflicts ?? 0,
+            state?.Message,
+            state?.DirtyPeriods ?? [],
+            state?.DeferredPeriods ?? []);
+    }
+
+    /// <summary>
+    /// Ланцюг стану потоку (людина 10.12): джерело → збережені рядки → по проєктах → поза проєктами → періоди → результати.
+    /// </summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectPipelineDto> PipelineAsync(int id, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
+        _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
+        var rows = await admin.ReadAllRowsAsync(id, ct).ConfigureAwait(false);
+        var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);
+        var counts = await admin.PeriodCountsAsync(id, ct).ConfigureAwait(false);
+
+        var perProject = links.ToDictionary(l => l.ProjectId, _ => 0);
+        var outside = 0;
+        foreach (var row in rows)
+        {
+            var values = RowUnpacker.Lookup(CalcSubjectValues.FromJson(row.ValuesJson));
+            var projects = ProjectScope.ProjectsOf(row.RowDate, row.SourceTime, values, links);
+            if (projects.Count == 0)
+            {
+                outside++;
+            }
+
+            foreach (var p in projects)
+            {
+                perProject[p]++;
+            }
+        }
+
+        return new CalcSubjectPipelineDto(
+            id,
+            [
+                new CalcSubjectPipelineStepDto("source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", state?.Message),
+                new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
+                .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
+                new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
+                new CalcSubjectPipelineStepDto("deletesSkipped", state?.SkippedDeletes ?? 0, null, null),
+                new CalcSubjectPipelineStepDto("slotsDropped", state?.DroppedSlots ?? 0, null, null),
+                new CalcSubjectPipelineStepDto("approvedConflicts", state?.ApprovedConflicts ?? 0, null, null),
+                new CalcSubjectPipelineStepDto("openPeriods", counts.OpenPeriods, null, null),
+                new CalcSubjectPipelineStepDto("calculatedPeriods", counts.CalculatedPeriods, null, null),
+                new CalcSubjectPipelineStepDto("approvedPeriods", counts.ApprovedPeriods, null, null),
+                new CalcSubjectPipelineStepDto("rejectedRows", counts.Rejected, null, null),
+                new CalcSubjectPipelineStepDto("results", counts.ResultRows, null, null),
+            ]);
+    }
+
+    /// <summary>Перші рядки вʼюхи джерела за вікно часу (типово — останні <see cref="PreviewDays"/> днів).</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="view">Вʼюха.</param>
+    /// <param name="rangeColumn">Колонка часу; <c>null</c> — типова адаптера.</param>
+    /// <param name="fromUtc">Від; <c>null</c> — «зараз» мінус вікно.</param>
+    /// <param name="toUtc">До; <c>null</c> — «зараз».</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectViewPreviewDto> PreviewAsync(
+        int dataSourceId, string view, string? rangeColumn, DateTime? fromUtc, DateTime? toUtc, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        var transport = await admin.FindTransportAsync(dataSourceId, ct).ConfigureAwait(false)
+                        ?? throw Invalid($"Джерела {dataSourceId} не існує.", "dataSourceId");
+        var table = await ReadPreviewAsync(transport, dataSourceId, view, rangeColumn, fromUtc, toUtc, ct).ConfigureAwait(false);
+        return new CalcSubjectViewPreviewDto(table.Columns, table.Rows, table.Truncated);
+    }
+
+    private async Task<ExternalTable> ReadPreviewAsync(
+        Domain.Enums.ExternalTransport transport, int dataSourceId, string view, string? rangeColumn, DateTime? fromUtc, DateTime? toUtc,
+        CancellationToken ct)
+    {
+        var table = tables.FirstOrDefault(t => t.Transport == transport);
+        var ids = eventIds.FirstOrDefault(t => t.Transport == transport);
+        if (table is null || ids is null)
+        {
+            throw Invalid($"Транспорт {transport} не читає вʼюх.", "dataSourceId");
+        }
+
+        var to = toUtc ?? clock.UtcNow;
+        var from = fromUtc ?? to.AddDays(-PreviewDays);
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal) { ["PeriodStart"] = from, ["PeriodEnd"] = to };
+        return await table
+            .ReadTableAsync(dataSourceId, "Sql:CalcSubjectPreview", ids.ViewQuery(view, rangeColumn ?? ids.DefaultRangeColumn, null), parameters,
+                PreviewRows, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Перевіряє конфігурацію: обовʼязкове, довідки, cron, колонки — на перших рядках вʼюхи.</summary>
+    private async Task ValidateAsync(int? id, CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        Require(!string.IsNullOrWhiteSpace(config.Code) && config.Code.Trim().Length <= CalcSubject.MaxCodeLength, "code");
+        Require(!string.IsNullOrWhiteSpace(config.Name) && config.Name.Trim().Length <= CalcSubject.MaxNameLength, "name");
+        Require(config.KeyColumns.Count > 0 && config.KeyColumns.All(k => !string.IsNullOrWhiteSpace(k)), "keyColumns");
+        Require(!string.IsNullOrWhiteSpace(config.EventIdColumn), "eventIdColumn");
+        Require(Enum.TryParse<CalcSubjectGrain>(config.Grain, true, out _), "grain");
+        Require(Enum.TryParse<CalcSubjectUnpackKind>(config.UnpackKind, true, out var unpack), "unpackKind");
+        Require(unpack != CalcSubjectUnpackKind.SplitSlots
+                || (!string.IsNullOrWhiteSpace(config.UnpackColumnPattern) && !string.IsNullOrEmpty(config.UnpackSeparator) && config.Slots.Count > 0),
+            "unpack");
+        Require(config.Slots.Select(s => s.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.Slots.Count, "slots");
+        Require(config.ViewColumns.Select(c => c.ColumnName.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.ViewColumns.Count, "viewColumns");
+        Require(config.Projects.Select(p => p.ProjectId).Distinct().Count() == config.Projects.Count, "projects");
+        Require(config.Projects.All(p => p.OffsetBeforeDays is >= 0 and <= CalcSubjectProject.MaxOffsetDays
+                                         && p.OffsetAfterDays is >= 0 and <= CalcSubjectProject.MaxOffsetDays), "projects.offset");
+        foreach (var rule in config.RowMethodologies.Concat(config.Projects.SelectMany(p => p.Filter)))
+        {
+            Require(Enum.TryParse<CalcSubjectRuleOp>(rule.Op, true, out var op) && Enum.IsDefined(op), "rules.op");
+            Require(!string.IsNullOrWhiteSpace(rule.Column), "rules.column");
+            RuleValue(op, rule.Value);
+        }
+
+        foreach (var rule in config.PermitRules)
+        {
+            Require(Enum.TryParse<CalcSubjectRuleOp>(rule.Op, true, out var op) && Enum.IsDefined(op), "permitRules.op");
+            Require(!string.IsNullOrWhiteSpace(rule.PermitFlagField), "permitRules.permitFlagField");
+            RuleValue(op, rule.Value);
+        }
+
+        if (config.ScheduleCron is { Length: > 0 } cron && !jobs.IsValidCron(cron, out var cronError))
+        {
+            throw Invalid($"Розклад «{cron}» неправильний: {cronError}", "scheduleCron");
+        }
+
+        if (await admin.CodeTakenAsync(config.Code.Trim(), id, ct).ConfigureAwait(false))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Код {config.Code} уже зайнятий.",
+                new Dictionary<string, object?> { ["messageKey"] = CodeTakenKey, ["code"] = config.Code });
+        }
+
+        var view = await admin.FindViewAsync(config.DataSourceId, config.SourceEntityId, ct).ConfigureAwait(false)
+                   ?? throw Invalid($"Сутності {config.SourceEntityId} немає в джерелі {config.DataSourceId}.", "sourceEntityId");
+
+        var methodologies = config.RowMethodologies.Select(r => r.MethodologyId ?? config.MethodologyId).Append(config.MethodologyId).Distinct().ToList();
+        if (await admin.MissingMethodologiesAsync(methodologies, ct).ConfigureAwait(false) is { Count: > 0 } missingM)
+        {
+            throw Invalid($"Методологій {string.Join(',', missingM)} немає.", "methodologyId");
+        }
+
+        if (await admin.MissingProjectsAsync([.. config.Projects.Select(p => p.ProjectId)], ct).ConfigureAwait(false) is { Count: > 0 } missingP)
+        {
+            throw Invalid($"Проєктів {string.Join(',', missingP)} немає.", "projects");
+        }
+
+        // Колонки — на перших рядках вʼюхи: назва колонки з конфігурації, якої вʼюха не має, — відмова до запису.
+        var preview = await ReadPreviewAsync(view.Transport, config.DataSourceId, view.ViewName, config.RangeColumn, null, null, ct).ConfigureAwait(false);
+        var columns = preview.Columns.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var produced = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+        if (unpack == CalcSubjectUnpackKind.SplitSlots)
+        {
+            var packed = RowUnpacker.Pattern(config.UnpackColumnPattern!);
+            Require(preview.Columns.Any(packed), "unpackColumnPattern");
+            produced.UnionWith(config.Slots.Select(s => s.Name.Trim()));
+            produced.Add(RowUnpacker.SourceColumnName);
+        }
+
+        var needed = new List<(string Column, string Field)> { (config.EventIdColumn, "eventIdColumn") };
+        needed.AddRange(config.KeyColumns.Select(k => (k, "keyColumns")));
+        AddIf(needed, config.ModifiedColumn, "modifiedColumn");
+        AddIf(needed, config.RangeColumn, "rangeColumn");
+        AddIf(needed, config.DateColumn, "dateColumn");
+        AddIf(needed, config.PermitFormColumn, "permitFormColumn");
+        needed.AddRange(config.RowMethodologies.Select(r => (r.Column!, "rowMethodologies.column")));
+        needed.AddRange(config.Projects.SelectMany(p => p.Filter).Select(r => (r.Column!, "projects.filter.column")));
+        needed.AddRange(config.ViewColumns.Select(c => (c.SourceName, "viewColumns.sourceName")));
+        if (needed.FirstOrDefault(n => !produced.Contains(n.Column.Trim())) is { Column: not null } absent)
+        {
+            throw Invalid($"Вʼюха {view.ViewName} не має колонки {absent.Column}.", absent.Field);
+        }
+    }
+
+    private async Task ApplyScheduleAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        var payload = new CalcSubjectSyncRequest(id);
+        if (config.IsActive && !string.IsNullOrWhiteSpace(config.ScheduleCron))
+        {
+            await jobs.ScheduleAsync<ICalcSubjectSyncJob>(config.ScheduleCron.Trim(), payload, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await jobs.UnscheduleAsync<ICalcSubjectSyncJob>(payload, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static void AddIf(List<(string, string)> list, string? column, string field)
+    {
+        if (!string.IsNullOrWhiteSpace(column))
+        {
+            list.Add((column, field));
+        }
+    }
+
+    private static void RuleValue(CalcSubjectRuleOp op, string? value)
+    {
+        try
+        {
+            CalcSubjectRules.Require(op, value);
+        }
+        catch (ArgumentException ex)
+        {
+            throw Invalid(ex.Message, "rules.value");
+        }
+    }
+
+    private static void Require(bool ok, string field)
+    {
+        if (!ok)
+        {
+            throw Invalid($"Поле {field} потоку заповнено неправильно.", field);
+        }
+    }
+
+    private static BusinessRuleException Invalid(string message, string field)
+        => new(
+            ErrorCodes.MethodologyInvalid,
+            message,
+            new Dictionary<string, object?> { ["messageKey"] = InvalidKey, ["field"] = field });
+
+    private static NotFoundException NotStream(int id)
+        => new(
+            ErrorCodes.MethodologyVersionNotFound,
+            $"Потоку розрахунку {id} не існує.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = CalcSubjectSyncHandler.NotStreamKey,
+                ["calcSubjectId"] = id.ToString(CultureInfo.InvariantCulture),
+            });
+}
+
+/// <summary>Конфігурація потоку (DESIGN calc-universal-pi §2).</summary>
+/// <param name="Id">Id; при створенні — <c>null</c>.</param>
+/// <param name="Code">Код.</param>
+/// <param name="Name">Назва.</param>
+/// <param name="DataSourceId">Джерело.</param>
+/// <param name="SourceEntityId">Сутність джерела (вʼюха).</param>
+/// <param name="KeyColumns">Колонки ключа рядка.</param>
+/// <param name="DateColumn">Колонка дати рядка.</param>
+/// <param name="MethodologyId">Методологія за замовчуванням.</param>
+/// <param name="Grain">Event, Day, Month.</param>
+/// <param name="IsActive">Активний.</param>
+/// <param name="EventIdColumn">Колонка ID події.</param>
+/// <param name="ModifiedColumn">Колонка водяного знаку.</param>
+/// <param name="RangeColumn">Колонка часу діапазону.</param>
+/// <param name="ScheduleCron">Розклад синку.</param>
+/// <param name="PermitFormColumn">Колонка форми дозволу.</param>
+/// <param name="PermitTypeCode">Тип дозволу.</param>
+/// <param name="UnpackKind">None, SplitSlots.</param>
+/// <param name="UnpackColumnPattern">Шаблон колонок.</param>
+/// <param name="UnpackSeparator">Роздільник.</param>
+/// <param name="UnpackDropWithoutSeparator">Відкидати значення без роздільника.</param>
+/// <param name="UnpackKeySlots">Ключові слоти через <c>;</c>.</param>
+/// <param name="Slots">Слоти.</param>
+/// <param name="RowMethodologies">Правила методології.</param>
+/// <param name="PermitRules">Правила дозволу.</param>
+/// <param name="ViewColumns">Колонки вигляду.</param>
+/// <param name="Projects">Звʼязки з проєктами.</param>
+public sealed record CalcSubjectStreamDto(
+    int? Id,
+    string Code,
+    string Name,
+    int DataSourceId,
+    int SourceEntityId,
+    IReadOnlyList<string> KeyColumns,
+    string? DateColumn,
+    int MethodologyId,
+    string Grain,
+    bool IsActive,
+    string EventIdColumn,
+    string? ModifiedColumn,
+    string? RangeColumn,
+    string? ScheduleCron,
+    string? PermitFormColumn,
+    string? PermitTypeCode,
+    string UnpackKind,
+    string? UnpackColumnPattern,
+    string? UnpackSeparator,
+    bool UnpackDropWithoutSeparator,
+    string? UnpackKeySlots,
+    IReadOnlyList<CalcSubjectSlotDto> Slots,
+    IReadOnlyList<CalcSubjectRuleDto> RowMethodologies,
+    IReadOnlyList<CalcSubjectPermitRuleDto> PermitRules,
+    IReadOnlyList<CalcSubjectViewColumnDto> ViewColumns,
+    IReadOnlyList<CalcSubjectProjectLinkDto> Projects);
+
+/// <summary>Слот.</summary>
+/// <param name="Name">Ім'я.</param>
+/// <param name="DataType">Text, Number, Date.</param>
+public sealed record CalcSubjectSlotDto(string Name, string DataType);
+
+/// <summary>Правило (методології чи фільтра проєкту).</summary>
+/// <param name="Column">Колонка.</param>
+/// <param name="Op">Equals, StartsWith, Contains, IsEmpty, Any.</param>
+/// <param name="Value">Значення.</param>
+/// <param name="MethodologyId">Методологія (правило методології); <c>null</c> — методологія потоку.</param>
+public sealed record CalcSubjectRuleDto(string? Column, string Op, string? Value, int? MethodologyId = null);
+
+/// <summary>Правило дозволу.</summary>
+/// <param name="Op">Операція над колонкою форми.</param>
+/// <param name="Value">Значення.</param>
+/// <param name="PermitFlagField">Поле-прапорець дозволу.</param>
+public sealed record CalcSubjectPermitRuleDto(string Op, string? Value, string PermitFlagField);
+
+/// <summary>Колонка вигляду.</summary>
+/// <param name="Kind">Input, Output, Permit, Service.</param>
+/// <param name="SourceName">Колонка рядка / вихід методології.</param>
+/// <param name="ColumnName">Ім'я колонки вигляду.</param>
+/// <param name="DataType">Text, Number, Date.</param>
+/// <param name="IsVisible">Видима.</param>
+public sealed record CalcSubjectViewColumnDto(string Kind, string SourceName, string ColumnName, string DataType, bool IsVisible);
+
+/// <summary>Звʼязок із проєктом.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="OffsetBeforeDays">Зміщення до початку, днів.</param>
+/// <param name="OffsetAfterDays">Зміщення після кінця (понад пільговий строк проєкту), днів.</param>
+/// <param name="Filter">Фільтр обʼєкта; порожньо — усі рядки.</param>
+public sealed record CalcSubjectProjectLinkDto(int ProjectId, short OffsetBeforeDays, short OffsetAfterDays, IReadOnlyList<CalcSubjectRuleDto> Filter);
+
+/// <summary>Інтервал діапазону синку.</summary>
+/// <param name="FromUtc">Від.</param>
+/// <param name="ToUtc">До (виключно).</param>
+public sealed record CalcSubjectRangeDto(DateTime FromUtc, DateTime ToUtc);
+
+/// <summary>Стан синку.</summary>
+/// <param name="SubjectId">Потік.</param>
+/// <param name="LastStatus">Never, Succeeded, Failed.</param>
+/// <param name="LastSyncAt">Останній синк.</param>
+/// <param name="LastReconcileAt">Остання звірка.</param>
+/// <param name="WatermarkModified">Водяний знак.</param>
+/// <param name="Range">Чинний діапазон (з проєктів).</param>
+/// <param name="RangeChanged">Діапазон змінився після останнього синку — наступний читатиме повністю.</param>
+/// <param name="SourceRows">Рядків у діапазоні.</param>
+/// <param name="DeletedRows">Видалено останнім синком.</param>
+/// <param name="SkippedDeletes">Пропущено видалень (накопичувально).</param>
+/// <param name="DroppedSlots">Відкинуто слотів.</param>
+/// <param name="ApprovedConflicts">Змін у погоджених періодах.</param>
+/// <param name="Message">Повідомлення.</param>
+/// <param name="DirtyPeriods">review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить).</param>
+/// <param name="DeferredPeriods">review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття.</param>
+public sealed record CalcSubjectSyncStateDto(
+    int SubjectId,
+    string LastStatus,
+    DateTime? LastSyncAt,
+    DateTime? LastReconcileAt,
+    DateTime? WatermarkModified,
+    IReadOnlyList<CalcSubjectRangeDto> Range,
+    bool RangeChanged,
+    int SourceRows,
+    int DeletedRows,
+    int SkippedDeletes,
+    int DroppedSlots,
+    int ApprovedConflicts,
+    string? Message,
+    IReadOnlyList<int> DirtyPeriods,
+    IReadOnlyList<int> DeferredPeriods);
+
+/// <summary>Ланцюг стану потоку.</summary>
+/// <param name="SubjectId">Потік.</param>
+/// <param name="Steps">Кроки.</param>
+public sealed record CalcSubjectPipelineDto(int SubjectId, IReadOnlyList<CalcSubjectPipelineStepDto> Steps);
+
+/// <summary>Крок ланцюга.</summary>
+/// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results.</param>
+/// <param name="Count">Кількість.</param>
+/// <param name="Label">Підпис (код проєкту, стан джерела).</param>
+/// <param name="Message">Повідомлення.</param>
+public sealed record CalcSubjectPipelineStepDto(string Step, int Count, string? Label, string? Message);
+
+/// <summary>Перегляд вʼюхи.</summary>
+/// <param name="Columns">Колонки.</param>
+/// <param name="Rows">Рядки.</param>
+/// <param name="Truncated">Є ще рядки.</param>
+public sealed record CalcSubjectViewPreviewDto(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows, bool Truncated);

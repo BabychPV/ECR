@@ -1841,6 +1841,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/streams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ✎ integ-calc-pi-1: створює потік (`Integration.Manage`); колонки перевіряються на перших рядках вʼюхи. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CalcSubjectStreamDto"];
+                    "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                    "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/plain": components["schemas"]["CalcSubjectStreamDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods": {
         parameters: {
             query?: never;
@@ -2148,6 +2226,334 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (`Calculation.View`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectPipelineDto"];
+                        "text/json": components["schemas"]["CalcSubjectPipelineDto"];
+                        "text/plain": components["schemas"]["CalcSubjectPipelineDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/plain": components["schemas"]["CalcSubjectStreamDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** ✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage`). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CalcSubjectStreamDto"];
+                    "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                    "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/plain": components["schemas"]["CalcSubjectStreamDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage`): 202 з `jobId`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/plain": components["schemas"]["JobAcceptedResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/sync-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ integ-calc-pi-1: стан синку потоку (`Calculation.View`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectSyncStateDto"];
+                        "text/json": components["schemas"]["CalcSubjectSyncStateDto"];
+                        "text/plain": components["schemas"]["CalcSubjectSyncStateDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -29742,6 +30148,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/views/{name}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ integ-calc-pi-1: перші рядки вʼюхи джерела (`Integration.Manage`). */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Колонка часу; без неї — типова. */
+                    rangeColumn?: string;
+                    /** @description Від; без нього — останні 31 день. */
+                    fromUtc?: string;
+                    /** @description До; без нього — зараз. */
+                    toUtc?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Джерело. */
+                    id: number;
+                    /** @description Вʼюха. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectViewPreviewDto"];
+                        "text/json": components["schemas"]["CalcSubjectViewPreviewDto"];
+                        "text/plain": components["schemas"]["CalcSubjectViewPreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}": {
         parameters: {
             query?: never;
@@ -36634,6 +37119,72 @@ export interface components {
             /** @description Open або Approved. */
             status: string;
         };
+        /** @description Правило дозволу. */
+        CalcSubjectPermitRuleDto: {
+            /** @description Операція над колонкою форми. */
+            op: string;
+            /** @description Поле-прапорець дозволу. */
+            permitFlagField: string;
+            /** @description Значення. */
+            value: null | string;
+        };
+        /** @description Ланцюг стану потоку. */
+        CalcSubjectPipelineDto: {
+            /** @description Кроки. */
+            steps: components["schemas"]["CalcSubjectPipelineStepDto"][];
+            /**
+             * Format: int32
+             * @description Потік.
+             */
+            subjectId: number;
+        };
+        /** @description Крок ланцюга. */
+        CalcSubjectPipelineStepDto: {
+            /**
+             * Format: int32
+             * @description Кількість.
+             */
+            count: number;
+            /** @description Підпис (код проєкту, стан джерела). */
+            label: null | string;
+            /** @description Повідомлення. */
+            message: null | string;
+            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results. */
+            step: string;
+        };
+        /** @description Звʼязок із проєктом. */
+        CalcSubjectProjectLinkDto: {
+            /** @description Фільтр обʼєкта; порожньо — усі рядки. */
+            filter: components["schemas"]["CalcSubjectRuleDto"][];
+            /**
+             * Format: int16
+             * @description Зміщення після кінця (понад пільговий строк проєкту), днів.
+             */
+            offsetAfterDays: number;
+            /**
+             * Format: int16
+             * @description Зміщення до початку, днів.
+             */
+            offsetBeforeDays: number;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
+        /** @description Інтервал діапазону синку. */
+        CalcSubjectRangeDto: {
+            /**
+             * Format: date-time
+             * @description Від.
+             */
+            fromUtc: string;
+            /**
+             * Format: date-time
+             * @description До (виключно).
+             */
+            toUtc: string;
+        };
         /** @description Один результат. */
         CalcSubjectResultDto: {
             /**
@@ -36663,6 +37214,176 @@ export interface components {
             /** @description Рядки. */
             items: components["schemas"]["CalcSubjectResultDto"][];
             /** @description Є ще рядки понад стелю. */
+            truncated: boolean;
+        };
+        /** @description Правило (методології чи фільтра проєкту). */
+        CalcSubjectRuleDto: {
+            /** @description Колонка. */
+            column: null | string;
+            /**
+             * Format: int32
+             * @description Методологія (правило методології); `null` — методологія потоку.
+             */
+            methodologyId?: null | number;
+            /** @description Equals, StartsWith, Contains, IsEmpty, Any. */
+            op: string;
+            /** @description Значення. */
+            value: null | string;
+        };
+        /** @description Слот. */
+        CalcSubjectSlotDto: {
+            /** @description Text, Number, Date. */
+            dataType: string;
+            /** @description Ім'я. */
+            name: string;
+        };
+        /** @description Конфігурація потоку (DESIGN calc-universal-pi §2). */
+        CalcSubjectStreamDto: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Джерело.
+             */
+            dataSourceId: number;
+            /** @description Колонка дати рядка. */
+            dateColumn: null | string;
+            /** @description Колонка ID події. */
+            eventIdColumn: string;
+            /** @description Event, Day, Month. */
+            grain: string;
+            /**
+             * Format: int32
+             * @description Id; при створенні — `null`.
+             */
+            id: null | number;
+            /** @description Активний. */
+            isActive: boolean;
+            /** @description Колонки ключа рядка. */
+            keyColumns: string[];
+            /**
+             * Format: int32
+             * @description Методологія за замовчуванням.
+             */
+            methodologyId: number;
+            /** @description Колонка водяного знаку. */
+            modifiedColumn: null | string;
+            /** @description Назва. */
+            name: string;
+            /** @description Колонка форми дозволу. */
+            permitFormColumn: null | string;
+            /** @description Правила дозволу. */
+            permitRules: components["schemas"]["CalcSubjectPermitRuleDto"][];
+            /** @description Тип дозволу. */
+            permitTypeCode: null | string;
+            /** @description Звʼязки з проєктами. */
+            projects: components["schemas"]["CalcSubjectProjectLinkDto"][];
+            /** @description Колонка часу діапазону. */
+            rangeColumn: null | string;
+            /** @description Правила методології. */
+            rowMethodologies: components["schemas"]["CalcSubjectRuleDto"][];
+            /** @description Розклад синку. */
+            scheduleCron: null | string;
+            /** @description Слоти. */
+            slots: components["schemas"]["CalcSubjectSlotDto"][];
+            /**
+             * Format: int32
+             * @description Сутність джерела (вʼюха).
+             */
+            sourceEntityId: number;
+            /** @description Шаблон колонок. */
+            unpackColumnPattern: null | string;
+            /** @description Відкидати значення без роздільника. */
+            unpackDropWithoutSeparator: boolean;
+            /** @description Ключові слоти через `;`. */
+            unpackKeySlots: null | string;
+            /** @description None, SplitSlots. */
+            unpackKind: string;
+            /** @description Роздільник. */
+            unpackSeparator: null | string;
+            /** @description Колонки вигляду. */
+            viewColumns: components["schemas"]["CalcSubjectViewColumnDto"][];
+        };
+        /** @description Стан синку. */
+        CalcSubjectSyncStateDto: {
+            /**
+             * Format: int32
+             * @description Змін у погоджених періодах.
+             */
+            approvedConflicts: number;
+            /** @description review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття. */
+            deferredPeriods: number[];
+            /**
+             * Format: int32
+             * @description Видалено останнім синком.
+             */
+            deletedRows: number;
+            /** @description review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить). */
+            dirtyPeriods: number[];
+            /**
+             * Format: int32
+             * @description Відкинуто слотів.
+             */
+            droppedSlots: number;
+            /**
+             * Format: date-time
+             * @description Остання звірка.
+             */
+            lastReconcileAt: null | string;
+            /** @description Never, Succeeded, Failed. */
+            lastStatus: string;
+            /**
+             * Format: date-time
+             * @description Останній синк.
+             */
+            lastSyncAt: null | string;
+            /** @description Повідомлення. */
+            message: null | string;
+            /** @description Чинний діапазон (з проєктів). */
+            range: components["schemas"]["CalcSubjectRangeDto"][];
+            /** @description Діапазон змінився після останнього синку — наступний читатиме повністю. */
+            rangeChanged: boolean;
+            /**
+             * Format: int32
+             * @description Пропущено видалень (накопичувально).
+             */
+            skippedDeletes: number;
+            /**
+             * Format: int32
+             * @description Рядків у діапазоні.
+             */
+            sourceRows: number;
+            /**
+             * Format: int32
+             * @description Потік.
+             */
+            subjectId: number;
+            /**
+             * Format: date-time
+             * @description Водяний знак.
+             */
+            watermarkModified: null | string;
+        };
+        /** @description Колонка вигляду. */
+        CalcSubjectViewColumnDto: {
+            /** @description Ім'я колонки вигляду. */
+            columnName: string;
+            /** @description Text, Number, Date. */
+            dataType: string;
+            /** @description Видима. */
+            isVisible: boolean;
+            /** @description Input, Output, Permit, Service. */
+            kind: string;
+            /** @description Колонка рядка / вихід методології. */
+            sourceName: string;
+        };
+        /** @description Перегляд вʼюхи. */
+        CalcSubjectViewPreviewDto: {
+            /** @description Колонки. */
+            columns: string[];
+            /** @description Рядки. */
+            rows: unknown[][];
+            /** @description Є ще рядки. */
             truncated: boolean;
         };
         /** @description Прив'язка виходу методології до колонки документа (`D-69`). */
@@ -47069,6 +47790,11 @@ export interface components {
             archivedPeriodKeys: number[];
             /** @description Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у відмові 409). */
             blocker: null | string;
+            /**
+             * @description ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із
+             *     ним (потік лишається); не блокує.
+             */
+            calcSubjectStreams?: null | string[];
             /** @description Код (людина набирає його для підтвердження). */
             code: string;
             /** @description Кількості рядків. */

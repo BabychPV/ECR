@@ -2287,6 +2287,143 @@
         ],
         "type": "object"
       },
+      "CalcSubjectPermitRuleDto": {
+        "description": "Правило дозволу.",
+        "properties": {
+          "op": {
+            "description": "Операція над колонкою форми.",
+            "type": "string"
+          },
+          "permitFlagField": {
+            "description": "Поле-прапорець дозволу.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Значення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "op",
+          "value",
+          "permitFlagField"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectPipelineDto": {
+        "description": "Ланцюг стану потоку.",
+        "properties": {
+          "steps": {
+            "description": "Кроки.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectPipelineStepDto"
+            },
+            "type": "array"
+          },
+          "subjectId": {
+            "description": "Потік.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subjectId",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectPipelineStepDto": {
+        "description": "Крок ланцюга.",
+        "properties": {
+          "count": {
+            "description": "Кількість.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "label": {
+            "description": "Підпис (код проєкту, стан джерела).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "description": "Повідомлення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "description": "source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "count",
+          "label",
+          "message"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectProjectLinkDto": {
+        "description": "Звʼязок із проєктом.",
+        "properties": {
+          "filter": {
+            "description": "Фільтр обʼєкта; порожньо — усі рядки.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectRuleDto"
+            },
+            "type": "array"
+          },
+          "offsetAfterDays": {
+            "description": "Зміщення після кінця (понад пільговий строк проєкту), днів.",
+            "format": "int16",
+            "type": "integer"
+          },
+          "offsetBeforeDays": {
+            "description": "Зміщення до початку, днів.",
+            "format": "int16",
+            "type": "integer"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "offsetBeforeDays",
+          "offsetAfterDays",
+          "filter"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectRangeDto": {
+        "description": "Інтервал діапазону синку.",
+        "properties": {
+          "fromUtc": {
+            "description": "Від.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "toUtc": {
+            "description": "До (виключно).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fromUtc",
+          "toUtc"
+        ],
+        "type": "object"
+      },
       "CalcSubjectResultDto": {
         "description": "Один результат.",
         "properties": {
@@ -2347,6 +2484,428 @@
         },
         "required": [
           "items",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectRuleDto": {
+        "description": "Правило (методології чи фільтра проєкту).",
+        "properties": {
+          "column": {
+            "description": "Колонка.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Методологія (правило методології); `null` — методологія потоку.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "op": {
+            "description": "Equals, StartsWith, Contains, IsEmpty, Any.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Значення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "column",
+          "op",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectSlotDto": {
+        "description": "Слот.",
+        "properties": {
+          "dataType": {
+            "description": "Text, Number, Date.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Ім'я.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "dataType"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectStreamDto": {
+        "description": "Конфігурація потоку (DESIGN calc-universal-pi §2).",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "dataSourceId": {
+            "description": "Джерело.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "dateColumn": {
+            "description": "Колонка дати рядка.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventIdColumn": {
+            "description": "Колонка ID події.",
+            "type": "string"
+          },
+          "grain": {
+            "description": "Event, Day, Month.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id; при створенні — `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isActive": {
+            "description": "Активний.",
+            "type": "boolean"
+          },
+          "keyColumns": {
+            "description": "Колонки ключа рядка.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "methodologyId": {
+            "description": "Методологія за замовчуванням.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "modifiedColumn": {
+            "description": "Колонка водяного знаку.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "description": "Назва.",
+            "type": "string"
+          },
+          "permitFormColumn": {
+            "description": "Колонка форми дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "permitRules": {
+            "description": "Правила дозволу.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectPermitRuleDto"
+            },
+            "type": "array"
+          },
+          "permitTypeCode": {
+            "description": "Тип дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projects": {
+            "description": "Звʼязки з проєктами.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectProjectLinkDto"
+            },
+            "type": "array"
+          },
+          "rangeColumn": {
+            "description": "Колонка часу діапазону.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowMethodologies": {
+            "description": "Правила методології.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectRuleDto"
+            },
+            "type": "array"
+          },
+          "scheduleCron": {
+            "description": "Розклад синку.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "slots": {
+            "description": "Слоти.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectSlotDto"
+            },
+            "type": "array"
+          },
+          "sourceEntityId": {
+            "description": "Сутність джерела (вʼюха).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unpackColumnPattern": {
+            "description": "Шаблон колонок.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unpackDropWithoutSeparator": {
+            "description": "Відкидати значення без роздільника.",
+            "type": "boolean"
+          },
+          "unpackKeySlots": {
+            "description": "Ключові слоти через `;`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unpackKind": {
+            "description": "None, SplitSlots.",
+            "type": "string"
+          },
+          "unpackSeparator": {
+            "description": "Роздільник.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "viewColumns": {
+            "description": "Колонки вигляду.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectViewColumnDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "dataSourceId",
+          "sourceEntityId",
+          "keyColumns",
+          "dateColumn",
+          "methodologyId",
+          "grain",
+          "isActive",
+          "eventIdColumn",
+          "modifiedColumn",
+          "rangeColumn",
+          "scheduleCron",
+          "permitFormColumn",
+          "permitTypeCode",
+          "unpackKind",
+          "unpackColumnPattern",
+          "unpackSeparator",
+          "unpackDropWithoutSeparator",
+          "unpackKeySlots",
+          "slots",
+          "rowMethodologies",
+          "permitRules",
+          "viewColumns",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectSyncStateDto": {
+        "description": "Стан синку.",
+        "properties": {
+          "approvedConflicts": {
+            "description": "Змін у погоджених періодах.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "deferredPeriods": {
+            "description": "review MED-4: погоджені періоди зі змінами джерела — підхопляться після повторного відкриття.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "deletedRows": {
+            "description": "Видалено останнім синком.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "dirtyPeriods": {
+            "description": "review MED-1: змінені періоди, прогін яких ще не поставлено (наступний синк поставить).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "droppedSlots": {
+            "description": "Відкинуто слотів.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastReconcileAt": {
+            "description": "Остання звірка.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastStatus": {
+            "description": "Never, Succeeded, Failed.",
+            "type": "string"
+          },
+          "lastSyncAt": {
+            "description": "Останній синк.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "description": "Повідомлення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "range": {
+            "description": "Чинний діапазон (з проєктів).",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectRangeDto"
+            },
+            "type": "array"
+          },
+          "rangeChanged": {
+            "description": "Діапазон змінився після останнього синку — наступний читатиме повністю.",
+            "type": "boolean"
+          },
+          "skippedDeletes": {
+            "description": "Пропущено видалень (накопичувально).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceRows": {
+            "description": "Рядків у діапазоні.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "subjectId": {
+            "description": "Потік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "watermarkModified": {
+            "description": "Водяний знак.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "subjectId",
+          "lastStatus",
+          "lastSyncAt",
+          "lastReconcileAt",
+          "watermarkModified",
+          "range",
+          "rangeChanged",
+          "sourceRows",
+          "deletedRows",
+          "skippedDeletes",
+          "droppedSlots",
+          "approvedConflicts",
+          "message",
+          "dirtyPeriods",
+          "deferredPeriods"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectViewColumnDto": {
+        "description": "Колонка вигляду.",
+        "properties": {
+          "columnName": {
+            "description": "Ім'я колонки вигляду.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Text, Number, Date.",
+            "type": "string"
+          },
+          "isVisible": {
+            "description": "Видима.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "Input, Output, Permit, Service.",
+            "type": "string"
+          },
+          "sourceName": {
+            "description": "Колонка рядка / вихід методології.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "sourceName",
+          "columnName",
+          "dataType",
+          "isVisible"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectViewPreviewDto": {
+        "description": "Перегляд вʼюхи.",
+        "properties": {
+          "columns": {
+            "description": "Колонки.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Рядки.",
+            "items": {
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Є ще рядки.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
           "truncated"
         ],
         "type": "object"
@@ -24069,6 +24628,16 @@
               "string"
             ]
           },
+          "calcSubjectStreams": {
+            "description": "✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із\nним (потік лишається); не блокує.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "code": {
             "description": "Код (людина набирає його для підтвердження).",
             "type": "string"
@@ -45213,6 +45782,117 @@
         ]
       }
     },
+    "/api/v1/calc-subjects/streams": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: створює потік (`Integration.Manage`); колонки перевіряються на перших рядках вʼюхи.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
     "/api/v1/calc-subjects/{id}/periods": {
       "get": {
         "parameters": [
@@ -45682,6 +46362,480 @@
           }
         },
         "summary": "Ставить прогін суб'єкта за період: 202 з `jobId`.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/pipeline": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPipelineDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPipelineDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPipelineDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (`Calculation.View`).",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/stream": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`).",
+        "tags": [
+          "CalcSubjects"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalcSubjectStreamDto"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage`).",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/sync": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage`): 202 з `jobId`.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/sync-state": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSyncStateDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSyncStateDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSyncStateDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: стан синку потоку (`Calculation.View`).",
         "tags": [
           "CalcSubjects"
         ]
@@ -84546,6 +85700,127 @@
         ]
       }
     },
+    "/api/v1/sources/{id}/views/{name}/preview": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Джерело.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Вʼюха.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Колонка часу; без неї — типова.",
+            "in": "query",
+            "name": "rangeColumn",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Від; без нього — останні 31 день.",
+            "in": "query",
+            "name": "fromUtc",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "До; без нього — зараз.",
+            "in": "query",
+            "name": "toUtc",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectViewPreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectViewPreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectViewPreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "✎ integ-calc-pi-1: перші рядки вʼюхи джерела (`Integration.Manage`).",
+        "tags": [
+          "SourceViews"
+        ]
+      }
+    },
     "/api/v1/template-versions/{id}": {
       "delete": {
         "description": "⛔ Лише `Draft`, на яку ніщо поза її конфігурацією не посилається (проєкт, документ,\nмаршрут погодження, мапінг, вхід методики, клон від неї) — інакше `409 ECR-TMPL-0409` з\nпереліком використань. Опубліковану версію не видаляють, а виводять з обігу (`deprecate`).\nАркуші, таблиці, колонки, рядки, формули, правила, стилі, поля шапки й ресурсні гранти\nвидаляються однією транзакцією разом із записом у журнал безпеки.",
@@ -92905,6 +94180,9 @@
     },
     {
       "name": "Sources"
+    },
+    {
+      "name": "SourceViews"
     },
     {
       "name": "SystemHealth"

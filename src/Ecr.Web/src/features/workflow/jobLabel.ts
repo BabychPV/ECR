@@ -39,6 +39,8 @@ const KindKeys: Record<string, string> = {
   IFlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
   // ✎ integ-calc-subject: прогін розрахунку без документа (суб'єкт, напр. факели FLERT_INT_SG).
   ICalcSubjectRunJob: 'jobs.kind.calcSubjectRun',
+  // ✎ integ-calc-pi-1: синк потоку розрахунку з PI (розклад потоку і кнопка «Синхронізувати»).
+  ICalcSubjectSyncJob: 'jobs.kind.calcSubjectSync',
   // ✎ integ-flert-ui (AC-4): прохід штампів складу газу — сам ставить відкриті періоди на перерахунок.
   ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   // ✎ P-4b (D-479): вʼюхи SSRS після публікації версії шаблону — у фоні.

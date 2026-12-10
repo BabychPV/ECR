@@ -438,6 +438,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
                 "jobs.kind.calcSubjectComposition",
+                "jobs.kind.calcSubjectSync",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
                 "jobs.kind.reportViews",
@@ -1510,6 +1511,16 @@ public sealed partial class EndpointCoverageTests
         // ✎ Card + wizard (lane/integ-ui-permit-card) consume all but `provision`, which stays until the "prepare the type" action
         // has a screen (admin action on the permit types page; not part of N3/N5 UI).
         "POST /api/v1/air-limits/provision",
+
+        // integ-calc-pi-1 (DESIGN calc-universal-pi): сервер і контракт потоків PI першими; споживач — екран потоку й
+        // ланцюга картки integ-calc-pi-4-ui. ⚠ TEMPORARY: прибрати кожен рядок у коміті, що додає виклик у клієнті.
+        "GET /api/v1/calc-subjects/{p}/stream",
+        "POST /api/v1/calc-subjects/streams",
+        "PUT /api/v1/calc-subjects/{p}/stream",
+        "POST /api/v1/calc-subjects/{p}/sync",
+        "GET /api/v1/calc-subjects/{p}/sync-state",
+        "GET /api/v1/calc-subjects/{p}/pipeline",
+        "GET /api/v1/sources/{p}/views/{p}/preview",
 
         // ⚠ Тут стояла ще й `POST /api/v1/units/convert` з поясненням
         // «числа конвертуються там, де їх вводять». Пояснення було

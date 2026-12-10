@@ -1,4 +1,5 @@
 using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,8 +16,79 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
-public sealed class CalcSubjectsController(CalcSubjectService service, ExportCalcSubjectResultsHandler export) : ControllerBase
+public sealed class CalcSubjectsController(
+    CalcSubjectService service, ExportCalcSubjectResultsHandler export, CalcSubjectStreamService streams) : ControllerBase
 {
+    /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>).</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/stream")]
+    [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetStream(int id, CancellationToken ct)
+        => Ok(await streams.GetAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c>); колонки перевіряються на перших рядках вʼюхи.</summary>
+    /// <param name="body">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("streams")]
+    [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> CreateStream([FromBody] CalcSubjectStreamDto body, CancellationToken ct)
+    {
+        var created = await streams.CreateAsync(body, ct).ConfigureAwait(false);
+        return Created($"/api/v1/calc-subjects/{created.Id}/stream", created);
+    }
+
+    /// <summary>✎ integ-calc-pi-1: змінює потік цілком (<c>Integration.Manage</c>).</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="body">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut("{id:int}/stream")]
+    [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateStream(int id, [FromBody] CalcSubjectStreamDto body, CancellationToken ct)
+        => Ok(await streams.UpdateAsync(id, body, ct).ConfigureAwait(false));
+
+    /// <summary>✎ integ-calc-pi-1: ставить синк потоку (<c>Integration.Manage</c>): 202 з <c>jobId</c>.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/sync")]
+    [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Sync(int id, CancellationToken ct)
+    {
+        var jobId = await streams.StartSyncAsync(id, ct).ConfigureAwait(false);
+        return Accepted(new Contracts.JobAcceptedResponse(jobId));
+    }
+
+    /// <summary>✎ integ-calc-pi-1: стан синку потоку (<c>Calculation.View</c>).</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/sync-state")]
+    [ProducesResponseType<CalcSubjectSyncStateDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SyncState(int id, CancellationToken ct)
+        => Ok(await streams.SyncStateAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (<c>Calculation.View</c>).</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/pipeline")]
+    [ProducesResponseType<CalcSubjectPipelineDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Pipeline(int id, CancellationToken ct)
+        => Ok(await streams.PipelineAsync(id, ct).ConfigureAwait(false));
+
     /// <summary>Перелік суб'єктів і права поточного користувача.</summary>
     /// <param name="ct">Скасування.</param>
     [HttpGet]

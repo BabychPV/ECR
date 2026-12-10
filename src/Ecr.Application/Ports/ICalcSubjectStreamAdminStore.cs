@@ -1,0 +1,74 @@
+// src/Ecr.Application/Ports/ICalcSubjectStreamAdminStore.cs
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// ✎ integ-calc-pi-1 (AC-6): адміністрування конфігурації потоку — читання, запис цілком (суб'єкт + слоти + правила +
+/// колонки вигляду + звʼязки з проєктами) однією транзакцією, довідки для перевірки, лічильники ланцюга стану.
+/// </summary>
+public interface ICalcSubjectStreamAdminStore
+{
+    /// <summary>Конфігурація потоку; <c>null</c> — немає суб'єкта або він не потік.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CalcSubjectStreamDto?> LoadAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Записує конфігурацію цілком (наявні частини заміщуються); <c>null</c> — створює.</summary>
+    /// <param name="subjectId">Потік або <c>null</c>.</param>
+    /// <param name="config">Конфігурація (уже перевірена).</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Id потоку.</returns>
+    public Task<int> SaveAsync(int? subjectId, CalcSubjectStreamDto config, CancellationToken ct);
+
+    /// <summary>Чи вже є суб'єкт із кодом (крім <paramref name="exceptId"/>).</summary>
+    /// <param name="code">Код.</param>
+    /// <param name="exceptId">Свій Id.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<bool> CodeTakenAsync(string code, int? exceptId, CancellationToken ct);
+
+    /// <summary>Сутність джерела: транспорт джерела і код (ім'я вʼюхи); <c>null</c> — немає такої в цьому джерелі.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="sourceEntityId">Сутність.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<(ExternalTransport Transport, string ViewName)?> FindViewAsync(int dataSourceId, int sourceEntityId, CancellationToken ct);
+
+    /// <summary>Транспорт джерела; <c>null</c> — немає джерела.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<ExternalTransport?> FindTransportAsync(int dataSourceId, CancellationToken ct);
+
+    /// <summary>Яких методологій із переліку немає.</summary>
+    /// <param name="ids">Id.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<int>> MissingMethodologiesAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
+
+    /// <summary>Яких проєктів із переліку немає.</summary>
+    /// <param name="ids">Id.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<int>> MissingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
+
+    /// <summary>Звʼязки потоку з проєктами (живі періоди проєктів).</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Усі збережені рядки потоку (для ланцюга стану: проєкти й «поза проєктами»).</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<StoredCalcSubjectRow>> ReadAllRowsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>Лічильники періодів і результатів потоку.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CalcSubjectPeriodCounts> PeriodCountsAsync(int subjectId, CancellationToken ct);
+}
+
+/// <summary>Лічильники періодів потоку.</summary>
+/// <param name="OpenPeriods">Відкритих періодів із рядками.</param>
+/// <param name="CalculatedPeriods">Порахованих (є актуальний прогін).</param>
+/// <param name="ApprovedPeriods">Погоджених.</param>
+/// <param name="ResultRows">Результатів актуальних прогонів.</param>
+/// <param name="Rejected">Відхилених рядків (проблеми актуальних прогонів).</param>
+public sealed record CalcSubjectPeriodCounts(int OpenPeriods, int CalculatedPeriods, int ApprovedPeriods, int ResultRows, int Rejected);

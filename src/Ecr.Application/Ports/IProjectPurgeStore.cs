@@ -174,6 +174,10 @@ public sealed record ProjectPurgeCounts(
 /// <param name="ApprovedMonths">Ключі періодів, у яких є затверджені аркуші (видаляються без повернення — у журнал).</param>
 /// <param name="Warnings">Попередження без блокування (<see cref="ProjectPurgeWarnings"/>).</param>
 /// <param name="Incomplete">✎ b29 AC-5: попереднє видалення порціями обірвалось — скільки вже видалено; <c>null</c> — ні.</param>
+/// <param name="CalcSubjectStreams">
+/// ✎ integ-calc-pi-1 (review MED-3): коди потоків розрахунку, привʼязаних до проєкту (<c>calc.CalcSubjectProject</c>) —
+/// звʼязки видаляються разом із проєктом, потік і його рядки лишаються; не блокує видалення.
+/// </param>
 public sealed record ProjectPurgeFacts(
     string Code,
     ProjectStatus Status,
@@ -187,4 +191,5 @@ public sealed record ProjectPurgeFacts(
     IReadOnlyList<ProjectPurgeDependant> EventMaps,
     IReadOnlyList<int> ApprovedMonths,
     IReadOnlyList<string> Warnings,
-    ProjectPurgeProgress? Incomplete = null);
+    ProjectPurgeProgress? Incomplete = null,
+    IReadOnlyList<string>? CalcSubjectStreams = null);

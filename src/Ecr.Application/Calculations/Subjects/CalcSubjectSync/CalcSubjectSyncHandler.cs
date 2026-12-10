@@ -1,0 +1,359 @@
+// src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectSyncHandler.cs
+using System.Globalization;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Errors;
+
+namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+
+/// <summary>
+/// ✎ integ-calc-pi-1 (AC-3, DESIGN calc-universal-pi §3): синк потоку — ID-звірка → дельта за водяним знаком → розпакування →
+/// upsert рядків → постановка прогону змінених відкритих періодів через EcrWorker.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>Діапазон — обʼєднання періодів привʼязаних проєктів (<see cref="SyncRange"/>), рахується щоразу: новий проєкт чи
+/// зміна періоду змінює діапазон сама; інший підпис діапазону — водяний знак скидається (повне читання).</item>
+/// <item>⛔ Водяний знак рухається лише разом із записом рядків (<see cref="ICalcSubjectSyncStore.CommitSyncAsync"/>);
+/// збій — стан <c>Failed</c>, водяний знак попередній.</item>
+/// <item>⛔ Запобіжники видалення legacy — <see cref="SyncPlan.Reconcile"/>; погоджений період (B69) — лише проблема.</item>
+/// <item>Права тут не перевіряються: їх перевіряє служба перед постановкою задачі (розклад — системний).</item>
+/// </list>
+/// </remarks>
+public sealed class CalcSubjectSyncHandler(
+    ICalcSubjectSyncStore store,
+    IEnumerable<IExternalTableSource> tables,
+    IEnumerable<IExternalEventIdSource> eventIds,
+    IBackgroundJobScheduler jobs,
+    IClock clock)
+{
+    /// <summary>Стеля ID подій за інтервал діапазону; більше — видалення пропускаються.</summary>
+    public const int MaxEventIds = 1_000_000;
+
+    /// <summary>Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається.</summary>
+    public const int MaxDeltaRows = 200_000;
+
+    /// <summary>Ключ: потоку немає (або суб'єкт не потік).</summary>
+    public const string NotStreamKey = "err.ECR-CALC-0404.calcSubjectStream";
+
+    /// <summary>Ключ: дельта понад стелю.</summary>
+    public const string DeltaTruncatedKey = "err.ECR-CALC-0422.calcSubjectSyncTruncated";
+
+    /// <summary>Ключ: у результаті немає колонки потоку.</summary>
+    public const string ColumnMissingKey = "err.ECR-CALC-0422.calcSubjectSyncColumn";
+
+    /// <summary>Ціль злиття задачі синку.</summary>
+    /// <param name="subjectId">Потік.</param>
+    public static string TargetKey(int subjectId) => string.Create(CultureInfo.InvariantCulture, $"calc-subject-sync:{subjectId}");
+
+    /// <summary>Синк потоку.</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="userId">Хто запустив; <c>null</c> — розклад.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="NotFoundException">Потоку немає.</exception>
+    /// <exception cref="BusinessRuleException">Потік вимкнено, немає адаптера, дельта понад стелю, немає колонки.</exception>
+    public async Task<CalcSubjectSyncResult> SyncAsync(int subjectId, int? userId, CancellationToken ct)
+    {
+        var config = await store.FindStreamAsync(subjectId, ct).ConfigureAwait(false) ?? throw NotStream(subjectId);
+        var subject = config.Subject;
+        if (!subject.IsActive)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Розрахунок {subject.Code} вимкнено.",
+                new Dictionary<string, object?> { ["messageKey"] = RunCalcSubjectHandler.InactiveKey, ["code"] = subject.Code });
+        }
+
+        try
+        {
+            return await SyncCoreAsync(config, userId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var message = ex.Message.Length <= CalcSubjectSyncState.MaxMessageLength ? ex.Message : ex.Message[..CalcSubjectSyncState.MaxMessageLength];
+            await store.RecordSyncFailureAsync(subjectId, message, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<CalcSubjectSyncResult> SyncCoreAsync(CalcSubjectStreamConfig config, int? userId, CancellationToken ct)
+    {
+        var subject = config.Subject;
+        var stream = config.Stream;
+        var intervals = SyncRange.Union(config.Projects);
+        var signature = SyncRange.Signature(intervals);
+        var state = await store.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false);
+        var watermark = state is not null && string.Equals(state.RangeSignature, signature, StringComparison.Ordinal)
+            ? state.WatermarkModified
+            : null;
+
+        var heads = await store.ListRowHeadsAsync(subject.Id, ct).ConfigureAwait(false);
+        var approved = await store.ApprovedPeriodsAsync(subject.Id, ct).ConfigureAwait(false);
+        var inRange = heads.Where(h => intervals.Any(i => i.Contains(h.SourceTime))).ToList();
+
+        // review MED-4: відкладені зміни погодженого періоду водяний знак уже пройшов — коли період знову відкритий, діапазон
+        // перечитується повністю (без водяного знаку), і відкладене знімається лише після запису.
+        var reopened = (state?.DeferredPeriods ?? []).Where(p => !approved.Contains(p)).ToList();
+        if (reopened.Count > 0)
+        {
+            watermark = null;
+        }
+
+        if (intervals.Count == 0)
+        {
+            // Жодного проєкту: читати нічого, видаляти теж нічого — рядки лишаються «поза проєктами».
+            var idle = await store.CommitSyncAsync(
+                new CalcSubjectSyncWrite(subject.Id, [], [], [], signature, state?.WatermarkModified, false, 0, 0, 0,
+                    "stream is linked to no project: nothing to read", clock.UtcNow), ct).ConfigureAwait(false);
+            var leftovers = await EnqueueDirtyAsync(subject.Id, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
+            return new CalcSubjectSyncResult(0, 0, 0, 0, 0, idle.Conflicts, 0, leftovers);
+        }
+
+        var table = tables.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
+        var idSource = eventIds.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
+        var rangeColumn = stream.RangeColumn ?? idSource.DefaultRangeColumn;
+
+        // 1. ID-звірка — ПО ІНТЕРВАЛУ кожного проєкту (review HIGH-1): запобіжники рахуються на рядках саме цього інтервалу.
+        var idReads = new List<IntervalIds>();
+        foreach (var interval in config.Projects.Select(SyncRange.Of).Distinct().OrderBy(i => i.FromUtc).ThenBy(i => i.ToUtc))
+        {
+            var read = await idSource
+                .ReadEventIdsAsync(subject.DataSourceId, config.ViewName, stream.EventIdColumn, rangeColumn, interval.FromUtc, interval.ToUtc, MaxEventIds, ct)
+                .ConfigureAwait(false);
+            idReads.Add(new IntervalIds(interval, read.Ids.ToHashSet(StringComparer.OrdinalIgnoreCase), read.Truncated));
+        }
+
+        var reconcile = SyncPlan.ReconcileIntervals(idReads, inRange, approved);
+
+        // 2. Дельта: змінені після водяного знаку (без знаку — усе в діапазоні).
+        var useModified = watermark is not null && stream.ModifiedColumn is not null;
+        var query = idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
+        var readRows = new List<CalcSubjectRowWrite>();
+        var dropped = 0;
+        var withoutId = 0;
+        foreach (var interval in intervals)
+        {
+            var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["PeriodStart"] = interval.FromUtc,
+                ["PeriodEnd"] = interval.ToUtc,
+            };
+            if (useModified)
+            {
+                parameters["Modified"] = watermark;
+            }
+
+            var result = await table
+                .ReadTableAsync(subject.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + subject.Code, query, parameters, MaxDeltaRows, ct)
+                .ConfigureAwait(false);
+            if (result.Truncated)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.MethodologyInvalid,
+                    $"Потік {subject.Code}: понад {MaxDeltaRows} рядків за інтервал — синк неповний, водяний знак не зрушено.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = DeltaTruncatedKey,
+                        ["code"] = subject.Code,
+                        ["max"] = MaxDeltaRows.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+
+            var unpacked = RowUnpacker.Unpack(stream, subject.KeyColumns, config.Slots, result);
+            dropped += unpacked.DroppedSlots;
+            foreach (var row in unpacked.Rows)
+            {
+                var values = RowUnpacker.Lookup(row.Values);
+                var eventId = RuleMatcher.Text(Required(values, stream.EventIdColumn, subject.Code))?.Trim();
+                if (string.IsNullOrEmpty(eventId))
+                {
+                    withoutId++;
+                    continue;
+                }
+
+                var sourceTime = AsUtc(Required(values, rangeColumn, subject.Code));
+                if (sourceTime is null)
+                {
+                    withoutId++;
+                    continue;
+                }
+
+                var rowDate = subject.DateColumn is { } dc ? AsDate(values.GetValueOrDefault(dc)) : null;
+                var modified = stream.ModifiedColumn is { } mc ? AsUtc(values.GetValueOrDefault(mc)) : null;
+                // review MED-2: без колонки дати — пояс проєкту, що бачить рядок (як у ProjectScope), а не проєкту з меншим Id.
+                var day = rowDate ?? TimeZoneInfo.ConvertTimeFromUtc(
+                    sourceTime.Value, SyncRange.Zone(ProjectScope.ZoneOf(sourceTime.Value, values, config.Projects)));
+                var json = CalcSubjectValues.ToJson(row.Values);
+                readRows.Add(new CalcSubjectRowWrite(
+                    Trim(row.RowKey, CalcSubjectSourceRow.MaxRowKeyLength),
+                    Trim(eventId, CalcSubjectSourceRow.MaxEventIdLength),
+                    sourceTime.Value,
+                    (day.Year * 100) + day.Month,
+                    rowDate,
+                    modified,
+                    json,
+                    CalcSubjectValues.Hash(json)));
+            }
+        }
+
+        var byKey = heads.ToDictionary(h => h.RowKey, StringComparer.Ordinal);
+        var delta = SyncPlan.Delta(readRows, byKey, approved);
+
+        // Подія прочитана цілком: її слоти, яких більше немає, — видалити (у погодженому періоді — проблема).
+        var readKeys = readRows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
+        var readEvents = readRows.Select(r => r.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stale = heads.Where(h => readEvents.Contains(h.EventId) && !readKeys.Contains(h.RowKey)).ToList();
+        var deletes = reconcile.DeleteKeys
+            .Concat(stale.Where(h => !approved.Contains(h.PeriodKey)).Select(h => h.RowKey))
+            .Where(k => !readKeys.Contains(k))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var conflicts = reconcile.Conflicts
+            .Concat(delta.Conflicts)
+            .Concat(stale.Where(h => approved.Contains(h.PeriodKey))
+                .Select(h => new CalcSubjectSyncConflict(h.RowKey, h.PeriodKey, SyncPlan.MissingAfterApprovalReason)))
+            .GroupBy(c => c.RowKey, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+
+        var newWatermark = SyncPlan.Watermark(watermark, readRows);
+        var keysAfter = inRange.Select(h => h.RowKey).ToHashSet(StringComparer.Ordinal);
+        keysAfter.ExceptWith(deletes);
+        keysAfter.UnionWith(delta.Upserts.Select(u => u.RowKey));
+        var message = Message(reconcile, withoutId, delta.Unchanged);
+
+        // Змінені періоди: нові й старі періоди змінених рядків, періоди видалених. Сховище пише їх «брудними» в тій самій
+        // транзакції (review MED-1) і відкидає погоджені (перевірка в транзакції, review LOW-2).
+        var changed = delta.Upserts.Select(u => u.PeriodKey)
+            .Concat(delta.Upserts.Select(u => byKey.GetValueOrDefault(u.RowKey)?.PeriodKey).OfType<int>())
+            .Concat(deletes.Select(k => byKey[k].PeriodKey))
+            .Where(p => !approved.Contains(p))
+            .Distinct()
+            .Order()
+            .ToList();
+        var commit = await store.CommitSyncAsync(
+            new CalcSubjectSyncWrite(
+                subject.Id, delta.Upserts, deletes, conflicts, signature, newWatermark, reconcile.Reconciled, keysAfter.Count,
+                reconcile.SkippedDeletes, dropped, message, clock.UtcNow, changed, reopened),
+            ct).ConfigureAwait(false);
+
+        // 3. Прогін брудних періодів (і цього синку, і не поставлених раніше) — через EcrWorker (злиття «суб'єкт × період»).
+        var enqueued = await EnqueueDirtyAsync(subject.Id, commit.DirtyPeriods, userId, ct).ConfigureAwait(false);
+
+        return new CalcSubjectSyncResult(
+            readRows.Count, delta.Upserts.Count, deletes.Count, reconcile.SkippedDeletes, dropped, commit.Conflicts, withoutId, enqueued);
+    }
+
+    /// <summary>
+    /// review MED-1: ставить прогін кожного брудного періоду і знімає з брудних лише поставлені — збій постановки лишає період
+    /// брудним до наступного синку.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(int subjectId, IReadOnlyList<int> dirty, int? userId, CancellationToken ct)
+    {
+        var enqueued = new List<int>();
+        try
+        {
+            foreach (var period in dirty)
+            {
+                await jobs
+                    .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+                        CalcSubjectService.TargetKey(subjectId, period), new CalcSubjectRunRequest(subjectId, period, userId), ct, userId)
+                    .ConfigureAwait(false);
+                enqueued.Add(period);
+            }
+        }
+        finally
+        {
+            await store.ClearDirtyPeriodsAsync(subjectId, enqueued, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return enqueued;
+    }
+
+    private static object? Required(Dictionary<string, object?> values, string column, string code)
+        => values.TryGetValue(column, out var value)
+            ? value
+            : throw new BusinessRuleException(
+                ErrorCodes.MethodologyInvalid,
+                $"Потік {code}: у результаті запиту немає колонки {column}.",
+                new Dictionary<string, object?> { ["messageKey"] = ColumnMissingKey, ["code"] = code, ["column"] = column });
+
+    /// <summary>Значення часу як UTC; текст — інваріантно.</summary>
+    /// <param name="value">Значення.</param>
+    public static DateTime? AsUtc(object? value) => value switch
+    {
+        DateTime t => t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : DateTime.SpecifyKind(t, DateTimeKind.Utc),
+        DateTimeOffset o => o.UtcDateTime,
+        string s when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var p)
+            => DateTime.SpecifyKind(p, DateTimeKind.Utc),
+        _ => null,
+    };
+
+    private static DateTime? AsDate(object? value) => value switch
+    {
+        DateTime t => t.Date,
+        DateTimeOffset o => o.Date,
+        DateOnly d => d.ToDateTime(TimeOnly.MinValue),
+        string s when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var p) => p.Date,
+        _ => null,
+    };
+
+    private static string Trim(string value, int max) => value.Length <= max ? value : value[..max];
+
+    private static string? Message(ReconcilePlan reconcile, int withoutId, int unchanged)
+    {
+        var parts = new List<string>();
+        if (reconcile.SkipReason is { } reason)
+        {
+            parts.Add(reason);
+        }
+
+        if (withoutId > 0)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{withoutId} rows without event ID or time skipped"));
+        }
+
+        if (unchanged > 0)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{unchanged} rows unchanged"));
+        }
+
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    private static NotFoundException NotStream(int subjectId)
+        => new(
+            ErrorCodes.MethodologyVersionNotFound,
+            $"Потоку розрахунку {subjectId} не існує.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = NotStreamKey,
+                ["calcSubjectId"] = subjectId.ToString(CultureInfo.InvariantCulture),
+            });
+
+    private static BusinessRuleException NoAdapter(CalcSubjectInfo subject)
+        => new(
+            ErrorCodes.SourceUnavailable,
+            $"Немає адаптера транспорту {subject.Transport} для джерела {subject.DataSourceCode}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-INT-0503.queryNotConfigured",
+                ["dataSource"] = subject.DataSourceCode,
+                ["settingKey"] = RunCalcSubjectHandler.QueryKeyPrefix + subject.Code,
+            });
+}
+
+/// <summary>Підсумок синку.</summary>
+/// <param name="RowsRead">Прочитано рядків (після розпакування).</param>
+/// <param name="RowsUpserted">Записано нових і змінених.</param>
+/// <param name="RowsDeleted">Видалено.</param>
+/// <param name="SkippedDeletes">Видалень пропущено запобіжником.</param>
+/// <param name="DroppedSlots">Відкинуто слотів без роздільника.</param>
+/// <param name="ApprovedConflicts">Змін у погоджених періодах (лише проблеми).</param>
+/// <param name="RowsWithoutId">Рядків без ID події чи часу (пропущено).</param>
+/// <param name="EnqueuedPeriods">Поставлено прогін періодів.</param>
+public sealed record CalcSubjectSyncResult(
+    int RowsRead, int RowsUpserted, int RowsDeleted, int SkippedDeletes, int DroppedSlots, int ApprovedConflicts, int RowsWithoutId,
+    IReadOnlyList<int> EnqueuedPeriods);
