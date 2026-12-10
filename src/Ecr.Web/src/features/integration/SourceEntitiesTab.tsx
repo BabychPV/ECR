@@ -206,7 +206,7 @@ export function SourceEntitiesTab({
                           {t('piflow.keyAttribute')}: {entity.keyAttribute ?? t('piflow.keyAttributeByPiId')}
                         </Text>
                         {!readOnly && (
-                          <Button size="compact-xs" variant="subtle" onClick={() => setKeyFor(entity.id)} data-entity-key-edit={entity.code}>
+                          <Button size="xs" variant="subtle" onClick={() => setKeyFor(entity.id)} data-entity-key-edit={entity.code}>
                             {t('piflow.keyAttributeEdit')}
                           </Button>
                         )}
