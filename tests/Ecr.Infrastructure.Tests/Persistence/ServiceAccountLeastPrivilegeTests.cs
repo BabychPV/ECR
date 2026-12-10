@@ -588,7 +588,7 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new FixedClock(Now)));
             var runId = await store.StartRunAsync(subjectId, 202602, UserId, Now, CancellationToken.None);
             var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(versionId, null, "Y", 1.5m, unitId)], []);
-            Assert.True(await store.CompleteRunAsync(runId, subjectId, 202602, [output], 1, null, Now, CancellationToken.None));
+            Assert.True(await store.CompleteRunAsync(runId, subjectId, 202602, [output], 1, null, null, Now, CancellationToken.None));
             Assert.Equal(
                 Application.Ports.CalcSubjectApproveOutcome.Approved,
                 await store.ApproveAsync(subjectId, 202602, UserId, Now, CancellationToken.None));

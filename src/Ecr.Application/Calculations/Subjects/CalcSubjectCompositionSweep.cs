@@ -1,0 +1,85 @@
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+
+namespace Ecr.Application.Calculations.Subjects;
+
+/// <summary>
+/// ✎ integ-flert-ui (AC-4, DESIGN-pi-composition-methodology §4.5): перерахунок розрахунків-суб'єктів за зміною складу газу.
+/// Для кожного активного суб'єкта порівнює поточний штамп складу (<see cref="ICalcSubjectStore.CompositionStampAsync"/>) зі
+/// штампом, на якому пораховано кожен період, і ставить прогін кожного ВІДКРИТОГО застарілого періоду.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>⛔ Погоджений період (B69, AC-3) не ставиться ніколи — лише лічиться як «склад змінився після погодження» (екран
+/// показує позначку; правило B79/B80 «усі, крім погоджених»).</item>
+/// <item>Період, ще не порахований жодного разу (<c>LastRunId = null</c>), сюди не потрапляє: його рахує людина кнопкою.</item>
+/// <item>Постановка — <c>EnqueueCoalescedAsync</c> з тією самою ціллю, що й кнопка «Перерахувати»
+/// (<see cref="CalcSubjectService.TargetKey"/>): повторний прохід до виконання не дублює задачу. Хто запустив — система
+/// (<c>UserId = null</c>).</item>
+/// <item>Збій постановки одного періоду не зупиняє решту: лічиться в <see cref="CalcSubjectSweepResult.Failed"/>.</item>
+/// </list>
+/// </remarks>
+public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgroundJobScheduler jobs)
+{
+    /// <summary>Один прохід по всіх активних суб'єктах.</summary>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Скільки поставлено, скільки погоджених зі зміненим складом, скільки збоїв постановки.</returns>
+    public async Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct)
+    {
+        var queued = 0;
+        var approvedChanged = 0;
+        var failed = 0;
+        Exception? firstError = null;
+
+        foreach (var subject in await store.ListAsync(ct).ConfigureAwait(false))
+        {
+            if (!subject.IsActive)
+            {
+                continue;
+            }
+
+            var stamp = await store.CompositionStampAsync(subject.Id, ct).ConfigureAwait(false);
+            foreach (var period in await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
+            {
+                if (period.LastRunId is null || string.Equals(period.CompositionStamp, stamp, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (period.Status == CalcSubjectPeriodStatus.Approved)
+                {
+                    approvedChanged++;
+                    continue;
+                }
+
+                try
+                {
+                    await jobs
+                        .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+                            CalcSubjectService.TargetKey(subject.Id, period.PeriodKey),
+                            new CalcSubjectRunRequest(subject.Id, period.PeriodKey),
+                            ct)
+                        .ConfigureAwait(false);
+                    queued++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failed++;
+                    firstError ??= ex;
+                }
+            }
+        }
+
+        return new CalcSubjectSweepResult(queued, approvedChanged, failed, firstError);
+    }
+}
+
+/// <summary>Підсумок проходу перерахунку за зміною складу.</summary>
+/// <param name="Queued">Поставлено прогонів відкритих періодів.</param>
+/// <param name="ApprovedChanged">Погоджених періодів, чий склад змінився після погодження (не перераховуються).</param>
+/// <param name="Failed">Збоїв постановки.</param>
+/// <param name="FirstError">Перший збій постановки; <c>null</c> — збоїв немає.</param>
+public sealed record CalcSubjectSweepResult(int Queued, int ApprovedChanged, int Failed, Exception? FirstError);
+
+/// <summary>✎ integ-flert-ui: маркер задачі «перерахувати розрахунки-суб'єкти, чий склад газу змінився».</summary>
+public interface ICalcSubjectCompositionJob : IBackgroundJob;

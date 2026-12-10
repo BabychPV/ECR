@@ -1767,6 +1767,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з
+         *     `rpt.v_FlaringResults`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Період РРРРММ. */
+                    periodKey?: number;
+                    /** @description Суб'єкт; без нього — усі. */
+                    subjectId?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["FileResult"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods": {
         parameters: {
             query?: never;
@@ -36373,6 +36444,11 @@ export interface components {
              */
             calculatedAt: null | string;
             /**
+             * @description ✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,
+             *     погоджений лишається як є (екран: «склад змінено після погодження»).
+             */
+            compositionChanged?: boolean;
+            /**
              * Format: int64
              * @description Останній прогін.
              */
@@ -36406,6 +36482,8 @@ export interface components {
             outputCode: string;
             /** @description Ключ рядка джерела. */
             sourceRowKey: null | string;
+            /** @description ✎ integ-flert-ui: код одиниці для екрана. */
+            unitCode?: string;
             /**
              * Format: int32
              * @description Одиниця.

@@ -2237,6 +2237,10 @@
               "string"
             ]
           },
+          "compositionChanged": {
+            "description": "✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,\nпогоджений лишається як є (екран: «склад змінено після погодження»).",
+            "type": "boolean"
+          },
           "lastRunId": {
             "description": "Останній прогін.",
             "format": "int64",
@@ -2294,6 +2298,10 @@
               "null",
               "string"
             ]
+          },
+          "unitCode": {
+            "description": "✎ integ-flert-ui: код одиниці для екрана.",
+            "type": "string"
           },
           "unitId": {
             "description": "Одиниця.",
@@ -44830,6 +44838,76 @@
           }
         },
         "summary": "Перелік суб'єктів і права поточного користувача.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/export": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Період РРРРММ.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Суб'єкт; без нього — усі.",
+            "in": "query",
+            "name": "subjectId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з\n`rpt.v_FlaringResults`.",
         "tags": [
           "CalcSubjects"
         ]

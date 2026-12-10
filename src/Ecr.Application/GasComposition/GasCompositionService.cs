@@ -990,11 +990,34 @@ public sealed partial class GasCompositionService(
         GasRegistryIds ids, GasDateRange? affected, IReadOnlyList<int> registryIds, int userId, string reason, CancellationToken ct)
     {
         var dependents = await store.ListDependentYearsAsync(ids, ct).ConfigureAwait(false);
-        return await EnqueueImpactAsync(
+        var impact = await EnqueueImpactAsync(
                 jobs, dependents, affected, registryIds, [ids.Case, ids.Composition], userId, reason,
                 (ex, registryId, year) => LogEnqueueFailed(_logger, ex, registryId, year), ct)
             .ConfigureAwait(false);
+
+        // ✎ integ-flert-ui (AC-4): розрахунки-суб'єкти (факели) — не документи, тож перелік залежних вище їх не бачить; прохід
+        // штампів складу ставить їхні відкриті застарілі періоди одразу, без очікування розкладу (10 хв). Збій черги — лише журнал:
+        // розклад однаково підбере зміну.
+        try
+        {
+            await jobs.EnqueueCoalescedAsync<Calculations.Subjects.ICalcSubjectCompositionJob>(
+                    SubjectSweepTarget, null, ct, createdByUserId: userId)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSubjectSweepFailed(_logger, ex);
+        }
+
+        return impact;
     }
+
+    /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>
+    public const string SubjectSweepTarget = "calc-subject-composition";
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Склад газу змінено, але прохід перерахунку розрахунків-суб'єктів не поставлено; його підбере розклад (10 хв).")]
+    private static partial void LogSubjectSweepFailed(ILogger logger, Exception exception);
 
     /// <summary>
     /// ✎ SGF-flaring AC-3 (+ огляд L2): ОДНА злита постановка на рік. Правка, що зачіпає кейс чи склад, нормалізується до ПАРИ

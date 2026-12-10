@@ -152,6 +152,9 @@ public sealed partial class ReportDefinitionTests
 
         // ✎ R3 F2 (AC-9): «Calculation status» of each row of the current run (calc.CalculationRowStatus).
         "rpt.v_CalculationRowStatus",
+
+        // ✎ integ-flert-ui: results of calculations without a document (calc subjects, flaring FLERT_*).
+        "rpt.v_FlaringResults",
     };
 
     private static bool IsCalculationView(Match view) => CalculationViews.Contains(view.Groups[1].Value);

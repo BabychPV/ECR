@@ -128,7 +128,7 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
         {
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
             var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(f.VersionId, null, "Y", 777m, f.UnitId)], []);
-            var written = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, null, Now, default);
+            var written = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, null, null, Now, default);
             Assert.False(written);
         }
 
