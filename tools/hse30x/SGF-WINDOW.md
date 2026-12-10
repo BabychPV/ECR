@@ -19,6 +19,10 @@ Lane `lane/integ-sg-flaring-composition`. Live actions need the human's word; ev
 Ecr.MethodologyScriptMigration sgf-provision --connection "<live>"          # dry run: prints what would be created, rolls back
 Ecr.MethodologyScriptMigration sgf-provision --connection "<live>" --apply  # commit (author svc-integration)
 ```
+- Rows (FLERT stream ids, AF location texts, split cases and coefficients, pins) are customer data and are NOT in the repository
+  (fx-flert-stream-ids, owner decision 10.12): they are read from `flaring-registry.json` in the FLERT data folder
+  (`--catalog <dir>`, else `ECR_FLERT_LEGACY_DIR`, else `C:\EcrData\flert-legacy`). Missing file while a registry is missing or
+  empty = refusal before anything is written (exit 2). Format: `tests/Ecr.TestKit/Fixtures/flaring-registry.json` (fictional values).
 - Idempotent: an existing registry with rows is never changed; an existing EMPTY registry is filled; a rejected row = refusal and
   rollback. Review the warnings (pins without a stream or with 0/2+ SOR/EOR cases leave the case empty — the scripts then reject
   those rows visibly) and fix CASE_SOR/CASE_EOR by hand where needed.

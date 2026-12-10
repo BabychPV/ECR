@@ -59,7 +59,7 @@ public sealed class FlaringRegistryLockTests
         _registries.FindDefinitionByIdAsync(SplitId, Arg.Any<CancellationToken>()).Returns(_split);
         _registries.FindDefinitionByIdAsync(LocationId, Arg.Any<CancellationToken>()).Returns(_location);
 
-        _splitEntry = Entry(SplitEntryId, SplitId, "S19");
+        _splitEntry = Entry(SplitEntryId, SplitId, "S1_2024");
         _splitEntry.SetValidity(new DateOnly(2026, 3, 1), null);
         _registries.FindEntryAsync(SplitEntryId, Arg.Any<CancellationToken>()).Returns(_splitEntry);
 

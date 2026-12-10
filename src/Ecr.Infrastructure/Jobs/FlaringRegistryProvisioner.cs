@@ -39,10 +39,10 @@ public sealed record FlaringRegistryReport(IReadOnlyList<string> Created, int Ro
 /// <list type="bullet">
 /// <item>Ідемпотентно і НЕ руйнівно: наявний довідник не чіпається зовсім (його веде адміністратор, H7; зміни — під
 /// запобіжником закритих місяців). Рядки пишуться лише в ПОРОЖНІЙ довідник (створений цим викликом або наявний без записів); помилка запису — відмова й відкат (огляд M4).</item>
-/// <item><c>LP_SOUR_SPLIT</c>: слоти 1–3 → потоки FLERT 19/21/146, v1 2024 = значення AF 0.4285714/0.4285714/0.1428571,
-/// v2 з 2025-01-01 = 0.4/0.4/0.2; кейси «370 Summer»/«370 Winter» (DESIGN §2.1, §2.3).</item>
-/// <item><c>TOX_GAS_STREAM</c> (з 2022-01-01): стовпці 14/412/415/416/417/453 × обидва поїзди, 417 → потік 575 (H5); 481:
-/// Train 1 → 574 (481A), Train 2 → 573 (481B) (H10, L6 виправлено); рядок <c>CONT_ONSHORE</c>/<c>ALL</c> → потік 317 (416).
+/// <item>Рядки (місця AF, слоти <c>LP_SOUR_SPLIT</c> з кейсами літо/зима і коефіцієнтами v1 2024 / v2 з 2025-01-01,
+/// закріплення <c>TOX_GAS_STREAM</c> з 2022-01-01) — з локального файла <see cref="FlaringRegistrySeed"/> поза git
+/// (✎ fx-flert-stream-ids, рішення людини 10.12: реальні Id потоків FLERT і назви AF у публічному репозиторії не зберігаються).
+/// Файл потрібен, лише коли є що записати; немає — <see cref="FlaringRegistrySeedMissingException"/> ДО будь-якого запису.
 /// Назва кейсу SOR/EOR — ЄДИНА назва кейсу потоку з «SOR»/«EOR»; немає чи кілька — поле порожнє й попередження (скрипт
 /// такий рядок відхилить: кейс не знайдено).</item>
 /// <item>Потік — за <c>STREAM.LEGACY_ID</c> (Id FLERT); немає потоку — поле порожнє й попередження.</item>
@@ -56,31 +56,11 @@ public sealed class FlaringRegistryProvisioner(
     IAuditWriter audit,
     Application.Common.ICurrentUser currentUser,
     FlertRegistryProvisioner flert,
-    RegistryEntryWriter writer)
+    RegistryEntryWriter writer,
+    FlaringRegistrySeedSource seedSource)
 {
     /// <summary>Операція рядка <c>aud.StructureChange</c> створеного довідника.</summary>
     public const string ProvisionOperation = "ProvisionFlaring";
-
-    /// <summary>Місця факела AF: код, текст AF (ValueMap), суша, TypeReportID, установка.</summary>
-    public static IReadOnlyList<(string Code, string AfName, bool Onshore, int TypeReport, string Unit)> Locations { get; } =
-    [
-        ("ONSHORE_HP", "Onshore - HP Flare", true, 300, "HP"),
-        ("ONSHORE_LP", "Onshore - LP Flare", true, 300, "LP"),
-        ("A_ISLAND_HP", "A Island - HP Flare", false, 301, "HP"),
-        ("D_ISLAND_HP", "D Island - HP Flare", false, 302, "HP"),
-        ("D_ISLAND_LP", "D Island - LP Flare", false, 302, "LP"),
-    ];
-
-    /// <summary>Слоти розподілу: слот, Id потоку FLERT, коефіцієнт v1 (2024, значення AF), v2 (з 2025).</summary>
-    public static IReadOnlyList<(int Slot, int StreamId, decimal Coef2024, decimal Coef2025)> Slots { get; } =
-    [
-        (1, 19, 0.4285714m, 0.4m),
-        (2, 21, 0.4285714m, 0.4m),
-        (3, 146, 0.1428571m, 0.2m),
-    ];
-
-    /// <summary>Закріплення: стовпець, поїзд, Id потоку FLERT.</summary>
-    public static IReadOnlyList<(string Column, string Train, int StreamId)> Pins { get; } = BuildPins();
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] LocationFields =
     [
@@ -123,6 +103,23 @@ public sealed class FlaringRegistryProvisioner(
         var warnings = new List<string>();
         var rows = 0;
 
+        // ✎ fx-flert-stream-ids: рядки — з локального файла; потрібен, лише коли хоч один довідник відсутній чи порожній.
+        // Немає файла — відмова ДО будь-якого запису (жодного порожнього довідника після неї).
+        FlaringRegistrySeed? seed = null;
+        foreach (var code in new[] { codes.Location, codes.Split, codes.Pin })
+        {
+            if (await flert.FindAsync(code, ct).ConfigureAwait(false) is not { } existing || await IsEmptyAsync(existing, ct).ConfigureAwait(false))
+            {
+                seed = seedSource.Load();
+                break;
+            }
+        }
+
+        if (seed is null)
+        {
+            return new FlaringRegistryReport(created, rows, warnings);
+        }
+
         var streams = await StreamsAsync(streamRegistryId, ct).ConfigureAwait(false);
 
         var location = await flert.FindAsync(codes.Location, ct).ConfigureAwait(false);
@@ -136,7 +133,7 @@ public sealed class FlaringRegistryProvisioner(
         if (await IsEmptyAsync(location, ct).ConfigureAwait(false))
         {
             var def = location;
-            rows += await WriteAsync(def, [.. Locations.Select(l => new RegistryEntryWrite(l.Code, Values(
+            rows += await WriteAsync(def, [.. seed.Locations.Select(l => new RegistryEntryWrite(l.Code, Values(
                 ("AF_NAME", l.AfName), ("IS_ONSHORE", l.Onshore), ("TYPE_REPORT", l.TypeReport), ("FLARE_UNIT", l.Unit)))
             {
                 DisplayName = l.AfName,
@@ -146,7 +143,7 @@ public sealed class FlaringRegistryProvisioner(
         var split = await flert.FindAsync(codes.Split, ct).ConfigureAwait(false);
         if (split is null)
         {
-            split = await flert.CreateAsync(codes.Split, "LP sour analyzers split (D Island)", "Распределение LP-анализаторов (остров D)",
+            split = await flert.CreateAsync(codes.Split, "LP sour analyzers split", "Распределение LP-анализаторов",
                 isTemporal: true, RegistrySourceKind.Local, SplitFields, f => f == "STREAM" ? (streamRegistryId, false) : null, userId, ct)
                 .ConfigureAwait(false);
             await flert.AddKeyAsync(split, "PK", "Slot", isPrimary: true, ["SLOT"], userId, ct).ConfigureAwait(false);
@@ -157,7 +154,7 @@ public sealed class FlaringRegistryProvisioner(
         {
             var def = split;
             var writes = new List<RegistryEntryWrite>();
-            foreach (var (slot, streamId, v1, v2) in Slots)
+            foreach (var (slot, streamId, v1, v2) in seed.Slots)
             {
                 var stream = Stream(streams, streamId, $"{codes.Split} slot {slot}", warnings);
                 foreach (var (suffix, coef, window) in (ReadOnlySpan<(string, decimal, ValidityWindow)>)
@@ -165,7 +162,7 @@ public sealed class FlaringRegistryProvisioner(
                           ("2025", v2, new ValidityWindow(new DateOnly(2025, 1, 1), null))])
                 {
                     writes.Add(new RegistryEntryWrite(string.Create(CultureInfo.InvariantCulture, $"S{slot}_{suffix}"), Values(
-                        ("SLOT", slot), ("STREAM", stream), ("COEF", coef), ("CASE_SUMMER", "370 Summer"), ("CASE_WINTER", "370 Winter")))
+                        ("SLOT", slot), ("STREAM", stream), ("COEF", coef), ("CASE_SUMMER", seed.CaseSummer), ("CASE_WINTER", seed.CaseWinter)))
                     {
                         DisplayName = string.Create(CultureInfo.InvariantCulture, $"Slot {slot}: stream {streamId} × {coef}"),
                         Validity = window,
@@ -191,7 +188,7 @@ public sealed class FlaringRegistryProvisioner(
             var def = pin;
             var caseNames = await CaseNamesAsync(caseRegistryId, ct).ConfigureAwait(false);
             var writes = new List<RegistryEntryWrite>();
-            foreach (var (column, train, streamId) in Pins)
+            foreach (var (column, train, streamId) in seed.Pins)
             {
                 var label = $"{codes.Pin} {column}/{train}";
                 var stream = Stream(streams, streamId, label, warnings);
@@ -233,21 +230,6 @@ public sealed class FlaringRegistryProvisioner(
     /// <param name="train">Поїзд.</param>
     public static string PinCode(string column, string train)
         => "P" + column + "_" + train.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
-
-    private static List<(string, string, int)> BuildPins()
-    {
-        var pins = new List<(string, string, int)>();
-        foreach (var (column, stream) in (ReadOnlySpan<(string, int)>)[("14", 572), ("412", 313), ("415", 316), ("416", 317), ("417", 575), ("453", 361)])
-        {
-            pins.Add((column, "Train 1", stream));
-            pins.Add((column, "Train 2", stream));
-        }
-
-        pins.Add(("481", "Train 1", 574));
-        pins.Add(("481", "Train 2", 573));
-        pins.Add((SgContOnshoreColumn, "ALL", 317));
-        return pins;
-    }
 
     private static Dictionary<string, object?> Values(params (string Field, object? Value)[] values)
         => values.ToDictionary(v => v.Field, v => v.Value, StringComparer.Ordinal);

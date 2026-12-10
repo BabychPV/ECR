@@ -270,9 +270,9 @@ public sealed class FlertCompositionMappingTests
     public void Дубль_номера_потоку_розводиться_сушею_і_кейсом_інакше_неоднозначність()
     {
         var on = new DateOnly(2026, 3, 1);
-        var onshoreSor = Row(1, 10, "Units 331-332 - SOR Rev D04", number: "416", onshore: true, c: new() { ["Methane"] = 100m });
-        var onshoreEor = Row(1, 11, "Units 331-332 - EOR Rev D04", number: "416", onshore: true, c: new() { ["Methane"] = 100m });
-        var offshoreSor = Row(2, 20, "Units 331-332 - SOR Rev D04", number: "416", onshore: false, c: new() { ["Methane"] = 100m });
+        var onshoreSor = Row(1, 10, "Units 900-901 - SOR Rev A", number: "416", onshore: true, c: new() { ["Methane"] = 100m });
+        var onshoreEor = Row(1, 11, "Units 900-901 - EOR Rev A", number: "416", onshore: true, c: new() { ["Methane"] = 100m });
+        var offshoreSor = Row(2, 20, "Units 900-901 - SOR Rev A", number: "416", onshore: false, c: new() { ["Methane"] = 100m });
         var otherOnshoreSor = Row(3, 30, "Train 2 SOR", number: "416", onshore: true, c: new() { ["Methane"] = 100m });
 
         var unique = FlertCompositionMapping.Map(Table(onshoreSor, onshoreEor, offshoreSor));

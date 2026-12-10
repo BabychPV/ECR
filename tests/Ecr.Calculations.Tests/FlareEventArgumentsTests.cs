@@ -39,11 +39,11 @@ public sealed class FlareEventArgumentsTests
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public void Тривалість_завжди_доба_а_пілот_і_категорія_з_атрибутів()
     {
-        var args = FlareEventArguments.Build(5m, "HP", "Pilot", "D Island - HP Flare");
+        var args = FlareEventArguments.Build(5m, "HP", "Pilot", "Isle East - HP Flare");
 
         Assert.Equal(86400m, Assert.Single(args, a => a.ArgumentCode == "Duration").Value);
         Assert.Equal(1m, Assert.Single(args, a => a.ArgumentCode == "IsPilot").Value);
-        Assert.Equal("D Island - HP Flare", Assert.Single(args, a => a.ArgumentCode == "Category").ValueString);
+        Assert.Equal("Isle East - HP Flare", Assert.Single(args, a => a.ArgumentCode == "Category").ValueString);
         Assert.Equal(5m, Assert.Single(args, a => a.ArgumentCode == "Total").Value);
     }
 

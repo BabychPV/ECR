@@ -22,7 +22,7 @@ const json = (body: unknown, status = 200): Response =>
 
 const Stream = {
   id: 11,
-  streamId: 317,
+  streamId: 9130,
   number: '416',
   name: 'Units 331-332 flare',
   isOnshore: true,
