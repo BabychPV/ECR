@@ -45,6 +45,11 @@ public interface ICollectionRunner
 /// Прогін закрито <c>Degraded</c>: джерело відмовило чи не вклалося в час, частину діапазону не прочитано (піде
 /// в наздоганяння). Точки, що встигли записатися, - записані; але це НЕ успішний прогін розкладу (I1-06).
 /// </param>
+/// <param name="NothingRead">
+/// Огляд #1092: у сутності немає жодної адреси для читання (шаблон без мапінгів, атрибут шаблону без
+/// елементів). Прогін розкладу фіксується (<c>LastRunAt</c>, залежні не чекають), але watermark НЕ рухається:
+/// «зібраного до» моменту немає.
+/// </param>
 /// <param name="ResumeFromUtc">
 /// D-462: прогін обірвав годинник (Q-250) посеред ЗАПИТАНОГО діапазону — момент, з якого його продовжити;
 /// <c>null</c> — запитаний діапазон пройдено до кінця або прогін обірвано не годинником.
@@ -55,4 +60,5 @@ public interface ICollectionRunner
 /// потрапляли ніколи — звіт ішов із заниженим числом.
 /// </remarks>
 public sealed record CollectionRunSummary(
-    DateTime ReadFromUtc, int PointsWritten, bool Degraded = false, DateTime? ResumeFromUtc = null);
+    DateTime ReadFromUtc, int PointsWritten, bool Degraded = false, DateTime? ResumeFromUtc = null,
+    bool NothingRead = false);

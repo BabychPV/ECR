@@ -1,5 +1,5 @@
-import { useEffect, type JSX } from 'react';
-import { Badge, Button, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
+import { useEffect, useState, type JSX } from 'react';
+import { Badge, Button, Group, Loader, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { catalogKindLabel } from '@/features/mapping/piafCatalogApi';
@@ -27,6 +27,8 @@ function reasonText(reason: string): string {
       return t('piflow.reasonCatalogUnavailable');
     case 'conflict':
       return t('piflow.reasonConflict');
+    case 'revert':
+      return t('piflow.reasonRevert');
     default:
       return reason;
   }
@@ -34,6 +36,7 @@ function reasonText(reason: string): string {
 
 /**
  * «Класифікувати наявні сутності» (`D-597`, AC-R): пробний прогін → таблиця «код, було → стане, чому» → «Застосувати».
+ * Режим «Повернути в елементи» — зворотна дія (огляд #1092) тим самим шляхом: пробний прогін, потім запис.
  *
  * ⛔ Власник монтує вікно лише відкритим: пробний прогін іде при монтуванні, і закрите вікно не ходить на сервер.
  */
@@ -45,17 +48,19 @@ export function ReclassifyEntitiesModal({
   readonly onClose: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
+  const [mode, setMode] = useState<'classify' | 'revert'>('classify');
+  const revert = mode === 'revert';
 
   const dry = useMutation({
     // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
     meta: { handled: true },
-    mutationFn: () => reclassifySourceEntities(dataSourceId, false),
+    mutationFn: (asRevert: boolean) => reclassifySourceEntities(dataSourceId, false, asRevert),
   });
   const { mutate: runDry } = dry;
 
   const apply = useMutation({
     meta: { handled: true },
-    mutationFn: () => reclassifySourceEntities(dataSourceId, true),
+    mutationFn: () => reclassifySourceEntities(dataSourceId, true, revert),
     onSuccess: (report) => {
       void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
       notifications.show({
@@ -67,8 +72,8 @@ export function ReclassifyEntitiesModal({
   const applyLoading = usePendingLoading(apply.isPending);
 
   useEffect(() => {
-    runDry();
-  }, [runDry]);
+    runDry(revert);
+  }, [runDry, revert]);
 
   const items = dry.data?.items ?? [];
   const changes = items.filter((item) => item.fromKind !== item.toKind).length;
@@ -76,11 +81,20 @@ export function ReclassifyEntitiesModal({
   return (
     <Modal opened onClose={onClose} title={t('piflow.reclassifyTitle')} size="xl">
       <Stack gap="sm" data-reclassify={dataSourceId}>
+        <SegmentedControl
+          value={mode}
+          onChange={(value) => setMode(value === 'revert' ? 'revert' : 'classify')}
+          data={[
+            { value: 'classify', label: t('piflow.reclassifyModeClassify') },
+            { value: 'revert', label: t('piflow.reclassifyModeRevert') },
+          ]}
+          data-reclassify-mode={mode}
+        />
         <Text size="sm" c="dimmed">
-          {t('piflow.reclassifyIntro')}
+          {revert ? t('piflow.reclassifyRevertIntro') : t('piflow.reclassifyIntro')}
         </Text>
 
-        {dry.isError && <ErrorAlert error={dry.error} onRetry={() => runDry()} />}
+        {dry.isError && <ErrorAlert error={dry.error} onRetry={() => runDry(revert)} />}
         {dry.isPending && <Loader size="sm" />}
 
         {dry.isSuccess &&

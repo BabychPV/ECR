@@ -5552,6 +5552,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_SourceEntity");
 
+                    b.HasIndex(new[] { "OwnerEntityId" }, "IX_SourceEntity_OwnerEntityId");
+
                     b.ToTable("SourceEntity", "ext", t =>
                         {
                             t.HasCheckConstraint("CK_SE_Kind", "[Kind] BETWEEN 0 AND 7");

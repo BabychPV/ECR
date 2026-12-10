@@ -509,4 +509,44 @@ public sealed class SourceEntityHandlersTests
         Assert.Equal(SourceEntityKind.TemplateAttribute, dto.Kind);
         Assert.Equal(12, dto.OwnerEntityId);
     }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData(SourceEntityKind.Element, null)]
+    [InlineData(SourceEntityKind.Attribute, null)]
+    [InlineData(SourceEntityKind.Element, SourceEntityKind.Attribute)]
+    [InlineData(SourceEntityKind.Attribute, SourceEntityKind.Attribute)]
+    [InlineData(SourceEntityKind.Attribute, SourceEntityKind.Element)]
+    public async Task L1092_код_точки_зайнятий_іншим_видом_Element_чи_Attribute_дає_409_і_не_пише(
+        SourceEntityKind existing, SourceEntityKind? requested)
+    {
+        // L-рев'ю #1092: старий рядок Element «0001|Name_En» + створення через API без виду (InferKind → Attribute)
+        // давали другий рядок і подвійний збір тієї самої точки.
+        // Мутація: DuplicateKindsOf повертає лише [kind] → рядки з різними видами проходять, тест червоний.
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), existing, "0001|Name_En", Arg.Any<CancellationToken>())
+            .Returns(41);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "0001|Name_En", null, null, null, requested),
+            CancellationToken.None));
+
+        Assert.Equal("err.ECR-INT-0409.sourceEntityDuplicate", ex.Details!["messageKey"]);
+        await _sources.DidNotReceive().AddSourceEntityAsync(Arg.Any<SourceEntity>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData("?element=abc")]
+    [InlineData("  ?template=Flare ")]
+    public async Task L1092_токен_навігації_каталогу_замість_шляху_зберігається_як_null(string token)
+    {
+        // Мутація: NormalizePath без гілки «?» → EntityPath = токен, тест червоний.
+        var dto = await Create().HandleAsync(Command(path: token), CancellationToken.None);
+
+        Assert.Null(dto.EntityPath);
+        await _sources.Received(1).AddSourceEntityAsync(
+            Arg.Is<SourceEntity>(e => e.EntityPath == null), Arg.Any<CancellationToken>());
+    }
 }

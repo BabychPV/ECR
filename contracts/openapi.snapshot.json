@@ -34057,7 +34057,7 @@
             ]
           },
           "reason": {
-            "description": "`eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,\n        `conflict`.",
+            "description": "`eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,\n        `conflict`, `revert`.",
             "type": "string"
           },
           "toKind": {
@@ -34088,7 +34088,7 @@
             "type": "integer"
           },
           "items": {
-            "description": "Кожен рядок виду `Element`: що з ним стало б (чи стало).",
+            "description": "Кожен рядок виду `Element` (зворотний хід — кожен рядок не-`Element`): що з ним стало б (чи стало).",
             "items": {
               "$ref": "#/components/schemas/SourceEntityReclassifyItem"
             },
@@ -47194,6 +47194,14 @@
             "description": "`false` (типово) — лише звіт; `true` — запис однією транзакцією з журналом.",
             "in": "query",
             "name": "apply",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`true` — зворотний хід: кожен рядок не-`Element` повертається в `Element` без власника (причина\n`revert`); зайнята пара (`Element`, код) — `conflict`. Так само пробний, доки не `apply`.",
+            "in": "query",
+            "name": "revert",
             "schema": {
               "type": "boolean"
             }

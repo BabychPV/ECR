@@ -92,8 +92,10 @@ public sealed class PiSqlClientCatalogTests
             elements.Select(e => (e.Code, e.DisplayName)));
         Assert.All(elements, e => Assert.NotNull(e.ExternalId));
 
-        // ✎ Огляд #1089: вузол елемента — за його ID (імена елементів AF не унікальні).
+        // ✎ Огляд #1089: вузол елемента — за його ID (імена елементів AF не унікальні). ✎ Огляд #1092: цей шлях —
+        // навігаційний токен (`?…`), НЕ адреса збору; ідентичність елемента для збору — Code (ім'я).
         Assert.All(elements, e => Assert.Equal(PiSqlClientDataSource.ElementNode(e.ExternalId!), e.EntityPath));
+        Assert.All(elements, e => Assert.StartsWith("?", e.EntityPath, StringComparison.Ordinal));
     }
 
     [Fact]

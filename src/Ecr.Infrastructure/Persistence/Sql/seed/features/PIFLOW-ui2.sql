@@ -23,7 +23,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piflow.reasonElementAttribute', N'en', N'It is an attribute of an element in the PI catalog.', 1),
     (N'piflow.reasonStaysElement', N'en', N'It stays an element.', 1),
     (N'piflow.reasonCatalogUnavailable', N'en', N'The PI catalog could not be read; the kind is left as is. Try again later.', 1),
-    (N'piflow.reasonConflict', N'en', N'The target pair is already taken by another entity; left as is.', 1)
+    (N'piflow.reasonConflict', N'en', N'The target pair is already taken by another entity; left as is.', 1),
+    (N'piflow.reclassifyModeClassify', N'en', N'Classify', 1),
+    (N'piflow.reclassifyModeRevert', N'en', N'Revert to element', 1),
+    (N'piflow.reclassifyRevertIntro', N'en', N'Preview: every classified entity of this connection goes back to the kind Element. Nothing is written until you confirm.', 1),
+    (N'piflow.reasonRevert', N'en', N'Reverted to element.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -74,7 +78,15 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piflow.reasonCatalogUnavailable', N'ru', N'Каталог PI не прочитался; вид оставлен как есть. Повторите позже.'),
     (N'piflow.reasonCatalogUnavailable', N'kz', N'PI каталогы оқылмады; түрі сол күйінде қалды. Кейінірек қайталаңыз.'),
     (N'piflow.reasonConflict', N'ru', N'Целевая пара уже занята другой сущностью; оставлено как есть.'),
-    (N'piflow.reasonConflict', N'kz', N'Мақсатты жұп басқа нысанмен бос емес; сол күйінде қалды.')
+    (N'piflow.reasonConflict', N'kz', N'Мақсатты жұп басқа нысанмен бос емес; сол күйінде қалды.'),
+    (N'piflow.reclassifyModeClassify', N'ru', N'Классифицировать'),
+    (N'piflow.reclassifyModeClassify', N'kz', N'Жіктеу'),
+    (N'piflow.reclassifyModeRevert', N'ru', N'Вернуть в элементы'),
+    (N'piflow.reclassifyModeRevert', N'kz', N'Элементке қайтару'),
+    (N'piflow.reclassifyRevertIntro', N'ru', N'Предпросмотр: все классифицированные сущности этого подключения вернутся к виду «Элемент». Ничего не записывается, пока вы не подтвердите.'),
+    (N'piflow.reclassifyRevertIntro', N'kz', N'Алдын ала қарау: осы қосылымның барлық жіктелген нысандары «Элемент» түріне қайтады. Растағанша ештеңе жазылмайды.'),
+    (N'piflow.reasonRevert', N'ru', N'Возвращено в элементы.'),
+    (N'piflow.reasonRevert', N'kz', N'Элементке қайтарылды.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

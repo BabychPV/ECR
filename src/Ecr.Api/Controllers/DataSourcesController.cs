@@ -40,6 +40,10 @@ public sealed class DataSourcesController(
     /// </summary>
     /// <param name="id">З'єднання (<c>ext.DataSource</c>).</param>
     /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис однією транзакцією з журналом.</param>
+    /// <param name="revert">
+    /// <c>true</c> — зворотний хід: кожен рядок не-<c>Element</c> повертається в <c>Element</c> без власника (причина
+    /// <c>revert</c>); зайнята пара (<c>Element</c>, код) — <c>conflict</c>. Так само пробний, доки не <c>apply</c>.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⚠ Чіпає лише рядки виду <c>Element</c>; уже класифіковані не змінює, нових рядків не створює. Каталог PI не
@@ -50,8 +54,9 @@ public sealed class DataSourcesController(
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityReclassifyReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Reclassify(int id, [FromQuery] bool? apply, CancellationToken ct)
-        => Ok(await reclassify.HandleAsync(id, apply ?? false, ct).ConfigureAwait(false));
+    public async Task<IActionResult> Reclassify(
+        int id, [FromQuery] bool? apply, [FromQuery] bool? revert, CancellationToken ct)
+        => Ok(await reclassify.HandleAsync(id, apply ?? false, revert ?? false, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Каталог імен джерела для мапінгу (ФВ-13.13). Право <c>Integration.Manage</c>.

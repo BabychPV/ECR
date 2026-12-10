@@ -33,7 +33,9 @@ namespace Ecr.Adapters.Tests.PiAf;
 /// М4 — шлях елемента = ім'я → червоніє <see cref="Вузол_елемента_адресується_ID_а_атрибути_фільтруються_за_ElementID"/>;
 /// М5 — прибрати гілку коду в <c>CollectionRunner.Paths</c> → червоніє <see cref="Стара_сутність_плаского_каталогу_збирається_за_кодом"/>;
 /// М6 — у <c>PathsAsync</c> не розгортати атрибут шаблону → червоніє <see cref="Атрибут_шаблону_розгортається_на_елементи_шаблону"/>;
-/// М7 — у <c>Paths</c> не повертати порожньо для шаблонів → червоніє <see cref="Шаблон_не_збирається_прогін_успішний_з_нулем_точок"/>.
+/// М7 — у <c>Paths</c> не повертати порожньо для шаблонів → червоніє <see cref="Шаблон_не_збирається_прогін_успішний_з_нулем_точок"/>;
+/// М8 (2026-12-10, огляд #1092) — вузол без ID під ключем <c>CatalogElementByIdQuery</c> → червоніє
+/// <see cref="Ключ_CatalogElementQuery_лишається_за_іменем_а_запит_за_ID_має_власний_ключ"/>.
 /// </para>
 /// </remarks>
 public sealed class PiSqlClientCatalogReviewTests
@@ -183,10 +185,31 @@ public sealed class PiSqlClientCatalogReviewTests
         var parameter = Assert.Single(command.Parameters);
         Assert.Equal((OdbcType.UniqueIdentifier, (object)id), (parameter.Type, parameter.Value));
 
+        // EntityPath вузла — НАВІГАЦІЙНИЙ токен (`?` заборонений в іменах AF), а не адреса збору: ідентичність
+        // елемента для збору — Code (ім'я), тож клієнт зберігає такий рядок без entityPath (огляд #1092).
+        Assert.StartsWith("?", element.EntityPath, StringComparison.Ordinal);
+
         // Вузол без ID (перевизначений запит без ElementId) — за іменем, як раніше.
         var byName = Adapter().ElementCommand("PIAF", "0001", null);
-        Assert.Equal(PiSqlClientDataSource.DefaultCatalogElementByNameQuery, byName.Text);
+        Assert.Equal(PiSqlClientDataSource.DefaultCatalogElementQuery, byName.Text);
         Assert.Equal(["0001"], byName.Parameters.Select(p => p.Value));
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Ключ_CatalogElementQuery_лишається_за_іменем_а_запит_за_ID_має_власний_ключ()
+    {
+        // Наявне перевизначення замовника за ІМЕНЕМ (до #1092) не має отримати ID і тихо повертати порожнє.
+        var adapter = Adapter(
+            ("PiSqlClient:CatalogElementQuery", "BY-NAME"),
+            ("PiSqlClient:CatalogElementByIdQuery", "BY-ID"));
+
+        Assert.Equal("BY-NAME", adapter.ElementCommand("PIAF", "0001", null).Text);
+        Assert.Equal("BY-ID", adapter.ElementCommand("PIAF", PiSqlClientDataSource.ElementNode(Guid.NewGuid().ToString()), null).Text);
+        Assert.Equal(
+            PiSqlClientDataSource.DefaultCatalogElementByIdQuery,
+            Adapter(("PiSqlClient:CatalogElementQuery", "BY-NAME"))
+                .ElementCommand("PIAF", PiSqlClientDataSource.ElementNode(Guid.NewGuid().ToString()), null).Text);
     }
 
     [Fact]
@@ -345,7 +368,8 @@ public sealed class PiSqlClientCatalogReviewTests
 
         var summary = await runner.RunAsync(42, from, from.AddDays(1), progress, CancellationToken.None);
 
-        Assert.Equal((0, false), (summary.PointsWritten, summary.Degraded));
+        // ✎ Огляд #1092: нічого не прочитано — підсумок Degraded (watermark не рухається), рядок прогону — Succeeded.
+        Assert.Equal((0, true), (summary.PointsWritten, summary.Degraded));
         await source.DidNotReceiveWithAnyArgs().ReadAsync(default!, default);
         await store.Received(1).FinishRunAsync(77L, "Succeeded", 0, null, Arg.Any<CancellationToken>());
         await progress.Received(1).ReportAsync(

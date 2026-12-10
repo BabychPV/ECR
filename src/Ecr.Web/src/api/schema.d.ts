@@ -3482,6 +3482,11 @@ export interface paths {
                 query?: {
                     /** @description `false` (типово) — лише звіт; `true` — запис однією транзакцією з журналом. */
                     apply?: boolean;
+                    /**
+                     * @description `true` — зворотний хід: кожен рядок не-`Element` повертається в `Element` без власника (причина
+                     *     `revert`); зайнята пара (`Element`, код) — `conflict`. Так само пробний, доки не `apply`.
+                     */
+                    revert?: boolean;
                 };
                 header?: never;
                 path: {
@@ -51460,7 +51465,7 @@ export interface components {
             ownerEntityId: null | number;
             /**
              * @description `eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,
-             *             `conflict`.
+             *             `conflict`, `revert`.
              */
             reason: string;
             /** @description Вид після (дорівнює FromKind — рядок не змінюється). */
@@ -51475,7 +51480,7 @@ export interface components {
              * @description З'єднання.
              */
             dataSourceId: number;
-            /** @description Кожен рядок виду `Element`: що з ним стало б (чи стало). */
+            /** @description Кожен рядок виду `Element` (зворотний хід — кожен рядок не-`Element`): що з ним стало б (чи стало). */
             items: components["schemas"]["SourceEntityReclassifyItem"][];
         };
         /** @description Сутність збору разом зі станом останнього прогону. */

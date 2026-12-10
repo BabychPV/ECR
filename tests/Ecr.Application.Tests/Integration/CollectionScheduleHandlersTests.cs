@@ -579,17 +579,45 @@ public sealed class CollectionScheduleHandlersTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ФВ-13.13")]
-    public async Task D597_розклад_для_шаблону_подій_не_створюється_бо_збирав_би_0_точок()
+    public async Task D597_розклад_для_вʼюхи_не_створюється_бо_її_не_обслуговує_жоден_тригер()
     {
         // Мутація: прибрати RequireCollectableKind зі створення → розклад записано, тест червоний.
-        _store.Entities[78] = ("HSE_401_Air", null);
-        _store.EntityKinds[78] = SourceEntityKind.EventTemplate;
+        _store.Entities[78] = ("HSE_401_Air_View", null);
+        _store.EntityKinds[78] = SourceEntityKind.TemplateView;
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Create().HandleAsync(78, Nightly, true, lookbackDays: null, CancellationToken.None));
 
         Assert.Equal("err.ECR-REQ-0422.sourceEntityNotCollectable", refused.Details!["messageKey"]);
         Assert.Empty(_store.Rows);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData(SourceEntityKind.EventTemplate)]
+    [InlineData(SourceEntityKind.ElementTemplate)]
+    public async Task D597_шаблон_подій_і_шаблон_довідника_розклад_створюється_і_вмикається_знову(SourceEntityKind kind)
+    {
+        // L-рев'ю #1092: розклад — єдиний тригер синку подій (EventTemplate) і синку довідника (ElementTemplate).
+        // Мутація: повернути EventTemplate/ElementTemplate в умову RequireCollectableKind → 422, тест червоний.
+        _store.Entities[79] = ("HSE_401_Air", null);
+        _store.EntityKinds[79] = kind;
+
+        var created = await Create().HandleAsync(79, Nightly, true, lookbackDays: null, CancellationToken.None);
+
+        Assert.True(created.IsEnabled);
+        Assert.Single(_store.Rows);
+
+        // Повторне ввімкнення наявного розкладу шаблону теж проходить (не 422).
+        var schedule = Add(Hourly);
+        _store.Rows[^1] = _store.Rows[^1] with { EntityKind = kind };
+        schedule.Disable();
+
+        var enabled = await Save().HandleAsync(
+            schedule.Id, Nightly, isEnabled: true, lookbackDays: null, Version(schedule), CancellationToken.None);
+
+        Assert.True(enabled.IsEnabled);
     }
 
     [Fact]

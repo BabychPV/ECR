@@ -37,6 +37,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 columns: new[] { "DataSourceId", "Kind", "Code" },
                 unique: true);
 
+            migrationBuilder.CreateIndex(
+                name: "IX_SourceEntity_OwnerEntityId",
+                schema: "ext",
+                table: "SourceEntity",
+                column: "OwnerEntityId");
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_SE_Kind",
                 schema: "ext",
@@ -57,6 +63,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Огляд #1092: старий ключ унікальності — (DataSourceId, Code). Якщо після Up той самий код завели під
+            // різними видами (шаблон і вʼюха `Constant_El_V`), відкат не може його відновити. Зупиняємось ДО змін
+            // зрозумілою помилкою, а не падінням CREATE UNIQUE INDEX посеред відкату; дублікати прибирає адміністратор.
+            migrationBuilder.Sql(
+                "IF EXISTS (SELECT 1 FROM [ext].[SourceEntity] GROUP BY [DataSourceId], [Code] HAVING COUNT(*) > 1) "
+                + "THROW 50597, N'SourceEntityKindOwner Down: the same Code exists under several Kind values in one DataSource; "
+                + "delete or rename the extra rows first (ext.SourceEntity GROUP BY DataSourceId, Code HAVING COUNT(*) > 1).', 1;");
+
             migrationBuilder.DropForeignKey(
                 name: "FK_SE_Owner",
                 schema: "ext",
@@ -64,6 +78,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropIndex(
                 name: "UQ_SourceEntity",
+                schema: "ext",
+                table: "SourceEntity");
+
+            migrationBuilder.DropIndex(
+                name: "IX_SourceEntity_OwnerEntityId",
                 schema: "ext",
                 table: "SourceEntity");
 

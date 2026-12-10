@@ -28,6 +28,12 @@ namespace Ecr.Application.Sources;
 /// </list>
 /// Цільова пара (вид, код) уже зайнята в з'єднанні (<c>UQ_SourceEntity</c>) — рядок пропускається з
 /// причиною <see cref="ReasonConflict"/>.
+/// <para>
+/// ✎ L-рев'ю #1092: зворотний хід (<c>revert</c>) — кожен рядок з'єднання, що не <see cref="SourceEntityKind.Element"/>,
+/// повертається в <see cref="SourceEntityKind.Element"/> без власника (причина <see cref="ReasonRevert"/>); пара
+/// (<c>Element</c>, код) уже зайнята — рядок лишається, причина <see cref="ReasonConflict"/>. Так само пробний прогін,
+/// доки не <c>apply</c>.
+/// </para>
 /// </remarks>
 public sealed class ReclassifySourceEntitiesHandler(
     ICollectionStore sources,
@@ -64,12 +70,28 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// <summary>Причина: цільова пара (вид, код) уже зайнята — рядок не змінено.</summary>
     public const string ReasonConflict = "conflict";
 
+    /// <summary>Причина: зворотний хід — рядок повертається у вид <c>Element</c> без власника.</summary>
+    public const string ReasonRevert = "revert";
+
     /// <summary>Будує звіт і, якщо <paramref name="apply"/>, записує перекласифікацію.</summary>
     /// <param name="dataSourceId">З'єднання.</param>
     /// <param name="apply"><c>false</c> — лише звіт; <c>true</c> — запис.</param>
     /// <param name="ct">Скасування.</param>
     /// <exception cref="Errors.NotFoundException">З'єднання немає.</exception>
-    public async Task<SourceEntityReclassifyReport> HandleAsync(int dataSourceId, bool apply, CancellationToken ct)
+    public Task<SourceEntityReclassifyReport> HandleAsync(int dataSourceId, bool apply, CancellationToken ct)
+        => HandleAsync(dataSourceId, apply, revert: false, ct);
+
+    /// <summary>
+    /// Будує звіт перекласифікації або (<paramref name="revert"/>) зворотного ходу і, якщо <paramref name="apply"/>,
+    /// записує його.
+    /// </summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="apply"><c>false</c> — лише звіт; <c>true</c> — запис.</param>
+    /// <param name="revert"><c>true</c> — повернути всі рядки не-<c>Element</c> у <c>Element</c> без власника.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.NotFoundException">З'єднання немає.</exception>
+    public async Task<SourceEntityReclassifyReport> HandleAsync(
+        int dataSourceId, bool apply, bool revert, CancellationToken ct)
     {
         await PermissionCheck
             .RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct)
@@ -78,6 +100,14 @@ public sealed class ReclassifySourceEntitiesHandler(
         var dataSource = await ListDataSourcesHandler.FindAsync(dataSources, dataSourceId, ct).ConfigureAwait(false);
 
         var all = await sources.ListSourceEntitiesForReclassifyAsync(dataSource.Id, ct).ConfigureAwait(false);
+
+        if (revert)
+        {
+            var (revertItems, revertChanges) = PlanRevert(all);
+            await WriteAsync(dataSource, apply, revertChanges, ct).ConfigureAwait(false);
+
+            return new SourceEntityReclassifyReport(dataSource.Id, apply && revertChanges.Count > 0, revertItems);
+        }
         var eventMapped = (await sources.ListEventMappedSourceEntityIdsAsync(dataSource.Id, ct).ConfigureAwait(false))
             .ToHashSet();
 
@@ -137,6 +167,48 @@ public sealed class ReclassifySourceEntitiesHandler(
             changes.Add((entity, to, owner));
         }
 
+        await WriteAsync(dataSource, apply, changes, ct).ConfigureAwait(false);
+
+        return new SourceEntityReclassifyReport(dataSource.Id, apply && changes.Count > 0, items);
+    }
+
+    /// <summary>
+    /// План зворотного ходу: кожен рядок не-<c>Element</c> → <c>Element</c> без власника; пара (<c>Element</c>, код)
+    /// уже зайнята (наявним рядком чи ціллю цього ж прогону) — <see cref="ReasonConflict"/>, рядок не змінюється.
+    /// </summary>
+    /// <param name="all">Усі рядки з'єднання.</param>
+    private static (List<SourceEntityReclassifyItem> Items, List<(SourceEntity Entity, SourceEntityKind To, int? Owner)> Changes)
+        PlanRevert(IReadOnlyList<SourceEntity> all)
+    {
+        var takenElements = all
+            .Where(e => e.Kind == SourceEntityKind.Element)
+            .Select(e => e.Code)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var items = new List<SourceEntityReclassifyItem>();
+        var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
+        foreach (var entity in all.Where(e => e.Kind != SourceEntityKind.Element).OrderBy(e => e.Id))
+        {
+            if (!takenElements.Add(entity.Code))
+            {
+                items.Add(new(entity.Id, entity.Code, entity.Kind, entity.Kind, entity.OwnerEntityId, ReasonConflict));
+                continue;
+            }
+
+            items.Add(new(entity.Id, entity.Code, entity.Kind, SourceEntityKind.Element, null, ReasonRevert));
+            changes.Add((entity, SourceEntityKind.Element, null));
+        }
+
+        return (items, changes);
+    }
+
+    /// <summary>Записує зміни однією транзакцією з журналом (лише коли <paramref name="apply"/> і є що писати).</summary>
+    private async Task WriteAsync(
+        DataSource dataSource,
+        bool apply,
+        List<(SourceEntity Entity, SourceEntityKind To, int? Owner)> changes,
+        CancellationToken ct)
+    {
         if (apply && changes.Count > 0)
         {
             // ФВ-12.10: кожен перекласифікований рядок — запис ДО/ПІСЛЯ в журналі, в одній транзакції зі зміною.
@@ -160,8 +232,6 @@ public sealed class ReclassifySourceEntitiesHandler(
                 }
             }, ct).ConfigureAwait(false);
         }
-
-        return new SourceEntityReclassifyReport(dataSource.Id, apply && changes.Count > 0, items);
     }
 
     /// <summary>Вид-ціль і причина для рядка <see cref="SourceEntityKind.Element"/>.</summary>
@@ -232,7 +302,9 @@ public sealed class ReclassifySourceEntitiesHandler(
 /// <summary>Звіт перекласифікації сутностей збору (AC-R).</summary>
 /// <param name="DataSourceId">З'єднання.</param>
 /// <param name="Applied"><c>true</c> — зміни записано; <c>false</c> — пробний прогін або змінювати нічого.</param>
-/// <param name="Items">Кожен рядок виду <c>Element</c>: що з ним стало б (чи стало).</param>
+/// <param name="Items">
+/// Кожен рядок виду <c>Element</c> (зворотний хід — кожен рядок не-<c>Element</c>): що з ним стало б (чи стало).
+/// </param>
 public sealed record SourceEntityReclassifyReport(
     int DataSourceId, bool Applied, IReadOnlyList<SourceEntityReclassifyItem> Items);
 
@@ -244,7 +316,7 @@ public sealed record SourceEntityReclassifyReport(
 /// <param name="OwnerEntityId">Власник після; <c>null</c> — без власника.</param>
 /// <param name="Reason">
 /// <c>eventMap</c>, <c>elementTemplate</c>, <c>elementAttribute</c>, <c>staysElement</c>, <c>catalogUnavailable</c>,
-/// <c>conflict</c>.
+/// <c>conflict</c>, <c>revert</c>.
 /// </param>
 public sealed record SourceEntityReclassifyItem(
     int Id, string Code, SourceEntityKind FromKind, SourceEntityKind ToKind, int? OwnerEntityId, string Reason);

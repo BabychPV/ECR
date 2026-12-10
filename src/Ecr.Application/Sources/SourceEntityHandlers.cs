@@ -108,14 +108,18 @@ public sealed class CreateSourceEntityHandler(
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.sourceEntityInvalid", ["maxCode"] = MaxCodeLength, ["maxText"] = MaxTextLength });
         }
 
-        if (await sources.FindSourceEntityIdAsync(dataSource.Id, entityKind, code, ct).ConfigureAwait(false) is not null)
+        foreach (var taken in DuplicateKindsOf(entityKind))
         {
-            throw CodeTaken(dataSource.Code, code);
+            if (await sources.FindSourceEntityIdAsync(dataSource.Id, taken, code, ct).ConfigureAwait(false) is not null)
+            {
+                throw CodeTaken(dataSource.Code, code);
+            }
         }
 
         var owner = await ResolveOwnerAsync(dataSource, entityKind, code, ct).ConfigureAwait(false);
 
-        var path = Blank(command.EntityPath);
+        // ⚠ Спершу нормалізація, потім перевірка бази AF: токен навігації каталогу — не шлях.
+        var path = NormalizePath(command.EntityPath);
         await RequirePathOfSourceAsync(dataSource, path, ct).ConfigureAwait(false);
 
         var entity = new SourceEntity(dataSource.Id, code, kind, entityKind, owner);
@@ -155,6 +159,39 @@ public sealed class CreateSourceEntityHandler(
             });
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Шлях сутності для запису: порожній — <c>null</c>; той, що починається з <c>?</c>, — теж <c>null</c>
+    /// (L-рев'ю #1092).
+    /// </summary>
+    /// <param name="value">Шлях із позиції каталогу.</param>
+    /// <remarks>
+    /// ⛔ <c>?template=…</c>, <c>?element=…</c> — токени навігації каталогу (позиція шаблону чи атрибута без шляху AF),
+    /// а не шлях: <c>?</c> заборонений в іменах AF, тож справжній шлях із нього не починається. Записаний як
+    /// <c>EntityPath</c>, такий токен збір читав би як адресу точки.
+    /// </remarks>
+    public static string? NormalizePath(string? value)
+    {
+        var path = Blank(value);
+
+        return path is not null && path.StartsWith('?') ? null : path;
+    }
+
+    /// <summary>
+    /// Види, у яких той самий код означає дубль нової сутності: для видів, що збирають точки за кодом
+    /// (<c>Element</c>, <c>Attribute</c>), — обидва, бо старий рядок <c>Element</c> з кодом <c>x|y</c> і новий
+    /// <c>Attribute</c> <c>x|y</c> (вид за кодом, <see cref="InferKind"/>) збирали б ту саму точку двічі
+    /// (L-рев'ю #1092); для решти — лише власний вид (<c>UQ_SourceEntity</c> = DataSourceId, Kind, Code).
+    /// </summary>
+    /// <param name="kind">Вид нової сутності.</param>
+    /// <remarks>
+    /// Атрибут шаблону (<c>TemplateAttribute</c>) лишається з перевіркою власного виду: його код
+    /// <c>шаблон|атрибут</c> розгортається на елементи шаблону й іменує не ту точку, що <c>елемент|атрибут</c>.
+    /// </remarks>
+    public static IReadOnlyList<SourceEntityKind> DuplicateKindsOf(SourceEntityKind kind)
+        => kind is SourceEntityKind.Element or SourceEntityKind.Attribute
+            ? [SourceEntityKind.Element, SourceEntityKind.Attribute]
+            : [kind];
 
     /// <summary>Вид за кодом, коли клієнт його не передав: <c>елемент|атрибут</c> — атрибут елемента, інакше — елемент.</summary>
     /// <param name="code">Код сутності.</param>

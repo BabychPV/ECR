@@ -121,7 +121,7 @@ public sealed class SourceTestDeadlineTests
 
         // Мережа повернулась і драйвер відпустив сироту: наступна перевірка тим самим замком проходить.
         hanging.Release.SetResult();
-        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(SourceId));
+        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(_stored!));
         var second = await ById(new AnsweringAdapter()).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
 
         Assert.True(second.Ok);
@@ -152,7 +152,7 @@ public sealed class SourceTestDeadlineTests
 
         // Сирота завершилась — слот звільнено, проба знову доходить до адаптера.
         hanging.Release.SetResult();
-        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(SourceId));
+        await WaitProbeSlotFreeAsync(TestDataSourceConnectionHandler.ProbeKey(_stored!));
         var third = await ById(answering).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
 
         Assert.True(third.Ok);
@@ -316,17 +316,98 @@ public sealed class SourceTestDeadlineTests
         }
     }
 
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public async Task L1092_сирота_старша_за_два_дедлайни_слот_не_тримає_нова_проба_доходить_до_адаптера()
+    {
+        // L-рев'ю #1092: драйвер, що не повертається НІКОЛИ, тримав слот до перезапуску — перевірка назавжди «тайм-аут».
+        // Мутація: у TryBeginProbe прибрати відбір застарілого слота (лише `return null`) → третя перевірка «timeout».
+        Stored();
+        var hanging = new HangingAdapter();
+
+        var first = ById(hanging).HandleAsync(SourceId, CancellationToken.None);
+        await hanging.Entered.Task.WaitAsync(HangGuard);
+        _time.Advance(Policy.Timeout);
+        Assert.Equal("timeout", (await first.WaitAsync(HangGuard)).Error);
+
+        // Ще до межі сироти (2 дедлайни) — одразу тайм-аут, адаптер не чіпаємо.
+        _time.Advance(Policy.Timeout - TimeSpan.FromTicks(1));
+        var answering = new AnsweringAdapter();
+        Assert.Equal("timeout", (await ById(answering).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard)).Error);
+        Assert.Equal(0, answering.Calls);
+
+        // Межа досягнута: слот відібрано, драйвер так і не повернувся — нова проба йде.
+        _time.Advance(TimeSpan.FromTicks(1));
+        var third = await ById(answering).HandleAsync(SourceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        Assert.True(third.Ok);
+        Assert.Equal(1, answering.Calls);
+        hanging.Release.SetResult();
+    }
+
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public void L1092_оренда_сироти_після_відбору_не_звільняє_слот_нової_проби()
+    {
+        // Мутація: EndProbe через TryRemove(key) без оренди → пізня сирота звільняє слот нової проби, тест червоний.
+        var max = TimeSpan.FromSeconds(180);
+        var orphan = _gate.TryBeginProbe("target:x", _time, max, out var none);
+        Assert.NotNull(orphan);
+        Assert.Null(none);
+        Assert.Null(_gate.TryBeginProbe("target:x", _time, max, out _));
+
+        _time.Advance(max);
+        var fresh = _gate.TryBeginProbe("target:x", _time, max, out var reclaimed);
+        Assert.NotNull(fresh);
+        Assert.Equal(max, reclaimed);
+
+        _gate.EndProbe("target:x", orphan);
+        Assert.Null(_gate.TryBeginProbe("target:x", _time, max, out _));
+
+        _gate.EndProbe("target:x", fresh);
+        Assert.NotNull(_gate.TryBeginProbe("target:x", _time, max, out _));
+    }
+
+    [Fact]
+    [Trait("Defect", "fx-source-test-orphans")]
+    public async Task L1092_збережене_джерело_і_форма_до_тієї_ж_цілі_ділять_один_слот_проби()
+    {
+        // L-рев'ю #1092: ключі "source:{id}" і "target:{відбиток}" давали дві одночасні проби однієї цілі.
+        // Мутація: ProbeKey(source) → "source:" + Id → форма доходить до проби (probe.Calls == 1), тест червоний.
+        Stored();
+        var hanging = new HangingAdapter();
+        var first = ById(hanging).HandleAsync(SourceId, CancellationToken.None);
+        await hanging.Entered.Task.WaitAsync(HangGuard);
+        _time.Advance(Policy.Timeout);
+        Assert.Equal("timeout", (await first.WaitAsync(HangGuard)).Error);
+
+        var probe = new HangingProbe { Transport = ExternalTransport.PiSqlClient };
+        var form = new DataSourceFormTest(
+            null, ExternalTransport.PiSqlClient, "Server=PI", null, null, SourceAuthMode.Windows, null, null);
+        var fromForm = await FromForm(probe).HandleAsync(form, CancellationToken.None).WaitAsync(HangGuard);
+
+        Assert.Equal("timeout", fromForm.Error);
+        Assert.Equal(0, probe.Calls);
+        Assert.Equal(
+            TestDataSourceFormHandler.ProbeKey(
+                TestDataSourceFormHandler.Fingerprint(ExternalTransport.PiSqlClient, "Server=pi", null, null)),
+            TestDataSourceConnectionHandler.ProbeKey(_stored!));
+        hanging.Release.SetResult();
+        probe.Release.SetResult();
+    }
+
     /// <summary>Сирота звільняє слот у продовженні — дочікуємося його, а не вгадуємо паузою.</summary>
     private async Task WaitProbeSlotFreeAsync(string probeKey)
     {
         var until = DateTime.UtcNow + HangGuard;
-        while (!_gate.TryBeginProbe(probeKey))
+        ProbeLease? lease;
+        while ((lease = _gate.TryBeginProbe(probeKey, _time, TimeSpan.MaxValue, out _)) is null)
         {
             Assert.True(DateTime.UtcNow < until, "Слот проби не звільнився після завершення сироти.");
             await Task.Delay(5);
         }
 
-        _gate.EndProbe(probeKey);
+        _gate.EndProbe(probeKey, lease);
     }
 
     private JsonElement Single()
@@ -345,9 +426,11 @@ public sealed class SourceTestDeadlineTests
             _gate, new SourceTargetLockout(), _access, _audit, _user, _clock,
             Substitute.For<ILogger<TestDataSourceFormHandler>>(), policy: Policy);
 
+    private DataSource? _stored;
+
     private void Stored()
     {
-        var source = new DataSource(
+        var source = _stored = new DataSource(
             EcrCode.Create("PI_AIR"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Air" }),
             ExternalTransport.PiSqlClient, "Server=pi", "DataSource.PI_AIR");
         typeof(Entity<int>).GetProperty("Id")!.SetValue(source, SourceId);
@@ -447,7 +530,7 @@ public sealed class SourceTestDeadlineTests
 
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ExternalTransport Transport => ExternalTransport.Sql;
+        public ExternalTransport Transport { get; init; } = ExternalTransport.Sql;
 
         public async Task ProbeAsync(DataSource spec, ResolvedCredentials? credentials, CancellationToken ct)
         {

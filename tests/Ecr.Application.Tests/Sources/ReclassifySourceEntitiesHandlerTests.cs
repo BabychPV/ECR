@@ -176,6 +176,59 @@ public sealed class ReclassifySourceEntitiesHandlerTests
         Assert.DoesNotContain(_changes, c => c.EntityId == 12);
     }
 
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task L1092_зворотний_хід_пробний_нічого_не_змінює_запис_повертає_все_в_Element_без_власника()
+    {
+        // L-рев'ю #1092: перекласифікація могла тихо загубити збір — потрібен зворотний хід.
+        // Мутації: PlanRevert без перевірки зайнятої пари → 17 теж Element (дубль UQ), тест червоний;
+        // Classify(Element, owner) замість null → OwnerEntityId 13 лишається, тест червоний.
+        var withOwner = Entity(18, AirId, "PermitMetaDataArea|Code", SourceEntityKind.TemplateAttribute);
+        withOwner.Classify(SourceEntityKind.TemplateAttribute, 13);
+        var clash = Entity(17, AirId, "0001|Name_En", SourceEntityKind.Attribute); // 12 уже Element з тим самим кодом
+        _air.AddRange([clash, withOwner]);
+
+        var dry = await Handler().HandleAsync(AirId, apply: false, revert: true, CancellationToken.None);
+
+        Assert.False(dry.Applied);
+        Assert.Equal(SourceEntityKind.TemplateAttribute, withOwner.Kind);
+        await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
+        Assert.Empty(_changes);
+
+        var report = await Handler().HandleAsync(AirId, apply: true, revert: true, CancellationToken.None);
+
+        Assert.True(report.Applied);
+        Assert.Equal([13, 16, 17, 18], report.Items.Select(i => i.Id).Order());
+        foreach (var entity in new[] { _template, _alreadyAttribute, withOwner })
+        {
+            Assert.Equal(SourceEntityKind.Element, entity.Kind);
+            Assert.Null(entity.OwnerEntityId);
+            Assert.Equal(ReclassifySourceEntitiesHandler.ReasonRevert, Item(report, entity.Id).Reason);
+        }
+
+        Assert.Equal(SourceEntityKind.Attribute, clash.Kind);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonConflict, Item(report, 17).Reason);
+        Assert.Equal(SourceEntityKind.Attribute, Item(report, 17).ToKind);
+        Assert.Equal([13, 16, 18], _changes.Select(c => c.EntityId).Order());
+        await _uow.ReceivedWithAnyArgs(1).ExecuteInTransactionAsync(default!, default);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task L1092_перекласифікація_і_зворотний_хід_повертають_рядки_PI_AIR_у_вихідний_стан()
+    {
+        await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+        Assert.Equal(SourceEntityKind.EventTemplate, _eventTemplate.Kind);
+
+        await Handler().HandleAsync(AirId, apply: true, revert: true, CancellationToken.None);
+
+        foreach (var entity in new[] { _attrOfElement, _attrOfTemplate, _eventTemplate })
+        {
+            Assert.Equal(SourceEntityKind.Element, entity.Kind);
+            Assert.Null(entity.OwnerEntityId);
+        }
+    }
+
     private static SourceEntityReclassifyItem Item(SourceEntityReclassifyReport report, int id)
         => Assert.Single(report.Items, i => i.Id == id);
 

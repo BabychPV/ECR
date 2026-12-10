@@ -86,6 +86,7 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         // Власник — та сама таблиця; поведінка видалення — Restrict для всіх ключів (EcrDbContext, DeleteBehaviorTests).
         builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.OwnerEntityId)
                .HasConstraintName("FK_SE_Owner");
+        builder.HasIndex(x => x.OwnerEntityId, "IX_SourceEntity_OwnerEntityId");
 
         // AN-34 L4-01: один довідник - одна сутність у з'єднанні. Зв'язки синку
         // (dic.RegistryExternalKey) беруться за (DataSourceId, RegistryDefId) без

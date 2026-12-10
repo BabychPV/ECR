@@ -47,11 +47,27 @@ export function bindSourceEntityRegistry(id: number, registryDefId: number | nul
 export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
 
 /**
- * Перекласифікація наявних сутностей збору на види `D-597`: `apply=false` — лише звіт, `apply=true` — запис.
+ * Перекласифікація наявних сутностей збору на види `D-597`: `apply=false` — лише звіт, `apply=true` — запис;
+ * `revert=true` — зворотна дія (огляд #1092): усі класифіковані сутності з'єднання знову «Елемент».
  *
- * ⛔ Обидві адреси — повними літералами (сторож споживачів шукає `/api/v1/…` разом з методом).
+ * ⛔ Усі адреси — повними літералами (сторож споживачів шукає `/api/v1/…` разом з методом).
  */
-export function reclassifySourceEntities(dataSourceId: number, apply: boolean): Promise<SourceEntityReclassifyReport> {
+export function reclassifySourceEntities(
+  dataSourceId: number,
+  apply: boolean,
+  revert = false,
+): Promise<SourceEntityReclassifyReport> {
+  if (revert) {
+    return apply
+      ? apiFetch<SourceEntityReclassifyReport>(
+          `/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=true&revert=true`,
+          { method: 'POST' },
+        )
+      : apiFetch<SourceEntityReclassifyReport>(
+          `/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=false&revert=true`,
+          { method: 'POST' },
+        );
+  }
   return apply
     ? apiFetch<SourceEntityReclassifyReport>(`/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=true`, {
         method: 'POST',

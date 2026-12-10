@@ -44,6 +44,17 @@ interface TrailStep {
 }
 
 /**
+ * Адреса збору позиції каталогу: шлях, що починається з `?`, — навігаційний токен (`?element=<ID>`, `?template=…`;
+ * `?` заборонений в іменах AF), а не адреса, тож `null`.
+ *
+ * ⛔ Огляд #1092: елемент під шаблоном має шлях `?element=<GUID>`, і збережений як `entityPath` він давав збору пару
+ * (`?element=…`, …) → нуль точок, а синку довідника — нічого. Ідентичність елемента для збору — його `code` (ім'я).
+ */
+export function collectionPath(path: string | null): string | null {
+  return path === null || path.length === 0 || path.startsWith('?') ? null : path;
+}
+
+/**
  * Значок «ⓘ» з підказкою (PI-FLOW-A, AC-5): кожен елемент вікна пояснено ru/en/kz.
  *
  * ⚠ `Hint focusable`, а не `title`: `title` недосяжний з клавіатури й на дотику.
@@ -107,7 +118,7 @@ export function AddSourceEntityModal({
         dataSourceId,
         code: item.code,
         displayName: item.displayName,
-        entityPath: item.path,
+        entityPath: collectionPath(item.path),
         kind: catalogKind(item),
         sourceKind,
       }),
@@ -165,9 +176,9 @@ export function AddSourceEntityModal({
                   <Badge variant="light">{catalogKindLabel(chosenKind)}</Badge>
                   <Text size="sm">{t('sources.entityChosen', { code: catalogLabel(chosen) })}</Text>
                 </Group>
-                {chosen.path !== null && chosen.path.length > 0 && (
+                {collectionPath(chosen.path) !== null && (
                   <Text size="xs" c="dimmed" ff="monospace">
-                    {chosen.path}
+                    {collectionPath(chosen.path)}
                   </Text>
                 )}
               </Stack>

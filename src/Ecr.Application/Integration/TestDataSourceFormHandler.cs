@@ -326,7 +326,8 @@ public sealed partial class TestDataSourceFormHandler(
 
     /// <summary>
     /// Ключ слота проби з форми — відбиток ЦІЛІ (хости + обліковий запис), а не користувача: сирота блокує повторні
-    /// спроби входу в ту саму ціль від будь-кого (fx-source-test-orphans AC-1).
+    /// спроби входу в ту саму ціль від будь-кого (fx-source-test-orphans AC-1). ✎ L-рев'ю #1092: той самий ключ бере й
+    /// перевірка збереженого джерела (<see cref="TestDataSourceConnectionHandler.ProbeKey"/>).
     /// </summary>
     internal static string ProbeKey(string target) => "target:" + target;
 

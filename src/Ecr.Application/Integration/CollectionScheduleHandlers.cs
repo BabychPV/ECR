@@ -279,15 +279,17 @@ public sealed class ListCollectionSchedulesHandler(
     /// </summary>
     /// <param name="kind">Вид сутності в джерелі (<c>D-597</c>).</param>
     /// <param name="sourceEntityCode">Код сутності — для тексту відмови.</param>
-    /// <exception cref="BusinessRuleException">Шаблон елементів, вʼюха, шаблон подій чи атрибут шаблону подій — 422.</exception>
+    /// <exception cref="BusinessRuleException">Вʼюха чи атрибут шаблону подій — 422.</exception>
     /// <remarks>
-    /// ⛔ Шаблон подій із каталогу зберігається без шляху, і розклад для нього щопрогону збирав би 0 точок —
-    /// «зелений» розклад, що нічого не дає. Події читає синк подій, шаблон — синк довідника.
+    /// ⛔ Відмова лише для видів, яких не обслуговує жоден тригер розкладу: вʼюха (<c>TemplateView</c>) і атрибут
+    /// шаблону подій (<c>EventTemplateAttribute</c> — колонка, а не корінь синку). Шаблон подій (<c>EventTemplate</c>)
+    /// синхронізує саме розклад (<c>CollectionJob</c> → синк подій), шаблон елементів (<c>ElementTemplate</c>,
+    /// привʼязаний до довідника) — теж розклад (синк довідника); відмова для них давала б 422 на зміні cron чи
+    /// повторному ввімкненні, а видалений розклад не можна було б створити знову (L-рев'ю #1092).
     /// </remarks>
     internal static void RequireCollectableKind(SourceEntityKind kind, string sourceEntityCode)
     {
-        if (kind is SourceEntityKind.EventTemplate or SourceEntityKind.ElementTemplate
-            or SourceEntityKind.TemplateView or SourceEntityKind.EventTemplateAttribute)
+        if (kind is SourceEntityKind.TemplateView or SourceEntityKind.EventTemplateAttribute)
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
