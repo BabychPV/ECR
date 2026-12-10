@@ -192,7 +192,7 @@ public sealed class AuditSecurityEventsTests(SqlServerFixture sql)
 
         // ⛔ R-A2/D-86: номер, ім'я й поле логіна — для унікального імені порожнє (AC-7); SID і e-mail не віддаються.
         Assert.Equal(
-            ["displayName", "login", "userId"], self.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            ["displayName", "key", "login", "userId"], self.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.Null, self.GetProperty("login").ValueKind);
 
         // ⛔ Мутація: прибрати перевірку права в `AuthorsAsync` — стане 200 (перелік людей кожному).

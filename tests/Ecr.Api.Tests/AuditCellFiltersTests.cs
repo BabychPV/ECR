@@ -142,6 +142,44 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "BE-03")]
+    public async Task Фільтр_автора_за_ключем_замінює_номер_в_адресі_і_невідомий_ключ_дає_порожньо()
+    {
+        // ✎ fx-admin-polish-2 (AC-3): в адресі екрана Audit — ключ автора, а не `author=9`.
+        using var app = new EcrApiFactory(sql);
+        var arranged = await ArrangeAsync(app, ["Security.ViewAudit"]);
+
+        await WriteChangeAsync(arranged.DocumentId, "R1", C(1), author: arranged.UserId, UserEdit, late: false);
+        await WriteChangeAsync(arranged.DocumentId, "R1", C(2), author: 42, UserEdit, late: false);
+
+        // Ключ приходить з переліку авторів — той самий, що кладе клієнт в адресу.
+        var authorsResponse = await arranged.Client.GetAsync(new Uri("/api/v1/audit/authors", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, authorsResponse.StatusCode);
+        var self = (await authorsResponse.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
+            .Single(a => a.GetProperty("userId").GetInt32() == arranged.UserId);
+        var key = self.GetProperty("key").GetString();
+        Assert.StartsWith("a-", key, StringComparison.Ordinal);
+        Assert.DoesNotContain(arranged.UserName, key, StringComparison.OrdinalIgnoreCase);
+
+        // ⛔ Мутація: прибрати `ResolveAuthorKeyAsync` у `GetCellChangesHandler` — 2 рядки замість 1.
+        var byKey = await ReadAsync(
+            arranged.Client, app, $"documentId={arranged.DocumentId}&authorKey={Uri.EscapeDataString(key!)}");
+        Assert.Equal(arranged.UserId, Assert.Single(byKey).GetProperty("changedByUserId").GetInt32());
+
+        // Зворотна сумісність: `author=<id>` працює, як і раніше.
+        var byId = await ReadAsync(
+            arranged.Client, app, $"documentId={arranged.DocumentId}&author={arranged.UserId}");
+        Assert.Single(byId);
+
+        // Невідомий ключ — порожня видача, а не «усі автори».
+        var unknown = await ReadAsync(
+            arranged.Client, app, $"documentId={arranged.DocumentId}&authorKey=a-000000000000");
+        Assert.Empty(unknown);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "BE-03")]
     public async Task Адреса_комірки_без_documentId_відхиляється_як_помилка_запиту()
     {
         using var app = new EcrApiFactory(sql);
@@ -323,7 +361,7 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     }
 
     /// <summary>Документ, роль із правами, грант на проєкт і клієнт із сеансом.</summary>
-    private sealed record Arrangement(HttpClient Client, long DocumentId);
+    private sealed record Arrangement(HttpClient Client, long DocumentId, int UserId = 0, string UserName = "");
 
     /// <summary>
     /// Шаблон → версія → проєкт → документ → роль із правами → грант → вхід.
@@ -409,7 +447,7 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
 
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
 
-        return new Arrangement(client, document.Id);
+        return new Arrangement(client, document.Id, user.Id, name);
     }
 
     private static LocalizedText Text(string value)

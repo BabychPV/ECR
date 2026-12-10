@@ -152,3 +152,37 @@ export function useAuthorOptions(
     ];
   }, [seen, authors.data, users.data, selected, picked]);
 }
+
+/**
+ * ✎ fx-admin-polish-2 (AC-3): адреса екрана несе КЛЮЧ автора (`?author=a-1b2c…`), а не номер `UserId` (`?author=9`).
+ * Ключ віддає `GET /audit/authors`; без ключа (старий сервер, перелік ще не прийшов) лишається номер.
+ * «Система» і анонімна спроба входу — не користувачі, їхні ключі сталі.
+ */
+export function useAuthorKeys(): { idToKey: ReadonlyMap<number, string>; keyToId: ReadonlyMap<string, number> } {
+  const session = useSession();
+  const authors = useQuery({
+    queryKey: ['audit-authors'],
+    queryFn: () => apiFetch<AuditAuthor[]>('/api/v1/audit/authors'),
+    enabled: can(session.data, 'Security.ViewAudit'),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  return useMemo(() => {
+    const idToKey = new Map<number, string>([
+      [SystemUserId, 'system'],
+      [AnonymousUserId, 'anonymous'],
+    ]);
+    for (const author of Array.isArray(authors.data) ? authors.data : []) {
+      if (typeof author.key === 'string' && author.key.length > 0) idToKey.set(author.userId, author.key);
+    }
+    return { idToKey, keyToId: new Map([...idToKey].map(([id, key]) => [key, id])) };
+  }, [authors.data]);
+}
+
+const LegacyId = /^-?\d+$/;
+
+/** Адреса → фільтр: число — старий `?author=9` (зворотна сумісність), решта — ключ. */
+export function parseAuthorParam(raw: string | null): { id: number | null; key: string | null } {
+  if (raw === null || raw.trim().length === 0) return { id: null, key: null };
+  return LegacyId.test(raw.trim()) ? { id: Number(raw.trim()), key: null } : { id: null, key: raw.trim() };
+}
