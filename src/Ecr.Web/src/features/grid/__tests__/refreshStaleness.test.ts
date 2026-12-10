@@ -25,6 +25,20 @@ describe('refreshStaleness', () => {
     expect(invalidated(client, calculationResultsKey(7, 202609))).toBe(true);
   });
 
+  // ✎ ux-b48-meds AC-1: перехід false -> true відомий без запиту - картка оновлюється локально, `GET /documents/{id}` не йде.
+  it('картка свіжа - resultsStale стає true локально, а спостерігач картки не робить запиту', async () => {
+    const client = clientWith({ resultsStale: false, title: 'x' });
+    const queryFn = vi.fn(() => Promise.resolve({ resultsStale: true }));
+    const observer = new QueryObserver(client, { queryKey: ['document', 7, 202609], queryFn, staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => undefined);
+    queryFn.mockClear();
+    refreshStaleness(client, 7, 202609);
+    await Promise.resolve();
+    expect(client.getQueryData(['document', 7, 202609])).toEqual({ resultsStale: true, title: 'x' });
+    expect(queryFn).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
   it.each([[{ resultsStale: true }], [{ resultsStale: null }], [{}], [undefined]])(
     'картка %j - запиту немає (уже показано або не знаємо)',
     (summary) => {
