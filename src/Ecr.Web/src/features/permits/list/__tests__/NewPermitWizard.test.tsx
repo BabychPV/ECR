@@ -290,3 +290,40 @@ describe('NewPermitWizard: крок «Details» і створення', () => {
     expect(notify.showDone).not.toHaveBeenCalled();
   });
 });
+
+describe('NewPermitWizard: «Відкинути зміни?» при виході з введеним (fx-live-fails-1210, live 10.12)', () => {
+  it('Esc після набраного номера питає; «Keep editing» лишає введене, «Discard» закриває', async () => {
+    stub();
+    show();
+    await screen.findByTestId('permit-type-pick');
+    fireEvent.click(screen.getByRole('radio', { name: /Air emission permit/ }));
+    fireEvent.click(screen.getByTestId('wizard-next'));
+    const number = await screen.findByRole('textbox', { name: /permits\.list\.wizard\.number/ });
+    fireEvent.change(number, { target: { value: 'AB-7' } });
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'permits.list.wizard.title' }), { key: 'Escape' });
+
+    expect(await screen.findByText('dialog.discardTitle')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'dialog.keepEditing' }));
+    await waitFor(() => expect(screen.queryByText('dialog.discardTitle')).toBeNull());
+    expect((screen.getByRole('textbox', { name: /permits\.list\.wizard\.number/ }) as HTMLInputElement).value).toBe('AB-7');
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'permits.list.wizard.title' }), { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'dialog.discard' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('без введеного Esc закриває одразу, без питання', async () => {
+    stub();
+    show();
+    await screen.findByTestId('permit-type-pick');
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('dialog.discardTitle')).toBeNull();
+  });
+});

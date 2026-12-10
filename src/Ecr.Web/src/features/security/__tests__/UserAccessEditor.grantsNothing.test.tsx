@@ -104,7 +104,7 @@ describe('UserAccessEditor: попередження, коли обрані ро
     respond([]);
     show();
 
-    await pickRole('EmptyRole');
+    await pickRole('Empty role');
 
     // ⛔ Мутаційний доказ: попередження з'являється РІВНО тоді, коли всі
     // обрані ролі порожні на права.
@@ -115,10 +115,10 @@ describe('UserAccessEditor: попередження, коли обрані ро
     respond([]);
     show();
 
-    await pickRole('GrantingRole');
+    await pickRole('Granting role');
 
     await waitFor(() => {
-      expect(selectedRoles()).toEqual(['GrantingRole']);
+      expect(selectedRoles()).toEqual(['Granting role']);
     });
 
     // ⛔ І РІВНО НЕ з'являється, коли обрана роль щось дає — інакше
