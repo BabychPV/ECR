@@ -47,6 +47,12 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Ключ: у результаті запиту немає колонки ключа чи дати.</summary>
     public const string SourceColumnKey = "err.ECR-CALC-0422.calcSubjectSourceColumn";
 
+    /// <summary>Ключ: рядки джерела є, а результату не дав жоден (усі відхилено чи без версії).</summary>
+    public const string NoResultsKey = "err.ECR-CALC-0422.calcSubjectNoResults";
+
+    /// <summary>Скільки відхилених рядків (ключ і причина) пишеться в підсумок прогону й у журнал задачі.</summary>
+    public const int MaxReportedRejections = 100;
+
     /// <summary>Ключ: рядків джерела більше за стелю.</summary>
     public const string SourceTruncatedKey = "err.ECR-CALC-0422.calcSubjectSourceTruncated";
 
@@ -70,6 +76,7 @@ public sealed class RunCalcSubjectHandler(
         await EnsureOpenAsync(subject, periodKey, ct).ConfigureAwait(false);
 
         var runId = await store.StartRunAsync(subjectId, periodKey, userId, clock.UtcNow, ct).ConfigureAwait(false);
+        string? summary = null;
         try
         {
             var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
@@ -77,9 +84,18 @@ public sealed class RunCalcSubjectHandler(
             var evaluation = await evaluator
                 .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId, periodKey, bounds, subject.SourceProjectId, rows), ct)
                 .ConfigureAwait(false);
+            var resultRows = evaluation.Outputs.Sum(o => o.Values.Count);
+            summary = Summary(rows.Count, resultRows, evaluation);
+
+            // ✎ integ-flert-methodologies: рядки є, а результату не дав жоден (усі відхилено чи без версії) — прогін Failed і
+            // НЕ заміняє попередній актуальний: порожній прогін не може стерти чинні числа періоду.
+            if (rows.Count > 0 && resultRows == 0)
+            {
+                throw NoResults(subject, periodKey, rows.Count, evaluation);
+            }
 
             var written = await store
-                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, clock.UtcNow, ct)
+                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, summary, clock.UtcNow, ct)
                 .ConfigureAwait(false);
             if (!written)
             {
@@ -90,13 +106,17 @@ public sealed class RunCalcSubjectHandler(
             return new CalcSubjectRunResult(
                 runId,
                 rows.Count,
-                evaluation.Outputs.Sum(o => o.Values.Count),
+                resultRows,
                 evaluation.RowsWithoutVersion,
-                evaluation.RowsWithErrors);
+                evaluation.RowsWithErrors)
+            {
+                RowsRejected = evaluation.RowsRejected,
+                Rejections = [.. evaluation.Rejections.Take(MaxReportedRejections)],
+            };
         }
         catch (Exception ex) when (ex is not BusinessRuleException { ErrorCode: ErrorCodes.MethodologyConflict })
         {
-            await store.FailRunAsync(runId, Trim(ex.Message), clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            await store.FailRunAsync(runId, Trim(ex.Message), summary, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
@@ -236,6 +256,11 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Значення колонки джерела як аргумент: число, дата або текст.</summary>
     /// <param name="column">Ім'я колонки.</param>
     /// <param name="value">Значення.</param>
+    /// <remarks>
+    /// ✎ integ-flert-methodologies: дата — лише <c>ValueDate</c>, без тексту, як комірка-дата документа
+    /// (<c>CalculationInputBuilder</c>): рушій скриптів дає значення-дату лише аргументу без тексту, і з текстом
+    /// <c>registry as of row.&lt;дата&gt;</c> відхиляв КОЖЕН рядок суб'єкта («registry as of date is empty»).
+    /// </remarks>
     public static CalculationArgument Argument(string column, object? value) => value switch
     {
         null => new CalculationArgument(column, null, null, null),
@@ -245,10 +270,9 @@ public sealed class RunCalcSubjectHandler(
         float f when float.IsFinite(f) => new CalculationArgument(column, (decimal)f, null, null),
         byte or short or int or long or sbyte or ushort or uint or ulong
             => new CalculationArgument(column, Convert.ToDecimal(value, CultureInfo.InvariantCulture), null, null),
-        DateTime t => new CalculationArgument(column, null, t.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: t),
-        DateTimeOffset o => new CalculationArgument(column, null, o.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: o.DateTime),
-        DateOnly d => new CalculationArgument(
-            column, null, d.ToString("O", CultureInfo.InvariantCulture), null, ValueDate: d.ToDateTime(TimeOnly.MinValue)),
+        DateTime t => new CalculationArgument(column, null, null, null, ValueDate: t),
+        DateTimeOffset o => new CalculationArgument(column, null, null, null, ValueDate: o.DateTime),
+        DateOnly d => new CalculationArgument(column, null, null, null, ValueDate: d.ToDateTime(TimeOnly.MinValue)),
         _ => new CalculationArgument(column, null, Text(value), null),
     };
 
@@ -284,6 +308,51 @@ public sealed class RunCalcSubjectHandler(
 
     private static string Trim(string message) => message.Length <= 2000 ? message : message[..2000];
 
+    /// <summary>
+    /// ✎ integ-flert-methodologies: підсумок прогону в профіль <c>calc.CalculationRun</c>: лічильники й відхилені рядки як
+    /// проблеми <c>CategoryRuleRejected</c> (ключ рядка, причина; перші <see cref="MaxReportedRejections"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Не <c>calc.CalculationIssue</c>: та таблиця адресує документ × таблицю (<c>DocumentId</c>, <c>TableDefId</c> NOT NULL),
+    /// а в суб'єкта їх немає — рядок проблем суб'єкта потребує міграції (токен), до неї підсумок прогону — тут.
+    /// </remarks>
+    internal static string Summary(int sourceRows, int resultRows, CalcSubjectEvaluation evaluation)
+        => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            calcSubject = new
+            {
+                sourceRows,
+                resultRows,
+                rowsWithoutVersion = evaluation.RowsWithoutVersion,
+                rowsWithErrors = evaluation.RowsWithErrors,
+                rowsRejected = evaluation.RowsRejected,
+                issues = evaluation.Rejections.Take(MaxReportedRejections)
+                    .Select(r => new { kind = "CategoryRuleRejected", rowKey = r.RowKey, reason = r.Reason }),
+            },
+        });
+
+    private static BusinessRuleException NoResults(CalcSubjectInfo subject, int periodKey, int sourceRows, CalcSubjectEvaluation evaluation)
+    {
+        var first = evaluation.Rejections.Count > 0 ? evaluation.Rejections[0] : null;
+        var counts = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Розрахунок {subject.Code} за {periodKey}: жоден із {sourceRows} рядків не дав результату "
+            + $"(відхилено {evaluation.RowsRejected}, без версії {evaluation.RowsWithoutVersion}");
+        return new BusinessRuleException(
+            ErrorCodes.MethodologyInvalid,
+            counts + (first is null ? ")" : $"; перший: {first.RowKey} — {first.Reason})")
+            + "; попередні результати періоду лишаються чинними.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = NoResultsKey,
+                ["code"] = subject.Code,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                ["sourceRows"] = sourceRows.ToString(CultureInfo.InvariantCulture),
+                ["rowsRejected"] = evaluation.RowsRejected.ToString(CultureInfo.InvariantCulture),
+                ["rowsWithoutVersion"] = evaluation.RowsWithoutVersion.ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
     private static BusinessRuleException Rule(string code, string key, string message, string subjectCode, int periodKey)
         => new(
             code,
@@ -302,4 +371,11 @@ public sealed class RunCalcSubjectHandler(
 /// <param name="ResultRows">Записано результатів.</param>
 /// <param name="RowsWithoutVersion">Рядків без чинної версії методології.</param>
 /// <param name="RowsWithErrors">Рядків, де хоч один вихід не порахувався.</param>
-public sealed record CalcSubjectRunResult(long RunId, int SourceRows, int ResultRows, int RowsWithoutVersion, int RowsWithErrors);
+public sealed record CalcSubjectRunResult(long RunId, int SourceRows, int ResultRows, int RowsWithoutVersion, int RowsWithErrors)
+{
+    /// <summary>✎ integ-flert-methodologies: рядків, відхилених скриптом (без результату).</summary>
+    public int RowsRejected { get; init; }
+
+    /// <summary>Перші відхилені рядки (ключ і причина) — для журналу задачі.</summary>
+    public IReadOnlyList<CalcSubjectRejection> Rejections { get; init; } = [];
+}

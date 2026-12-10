@@ -56,6 +56,7 @@ public static class MigrationCli
           Ecr.MethodologyScriptMigration convert --connection <рядок> --out <тека> [--methodology <код>] [--include-drafts] [--full-life]
           Ecr.MethodologyScriptMigration shadow  --connection <рядок> --in <тека> [--i-know-this-is-a-copy]
           Ecr.MethodologyScriptMigration sgf-provision --connection <рядок> [--apply]   (довідники факелів SGF; типово сухий прогін)
+          Ecr.MethodologyScriptMigration flert-provision --connection <рядок> [--catalog <тека поза git>] [--data-source FLERT] [--hse400-project <id>] [--legacy-db ECR] [--apply]   (методології й суб'єкти факелів FLERT; типово сухий прогін)
           Ecr.MethodologyScriptMigration pack    --connection <рядок> --in <тека> --out <package.json>
           Ecr.MethodologyScriptMigration parity  --connection <рядок> --out <report.json> [--methodology <код>] [--document <id>] [--allow-unproven] [--eligible-out <ids.json>]
           Ecr.MethodologyScriptMigration parity-cases --connection <рядок> --in <cases.json> --out <report.json> [--eligible-out <f>] [--golden-out <f>] [--golden-all]
@@ -139,6 +140,19 @@ public static class MigrationCli
             try
             {
                 return await SgfProvisionCommand.RunAsync(args, output, error, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SqlException or InvalidOperationException or Domain.Abstractions.DomainException)
+            {
+                await error.WriteLineAsync($"Помилка середовища: {ex.Message}").ConfigureAwait(false);
+                return UsageOrEnvironment;
+            }
+        }
+
+        if (command == "flert-provision")
+        {
+            try
+            {
+                return await FlertProvisionCommand.RunAsync(args, output, error, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is SqlException or InvalidOperationException or Domain.Abstractions.DomainException)
             {

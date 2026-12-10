@@ -1,0 +1,394 @@
+// tests/Ecr.Calculations.Tests/Scripting/FlertSyntheticFixture.cs
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.MethodologyScriptMigration.Flaring;
+
+namespace Ecr.Calculations.Tests.Scripting;
+
+/// <summary>
+/// Синтетичний витяг паритету для CI (рішення людини 10.12): ЖОДНОГО походження від даних замовника — вигадані факели, потоки,
+/// кейси, склади й HSE400, випадкові (з фіксованим зерном) об'єми; очікування рахуються ТУТ, незалежно від генератора, за
+/// формулами вигаданого каталогу <c>tools/flert/example</c> (af_formulas.txt / af_constants.txt). Розбіжність = генератор переклав
+/// формулу не так (вибір кейсу, частка аналізатора, таблиця HSE400 за типом палива, версія на дату, відхилення рядка).
+/// </summary>
+internal static class FlertSyntheticFixture
+{
+    /// <summary>Місяці синтетичного витягу: версія 2024 (зима) і версія 2025 (літо).</summary>
+    public static readonly string[] Months = ["2024-11", "2025-07"];
+
+    private static readonly string[] SgFlares = ["North - HP Flare", "North - LP Flare", "South - LP Flare"];
+
+    /// <summary>Ex_SO2Factor вигаданого каталогу: факел → (до 2025, з 2025).</summary>
+    private static readonly Dictionary<string, (double V2024, double V2025)> So2Factor = new(StringComparer.Ordinal)
+    {
+        ["North - HP Flare"] = (1.5, 1.75),
+        ["North - LP Flare"] = (1.25, 1.5),
+        ["South - LP Flare"] = (2, 2.25),
+    };
+
+    /// <summary>sourSplit вигаданого каталогу: потік → (до 2025, з 2025).</summary>
+    private static readonly Dictionary<int, (double V2024, double V2025)> SourShare = new()
+    {
+        [9001] = (1, 1),
+        [9101] = (0.5, 0.6),
+        [9102] = (0.3, 0.25),
+        [9103] = (0.2, 0.15),
+    };
+
+    /// <summary>Тип палива → таблиця HSE400 і слот густини (той самий розподіл, що <c>FUEL_TYPES</c> генератора).</summary>
+    private static readonly Dictionary<int, (string Table, string Slot)> FuelTypes = new()
+    {
+        [1] = ("FG_Internal", "Internal"),
+        [2] = ("FG_Makat", "Makat"),
+        [3] = ("FG_HMB", "HMB"),
+        [4] = ("FG_Export", "Export"),
+        [7] = ("LPG_HMB", "HMB"),
+        [8] = ("LPG_Internal", "Internal"),
+    };
+
+    private static readonly string[] Hse400Rows =
+    [
+        "F_MolecularWeight", "F_Density20", "F_H2S_mass", "F_EMercaptan_mass", "F_nPMercaptan_mass", "F_nBMercaptan_mass",
+        "F_MMercaptan_mass", "F_TotalSulphurContent",
+    ];
+
+    /// <summary>Виходи FG старої таблиці (<c>FG_RESULT</c> генератора): азот дає всі, ненульові лише FG_Internal_tonn і FG_Total_tonn.</summary>
+    private static readonly string[] FgResult =
+    [
+        "EC_NO2_tonn", "EC_NO_tonn", "EC_Soot_tonn", "EC_SO2_tonn", "EC_H2S_tonn", "EC_CO_tonn", "EC_CH4_tonn", "EC_C4H10S_tonn",
+        "EC_CH4S_tonn", "EC_C5H8S_tonn", "EC_C2H6S_tonn", "EC_Wist_Wzv", "EC_Wist", "EC_Wzv", "EC_NO2_gsec", "EC_NO_gsec", "EC_Soot_gsec",
+        "EC_SO2_gsec", "EC_H2S_gsec", "EC_CO_gsec", "EC_CH4_gsec", "EC_C4H10S_gsec", "EC_CH4S_gsec", "EC_C5H8S_gsec", "EC_C2H6S_gsec",
+        "FG_Makat_tonn", "FG_HMB_tonn", "FG_Export_tonn", "FG_Internal_tonn", "FG_Total_tonn",
+    ];
+
+    /// <summary>Будує витяг місяця для суб'єктів каталогу.</summary>
+    /// <param name="catalog">Вигаданий каталог (колонки суб'єктів).</param>
+    /// <param name="month">Місяць <c>рррр-мм</c>.</param>
+    public static FlertParityTests.FixtureData Build(FlertCatalog catalog, string month)
+    {
+        var first = DateOnly.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var random = new Random(first.DayNumber);
+        var v2025 = first >= new DateOnly(2025, 1, 1);
+        var registry = new Registry(random);
+        var hse400 = Hse400(random, first.Month);
+        var parts = new List<FlertParityTests.FixtureSubject>
+        {
+            IntSg(catalog, random, first, v2025, registry),
+            IntFg(catalog, random, first, v2025, hse400, nitrogen: false),
+            IntFg(catalog, random, first, v2025, hse400, nitrogen: true),
+            ContSg(catalog, random, first, v2025, registry),
+            ContFg(catalog, random, first, v2025, hse400),
+        };
+        return new FlertParityTests.FixtureData(month, parts, hse400, registry.Entries);
+    }
+
+    // ─── SG: склад із довідників ─────────────────────────────────────────────
+
+    private static FlertParityTests.FixtureSubject IntSg(FlertCatalog catalog, Random random, DateOnly first, bool v2025, Registry registry)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        (int Stream, string Case, int Onshore, bool Valid)[] kinds =
+        [
+            (9201, "Case A", 1, true), (9201, "Case B", 1, true), (9202, "Case A", 0, true),
+            (9999, "Case A", 1, false),    // потоку немає — відхилено
+            (9202, "Case Dry", 0, false),  // кейс без складу — відхилено
+            (9201, "Case A", 0, false),    // потік є, але не офшорний — відхилено
+        ];
+        for (var i = 0; i < 18; i++)
+        {
+            var kind = i < kinds.Length ? kinds[i] : kinds[random.Next(3)];
+            var end = first.ToDateTime(TimeOnly.MinValue).AddDays(random.Next(1, 27)).AddMinutes(random.Next(0, 1440));
+            var duration = random.Next(600, 20000);
+            var total = Amount(random, 50, 8000);
+            var flare = SgFlares[random.Next(SgFlares.Length)];
+            var mode = random.Next(1, 3);
+            var key = $"EX-INT-SG-{i + 1:000}";
+            rows.Add(new()
+            {
+                ["EFID"] = key, ["StartTime"] = end.AddSeconds(-duration), ["EndTime"] = end, ["Category"] = flare, ["CategoryFlare"] = "X1",
+                ["Duration"] = duration, ["Total"] = total, ["StreamId"] = kind.Stream, ["CaseName"] = kind.Case,
+                ["IsOnshore"] = kind.Onshore, ["FlareUnitMode"] = mode,
+            });
+            if (kind.Valid)
+            {
+                expected[key] = Sg(registry.Case(kind.Stream, kind.Case), kind.Onshore == 1, (double)total, flare, mode, v2025);
+            }
+        }
+
+        return Part(catalog, "FLERT_INT_SG", rows, expected);
+    }
+
+    private static FlertParityTests.FixtureSubject ContSg(FlertCatalog catalog, Random random, DateOnly first, bool v2025, Registry registry)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        var season = first.Month is >= 4 and <= 9 ? "Summer Example" : "Winter Example";
+        for (var day = 1; day <= 6; day++)
+        {
+            var start = first.ToDateTime(TimeOnly.MinValue).AddDays(day - 1);
+            foreach (var (prop, flare, onshore, streams) in new[]
+                     {
+                         ("NorthLpSour", "North - LP Flare", 1, new[] { 9001 }),
+                         ("SouthLpSour", "South - LP Flare", 0, new[] { 9101, 9102, 9103 }),
+                     })
+            {
+                var total = Amount(random, 100, 20000);
+                foreach (var stream in streams)
+                {
+                    var join = string.Create(CultureInfo.InvariantCulture, $"{prop} {stream}");
+                    var efid = string.Create(CultureInfo.InvariantCulture, $"EX-DAY-{day:00}");
+                    rows.Add(new()
+                    {
+                        ["EFID"] = efid, ["StartTime"] = start, ["DataForJoin"] = join, ["Prop"] = prop, ["Category"] = flare,
+                        ["FlareUnitMode"] = 2, ["IsPilot"] = 0, ["IsOnshore"] = onshore, ["StreamId"] = stream, ["Duration"] = 86400,
+                        ["Total"] = total,
+                    });
+                    var share = v2025 ? SourShare[stream].V2025 : SourShare[stream].V2024;
+                    var gasCase = registry.Case(stream, onshore == 1 ? "SOR Example" : season);
+                    expected[efid + ";" + join] = Sg(gasCase, onshore == 1, (double)total * share, flare, 2, v2025);
+                }
+            }
+        }
+
+        return Part(catalog, "FLERT_CONT_SG", rows, expected);
+    }
+
+    /// <summary>Формули SG вигаданого каталогу, переписані незалежно.</summary>
+    private static Dictionary<string, decimal> Sg(Registry.GasCase gas, bool onshore, double total, string flare, int mode, bool v2025)
+    {
+        var molar = ((gas.Methane * 16) + (gas.Ethane * 30) + (gas.Co * 28) + (gas.H2S * 34)) / 100;
+        var h2s = gas.H2S * 34 / 100 / molar;
+        var density = onshore ? molar / 24.0 : molar / 24.0 * 293.15 / (gas.Temperature + 273.15);
+        var so2 = v2025 ? So2Factor[flare].V2025 : So2Factor[flare].V2024;
+        var co = onshore && mode == 1 ? 0.5 : 0.25;
+        return Values(
+            ("FCID", gas.LegacyId),
+            ("Density", density),
+            ("MolecularWeight", molar),
+            ("H2S_mass", h2s * 100),
+            ("EC_SO2_tonn", total * density * h2s * so2 / 1000),
+            ("EC_CO_tonn", co * total * density / 1000));
+    }
+
+    // ─── FG: склад із HSE400 ─────────────────────────────────────────────────
+
+    private static FlertParityTests.FixtureSubject IntFg(
+        FlertCatalog catalog, Random random, DateOnly first, bool v2025, List<SourceDocumentValue> hse400, bool nitrogen)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        for (var i = 0; i < 8; i++)
+        {
+            var start = first.ToDateTime(TimeOnly.MinValue).AddDays(random.Next(0, 27)).AddMinutes(random.Next(0, 1440));
+            var duration = random.Next(600, 20000);
+            var total = Amount(random, 10, 3000);
+            var key = $"EX-INT-{(nitrogen ? "N2" : "FG")}-{i + 1:000}";
+            rows.Add(new()
+            {
+                ["EFID"] = key, ["StartTime"] = start, ["EndTime"] = start.AddSeconds(duration), ["Category"] = SgFlares[random.Next(SgFlares.Length)],
+                ["CategoryFlare"] = "X2", ["Duration"] = duration, ["Total"] = total, ["Fluid"] = nitrogen ? "Nitrogen" : "Fuel gas",
+                ["Stream"] = nitrogen ? "Nitrogen" : "Line 1", ["FlareUnitMode"] = random.Next(1, 3), ["IsPilot"] = 0,
+            });
+
+            // D1 відтворено навмисно: разові FG завжди читають FG_Internal.
+            expected[key] = nitrogen
+                ? Values([.. FgResult.Select(c => (c, c is "FG_Internal_tonn" or "FG_Total_tonn" ? (double)total * 1.25 / 1000 : 0.0))])
+                : Fg(hse400, 1, (double)total, isPilot: false, v2025);
+        }
+
+        return Part(catalog, nitrogen ? "FLERT_INT_FG_N2" : "FLERT_INT_FG", rows, expected);
+    }
+
+    private static FlertParityTests.FixtureSubject ContFg(FlertCatalog catalog, Random random, DateOnly first, bool v2025, List<SourceDocumentValue> hse400)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        var types = FuelTypes.Keys.ToArray();
+        for (var day = 1; day <= 5; day++)
+        {
+            var start = first.ToDateTime(TimeOnly.MinValue).AddDays(day - 1);
+            var efid = string.Create(CultureInfo.InvariantCulture, $"EX-FG-DAY-{day:00}");
+            foreach (var (meter, flare, mode, pilot) in new[]
+                     {
+                         ("NorthHpPurge", "North - HP Flare", 1, 0), ("NorthHpPilot", "North - HP Flare", 1, 1),
+                         ("SouthLpPurge", "South - LP Flare", 2, 0), ("SouthLpPilot", "South - LP Flare", 2, 1),
+                     })
+            {
+                // День 1, лічильник 1 — невідомий тип палива 5: рядок відхилено, решта рахується.
+                var fuelType = day == 1 && meter == "NorthHpPurge" ? 5 : types[random.Next(types.Length)];
+                var total = Amount(random, 10, 900);
+                rows.Add(new()
+                {
+                    ["EFID"] = efid, ["StartTime"] = start, ["DataForJoin"] = meter, ["Category"] = flare, ["FlareUnitMode"] = mode,
+                    ["IsPilot"] = pilot, ["FuelType"] = fuelType, ["Duration"] = 86400, ["Total"] = total,
+                });
+                if (FuelTypes.ContainsKey(fuelType))
+                {
+                    expected[efid + ";" + meter] = Fg(hse400, fuelType, (double)total, pilot == 1, v2025);
+                }
+            }
+        }
+
+        return Part(catalog, "FLERT_CONT_FG", rows, expected);
+    }
+
+    /// <summary>Формули FG вигаданого каталогу, переписані незалежно; склад — таблиця HSE400 типу палива.</summary>
+    private static Dictionary<string, decimal> Fg(List<SourceDocumentValue> hse400, int fuelType, double total, bool isPilot, bool v2025)
+    {
+        var (table, slot) = FuelTypes[fuelType];
+        double Gas(string row)
+        {
+            var name = table == "FG_Makat" && row == "F_Density20" ? "F_Density_20" : row;
+            return (double)(hse400.SingleOrDefault(v => v.Table == table && v.Row == name)?.Value ?? 0m);
+        }
+
+        var density = Gas("F_Density20");
+        double Ec(string row) => total * density * Gas(row) / 100000;
+        double Tonn(string s) => s == slot ? total * density / 1000 : 0;
+        var co = isPilot ? 0.75 : v2025 ? 0.625 : 0.5;
+        return Values(
+            ("EC_SO2_tonn", total * density * Gas("F_TotalSulphurContent") * 2 / 100000),
+            ("EC_H2S_tonn", Ec("F_H2S_mass")),
+            ("EC_C2H6S_tonn", Ec("F_EMercaptan_mass")),
+            ("EC_C4H10S_tonn", Ec("F_nPMercaptan_mass")),
+            ("EC_C5H8S_tonn", Ec("F_nBMercaptan_mass")),
+            ("EC_CH4S_tonn", Ec("F_MMercaptan_mass")),
+            ("EC_CO_tonn", co * total / 1000),
+            ("FG_Makat_tonn", Tonn("Makat")),
+            ("FG_HMB_tonn", Tonn("HMB")),
+            ("FG_Export_tonn", Tonn("Export")),
+            ("FG_Internal_tonn", Tonn("Internal")),
+            ("FG_Total_tonn", total * density / 1000));
+    }
+
+    /// <summary>HSE400 місяця: шість вигаданих складів; FG_Makat і FG_Export — без меркаптанів n-P/n-B/M, як шаблон HSE400.</summary>
+    private static List<SourceDocumentValue> Hse400(Random random, int month)
+    {
+        var values = new List<SourceDocumentValue>();
+        foreach (var table in FuelTypes.Values.Select(t => t.Table))
+        {
+            foreach (var row in Hse400Rows)
+            {
+                if (table is "FG_Makat" or "FG_Export" && row is "F_nPMercaptan_mass" or "F_nBMercaptan_mass" or "F_MMercaptan_mass")
+                {
+                    continue;
+                }
+
+                var value = row switch
+                {
+                    "F_MolecularWeight" => Amount(random, 16, 25),
+                    "F_Density20" => Amount(random, 0.6m, 0.9m),
+                    "F_TotalSulphurContent" => Amount(random, 0.001m, 0.02m),
+                    _ => Amount(random, 0.0001m, 0.005m),
+                };
+                values.Add(new SourceDocumentValue(month, table, table == "FG_Makat" && row == "F_Density20" ? "F_Density_20" : row, value));
+            }
+        }
+
+        return values;
+    }
+
+    // ─── Спільне ─────────────────────────────────────────────────────────────
+
+    private static decimal Amount(Random random, decimal min, decimal max)
+        => Math.Round(min + ((max - min) * (decimal)random.NextDouble()), 4);
+
+    private static Dictionary<string, decimal> Values(params (string Code, double Value)[] values)
+        => values.ToDictionary(v => v.Code, v => (decimal)v.Value, StringComparer.Ordinal);
+
+    private static FlertParityTests.FixtureSubject Part(
+        FlertCatalog catalog,
+        string code,
+        List<Dictionary<string, object?>> rows,
+        Dictionary<string, IReadOnlyDictionary<string, decimal>> expected)
+    {
+        var columns = catalog.Subjects.Single(s => s.Code == code).Columns;
+        var types = columns.Select(c => rows[0][c] switch
+        {
+            DateTime => "d",
+            string => "s",
+            _ => "n",
+        }).ToList();
+        return new FlertParityTests.FixtureSubject(
+            code,
+            columns,
+            types,
+            [.. rows.Select(r => (IReadOnlyList<string?>)[.. columns.Select(c => Text(r[c]))])],
+            expected);
+    }
+
+    private static string? Text(object? value) => value switch
+    {
+        null => null,
+        DateTime d => d.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString(),
+    };
+
+    /// <summary>Вигадані довідники складу: потоки 9001…9202, кейси, склади; кейс «Case Dry» — без складу.</summary>
+    private sealed class Registry
+    {
+        private readonly Dictionary<(int Stream, string Case), GasCase> cases = new();
+
+        public Registry(Random random)
+        {
+            var from = new DateOnly(2024, 1, 1);
+            string[] components = ["Methane", "Ethane", "CO", "H2S"];
+            for (var i = 0; i < components.Length; i++)
+            {
+                Entries.Add(new(i + 1, "COMPONENT", components[i], null, null, new Dictionary<string, object?>()));
+            }
+
+            var streams = new (int Legacy, bool Onshore, (string Name, double T)[] Cases)[]
+            {
+                (9001, true, [("SOR Example", 20)]),
+                (9101, false, [("Summer Example", 28), ("Winter Example", 5)]),
+                (9102, false, [("Summer Example", 27), ("Winter Example", 6)]),
+                (9103, false, [("Summer Example", 29), ("Winter Example", 4)]),
+                (9201, true, [("Case A", 15), ("Case B", 18)]),
+                (9202, false, [("Case A", 25), ("Case Dry", 10)]),
+            };
+            long streamId = 10, caseId = 100, compositionId = 1000, legacyComposition = 500;
+            foreach (var (legacy, onshore, list) in streams)
+            {
+                streamId++;
+                Entries.Add(new(streamId, "STREAM", $"EX_S{legacy}", null, null, new Dictionary<string, object?>
+                {
+                    ["LEGACY_ID"] = (long)legacy, ["IS_ONSHORE"] = onshore,
+                }));
+                foreach (var (name, temperature) in list)
+                {
+                    caseId++;
+                    legacyComposition++;
+                    var dry = name == "Case Dry";
+                    Entries.Add(new(caseId, "STREAM_CASE", $"EX_C{caseId}", from, null, new Dictionary<string, object?>
+                    {
+                        ["STREAM"] = streamId, ["CASE_NAME"] = name, ["T_C"] = temperature.ToString(CultureInfo.InvariantCulture),
+                        ["NO_COMPOSITION"] = dry, ["LEGACY_COMPOSITION_ID"] = legacyComposition,
+                    }));
+                    var mol = new[] { Amount(random, 70, 90), Amount(random, 3, 15), Amount(random, 0, 2), Amount(random, 0.5m, 6) };
+                    if (!dry)
+                    {
+                        for (var c = 0; c < mol.Length; c++)
+                        {
+                            compositionId++;
+                            Entries.Add(new(compositionId, "GAS_COMPOSITION", $"EX_G{compositionId}", null, null, new Dictionary<string, object?>
+                            {
+                                ["CASE"] = caseId, ["COMPONENT"] = (long)(c + 1), ["MOL_PCT"] = mol[c].ToString(CultureInfo.InvariantCulture),
+                            }));
+                        }
+                    }
+
+                    cases[(legacy, name)] = new GasCase(legacyComposition, temperature, (double)mol[0], (double)mol[1], (double)mol[2], (double)mol[3]);
+                }
+            }
+        }
+
+        public List<FlertParityTests.FixtureEntry> Entries { get; } = [];
+
+        public GasCase Case(int stream, string name) => cases[(stream, name)];
+
+        public sealed record GasCase(double LegacyId, double Temperature, double Methane, double Ethane, double Co, double H2S);
+    }
+}
