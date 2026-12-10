@@ -200,6 +200,8 @@ interface CellChangeFilter {
   readonly columnDefId?: number | null;
   /** Автор зміни — `UserId`, не SID. */
   readonly author?: number | null;
+  /** ✎ fx-admin-polish-2: автор за ключем (`key` з `GET /audit/authors`, `system`, `anonymous`) — так він іде в адресі екрана. */
+  readonly authorKey?: string | null;
   readonly origin?: string | null;
   readonly lateOnly?: boolean;
   /** Звітний період змін (AN-98): відсів на сервері до сторінки; `null` — усі періоди. */
@@ -260,6 +262,10 @@ export function cellChangesQuery(filter: CellChangeFilter): string {
 
   if (filter.author !== null && filter.author !== undefined) {
     params.set('author', String(filter.author));
+  }
+
+  if (filter.authorKey !== null && filter.authorKey !== undefined && filter.authorKey.length > 0) {
+    params.set('authorKey', filter.authorKey);
   }
 
   if (filter.origin !== null && filter.origin !== undefined && filter.origin.length > 0) {

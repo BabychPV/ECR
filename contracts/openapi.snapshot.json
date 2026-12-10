@@ -1876,6 +1876,13 @@
               "string"
             ]
           },
+          "key": {
+            "description": "✎ fx-admin-polish-2 (AC-3): стабільний непрозорий ключ автора для адреси екрана (`?author=`) замість номера\n`UserId`; сервер приймає його як `authorKey`. Це НЕ логін: логін унікальним іменам не віддається (AC-7).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "login": {
             "description": "✎ AC-7 (audit-filters-contract, рішення координатора 26.11): логін (`sec.User.UserName`) — ЛИШЕ коли таке саме\nнепорожнє ім'я (точний збіг) має ще бодай один користувач переліку, щоб «By user» розрізнив однакові імена (тимчасові\nакаунти вікон) логіном, а не «#id». Унікальне ім'я або без імені — `null`: логіни решти людей не віддаються.\nПраво — те саме, що відкриває перелік (`Security.ViewAudit`).",
             "type": [
@@ -43430,12 +43437,20 @@
             }
           },
           {
-            "description": "Автор зміни — `UserId`, не SID.",
+            "description": "Автор зміни — `UserId`, не SID (лишено для зворотної сумісності).",
             "in": "query",
             "name": "author",
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Автор зміни за ключем з `GET /audit/authors` (`key`), а також `system`/`anonymous`; має перевагу над `author`.",
+            "in": "query",
+            "name": "authorKey",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -43763,6 +43778,13 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "authorKey",
+            "schema": {
+              "type": "string"
             }
           },
           {

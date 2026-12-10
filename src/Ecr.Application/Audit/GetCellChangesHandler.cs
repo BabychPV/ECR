@@ -108,6 +108,12 @@ public sealed class GetCellChangesHandler(
         var firstPage = page.Cursor is null;
         var (readable, empty, authorized) = await AuthorizeAsync(filter, page, ct).ConfigureAwait(false);
         filter = authorized;
+        if (!empty)
+        {
+            // ✎ fx-admin-polish-2 (AC-3): автор в адресі — ключ, а не номер; невідомий ключ — порожня видача.
+            (filter, empty) = await ResolveAuthorKeyAsync(filter, ct).ConfigureAwait(false);
+        }
+
         if (empty)
         {
             return new PagedResult<CellChangeView>([], null, firstPage ? 0 : null);
@@ -535,6 +541,30 @@ public sealed class GetCellChangesHandler(
         }
 
         return filter with { OwnerPeriodColumns = owners };
+    }
+
+    /// <summary>Ключ автора (<see cref="CellChangeFilter.AuthorKey"/>) → <c>ChangedByUserId</c>; невідомий ключ — «порожньо».</summary>
+    private async Task<(CellChangeFilter Filter, bool Empty)> ResolveAuthorKeyAsync(CellChangeFilter filter, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(filter.AuthorKey))
+        {
+            return (filter, false);
+        }
+
+        // Системний автор (0) і анонімна спроба входу (-1) — не користувачі `sec.User`, тож мають власні ключі.
+        switch (filter.AuthorKey)
+        {
+            case "system":
+                return (filter with { ChangedByUserId = 0, AuthorKey = null }, false);
+            case "anonymous":
+                return (filter with { ChangedByUserId = -1, AuthorKey = null }, false);
+        }
+
+        var authors = await audit.ReadAuditAuthorsAsync(ct).ConfigureAwait(false);
+        var match = authors.FirstOrDefault(a => string.Equals(a.Key, filter.AuthorKey, StringComparison.Ordinal));
+        return match is null
+            ? (filter, true)
+            : (filter with { ChangedByUserId = match.UserId, AuthorKey = null }, false);
     }
 
     /// <summary>

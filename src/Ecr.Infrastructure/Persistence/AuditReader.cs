@@ -1395,7 +1395,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             .ToHashSet(StringComparer.Ordinal);
 
         return [.. rows.Select(r => new AuditAuthorView(
-            r.Id, r.Name, r.Name is not null && duplicated.Contains(r.Name) ? r.Login : null))];
+            r.Id, r.Name, r.Name is not null && duplicated.Contains(r.Name) ? r.Login : null, AuditAuthorView.KeyOf(r.Login)))];
     }
 
     /// <summary>

@@ -654,8 +654,10 @@ export interface paths {
                     rowKey?: string;
                     /** @description Колонка; лише разом із documentId. */
                     columnDefId?: number;
-                    /** @description Автор зміни — `UserId`, не SID. */
+                    /** @description Автор зміни — `UserId`, не SID (лишено для зворотної сумісності). */
                     author?: number;
+                    /** @description Автор зміни за ключем з `GET /audit/authors` (`key`), а також `system`/`anonymous`; має перевагу над `author`. */
+                    authorKey?: string;
                     /** @description Походження: `UserEdit`, `Import`, `Recalculation`, `Migration`. */
                     origin?: string;
                     /** @description Лише пізні правки (`Grace`/після `Reopen`). */
@@ -841,6 +843,7 @@ export interface paths {
                     rowKey?: string;
                     columnDefId?: number;
                     author?: number;
+                    authorKey?: string;
                     origin?: string;
                     lateOnly?: boolean;
                     q?: string;
@@ -36411,6 +36414,11 @@ export interface components {
         AuditAuthorView: {
             /** @description Ім'я; порожнє ім'я в записі — `null` (клієнт покаже «користувач #id»). */
             displayName: null | string;
+            /**
+             * @description ✎ fx-admin-polish-2 (AC-3): стабільний непрозорий ключ автора для адреси екрана (`?author=`) замість номера
+             *     `UserId`; сервер приймає його як `authorKey`. Це НЕ логін: логін унікальним іменам не віддається (AC-7).
+             */
+            key?: null | string;
             /**
              * @description ✎ AC-7 (audit-filters-contract, рішення координатора 26.11): логін (`sec.User.UserName`) — ЛИШЕ коли таке саме
              *     непорожнє ім'я (точний збіг) має ще бодай один користувач переліку, щоб «By user» розрізнив однакові імена (тимчасові

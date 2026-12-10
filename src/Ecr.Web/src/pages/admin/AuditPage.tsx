@@ -11,7 +11,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import type { CellChangePage } from '@/api/types';
-import { useAuthorOptions } from '@/features/audit/authorOptions';
+import { parseAuthorParam, useAuthorKeys, useAuthorOptions } from '@/features/audit/authorOptions';
 import { columnOptions, useChangedColumns, useDocumentOptions, type FilterOption } from '@/features/audit/filterOptions';
 import { CellChangesTable, originLabel } from '@/features/audit/CellChangesTable';
 import { AuditExportButton } from '@/features/audit/AuditExportButton';
@@ -110,7 +110,12 @@ export function AuditPage(): JSX.Element {
   const [documentId, setDocumentId] = useUrlNumber('documentId');
   const [rowKey, setRowKey] = useUrlState('rowKey');
   const [columnDefId, setColumnDefId] = useUrlNumber('columnDefId');
-  const [author, setAuthor] = useUrlNumber('author');
+  // ✎ fx-admin-polish-2 (AC-3): у адресі — ключ автора, а не номер (`?author=9` ще читається).
+  const [authorParam, setAuthorParam] = useUrlState('author');
+  const { idToKey, keyToId } = useAuthorKeys();
+  const parsedAuthor = parseAuthorParam(authorParam);
+  const author = parsedAuthor.id ?? (parsedAuthor.key === null ? null : (keyToId.get(parsedAuthor.key) ?? null));
+  const setAuthor = (id: number | null): void => setAuthorParam(id === null ? null : (idToKey.get(id) ?? String(id)));
   const [origin, setOrigin] = useUrlState('origin');
   const [lateOnly, setLateOnly] = useUrlState('lateOnly');
   const [view, setView] = useUrlState('view');
@@ -145,7 +150,8 @@ export function AuditPage(): JSX.Element {
   const appliedDocumentId = useDebouncedFilter(documentId);
   const appliedRowKey = useDebouncedFilter(rowKey);
   const appliedColumnDefId = useDebouncedFilter(columnDefId);
-  const appliedAuthor = useDebouncedFilter(author);
+  const appliedAuthorParam = useDebouncedFilter(authorParam);
+  const appliedAuthor = parseAuthorParam(appliedAuthorParam);
 
   /*
    * ⛔ «Row key»/«Column» без «Document» у запит НЕ йдуть: сервер на такий
@@ -164,7 +170,8 @@ export function AuditPage(): JSX.Element {
     documentId: appliedDocumentId,
     rowKey: cellNeedsDocument ? null : appliedRowKey,
     columnDefId: cellNeedsDocument ? null : appliedColumnDefId,
-    author: appliedAuthor,
+    author: appliedAuthor.id,
+    authorKey: appliedAuthor.key,
     origin,
     lateOnly: lateOnly === 'true',
     sort,
