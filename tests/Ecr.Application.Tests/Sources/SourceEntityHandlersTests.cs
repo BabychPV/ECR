@@ -549,4 +549,36 @@ public sealed class SourceEntityHandlersTests
         await _sources.Received(1).AddSourceEntityAsync(
             Arg.Is<SourceEntity>(e => e.EntityPath == null), Arg.Any<CancellationToken>());
     }
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_атрибут_ключа_вʼюхи_зберігається_і_повертається()
+    {
+        // PI-FLOW-C2 (AC-8). Мутація: прибрати SetKeyAttribute з обробника → KeyAttribute null, тест червоний.
+        var dto = await Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "PermitMetaDataArea_V", null, null, null, SourceEntityKind.TemplateView, " IssueId "),
+            CancellationToken.None);
+
+        Assert.Equal("IssueId", dto.KeyAttribute);
+        await _sources.Received(1).AddSourceEntityAsync(
+            Arg.Is<SourceEntity>(e => e.KeyAttribute == "IssueId" && e.Kind == SourceEntityKind.TemplateView),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData("   ")]
+    [InlineData("x129")]
+    public async Task C2_порожній_чи_задовгий_атрибут_ключа_422_і_не_пише(string keyAttribute)
+    {
+        var name = keyAttribute == "x129" ? new string('x', SourceEntity.MaxKeyAttributeLength + 1) : keyAttribute;
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "PermitMetaDataArea_V", null, null, null, SourceEntityKind.TemplateView, name),
+            CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.keyAttributeInvalid", error.Details!["messageKey"]);
+        await _sources.DidNotReceiveWithAnyArgs().AddSourceEntityAsync(default!, default);
+    }
 }

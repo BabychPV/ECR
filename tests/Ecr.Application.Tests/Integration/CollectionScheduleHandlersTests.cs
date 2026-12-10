@@ -579,11 +579,12 @@ public sealed class CollectionScheduleHandlersTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ФВ-13.13")]
-    public async Task D597_розклад_для_вʼюхи_не_створюється_бо_її_не_обслуговує_жоден_тригер()
+    public async Task D597_розклад_для_атрибута_шаблону_подій_не_створюється_бо_його_не_обслуговує_жоден_тригер()
     {
         // Мутація: прибрати RequireCollectableKind зі створення → розклад записано, тест червоний.
-        _store.Entities[78] = ("HSE_401_Air_View", null);
-        _store.EntityKinds[78] = SourceEntityKind.TemplateView;
+        // ✎ PI-FLOW-C2: вʼюху розклад тепер читає (синк довідника / подій) — відмова лишилась атрибуту шаблону подій.
+        _store.Entities[78] = ("HSE_401_Air|Flow", null);
+        _store.EntityKinds[78] = SourceEntityKind.EventTemplateAttribute;
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Create().HandleAsync(78, Nightly, true, lookbackDays: null, CancellationToken.None));
@@ -597,6 +598,7 @@ public sealed class CollectionScheduleHandlersTests
     [Trait("Requirement", "ФВ-13.13")]
     [InlineData(SourceEntityKind.EventTemplate)]
     [InlineData(SourceEntityKind.ElementTemplate)]
+    [InlineData(SourceEntityKind.TemplateView)]
     public async Task D597_шаблон_подій_і_шаблон_довідника_розклад_створюється_і_вмикається_знову(SourceEntityKind kind)
     {
         // L-рев'ю #1092: розклад — єдиний тригер синку подій (EventTemplate) і синку довідника (ElementTemplate).

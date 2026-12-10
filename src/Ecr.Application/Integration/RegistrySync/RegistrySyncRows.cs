@@ -1,0 +1,61 @@
+// src/Ecr.Application/Integration/RegistrySync/RegistrySyncRows.cs
+using Ecr.Application.Ports;
+using Ecr.Application.Sources;
+
+namespace Ecr.Application.Integration.RegistrySync;
+
+/// <summary>
+/// PI-FLOW-C2 (AC-7, AC-8): рядки Element/wide (вʼюха чи запит за шаблоном) → елементи знімка синку довідника, з ключем
+/// зіставлення <c>SourceEntity.KeyAttribute</c> або <c>ID</c>.
+/// </summary>
+/// <remarks>
+/// ⛔ Рядок без ключа чи з дублем ключа не зіставляється: він відкидається з рядком відмови, а знімок стає неповним —
+/// про «зниклі» записи прогін не судить (D-187), і один поганий рядок не валить прогону.
+/// </remarks>
+public static class RegistrySyncRows
+{
+    /// <summary>Ключ відмови «у рядку немає значення атрибута ключа».</summary>
+    public const string KeyMissingKey = "err.ECR-INT-0422.sourceRowKeyMissing";
+
+    /// <summary>Елементи знімка з рядків.</summary>
+    /// <param name="rows">Рядки зі шляхом елемента (<c>null</c> — джерело шляху не дає).</param>
+    /// <param name="complete">Чи повний перелік рядків (без стелі, кожен з <c>ID</c>).</param>
+    /// <param name="keyAttribute">Атрибут ключа; <c>null</c> — <c>ID</c>.</param>
+    /// <returns>Елементи, повнота знімка і відмови.</returns>
+    public static (List<RegistrySyncSourceElement> Elements, bool Complete, List<string> Rejections) Snapshot(
+        IEnumerable<(SourceRow Row, string? Path)> rows, bool complete, string? keyAttribute)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var elements = new Dictionary<string, RegistrySyncSourceElement>(StringComparer.OrdinalIgnoreCase);
+        var rejections = new List<string>();
+
+        foreach (var (row, path) in rows)
+        {
+            var key = SourceRowKeys.KeyOf(row, keyAttribute);
+            if (key is null)
+            {
+                complete = false;
+                rejections.Add(
+                    $"element={row.Id ?? "—"}; name={row.Name ?? "—"}; keyAttribute={keyAttribute ?? "ID"}; "
+                    + $"error={IExternalDataSource.QueryRefusedCode}; messageKey={KeyMissingKey}");
+                continue;
+            }
+
+            var name = row.Name ?? key;
+            var (fitted, rejection) = RegistrySyncElementLimits.Fit(new SourceElement(key, name, path, name));
+            if (rejection is not null)
+            {
+                rejections.Add(rejection);
+            }
+
+            if (fitted is null || !elements.TryAdd(fitted.ExternalId, new RegistrySyncSourceElement(
+                    fitted.ExternalId, fitted.Path, row.Values, row.Name)))
+            {
+                complete = false;
+            }
+        }
+
+        return ([.. elements.Values], complete, rejections);
+    }
+}

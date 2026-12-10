@@ -1,0 +1,102 @@
+using Ecr.Application.Integration.RegistrySync;
+using Ecr.Application.Ports;
+using Ecr.Application.Sources;
+using Ecr.Domain.Enums;
+using Xunit;
+
+namespace Ecr.Application.Tests.Sources;
+
+/// <summary>
+/// PI-FLOW-C2 (AC-8): рядки вʼюхи / запиту за шаблоном зіставляються за значенням атрибута бізнес-ключа, а не за
+/// <c>ID</c> AF (після переїзду сервера 14 з 15 елементів отримали новий <c>ID</c>); рядок без ключа пропускається й
+/// робить знімок неповним, а не валить прогін.
+/// </summary>
+/// <remarks>
+/// Мутаційні докази (2026-12-10, worktree <c>integ-pi-data-flow-c2</c>, кожна окремо, збірка зелена, після — відкат):
+/// К1 — <c>KeyOf</c> ігнорує атрибут ключа (завжди <c>ID</c>) → червоніє <see cref="Синк_довідника_зіставляє_за_атрибутом_ключа"/>;
+/// К2 — у <c>RegistrySyncRows.Snapshot</c> рядок без ключа не скидає повноти → червоніє
+/// <see cref="Рядок_без_ключа_пропускається_і_знімок_неповний"/>;
+/// К3 — <c>RekeyEvents</c> без переведення <c>ParentId</c> → червоніє <see cref="Події_отримують_ключ_а_дочірні_нового_батька"/>.
+/// </remarks>
+public sealed class SourceRowKeysTests
+{
+    private const string Requirement = "ФВ-13.13";
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Синк_довідника_зіставляє_за_атрибутом_ключа()
+    {
+        // Той самий елемент після переїзду сервера — новий ID, той самий IssueId.
+        var rows = new[] { Row("guid-NEW-1", "0001", ("IssueId", "KZ-17"), ("Name_En", "Area A")) };
+
+        var (elements, complete, rejections) = RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), complete: true, "issueid");
+
+        var element = Assert.Single(elements);
+        Assert.Equal(("KZ-17", "0001"), (element.ExternalId, element.Name));
+        Assert.Equal("Area A", element.Attributes["Name_En"]);
+        Assert.True(complete);
+        Assert.Empty(rejections);
+
+        // Без атрибута ключа — як раніше, за ID.
+        Assert.Equal("guid-NEW-1", Assert.Single(RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), true, null).Elements).ExternalId);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Рядок_без_ключа_пропускається_і_знімок_неповний()
+    {
+        var rows = new[]
+        {
+            Row("g1", "0001", ("IssueId", "KZ-17")),
+            Row("g2", "0002", ("IssueId", "  ")),
+            Row("g3", "0003"),
+            Row("g4", "0004", ("IssueId", 18m)),
+        };
+
+        var (elements, complete, rejections) = RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), complete: true, "IssueId");
+
+        Assert.Equal(["KZ-17", "18"], elements.Select(e => e.ExternalId));
+        Assert.False(complete);
+        Assert.Equal(2, rejections.Count);
+        Assert.All(rejections, r => Assert.Contains(RegistrySyncRows.KeyMissingKey, r, StringComparison.Ordinal));
+        Assert.Contains("name=0002", rejections[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Дубль_ключа_робить_знімок_неповним()
+    {
+        var rows = new[] { Row("g1", "0001", ("IssueId", "K")), Row("g2", "0002", ("IssueId", "k")) };
+
+        var (elements, complete, _) = RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), complete: true, "IssueId");
+
+        Assert.Single(elements);
+        Assert.False(complete);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Події_отримують_ключ_а_дочірні_нового_батька()
+    {
+        var parent = Event("ef-1", null, ("IssueId", "P-1"));
+        var child = Event("ef-2", "ef-1", ("IssueId", "C-1"));
+        var nokey = Event("ef-3", null);
+
+        var (result, skipped) = SourceRowKeys.RekeyEvents(new SourceEventResult([parent, child, nokey], false, null), "IssueId");
+
+        Assert.Equal(1, skipped);
+        Assert.Equal([("P-1", (string?)null), ("C-1", "P-1")], result.Events.Select(e => (e.EventId, e.ParentId)));
+
+        // Без атрибута ключа — без змін.
+        var same = SourceRowKeys.RekeyEvents(new SourceEventResult([nokey], false, null), null);
+        Assert.Equal((0, "ef-3"), (same.Skipped, Assert.Single(same.Result.Events).EventId));
+    }
+
+    private static SourceRow Row(string id, string name, params (string Name, object? Value)[] values)
+        => new(id, name, values.ToDictionary(v => v.Name, v => v.Value, StringComparer.OrdinalIgnoreCase));
+
+    private static SourceEvent Event(string id, string? parent, params (string Name, string Value)[] attributes)
+        => new(
+            id, "HSE_401_Air", id, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, null, null, parent,
+            [.. attributes.Select(a => new SourceEventAttribute(a.Name, SourceEventAttributeScope.Event, null, a.Value, null))]);
+}

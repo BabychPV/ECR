@@ -144,13 +144,15 @@ export function isNavigable(item: SourceCatalogItem): boolean {
  * Чи можна позицію завести сутністю збору зараз (PI-FLOW-A).
  *
  * ✎ ui2: шаблон елементів тепер теж можна завести (і «Open»). Атрибут шаблону — лише коли в з'єднанні вже є сутність
- * цього шаблону (`templateAttributeOwner`); вʼюха — довідка.
+ * цього шаблону (`templateAttributeOwner`). ✎ PI-FLOW-C2: вʼюху теж можна завести — синк читає її рядки (AC-7).
  */
 export function isChoosable(item: SourceCatalogItem): boolean {
   if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);
 
-  return kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate' || kind === 'ElementTemplate';
+  return (
+    kind === 'Element' || kind === 'Attribute' || kind === 'EventTemplate' || kind === 'ElementTemplate' || kind === 'TemplateView'
+  );
 }
 
 /**

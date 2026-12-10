@@ -5,6 +5,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
@@ -195,9 +196,38 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ Одне читання на сутність: мапінги (документи ділянок) ділять відповідь, а Truncated —
         // ознака саме цього читання. Відмова джерела — виняток адаптера, задача стає Failed.
         // D-464: читання — одним запитом на вікно або помісячно (`PiSqlClient:EventQueryChunk`).
-        var (read, truncatedAfterPaging) = await ReadEventWindowAsync(
-                adapter, new SourceEventQuery(dataSource.Id, entity.Id, entity.Code, from, to, AttributesOf(maps)), ct)
-            .ConfigureAwait(false);
+        SourceEventResult read;
+        EventsTruncation? truncatedAfterPaging;
+        try
+        {
+            (read, truncatedAfterPaging) = await ReadEventWindowAsync(
+                    adapter, QueryOf(entity, dataSource.Id, from, to, AttributesOf(maps)), ct)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessRuleException failure) when (SourceViewMissingEvent.IsViewMissing(failure, out var view))
+        {
+            // PI-FLOW-C2 (AC-9): вʼюхи немає — подія покриття й відмова задачі; рядки документів не чіпаються.
+            await SourceViewMissingEvent.RecordAsync(db, clock, entity.Id, view, ct).ConfigureAwait(false);
+            throw;
+        }
+
+        // PI-FLOW-C2 (AC-8): ключ події — значення атрибута ключа; подія без нього пропускається, і прогін не
+        // судить про зниклі (як обрізане читання).
+        (read, var keyMissing) = SourceRowKeys.RekeyEvents(read, entity.KeyAttribute);
+        if (keyMissing > 0)
+        {
+            await progress
+                .ReportKeyAsync(
+                    10,
+                    KeyMissingProgressKey,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["count"] = Text(keyMissing),
+                        ["attribute"] = entity.KeyAttribute!,
+                    },
+                    ct)
+                .ConfigureAwait(false);
+        }
         if (truncatedAfterPaging is not null)
         {
             LogEventsTruncated(_logger, entity.Code, truncatedAfterPaging.Count, truncatedAfterPaging.Pages, _options.MaxEventPages);
@@ -211,7 +241,7 @@ public sealed partial class SourceEventSyncJob(
         // Q-1: подія з шаблоном `…_Day` у відповіді (перевизначений запит подій може об'єднувати view) — копія, не пишеться.
         var own = new SourceEventResult(
             [.. read.Events.Where(e => !sibling.Outranked.Contains(e.EventId) && !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
-            read.Truncated || sibling.Incomplete,
+            read.Truncated || sibling.Incomplete || keyMissing > 0,
             read.ErrorCode);
 
         // ⛔ F13-p192 (P3): ID, які у відповіді є ЛИШЕ як копія `…_Day`, — поза звіркою: подія не додається (вище), а її
@@ -360,6 +390,25 @@ public sealed partial class SourceEventSyncJob(
         Message = "SourceEventSyncJob: шаблон {Template} — вікно повної звірки з {FromUtc} до {ToUtc} довше за рік: документ мапінгу має екземпляр таблиці у давньому відкритому періоді; закрийте період, якщо він більше не звітний, — інакше кожен прогін перечитує його події.")]
     private static partial void LogReconcileWindowWide(ILogger logger, string template, DateTime fromUtc, DateTime toUtc);
 
+    /// <summary>Ключ прогресу «подій без значення атрибута ключа пропущено» (AC-8).</summary>
+    public const string KeyMissingProgressKey = "jobs.sourceRowsKeyMissing";
+
+    /// <summary>
+    /// Запит подій сутності: вид (PI-FLOW-C2 — вʼюха чи запит за шаблоном) і атрибут ключа серед атрибутів (AC-8).
+    /// </summary>
+    internal static SourceEventQuery QueryOf(
+        SourceEntity entity, int dataSourceId, DateTime from, DateTime to, List<SourceEventAttributeRef> attributes)
+    {
+        if (entity.KeyAttribute is { } key
+            && attributes.Count > 0
+            && !attributes.Any(a => string.Equals(a.Name, key, StringComparison.OrdinalIgnoreCase)))
+        {
+            attributes = [.. attributes, new SourceEventAttributeRef(key, SourceEventAttributeScope.Event)];
+        }
+
+        return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind);
+    }
+
     /// <summary>Атрибути для запиту: усі поля мапінгів і атрибути звуження, без зарезервованих.</summary>
     private static List<SourceEventAttributeRef> AttributesOf(IReadOnlyList<SourceEventMap> maps)
         => [.. maps
@@ -451,11 +500,11 @@ public sealed partial class SourceEventSyncJob(
             {
                 (result, _) = await ReadEventWindowAsync(
                         adapter,
-                        new SourceEventQuery(
-                            dataSourceId, sibling.Id, sibling.Code, from, to,
-                            AttributesOf([.. candidates.First(g => g.Key == sibling.Id)])),
+                        QueryOf(sibling, dataSourceId, from, to, AttributesOf([.. candidates.First(g => g.Key == sibling.Id)])),
                         ct)
                     .ConfigureAwait(false);
+                (result, var siblingKeyMissing) = SourceRowKeys.RekeyEvents(result, sibling.KeyAttribute);
+                incomplete |= siblingKeyMissing > 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

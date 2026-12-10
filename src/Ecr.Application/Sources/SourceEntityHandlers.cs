@@ -124,6 +124,7 @@ public sealed class CreateSourceEntityHandler(
 
         var entity = new SourceEntity(dataSource.Id, code, kind, entityKind, owner);
         entity.Describe(Blank(command.DisplayName), path);
+        entity.SetKeyAttribute(command.KeyAttribute);
 
         // ФВ-12.10: заведення сутності збору лишає слід у журналі структурних змін (в одній транзакції).
         SourceEntity? created = null;
@@ -460,13 +461,15 @@ public sealed class BindSourceEntityRegistryHandler(
 /// <param name="EntityPath">Шлях в ієрархії джерела.</param>
 /// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>, як у схемі.</param>
 /// <param name="Kind">Вид сутності (<c>D-597</c>); <c>null</c> — за кодом (<see cref="CreateSourceEntityHandler.InferKind"/>).</param>
+/// <param name="KeyAttribute">PI-FLOW-C2 (AC-8): атрибут бізнес-ключа; <c>null</c> — зіставлення за <c>ID</c>.</param>
 public sealed record CreateSourceEntityCommand(
     int DataSourceId,
     string? Code,
     string? DisplayName,
     string? EntityPath,
     RegistrySourceKind? SourceKind,
-    SourceEntityKind? Kind = null);
+    SourceEntityKind? Kind = null,
+    string? KeyAttribute = null);
 
 /// <summary>Сутність збору у відповіді на заведення чи прив'язку.</summary>
 /// <param name="Id">Ідентифікатор <c>ext.SourceEntity</c>.</param>
@@ -483,6 +486,7 @@ public sealed record CreateSourceEntityCommand(
 /// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
 /// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
 /// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа (AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
 public sealed record SourceEntityDto(
     int Id,
     int DataSourceId,
@@ -497,7 +501,8 @@ public sealed record SourceEntityDto(
     string? ValidToAttribute,
     bool ValidToInclusive,
     SourceEntityKind Kind = SourceEntityKind.Element,
-    int? OwnerEntityId = null)
+    int? OwnerEntityId = null,
+    string? KeyAttribute = null)
 {
     /// <summary>DTO з сутності.</summary>
     /// <param name="entity">Сутність.</param>
@@ -509,6 +514,6 @@ public sealed record SourceEntityDto(
             entity.Id, entity.DataSourceId, entity.Code, entity.DisplayName, entity.EntityPath,
             entity.SourceKind, entity.RegistryDefId, entity.IsActive,
             entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive,
-            entity.Kind, entity.OwnerEntityId);
+            entity.Kind, entity.OwnerEntityId, entity.KeyAttribute);
     }
 }

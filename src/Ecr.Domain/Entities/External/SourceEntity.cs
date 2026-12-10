@@ -70,6 +70,41 @@ public sealed class SourceEntity : Entity<int>
         OwnerEntityId = ownerEntityId;
     }
 
+    /// <summary>Стеля імені атрибута бізнес-ключа — ширина колонки <c>KeyAttribute</c>.</summary>
+    public const int MaxKeyAttributeLength = 128;
+
+    /// <summary>
+    /// PI-FLOW-C2 (AC-8): атрибут, значення якого — ключ зіставлення рядка вʼюхи / запиту за шаблоном (елемента чи події)
+    /// замість <c>ID</c> AF; <c>null</c> — зіставлення за <c>ID</c>, як раніше.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <c>e.ID</c> ненадійний: після переїзду сервера 14 з 15 елементів отримали новий суфікс
+    /// (<c>ECR_01_Air_PISqlClientExportedObjects.sql</c>), і синк за <c>ID</c> бачив би «усі зникли + усі нові».
+    /// </remarks>
+    public string? KeyAttribute { get; private set; }
+
+    /// <summary>Задає атрибут бізнес-ключа (AC-8).</summary>
+    /// <param name="keyAttribute">Ім'я атрибута; <c>null</c> — зіставлення за <c>ID</c>.</param>
+    /// <exception cref="DomainException"><c>ECR-REQ-0422</c>: порожнє чи задовге ім'я.</exception>
+    public void SetKeyAttribute(string? keyAttribute)
+    {
+        // ⚠ Порожнє — помилка, а не «не задано» (те саме правило, що в ConfigureRegistrySync).
+        if (keyAttribute is not null
+            && (string.IsNullOrWhiteSpace(keyAttribute) || keyAttribute.Trim().Length > MaxKeyAttributeLength))
+        {
+            throw new DomainException(
+                ErrorCodes.RequestInvalid,
+                $"Атрибут ключа — від 1 до {MaxKeyAttributeLength} символів.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.keyAttributeInvalid",
+                    ["max"] = MaxKeyAttributeLength,
+                });
+        }
+
+        KeyAttribute = keyAttribute?.Trim();
+    }
+
     /// <summary>Хто master: зовнішня система, гібрид або ECR (ФВ-8.9).</summary>
     public RegistrySourceKind SourceKind { get; private set; }
 
