@@ -281,3 +281,25 @@ export function checkDatasetJoin(datasetId: number, sourceOrdinal: number, alias
     body: JSON.stringify({ sourceOrdinal, alias } satisfies CheckJoinRequest),
   });
 }
+
+/** PI-FLOW-B (`D-600`): ланцюг колонки набору — від колонки до методології, її входів, сутності збору й джерела. */
+export type ColumnChain = components['schemas']['ReportDatasetColumnChainDto'];
+export type ColumnChainBranch = components['schemas']['ColumnChainBranchDto'];
+export type ColumnChainCollector = components['schemas']['ColumnChainCollectorDto'];
+
+/**
+ * «Показати ланцюг» (`GET /api/v1/report-datasets/{id}/column-chain`, право `ReportDataset.View`): за ЗБЕРЕЖЕНОЮ чернеткою
+ * (без неї — за діючою редакцією). Лише метадані.
+ */
+export function useColumnChain(datasetId: number, column: string, enabled: boolean): UseQueryResult<ColumnChain> {
+  return useQuery({
+    // Під префіксом набору (`queryKeys.reportDatasets`): збереження чернетки, що скидає `['reportDatasets', id]`, скидає й ланцюг.
+    queryKey: ['reportDatasets', datasetId, 'columnChain', column] as const,
+    queryFn: () =>
+      apiFetch<ColumnChain>(
+        `/api/v1/report-datasets/${String(datasetId)}/column-chain?${new URLSearchParams({ column }).toString()}`,
+      ),
+    enabled,
+    retry: false,
+  });
+}

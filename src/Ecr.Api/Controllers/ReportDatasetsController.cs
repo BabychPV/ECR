@@ -19,7 +19,8 @@ public sealed class ReportDatasetsController(
     SaveReportDatasetHandler save,
     PublishReportDatasetHandler publish,
     PreviewReportDatasetHandler preview,
-    ReportDatasetLifecycleHandler lifecycle) : ControllerBase
+    ReportDatasetLifecycleHandler lifecycle,
+    ReportDatasetColumnChainHandler chain) : ControllerBase
 {
     /// <summary>Список наборів. Архівні (виведені з ужитку) — лише з <paramref name="includeArchived"/>.</summary>
     /// <param name="templateCode">Лише набори, що читають цей шаблон.</param>
@@ -136,6 +137,21 @@ public sealed class ReportDatasetsController(
             ExportAttachment.Header(file.FileBaseName, "report-dataset", ReportDatasetQueries.FileExtension);
         return File(file.Content, "application/json");
     }
+
+    /// <summary>
+    /// PI-FLOW-B (<c>D-600</c>): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,
+    /// що її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою
+    /// редакцією. Лише метадані; право <c>ReportDataset.View</c>.
+    /// </summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="column">Код колонки набору.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/column-chain")]
+    [ProducesResponseType<ReportDatasetColumnChainDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportDatasetColumnChainDto>> ColumnChain(int id, [FromQuery] string? column, CancellationToken ct)
+        => Ok(await chain.HandleAsync(id, column, ct).ConfigureAwait(false));
 
     /// <summary>Покриття діючих редакцій при зміні шаблону; з <paramref name="templateVersionId"/> — наперед для версії.</summary>
     /// <param name="datasetId">Один набір; без нього — усі чинні.</param>

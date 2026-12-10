@@ -39,6 +39,19 @@ export interface ReadLink {
   readonly methodologies: readonly MethodologyVia[];
 }
 
+/**
+ * PI-FLOW-B (`D-600`): сутність збору, що пише в таблиці шаблону (ребро `collects`), з джерелом і доказами (мапінги:
+ * «таблиця.колонка ← поле», мапи подій).
+ */
+export interface CollectedFrom {
+  readonly entityId: number;
+  readonly sourceCode: string;
+  readonly entityKind: string | null;
+  readonly ownerCode: string | null;
+  readonly entityCode: string;
+  readonly details: readonly string[];
+}
+
 /** Шаблон на рівні графа. */
 export interface TemplateView {
   readonly id: number;
@@ -48,6 +61,8 @@ export interface TemplateView {
   /** Коди шаблонів-споживачів, що читають цей шаблон напряму (`DOCVALUE`). */
   readonly consumerCodes: readonly string[];
   readonly reads: readonly ReadLink[];
+  /** PI-FLOW-B: сутності збору, що пишуть у таблиці шаблону. */
+  readonly collectedFrom: readonly CollectedFrom[];
 }
 
 /** Рівень порядку обчислення. */
@@ -146,6 +161,33 @@ function methodologiesInto(
     .sort(byCode);
 }
 
+/** PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон `templateId` (ребра `collects` сутність → шаблон). */
+export function collectedInto(graph: DependencyGraph, templateId: number): CollectedFrom[] {
+  const entities = new Map(graph.nodes.filter((n) => n.kind === 'sourceEntity').map((n) => [n.id, n] as const));
+  const sources = new Map(graph.nodes.filter((n) => n.kind === 'source').map((n) => [n.id, n.code] as const));
+  const sourceOf = new Map(
+    graph.edges
+      .filter((e) => e.kind === 'collects' && e.fromKind === 'source' && e.toKind === 'sourceEntity')
+      .map((e) => [e.toId, sources.get(e.fromId) ?? `#${String(e.fromId)}`] as const),
+  );
+
+  return graph.edges
+    .filter((e) => e.kind === 'collects' && e.fromKind === 'sourceEntity' && e.toKind === 'template' && e.toId === templateId)
+    .map((e): CollectedFrom => {
+      const node = entities.get(e.fromId);
+
+      return {
+        entityId: e.fromId,
+        sourceCode: sourceOf.get(e.fromId) ?? '',
+        entityKind: node?.entityKind ?? null,
+        ownerCode: node?.ownerCode ?? null,
+        entityCode: node?.code ?? `#${String(e.fromId)}`,
+        details: e.evidence.map((v) => v.detail).filter((d): d is string => typeof d === 'string' && d.length > 0),
+      };
+    })
+    .sort((a, b) => `${a.sourceCode} ${a.entityCode}`.localeCompare(`${b.sourceCode} ${b.entityCode}`, 'en', { sensitivity: 'base' }));
+}
+
 /**
  * Модель екрана з відповіді сервера.
  *
@@ -198,7 +240,15 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
             .map((d) => codeOf(d.consumerTemplateId))
             .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
 
-          return { id, code: codeOf(id), level: level.level, onCycle: cycled.has(id), consumerCodes, reads };
+          return {
+            id,
+            code: codeOf(id),
+            level: level.level,
+            onCycle: cycled.has(id),
+            consumerCodes,
+            reads,
+            collectedFrom: collectedInto(graph, id),
+          };
         })
         .sort(byCode),
     }));

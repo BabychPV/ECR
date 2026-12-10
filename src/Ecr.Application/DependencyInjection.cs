@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<ReportDatasets.ReportDatasetChecker>(); // звітні набори (вʼюхи rpt.ds_*)
         services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
         services.AddScoped<ReportDatasets.ReportDatasetQueries>();
+        services.AddScoped<ReportDatasets.ReportDatasetColumnChainHandler>(); // PI-FLOW-B (D-600): «Показати ланцюг»
         services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
