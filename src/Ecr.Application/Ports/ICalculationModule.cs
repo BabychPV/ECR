@@ -191,7 +191,14 @@ public sealed record CalculationBindingContext(
     IReadOnlyDictionary<string, long>? SubstanceIds = null,
     object? ScriptRuntime = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? StepDependencies = null,
-    Ecr.Expressions.Evaluation.ISourceDocumentLookup? SourceDocuments = null);
+    Ecr.Expressions.Evaluation.ISourceDocumentLookup? SourceDocuments = null)
+{
+    /// <summary>
+    /// ✎ calc-pi-2b: довідкові потоки розрахунку для <c>STREAMVALUE</c> — рядки потоків, які версія читає літералом, до
+    /// кінця періоду прив'язки; <c>null</c> — версія <c>STREAMVALUE</c> не кличе або сховища потоків немає.
+    /// </summary>
+    public Ecr.Expressions.Evaluation.IReferenceStreamLookup? ReferenceStreams { get; init; }
+}
 
 /// <summary>
 /// Замикання бібліотечних формул версії (HSE301 L): що з імпортованих методологій

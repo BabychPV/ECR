@@ -99,7 +99,8 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         // REGAVG, REGMIN, REGMAX, REGCOUNT (функції довідників, ярус Extension).
         // ✎ 2026-11-11 (AN-165): +CONTAINS — 15 розширень.
         // ✎ 2026-11-30 (hse400-direct-ref P1): +DOCVALUE — 16 розширень.
-        Assert.Equal(38, result.Functions.Count);
+        // ✎ calc-pi-2b: +STREAMVALUE (значення довідкового потоку станом на момент) — 17 розширень.
+        Assert.Equal(39, result.Functions.Count);
         Assert.Equal(22, result.Functions.Count(f => f.Tier == "Core"));
 
         Assert.Contains(result.Functions, f => f.Name == "SUBSTANCE");
@@ -141,7 +142,8 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         // ✎ D-426: 22 ядра + 10 функцій довідників/речовини (REG*, CURRENT_SUBSTANCE, SUBSTANCE_APPLICABLE).
         // ✎ 2026-11-11 (AN-165): +CONTAINS (гілка чинного ECW_C11_01) — 11.
         // ✎ 2026-11-30 (hse400-direct-ref P1): +DOCVALUE (заміна REGFIND складу в тих самих Legacy-версіях) — 12.
-        Assert.Equal(34, legacy.Functions.Count);
+        // ✎ calc-pi-2b: +STREAMVALUE (значення рядка потоку читається в C#, як поле довідника) — 13.
+        Assert.Equal(35, legacy.Functions.Count);
         Assert.Contains(legacy.Functions, f => f.Name == "DOCVALUE");
         Assert.Contains(legacy.Functions, f => f.Name == "CONTAINS");
         Assert.Equal(22, legacy.Functions.Count(f => f.Tier == "Core"));
@@ -157,7 +159,7 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         var strict = await Handler(db)
             .HandleAsync(ExpressionDialect.Methodology, null, strictVersion.VersionId, CancellationToken.None);
 
-        Assert.Equal(38, strict.Functions.Count);
+        Assert.Equal(39, strict.Functions.Count);
         Assert.Contains(legacy.Functions, f => f.Name == "REGFIND");
         Assert.Contains(legacy.Functions, f => f.Name == "REGSUM");
         Assert.Equal("Extension", Assert.Single(strict.Functions, f => f.Name == "Ln").Tier);

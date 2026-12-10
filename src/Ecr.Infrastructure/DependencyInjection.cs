@@ -259,6 +259,7 @@ public static class DependencyInjection
         services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
         services.AddScoped<ICalcSubjectRowSource>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
         services.AddScoped<ICalcSubjectStreamAdminStore, CalcSubjectStreamAdminStore>();
+        services.AddScoped<ICalcSubjectReferenceRows, CalcSubjectReferenceRowStore>(); // ✎ calc-pi-2b: STREAMVALUE
         services.AddScoped<IScriptRuntimeStore, ScriptRuntimeStore>();
         services.AddScoped<IScriptMigrationStore, ScriptMigrationStore>();
         services.AddScoped<IVersionSourceReader, VersionSourceReader>();

@@ -45,6 +45,9 @@ internal sealed class RegistryRowScope(IEvaluationContext inner, long entryId) :
     public ISourceDocumentLookup? SourceDocuments => inner.SourceDocuments;
 
     /// <inheritdoc />
+    public IReferenceStreamLookup? ReferenceStreams => inner.ReferenceStreams;
+
+    /// <inheritdoc />
     public int? SourceMonth => inner.SourceMonth;
 
     /// <inheritdoc />

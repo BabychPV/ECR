@@ -420,10 +420,11 @@ internal static class ScriptSyntax
             _ => false,
         });
 
-    // Функції, що за побудовою не дають NaN/∞: текст, логіка, довідники (значення з бази — decimal), DOCVALUE (збережене число).
+    // Функції, що за побудовою не дають NaN/∞: текст, логіка, довідники (значення з бази — decimal), DOCVALUE (збережене число), STREAMVALUE (збережене значення потоку).
     private static readonly HashSet<string> FiniteFunctions = new(StringComparer.OrdinalIgnoreCase)
     {
         "StripSpaces", "CONTAINS", "SUBSTANCE_APPLICABLE", "REGFIELD", "REGFIND", "REGONE", "REGCOUNT",
         "ISBLANK", "ISNULL", "UPPER", "LOWER", "TRIM", "LEFT", "RIGHT", "LEN", "STARTSWITH", "ENDSWITH", "DOCVALUE",
+        "STREAMVALUE",
     };
 }
