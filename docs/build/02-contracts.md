@@ -5529,6 +5529,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/sources` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/sources/{id}/mapping/preview` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-NEW: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
@@ -5977,6 +5978,34 @@ public sealed class NotFoundException(string errorCode, string message)
 > (`entityFieldMapRegistryFieldMaterialization`), сутність не прив'язана
 > (`entityFieldMapRegistryNotBound`) або поле з іншого довідника
 > (`entityFieldMapRegistryFieldForeign`).
+
+> ✎ **2026-12-10 — PI-FLOW-C2: дані з вʼюх і запит за шаблоном** (`D-597`, AC-7/8/9).
+> `POST /sources` приймає необов'язкове `keyAttribute` (рядок ≤ 128; порожній — `422
+> ECR-REQ-0422` `keyAttributeInvalid`), `SourceEntityDto` його повертає: атрибут бізнес-ключа
+> (`ext.SourceEntity.KeyAttribute`), за значенням якого рядки вʼюхи / запиту за шаблоном
+> зіставляються з записами довідника (синк довідника) і рядками подій (синк подій) замість
+> `ID` AF; рядок без значення ключа пропускається з подією `RegistryValueRejected`
+> (`sourceRowKeyMissing`) чи прогресом `jobs.sourceRowsKeyMissing`, і прогін про зниклі не судить.
+> Вибір шляху читання — за видом сутності: `TemplateView` → вʼюха (`PiSqlClient:[код:]ViewQuery`
+> для форми Element/wide, `PiSqlClient:[код:]ViewEventQuery` з межами `StartTime` для EF-форм);
+> `ElementTemplate` / `EventTemplate` → запит за шаблоном (`PiSqlClient:[код:]TemplateElementValuesQuery`,
+> `PiSqlClient:[код:]TemplateEventValuesQuery`; плейсхолдери `{template}`, `{columns}`), але лише коли
+> `ElementListQuery` / `EventQuery` джерела не налаштовані — налаштоване працює як раніше. Форми:
+> Element/wide → рядки довідника; EF/wide → довга форма `SourceEventResult` (атрибут на рядок); EF/long
+> (`ParameterName`/`ParameterValue`) — як є. Ім'я вʼюхи — у `[…]` з подвоєнням `]`, шаблон і атрибути —
+> літералом `N'…'`. Вʼюхи немає в PI — відмова `ECR-INT-0422` (`sourceViewMissing`, `{ view, dataSource }`),
+> подія покриття `SourceDataRefused` (`coverageEvents.sourceViewMissing`), задача — `Failed`, нічого не
+> видалено, watermark не рухається. Запит за шаблоном без жодного атрибута — `422`
+> (`templateAttributesRequired`). Розклад для `TemplateView` дозволено (відмова лишилась `EventTemplateAttribute`).
+> `PUT /sources/{id}/key-attribute` (`{ keyAttribute: string|null }`, право `Integration.Manage`) змінює ключ
+> після заведення: `null` — зіставлення за `ID`; `404` сутності, `422` `keyAttributeInvalid`; `422
+> ECR-REQ-0422` `err.ECR-REQ-0422.keyAttributeLocked` (`{ entity }`) — за цим ключем уже є синхронізовані зв'язки
+> (запис довідника цього з'єднання або зв'язок події мапінгу сутності): інший ключ — нова сутність; зміна — у журнал
+> структурних змін (`SetSourceEntityKeyAttribute`, повтор без запису). `GET /sources` (`SourceEntityStatus`) несе `keyAttribute`.
+> Одне значення ключа в кількох рядках / подіях AF (огляд #1104): синк довідника лишає перший рядок і пише відмову
+> `sourceRowKeyDuplicate` (ключ і обидва `ID`); синк подій відкидає ВСІ такі події, пише подію покриття
+> `SourceDataRefused` (`coverageEvents.sourceRowKeyDuplicate`, `{ key, attribute, ids }`). В обох випадках знімок /
+> читання неповне — зниклі в цьому прогоні не визначаються.
 
 > ✎ **2026-09-29 — зовнішні ідентифікатори запису довідника** (`ФВ-8.10`,
 > FEATURE-REGISTRY-SYNC S2; порт `IRegistryExternalKeyStore`). `GET

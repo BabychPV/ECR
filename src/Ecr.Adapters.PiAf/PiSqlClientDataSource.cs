@@ -675,6 +675,12 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(query.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {query.DataSourceId} не існує або вимкнене.", query.DataSourceId);
 
+        // PI-FLOW-C2: вʼюха — завжди з вʼюхи; шаблон подій без налаштованого запиту подій — запитом за шаблоном.
+        if (ReadsEventRows(query, source.Code))
+        {
+            return await ReadEventRowsFromViewOrTemplateAsync(source, query, from, to, ct).ConfigureAwait(false);
+        }
+
         var text = EventQueryOrRefuse(EventQueryKey, IExternalDataSource.EventQueryKind, source.Code);
 
         return await WithConnectionAsync(

@@ -24,6 +24,12 @@ public interface ICollectionStore
     /// <summary>Сутність джерела; <c>null</c>, якщо її немає або вона вимкнена.</summary>
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
+    /// <summary>
+    /// PI-FLOW-C2 самоогляд: чи вже є записи, зіставлені за ключем цієї сутності, — зовнішні ключі записів
+    /// прив'язаного довідника в її з'єднанні або зв'язки подій її мапінгів подій.
+    /// </summary>
+    public Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct);
+
     /// <summary>Джерело — воно визначає транспорт. Вибір транспорту це налаштування, не гілка коду (ФВ-11.2).</summary>
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct);
 
@@ -304,6 +310,7 @@ public interface ICollectionStore
 /// <param name="RegistryDefId">Довідник, до якого прив'язана сутність; <c>null</c> — не прив'язана.</param>
 /// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
 /// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
 /// <remarks>
 /// ⚠ Чотири поля політики синку — обов'язкові: <c>PUT …/registry/policy</c> —
 /// повна заміна, і форма мусить стартувати з ЧИННОЇ політики, а не з типової
@@ -326,7 +333,8 @@ public sealed record SourceEntityStatus(
     bool ValidToInclusive,
     int? RegistryDefId = null,
     SourceEntityKind Kind = SourceEntityKind.Element,
-    int? OwnerEntityId = null);
+    int? OwnerEntityId = null,
+    string? KeyAttribute = null);
 
 /// <summary>Що джерело вже віддало за одним полем мапінгу (<c>BE-27</c>).</summary>
 /// <param name="Points">Скільки точок у <c>ext.RawDataPoint</c>.</param>

@@ -39,6 +39,7 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.eventMapChanged',
     'integrationAudit.eventMapDeleted',
     'integrationAudit.registryPolicyChanged',
+    'integrationAudit.keyAttributeChanged',
     'integrationAudit.dataSourceCreated',
     'integrationAudit.dataSourceChanged',
     // FP-7: «Перераховано рядків» більше не готова українська фраза на англійському інтерфейсі.

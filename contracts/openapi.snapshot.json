@@ -7679,6 +7679,13 @@
               "string"
             ]
           },
+          "keyAttribute": {
+            "description": "Атрибут бізнес-ключа рядка вʼюхи чи шаблону (AC-8); `null` — зіставлення за `ID` AF.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "kind": {
             "oneOf": [
               {
@@ -33148,6 +33155,22 @@
         ],
         "type": "object"
       },
+      "SetSourceEntityKeyAttributeRequest": {
+        "description": "Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).",
+        "properties": {
+          "keyAttribute": {
+            "description": "Атрибут ключа; `null` — зіставлення за `ID` AF.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "keyAttribute"
+        ],
+        "type": "object"
+      },
       "SetTemplateDocumentPolicyRequest": {
         "description": "✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.",
         "properties": {
@@ -34205,6 +34228,13 @@
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
           },
+          "keyAttribute": {
+            "description": "Атрибут бізнес-ключа (AC-8); `null` — зіставлення за `ID`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/SourceEntityKind",
             "description": "Вид сутності в джерелі (`D-597`)."
@@ -34389,6 +34419,13 @@
           "isActive": {
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
+          },
+          "keyAttribute": {
+            "description": "Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); `null` — зіставлення за `ID`.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "kind": {
             "$ref": "#/components/schemas/SourceEntityKind",
@@ -82632,6 +82669,131 @@
           }
         },
         "summary": "Запускає збір для сутності джерела. Право `Integration.Manage`.",
+        "tags": [
+          "Sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/key-attribute": {
+      "put": {
+        "description": "⚠ Порожній чи довший за 128 символів атрибут — `422 ECR-REQ-0422` (`keyAttributeInvalid`).\nЗміна пишеться в журнал структурних змін; повтор того самого значення — без запису.",
+        "parameters": [
+          {
+            "description": "Сутність збору.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityKeyAttributeRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityKeyAttributeRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityKeyAttributeRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Задає або знімає атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). Право `Integration.Manage`.",
         "tags": [
           "Sources"
         ]

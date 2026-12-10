@@ -270,6 +270,7 @@ describe("Шухляда з'єднання: вкладка Entities", () => {
           kind: 'Element',
           // PI-FLOW-A: «хто master» обирається у вікні; типово — External (як і серверне `null`).
           sourceKind: 'External',
+          keyAttribute: null, // PI-FLOW-C2: ключ — лише для вʼюхи й шаблонів
         },
       },
     ]);

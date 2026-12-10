@@ -19,8 +19,32 @@ public sealed class SourcesController(
     Ecr.Application.Sources.PreviewMappingHandler preview,
     Ecr.Application.Sources.CreateSourceEntityHandler create,
     Ecr.Application.Sources.BindSourceEntityRegistryHandler bindRegistry,
-    Ecr.Application.Sources.SetSourceEntityRegistryPolicyHandler registryPolicy) : ControllerBase
+    Ecr.Application.Sources.SetSourceEntityRegistryPolicyHandler registryPolicy,
+    Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute) : ControllerBase
 {
+    /// <summary>
+    /// Задає або знімає атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="request">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⚠ Порожній чи довший за 128 символів атрибут — <c>422 ECR-REQ-0422</c> (<c>keyAttributeInvalid</c>).
+    /// Зміна пишеться в журнал структурних змін; повтор того самого значення — без запису.
+    /// </remarks>
+    [HttpPut("{id:int}/key-attribute")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetKeyAttribute(
+        int id, [FromBody] SetSourceEntityKeyAttributeRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await keyAttribute.HandleAsync(id, request.KeyAttribute, ct).ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Замінює політику синку довідника з цієї сутності збору (<c>D-212</c>).
     /// Право <c>Integration.Manage</c> і право на дані прив'язаного довідника —
@@ -76,7 +100,7 @@ public sealed class SourcesController(
         var created = await create
             .HandleAsync(
                 new Ecr.Application.Sources.CreateSourceEntityCommand(
-                    request.DataSourceId, request.Code, request.DisplayName, request.EntityPath, request.SourceKind, request.Kind),
+                    request.DataSourceId, request.Code, request.DisplayName, request.EntityPath, request.SourceKind, request.Kind, request.KeyAttribute),
                 ct)
             .ConfigureAwait(false);
 
@@ -196,13 +220,15 @@ public sealed record CollectRequest(DateTime FromUtc, DateTime ToUtc);
 /// <param name="EntityPath">Шлях в ієрархії джерела.</param>
 /// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>.</param>
 /// <param name="Kind">Вид сутності в джерелі (D-597); <c>null</c> — за кодом.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа рядка вʼюхи чи шаблону (AC-8); <c>null</c> — зіставлення за <c>ID</c> AF.</param>
 public sealed record CreateSourceEntityRequest(
     int DataSourceId,
     string? Code,
     string? DisplayName,
     string? EntityPath,
     Ecr.Domain.Enums.RegistrySourceKind? SourceKind,
-    Ecr.Domain.Enums.SourceEntityKind? Kind = null);
+    Ecr.Domain.Enums.SourceEntityKind? Kind = null,
+    string? KeyAttribute = null);
 
 /// <summary>Прив'язка сутності збору до довідника.</summary>
 /// <param name="RegistryDefId">Довідник; <c>null</c> — відв'язати.</param>
@@ -218,3 +244,7 @@ public sealed record SetRegistrySyncPolicyRequest(
     string? ValidFromAttribute,
     string? ValidToAttribute,
     bool ValidToInclusive);
+
+/// <summary>Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).</summary>
+/// <param name="KeyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
+public sealed record SetSourceEntityKeyAttributeRequest(string? KeyAttribute);

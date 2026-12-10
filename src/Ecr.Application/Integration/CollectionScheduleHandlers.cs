@@ -279,17 +279,19 @@ public sealed class ListCollectionSchedulesHandler(
     /// </summary>
     /// <param name="kind">Вид сутності в джерелі (<c>D-597</c>).</param>
     /// <param name="sourceEntityCode">Код сутності — для тексту відмови.</param>
-    /// <exception cref="BusinessRuleException">Вʼюха чи атрибут шаблону подій — 422.</exception>
+    /// <exception cref="BusinessRuleException">Атрибут шаблону подій — 422.</exception>
     /// <remarks>
-    /// ⛔ Відмова лише для видів, яких не обслуговує жоден тригер розкладу: вʼюха (<c>TemplateView</c>) і атрибут
-    /// шаблону подій (<c>EventTemplateAttribute</c> — колонка, а не корінь синку). Шаблон подій (<c>EventTemplate</c>)
+    /// ⛔ Відмова лише для виду, якого не обслуговує жоден тригер розкладу: атрибут шаблону подій
+    /// (<c>EventTemplateAttribute</c> — колонка, а не корінь синку). ✎ PI-FLOW-C2: вʼюху (<c>TemplateView</c>) розклад
+    /// читає — синк довідника чи подій. Шаблон подій (<c>EventTemplate</c>)
     /// синхронізує саме розклад (<c>CollectionJob</c> → синк подій), шаблон елементів (<c>ElementTemplate</c>,
     /// привʼязаний до довідника) — теж розклад (синк довідника); відмова для них давала б 422 на зміні cron чи
     /// повторному ввімкненні, а видалений розклад не можна було б створити знову (L-рев'ю #1092).
     /// </remarks>
     internal static void RequireCollectableKind(SourceEntityKind kind, string sourceEntityCode)
     {
-        if (kind is SourceEntityKind.TemplateView or SourceEntityKind.EventTemplateAttribute)
+        // PI-FLOW-C2 (AC-7): вʼюху тепер читає розклад — синк довідника (Element/wide) або синк подій (EF-форми).
+        if (kind is SourceEntityKind.EventTemplateAttribute)
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,

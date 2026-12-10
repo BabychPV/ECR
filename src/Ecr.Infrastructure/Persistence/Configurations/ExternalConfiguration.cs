@@ -70,6 +70,8 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.Property(x => x.OnMissingInSource).HasColumnType("tinyint");
         builder.Property(x => x.ValidFromAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
         builder.Property(x => x.ValidToAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
+        // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа, nullable — наявні рядки зіставляються за ID, як раніше.
+        builder.Property(x => x.KeyAttribute).HasMaxLength(SourceEntity.MaxKeyAttributeLength);
         builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
             "CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)"));
 
