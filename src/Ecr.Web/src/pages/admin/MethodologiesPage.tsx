@@ -349,6 +349,7 @@ export function MethodologiesPage(): JSX.Element {
 
       <ResizableModal
         sizeKey="methodology.new"
+        guard
         opened={creating}
         onClose={() => setCreating(false)}
         title={t('methodologies.newMethodologyTitle')}

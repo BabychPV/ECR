@@ -104,7 +104,7 @@ function show(onClose: () => void = () => {}): void {
 
 async function rolesInput(): Promise<HTMLInputElement> {
   // Поле наповнене призначеними ролями — форма готова.
-  await screen.findByText('SecurityAdmin');
+  await screen.findByText('Security admin');
   return screen.getByRole('textbox', { name: /security\.roles/ }) as HTMLInputElement;
 }
 

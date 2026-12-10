@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDate } from '@/shared/format';
 import { language, t } from '@/shared/i18n';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -109,6 +110,7 @@ function WizardBody({
   const applying = usePendingLoading(create.isPending);
   const lang = language();
   const [numberError, setNumberError] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const published = publishedTypes(types);
 
   const steps: readonly WizardStep<NewPermitData>[] = [
@@ -190,6 +192,7 @@ function WizardBody({
   ];
 
   return (
+    <>
     <Wizard<NewPermitData>
       opened={opened}
       title={t('permits.list.wizard.title')}
@@ -230,9 +233,27 @@ function WizardBody({
         });
       }}
       onClose={onClose}
-      // ⚠ Нічого не створено до «Create permit», а введене відновлюється за хвилину.
-      onExitUnsaved={() => true}
+      // ✎ fx-live-fails-1210: Esc/фон/✕ із введеним питають «Відкинути зміни?» (live 10.12) — той самий `ConfirmModal`
+      // і ключі `dialog.*`, що в `BindingWizard` і спільній оболонці; без введеного `Wizard` закривається одразу.
+      onExitUnsaved={() => {
+        setDiscarding(true);
+
+        return false;
+      }}
     />
+    <ConfirmModal
+      opened={opened && discarding}
+      title={t('dialog.discardTitle')}
+      text={t('dialog.discardText')}
+      verb={t('dialog.discard')}
+      cancelLabel={t('dialog.keepEditing')}
+      onConfirm={() => {
+        setDiscarding(false);
+        onClose();
+      }}
+      onClose={() => setDiscarding(false)}
+    />
+    </>
   );
 }
 

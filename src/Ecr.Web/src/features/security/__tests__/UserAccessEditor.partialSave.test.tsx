@@ -158,7 +158,7 @@ describe('UserAccessEditor: часткова відмова двоетапног
     mockServer();
     const { invalidated } = show();
 
-    await waitFor(() => expect(selectedRoles()).toEqual(['DataEntry']));
+    await waitFor(() => expect(selectedRoles()).toEqual(['Data entry']));
 
     fireEvent.change(screen.getByLabelText(/security\.email/), {
       target: { value: 'ivanov@example.com' },
@@ -178,7 +178,7 @@ describe('UserAccessEditor: часткова відмова двоетапног
     mockServer();
     show();
 
-    await waitFor(() => expect(selectedRoles()).toEqual(['DataEntry']));
+    await waitFor(() => expect(selectedRoles()).toEqual(['Data entry']));
 
     fireEvent.change(screen.getByLabelText(/security\.email/), {
       target: { value: 'ivanov@example.com' },
@@ -198,7 +198,7 @@ describe('UserAccessEditor: часткова відмова двоетапног
     mockServer({ localized: false });
     show();
 
-    await waitFor(() => expect(selectedRoles()).toEqual(['DataEntry']));
+    await waitFor(() => expect(selectedRoles()).toEqual(['Data entry']));
 
     fireEvent.change(screen.getByLabelText(/security\.email/), {
       target: { value: 'ivanov@example.com' },
@@ -219,7 +219,7 @@ describe('UserAccessEditor: часткова відмова двоетапног
     mockServer();
     const { closed } = show();
 
-    await waitFor(() => expect(selectedRoles()).toEqual(['DataEntry']));
+    await waitFor(() => expect(selectedRoles()).toEqual(['Data entry']));
 
     fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
     await waitFor(() => expect(shown.length).toBeGreaterThan(0));

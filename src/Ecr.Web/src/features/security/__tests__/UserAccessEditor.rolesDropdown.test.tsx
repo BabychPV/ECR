@@ -150,9 +150,9 @@ describe('UserAccessEditor: відкритий список ролей не бл
 
     // Роль `DataEntry` вже призначена (відповідь сервера вище), тож клік по
     // її опції — це зняття вибору.
-    expect(selectedRoles()).toEqual(['DataEntry']);
+    expect(selectedRoles()).toEqual(['Data entry']);
 
-    fireEvent.click(screen.getByRole('option', { name: 'DataEntry' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Data entry' }));
 
     // Клік усередині випадного блоку НЕ мав бути перехоплений
     // capture-обробником — `onChange` мультиселекту спрацював як зазвичай.
