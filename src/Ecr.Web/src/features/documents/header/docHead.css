@@ -219,7 +219,10 @@
 .ecr-head-tools {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: var(--mantine-spacing-sm);
   margin-inline-start: auto;
 }
@@ -251,7 +254,7 @@
   display: flex;
   flex: none;
   justify-content: flex-end;
-  min-width: calc(22rem * var(--ecr-fs, 1));
+  min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
 }
 
 .ecr-head-tools-inspector :is(button, a) {
