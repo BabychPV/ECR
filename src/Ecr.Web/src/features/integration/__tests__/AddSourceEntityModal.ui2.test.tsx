@@ -11,6 +11,8 @@ import { sourceEntityKind } from '@/features/integration/sourceEntityKind';
  *
  * Мутаційні докази (2026-12-09, відкат): М1 — прибрати `kind: catalogKind(item)` з тіла POST → червоніє «вид іде в тілі»;
  * М2 — `hasOwner` завжди `true` → червоніє «атрибут шаблону без сутності-шаблону».
+ * ✎ PI-FLOW-C2 (2026-12-10, відкат): М3 — прибрати `keyAttribute` з тіла POST → червоніє «вʼюху можна завести»;
+ * М4 — поле ключа для будь-якого виду (без `KEYED_KINDS.has`) → червоніє «атрибут шаблону — поля ключа немає».
  */
 const Root = [
   { code: 'Tpl', displayName: 'Tpl', path: '?template=Tpl', kind: 'ElementTemplate', dataType: null, unitSymbol: null },
@@ -101,12 +103,34 @@ describe('PI-FLOW ui2: Add collection entity', () => {
     expect(dialog.querySelector('[data-catalog-item="?truncated"]')).toBeNull();
   });
 
-  it('вʼюха — лише довідка', async () => {
+  it('C2: вʼюху можна завести; атрибут ключа іде в тілі POST обрізаним', async () => {
     const dialog = await open([]);
     const row = dialog.querySelector('[data-catalog-item="View1"]') as HTMLElement;
 
-    expect(within(row).queryByRole('button', { name: /sources\.catalogChoose/ })).toBeNull();
-    expect(row.querySelector('[data-catalog-not-choosable]')).not.toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: /sources\.catalogChoose/ }));
+    const key = dialog.querySelector('[data-key-attribute]') as HTMLInputElement;
+    expect(key).not.toBeNull();
+    fireEvent.change(key, { target: { value: ' IssueId ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /sources\.addEntity$|⟦sources\.addEntity⟧/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ kind: 'TemplateView', code: 'View1', keyAttribute: 'IssueId' });
+  });
+
+  it('C2: без ключа — null; для атрибута поля ключа немає', async () => {
+    const dialog = await open([template('Tpl')]);
+
+    fireEvent.click(within(dialog.querySelector('[data-catalog-item="Tpl"]') as HTMLElement).getByRole('button', { name: /sources\.catalogChoose/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /sources\.addEntity$|⟦sources\.addEntity⟧/ }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.['keyAttribute']).toBeNull();
+  });
+
+  it('C2: атрибут шаблону — поля ключа немає', async () => {
+    const dialog = await open([template('Tpl')]);
+
+    fireEvent.click(within(dialog.querySelector('[data-catalog-item="Tpl|Name"]') as HTMLElement).getByRole('button', { name: /sources\.catalogChoose/ }));
+    expect(dialog.querySelector('[data-key-attribute]')).toBeNull();
   });
 
   it('вид збереженої сутності береться з API; Unclassified — власний вид; запасний вивід лише без kind', () => {

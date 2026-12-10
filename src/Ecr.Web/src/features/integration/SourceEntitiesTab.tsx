@@ -15,6 +15,7 @@ import { catalogKindHint, catalogKindLabel } from '@/features/mapping/piafCatalo
 import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
+import { KeyAttributeModal, KeyedKinds } from './KeyAttributeModal';
 import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import type { DataSource } from './dataSourceApi';
@@ -65,6 +66,7 @@ export function SourceEntitiesTab({
   const [reclassifying, setReclassifying] = useState(false);
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
+  const [keyFor, setKeyFor] = useState<number | null>(null);
 
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
@@ -109,6 +111,7 @@ export function SourceEntitiesTab({
 
   const own = entities.data.filter((entity) => entity.dataSourceId === source.id);
   const editing = own.find((entity) => entity.id === policyFor);
+  const keying = own.find((entity) => entity.id === keyFor);
 
   return (
     <Stack gap="sm" data-entities-tab={source.code}>
@@ -196,6 +199,19 @@ export function SourceEntitiesTab({
                         {entity.entityPath}
                       </Text>
                     )}
+                    {/* PI-FLOW-C2 (AC-8): атрибут ключа вʼюхи й шаблонів — видно і можна змінити після заведення. */}
+                    {kind !== null && KeyedKinds.has(kind) && (
+                      <Group gap="xs" wrap="nowrap" data-entity-key={entity.code}>
+                        <Text size="xs" c="dimmed">
+                          {t('piflow.keyAttribute')}: {entity.keyAttribute ?? t('piflow.keyAttributeByPiId')}
+                        </Text>
+                        {!readOnly && (
+                          <Button size="compact-xs" variant="subtle" onClick={() => setKeyFor(entity.id)} data-entity-key-edit={entity.code}>
+                            {t('piflow.keyAttributeEdit')}
+                          </Button>
+                        )}
+                      </Group>
+                    )}
                   </Table.Td>
                   <Table.Td>
                     <Select
@@ -265,6 +281,17 @@ export function SourceEntitiesTab({
 
       {reclassifying && (
         <ReclassifyEntitiesModal dataSourceId={source.id} onClose={() => setReclassifying(false)} />
+      )}
+
+      {keying !== undefined && (
+        <KeyAttributeModal
+          key={keying.id}
+          entityId={keying.id}
+          entityLabel={sourceEntityLabel(keying)}
+          current={keying.keyAttribute ?? null}
+          onClose={() => setKeyFor(null)}
+          onSaved={() => void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey })}
+        />
       )}
 
       {editing !== undefined && (

@@ -111,7 +111,25 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<int> ArrangeEntityAsync(EcrDbContext db)
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_перелік_несе_атрибут_ключа_сутності()
+    {
+        // PI-FLOW-C2 (AC-8): вкладка Entities показує й редагує ключ — значення приходить у переліку.
+        // Мутація (після міграції C2): прибрати `entity.KeyAttribute` з `new SourceEntityStatus(` → null, тест червоний.
+        await using var db = sql.CreateContext();
+        var keyed = await ArrangeEntityAsync(db, "IssueId");
+        var plain = await ArrangeEntityAsync(db);
+
+        var statuses = await new CollectionStore(db, new TestClock(Now)).ListSourceEntitiesAsync(CancellationToken.None);
+
+        Assert.Equal("IssueId", Assert.Single(statuses, s => s.Id == keyed).KeyAttribute);
+        Assert.Null(Assert.Single(statuses, s => s.Id == plain).KeyAttribute);
+    }
+
+    private static async Task<int> ArrangeEntityAsync(EcrDbContext db, string? keyAttribute = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
 
@@ -128,6 +146,7 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         // спільній базі.
         var entity = new SourceEntity(dataSource.Id, $"0AN56{tag}", RegistrySourceKind.External);
         entity.Deactivate();
+        entity.SetKeyAttribute(keyAttribute);
         db.SourceEntities.Add(entity);
         await db.SaveChangesAsync(CancellationToken.None);
 

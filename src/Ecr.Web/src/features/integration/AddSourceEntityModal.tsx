@@ -34,6 +34,7 @@ import { Hint } from '@/shared/ui/Hint';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { createSourceEntity, SourceEntitiesQueryKey } from './sourceEntityApi';
+import { KeyedKinds } from './KeyAttributeModal';
 
 type RegistrySourceKind = components['schemas']['RegistrySourceKind'];
 
@@ -106,6 +107,7 @@ export function AddSourceEntityModal({
   const [chosen, setChosen] = useState<SourceCatalogItem | null>(null);
   const [search, setSearch] = useState('');
   const [sourceKind, setSourceKind] = useState<RegistrySourceKind>('External');
+  const [keyAttribute, setKeyAttribute] = useState('');
   const term = useDebouncedFilter(search.trim());
 
   const path = trail.length === 0 ? null : (trail[trail.length - 1]?.path ?? null);
@@ -121,6 +123,7 @@ export function AddSourceEntityModal({
         entityPath: collectionPath(item.path),
         kind: catalogKind(item),
         sourceKind,
+        keyAttribute: KeyedKinds.has(catalogKind(item)) && keyAttribute.trim().length > 0 ? keyAttribute.trim() : null,
       }),
     onSuccess: (_entity, item) => {
       void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
@@ -260,6 +263,19 @@ export function AddSourceEntityModal({
             data-source-kind=""
           />
         </Stack>
+
+        {chosenKind !== null && KeyedKinds.has(chosenKind) && (
+          <TextInput
+            size="xs"
+            maxLength={128}
+            label={t('piflow.keyAttribute')}
+            placeholder={t('piflow.keyAttributePlaceholder')}
+            description={t('piflow.keyAttributeHint')}
+            value={keyAttribute}
+            onChange={(event) => setKeyAttribute(event.currentTarget.value)}
+            data-key-attribute=""
+          />
+        )}
 
         {create.error !== null && <ErrorAlert error={create.error} />}
 

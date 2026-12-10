@@ -783,6 +783,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 e.ValidToInclusive,
                 e.Kind,
                 e.OwnerEntityId,
+                e.KeyAttribute,
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -885,7 +886,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.ValidToInclusive,
                 entity.RegistryDefId,
                 entity.Kind,
-                entity.OwnerEntityId);
+                entity.OwnerEntityId,
+                entity.KeyAttribute);
         });
     }
 

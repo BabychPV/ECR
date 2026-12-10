@@ -24,6 +24,8 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         "validToInclusive", "registryDefId",
         // D-597: вид сутності й власник — не секрет, потрібні вкладці Entities.
         "kind", "ownerEntityId",
+        // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа — назва атрибута PI, не секрет; потрібен вкладці Entities.
+        "keyAttribute",
     ];
 
     [Fact]

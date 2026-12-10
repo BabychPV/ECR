@@ -32,6 +32,7 @@ const Template = [
     return { code: name, displayName: `PermitMetaDataArea › ${name}`, path: name, kind: 'Element', dataType: 'Element', unitSymbol: null };
   }),
 ];
+const View = { code: 'PermitMetaDataArea_V', displayName: 'PermitMetaDataArea_V', path: null, kind: 'TemplateView', dataType: null, unitSymbol: null };
 const Element = ['Name_En', 'Name_Ru', 'On_Offshore', 'Region'].map((attribute) => ({
   code: `0001|${attribute}`,
   displayName: `PermitMetaDataArea › 0001 › ${attribute}`,
@@ -111,6 +112,39 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
       await expect(page.locator('[data-add-entity-save]')).toHaveCount(0);
     });
   }
+
+  test('piFlowCatalog: вʼюху можна завести з атрибутом ключа (PI-FLOW-C2, AC-7/AC-8)', async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.route(/\/api\/v1\/data-sources\/\d+\/catalog/, async (route) => {
+      await route.fulfill({ json: { items: [...Root, View], nextCursor: null } });
+    });
+    // POST перехоплено: стенд не міняється (інші spec бачать з'єднання з однією сутністю подій), тіло — доказ.
+    const posted: Record<string, unknown>[] = [];
+    await page.route(/\/api\/v1\/sources$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      posted.push(route.request().postDataJSON() as Record<string, unknown>);
+      await route.fulfill({ status: 201, json: { id: 999_001, code: View.code, kind: 'TemplateView', keyAttribute: 'IssueId' } });
+    });
+
+    await signIn(page);
+    await page.goto(`/admin/sources?panel=${Connection}`);
+    await page.getByRole('tab', { name: 'Entities' }).click({ timeout: 30_000 });
+    await page.locator(`[data-entities-tab="${Connection}"] [data-add-entity-open]`).click();
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-add-entity-save]') });
+
+    const view = dialog.locator(`[data-catalog-item="${View.code}"]`);
+    await expect(view).toHaveAttribute('data-catalog-kind', 'TemplateView');
+    await view.getByRole('button', { name: 'Choose' }).click();
+    const key = dialog.getByRole('textbox', { name: 'Key attribute' });
+    await expect(key).toBeVisible();
+    await key.fill(' IssueId ');
+    await shot(page, 'add-view-key-1366');
+    await dialog.locator('[data-add-entity-save]').click();
+
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0]).toMatchObject({ code: View.code, kind: 'TemplateView', keyAttribute: 'IssueId' });
+  });
 });
 
 async function shot(page: Page, name: string): Promise<void> {

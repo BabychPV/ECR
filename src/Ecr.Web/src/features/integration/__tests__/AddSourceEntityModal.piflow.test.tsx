@@ -121,6 +121,7 @@ describe('PI-FLOW-A: Add collection entity — випадки колеги лю�
       entityPath: '0001|Name_En',
       kind: 'Attribute',
       sourceKind: 'External',
+      keyAttribute: null, // PI-FLOW-C2: ключ — лише для вʼюхи й шаблонів
     });
   });
 

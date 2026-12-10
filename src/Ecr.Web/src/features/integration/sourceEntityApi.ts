@@ -43,6 +43,19 @@ export function bindSourceEntityRegistry(id: number, registryDefId: number | nul
   });
 }
 
+/**
+ * Задає атрибут бізнес-ключа сутності збору; `null` — зіставлення за ID PI (PI-FLOW-C2, AC-8).
+ *
+ * ⚠ Порожній чи довший за 128 символів — `422 ECR-REQ-0422` (`keyAttributeInvalid`).
+ * Споживач — `KeyAttributeModal.tsx` з вкладки Entities.
+ */
+export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | null): Promise<SourceEntity> {
+  return apiFetch<SourceEntity>(`/api/v1/sources/${id}/key-attribute`, {
+    method: 'PUT',
+    body: JSON.stringify({ keyAttribute }),
+  });
+}
+
 /** Звіт перекласифікації наявних сутностей з'єднання (`D-597`, AC-R). */
 export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
 

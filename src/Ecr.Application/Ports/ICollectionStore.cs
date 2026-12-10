@@ -304,6 +304,7 @@ public interface ICollectionStore
 /// <param name="RegistryDefId">Довідник, до якого прив'язана сутність; <c>null</c> — не прив'язана.</param>
 /// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
 /// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
 /// <remarks>
 /// ⚠ Чотири поля політики синку — обов'язкові: <c>PUT …/registry/policy</c> —
 /// повна заміна, і форма мусить стартувати з ЧИННОЇ політики, а не з типової
@@ -326,7 +327,8 @@ public sealed record SourceEntityStatus(
     bool ValidToInclusive,
     int? RegistryDefId = null,
     SourceEntityKind Kind = SourceEntityKind.Element,
-    int? OwnerEntityId = null);
+    int? OwnerEntityId = null,
+    string? KeyAttribute = null);
 
 /// <summary>Що джерело вже віддало за одним полем мапінгу (<c>BE-27</c>).</summary>
 /// <param name="Points">Скільки точок у <c>ext.RawDataPoint</c>.</param>

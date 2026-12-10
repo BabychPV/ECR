@@ -644,6 +644,7 @@ public static class DependencyInjection
         services.AddScoped<Sources.ReclassifySourceEntitiesHandler>(); // AC-R: перенесення наявних на види D-597.
         services.AddScoped<Sources.BindSourceEntityRegistryHandler>();
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
+        services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
 
         // BE-27: дії над наявним мапінгом — пауза/відновлення, приймання зміни
         // одиниці джерела (ФВ-16.9), видалення з перевіркою наслідків.
