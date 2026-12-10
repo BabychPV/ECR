@@ -6,6 +6,7 @@ using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -149,8 +150,6 @@ public sealed partial class CollectionRunner(
 
         var maps = await store.GetFieldMapsAsync(sourceEntityId, ct).ConfigureAwait(false);
         var units = await unitConverter.UnitsAsync(ct).ConfigureAwait(false);
-        var paths = Paths(entity, maps);
-
         var window = new TimeInterval(fromUtc, toUtc);
         var (work, requested) = await PlanAsync(sourceEntityId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
@@ -161,6 +160,62 @@ public sealed partial class CollectionRunner(
         var runId = await store
             .StartRunAsync(sourceEntityId, work.Min(w => w.FromUtc), toUtc, isCatchUp, null, ct)
             .ConfigureAwait(false);
+
+        // ⛔ Огляд #1092: розгортання атрибута шаблону ходить у PI — тому ПІСЛЯ старту прогону і з тією самою обробкою
+        // відмови, що й читання: недоступне джерело дає рядок прогону «Degraded» зі звичайним ключем, а не виняток
+        // без журналу.
+        List<string> paths;
+        try
+        {
+            paths = await PathsAsync(adapter, entity, maps, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
+        {
+            await CloseAfterFailureAsync(
+                    runId, sourceEntityId, [], "Degraded", 0,
+                    Encode(WithCode(SourceUnavailable, Reason("jobs.collectionCancelled"))),
+                    ex)
+                .ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var outcome = Refused(ex);
+            if (outcome.Unauthorized)
+            {
+                throw await FailAuthenticationAsync(runId, sourceEntityId, entity.Code, [], 0, outcome.Message)
+                    .ConfigureAwait(false);
+            }
+
+            await CloseAfterFailureAsync(
+                    runId, sourceEntityId, [], "Degraded", 0,
+                    Encode(WithCode(
+                        outcome.ErrorCode ?? SourceUnavailable,
+                        outcome.Reason ?? Reason("jobs.collectionSourceUnavailable"))),
+                    ex)
+                .ConfigureAwait(false);
+            await progress
+                .ReportKeyAsync(100, "jobs.collectionDonePartial", Params(("points", Number(0))), ct)
+                .ConfigureAwait(false);
+
+            return new CollectionRunSummary(fromUtc, 0, Degraded: true, ResumeFromUtc: null);
+        }
+
+        if (paths.Count == 0)
+        {
+            // ⛔ PI-FLOW-C: шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій без мапінгів (чи атрибут
+            // шаблону без елементів) точками не збираються — рядок прогону «Succeeded», нуль точок і зрозуміла
+            // причина, а не виняток.
+            // ⛔ Огляд #1092: але нічого не прочитано — і watermark розкладу рухатися НЕ МАЄ (інакше збір, що тихо
+            // втратив адреси, виглядав би зібраним «до» моменту). Підсумок `NothingRead`: задача фіксує прогін
+            // розкладу без watermark; рядок прогону й прогрес лишаються чесними: джерело не відмовляло.
+            await store.FinishRunAsync(runId, "Succeeded", 0, null, ct).ConfigureAwait(false);
+            await progress
+                .ReportKeyAsync(100, "jobs.collectionNothingToRead", Params(("kind", entity.Kind.ToString())), ct)
+                .ConfigureAwait(false);
+
+            return new CollectionRunSummary(fromUtc, 0, ResumeFromUtc: null, NothingRead: true);
+        }
 
         var covered = new List<TimeInterval>();
         var retrieved = 0;
@@ -1391,11 +1446,69 @@ public sealed partial class CollectionRunner(
     /// <remarks>
     /// Мапінги полів задають, ЩО саме читати. Якщо їх немає, читається сама
     /// сутність — це нормальний випадок для одноатрибутного тега.
+    /// <para>
+    /// ⛔ FEATURE-PI-DATA-FLOW §2.9: сутність, збережена пласким каталогом, має код <c>0001|Name_En</c> і шлях
+    /// <c>0001</c> (ім'я елемента) — шлях давав пару (0001, 0001) → 0 точок. Шлях без <c>|</c>, що є префіксом
+    /// коду до <c>|</c>, — це шлях елемента, а адреса атрибута — код.
+    /// </para>
+    /// <para>
+    /// PI-FLOW-C: види, що не є атрибутами (шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій), БЕЗ
+    /// мапінгів точками не збираються — порожньо. ⛔ Огляд #1092: мапінги — першими і за будь-якого виду: задача
+    /// збору запускає цей прогін для шаблону подій саме тоді, коли мапінги Є, і вид перед ними губив точки мовчки.
+    /// </para>
+    /// <para>
+    /// ⛔ Огляд #1092: шлях, що починається з <c>?</c>, — навігаційний токен каталогу (<c>?element=ID</c>,
+    /// <c>?template=…</c>; <c>?</c> заборонений в іменах AF), а не адреса: його немає (рядки, збережені до
+    /// виправлення клієнта, читаються за кодом — для елемента це його ім'я).
+    /// </para>
     /// </remarks>
-    private static List<string> Paths(SourceEntity entity, IReadOnlyList<EntityFieldMap> maps)
-        => maps.Count > 0
-            ? maps.Select(m => m.SourceField).ToList()
-            : [entity.EntityPath ?? entity.Code];
+    internal static List<string> Paths(SourceEntity entity, IReadOnlyList<EntityFieldMap> maps)
+    {
+        if (maps.Count > 0)
+        {
+            return [.. maps.Select(m => m.SourceField)];
+        }
+
+        if (entity.Kind is SourceEntityKind.ElementTemplate or SourceEntityKind.TemplateView
+            or SourceEntityKind.EventTemplate or SourceEntityKind.EventTemplateAttribute)
+        {
+            return [];
+        }
+
+        var entityPath = entity.EntityPath is { } raw && raw.StartsWith('?') ? null : entity.EntityPath;
+
+        if (entityPath is { } path
+            && !path.Contains('|', StringComparison.Ordinal)
+            && entity.Code.StartsWith(path + "|", StringComparison.Ordinal))
+        {
+            return [entity.Code];
+        }
+
+        return [entityPath ?? entity.Code];
+    }
+
+    /// <summary>
+    /// <see cref="Paths"/> + PI-FLOW-C (DESIGN §1a): атрибут шаблону без мапінгів (<c>шаблон|атрибут</c>) адаптер
+    /// розгортає на <c>елемент|атрибут</c> кожного елемента шаблону; сирі ключі — <c>елемент|атрибут</c>.
+    /// </summary>
+    internal static async Task<List<string>> PathsAsync(
+        IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
+    {
+        var paths = Paths(entity, maps);
+
+        if (entity.Kind != SourceEntityKind.TemplateAttribute || maps.Count > 0)
+        {
+            return paths;
+        }
+
+        var expanded = new List<string>();
+        foreach (var path in paths)
+        {
+            expanded.AddRange(await adapter.ExpandTemplateAttributeAsync(entity.DataSourceId, path, ct).ConfigureAwait(false));
+        }
+
+        return [.. expanded.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     private static int Percent(int done, int total)
         => total <= 0 ? 100 : Math.Clamp(done * 100 / total, 0, 99);

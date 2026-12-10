@@ -153,8 +153,19 @@ public sealed partial class TestDataSourceFormHandler(
                         token => ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, token),
                         logger,
                         code,
+                        gate,
+                        ProbeKey(target),
                         ct)
                     .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // ⛔ fx-source-test-orphans AC-2: клієнт перервав запит — слід перевірки в журналі безпеки однаково лишається.
+            await TestDataSourceConnectionHandler.WriteCancelledAsync(
+                    audit, clock, profile.UserId, currentUser.CorrelationId,
+                    new { id = form.SourceId, unsaved = true, ok = false, timedOut = false, cancelled = true })
+                .ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -312,6 +323,13 @@ public sealed partial class TestDataSourceFormHandler(
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
+
+    /// <summary>
+    /// Ключ слота проби з форми — відбиток ЦІЛІ (хости + обліковий запис), а не користувача: сирота блокує повторні
+    /// спроби входу в ту саму ціль від будь-кого (fx-source-test-orphans AC-1). ✎ L-рев'ю #1092: той самий ключ бере й
+    /// перевірка збереженого джерела (<see cref="TestDataSourceConnectionHandler.ProbeKey"/>).
+    /// </summary>
+    internal static string ProbeKey(string target) => "target:" + target;
 
     /// <summary>Обліковий запис без регістру, домену (<c>DOMAIN\user</c>) і області (<c>user@realm</c>).</summary>
     internal static string Principal(string? userName)

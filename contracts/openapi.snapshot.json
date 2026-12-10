@@ -7476,6 +7476,17 @@
               "string"
             ]
           },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceEntityKind",
+                "description": "Вид сутності в джерелі (D-597); `null` — за кодом."
+              }
+            ]
+          },
           "sourceKind": {
             "oneOf": [
               {
@@ -33945,9 +33956,21 @@
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид сутності в джерелі (`D-597`)."
+          },
           "onMissingInSource": {
             "$ref": "#/components/schemas/RegistryMissingPolicy",
             "description": "Політика синку: зникнення елемента в джерелі (`D-212`)."
+          },
+          "ownerEntityId": {
+            "description": "Сутність-власник; `null` — без власника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "registryDefId": {
             "description": "Довідник; `null` — не прив'язана.",
@@ -33996,6 +34019,89 @@
         ],
         "type": "object"
       },
+      "SourceEntityKind": {
+        "description": "Вид сутності збору в джерелі (`ext.SourceEntity.Kind`, `D-597`, DESIGN-PI-FLOW §1).",
+        "enum": [
+          "Element",
+          "Attribute",
+          "ElementTemplate",
+          "TemplateAttribute",
+          "TemplateView",
+          "EventTemplate",
+          "EventTemplateAttribute",
+          "Unclassified"
+        ]
+      },
+      "SourceEntityReclassifyItem": {
+        "description": "Рядок звіту перекласифікації.",
+        "properties": {
+          "code": {
+            "description": "Код у джерелі.",
+            "type": "string"
+          },
+          "fromKind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид до."
+          },
+          "id": {
+            "description": "Сутність збору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownerEntityId": {
+            "description": "Власник після; `null` — без власника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reason": {
+            "description": "`eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,\n        `conflict`, `revert`.",
+            "type": "string"
+          },
+          "toKind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид після (дорівнює FromKind — рядок не змінюється)."
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "fromKind",
+          "toKind",
+          "ownerEntityId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SourceEntityReclassifyReport": {
+        "description": "Звіт перекласифікації сутностей збору (AC-R).",
+        "properties": {
+          "applied": {
+            "description": "`true` — зміни записано; `false` — пробний прогін або змінювати нічого.",
+            "type": "boolean"
+          },
+          "dataSourceId": {
+            "description": "З'єднання.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Кожен рядок виду `Element` (зворотний хід — кожен рядок не-`Element`): що з ним стало б (чи стало).",
+            "items": {
+              "$ref": "#/components/schemas/SourceEntityReclassifyItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataSourceId",
+          "applied",
+          "items"
+        ],
+        "type": "object"
+      },
       "SourceEntityStatus": {
         "description": "Сутність збору разом зі станом останнього прогону.",
         "properties": {
@@ -34035,6 +34141,10 @@
             "description": "Чи ввімкнено збір.",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityKind",
+            "description": "Вид сутності в джерелі (`D-597`)."
+          },
           "lastRun": {
             "oneOf": [
               {
@@ -34057,6 +34167,14 @@
           "onMissingInSource": {
             "$ref": "#/components/schemas/RegistryMissingPolicy",
             "description": "Політика синку: зникнення елемента в джерелі (`D-212`)."
+          },
+          "ownerEntityId": {
+            "description": "Сутність-власник; `null` — без власника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "registryDefId": {
             "description": "Довідник, до якого прив'язана сутність; `null` — не прив'язана.",
@@ -47052,6 +47170,106 @@
           }
         },
         "summary": "Каталог імен джерела для мапінгу (ФВ-13.13). Право `Integration.Manage`.",
+        "tags": [
+          "DataSources"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/entities/reclassify": {
+      "post": {
+        "description": "⚠ Чіпає лише рядки виду `Element`; уже класифіковані не змінює, нових рядків не створює. Каталог PI не\nпрочитався — рядки `x|y` лишаються з причиною `catalogUnavailable`; зайнята цільова пара —\n`conflict`.",
+        "parameters": [
+          {
+            "description": "З'єднання (`ext.DataSource`).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`false` (типово) — лише звіт; `true` — запис однією транзакцією з журналом.",
+            "in": "query",
+            "name": "apply",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`true` — зворотний хід: кожен рядок не-`Element` повертається в `Element` без власника (причина\n`revert`); зайнята пара (`Element`, код) — `conflict`. Так само пробний, доки не `apply`.",
+            "in": "query",
+            "name": "revert",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityReclassifyReport"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityReclassifyReport"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityReclassifyReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Перекласифікація наявних сутностей збору з'єднання на види `D-597` (DESIGN-PI-FLOW §1, AC-R).\nПраво `Integration.Manage`.",
         "tags": [
           "DataSources"
         ]

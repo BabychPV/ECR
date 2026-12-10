@@ -18,6 +18,8 @@ public sealed class ListSourceEntitiesResponseShapeTests
         "id", "code", "displayName", "entityPath", "transport", "isActive", "lastRun", "oldestGap",
         "dataSourceId", "dataSourceCode", "onMissingInSource", "validFromAttribute", "validToAttribute",
         "validToInclusive", "registryDefId",
+        // D-597: вид сутності й власник — не секрет, потрібні вкладці Entities.
+        "kind", "ownerEntityId",
     ];
 
     private static readonly string[] AllowedLastRun = ["finishedAt", "status", "pointsRetrieved"];

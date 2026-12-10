@@ -21,7 +21,7 @@ namespace Ecr.Adapters.PiAf;
 /// </para>
 /// ⛔ Тільки читання (<c>D-44</c>).
 /// </remarks>
-public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
+public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
 {
     /// <summary>Шаблони елементів бази AF; колонка <c>TemplateName</c>.</summary>
     public const string DefaultCatalogTemplatesQuery = """
@@ -30,7 +30,10 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
         ORDER BY et.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplatesQuery"/>.</summary>
+    /// <summary>
+    /// Ключ перевизначення <see cref="DefaultCatalogTemplatesQuery"/>: запит має дати колонку <c>TemplateName</c>
+    /// (інші колонки й порядок — будь-які). ⚠ Пошук у SQL додається лише до типового тексту.
+    /// </summary>
     public const string CatalogTemplatesQueryKey = "PiSqlClient:CatalogTemplatesQuery";
 
     /// <summary>Шаблони event frames бази AF; колонка <c>TemplateName</c>.</summary>
@@ -40,7 +43,10 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
         ORDER BY eft.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogEventTemplatesQuery"/>.</summary>
+    /// <summary>
+    /// Ключ перевизначення <see cref="DefaultCatalogEventTemplatesQuery"/>: колонка <c>TemplateName</c> (інші колонки й
+    /// порядок — будь-які).
+    /// </summary>
     public const string CatalogEventTemplatesQueryKey = "PiSqlClient:CatalogEventTemplatesQuery";
 
     /// <summary>
@@ -55,10 +61,19 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
         ORDER BY e.Name, a.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplateQuery"/>.</summary>
+    /// <summary>
+    /// Ключ перевизначення <see cref="DefaultCatalogTemplateQuery"/> (параметр — ім'я шаблону): колонки
+    /// <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>, необов'язкова <c>ElementId</c> — у будь-якому
+    /// порядку. Без <c>ElementId</c> вузол елемента адресується іменем (<see cref="CatalogElementQueryKey"/>).
+    /// </summary>
     public const string CatalogTemplateQueryKey = "PiSqlClient:CatalogTemplateQuery";
 
-    /// <summary>Атрибути елемента (параметр <c>?</c> — ім'я елемента) разом із шаблоном — для підпису власника.</summary>
+    /// <summary>
+    /// Атрибути елемента за ІМЕНЕМ (параметр <c>?</c> — ім'я елемента) разом із шаблоном — для підпису власника.
+    /// Колонки: <c>TemplateName</c> (необов'язково), <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>,
+    /// <c>DataType</c>, <c>ElementId</c> (необов'язково) — у будь-якому порядку. Вузол без <c>ID</c>: перевизначений
+    /// запит шаблону без колонки <c>ElementId</c>.
+    /// </summary>
     public const string DefaultCatalogElementQuery = """
         SELECT e.Template AS TemplateName, e.Name AS ElementName, a.Name AS AttributeName, a.UnitOfMeasure AS Uom, a.ValueType AS DataType, e.ID AS ElementId
         FROM [Master].[Element].[Attribute] a
@@ -67,21 +82,67 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
         ORDER BY a.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogElementQuery"/>.</summary>
+    /// <summary>
+    /// Ключ перевизначення <see cref="DefaultCatalogElementQuery"/>: параметр — ІМ'Я елемента, як до PI-FLOW (огляд
+    /// #1092: наявні перевизначення замовника за іменем не мають тихо повертати порожнє).
+    /// </summary>
     public const string CatalogElementQueryKey = "PiSqlClient:CatalogElementQuery";
 
     /// <summary>
-    /// Вʼюхи PI SQL Client (<c>ViewName</c>, необов'язково <c>TemplateName</c>). ⚠ Типового тексту НЕМАЄ: системний
+    /// Атрибути елемента за <c>ID</c> (параметр <c>?</c> — <c>ID</c> елемента з вузла шаблону
+    /// <see cref="ElementNodePrefix"/>). Колонки — як у <see cref="DefaultCatalogElementQuery"/>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ За <c>ID</c>, а не за іменем: імена елементів AF не унікальні, і <c>WHERE e.Name = ?</c> зливав атрибути
+    /// однойменних елементів із різних гілок (огляд #1089). Адреса збору лишається <c>елемент|атрибут</c>.
+    /// </remarks>
+    public const string DefaultCatalogElementByIdQuery = """
+        SELECT e.Template AS TemplateName, e.Name AS ElementName, a.Name AS AttributeName, a.UnitOfMeasure AS Uom, a.ValueType AS DataType, e.ID AS ElementId
+        FROM [Master].[Element].[Attribute] a
+        INNER JOIN [Master].[Element].[Element] e ON e.ID = a.ElementID
+        WHERE a.ElementID = ?
+        ORDER BY a.Name
+        """;
+
+    /// <summary>
+    /// Ключ перевизначення <see cref="DefaultCatalogElementByIdQuery"/> (параметр — <c>ID</c> елемента). Окремий від
+    /// <see cref="CatalogElementQueryKey"/>, бо значення параметра інше.
+    /// </summary>
+    public const string CatalogElementByIdQueryKey = "PiSqlClient:CatalogElementByIdQuery";
+
+    /// <summary>
+    /// PI-FLOW-C: елементи шаблону (параметр <c>?</c> — ім'я шаблону) для збору атрибута шаблону; колонка
+    /// <c>ElementName</c>. Та сама форма, що <see cref="DefaultCatalogTemplateQuery"/>, лише елементи.
+    /// </summary>
+    public const string DefaultTemplateElementsQuery = """
+        SELECT e.Name AS ElementName
+        FROM [Master].[Element].[Element] e
+        WHERE e.Template = ?
+        ORDER BY e.Name
+        """;
+
+    /// <summary>Ключ перевизначення <see cref="DefaultTemplateElementsQuery"/>.</summary>
+    public const string TemplateElementsQueryKey = "PiSqlClient:TemplateElementsQuery";
+
+    /// <summary>
+    /// Вʼюхи PI SQL Client: колонка <c>ViewName</c> і необов'язкова <c>TemplateName</c> — у будь-якому порядку
+    /// (рядок читається цілим, колонки шукаються за іменем). ⚠ Типового тексту НЕМАЄ: системний
     /// перелік вʼюх RTQP у контурі розробки не перевірено (PI недоступний з машини розробки), а вигаданий дефолт
     /// виглядав би робочим налаштуванням (той самий принцип, що <see cref="SummaryQueryKey"/>). Без ключа вʼюх у
-    /// корені немає.
+    /// корені немає (і запиту вʼюх теж).
     /// </summary>
     public const string CatalogViewsQueryKey = "PiSqlClient:CatalogViewsQuery";
 
+    /// <summary>Префікс шляху вузла елемента: далі — <c>ID</c> елемента AF.</summary>
+    public const string ElementNodePrefix = "?element=";
+
+    /// <summary>Шлях вузла елемента за його <c>ID</c>.</summary>
+    public static string ElementNode(string elementId) => ElementNodePrefix + elementId;
+
     /// <summary>Префікс шляху вузла «шаблон елементів».</summary>
     /// <remarks>
-    /// ⚠ <c>?</c> заборонений в іменах AF, тож шлях шаблону не збіжиться з іменем елемента, яким адресується вузол
-    /// елемента (і яким його далі читають синк довідника та збір: <c>WHERE e.Name = ?</c>).
+    /// ⚠ <c>?</c> заборонений в іменах AF, тож шлях шаблону не збіжиться ні з іменем елемента, ні з вузлом
+    /// <see cref="ElementNodePrefix"/>.
     /// </remarks>
     public const string TemplateNodePrefix = "?template=";
 
@@ -93,8 +154,13 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
         => string.Join(" › ", parts.Where(p => !string.IsNullOrEmpty(p)));
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
+    public Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, CancellationToken ct)
+        => BrowseAsync(dataSourceId, parentPath, null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
+        int dataSourceId, string? parentPath, string? search, CancellationToken ct)
     {
         // Вузол елемента дітей у цьому каталозі не має — лише атрибути (AttributesAsync): без звернення до PI.
         if (parentPath is not null && !parentPath.StartsWith(TemplateNodePrefix, StringComparison.Ordinal))
@@ -111,23 +177,37 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
                 {
                     if (parentPath is null)
                     {
-                        return await RootAsync(connection, source.Code, ct).ConfigureAwait(false);
+                        var result = new List<SourceEntityDescriptor>();
+                        foreach (var root in RootCommands(source.Code, search))
+                        {
+                            result.AddRange(await RunAsync(
+                                    connection, root, reader => ReadRootNamesAsync(reader, root.Kind, ct), ct)
+                                .ConfigureAwait(false));
+                        }
+
+                        return result;
                     }
 
                     var template = parentPath[TemplateNodePrefix.Length..];
-                    using var command = NewCommand(connection);
-                    command.CommandText = Query(source.Code, CatalogTemplateQueryKey, DefaultCatalogTemplateQuery);
-                    command.Parameters.Add(new OdbcParameter("template", OdbcType.NVarChar) { Value = template });
-                    using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
-                    return await ReadTemplateNodeAsync(reader, template, ct).ConfigureAwait(false);
+                    return await RunAsync(
+                            connection,
+                            TemplateCommand(source.Code, template, search),
+                            reader => ReadTemplateNodeAsync(reader, template, ct),
+                            ct)
+                        .ConfigureAwait(false);
                 },
                 ct)
             .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
+    public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, CancellationToken ct)
+        => AttributesAsync(dataSourceId, elementPath, null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
+        int dataSourceId, string elementPath, string? search, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(elementPath);
 
@@ -142,74 +222,301 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
 
         return await WithConnectionAsync(
                 source,
-                async connection =>
-                {
-                    using var command = NewCommand(connection);
-                    command.CommandText = Query(source.Code, CatalogElementQueryKey, DefaultCatalogElementQuery);
-                    command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = elementPath });
-                    using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
-                    return await ReadElementAttributesAsync(reader, ct).ConfigureAwait(false);
-                },
+                connection => RunAsync(
+                    connection,
+                    ElementCommand(source.Code, elementPath, search),
+                    reader => ReadElementAttributesAsync(reader, ct),
+                    ct),
                 ct)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Корінь: шаблони елементів, вʼюхи (якщо налаштовано), шаблони подій.</summary>
-    private async Task<IReadOnlyList<SourceEntityDescriptor>> RootAsync(
-        OdbcConnection connection, string dataSourceCode, CancellationToken ct)
+    /// <summary>
+    /// PI-FLOW-C (DESIGN §1a): атрибут шаблону <c>шаблон|атрибут</c> → <c>елемент|атрибут</c> для КОЖНОГО елемента
+    /// шаблону — без стелі (огляд #1092: стеля каталогу <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> тихо губила
+    /// елементи понад тисячу); одне з'єднання, сторінки ключем <c>e.Name &gt; ?</c> (<see cref="ReadAllTemplateElementsAsync"/>).
+    /// </summary>
+    /// <remarks>Код без <c>|</c> чи з порожньою частиною адресою збору не є — порожній перелік.</remarks>
+    public async Task<IReadOnlyList<string>> ExpandTemplateAttributeAsync(
+        int dataSourceId, string templateAttribute, CancellationToken ct)
     {
-        var result = new List<SourceEntityDescriptor>();
+        ArgumentNullException.ThrowIfNull(templateAttribute);
 
-        result.AddRange(await NamesAsync(
-                connection, Query(dataSourceCode, CatalogTemplatesQueryKey, DefaultCatalogTemplatesQuery),
-                SourceCatalogKinds.ElementTemplate, ct)
-            .ConfigureAwait(false));
+        var split = templateAttribute.IndexOf('|', StringComparison.Ordinal);
+        if (split <= 0 || split == templateAttribute.Length - 1)
+        {
+            return [];
+        }
+
+        var template = templateAttribute[..split];
+        var attribute = templateAttribute[(split + 1)..];
+
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+
+        var elements = await WithConnectionAsync(
+                source,
+                connection => ReadAllTemplateElementsAsync(
+                    source.Code, template, (command, read) => RunAsync(connection, command, read, ct), ct),
+                ct)
+            .ConfigureAwait(false);
+
+        return [.. elements.Select(element => $"{element}|{attribute}")];
+    }
+
+    /// <summary>Параметр команди каталогу.</summary>
+    internal sealed record CatalogParameter(string Name, OdbcType Type, object Value);
+
+    /// <summary>
+    /// Команда каталогу: вид позицій, текст і параметри — окремо від виконання (тестований шов: живого RTQP немає).
+    /// </summary>
+    internal sealed record CatalogCommand(string Kind, string Text, IReadOnlyList<CatalogParameter> Parameters);
+
+    /// <summary>Команди кореня: шаблони елементів, вʼюхи (лише з ключем <see cref="CatalogViewsQueryKey"/>), шаблони подій.</summary>
+    internal IReadOnlyList<CatalogCommand> RootCommands(string dataSourceCode, string? search)
+    {
+        var term = Term(search);
+        var result = new List<CatalogCommand>
+        {
+            Command(dataSourceCode, CatalogTemplatesQueryKey, DefaultCatalogTemplatesQuery, SourceCatalogKinds.ElementTemplate, "et.Name LIKE ?", term),
+        };
 
         if (ConfiguredQuery(settings, dataSourceCode, CatalogViewsQueryKey) is { } views)
         {
-            result.AddRange(await NamesAsync(connection, views, SourceCatalogKinds.TemplateView, ct).ConfigureAwait(false));
+            result.Add(new CatalogCommand(SourceCatalogKinds.TemplateView, views, []));
         }
 
-        result.AddRange(await NamesAsync(
-                connection, Query(dataSourceCode, CatalogEventTemplatesQueryKey, DefaultCatalogEventTemplatesQuery),
-                SourceCatalogKinds.EventTemplate, ct)
-            .ConfigureAwait(false));
+        result.Add(Command(
+            dataSourceCode, CatalogEventTemplatesQueryKey, DefaultCatalogEventTemplatesQuery, SourceCatalogKinds.EventTemplate,
+            "eft.Name LIKE ?", term));
 
         return result;
     }
 
-    private async Task<IReadOnlyList<SourceEntityDescriptor>> NamesAsync(
-        OdbcConnection connection, string text, string kind, CancellationToken ct)
+    /// <summary>Команда вузла шаблону: ім'я шаблону — параметром, не в тексті.</summary>
+    internal CatalogCommand TemplateCommand(string dataSourceCode, string template, string? search)
+        => Command(
+            dataSourceCode, CatalogTemplateQueryKey, DefaultCatalogTemplateQuery, SourceCatalogKinds.ElementTemplate,
+            "(e.Name LIKE ? OR a.Name LIKE ?)", Term(search), Text("template", template));
+
+    /// <summary>Команда атрибутів елемента: вузол <see cref="ElementNodePrefix"/> — за <c>ID</c>, інакше — за іменем.</summary>
+    internal CatalogCommand ElementCommand(string dataSourceCode, string elementPath, string? search)
+    {
+        if (elementPath.StartsWith(ElementNodePrefix, StringComparison.Ordinal))
+        {
+            var id = elementPath[ElementNodePrefix.Length..];
+            var parameter = Guid.TryParse(id, out var guid)
+                ? new CatalogParameter("elementId", OdbcType.UniqueIdentifier, guid)
+                : Text("elementId", id);
+
+            return Command(
+                dataSourceCode, CatalogElementByIdQueryKey, DefaultCatalogElementByIdQuery, SourceCatalogKinds.Attribute,
+                "a.Name LIKE ?", Term(search), parameter);
+        }
+
+        return Command(
+            dataSourceCode, CatalogElementQueryKey, DefaultCatalogElementQuery, SourceCatalogKinds.Attribute,
+            "a.Name LIKE ?", Term(search), Text("element", elementPath));
+    }
+
+    /// <summary>Розмір сторінки переліку елементів шаблону (<see cref="ReadAllTemplateElementsAsync"/>).</summary>
+    internal const int TemplateElementsPageSize = PiAfCatalogReader.MaxNodesPerLevel;
+
+    /// <summary>
+    /// Команда переліку елементів шаблону (PI-FLOW-C); <paramref name="after"/> — ключ сторінки: умова
+    /// <c>e.Name &gt; ?</c> у ТИПОВОМУ тексті (у перевизначений текст умову надійно не вставити — він читається цілим).
+    /// </summary>
+    internal CatalogCommand TemplateElementsCommand(string dataSourceCode, string template, string? after = null)
+    {
+        var command = Command(
+            dataSourceCode, TemplateElementsQueryKey, DefaultTemplateElementsQuery, SourceCatalogKinds.Element,
+            null, null, Text("template", template));
+
+        return after is null || ConfiguredQuery(settings, dataSourceCode, TemplateElementsQueryKey) is not null
+            ? command
+            : command with
+            {
+                Text = WithFilter(command.Text, "e.Name > ?"),
+                Parameters = [.. command.Parameters, Text("after", after)],
+            };
+    }
+
+    /// <summary>
+    /// УСІ елементи шаблону (кожен раз): типовий текст — сторінками по <see cref="TemplateElementsPageSize"/> рядків
+    /// ключем <c>e.Name &gt; останнє</c> (<c>ORDER BY e.Name</c>); перевизначений — одним читанням без стелі.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Огляд #1092: стеля <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — для екрана каталогу; у зборі вона
+    /// мовчки лишала елементи понад тисячу без даних. Ключ, а не <c>OFFSET/FETCH</c>: підтримку останнього в RTQP не
+    /// перевірено (PI недоступний з машини розробки), а <c>WHERE … &gt; ?</c> з <c>ORDER BY</c> — та сама форма, що
+    /// вже працює в каталозі. Ключ, що не просунувся, зупиняє читання (запобіжник від нескінченного циклу).
+    /// </remarks>
+    /// <param name="dataSourceCode">Код джерела (ключі перевизначення).</param>
+    /// <param name="template">Ім'я шаблону.</param>
+    /// <param name="run">Виконує команду й читає результат (шов для тестів: живого RTQP немає).</param>
+    /// <param name="ct">Скасування.</param>
+    internal async Task<IReadOnlyList<string>> ReadAllTemplateElementsAsync(
+        string dataSourceCode,
+        string template,
+        Func<CatalogCommand, Func<DbDataReader, Task<TemplateElementPage>>, Task<TemplateElementPage>> run,
+        CancellationToken ct)
+    {
+        var paged = ConfiguredQuery(settings, dataSourceCode, TemplateElementsQueryKey) is null;
+        var limit = paged ? TemplateElementsPageSize : int.MaxValue;
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? after = null;
+
+        while (true)
+        {
+            var page = await run(
+                    TemplateElementsCommand(dataSourceCode, template, after),
+                    reader => ReadTemplateElementPageAsync(reader, limit, ct))
+                .ConfigureAwait(false);
+
+            result.AddRange(page.Names.Where(seen.Add));
+
+            if (!paged || !page.Full || page.Last is not { } last
+                || string.Equals(last, after, StringComparison.Ordinal))
+            {
+                return result;
+            }
+
+            after = last;
+        }
+    }
+
+    /// <summary>Сторінка переліку елементів шаблону.</summary>
+    /// <param name="Names">Імена (без порожніх).</param>
+    /// <param name="Full">Прочитано рівно стелю сторінки — далі можуть бути ще рядки.</param>
+    /// <param name="Last">Останнє непорожнє ім'я — ключ наступної сторінки.</param>
+    internal sealed record TemplateElementPage(IReadOnlyList<string> Names, bool Full, string? Last);
+
+    /// <summary>Не більше <paramref name="limit"/> рядків переліку елементів шаблону.</summary>
+    internal static async Task<TemplateElementPage> ReadTemplateElementPageAsync(
+        DbDataReader reader, int limit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        var row = new CatalogRow(reader);
+        row.Require("ElementName");
+        var names = new List<string>();
+        var rows = 0;
+        string? last = null;
+
+        while (rows < limit && await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows++;
+            row.Load(reader);
+            if (row.Text("ElementName") is { } element && !string.IsNullOrWhiteSpace(element))
+            {
+                names.Add(element);
+                last = element;
+            }
+        }
+
+        return new TemplateElementPage(names, rows >= limit, last);
+    }
+
+    /// <summary>Шаблон <c>LIKE</c> для пошуку: <c>%term%</c>, де <c>[</c>, <c>%</c>, <c>_</c> — літерали.</summary>
+    internal static string LikePattern(string term)
+    {
+        ArgumentNullException.ThrowIfNull(term);
+        return "%" + term.Replace("[", "[[]", StringComparison.Ordinal)
+            .Replace("%", "[%]", StringComparison.Ordinal)
+            .Replace("_", "[_]", StringComparison.Ordinal) + "%";
+    }
+
+    /// <summary>
+    /// Текст із ключа (спершу джерела, далі спільний) або типовий; пошук — умовою <paramref name="filter"/> лише в
+    /// ТИПОВОМУ тексті (у перевизначений текст умову не вставити надійно — там фільтрує викликач у пам'яті).
+    /// </summary>
+    private CatalogCommand Command(
+        string dataSourceCode, string key, string fallback, string kind, string? filter, string? term,
+        params CatalogParameter[] leading)
+    {
+        var configured = ConfiguredQuery(settings, dataSourceCode, key);
+        var parameters = new List<CatalogParameter>(leading);
+
+        if (configured is not null || filter is null || term is null)
+        {
+            return new CatalogCommand(kind, configured ?? fallback, parameters);
+        }
+
+        var pattern = LikePattern(term);
+        for (var i = 0; i < filter.Count(c => c == '?'); i++)
+        {
+            parameters.Add(Text($"search{i}", pattern));
+        }
+
+        return new CatalogCommand(kind, WithFilter(fallback, filter), parameters);
+    }
+
+    /// <summary>Умова перед <c>ORDER BY</c>: <c>AND</c>, якщо <c>WHERE</c> уже є, інакше <c>WHERE</c>.</summary>
+    private static string WithFilter(string text, string condition)
+    {
+        var order = text.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
+        var head = (order < 0 ? text : text[..order]).TrimEnd();
+        var tail = order < 0 ? string.Empty : text[order..];
+        var glue = head.Contains("WHERE", StringComparison.OrdinalIgnoreCase) ? "AND" : "WHERE";
+        return $"{head}\n{glue} {condition}\n{tail}";
+    }
+
+    private static string? Term(string? search) => string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+
+    private static CatalogParameter Text(string name, string value) => new(name, OdbcType.NVarChar, value);
+
+    /// <summary>Виконує команду каталогу на орендованому з'єднанні.</summary>
+    private async Task<T> RunAsync<T>(
+        OdbcConnection connection, CatalogCommand catalog, Func<DbDataReader, Task<T>> read, CancellationToken ct)
     {
         using var command = NewCommand(connection);
-        command.CommandText = text;
+        command.CommandText = catalog.Text;
+        foreach (var parameter in catalog.Parameters)
+        {
+            command.Parameters.Add(new OdbcParameter(parameter.Name, parameter.Type) { Value = parameter.Value });
+        }
+
         using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
-        return await ReadRootNamesAsync(reader, kind, ct).ConfigureAwait(false);
+        return await read(reader).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Рядки кореня → позиції виду <paramref name="kind"/>: шаблон елементів відкривається (шлях
     /// <see cref="TemplateNode"/>), шаблон подій і вʼюха — ні (шлях <c>null</c>: адресуються іменем).
     /// </summary>
-    /// <remarks>Колонки: <c>TemplateName</c> (для вʼюхи — <c>ViewName</c> і необов'язкова <c>TemplateName</c>).</remarks>
+    /// <remarks>
+    /// Колонки: <c>TemplateName</c> (для вʼюхи — <c>ViewName</c> і необов'язкова <c>TemplateName</c>) у будь-якому
+    /// порядку. Понад <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — позначка <see cref="SourceCatalogKinds.Truncated"/>.
+    /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadRootNamesAsync(
         DbDataReader reader, string kind, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
         var isView = kind == SourceCatalogKinds.TemplateView;
-        var hasTemplate = HasColumn(reader, "TemplateName");
-        var result = new List<SourceEntityDescriptor>();
+        var row = new CatalogRow(reader);
+        row.Require(isView ? "ViewName" : "TemplateName");
 
-        while (result.Count < PiAfCatalogReader.MaxNodesPerLevel && await reader.ReadAsync(ct).ConfigureAwait(false))
+        var result = new List<SourceEntityDescriptor>();
+        var truncated = false;
+
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var name = (isView ? reader["ViewName"] : reader["TemplateName"]) as string;
+            if (result.Count >= PiAfCatalogReader.MaxNodesPerLevel)
+            {
+                truncated = true;
+                break;
+            }
+
+            row.Load(reader);
+            var name = row.Text(isView ? "ViewName" : "TemplateName");
             if (string.IsNullOrWhiteSpace(name))
             {
                 continue;
             }
 
-            var owner = isView && hasTemplate ? reader["TemplateName"] as string : null;
+            var owner = isView ? row.Text("TemplateName") : null;
 
             result.Add(new SourceEntityDescriptor(
                 name,
@@ -221,54 +528,74 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
                 kind));
         }
 
+        if (truncated)
+        {
+            result.Add(PiAfCatalogReader.TruncatedMarker(result.Count));
+        }
+
         return result;
     }
 
     /// <summary>
-    /// Рядки вузла шаблону → елементи шаблону (відкриваються: шлях = ім'я елемента) і атрибути шаблону
-    /// (кожне ім'я один раз, підпис <c>шаблон › атрибут</c>, у типі даних — скільки елементів його мають).
+    /// Рядки вузла шаблону → елементи шаблону (відкриваються: шлях <see cref="ElementNode"/> за <c>ID</c>, без
+    /// <c>ID</c> — ім'я елемента) і атрибути шаблону (кожне ім'я один раз, підпис <c>шаблон › атрибут</c>).
     /// </summary>
+    /// <remarks>
+    /// ⛔ Понад <see cref="PiSqlClientDataSource.MaxCatalogRows"/> рядків — позначка <see cref="SourceCatalogKinds.Truncated"/>
+    /// останньою позицією, а не мовчки обрізаний вузол (огляд #1089).
+    /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadTemplateNodeAsync(
         DbDataReader reader, string template, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
 
-        var hasElementId = HasColumn(reader, "ElementId");
+        var row = new CatalogRow(reader);
         var elements = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var attributes = new Dictionary<string, (string? Uom, string? DataType)>(StringComparer.OrdinalIgnoreCase);
         var rows = 0;
+        var truncated = false;
 
-        while (rows++ < MaxCatalogRows && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            // Порядок звернень — порядок колонок: під SequentialAccess назад не можна.
-            var element = reader["ElementName"] as string;
-            var attribute = reader["AttributeName"] as string;
-            var uom = reader["Uom"] as string;
-            var dataType = reader["DataType"] as string;
-            var elementId = hasElementId ? reader["ElementId"] : null;
+            if (rows++ >= MaxCatalogRows)
+            {
+                truncated = true;
+                break;
+            }
+
+            row.Load(reader);
+            var element = row.Text("ElementName");
+            var attribute = row.Text("AttributeName");
+            var elementId = row.Value("ElementId");
 
             if (!string.IsNullOrWhiteSpace(element))
             {
-                elements.TryAdd(element, elementId is null or DBNull ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture));
+                elements.TryAdd(element, elementId is null ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture));
             }
 
             if (!string.IsNullOrWhiteSpace(attribute))
             {
-                attributes.TryAdd(attribute, (uom, dataType));
+                attributes.TryAdd(attribute, (row.Text("Uom"), row.Text("DataType")));
             }
         }
 
-        var result = new List<SourceEntityDescriptor>(elements.Count + attributes.Count);
+        var result = new List<SourceEntityDescriptor>(elements.Count + attributes.Count + 1);
 
         // ⛔ Q2 людини: «атрибут не має ходити сам, він сам собі не належить» — атрибут шаблону без шляху (не
-        // відкривається й адресою збору не є, доки збір за шаблоном не з'явиться — PI-FLOW-C), але з власником у підписі.
+        // відкривається), але з власником у підписі; збирається розгортанням на елементи шаблону (PI-FLOW-C).
         result.AddRange(attributes.Select(a => new SourceEntityDescriptor(
             $"{template}|{a.Key}", Chain(template, a.Key), null, a.Value.Uom, a.Value.DataType, null,
             SourceCatalogKinds.TemplateAttribute)));
 
         result.AddRange(elements.Select(e => new SourceEntityDescriptor(
-            e.Key, Chain(template, e.Key), e.Key, null, "Element", e.Value, SourceCatalogKinds.Element)));
+            e.Key, Chain(template, e.Key), e.Value is { } id ? ElementNode(id) : e.Key, null, "Element", e.Value,
+            SourceCatalogKinds.Element)));
+
+        if (truncated)
+        {
+            result.Add(PiAfCatalogReader.TruncatedMarker(result.Count));
+        }
 
         return result;
     }
@@ -280,47 +607,99 @@ public sealed partial class PiSqlClientDataSource : IHierarchicalCatalogSource
     /// <remarks>
     /// ⛔ Шлях = <c>елемент|атрибут</c>, а не ім'я елемента (як у плаского каталогу): сутність без зіставлень полів
     /// збирається за <c>EntityPath</c> (<c>CollectionRunner.Paths</c>), і шлях-елемент давав пару (елемент, елемент)
-    /// → 0 точок (FEATURE-PI-DATA-FLOW §2.9). Елемент із тим самим іменем у кількох гілках дає кожен атрибут раз.
+    /// → 0 точок (FEATURE-PI-DATA-FLOW §2.9). Повтор імені атрибута (запит за іменем) — раз.
     /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadElementAttributesAsync(
         DbDataReader reader, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        var hasTemplate = HasColumn(reader, "TemplateName");
-        var hasElementId = HasColumn(reader, "ElementId");
+        var row = new CatalogRow(reader);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<SourceEntityDescriptor>();
+        var truncated = false;
 
-        while (result.Count < PiAfCatalogReader.MaxNodesPerLevel && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var template = hasTemplate ? reader["TemplateName"] as string : null;
-            var element = reader["ElementName"] as string ?? string.Empty;
-            var attribute = reader["AttributeName"] as string ?? string.Empty;
-            var uom = reader["Uom"] as string;
-            var dataType = reader["DataType"] as string;
-            var elementId = hasElementId ? reader["ElementId"] : null;
+            row.Load(reader);
+            var element = row.Text("ElementName") ?? string.Empty;
+            var attribute = row.Text("AttributeName") ?? string.Empty;
 
-            if (attribute.Length == 0 || !seen.Add(attribute))
+            if (attribute.Length == 0 || seen.Contains(attribute))
             {
                 continue;
             }
 
+            if (result.Count >= PiAfCatalogReader.MaxNodesPerLevel)
+            {
+                truncated = true;
+                break;
+            }
+
+            seen.Add(attribute);
+            var elementId = row.Value("ElementId");
             var address = $"{element}|{attribute}";
             result.Add(new SourceEntityDescriptor(
                 address,
-                Chain(template, element, attribute),
+                Chain(row.Text("TemplateName"), element, attribute),
                 address,
-                uom,
-                dataType,
-                elementId is null or DBNull ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture),
+                row.Text("Uom"),
+                row.Text("DataType"),
+                elementId is null ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture),
                 SourceCatalogKinds.Attribute));
+        }
+
+        if (truncated)
+        {
+            result.Add(PiAfCatalogReader.TruncatedMarker(result.Count));
         }
 
         return result;
     }
 
-    private static bool HasColumn(DbDataReader reader, string name)
-        => Enumerable.Range(0, reader.FieldCount)
-            .Any(i => string.Equals(reader.GetName(i), name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Рядки переліку елементів шаблону → імена (кожне раз), усі — без стелі.</summary>
+    public static async Task<IReadOnlyList<string>> ReadTemplateElementsAsync(DbDataReader reader, CancellationToken ct)
+    {
+        var page = await ReadTemplateElementPageAsync(reader, int.MaxValue, ct).ConfigureAwait(false);
+        return [.. page.Names.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Рядок результату каталогу: читається ЦІЛИМ у порядку колонок (<see cref="DbDataReader.GetValues"/>), колонки
+    /// шукаються за іменем.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Під <see cref="CommandBehavior.SequentialAccess"/> назад не можна: звернення за іменем у «своєму» порядку
+    /// ламало весь вузол, коли перевизначений адміністратором запит віддавав колонки в іншому порядку (огляд #1089).
+    /// </remarks>
+    private sealed class CatalogRow
+    {
+        private readonly Dictionary<string, int> ordinals = new(StringComparer.OrdinalIgnoreCase);
+        private readonly object[] values;
+
+        public CatalogRow(DbDataReader reader)
+        {
+            for (var i = 0; i < reader.FieldCount; i++)
+            {
+                ordinals.TryAdd(reader.GetName(i), i);
+            }
+
+            values = new object[reader.FieldCount];
+        }
+
+        public void Require(string column)
+        {
+            if (!ordinals.ContainsKey(column))
+            {
+                throw new InvalidOperationException($"Запит каталогу PI SQL Client не дав колонки {column}.");
+            }
+        }
+
+        public void Load(DbDataReader reader) => reader.GetValues(values);
+
+        public object? Value(string column)
+            => ordinals.TryGetValue(column, out var i) && values[i] is not DBNull ? values[i] : null;
+
+        public string? Text(string column) => Value(column) as string;
+    }
 }

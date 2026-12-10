@@ -165,6 +165,8 @@ public sealed partial class PiSqlClientDataSource(
 
         // ⛔ source-test-hang: каталог — це й перевірка з'єднання: завжди НОВЕ з'єднання, а не вільне з оренди —
         // перевірка має перевіряти мережу зараз, а не сокет, відкритий до обриву.
+        // ✎ fx-source-test-orphans AC-3: DiscoverAsync PI SQL Client кличе лише перевірка з'єднання; перегляд каталогу
+        // іде BrowseAsync/AttributesAsync (PiAfCatalogReader бере їх для IHierarchicalCatalogSource) з'єднанням з оренди.
         return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct, fresh: true)
             .ConfigureAwait(false);
     }

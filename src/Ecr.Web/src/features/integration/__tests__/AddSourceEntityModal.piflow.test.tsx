@@ -14,7 +14,8 @@ import { sourceEntityKind, sourceEntityLabel } from '@/features/integration/sour
  *
  * Мутаційні докази (2026-12-09, worktree, кожна окремо, відкат): М1 — панель «Вибрано» перенести під список → червоніє
  * «Вибрано угорі»; М2 — `search: ''` замість `search` у `CatalogLevel` → червоніє «пошук»; М3 — `isChoosable` повертає
- * `true` для атрибута шаблону → червоніє «атрибут шаблону — лише довідка».
+ * `true` для атрибута шаблону → червоніє «атрибут шаблону — лише довідка»; М4 (2026-12-10, огляд #1092) — `entityPath:
+ * item.path` замість `collectionPath(item.path)` → червоніє «елемент із навігаційним шляхом ?element=…».
  */
 
 const Root = [
@@ -32,12 +33,19 @@ const Element = [
   { code: '0001|Region', displayName: 'PermitMetaDataArea › 0001 › Region', path: '0001|Region', kind: 'Attribute', dataType: 'String', unitSymbol: null },
 ];
 
+/** Вузол шаблону з ID елемента (огляд #1089): шлях елемента — навігаційний токен `?element=<GUID>`. */
+const TemplateById = [
+  { code: '0001', displayName: 'PermitMetaDataArea › 0001', path: '?element=6f1c2a9e-0000-4000-8000-000000000001', kind: 'Element', dataType: 'Element', unitSymbol: null },
+];
+
 let searches: string[] = [];
 let posted: unknown[] = [];
+let templateLevel: readonly (typeof Template)[number][] = Template;
 
 function stub(): void {
   searches = [];
   posted = [];
+  templateLevel = Template;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,7 +58,7 @@ function stub(): void {
       const path = url.searchParams.get('path') ?? '';
       const search = url.searchParams.get('search') ?? '';
       searches.push(search);
-      const level = path === '' ? Root : path.startsWith('?template=') ? Template : Element;
+      const level = path === '' ? Root : path.startsWith('?template=') ? templateLevel : Element;
       const items = level.filter((item) => item.displayName.toLowerCase().includes(search.toLowerCase()));
 
       return new Response(JSON.stringify({ items, nextCursor: null }), {
@@ -89,7 +97,7 @@ describe('PI-FLOW-A: Add collection entity — випадки колеги лю�
     // Атрибут шаблону — лише довідка: «Вибрати» немає (Q2: атрибут не ходить сам).
     const templateAttribute = await row(dialog, 'PermitMetaDataArea|Name_En');
     expect(within(templateAttribute).queryByRole('button', { name: /sources\.catalogChoose/ })).toBeNull();
-    expect(within(templateAttribute).getByText(/piflow\.notChoosable/)).toBeTruthy();
+    expect(within(templateAttribute).getByText(/piflow\.addTemplateFirst/)).toBeTruthy();
 
     fireEvent.click(within(await row(dialog, '0001')).getByRole('button', { name: /sources\.catalogOpenLevel/ }));
     const attribute = await row(dialog, '0001|Name_En');
@@ -111,8 +119,28 @@ describe('PI-FLOW-A: Add collection entity — випадки колеги лю�
       code: '0001|Name_En',
       displayName: 'PermitMetaDataArea › 0001 › Name_En',
       entityPath: '0001|Name_En',
+      kind: 'Attribute',
       sourceKind: 'External',
     });
+  });
+
+  it('елемент із навігаційним шляхом ?element=… зберігається без entityPath — адреса збору його код (огляд #1092)', async () => {
+    stub();
+    templateLevel = TemplateById;
+    renderWithQuery(<AddSourceEntityModal dataSourceId={2} sourceName="PI_AIR" opened onClose={() => undefined} />);
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(await row(dialog, 'PermitMetaDataArea')).getByRole('button', { name: /sources\.catalogOpenLevel/ }));
+    fireEvent.click(within(await row(dialog, '0001')).getByRole('button', { name: /sources\.catalogChoose/ }));
+
+    const chosen = dialog.querySelector<HTMLElement>('[data-entity-chosen]') as HTMLElement;
+    await waitFor(() => expect(chosen.getAttribute('data-entity-chosen')).toBe('0001'));
+    // Токен з GUID людині не показується: це не адреса.
+    expect(chosen.textContent).not.toContain('?element=');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /sources\.addEntity$|⟦sources\.addEntity⟧/ }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ code: '0001', entityPath: null, kind: 'Element' });
   });
 
   it('пошук іде на сервер у межах відкритого рівня', async () => {

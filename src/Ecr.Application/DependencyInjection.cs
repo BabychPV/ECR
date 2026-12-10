@@ -641,6 +641,7 @@ public static class DependencyInjection
 
         // ФВ-13.11: сутність збору заводиться з вебу; прив'язка до довідника (ФВ-8.11).
         services.AddScoped<Sources.CreateSourceEntityHandler>();
+        services.AddScoped<Sources.ReclassifySourceEntitiesHandler>(); // AC-R: перенесення наявних на види D-597.
         services.AddScoped<Sources.BindSourceEntityRegistryHandler>();
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
 

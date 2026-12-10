@@ -84,6 +84,31 @@ public sealed class CollectionJobSourceEventsTests(SqlServerFixture sql)
             Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
 
+    /// <summary>
+    /// Огляд #1092: прогін без адрес (<c>NothingRead</c>) фіксує розклад, але watermark не рухає.
+    /// Мутація: у <c>CollectionJob</c> передати <c>to</c> замість <c>null</c> за <c>NothingRead</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "HSE301-A5b")]
+    public async Task Прогін_без_адрес_фіксує_розклад_без_watermark()
+    {
+        await using var db = sql.CreateContext();
+        var entityId = await ArrangeAsync(db, withEventMap: false);
+        var runner = Substitute.For<ICollectionRunner>();
+        runner.RunAsync(entityId, Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<IJobProgress>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new CollectionRunSummary(ci.ArgAt<DateTime>(1), 0, NothingRead: true));
+        var job = NewJob(runner, db, Substitute.For<IBackgroundJobScheduler>());
+
+        await job.ExecuteAsync(new CollectionJobRequest(entityId, null, null), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        await using var read = sql.CreateContext();
+        var schedule = await read.CollectionSchedules.AsNoTracking().SingleAsync(s => s.SourceEntityId == entityId);
+        Assert.Equal(Now, schedule.LastRunAt);
+        Assert.Null(schedule.Watermark);
+    }
+
     private static CollectionJob NewJob(ICollectionRunner runner, EcrDbContext db, IBackgroundJobScheduler jobs)
         => new(
             runner,

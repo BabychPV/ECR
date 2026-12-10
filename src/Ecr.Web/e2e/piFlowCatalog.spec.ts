@@ -24,6 +24,7 @@ const Root = [
   { code: 'HSE_401_Air', displayName: 'HSE_401_Air', path: null, kind: 'EventTemplate', dataType: null, unitSymbol: null },
 ];
 const Template = [
+  { code: '?truncated', displayName: '17', path: null, kind: 'Truncated', dataType: null, unitSymbol: null },
   { code: 'PermitMetaDataArea|Name_En', displayName: 'PermitMetaDataArea › Name_En', path: null, kind: 'TemplateAttribute', dataType: 'String', unitSymbol: null },
   { code: 'PermitMetaDataArea|Region', displayName: 'PermitMetaDataArea › Region', path: null, kind: 'TemplateAttribute', dataType: 'String', unitSymbol: null },
   ...Array.from({ length: 15 }, (_, i) => {
@@ -76,7 +77,13 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
       const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-add-entity-save]') });
       await expect(dialog.locator('[data-catalog-item="PermitMetaDataArea"]')).toHaveAttribute('data-catalog-kind', 'ElementTemplate');
       await dialog.locator('[data-catalog-item="PermitMetaDataArea"]').getByRole('button', { name: 'Open' }).click();
-      await expect(dialog.locator('[data-catalog-item="PermitMetaDataArea|Name_En"] [data-catalog-not-choosable]')).toBeVisible();
+      // Атрибут шаблону без сутності-шаблону в з'єднанні: «Choose» немає, є примітка «спершу додайте шаблон».
+      const templateAttribute = dialog.locator('[data-catalog-item="PermitMetaDataArea|Name_En"]');
+      await expect(templateAttribute.locator('[data-catalog-not-choosable][data-catalog-needs-template]')).toBeVisible();
+      await expect(templateAttribute.getByRole('button', { name: 'Choose' })).toHaveCount(0);
+      // Маркер «показано перші N» — рядок без кнопок.
+      await expect(dialog.locator('[data-catalog-truncated]')).toBeVisible();
+      await expect(dialog.locator('[data-catalog-truncated] button')).toHaveCount(0);
 
       // Пошук — на сервер, у межах відкритого рівня.
       await dialog.getByRole('textbox', { name: 'Search in this level' }).fill('0001');

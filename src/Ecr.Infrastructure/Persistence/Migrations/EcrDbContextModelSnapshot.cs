@@ -5510,8 +5510,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<byte>("Kind")
+                        .HasColumnType("tinyint");
+
                     b.Property<byte>("OnMissingInSource")
                         .HasColumnType("tinyint");
+
+                    b.Property<int?>("OwnerEntityId")
+                        .HasColumnType("int");
 
                     b.Property<int?>("RegistryDefId")
                         .HasColumnType("int");
@@ -5534,17 +5540,21 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DataSourceId", "Code")
-                        .IsUnique()
-                        .HasDatabaseName("UQ_SourceEntity");
-
                     b.HasIndex("DataSourceId", "RegistryDefId")
                         .IsUnique()
                         .HasDatabaseName("UQ_SourceEntity_Registry")
                         .HasFilter("[RegistryDefId] IS NOT NULL");
 
+                    b.HasIndex("DataSourceId", "Kind", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SourceEntity");
+
+                    b.HasIndex(new[] { "OwnerEntityId" }, "IX_SourceEntity_OwnerEntityId");
+
                     b.ToTable("SourceEntity", "ext", t =>
                         {
+                            t.HasCheckConstraint("CK_SE_Kind", "[Kind] BETWEEN 0 AND 7");
+
                             t.HasCheckConstraint("CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)");
                         });
                 });
@@ -9297,6 +9307,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_SE_DataSource");
+
+                    b.HasOne("Ecr.Domain.Entities.External.SourceEntity", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerEntityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_SE_Owner");
 
                     b.HasOne("Ecr.Domain.Entities.Configuration.RegistryDef", null)
                         .WithMany()

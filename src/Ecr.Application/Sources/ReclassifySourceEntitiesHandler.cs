@@ -1,0 +1,344 @@
+// src/Ecr.Application/Sources/ReclassifySourceEntitiesHandler.cs
+using Ecr.Application.Common;
+using Ecr.Application.Integration;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Sources;
+
+/// <summary>
+/// Перенесення наявних сутностей збору на види <c>D-597</c> (DESIGN-PI-FLOW §1 «Перенесення наявних», AC-R).
+/// Право <c>Integration.Manage</c>. Типово — пробний прогін: звіт без змін; <c>apply</c> — запис однією транзакцією
+/// з журналом структурних змін на кожен перекласифікований рядок.
+/// </summary>
+/// <remarks>
+/// ⛔ Чіпає лише рядки з <see cref="SourceEntityKind.Element"/> (типовий вид наявних рядків після міграції); уже
+/// класифіковані рядки не змінюються ніколи. Нових рядків-власників не створює (паритет кількості рядків).
+/// <para>Правила, по черзі:</para>
+/// <list type="number">
+/// <item>рядок у <c>ext.SourceEventMap</c> → <see cref="SourceEntityKind.EventTemplate"/>;</item>
+/// <item>PiSqlClient і код <c>x|y</c>: <c>x</c> — шаблон елементів у корені каталогу →
+/// <see cref="SourceEntityKind.TemplateAttribute"/> (власник — наявний рядок шаблону <c>x</c> або <c>null</c>);
+/// інакше → <see cref="SourceEntityKind.Attribute"/> (власник — наявний елемент <c>x</c> або <c>null</c>);
+/// каталог не прочитався — рядок лишається, причина <see cref="ReasonCatalogUnavailable"/>;</item>
+/// <item>PI Web API <c>\\…|attr</c>, Sql та решта → лишається <see cref="SourceEntityKind.Element"/>.</item>
+/// </list>
+/// Цільова пара (вид, код) уже зайнята в з'єднанні (<c>UQ_SourceEntity</c>) — рядок пропускається з
+/// причиною <see cref="ReasonConflict"/>.
+/// <para>
+/// ✎ L-рев'ю #1092: зворотний хід (<c>revert</c>) — кожен рядок з'єднання, що не <see cref="SourceEntityKind.Element"/>,
+/// повертається в <see cref="SourceEntityKind.Element"/> без власника (причина <see cref="ReasonRevert"/>); пара
+/// (<c>Element</c>, код) уже зайнята — рядок лишається, причина <see cref="ReasonConflict"/>. Так само пробний прогін,
+/// доки не <c>apply</c>.
+/// </para>
+/// </remarks>
+public sealed class ReclassifySourceEntitiesHandler(
+    ICollectionStore sources,
+    IDataSourceStore dataSources,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock,
+    ISourceCatalogReader catalog,
+    SourceCatalogPolicy catalogPolicy)
+{
+    /// <summary>Операція в журналі структурних змін (<c>ФВ-12.10</c>).</summary>
+    public const string AuditOperation = "ReclassifySourceEntity";
+
+    /// <summary>Ключ причини в журналі структурних змін.</summary>
+    public const string AuditReasonKey = "integrationAudit.sourceEntityReclassified";
+
+    /// <summary>Причина: рядок використано в <c>ext.SourceEventMap</c>.</summary>
+    public const string ReasonEventMap = "eventMap";
+
+    /// <summary>Причина: <c>x</c> у <c>x|y</c> — шаблон елементів каталогу.</summary>
+    public const string ReasonElementTemplate = "elementTemplate";
+
+    /// <summary>Причина: <c>x</c> у <c>x|y</c> — не шаблон, отже елемент.</summary>
+    public const string ReasonElementAttribute = "elementAttribute";
+
+    /// <summary>Причина: правила не стосуються — рядок лишається елементом.</summary>
+    public const string ReasonStaysElement = "staysElement";
+
+    /// <summary>Причина: каталог джерела не прочитався — рядок не змінено.</summary>
+    public const string ReasonCatalogUnavailable = "catalogUnavailable";
+
+    /// <summary>Причина: цільова пара (вид, код) уже зайнята — рядок не змінено.</summary>
+    public const string ReasonConflict = "conflict";
+
+    /// <summary>Причина: зворотний хід — рядок повертається у вид <c>Element</c> без власника.</summary>
+    public const string ReasonRevert = "revert";
+
+    /// <summary>Будує звіт і, якщо <paramref name="apply"/>, записує перекласифікацію.</summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="apply"><c>false</c> — лише звіт; <c>true</c> — запис.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.NotFoundException">З'єднання немає.</exception>
+    public Task<SourceEntityReclassifyReport> HandleAsync(int dataSourceId, bool apply, CancellationToken ct)
+        => HandleAsync(dataSourceId, apply, revert: false, ct);
+
+    /// <summary>
+    /// Будує звіт перекласифікації або (<paramref name="revert"/>) зворотного ходу і, якщо <paramref name="apply"/>,
+    /// записує його.
+    /// </summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="apply"><c>false</c> — лише звіт; <c>true</c> — запис.</param>
+    /// <param name="revert"><c>true</c> — повернути всі рядки не-<c>Element</c> у <c>Element</c> без власника.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.NotFoundException">З'єднання немає.</exception>
+    public async Task<SourceEntityReclassifyReport> HandleAsync(
+        int dataSourceId, bool apply, bool revert, CancellationToken ct)
+    {
+        await PermissionCheck
+            .RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct)
+            .ConfigureAwait(false);
+
+        var dataSource = await ListDataSourcesHandler.FindAsync(dataSources, dataSourceId, ct).ConfigureAwait(false);
+
+        var all = await sources.ListSourceEntitiesForReclassifyAsync(dataSource.Id, ct).ConfigureAwait(false);
+
+        if (revert)
+        {
+            var (revertItems, revertChanges) = PlanRevert(all);
+            await WriteAsync(dataSource, apply, revertChanges, ct).ConfigureAwait(false);
+
+            return new SourceEntityReclassifyReport(dataSource.Id, apply && revertChanges.Count > 0, revertItems);
+        }
+        var eventMapped = (await sources.ListEventMappedSourceEntityIdsAsync(dataSource.Id, ct).ConfigureAwait(false))
+            .ToHashSet();
+
+        var candidates = all.Where(e => e.Kind == SourceEntityKind.Element).ToList();
+
+        var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient
+                           && candidates.Any(e => !eventMapped.Contains(e.Id) && OwnerCode(e.Code) is not null);
+        var (templates, ambiguous) = needsCatalog
+            ? await TemplatesAsync(dataSource.Id, ct).ConfigureAwait(false)
+            : (null, null);
+
+        // Зайняті пари (вид, код) — з усіх рядків з'єднання, далі поповнюються цілями цього ж прогону.
+        var taken = all.Select(e => (e.Kind, e.Code)).ToHashSet();
+
+        var plan = new List<(SourceEntity Entity, SourceEntityKind To, string Reason)>();
+        foreach (var entity in candidates)
+        {
+            var (to, reason) = Decide(entity, dataSource.Transport, eventMapped, templates, ambiguous);
+            plan.Add((entity, to, reason));
+        }
+
+        // Елементи, що лишаються елементами, — можливі власники атрибутів; шаблони — наявні рядки шаблонів.
+        var elementOwners = plan
+            .Where(p => p.To == SourceEntityKind.Element)
+            .GroupBy(p => p.Entity.Code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Entity.Id, StringComparer.Ordinal);
+        var templateOwners = all
+            .Where(e => e.Kind == SourceEntityKind.ElementTemplate)
+            .GroupBy(e => e.Code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+
+        var items = new List<SourceEntityReclassifyItem>(plan.Count);
+        var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
+        foreach (var (entity, to, reason) in plan)
+        {
+            if (to == SourceEntityKind.Element)
+            {
+                items.Add(new(entity.Id, entity.Code, entity.Kind, entity.Kind, entity.OwnerEntityId, reason));
+                continue;
+            }
+
+            if (!taken.Add((to, entity.Code)))
+            {
+                items.Add(new(entity.Id, entity.Code, entity.Kind, entity.Kind, entity.OwnerEntityId, ReasonConflict));
+                continue;
+            }
+
+            var ownerCode = OwnerCode(entity.Code);
+            int? owner = to switch
+            {
+                SourceEntityKind.TemplateAttribute when ownerCode is not null
+                    && templateOwners.TryGetValue(ownerCode, out var t) => t,
+                SourceEntityKind.Attribute when ownerCode is not null
+                    && elementOwners.TryGetValue(ownerCode, out var el) => el,
+                _ => null,
+            };
+
+            items.Add(new(entity.Id, entity.Code, entity.Kind, to, owner, reason));
+            changes.Add((entity, to, owner));
+        }
+
+        await WriteAsync(dataSource, apply, changes, ct).ConfigureAwait(false);
+
+        return new SourceEntityReclassifyReport(dataSource.Id, apply && changes.Count > 0, items);
+    }
+
+    /// <summary>
+    /// План зворотного ходу: кожен рядок не-<c>Element</c> → <c>Element</c> без власника; пара (<c>Element</c>, код)
+    /// уже зайнята (наявним рядком чи ціллю цього ж прогону) — <see cref="ReasonConflict"/>, рядок не змінюється.
+    /// </summary>
+    /// <param name="all">Усі рядки з'єднання.</param>
+    private static (List<SourceEntityReclassifyItem> Items, List<(SourceEntity Entity, SourceEntityKind To, int? Owner)> Changes)
+        PlanRevert(IReadOnlyList<SourceEntity> all)
+    {
+        var takenElements = all
+            .Where(e => e.Kind == SourceEntityKind.Element)
+            .Select(e => e.Code)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var items = new List<SourceEntityReclassifyItem>();
+        var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
+        foreach (var entity in all.Where(e => e.Kind != SourceEntityKind.Element).OrderBy(e => e.Id))
+        {
+            if (!takenElements.Add(entity.Code))
+            {
+                items.Add(new(entity.Id, entity.Code, entity.Kind, entity.Kind, entity.OwnerEntityId, ReasonConflict));
+                continue;
+            }
+
+            items.Add(new(entity.Id, entity.Code, entity.Kind, SourceEntityKind.Element, null, ReasonRevert));
+            changes.Add((entity, SourceEntityKind.Element, null));
+        }
+
+        return (items, changes);
+    }
+
+    /// <summary>Записує зміни однією транзакцією з журналом (лише коли <paramref name="apply"/> і є що писати).</summary>
+    private async Task WriteAsync(
+        DataSource dataSource,
+        bool apply,
+        List<(SourceEntity Entity, SourceEntityKind To, int? Owner)> changes,
+        CancellationToken ct)
+    {
+        if (apply && changes.Count > 0)
+        {
+            // ФВ-12.10: кожен перекласифікований рядок — запис ДО/ПІСЛЯ в журналі, в одній транзакції зі зміною.
+            await uow.ExecuteInTransactionAsync(async innerCt =>
+            {
+                foreach (var (entity, to, owner) in changes)
+                {
+                    var before = IntegrationConfigAudit.Snapshot(entity);
+                    var from = entity.Kind;
+                    entity.Classify(to, owner);
+                    await sources.SaveSourceEntityAsync(entity, innerCt).ConfigureAwait(false);
+
+                    await IntegrationConfigAudit.WriteAsync(
+                            audit, clock, currentUser, IntegrationConfigAudit.SourceEntityType, entity.Id, AuditOperation,
+                            before, IntegrationConfigAudit.Snapshot(entity),
+                            IntegrationConfigAudit.Reason(
+                                AuditReasonKey, ("entity", entity.Code), ("from", from.ToString()), ("to", to.ToString()),
+                                ("connection", dataSource.Code)),
+                            innerCt)
+                        .ConfigureAwait(false);
+                }
+            }, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Вид-ціль і причина для рядка <see cref="SourceEntityKind.Element"/>.</summary>
+    private static (SourceEntityKind To, string Reason) Decide(
+        SourceEntity entity,
+        ExternalTransport transport,
+        HashSet<int> eventMapped,
+        HashSet<string>? templates,
+        HashSet<string>? ambiguous)
+    {
+        if (eventMapped.Contains(entity.Id))
+        {
+            return (SourceEntityKind.EventTemplate, ReasonEventMap);
+        }
+
+        if (transport != ExternalTransport.PiSqlClient || OwnerCode(entity.Code) is not { } owner)
+        {
+            return (SourceEntityKind.Element, ReasonStaysElement);
+        }
+
+        if (templates is null)
+        {
+            return (SourceEntityKind.Element, ReasonCatalogUnavailable);
+        }
+
+        // ⛔ Самоогляд #1092: є і шаблон, і елемент з іменем `x` (напр. `Constant_El_V`) — `x|y` міг означати атрибут
+        // ОДНОГО елемента; атрибут шаблону розгорнувся б на всі його елементи. Не вгадуємо — лишаємо як є.
+        if (ambiguous is not null && ambiguous.Contains(owner))
+        {
+            return (SourceEntityKind.Element, ReasonConflict);
+        }
+
+        return templates.Contains(owner)
+            ? (SourceEntityKind.TemplateAttribute, ReasonElementTemplate)
+            : (SourceEntityKind.Attribute, ReasonElementAttribute);
+    }
+
+    /// <summary><c>x</c> у коді <c>x|y</c> (обидві частини непорожні); інакше <c>null</c>.</summary>
+    private static string? OwnerCode(string code)
+    {
+        var bar = code.IndexOf('|', StringComparison.Ordinal);
+
+        return bar > 0 && bar < code.Length - 1 ? code[..bar] : null;
+    }
+
+    /// <summary>
+    /// Імена шаблонів елементів у корені каталогу; <c>null</c> — каталог не прочитався (відмова, межа очікування
+    /// або порожній корінь — «не знаємо», а не «шаблонів немає»: інакше кожен <c>x|y</c> став би атрибутом елемента).
+    /// </summary>
+    /// <returns>Шаблони і неоднозначні імена (є і шаблон, і елемент кореня з тим самим іменем).</returns>
+    private async Task<(HashSet<string>? Templates, HashSet<string>? Ambiguous)> TemplatesAsync(
+        int dataSourceId, CancellationToken ct)
+    {
+        using var deadline = catalogPolicy.StartDeadline();
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+
+        try
+        {
+            var root = await catalog.BrowseAsync(dataSourceId, null, bounded.Token).ConfigureAwait(false);
+            if (root.Count == 0)
+            {
+                return (null, null);
+            }
+
+            var templates = root
+                .Where(i => string.Equals(i.Kind, SourceCatalogKinds.ElementTemplate, StringComparison.Ordinal))
+                .Select(i => i.Code)
+                .ToHashSet(StringComparer.Ordinal);
+            var ambiguous = root
+                .Where(i => (i.Kind is null || string.Equals(i.Kind, SourceCatalogKinds.Element, StringComparison.Ordinal))
+                            && templates.Contains(i.Code))
+                .Select(i => i.Code)
+                .ToHashSet(StringComparer.Ordinal);
+
+            return (templates, ambiguous);
+        }
+
+        // ⚠ Будь-яка відмова читання — «каталог недоступний»; скасування самого запиту не ковтається.
+#pragma warning disable CA1031 // Відмова чужої системи — це причина в звіті, а не збій команди.
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            return (null, null);
+        }
+    }
+}
+
+/// <summary>Звіт перекласифікації сутностей збору (AC-R).</summary>
+/// <param name="DataSourceId">З'єднання.</param>
+/// <param name="Applied"><c>true</c> — зміни записано; <c>false</c> — пробний прогін або змінювати нічого.</param>
+/// <param name="Items">
+/// Кожен рядок виду <c>Element</c> (зворотний хід — кожен рядок не-<c>Element</c>): що з ним стало б (чи стало).
+/// </param>
+public sealed record SourceEntityReclassifyReport(
+    int DataSourceId, bool Applied, IReadOnlyList<SourceEntityReclassifyItem> Items);
+
+/// <summary>Рядок звіту перекласифікації.</summary>
+/// <param name="Id">Сутність збору.</param>
+/// <param name="Code">Код у джерелі.</param>
+/// <param name="FromKind">Вид до.</param>
+/// <param name="ToKind">Вид після (дорівнює <paramref name="FromKind"/> — рядок не змінюється).</param>
+/// <param name="OwnerEntityId">Власник після; <c>null</c> — без власника.</param>
+/// <param name="Reason">
+/// <c>eventMap</c>, <c>elementTemplate</c>, <c>elementAttribute</c>, <c>staysElement</c>, <c>catalogUnavailable</c>,
+/// <c>conflict</c>, <c>revert</c>.
+/// </param>
+public sealed record SourceEntityReclassifyItem(
+    int Id, string Code, SourceEntityKind FromKind, SourceEntityKind ToKind, int? OwnerEntityId, string Reason);

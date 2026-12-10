@@ -73,8 +73,20 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
             "CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)"));
 
-        builder.HasIndex(x => new { x.DataSourceId, x.Code })
+        // D-597: вид сутності. ⚠ Типове значення 0 (Element) = CLR-умовчання: EF кладе DEFAULT у AddColumn сам, наявні
+        // рядки стають Element і читаються як раніше (перенесення — командою зі звітом, DESIGN-PI-FLOW §1).
+        builder.Property(x => x.Kind).HasColumnType("tinyint");
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_Kind", "[Kind] BETWEEN 0 AND 7"));
+
+        // Унікальність — у межах виду: шаблон і вʼюха можуть мати однакове ім'я (напр. `Constant_El_V`).
+        builder.HasIndex(x => new { x.DataSourceId, x.Kind, x.Code })
                .IsUnique().HasDatabaseName("UQ_SourceEntity");
+
+        // Власник — та сама таблиця; поведінка видалення — Restrict для всіх ключів (EcrDbContext, DeleteBehaviorTests).
+        builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.OwnerEntityId)
+               .HasConstraintName("FK_SE_Owner");
+        builder.HasIndex(x => x.OwnerEntityId, "IX_SourceEntity_OwnerEntityId");
 
         // AN-34 L4-01: один довідник - одна сутність у з'єднанні. Зв'язки синку
         // (dic.RegistryExternalKey) беруться за (DataSourceId, RegistryDefId) без

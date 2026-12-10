@@ -147,7 +147,9 @@ public sealed class PiAfCatalogReaderTests
 
         var result = await world.Reader.BrowseAsync(DataSourceId, @"Root\Line1", CancellationToken.None);
 
-        Assert.Equal(PiAfCatalogReader.MaxNodesPerLevel, result.Count);
+        // ✎ Огляд #1089: понад стелю — ще одна позиція-позначка «обрізано» останньою.
+        Assert.Equal(PiAfCatalogReader.MaxNodesPerLevel + 1, result.Count);
+        Assert.Equal(SourceCatalogKinds.Truncated, result[^1].Kind);
     }
 
     [Fact]

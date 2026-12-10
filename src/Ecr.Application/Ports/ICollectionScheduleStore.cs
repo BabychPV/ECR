@@ -94,13 +94,15 @@ public interface ICollectionScheduleStore
 /// Хто master для даних сутності; <see cref="RegistrySourceKind.Local"/> — власна
 /// форма ECR, розкладу для неї бути не може (ФВ-12.8).
 /// </param>
+/// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 public sealed record SourceEntityScheduling(
     string Code,
     string? Name,
     int? ScheduleId,
     int DataSourceId,
     string DataSourceCode,
-    RegistrySourceKind SourceKind);
+    RegistrySourceKind SourceKind,
+    SourceEntityKind EntityKind = SourceEntityKind.Element);
 
 /// <summary>Розклад збору разом із сутністю джерела, якій він належить.</summary>
 /// <param name="Schedule">Сам розклад.</param>
@@ -112,10 +114,12 @@ public sealed record SourceEntityScheduling(
 /// Хто master для даних сутності; <see cref="RegistrySourceKind.Local"/> — власна
 /// форма ECR, увімкнути розклад для неї не можна (ФВ-12.8).
 /// </param>
+/// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 public sealed record ScheduledSourceEntity(
     CollectionSchedule Schedule,
     string SourceEntityCode,
     string? SourceEntityName,
     int DataSourceId,
     string DataSourceCode,
-    RegistrySourceKind SourceKind);
+    RegistrySourceKind SourceKind,
+    SourceEntityKind EntityKind = SourceEntityKind.Element);
