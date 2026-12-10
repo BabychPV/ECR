@@ -123,6 +123,8 @@ describe('AppLayout — навбар прогріває маршрут за на
       expect(
         fetchMock.mock.calls.slice(callsBeforeHover).some((call) => String(call[0]).includes('/api/v1/templates')),
       ).toBe(true),
+      // Під навантаженням (повний набір) ланцюжок лінивих import() довший за типові 1000 мс waitFor.
+      { timeout: 10_000 },
     );
 
     // Той самий hover прогріває й код-чанк `TemplatesPage` (fire-and-forget)
