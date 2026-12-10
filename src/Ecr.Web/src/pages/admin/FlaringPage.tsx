@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
 import { fetchCalcSubjectExport, listCalcSubjects, previousMonthKey, type CalcSubject } from '@/features/calcSubjects/api';
 import { CalcSubjectPanel } from '@/features/calcSubjects/CalcSubjectPanel';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
@@ -41,6 +42,8 @@ export function FlaringPage(): JSX.Element {
     onSuccess: (file, periodKey) => saveBlob(file.blob, file.fileName ?? `flaring-${String(periodKey)}.xlsx`),
     onError: showApiError,
   });
+
+  const exportLoading = usePendingLoading(exportAll.isPending);
 
   const query = (params.get('q') ?? '').trim().toLowerCase();
   const state = params.get('state');
@@ -126,7 +129,7 @@ export function FlaringPage(): JSX.Element {
             <PeriodPicker value={exportPeriod} onChange={setExportPeriod} label={t('flaring.exportPeriod')} id="flaring-export-period" />
             <Button
               variant="default"
-              loading={exportAll.isPending}
+              loading={exportLoading}
               disabled={exportPeriod === null}
               data-testid="flaring-export-all"
               onClick={() => {

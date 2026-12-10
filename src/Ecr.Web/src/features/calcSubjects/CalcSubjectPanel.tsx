@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { JobStatus } from '@/api/types';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
 import { jobRefetchInterval, outcomeOf } from '@/features/workflow/jobFollow';
 import { formatDateTime, formatDecimal, formatPeriodKey } from '@/shared/format';
@@ -117,6 +118,8 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
     onError: showApiError,
   });
 
+  const runLoading = usePendingLoading(run.isPending);
+  const exportLoading = usePendingLoading(exportFile.isPending);
   const busy = run.isPending || outcome === 'running';
   const runDisabledReason = !canRun ? t('flaring.noRunRight') : busy ? t('flaring.running') : null;
 
@@ -218,7 +221,7 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
           <Tooltip label={runDisabledReason ?? ''} disabled={runDisabledReason === null} multiline w={240}>
             <Button
               disabled={runDisabledReason !== null || newPeriod === null}
-              loading={run.isPending}
+              loading={runLoading}
               data-testid="flaring-run"
               onClick={() => {
                 if (newPeriod !== null && !run.isPending) run.mutate(newPeriod);
@@ -264,7 +267,7 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
             <Button
               variant="default"
               size="xs"
-              loading={exportFile.isPending}
+              loading={exportLoading}
               disabled={shown.lastRunId === null}
               data-testid="flaring-export-subject"
               onClick={() => {
