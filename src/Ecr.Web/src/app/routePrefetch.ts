@@ -159,6 +159,11 @@ const GasCompositionPageLoader = async () => ({
 });
 export const GasCompositionPage = lazy(GasCompositionPageLoader);
 
+const FlaringPageLoader = async () => ({
+  default: (await import('@/pages/admin/FlaringPage')).FlaringPage,
+});
+export const FlaringPage = lazy(FlaringPageLoader);
+
 const ConsistencyIssuesPageLoader = async () => ({
   default: (await import('@/pages/admin/ConsistencyIssuesPage')).ConsistencyIssuesPage,
 });
@@ -221,6 +226,7 @@ const routeChunkLoaders: Partial<Record<string, () => Promise<unknown>>> = {
   [routes.adminReportDatasets.id]: ReportDatasetsPageLoader,
   [routes.adminReportDataset.id]: ReportDatasetEditorPageLoader,
   [routes.adminGasComposition.id]: GasCompositionPageLoader,
+  [routes.adminFlaring.id]: FlaringPageLoader,
   [routes.adminConsistency.id]: ConsistencyIssuesPageLoader,
   [routes.adminUiStrings.id]: UiStringsPageLoader,
   [routes.adminHealth.id]: HealthPageLoader,

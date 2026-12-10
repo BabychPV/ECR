@@ -534,6 +534,19 @@ export const routes = {
     },
     showInNav: true,
   },
+  /** Факели — розрахунки без документа (✎ integ-flert-ui, DESIGN-pi-composition-methodology §5 L3): суб'єкт × період. */
+  adminFlaring: {
+    id: 'admin-flaring',
+    path: '/admin/flaring',
+    handle: {
+      labelKey: 'nav.flaring',
+      permission: 'Calculation.View',
+      icon: 'flaring',
+      descriptionKey: 'nav.flaring.description',
+      skeletonShape: 'table',
+    },
+    showInNav: true,
+  },
   adminSecurity: {
     id: 'admin-security',
     path: '/admin/security',
@@ -848,6 +861,8 @@ export const navGroups: readonly NavGroup[] = [
       routes.adminUnits,
       routes.adminGasComposition,
       routes.adminDependencyGraph,
+      // ✎ integ-flert-ui: «Факели» в макеті немає — у кінці групи.
+      routes.adminFlaring,
     ],
   },
   // ✎ людина 08.12: «Data pipeline, PI data і подібне це інтерфейси»; Report datasets — окрема група звітів.

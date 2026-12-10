@@ -39,6 +39,8 @@ const KindKeys: Record<string, string> = {
   IFlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
   // ✎ integ-calc-subject: прогін розрахунку без документа (суб'єкт, напр. факели FLERT_INT_SG).
   ICalcSubjectRunJob: 'jobs.kind.calcSubjectRun',
+  // ✎ integ-flert-ui (AC-4): прохід штампів складу газу — сам ставить відкриті періоди на перерахунок.
+  ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   // ✎ P-4b (D-479): вʼюхи SSRS після публікації версії шаблону — у фоні.
   IReportViewsJob: 'jobs.kind.reportViews',
   // ⛔ FP-7 (прохід «від першого обличчя» 2026-10-11): повторювані задачі реєструються КОНКРЕТНИМ
@@ -48,6 +50,7 @@ const KindKeys: Record<string, string> = {
   // CL-25 (B-11): перевірка узгодженості теж повторювана й реєструється конкретним класом
   // `ConsistencyCheckJob` — без цього рядка в ru/kz лишалося англійське запасне «Consistency check».
   ConsistencyCheckJob: 'jobs.kind.consistencyCheck',
+  CalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   FlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
   // `RecurringScheduleService` планує КОНКРЕТНИЙ `OrphanScanJob` (а не `IOrphanScanJob`).
   DatasetRangeCheckJob: 'jobs.kind.datasetRangeCheck',
