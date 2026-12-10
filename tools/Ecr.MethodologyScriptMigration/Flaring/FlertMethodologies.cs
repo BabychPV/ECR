@@ -31,7 +31,16 @@ public sealed record FlertScriptVersion(string Code, DateOnly EffectiveFrom, str
 /// <param name="Script">Ім'я версії (<see cref="FlertScriptVersion.Name"/>).</param>
 /// <param name="Sha256">SHA-256 тексту (<c>ScriptCompiler.Hash</c>, hex нижнім регістром).</param>
 /// <param name="Evidence">Доказ: місяці паритету (FlertParityTests на реальних витягах) — 0 розбіжних рядків.</param>
-public sealed record FlertParityEvidence(string Script, string Sha256, string Evidence);
+/// <param name="Months">✎ fx-calc-subject-followups AC-9: місяці звірки (<c>рррр-мм</c>); порожньо — запис старого формату.</param>
+/// <param name="Rows">✎ AC-9: скільки рядків джерела звірено (0 розбіжних); <c>null</c> — запис старого формату.</param>
+public sealed record FlertParityEvidence(string Script, string Sha256, string Evidence, IReadOnlyList<string>? Months = null, int? Rows = null)
+{
+    /// <summary>Доказ звірки для звіту провізії: місяці й рядки, а не лише прапор; старий запис без них — з попередженням.</summary>
+    public string Describe()
+        => Months is { Count: > 0 } months && Rows is { } rows
+            ? string.Create(CultureInfo.InvariantCulture, $"months {string.Join(", ", months)}, {rows} rows compared; {Evidence}")
+            : $"WARNING: manifest entry has no months/rows (old format) — re-run parity and record them; {Evidence}";
+}
 
 /// <summary>Каталогу FLERT немає чи він неповний: провізія й тести не працюють «з нічого».</summary>
 public sealed class FlertCatalogMissingException : InvalidOperationException
@@ -74,8 +83,11 @@ public sealed class FlertCatalog
     /// <summary>Тека згенерованих скриптів.</summary>
     public const string ScriptsFolder = "scripts";
 
-    private FlertCatalog(string directory, IReadOnlyList<FlertSubject> subjects, IReadOnlyList<FlertScriptVersion> versions, IReadOnlyList<FlertParityEvidence> verified)
+    private FlertCatalog(
+        string directory, IReadOnlyList<FlertSubject> subjects, IReadOnlyList<FlertScriptVersion> versions, IReadOnlyList<FlertParityEvidence> verified,
+        bool isFictional)
     {
+        IsFictional = isFictional;
         Directory = directory;
         Subjects = subjects;
         Versions = versions;
@@ -84,6 +96,12 @@ public sealed class FlertCatalog
 
     /// <summary>Тека каталогу.</summary>
     public string Directory { get; }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-followups AC-14: вигаданий каталог (<c>"fictional": true</c> у <see cref="SubjectsFile"/>, як
+    /// <c>tools/flert/example</c>) — лише для тестів: <c>flert-provision</c> поза тестами його не публікує.
+    /// </summary>
+    public bool IsFictional { get; }
 
     /// <summary>Суб'єкти в порядку каталогу.</summary>
     public IReadOnlyList<FlertSubject> Subjects { get; }
@@ -117,7 +135,8 @@ public sealed class FlertCatalog
             throw Missing(full, $"{SubjectsFile} is missing");
         }
 
-        var subjects = LoadSubjects(File.ReadAllText(subjectsPath));
+        var subjectsText = File.ReadAllText(subjectsPath);
+        var subjects = LoadSubjects(subjectsText);
         var scripts = Path.Combine(full, ScriptsFolder);
         var versions = System.IO.Directory.Exists(scripts) ? LoadVersions(scripts) : [];
         var without = subjects.Where(s => !versions.Any(v => v.Code == s.Code)).Select(s => s.Code).ToList();
@@ -128,7 +147,7 @@ public sealed class FlertCatalog
 
         var manifestPath = Path.Combine(full, ManifestFile);
         var verified = File.Exists(manifestPath) ? LoadVerified(File.ReadAllText(manifestPath)) : [];
-        return new FlertCatalog(full, subjects, versions, verified);
+        return new FlertCatalog(full, subjects, versions, verified, IsFictionalText(subjectsText));
     }
 
     /// <summary>Доказ паритету саме цього тексту версії або <c>null</c> (текст не звірявся чи змінився після звірки).</summary>
@@ -156,6 +175,12 @@ public sealed class FlertCatalog
                + $"default {FlertMethodologies.DefaultDirectory}, or --catalog): put af_formulas.txt, af_constants.txt and {SubjectsFile} there "
                + "and run: python -X utf8 tools/flert/gen_flert_methodologies.py --dir <catalog>.");
 
+    private static bool IsFictionalText(string text)
+    {
+        using var json = JsonDocument.Parse(text);
+        return json.RootElement.TryGetProperty("fictional", out var flag) && flag.ValueKind == JsonValueKind.True;
+    }
+
     private static List<FlertSubject> LoadSubjects(string text)
     {
         using var json = JsonDocument.Parse(text);
@@ -176,7 +201,9 @@ public sealed class FlertCatalog
         return [.. json.RootElement.GetProperty("verified").EnumerateArray().Select(e => new FlertParityEvidence(
             e.GetProperty("script").GetString()!,
             e.GetProperty("sha256").GetString()!,
-            e.GetProperty("evidence").GetString()!))];
+            e.GetProperty("evidence").GetString()!,
+            e.TryGetProperty("months", out var months) ? [.. months.EnumerateArray().Select(m => m.GetString()!)] : null,
+            e.TryGetProperty("rows", out var rows) ? rows.GetInt32() : null))];
     }
 
     private static List<FlertScriptVersion> LoadVersions(string scripts)
