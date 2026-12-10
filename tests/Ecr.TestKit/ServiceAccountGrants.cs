@@ -39,6 +39,12 @@ public static class ServiceAccountGrants
     public static readonly IReadOnlyList<string> Functions = ["doc.fn_VersionOf", "doc.fn_TemplateVersionOf"];
 
     /// <summary>
+    /// Табличні функції (inline TVF) для звітів і вʼюх — право <c>SELECT</c> (<c>EXECUTE</c> на TVF не видається, а
+    /// <c>db_datareader</c> покриває лише таблиці й вʼюхи). CALC-PI PR-2a: <c>rpt.fn_PermitWindows</c> — вікна дії дозволів.
+    /// </summary>
+    public static readonly IReadOnlyList<string> TableFunctions = ["rpt.fn_PermitWindows"];
+
+    /// <summary>
     /// R-5: схеми, запис у які службі ЗАБОРОНЕНО поверх <c>db_datawriter</c>: архів пишуть лише процедури
     /// <c>WITH EXECUTE AS OWNER</c> (D-66, D-71); DENY на викликача на них не діє.
     /// </summary>
@@ -71,6 +77,11 @@ public static class ServiceAccountGrants
         foreach (var procedure in Procedures.Concat(Functions).Where(p => p != except))
         {
             sql.Append("GRANT EXECUTE ON OBJECT::").Append(procedure).Append(" TO ").Append(who).AppendLine(";");
+        }
+
+        foreach (var function in TableFunctions.Where(f => f != except))
+        {
+            sql.Append("GRANT SELECT ON OBJECT::").Append(function).Append(" TO ").Append(who).AppendLine(";");
         }
 
         foreach (var schema in DeniedWriteSchemas)

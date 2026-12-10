@@ -586,7 +586,7 @@ function Write-UpgradeNotes([string]$from, [string]$to) {
 
     # Права служби.
     $grantsPath = 'tests/Ecr.TestKit/ServiceAccountGrants.cs'
-    $listRx = [regex]'(?s)public static readonly IReadOnlyList<string> (Roles|Sequences|TableTypes|Procedures|Functions)\s*=\s*\[(.*?)\];'
+    $listRx = [regex]'(?s)public static readonly IReadOnlyList<string> (Roles|Sequences|TableTypes|Procedures|Functions|TableFunctions)\s*=\s*\[(.*?)\];'
     $grantList = {
         param($text)
         $set = New-Object System.Collections.ArrayList
