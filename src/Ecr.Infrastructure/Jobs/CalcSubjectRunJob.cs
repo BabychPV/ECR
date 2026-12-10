@@ -38,6 +38,7 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
                 System.Globalization.CultureInfo.InvariantCulture,
                 $"run {result.RunId}: {result.SourceRows} rows, {result.ResultRows} results, "
                 + $"{result.RowsWithoutVersion} without version, {result.RowsWithErrors} with errors, {result.RowsRejected} rejected")
+            + (result.Warning is { } warning ? "; WARNING " + warning : string.Empty)
             + string.Concat(result.Rejections.Take(5).Select(r => $"; rejected {r.RowKey}: {r.Reason}"));
         return message.Length <= MaxProgressMessageLength ? message : message[..(MaxProgressMessageLength - 1)] + "…";
     }

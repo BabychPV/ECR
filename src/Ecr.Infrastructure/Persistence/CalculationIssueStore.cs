@@ -64,9 +64,9 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
             await (copyId is { } copy
                     ? db.CalculationIssues.Where(x => x.DocumentId == documentId && x.PeriodKey == period
-                        && x.SheetCopyId == copy && tableDefIds.Contains(x.TableDefId))
+                        && x.SheetCopyId == copy && x.TableDefId != null && tableDefIds.Contains(x.TableDefId.Value))
                     : db.CalculationIssues.Where(x => x.DocumentId == documentId && x.PeriodKey == period
-                        && x.SheetCopyId == null && tableDefIds.Contains(x.TableDefId)))
+                        && x.SheetCopyId == null && x.TableDefId != null && tableDefIds.Contains(x.TableDefId.Value)))
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
         }
@@ -121,7 +121,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         if (tableDefIds is not null)
         {
             var ids = tableDefIds.Distinct().ToList();
-            query = query.Where(i => ids.Contains(i.TableDefId));
+            query = query.Where(i => i.TableDefId != null && ids.Contains(i.TableDefId.Value));
         }
 
         return await query.ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -186,7 +186,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         => await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
                 where i.Kind != ICalculationIssueStore.MissingInputs
                       || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == periodKey
                                                      && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
@@ -195,7 +195,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                 from m in methods.DefaultIfEmpty()
                 orderby t.Id, i.RowNumber
                 select new CalculationIssueRow(
-                    i.TableDefId, t.Code, i.SheetCopyId, i.RowNumber, i.RowKey, i.Kind,
+                    t.Id, t.Code, i.SheetCopyId, i.RowNumber, i.RowKey, i.Kind,
                     m == null ? null : m.Code, i.DetectedAt, i.MethodologyId, i.StepCode, i.ErrorCode, i.AffectedCount,
                     i.CalculationRunId))
             .ToListAsync(ct)
@@ -219,7 +219,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         var rows = await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && keys.Contains(i.PeriodKey) && i.SheetCopyId == sheetCopyId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
                 where i.Kind != ICalculationIssueStore.MissingInputs
                       || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == i.PeriodKey
                                                      && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
@@ -231,7 +231,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                 {
                     i.PeriodKey,
                     Row = new CalculationIssueRow(
-                        i.TableDefId, t.Code, i.SheetCopyId, i.RowNumber, i.RowKey, i.Kind,
+                        t.Id, t.Code, i.SheetCopyId, i.RowNumber, i.RowKey, i.Kind,
                         m == null ? null : m.Code, i.DetectedAt, i.MethodologyId, i.StepCode, i.ErrorCode, i.AffectedCount,
                         i.CalculationRunId),
                 })

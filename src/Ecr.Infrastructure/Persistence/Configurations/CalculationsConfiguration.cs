@@ -683,6 +683,17 @@ public sealed class CalculationIssueConfiguration : IEntityTypeConfiguration<Cal
         builder.Property(x => x.StepCode).HasMaxLength(CalculationIssue.MaxStepCodeLength);
         builder.Property(x => x.ErrorCode).HasMaxLength(CalculationIssue.MaxErrorCodeLength);
 
+        // ✎ fx-calc-subject-followups AC-7: відхилені рядки суб'єкта розрахунку — без документа й таблиці, власник
+        // CalcSubjectId, рівно один (як CK_CRes_Owner). Без FK на суб'єкт: його тримає прогін (FK_CIssue_Run → FK_CR_CalcSubject).
+        builder.Property(x => x.Reason).HasMaxLength(CalculationIssue.MaxReasonLength);
+        builder.ToTable(t => t.HasCheckConstraint(
+            "CK_CIssue_Owner",
+            "([DocumentId] IS NOT NULL AND [TableDefId] IS NOT NULL AND [CalcSubjectId] IS NULL) "
+            + "OR ([DocumentId] IS NULL AND [TableDefId] IS NULL AND [CalcSubjectId] IS NOT NULL)"));
+        builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey })
+               .HasDatabaseName("IX_CalculationIssue_Subject")
+               .HasFilter("[CalcSubjectId] IS NOT NULL");
+
         // Читання аркуша й заміна проходу йдуть за однією адресою: документ × період × таблиця × копія.
         builder.HasIndex(x => new { x.DocumentId, x.PeriodKey, x.TableDefId, x.SheetCopyId })
                .HasDatabaseName("IX_CalculationIssue_Address");

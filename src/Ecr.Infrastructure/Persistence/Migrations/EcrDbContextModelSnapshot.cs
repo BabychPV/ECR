@@ -190,13 +190,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("AffectedCount")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CalcSubjectId")
+                        .HasColumnType("int");
+
                     b.Property<long>("CalculationRunId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime>("DetectedAt")
                         .HasColumnType("datetime2(3)");
 
-                    b.Property<long>("DocumentId")
+                    b.Property<long?>("DocumentId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("ErrorCode")
@@ -214,6 +217,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("PeriodKey")
                         .HasColumnType("int");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("RowKey")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -229,7 +236,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<int>("TableDefId")
+                    b.Property<int?>("TableDefId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
@@ -237,10 +244,17 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("CalculationRunId")
                         .HasDatabaseName("IX_CalculationIssue_Run");
 
+                    b.HasIndex("CalcSubjectId", "PeriodKey")
+                        .HasDatabaseName("IX_CalculationIssue_Subject")
+                        .HasFilter("[CalcSubjectId] IS NOT NULL");
+
                     b.HasIndex("DocumentId", "PeriodKey", "TableDefId", "SheetCopyId")
                         .HasDatabaseName("IX_CalculationIssue_Address");
 
-                    b.ToTable("CalculationIssue", "calc");
+                    b.ToTable("CalculationIssue", "calc", t =>
+                        {
+                            t.HasCheckConstraint("CK_CIssue_Owner", "([DocumentId] IS NOT NULL AND [TableDefId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([DocumentId] IS NULL AND [TableDefId] IS NULL AND [CalcSubjectId] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationResult", b =>
