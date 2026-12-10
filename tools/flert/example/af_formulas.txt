@@ -1,0 +1,48 @@
+# FICTIONAL example catalog for CI (not customer data): invented formulas in the legacy AF_Formulas layout name, MInfo, start, end, text separated by a tilde.
+Common_WtCi_MolarMass~Common~2024-01-01~2099-12-31~(@GCV.Methane * 16 + @GCV.Ethane * 30 + @GCV.Carbon_Monoxide * 28 + @GCV.H2S * 34 + @GCV.Helium * 4) / 100
+Common_WtCi_H2S~Common~2024-01-01~2099-12-31~@GCV.H2S * 34 / 100 / !Common_WtCi_MolarMass
+HSE300_Int_SG_MolecularWeight~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass
+HSE300_Int_SG_H2S_mass~Flert~2024-01-01~2099-12-31~!Common_WtCi_H2S * 100
+HSE300_Int_SG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * !HSE300_Int_SG_DensityReport * !Common_WtCi_H2S * CST.Ex_SO2Factor / 1000
+HSE30X_Int_SG_MolecularWeight~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass
+HSE30X_Int_SG_H2S_mass~Flert~2024-01-01~2099-12-31~!Common_WtCi_H2S * 100
+HSE30X_Int_SG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * !HSE30X_Int_SG_DensityReport * !Common_WtCi_H2S * CST.Ex_SO2Factor / 1000
+HSE300_Int_SG_DensityReport~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass / CST.Ex_MolarVolume
+HSE30X_Int_SG_DensityReport~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass / CST.Ex_MolarVolume * 293.15 / (@GCV.Temperature + 273.15)
+HSE300_Int_SG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~if(FlareUnitMode = 1, CST.Ex_COFactorHp, CST.Ex_COFactorLp) * Total * !HSE300_Int_SG_DensityReport / 1000
+HSE30X_Int_SG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~CST.Ex_COFactorLp * Total * !HSE30X_Int_SG_DensityReport / 1000
+HSE300_Cont_SG_MolecularWeight~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass
+HSE300_Cont_SG_H2S_mass~Flert~2024-01-01~2099-12-31~!Common_WtCi_H2S * 100
+HSE300_Cont_SG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * !HSE300_Cont_SG_DensityReport * !Common_WtCi_H2S * CST.Ex_SO2Factor / 1000
+HSE30X_Cont_SG_MolecularWeight~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass
+HSE30X_Cont_SG_H2S_mass~Flert~2024-01-01~2099-12-31~!Common_WtCi_H2S * 100
+HSE30X_Cont_SG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * !HSE30X_Cont_SG_DensityReport * !Common_WtCi_H2S * CST.Ex_SO2Factor / 1000
+HSE300_Cont_SG_DensityReport~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass / CST.Ex_MolarVolume
+HSE30X_Cont_SG_DensityReport~Flert~2024-01-01~2099-12-31~!Common_WtCi_MolarMass / CST.Ex_MolarVolume * 293.15 / (@GCV.Temperature + 273.15)
+HSE300_Cont_SG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~if(FlareUnitMode = 1, CST.Ex_COFactorHp, CST.Ex_COFactorLp) * Total * !HSE300_Cont_SG_DensityReport / 1000
+HSE30X_Cont_SG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~CST.Ex_COFactorLp * Total * !HSE30X_Cont_SG_DensityReport / 1000
+HSE30X_Int_FG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @TotalSulphurContent * CST.Ex_FgSO2Factor / 100000
+HSE30X_Int_FG_EC_H2S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @H2S_mass / 100000
+HSE30X_Int_FG_EC_C2H6S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @EMercaptan_mass / 100000
+HSE30X_Int_FG_EC_C4H10S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @nPMercaptan_mass / 100000
+HSE30X_Int_FG_EC_C5H8S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @nBMercaptan_mass / 100000
+HSE30X_Int_FG_EC_CH4S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @MMercaptan_mass / 100000
+HSE30X_Int_FG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~if(IsPilot = 1, CST.Ex_FgCOPilot, CST.Ex_FgCO) * Total / 1000
+HSE30X_Int_FG_Makat_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Makat_Density / 1000
+HSE30X_Int_FG_HMB_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_HMB_Density / 1000
+HSE30X_Int_FG_Export_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Export_Density / 1000
+HSE30X_Int_FG_Internal_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Internal_Density / 1000
+HSE30X_Int_FG_Total_tonn~Flert~2024-01-01~2099-12-31~!HSE30X_Int_FG_Makat_tonn + !HSE30X_Int_FG_HMB_tonn + !HSE30X_Int_FG_Export_tonn + !HSE30X_Int_FG_Internal_tonn
+HSE30X_Cont_FG_EC_SO2_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @TotalSulphurContent * CST.Ex_FgSO2Factor / 100000
+HSE30X_Cont_FG_EC_H2S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @H2S_mass / 100000
+HSE30X_Cont_FG_EC_C2H6S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @EMercaptan_mass / 100000
+HSE30X_Cont_FG_EC_C4H10S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @nPMercaptan_mass / 100000
+HSE30X_Cont_FG_EC_C5H8S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @nBMercaptan_mass / 100000
+HSE30X_Cont_FG_EC_CH4S_tonn~Flert~2024-01-01~2099-12-31~Total * @Density * @MMercaptan_mass / 100000
+HSE30X_Cont_FG_EC_CO_tonn~Flert~2024-01-01~2099-12-31~if(IsPilot = 1, CST.Ex_FgCOPilot, CST.Ex_FgCO) * Total / 1000
+HSE30X_Cont_FG_Makat_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Makat_Density / 1000
+HSE30X_Cont_FG_HMB_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_HMB_Density / 1000
+HSE30X_Cont_FG_Export_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Export_Density / 1000
+HSE30X_Cont_FG_Internal_tonn~Flert~2024-01-01~2099-12-31~Total * @FG_Internal_Density / 1000
+HSE30X_Cont_FG_Total_tonn~Flert~2024-01-01~2099-12-31~!HSE30X_Cont_FG_Makat_tonn + !HSE30X_Cont_FG_HMB_tonn + !HSE30X_Cont_FG_Export_tonn + !HSE30X_Cont_FG_Internal_tonn
+HSE30X_Int_FG_Nitrogen_tonn~Flert~2024-01-01~2099-12-31~Total * CST.Ex_N2Density / 1000

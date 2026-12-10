@@ -128,7 +128,7 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
         {
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
             var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(f.VersionId, null, "Y", 777m, f.UnitId)], []);
-            var written = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, Now, default);
+            var written = await store.CompleteRunAsync(runId, f.SubjectId, 209805, [output], 1, null, Now, default);
             Assert.False(written);
         }
 
@@ -218,11 +218,83 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
         Assert.Equal(["EF1|4"], await CurrentShapeAsync(b, 209807));
     }
 
+    /// <summary>
+    /// ✎ integ-flert-methodologies: відхилений скриптом рядок — без результату, решта рахується; кількість — у підсумку прогону,
+    /// рядки — у профілі прогону як проблеми CategoryRuleRejected (ключ і причина).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Відхилений_рядок_лічиться_і_пишеться_в_прогін__решта_рахується()
+    {
+        var f = await ArrangeAsync(Rejecting);
+        f.Source.Rows = [Row("EF1", 10m), Row("EF2", -1m), Row("EF3", 1m)];
+
+        var result = await RunAsync(f, 209808);
+
+        Assert.Equal((3, 2, 1), (result.SourceRows, result.ResultRows, result.RowsRejected));
+        Assert.Equal("EF2", Assert.Single(result.Rejections).RowKey);
+        Assert.Equal(["EF1|20", "EF3|2"], await CurrentShapeAsync(f, 209808));
+        await using var check = f.Builder.CreateContext();
+        var run = await check.CalculationRuns.AsNoTracking().SingleAsync(r => r.Id == result.RunId);
+        Assert.Equal(CalculationRun.CurrentStatus, run.Status);
+        Assert.Contains("\"rowsRejected\":1", run.ModulesProfileJson, StringComparison.Ordinal);
+        Assert.Contains("\"kind\":\"CategoryRuleRejected\",\"rowKey\":\"EF2\"", run.ModulesProfileJson, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ integ-flert-methodologies: прогін, у якому скрипт відхилив УСІ рядки, — Failed з причиною і НЕ заміняє попередній
+    /// актуальний прогін: числа періоду лишаються, період дивиться на старий прогін.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прогін_де_відхилено_всі_рядки_Failed_і_не_заміняє_попередній()
+    {
+        var f = await ArrangeAsync(Rejecting);
+        f.Source.Rows = [Row("EF1", 10m)];
+        var good = await RunAsync(f, 209809);
+
+        f.Source.Rows = [Row("EF1", -1m), Row("EF2", -2m)];
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, 209809));
+        Assert.Equal(RunCalcSubjectHandler.NoResultsKey, refused.Details!["messageKey"]);
+        Assert.Equal("2", refused.Details["rowsRejected"]);
+
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209809));
+        await using var check = f.Builder.CreateContext();
+        var runs = await check.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == f.SubjectId && r.PeriodKey == 209809).OrderBy(r => r.Id).ToListAsync();
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(CalculationRun.CurrentStatus, runs[0].Status);
+        Assert.Equal("Failed", runs[1].Status);
+        Assert.Contains("\"rowsRejected\":2", runs[1].ModulesProfileJson, StringComparison.Ordinal);
+        var period = await check.CalcSubjectPeriods.AsNoTracking().SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209809);
+        Assert.Equal(good.RunId, period.LastRunId);
+    }
+
+    /// <summary>Порожній місяць (рядків джерела немає) — не відмова: прогін успішний, нуль результатів.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Порожній_місяць_не_є_відмовою()
+    {
+        var f = await ArrangeAsync(Rejecting);
+        f.Source.Rows = [];
+
+        var result = await RunAsync(f, 209810);
+
+        Assert.Equal((0, 0, 0), (result.SourceRows, result.ResultRows, result.RowsRejected));
+    }
+
+    private const string Rejecting = "rows from FLERT;\nreject when row.Volume < 0;\noutput Y: kg = row.Volume * 2;";
+
     // ─── Допоміжне ────────────────────────────────────────────────────────────
 
     private sealed record Fixture(TestDocumentBuilder Builder, int SubjectId, int VersionId, int UnitId, FakeTableSource Source);
 
-    private async Task<Fixture> ArrangeAsync()
+    private async Task<Fixture> ArrangeAsync(string text = "rows from FLERT;\noutput Y: kg = row.Volume * 2;")
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -236,7 +308,6 @@ public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
         db.DataSources.Add(source);
         await db.SaveChangesAsync();
 
-        const string text = "rows from FLERT;\noutput Y: kg = row.Volume * 2;";
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
         version.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
         version.SetScript(text, ScriptCompiler.Hash(text));

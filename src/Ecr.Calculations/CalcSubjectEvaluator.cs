@@ -32,6 +32,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
         var outputs = new List<CalculationOutput>(request.Rows.Count);
         var withoutVersion = 0;
         var withErrors = 0;
+        var rejected = new List<CalcSubjectRejection>();
 
         var byVersion = request.Rows
             .Select(r => (Row: r, Version: VersionOn(versions, r.Date ?? request.Bounds.PeriodEnd)))
@@ -78,7 +79,20 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
             foreach (var (row, _) in group)
             {
                 var input = new CalculationInput(descriptor, 0, 0, periodKey, row.Key, row.Arguments);
-                var output = await module.ExecuteAsync(binding, input, ct).ConfigureAwait(false);
+                CalculationOutput output;
+                try
+                {
+                    output = await module.ExecuteAsync(binding, input, ct).ConfigureAwait(false);
+                }
+                catch (DomainException error) when (GenericCalculationModule.IsCategoryRuleRowFailure(error))
+                {
+                    // ✎ integ-flert-methodologies: відхилений рядок (D-580: немає складу, кейсу, HSE400 місяця…) — без
+                    // результату, а не зупинка всього прогону на першому такому рядку.
+                    rejected.Add(new CalcSubjectRejection(row.Key, Reason(error)));
+                    outputs.Add(new CalculationOutput(0, row.Key, [], []));
+                    continue;
+                }
+
                 if (output.StepError is not null)
                 {
                     withErrors++;
@@ -88,8 +102,16 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
             }
         }
 
-        return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors);
+        return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors) { Rejections = rejected };
     }
+
+    /// <summary>Причина відхилення: умова <c>reject when</c> (текст) або причина <c>registry as of</c>.</summary>
+    private static string Reason(DomainException error)
+        => error.Details is { } details
+           && (details.TryGetValue("expression", out var expression) || details.TryGetValue("reason", out expression))
+           && expression is string text
+            ? text
+            : error.Message;
 
     /// <summary>Версія, чинна на дату: найбільший <c>EffectiveFrom ≤ дата</c> (правило <see cref="Methodology.VersionOn"/>).</summary>
     /// <param name="versions">Опубліковані версії.</param>
