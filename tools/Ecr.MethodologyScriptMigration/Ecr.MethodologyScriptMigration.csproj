@@ -24,4 +24,11 @@
     <Using Include="Ecr.Application.Calculations.Scripting.Migration" />
   </ItemGroup>
 
+  <!-- Розрахунки факелів FLERT (L2 integ-flert-methodologies): каталог суб'єктів і згенеровані скрипти — Flaring/FlertMethodologies. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\flert\flert-subjects.json" LogicalName="FlertMethodologies/flert-subjects.json" />
+    <EmbeddedResource Include="..\flert\parity-verified.json" LogicalName="FlertMethodologies/parity-verified.json" />
+    <EmbeddedResource Include="..\flert\scripts\*.ecrs" LogicalName="FlertMethodologies/%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

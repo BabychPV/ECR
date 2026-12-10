@@ -1,0 +1,30 @@
+{
+  "note": "Script texts proven equal to the legacy system (FlertParityTests on real extracts). flert-provision publishes only these (testsPassed). A version not listed (2024-01-01 where a 2025-01-01 version exists) is not in effect for any legacy month: the legacy AF_Flarings* tables have no rows before 2025-01. A changed script = re-run FlertParityTests on real extracts (tools/flert/Compare-FlertParity.ps1), re-record the synthetic fixture (tools/flert/make_synthetic_fixture.py), then update this file.",
+  "verified": [
+    {
+      "script": "FLERT_CONT_FG@2025-01-01",
+      "sha256": "e575818ec525c1f265b38267f857c2c0c80732a833c3888546278d648852da35",
+      "evidence": "FlertParityTests on legacy extracts 2025-03, 2026-03 (outside git): 0 differing rows, output codes = CalcResult_*"
+    },
+    {
+      "script": "FLERT_CONT_SG@2025-01-01",
+      "sha256": "4d01eeb206b15b76ed0b9eddf857ddb004a8f6d5edb5ed7a99865ca4375850fa",
+      "evidence": "FlertParityTests on legacy extracts 2025-03, 2026-03 (outside git): 0 differing rows, output codes = CalcResult_*"
+    },
+    {
+      "script": "FLERT_INT_FG@2025-01-01",
+      "sha256": "469a7b7866bdfd8648e179598ddac5b66dc5dc7e42ea17a0c66a413aecc9b719",
+      "evidence": "FlertParityTests on legacy extracts 2025-03, 2026-03 (outside git): 0 differing rows, output codes = CalcResult_*"
+    },
+    {
+      "script": "FLERT_INT_FG_N2@2024-01-01",
+      "sha256": "a609dcb6dab2d2499a46cab790a28fdd85efade0de6b678485d9c15025247221",
+      "evidence": "FlertParityTests on legacy extracts 2025-03, 2026-03 (outside git): 0 differing rows, output codes = CalcResult_*"
+    },
+    {
+      "script": "FLERT_INT_SG@2025-01-01",
+      "sha256": "99b186b756b0d542fd33b709674c583d7fe50e6cacc233715e6f83237000cd30",
+      "evidence": "FlertParityTests on legacy extracts 2025-03, 2026-03 (outside git): 0 differing rows, output codes = CalcResult_*"
+    }
+  ]
+}

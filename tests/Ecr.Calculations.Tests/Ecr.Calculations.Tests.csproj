@@ -20,4 +20,9 @@
     <PackageReference Include="coverlet.collector" />
   </ItemGroup>
 
+  <!-- Синтетичний витяг паритету FLERT (tools/flert/make_synthetic_fixture.py): FlertParityTests. Реальні витяги - поза git. -->
+  <ItemGroup>
+    <None Include="Scripting\FlertParity\flert-synthetic-*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
