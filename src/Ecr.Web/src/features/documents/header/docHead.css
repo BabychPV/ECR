@@ -122,7 +122,9 @@
 .ecr-month-strip {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
   margin-inline-start: auto;
 }
 
@@ -339,25 +341,31 @@
     }
   }
 
+  /*
+   * ✎ fx-doc-header-overlap (людина 10.12, live b62 ~1730 px і масштаб сторінки 125-150%): ряди мали СТАЛУ `height` і `nowrap`,
+   * тож коли вміст не вміщався (відкрита панель, довга «Document header · Area …», збільшений масштаб) смужка місяців, легенда й
+   * кнопки лізли одне на одного й під сусідній ряд. Тепер ряд має `min-height` (стала висота, поки все вміщається - місяці не
+   * смикають шапку) і ПЕРЕНОСИТЬСЯ: смужка місяців / легенда / кнопки інспектора йдуть на власний рядок, а не навшарюються.
+   */
   .ecr-doc-head-row2 {
-    flex-wrap: nowrap;
-    height: 1.375rem;
+    flex-wrap: wrap;
+    min-height: 1.375rem;
   }
 
   .ecr-doc-facts {
-    flex: 1 1 0;
+    flex: 1 1 30rem;
     flex-wrap: nowrap;
     overflow: hidden;
   }
 
-  /* Ряд 3 — висоти кнопки xs (кнопки інспектора тут), сталої. */
+  /* Ряд 3 — мінімум висоти кнопки xs (кнопки інспектора тут), сталої, поки все в одному рядку. */
   .ecr-doc-head-row3 {
-    flex-wrap: nowrap;
-    height: var(--button-height-xs, 1.875rem);
+    flex-wrap: wrap;
+    min-height: var(--button-height-xs, 1.875rem);
   }
 
   .ecr-next-step {
-    flex: 1 1 0;
+    flex: 1 1 20rem;
     overflow: hidden;
   }
 }

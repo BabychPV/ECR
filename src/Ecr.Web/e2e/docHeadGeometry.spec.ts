@@ -283,6 +283,70 @@ async function clippedActions(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * ✎ fx-doc-header-overlap (людина 10.12, live b62, ~1730 px): рядок рішення («Your decision … Open issues»), легенда статусів,
+ * згорнута «Document header», лічильник проблем, Discussion/History і смужка місяців — прямокутники НЕ перетинаються, а
+ * «Open issues» не обрізано всередині рядка рішення. Повертає перелік проблем (порожній — усе на своїх місцях).
+ */
+async function headOverlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const parts: [string, Element][] = [];
+    const add = (name: string, selector: string, root: ParentNode = document): void => {
+      Array.from(root.querySelectorAll(selector)).forEach((element, index) => parts.push([index === 0 ? name : `${name}#${String(index)}`, element]));
+    };
+    add('decision line', '[data-testid="document-next-step"]');
+    add('legend', '[data-testid="document-month-legend"]');
+    add('Document header toggle', '[data-testid="document-header-toggle"]');
+    add('month strip', '[data-testid="document-month-strip"]');
+    add('facts', '[data-testid="document-facts"]');
+    add('actions', '[data-testid="document-actions"]');
+    const triggers = document.querySelector('[data-inspector-triggers]');
+    if (triggers !== null) Array.from(triggers.querySelectorAll('button')).forEach((button, i) => parts.push([`inspector button ${String(i)} «${(button.textContent ?? '').trim().slice(0, 24)}»`, button]));
+
+    const rects = parts
+      .map(([name, element]) => ({ name, element, rect: element.getBoundingClientRect() }))
+      .filter((entry) => entry.rect.width > 0 && entry.rect.height > 0);
+    const problems: string[] = [];
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i];
+        const b = rects[j];
+        if (a === undefined || b === undefined) continue;
+        // Вкладені (рядок дій у блоці тощо) не рахуються: перетином є лише взаємне накладання сусідів.
+        if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+        const dx = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+        const dy = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+        if (dx > 1 && dy > 1) problems.push(`«${a.name}» перетинає «${b.name}» (${dx.toFixed(0)}×${dy.toFixed(0)} px)`);
+      }
+    }
+    // Кожна частина лишається всередині свого ряду (смужка місяців не виходить за ряд «facts», кнопки — за ряд «Next step»).
+    for (const [rowSelector, partSelectors] of [
+      ['[data-testid="document-facts-row"]', ['[data-testid="document-month-strip"]', '[data-testid="document-facts"]']],
+      ['[data-testid="document-next-row"]', ['[data-testid="document-head-tools"]', '[data-testid="document-month-legend"]', '[data-testid="document-next-step"]']],
+    ] as const) {
+      const row = document.querySelector(rowSelector);
+      if (row === null) continue;
+      const r = row.getBoundingClientRect();
+      for (const selector of partSelectors) {
+        const part = document.querySelector(selector);
+        if (part === null) continue;
+        const p = part.getBoundingClientRect();
+        if (p.width > 0 && (p.right > r.right + 1 || p.left < r.left - 1 || p.bottom > r.bottom + 1 || p.top < r.top - 1)) {
+          problems.push(`${selector} виходить за свій ряд ${rowSelector}`);
+        }
+      }
+    }
+    const step = document.querySelector('[data-testid="document-next-step"]');
+    const link = document.querySelector('[data-testid="document-next-step-issues"]');
+    if (step !== null && link !== null) {
+      const s = step.getBoundingClientRect();
+      const l = link.getBoundingClientRect();
+      if (l.right > s.right + 0.5 || l.left < s.left - 0.5) problems.push('«Open issues» виходить за рядок рішення (обрізано)');
+    }
+    return problems;
+  });
+}
+
 async function setLanguage(page: Page, language: string | null): Promise<void> {
   const response =
     language === null
@@ -395,6 +459,36 @@ for (const role of ['approver', 'owner'] as const) {
           await page.waitForTimeout(400);
           await shots(page, `${role}-${String(size.width)}-m${String(m).padStart(2, '0')}`);
         }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const role of ['approver', 'owner'] as const) {
+  test(`docHeadGeometry: ${role} — header parts do not overlap at 1366, 1600, 1730 and at 125%/150% zoom (1280, 1093, 1067, 911 CSS px), inspector closed and open (fx-doc-header-overlap)`, async ({ browser }) => {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      for (const width of [1366, 1600, 1730, 1280, 1093, 1067, 911]) {
+        await page.setViewportSize({ width, height: 900 });
+        await openDocument(page, arranged);
+        for (const month of [2, 3]) {
+          await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(arranged.year * 100 + month)}"]`).click();
+          await page.waitForTimeout(400);
+          expect(await headOverlaps(page), `${role} ${String(width)} місяць ${String(month)}, інспектор закрито`).toEqual([]);
+        }
+        await shots(page, `overlap-${role}-${String(width)}-closed`);
+        const issues = page.locator('[data-inspector-issues]');
+        const aside = page.locator('aside.ecr-insp');
+        // Інспектор міг лишитись відкритим з попередньої ширини — відкриваємо рівно один раз (клік DOM-ом: вузьке вікно).
+        if ((await aside.count()) === 0) await issues.evaluate((element) => (element as HTMLElement).click());
+        await expect(aside).toBeVisible({ timeout: 15_000 });
+        await page.waitForTimeout(600);
+        expect(await headOverlaps(page), `${role} ${String(width)}, відкрито Issues`).toEqual([]);
+        await shots(page, `overlap-${role}-${String(width)}-issues`);
       }
     } finally {
       await context.close();
