@@ -211,6 +211,27 @@ export function applyPatchLocally(
  * платить додатковим `GET` картки щоразу (`CL-01`). Числа методологій (бейдж у шапці, один ключ із панеллю)
  * перечитуються разом із карткою, щоб бейдж і банер не розходилися.
  */
+/**
+ * ✎ ux-b48-rest AC-1: бейдж «Needs recalculation (N)» — підказка, а не секундний стан; його перезапит після першої правки
+ * документа відкладається за ПЕРЕРВОЮ в правках (trailing debounce), а не йде разом з PATCH/settle: коміт комірки = PATCH +
+ * settle (+ тиха перевірка Issues), зведення — одне перечитування, коли людина зробила паузу.
+ */
+export const SummaryRefetchDelayMs = 15_000;
+const summaryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleSummaryRefetch(queryClient: QueryClient, periodKey: number): void {
+  const key = String(periodKey);
+  const pending = summaryTimers.get(key);
+  if (pending !== undefined) clearTimeout(pending);
+  summaryTimers.set(
+    key,
+    setTimeout(() => {
+      summaryTimers.delete(key);
+      void queryClient.refetchQueries({ queryKey: ['documents', 'summary', periodKey], type: 'active', stale: true });
+    }, SummaryRefetchDelayMs),
+  );
+}
+
 export function refreshStaleness(
   queryClient: QueryClient,
   documentId: number,
@@ -237,8 +258,9 @@ export function refreshStaleness(
   // переліку. Безумовний перезапит тут давав `GET /documents/summary` на КОЖНЕ автозбереження через бейдж меню.
   void queryClient.invalidateQueries({
     queryKey: ['documents', 'summary', periodKey],
-    refetchType: becameStale ? 'active' : 'none',
+    refetchType: becameStale && !settleFollows ? 'active' : 'none',
   });
+  if (becameStale && settleFollows) scheduleSummaryRefetch(queryClient, periodKey);
 
   // ✎ DOCUX L4: чип стану розрахунку — «Out of date», далі тихий автоперерахунок (Q2) — опитування з `calc-status`.
   // ⛔ integ-issues-stale-header AC-1: рішення — за ВЛАСНИМ ключем `calc-status`, а не за карткою. Після кінця прогону картку

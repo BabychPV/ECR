@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { refreshStaleness } from '../useCellPatch';
+import { SummaryRefetchDelayMs } from '../cellPatchRequest';
 
 /**
  * RC15-C: банер «результати застаріли» з'являється без перезавантаження сторінки - збереження правки
@@ -84,13 +85,17 @@ describe('refreshStaleness', () => {
     ];
     const unsubscribe = observers.map((observer) => observer.subscribe(() => undefined));
     statusFn.mockClear(); summaryFn.mockClear(); cardFn.mockClear();
+    vi.useFakeTimers();
     refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(12_000);
     expect(statusFn).not.toHaveBeenCalled();
     expect(cardFn).not.toHaveBeenCalled();
+    // Зведення — не в вікні коміту (PATCH + settle + тиха перевірка = 3), а одним перезапитом після паузи в правках.
+    expect(summaryFn).not.toHaveBeenCalled();
+    refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
+    await vi.advanceTimersByTimeAsync(SummaryRefetchDelayMs + 100);
     expect(summaryFn).toHaveBeenCalledTimes(1);
-    const PatchAndSettle = 2;
-    expect(PatchAndSettle + summaryFn.mock.calls.length + statusFn.mock.calls.length).toBeLessThanOrEqual(3);
+    vi.useRealTimers();
     unsubscribe.forEach((stop) => stop());
   });
 
