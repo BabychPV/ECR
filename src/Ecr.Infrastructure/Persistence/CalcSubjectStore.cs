@@ -53,7 +53,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
     /// <inheritdoc />
     public Task<bool> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
-        DateTime utcNow, CancellationToken ct)
+        string? summaryJson, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(outputs);
 
@@ -75,7 +75,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
             var run = await db.CalculationRuns.FirstAsync(r => r.Id == runId, ct).ConfigureAwait(false);
             if (status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved)
             {
-                run.Complete("Failed", utcNow, null, $"Період {periodKey} погоджено: результати незмінні.");
+                run.Complete("Failed", utcNow, summaryJson, $"Період {periodKey} погоджено: результати незмінні.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return false;
@@ -91,7 +91,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus), ct)
                 .ConfigureAwait(false);
 
-            run.Complete("Succeeded", utcNow, null, null);
+            run.Complete("Succeeded", utcNow, summaryJson, null);
             run.MakeCurrent();
 
             var period = await db.CalcSubjectPeriods
@@ -111,7 +111,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
     }
 
     /// <inheritdoc />
-    public async Task FailRunAsync(long runId, string message, DateTime utcNow, CancellationToken ct)
+    public async Task FailRunAsync(long runId, string message, string? summaryJson, DateTime utcNow, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         var run = await db.CalculationRuns.FirstOrDefaultAsync(r => r.Id == runId, ct).ConfigureAwait(false);
@@ -120,7 +120,7 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
             return;
         }
 
-        run.Complete("Failed", utcNow, null, message);
+        run.Complete("Failed", utcNow, summaryJson, message);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

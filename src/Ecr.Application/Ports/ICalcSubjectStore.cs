@@ -56,16 +56,18 @@ public interface ICalcSubjectStore
     /// <returns>
     /// <c>true</c> — записано; <c>false</c> — період погоджено, нічого не записано, прогін позначено <c>Failed</c>.
     /// </returns>
+    /// <param name="summaryJson">✎ integ-flert-methodologies: підсумок прогону (відхилені рядки) — у профіль прогону.</param>
     public Task<bool> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
-        DateTime utcNow, CancellationToken ct);
+        string? summaryJson, DateTime utcNow, CancellationToken ct);
 
     /// <summary>Позначає прогін невдалим (результатів у нього немає).</summary>
     /// <param name="runId">Прогін.</param>
     /// <param name="message">Причина.</param>
     /// <param name="utcNow">Момент.</param>
     /// <param name="ct">Скасування.</param>
-    public Task FailRunAsync(long runId, string message, DateTime utcNow, CancellationToken ct);
+    /// <param name="summaryJson">✎ integ-flert-methodologies: підсумок прогону (відхилені рядки) — у профіль прогону.</param>
+    public Task FailRunAsync(long runId, string message, string? summaryJson, DateTime utcNow, CancellationToken ct);
 
     /// <summary>Погоджує період суб'єкта.</summary>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -193,4 +195,19 @@ public sealed record CalcSubjectRow(string Key, DateOnly? Date, IReadOnlyList<Ca
 /// <param name="RowsWithoutVersion">Рядків, для дати яких немає опублікованої версії.</param>
 /// <param name="RowsWithErrors">Рядків, де хоч один вихід не порахувався.</param>
 public sealed record CalcSubjectEvaluation(
-    IReadOnlyList<CalculationOutput> Outputs, int RowsWithoutVersion, int RowsWithErrors);
+    IReadOnlyList<CalculationOutput> Outputs, int RowsWithoutVersion, int RowsWithErrors)
+{
+    /// <summary>
+    /// ✎ integ-flert-methodologies: рядки, відхилені скриптом (<c>reject when</c>, дата <c>registry as of</c> порожня чи поза
+    /// періодом) — без результату, як рядок документа з проблемою <c>CategoryRuleRejected</c>; прогін не зупиняється.
+    /// </summary>
+    public IReadOnlyList<CalcSubjectRejection> Rejections { get; init; } = [];
+
+    /// <summary>Рядків, відхилених скриптом.</summary>
+    public int RowsRejected => Rejections.Count;
+}
+
+/// <summary>✎ integ-flert-methodologies: відхилений рядок суб'єкта (проблема виду <c>CategoryRuleRejected</c>).</summary>
+/// <param name="RowKey">Ключ рядка джерела.</param>
+/// <param name="Reason">Причина: умова <c>reject when</c> або причина <c>registry as of</c>.</param>
+public sealed record CalcSubjectRejection(string RowKey, string Reason);
