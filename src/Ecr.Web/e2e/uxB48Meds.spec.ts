@@ -75,7 +75,9 @@ ${second.join(NL)}`);
     // Заміри (локальний стенд, 1366): до 8 і 6 (разом 14), після 5 і 3-4. Картка документа не перечитується на правку.
     const net = [...perCommit(first), ...perCommit(second)];
     expect(net.filter((line) => /^GET \/api\/v1\/documents\/\d+$/.test(line)), 'картка документа перечитана після коміту').toEqual([]);
-    expect(net.length, `запити двох комітів:${NL}${net.join(NL)}`).toBeLessThanOrEqual(9);
+    // ✎ ux-b48-rest AC-1: КОЖЕН коміт — не більше 3 запитів (PATCH, settle, зведення першої правки); `calc-status` кладе сам settle.
+    expect(perCommit(first).length, `перший коміт:${NL}${perCommit(first).join(NL)}`).toBeLessThanOrEqual(3);
+    expect(perCommit(second).length, `другий коміт:${NL}${perCommit(second).join(NL)}`).toBeLessThanOrEqual(3);
   });
 });
 

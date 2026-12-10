@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { refreshStaleness } from '../useCellPatch';
+import { SummaryRefetchDelayMs } from '../cellPatchRequest';
 
 /**
  * RC15-C: банер «результати застаріли» з'являється без перезавантаження сторінки - збереження правки
@@ -65,6 +66,37 @@ describe('refreshStaleness', () => {
     expect(invalidated(client, ['document', 7, 202609, 'calc-status'])).toBe(expected);
     // Картка однаково не перечитується (CL-01).
     expect(invalidated(client, ['document', 7, 202609])).toBe(false);
+  });
+
+  // ✎ ux-b48-rest AC-1: коміт комірки ≤ 3 запити. Відповідь PATCH несе задачу — `…/settle` сам кладе calc-status, тож
+  // `GET calc-status` після збереження не йде; зведення переліку лишається одним запитом (перехід «застаріло», AN-108).
+  // ⛔ Мутаційний доказ: прибери `!settleFollows &&` у `refreshStaleness` - тест почервоніє.
+  it('задача правки вже слідкується (settle) - зведення один запит, GET calc-status і картки немає: разом з PATCH і settle <= 3', async () => {
+    const client = clientWith({ resultsStale: false });
+    const statusFn = vi.fn(() => Promise.resolve({ resultsStale: true, activeJobs: [], staleMonths: [], calculatedAt: 'x' }));
+    const summaryFn = vi.fn(() => Promise.resolve({}));
+    const cardFn = vi.fn(() => Promise.resolve({ resultsStale: true }));
+    client.setQueryData(['document', 7, 202609, 'calc-status'], { resultsStale: false, activeJobs: [], staleMonths: [], calculatedAt: 'x' });
+    client.setQueryData(['documents', 'summary', 202609], {});
+    const observers = [
+      new QueryObserver(client, { queryKey: ['document', 7, 202609, 'calc-status'], queryFn: statusFn, staleTime: Infinity }),
+      new QueryObserver(client, { queryKey: ['documents', 'summary', 202609], queryFn: summaryFn, staleTime: Infinity }),
+      new QueryObserver(client, { queryKey: ['document', 7, 202609], queryFn: cardFn, staleTime: Infinity }),
+    ];
+    const unsubscribe = observers.map((observer) => observer.subscribe(() => undefined));
+    statusFn.mockClear(); summaryFn.mockClear(); cardFn.mockClear();
+    vi.useFakeTimers();
+    refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(statusFn).not.toHaveBeenCalled();
+    expect(cardFn).not.toHaveBeenCalled();
+    // Зведення — не в вікні коміту (PATCH + settle + тиха перевірка = 3), а одним перезапитом після паузи в правках.
+    expect(summaryFn).not.toHaveBeenCalled();
+    refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
+    await vi.advanceTimersByTimeAsync(SummaryRefetchDelayMs + 100);
+    expect(summaryFn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    unsubscribe.forEach((stop) => stop());
   });
 
   it('чужий документ чи період не чіпається', () => {
