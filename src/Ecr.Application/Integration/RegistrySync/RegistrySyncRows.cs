@@ -29,6 +29,7 @@ public static class RegistrySyncRows
 
         var elements = new Dictionary<string, RegistrySyncSourceElement>(StringComparer.OrdinalIgnoreCase);
         var rejections = new List<string>();
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (row, path) in rows)
         {
@@ -49,11 +50,23 @@ public static class RegistrySyncRows
                 rejections.Add(rejection);
             }
 
-            if (fitted is null || !elements.TryAdd(fitted.ExternalId, new RegistrySyncSourceElement(
-                    fitted.ExternalId, fitted.Path, row.Values, row.Name)))
+            if (fitted is null)
             {
                 complete = false;
+                continue;
             }
+
+            if (!elements.TryAdd(fitted.ExternalId, new RegistrySyncSourceElement(fitted.ExternalId, fitted.Path, row.Values, row.Name)))
+            {
+                // Огляд #1104 (LOW): дубль ключа відкидається не мовчки — рядок відмови з ключем і обома ID.
+                complete = false;
+                var first = ids.GetValueOrDefault(fitted.ExternalId, "—");
+                rejections.Add(SourceRowKeys.RejectionOf(
+                    new SourceKeyDuplicate(elements[fitted.ExternalId].ExternalId, [first, row.Id ?? "—"]), keyAttribute ?? "ID"));
+                continue;
+            }
+
+            ids[fitted.ExternalId] = row.Id ?? "—";
         }
 
         return ([.. elements.Values], complete, rejections);

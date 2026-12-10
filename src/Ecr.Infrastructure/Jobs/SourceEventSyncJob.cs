@@ -213,8 +213,19 @@ public sealed partial class SourceEventSyncJob(
 
         // PI-FLOW-C2 (AC-8): ключ події — значення атрибута ключа; подія без нього пропускається, і прогін не
         // судить про зниклі (як обрізане читання).
-        (read, var keyMissing) = SourceRowKeys.RekeyEvents(read, entity.KeyAttribute);
-        if (keyMissing > 0)
+        // ⛔ Огляд #1104 (MED-1): події з одним значенням ключа відкинуто всі (вони в keyMissing — читання неповне);
+        // кожен дубль — подія покриття з ключем і ID AF.
+        var beforeRekey = read.Events;
+        (read, var keyMissing, var duplicates) = SourceRowKeys.RekeyEvents(read, entity.KeyAttribute);
+        foreach (var duplicate in duplicates)
+        {
+            await RecordKeyDuplicateAsync(entity, duplicate, ct).ConfigureAwait(false);
+        }
+
+        // Дублі вже названо подіями покриття; у підказці «без ключа» — лише рядки без значення ключа.
+        var duplicateIds = duplicates.SelectMany(d => d.SourceIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var withoutKey = keyMissing - beforeRekey.Count(e => duplicateIds.Contains(e.EventId));
+        if (withoutKey > 0)
         {
             await progress
                 .ReportKeyAsync(
@@ -222,7 +233,7 @@ public sealed partial class SourceEventSyncJob(
                     KeyMissingProgressKey,
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
-                        ["count"] = Text(keyMissing),
+                        ["count"] = Text(withoutKey),
                         ["attribute"] = entity.KeyAttribute!,
                     },
                     ct)
@@ -393,6 +404,45 @@ public sealed partial class SourceEventSyncJob(
     /// <summary>Ключ прогресу «подій без значення атрибута ключа пропущено» (AC-8).</summary>
     public const string KeyMissingProgressKey = "jobs.sourceRowsKeyMissing";
 
+    /// <summary>Ключ тексту події покриття «одне значення ключа в кількох подіях AF» (огляд #1104, MED-1).</summary>
+    public const string KeyDuplicateCoverageKey = "coverageEvents.sourceRowKeyDuplicate";
+
+    /// <summary>
+    /// Подія покриття «дубль ключа»: ключ, атрибут і ID AF усіх подій, що його ділять; рядок відмови — у журналі
+    /// сервера. Дедуп — у межах години, як у <see cref="SourceViewMissingEvent"/>.
+    /// </summary>
+    private async Task RecordKeyDuplicateAsync(SourceEntity entity, SourceKeyDuplicate duplicate, CancellationToken ct)
+    {
+        var attribute = entity.KeyAttribute ?? "ID";
+        LogKeyDuplicate(_logger, entity.Code, SourceRowKeys.RejectionOf(duplicate, attribute));
+
+        var now = clock.UtcNow;
+        var slot = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
+        await new CollectionStore(db, clock)
+            .RecordCoverageEventAsync(
+                entity.Id,
+                sourcePath: duplicate.Key,
+                slot,
+                slot,
+                CollectionCoverage.SourceDataRefused,
+                "sourceRowKeyDuplicate",
+                new JobProgressMessageEnvelope(
+                    KeyDuplicateCoverageKey,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["key"] = duplicate.Key,
+                        ["attribute"] = attribute,
+                        ["ids"] = string.Join(", ", duplicate.SourceIds),
+                    }),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "SourceEventSyncJob: шаблон {Template} — одне значення ключа в кількох подіях AF, усі відкинуто, зниклі не визначаються: {Rejection}")]
+    private static partial void LogKeyDuplicate(ILogger logger, string template, string rejection);
+
     /// <summary>
     /// Запит подій сутності: вид (PI-FLOW-C2 — вʼюха чи запит за шаблоном) і атрибут ключа серед атрибутів (AC-8).
     /// </summary>
@@ -503,7 +553,7 @@ public sealed partial class SourceEventSyncJob(
                         QueryOf(sibling, dataSourceId, from, to, AttributesOf([.. candidates.First(g => g.Key == sibling.Id)])),
                         ct)
                     .ConfigureAwait(false);
-                (result, var siblingKeyMissing) = SourceRowKeys.RekeyEvents(result, sibling.KeyAttribute);
+                (result, var siblingKeyMissing, _) = SourceRowKeys.RekeyEvents(result, sibling.KeyAttribute);
                 incomplete |= siblingKeyMissing > 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

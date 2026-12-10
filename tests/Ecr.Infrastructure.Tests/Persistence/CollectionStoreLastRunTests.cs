@@ -164,6 +164,57 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         Assert.True(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_зв_язок_події_мапінгу_сутності_блокує_зміну_ключа_а_чужого_ні()
+    {
+        // Огляд #1104 (MED-2): гілка зв'язків подій — зв'язок мапінгу ЦІЄЇ сутності → «є синхронізовані ключі», зв'язок
+        // мапінгу іншої сутності — ні. Мутація: у `HasSyncedKeysAsync` прибрати `map.SourceEntityId == sourceEntityId`
+        // → червоне (перше твердження).
+        await using var db = sql.CreateContext();
+        var keyed = await ArrangeEntityAsync(db, "IssueId");
+        var other = await ArrangeEntityAsync(db);
+        var chain = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(rowCount: 0, rowMode: TableRowMode.Dynamic, ct: CancellationToken.None);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+        var start = new ColumnDef(chain.TableDefId, EcrCode.Create($"KST{tag}"), Text("Start"), 10, CellDataType.Date);
+        var end = new ColumnDef(chain.TableDefId, EcrCode.Create($"KEN{tag}"), Text("End"), 11, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == chain.TableDefId);
+        SourceEventMap MapOf(int entityId) => SourceEventMap.Create(
+            entityId,
+            chain.DocumentId,
+            table,
+            [new(start, SourceEventMap.StartAttribute), new(end, SourceEventMap.EndAttribute)],
+            SourceEventVolumeMode.None);
+        var ownMap = MapOf(keyed);
+        var otherMap = MapOf(other);
+        db.SourceEventMaps.AddRange(ownMap, otherMap);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        SourceEventLink LinkOf(int mapId) => SourceEventLink.FirstSeenUnwritten(
+            mapId,
+            new SourceEventObservation($"ef-{mapId}", "F", Now, Now.AddMinutes(15), null, null),
+            SourceEventLinkStatus.RowLimit,
+            Now);
+        db.SourceEventLinks.Add(LinkOf(otherMap.Id));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var store = new CollectionStore(db, new TestClock(Now));
+
+        Assert.False(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
+
+        db.SourceEventLinks.Add(LinkOf(ownMap.Id));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        Assert.True(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
     private static async Task<int> ArrangeEntityAsync(EcrDbContext db, string? keyAttribute = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];

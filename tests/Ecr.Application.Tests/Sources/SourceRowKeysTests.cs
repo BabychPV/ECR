@@ -68,10 +68,43 @@ public sealed class SourceRowKeysTests
     {
         var rows = new[] { Row("g1", "0001", ("IssueId", "K")), Row("g2", "0002", ("IssueId", "k")) };
 
-        var (elements, complete, _) = RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), complete: true, "IssueId");
+        var (elements, complete, rejections) = RegistrySyncRows.Snapshot(rows.Select(r => (r, (string?)null)), complete: true, "IssueId");
 
         Assert.Single(elements);
         Assert.False(complete);
+
+        // Огляд #1104 (LOW): дубль не мовчки — рядок відмови з ключем і обома ID. Мутація: прибрати `rejections.Add`
+        // у гілці дубля → червоне.
+        var rejection = Assert.Single(rejections);
+        Assert.Contains("key=K;", rejection, StringComparison.Ordinal);
+        Assert.Contains("ids=g1,g2;", rejection, StringComparison.Ordinal);
+        Assert.Contains(SourceRowKeys.KeyDuplicateKey, rejection, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Огляд #1104 (MED-1): дві події AF з одним значенням ключа відкидаються ОБИДВІ й названі; та сама подія (той самий
+    /// ID) двічі — не дубль. Мутація: прибрати відкидання групи дублів у <c>RekeyEvents</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Події_з_одним_ключем_відкидаються_всі_і_названі()
+    {
+        var a = Event("ef-1", null, ("IssueId", "K"));
+        var b = Event("ef-2", null, ("IssueId", "k"));
+        var c = Event("ef-3", null, ("IssueId", "K2"));
+        var again = Event("ef-3", null, ("IssueId", "K2"));
+
+        var (result, skipped, duplicates) = SourceRowKeys.RekeyEvents(new SourceEventResult([a, b, c, again], false, null), "IssueId");
+
+        Assert.Equal(["K2", "K2"], result.Events.Select(e => e.EventId));
+        Assert.Equal(2, skipped);
+        var duplicate = Assert.Single(duplicates);
+        Assert.Equal(["ef-1", "ef-2"], duplicate.SourceIds);
+
+        var line = SourceRowKeys.RejectionOf(duplicate, "IssueId");
+        Assert.Contains("ids=ef-1,ef-2;", line, StringComparison.Ordinal);
+        Assert.Contains("keyAttribute=IssueId;", line, StringComparison.Ordinal);
+        Assert.Contains(SourceRowKeys.KeyDuplicateKey, line, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -82,7 +115,7 @@ public sealed class SourceRowKeysTests
         var child = Event("ef-2", "ef-1", ("IssueId", "C-1"));
         var nokey = Event("ef-3", null);
 
-        var (result, skipped) = SourceRowKeys.RekeyEvents(new SourceEventResult([parent, child, nokey], false, null), "IssueId");
+        var (result, skipped, _) = SourceRowKeys.RekeyEvents(new SourceEventResult([parent, child, nokey], false, null), "IssueId");
 
         Assert.Equal(1, skipped);
         Assert.Equal([("P-1", (string?)null), ("C-1", "P-1")], result.Events.Select(e => (e.EventId, e.ParentId)));

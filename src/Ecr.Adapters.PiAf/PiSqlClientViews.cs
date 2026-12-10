@@ -305,9 +305,16 @@ public sealed partial class PiSqlClientDataSource
             columns[value] = names[i];
         }
 
-        var text = configured
-            .Replace("{template}", Literal(template), StringComparison.Ordinal)
-            .Replace("{columns}", spec.ToString(), StringComparison.Ordinal);
+        // ⛔ Огляд #1104 (LOW): один прохід — підставлене значення (ім'я шаблону чи атрибута з `{columns}` /
+        // `{template}` усередині) не розгортається вдруге.
+        var literal = Literal(template);
+        var columnsText = spec.ToString();
+        var text = System.Text.RegularExpressions.Regex.Replace(
+            configured,
+            @"\{(template|columns)\}",
+            m => m.Groups[1].Value == "template" ? literal : columnsText,
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1));
 
         return (text, columns);
     }
@@ -335,8 +342,18 @@ public sealed partial class PiSqlClientDataSource
         var nameColumn = First(names, "ElementName", "Name");
         var attributeColumns = AttributeColumns(names, attributes, columns, idColumn, nameColumn);
 
+        // ⛔ Огляд #1104: змапленого атрибута немає серед колонок — не мовчки: рядок відмови і неповний знімок (D-187),
+        // як відмова шляху в поточних значеннях.
+        var present = attributeColumns.Select(c => c.Attribute).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string> requested = columns is not null ? columns.Values : attributes ?? [];
+        var rejections = requested
+            .Where(a => !string.IsNullOrWhiteSpace(a) && !present.Contains(a))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(a => $"element=—; path={a}; error=ECR-INT-0404; messageKey=err.ECR-INT-0404.sourcePathNotFound")
+            .ToList();
+
         var rows = new List<SourceRow>();
-        var complete = true;
+        var complete = rejections.Count == 0;
         var read = 0;
 
         while (read < ceiling && await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -356,7 +373,7 @@ public sealed partial class PiSqlClientDataSource
             rows.Add(new SourceRow(id, Text(nameColumn is null ? null : Column(row, nameColumn)), values));
         }
 
-        return new SourceRowsResult(rows, complete && read < ceiling);
+        return new SourceRowsResult(rows, complete && read < ceiling, rejections);
     }
 
     /// <summary>

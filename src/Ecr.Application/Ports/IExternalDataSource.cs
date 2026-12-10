@@ -355,7 +355,8 @@ public sealed record SourceRow(string? Id, string? Name, IReadOnlyDictionary<str
 /// <summary>Прочитані рядки.</summary>
 /// <param name="Rows">Рядки в порядку джерела.</param>
 /// <param name="IsComplete">Не обрізано стелею і кожен рядок має <c>ID</c> — можна судити про зникнення (D-187).</param>
-public sealed record SourceRowsResult(IReadOnlyList<SourceRow> Rows, bool IsComplete);
+/// <param name="Rejections">Рядки відмови (напр. змаплений атрибут, якого немає серед колонок); <c>null</c> — немає.</param>
+public sealed record SourceRowsResult(IReadOnlyList<SourceRow> Rows, bool IsComplete, IReadOnlyList<string>? Rejections = null);
 
 /// <summary>Шлях, поточне значення якого не прочитано.</summary>
 /// <param name="SourcePath">Шлях атрибута.</param>

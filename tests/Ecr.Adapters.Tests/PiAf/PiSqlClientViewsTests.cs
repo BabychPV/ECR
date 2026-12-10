@@ -143,6 +143,40 @@ public sealed class PiSqlClientViewsTests
         Assert.Equal("<N'T''1', { N'A''b', NULL, N'V0', NULL, NULL, NULL }>", text);
     }
 
+    /// <summary>
+    /// Огляд #1104 (LOW): підстановка — один прохід. Мутація: повернути два послідовні <c>Replace</c> (спершу
+    /// <c>{template}</c>) → червоне: <c>{columns}</c> з імені шаблону розгортається.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Підставлене_ім_я_з_заповнювачем_не_розгортається_вдруге()
+    {
+        var (text, _) = PiSqlClientDataSource.TemplateValuesText("<N'{template}' | {columns}>", "AIR", "T{columns}", ["A{template}"], units: false);
+
+        Assert.Equal("<N'T{columns}' | { N'A{template}', NULL, N'V0', NULL, NULL, NULL }>", text);
+    }
+
+    /// <summary>
+    /// Огляд #1104 (картка): змапленої колонки немає у вʼюсі — рядок відмови й неповний знімок, а не мовчазний пропуск.
+    /// Мутація: <c>complete</c> = <c>true</c> без перевірки відсутніх колонок → червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public async Task Відсутня_змаплена_колонка_вʼюхи_дає_відмову_і_неповний_знімок()
+    {
+        using var view = Table("ID", "Name", "Name_En");
+        view.Rows.Add("guid-1", "0001", "Area A");
+        using var reader = view.CreateDataReader();
+
+        var rows = await PiSqlClientDataSource.ReadEntityRowsAsync(reader, 100, ["Name_En", "Capacity"], null, CancellationToken.None);
+
+        Assert.False(rows.IsComplete);
+        var rejection = Assert.Single(rows.Rejections!);
+        Assert.Contains("path=Capacity", rejection, StringComparison.Ordinal);
+        Assert.Contains("err.ECR-INT-0404.sourcePathNotFound", rejection, StringComparison.Ordinal);
+        Assert.Equal("Area A", Assert.Single(rows.Rows).Values["Name_En"]);
+    }
+
     [Fact]
     [Trait("Requirement", Requirement)]
     public void Запит_за_шаблоном_без_атрибутів_відмова()

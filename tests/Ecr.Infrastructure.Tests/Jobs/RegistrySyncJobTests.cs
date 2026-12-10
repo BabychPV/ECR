@@ -301,6 +301,55 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// PI-FLOW-C2 (AC-9), огляд #1104 (MED-2): вʼюхи немає в PI — задача падає з ключем відмови, довідник не змінено
+    /// (відбиток <c>dic.*</c>, зокрема <c>LastSyncedAt</c> ключів), подія покриття <c>sourceViewMissing</c>, зниклих
+    /// немає. Мутація: прибрати <c>catch</c> «вʼюхи немає» в <c>RegistrySyncJob.ExecuteAsync</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task Вʼюхи_немає_прогін_падає_довідник_цілий_і_подія_покриття()
+    {
+        var stand = await ArrangeAsync(RegistrySourceKind.Local, ExternalTransport.PiSqlClient);
+
+        try
+        {
+            var before = await FingerprintAsync(stand);
+            var source = new FakeSource(stand.Values, transport: ExternalTransport.PiSqlClient)
+            {
+                RowsFailure = new BusinessRuleException(
+                    IExternalDataSource.QueryRefusedCode,
+                    "no view",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = IExternalDataSource.ViewMissingKey,
+                        ["view"] = "Permit_V",
+                        ["dataSource"] = "AIR",
+                    }),
+            };
+
+            await using (var db = Context())
+            {
+                var error = await Assert.ThrowsAsync<BusinessRuleException>(
+                    () => Job(db, source, stand, new JobActorScope()).ExecuteAsync(stand.EntityId, CancellationToken.None));
+                Assert.Equal(IExternalDataSource.ViewMissingKey, error.Details!["messageKey"]);
+            }
+
+            Assert.Equal(before, await FingerprintAsync(stand));
+
+            var refusal = Assert.Single(await EventsAsync(stand.EntityId));
+            Assert.Equal(CollectionCoverage.SourceDataRefused, refusal.Status);
+            Assert.Contains(SourceViewMissingEvent.CoverageKey, refusal.Details, StringComparison.Ordinal);
+            Assert.Contains("Permit_V", refusal.Details, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await DeactivateAsync(stand);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -663,8 +712,16 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
         /// <summary>Відмова переліку; <c>null</c> — перелік віддається.</summary>
         public Exception? ElementsFailure { get; init; }
 
+        /// <summary>Відмова читання рядків вʼюхи (AC-9); <c>null</c> — транспорт рядків не дає (старий шлях).</summary>
+        public Exception? RowsFailure { get; init; }
+
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
             => Task.FromResult(Catalog);
+
+        public Task<SourceRowsResult?> ReadEntityRowsAsync(SourceRowsQuery query, CancellationToken ct)
+            => RowsFailure is { } failure
+                ? Task.FromException<SourceRowsResult?>(failure)
+                : Task.FromResult<SourceRowsResult?>(null);
 
         public Task<SourceElementsResult> DiscoverElementsAsync(int dataSourceId, string root, CancellationToken ct)
             => ElementsFailure is { } failure

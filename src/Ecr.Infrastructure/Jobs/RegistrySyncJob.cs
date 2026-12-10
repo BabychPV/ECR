@@ -921,7 +921,10 @@ public sealed class RegistrySyncJob(
                 rows.Rows.Select(r => (r, (string?)null)),
                 rows.IsComplete && (rows.Rows.Count > 0 || !hasLinks),
                 entity.KeyAttribute);
-            return new Snapshot(fromRows.Elements, fromRows.Complete, [.. fromRows.Rejections.Select(Truncate)]);
+            return new Snapshot(
+                fromRows.Elements,
+                fromRows.Complete && rows.Rejections is not { Count: > 0 },
+                [.. (rows.Rejections ?? []).Concat(fromRows.Rejections).Select(Truncate)]);
         }
 
         var listed = await adapter.DiscoverElementsAsync(dataSourceId, root, ct).ConfigureAwait(false);
