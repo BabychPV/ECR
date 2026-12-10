@@ -94,6 +94,23 @@ public sealed class SourceEntityKeyAttributeHandlerTests
         await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
     }
 
+    /// <summary>
+    /// Самоогляд C2: за ключем уже синхронізовано записи довідника / подій — зміна ключа зробила б їх «зниклими» й завела
+    /// дублікати. 422 <c>keyAttributeLocked</c>, нічого не пишемо. Мутація: прибрати перевірку
+    /// <c>HasSyncedKeysAsync</c> у обробнику → червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task Після_синку_ключ_не_змінюється_422_і_не_пише()
+    {
+        _sources.HasSyncedKeysAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Handler().HandleAsync(EntityId, "IssueId", CancellationToken.None));
+
+        Assert.Equal(SetSourceEntityKeyAttributeHandler.KeyLockedKey, error.Details!["messageKey"]);
+        await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
+    }
+
     [Fact]
     [Trait("Requirement", "ФВ-13.13")]
     public async Task Без_права_403_і_неіснуюча_сутність_404()

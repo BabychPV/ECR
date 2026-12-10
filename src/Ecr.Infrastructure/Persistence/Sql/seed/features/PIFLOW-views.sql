@@ -3,6 +3,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-REQ-0422.keyAttributeInvalid', N'en', N'The key attribute must be 1 to {max} characters long.', 1),
+    (N'err.ECR-REQ-0422.keyAttributeLocked', N'en', N'The key attribute of {entity} cannot be changed: records have already been synchronised by it. Create a new entity for a different key.', 1),
     (N'err.ECR-INT-0422.sourceViewMissing', N'en', N'View {view} does not exist in source {dataSource} (its template may have been removed from PI AF after the migration). Nothing was read and nothing was deleted; choose another view or the template itself.', 1),
     (N'err.ECR-INT-0422.templateAttributesRequired', N'en', N'The template query for {template} in source {dataSource} names no attributes: map at least one field of this entity first.', 1),
     (N'err.ECR-INT-0422.sourceRowKeyMissing', N'en', N'A row of the view or template has no value of the key attribute: the row is skipped, and missing records are not judged in this run.', 1),
@@ -25,6 +26,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-REQ-0422.keyAttributeInvalid', N'ru', N'Атрибут ключа — от 1 до {max} символов.'),
     (N'err.ECR-REQ-0422.keyAttributeInvalid', N'kz', N'Кілт атрибуты 1-ден {max} таңбаға дейін болуы керек.'),
+    (N'err.ECR-REQ-0422.keyAttributeLocked', N'ru', N'Атрибут ключа сущности {entity} нельзя изменить: по нему уже синхронизированы записи. Для другого ключа создайте новую сущность.'),
+    (N'err.ECR-REQ-0422.keyAttributeLocked', N'kz', N'{entity} нысанының кілт атрибутын өзгерту мүмкін емес: ол бойынша жазбалар синхрондалған. Басқа кілт үшін жаңа нысан жасаңыз.'),
     (N'err.ECR-INT-0422.sourceViewMissing', N'ru', N'Вью {view} нет в источнике {dataSource} (её шаблон мог быть удалён из PI AF после перехода). Ничего не прочитано и ничего не удалено; выберите другую вью или сам шаблон.'),
     (N'err.ECR-INT-0422.sourceViewMissing', N'kz', N'{dataSource} көзінде {view} вьюі жоқ (оның үлгісі көшуден кейін PI AF-тан жойылған болуы мүмкін). Ештеңе оқылмады және ештеңе жойылмады; басқа вьюді немесе үлгінің өзін таңдаңыз.'),
     (N'err.ECR-INT-0422.templateAttributesRequired', N'ru', N'Запрос по шаблону {template} источника {dataSource} не называет ни одного атрибута: сначала сопоставьте хотя бы одно поле этой сущности.'),

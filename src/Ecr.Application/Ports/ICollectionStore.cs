@@ -24,6 +24,12 @@ public interface ICollectionStore
     /// <summary>Сутність джерела; <c>null</c>, якщо її немає або вона вимкнена.</summary>
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
+    /// <summary>
+    /// PI-FLOW-C2 самоогляд: чи вже є записи, зіставлені за ключем цієї сутності, — зовнішні ключі записів
+    /// прив'язаного довідника в її з'єднанні або зв'язки подій її мапінгів подій.
+    /// </summary>
+    public Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct);
+
     /// <summary>Джерело — воно визначає транспорт. Вибір транспорту це налаштування, не гілка коду (ФВ-11.2).</summary>
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct);
 

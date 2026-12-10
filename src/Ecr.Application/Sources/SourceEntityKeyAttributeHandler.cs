@@ -33,13 +33,17 @@ public sealed class SetSourceEntityKeyAttributeHandler(
     /// <summary>Ключ причини в журналі (розгортає клієнт, <c>structureChangeReason.ts</c>).</summary>
     public const string ReasonKey = "integrationAudit.keyAttributeChanged";
 
+    /// <summary>Відмова: за ключем уже є синхронізовані записи довідника чи подій.</summary>
+    public const string KeyLockedKey = "err.ECR-REQ-0422.keyAttributeLocked";
+
     /// <summary>Задає (<paramref name="keyAttribute"/>) або знімає (<c>null</c>) атрибут ключа.</summary>
     /// <param name="sourceEntityId">Сутність збору.</param>
     /// <param name="keyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
     /// <param name="ct">Скасування.</param>
     /// <exception cref="AccessDeniedException">Немає <c>Integration.Manage</c>.</exception>
     /// <exception cref="NotFoundException">Сутності немає або вона вимкнена.</exception>
-    /// <exception cref="DomainException">Порожній чи задовгий атрибут (<c>keyAttributeInvalid</c>).</exception>
+    /// <exception cref="DomainException">Порожній чи задовгий атрибут (<c>keyAttributeInvalid</c>); за ключем уже є
+    /// синхронізовані записи (<c>keyAttributeLocked</c>).</exception>
     public async Task<SourceEntityDto> HandleAsync(int sourceEntityId, string? keyAttribute, CancellationToken ct)
     {
         await PermissionCheck
@@ -63,6 +67,21 @@ public sealed class SetSourceEntityKeyAttributeHandler(
         if (string.Equals(before, after, StringComparison.Ordinal))
         {
             return SourceEntityDto.From(entity);
+        }
+
+        // ⛔ Самоогляд C2: ключ — це ExternalId записів довідника й ідентифікатор подій. Зміна після синку зробила б
+        // усі наявні записи «зниклими» (політика OnMissingInSource) і завела б дублікати з новими ключами. Тому —
+        // лише поки нічого не синхронізовано; інакше 422 і нічого не пишемо.
+        if (await sources.HasSyncedKeysAsync(entity.Id, ct).ConfigureAwait(false))
+        {
+            throw new DomainException(
+                ErrorCodes.RequestInvalid,
+                $"Атрибут ключа сутності {entity.Code} не змінюється: за ним уже є синхронізовані записи.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = KeyLockedKey,
+                    ["entity"] = entity.Code,
+                });
         }
 
         await uow.ExecuteInTransactionAsync(async innerCt =>

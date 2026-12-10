@@ -28,6 +28,40 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive, ct);
 
     /// <inheritdoc />
+    public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var entity = await db.SourceEntities.AsNoTracking()
+            .Where(e => e.Id == sourceEntityId)
+            .Select(e => new { e.DataSourceId, e.RegistryDefId })
+            .SingleOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return false;
+        }
+
+        if (entity.RegistryDefId is { } registryDefId
+            && await (
+                    from key in db.RegistryExternalKeys.AsNoTracking()
+                    join entry in db.RegistryEntries.AsNoTracking() on key.RegistryEntryId equals entry.Id
+                    where key.DataSourceId == entity.DataSourceId && entry.RegistryDefId == registryDefId
+                    select key.Id)
+                .AnyAsync(ct)
+                .ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return await (
+                from link in db.SourceEventLinks.AsNoTracking()
+                join map in db.SourceEventMaps.AsNoTracking() on link.SourceEventMapId equals map.Id
+                where map.SourceEntityId == sourceEntityId
+                select link.Id)
+            .AnyAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct)
         => db.DataSources.FirstOrDefaultAsync(s => s.Id == dataSourceId && s.IsActive, ct);
 

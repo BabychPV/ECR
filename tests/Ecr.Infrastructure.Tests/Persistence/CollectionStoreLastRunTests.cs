@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/CollectionStoreLastRunTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -127,6 +129,39 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
 
         Assert.Equal("IssueId", Assert.Single(statuses, s => s.Id == keyed).KeyAttribute);
         Assert.Null(Assert.Single(statuses, s => s.Id == plain).KeyAttribute);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task C2_синхронізовані_ключі_довідника_блокують_зміну_ключа()
+    {
+        // Самоогляд C2: записи довідника, зіставлені в з'єднанні сутності, — «є синхронізовані ключі»; чужий довідник —
+        // ні. Мутація: у `HasSyncedKeysAsync` прибрати умову `entry.RegistryDefId == registryDefId` → червоне.
+        await using var db = sql.CreateContext();
+        var bound = await ArrangeEntityAsync(db, "IssueId");
+        var entity = await db.SourceEntities.SingleAsync(e => e.Id == bound);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var own = new RegistryDef(EcrCode.Create($"KAO{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "own" }), isTemporal: false);
+        var foreign = new RegistryDef(EcrCode.Create($"KAF{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "foreign" }), isTemporal: false);
+        db.RegistryDefs.AddRange(own, foreign);
+        await db.SaveChangesAsync(CancellationToken.None);
+        entity.BindRegistry(own.Id);
+        var foreignEntry = new RegistryEntry(foreign.Id, EcrCode.Create($"E{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "e" }));
+        db.RegistryEntries.Add(foreignEntry);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryExternalKeys.Add(new RegistryExternalKey(foreignEntry.Id, entity.DataSourceId, $"X{tag}"));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var store = new CollectionStore(db, new TestClock(Now));
+
+        Assert.False(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
+
+        var ownEntry = new RegistryEntry(own.Id, EcrCode.Create($"O{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "o" }));
+        db.RegistryEntries.Add(ownEntry);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryExternalKeys.Add(new RegistryExternalKey(ownEntry.Id, entity.DataSourceId, $"Y{tag}"));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        Assert.True(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
     }
 
     private static async Task<int> ArrangeEntityAsync(EcrDbContext db, string? keyAttribute = null)
