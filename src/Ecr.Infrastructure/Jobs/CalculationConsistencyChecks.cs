@@ -356,7 +356,7 @@ internal sealed class CalculationConsistencyChecks(
                 ConsistencyCheckJob.FindingText(
                     IssueWithoutRunRule,
                     ("runId", o.RunId),
-                    ("documentId", o.DocumentId),
+                    ("documentId", (object?)o.DocumentId ?? "-"),
                     ("period", o.PeriodKey),
                     ("issues", o.Count)),
                 o.PeriodKey))

@@ -51,11 +51,12 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
     }
 
     /// <inheritdoc />
-    public Task<bool> CompleteRunAsync(
+    public Task<CalcSubjectCompleteOutcome> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
-        string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct)
+        IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(outputs);
+        ArgumentNullException.ThrowIfNull(rejections);
 
         return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -73,15 +74,45 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
                 .ConfigureAwait(false);
 
             var run = await db.CalculationRuns.FirstAsync(r => r.Id == runId, ct).ConfigureAwait(false);
+
+            // ✎ fx-calc-subject-followups AC-1: стратегія повторів EF повторює ВСЮ дію, якщо зв'язок упав на COMMIT, що вже
+            // пройшов. Прогін тоді вже завершено — повертаємо зафіксоване, а не пишемо результати й проблеми вдруге.
+            if (run.FinishedAt is not null)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return run.Status is CalculationRun.CurrentStatus or CalculationRun.SupersededStatus
+                    ? CalcSubjectCompleteOutcome.Written
+                    : status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved
+                        ? CalcSubjectCompleteOutcome.PeriodApproved
+                        : CalcSubjectCompleteOutcome.NewerRunCurrent;
+            }
+
             if (status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved)
             {
                 run.Complete("Failed", utcNow, summaryJson, $"Період {periodKey} погоджено: результати незмінні.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
-                return false;
+                return CalcSubjectCompleteOutcome.PeriodApproved;
+            }
+
+            // ✎ AC-3: порядок — за стартом прогону (Id — identity рядка, вставленого на старті), а не за тим, хто першим узяв
+            // блокування: старіший прогін, що дописався пізніше, не перезаписує чисел новішого.
+            var newer = await db.CalculationRuns.AsNoTracking()
+                .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey
+                            && r.Status == CalculationRun.CurrentStatus && r.Id > runId)
+                .Select(r => (long?)r.Id)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            if (newer is { } newerId)
+            {
+                run.Complete("Failed", utcNow, summaryJson, $"Актуальний уже новіший прогін {newerId}: результати цього не записано.");
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return CalcSubjectCompleteOutcome.NewerRunCurrent;
             }
 
             await results.WriteResultsAsync(runId, outputs, ct).ConfigureAwait(false);
+            await AddIssuesAsync(run, rejections, utcNow, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
             // Спершу зняти актуальність зі старого (UX_CalculationRun_Current), потім зробити актуальним новий.
@@ -106,22 +137,54 @@ public sealed class CalcSubjectStore(EcrDbContext db, ICalculationResultStore re
             period.RecordRun(runId, sourceRows, outputs.Sum(o => o.Values.Count), compositionStamp, utcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            return true;
+            return CalcSubjectCompleteOutcome.Written;
         });
     }
 
     /// <inheritdoc />
-    public async Task FailRunAsync(long runId, string message, string? summaryJson, DateTime utcNow, CancellationToken ct)
+    public Task FailRunAsync(
+        long runId, string message, IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, DateTime utcNow,
+        CancellationToken ct)
     {
-        db.ChangeTracker.Clear();
-        var run = await db.CalculationRuns.FirstOrDefaultAsync(r => r.Id == runId, ct).ConfigureAwait(false);
-        if (run is null || run.FinishedAt is not null)
+        ArgumentNullException.ThrowIfNull(rejections);
+
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var run = await db.CalculationRuns.FirstOrDefaultAsync(r => r.Id == runId, ct).ConfigureAwait(false);
+            if (run is null || run.FinishedAt is not null)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return;
+            }
+
+            run.Complete("Failed", utcNow, summaryJson, message);
+            await AddIssuesAsync(run, rejections, utcNow, ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-followups AC-7: відхилені рядки — рядки <c>calc.CalculationIssue</c> прогону (вид
+    /// <c>CategoryRuleRejected</c>, ключ, номер, причина; перші <see cref="ICalcSubjectStore.MaxIssues"/>).
+    /// </summary>
+    private async Task AddIssuesAsync(CalculationRun run, IReadOnlyList<CalcSubjectRejection> rejections, DateTime utcNow, CancellationToken ct)
+    {
+        if (rejections.Count == 0 || run.CalcSubjectId is not { } subjectId || run.PeriodKey is not { } periodKey)
         {
             return;
         }
 
-        run.Complete("Failed", utcNow, summaryJson, message);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var methodologyId = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.Id == subjectId)
+            .Select(s => s.MethodologyId)
+            .FirstAsync(ct)
+            .ConfigureAwait(false);
+        db.CalculationIssues.AddRange(rejections.Take(ICalcSubjectStore.MaxIssues).Select(r => CalculationIssue.ForSubject(
+            subjectId, periodKey, r.RowKey.Length > 0 ? r.RowKey : "-", r.RowNumber, methodologyId, run.Id, utcNow,
+            CalculationIssue.CategoryRuleRejectedKind, r.Reason)));
     }
 
     /// <inheritdoc />

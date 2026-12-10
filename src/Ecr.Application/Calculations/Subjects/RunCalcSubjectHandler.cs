@@ -53,6 +53,9 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Скільки відхилених рядків (ключ і причина) пишеться в підсумок прогону й у журнал задачі.</summary>
     public const int MaxReportedRejections = 100;
 
+    /// <summary>✎ fx-calc-subject-followups AC-3: актуальним уже є новіший прогін — результати старішого не записано.</summary>
+    public const string NewerRunKey = "err.ECR-CALC-0409.calcSubjectNewerRun";
+
     /// <summary>Ключ: рядків джерела більше за стелю.</summary>
     public const string SourceTruncatedKey = "err.ECR-CALC-0422.calcSubjectSourceTruncated";
 
@@ -81,6 +84,7 @@ public sealed class RunCalcSubjectHandler(
         var runId = await store.StartRunAsync(subjectId, periodKey, userId, clock.UtcNow, ct).ConfigureAwait(false);
         await store.RecordAttemptStampAsync(runId, stamp, ct).ConfigureAwait(false);
         string? summary = null;
+        IReadOnlyList<CalcSubjectRejection> rejections = [];
         try
         {
             var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
@@ -89,7 +93,8 @@ public sealed class RunCalcSubjectHandler(
                 .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId, periodKey, bounds, subject.SourceProjectId, rows), ct)
                 .ConfigureAwait(false);
             var resultRows = evaluation.Outputs.Sum(o => o.Values.Count);
-            summary = Summary(rows.Count, resultRows, evaluation);
+            rejections = evaluation.Rejections;
+            summary = Summary(rows.Count, resultRows, evaluation, null);
 
             // ✎ integ-flert-methodologies: рядки є, а результату не дав жоден (усі відхилено чи без версії) — прогін Failed і
             // НЕ заміняє попередній актуальний: порожній прогін не може стерти чинні числа періоду.
@@ -98,13 +103,26 @@ public sealed class RunCalcSubjectHandler(
                 throw NoResults(subject, periodKey, rows.Count, evaluation);
             }
 
-            var written = await store
-                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, summary, stamp, clock.UtcNow, ct)
+            // ✎ fx-calc-subject-followups AC-8: частково відхилений прогін заміщує попередній результат періоду — не мовчки:
+            // попередження з кількістю відхилених — у підсумку прогону й у журналі задачі.
+            var warning = evaluation.RowsRejected > 0
+                          && await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { LastRunId: { } previousRun } previous
+                ? ReplacementWarning(rows.Count, evaluation.RowsRejected, previousRun, previous.ResultRows)
+                : null;
+            summary = Summary(rows.Count, resultRows, evaluation, warning);
+
+            var outcome = await store
+                .CompleteRunAsync(runId, subjectId, periodKey, evaluation.Outputs, rows.Count, rejections, summary, stamp, clock.UtcNow, ct)
                 .ConfigureAwait(false);
-            if (!written)
+            switch (outcome)
             {
-                // Погоджено між перевіркою й записом: нічого не записано, прогін уже Failed.
-                throw Approved(subject, periodKey);
+                case CalcSubjectCompleteOutcome.PeriodApproved:
+                    // Погоджено між перевіркою й записом: нічого не записано, прогін уже Failed.
+                    throw Approved(subject, periodKey);
+                case CalcSubjectCompleteOutcome.NewerRunCurrent:
+                    throw Rule(ErrorCodes.MethodologyConflict, NewerRunKey,
+                        $"Період {periodKey} розрахунку {subject.Code} уже порахував новіший прогін: результати прогону {runId} не записано.",
+                        subject.Code, periodKey);
             }
 
             return new CalcSubjectRunResult(
@@ -116,11 +134,14 @@ public sealed class RunCalcSubjectHandler(
             {
                 RowsRejected = evaluation.RowsRejected,
                 Rejections = [.. evaluation.Rejections.Take(MaxReportedRejections)],
+                Warning = warning,
             };
         }
-        catch (Exception ex) when (ex is not BusinessRuleException { ErrorCode: ErrorCodes.MethodologyConflict })
+        catch (Exception ex)
         {
-            await store.FailRunAsync(runId, Trim(ex.Message), summary, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            // ✎ fx-calc-subject-followups AC-2: будь-яка відмова (і 0409 з рушія чи сховища) — прогін Failed, а не вічний Running.
+            // Прогін, який сховище вже завершило (погоджено / новіший актуальний), FailRunAsync не чіпає.
+            await store.FailRunAsync(runId, Trim(ex.Message), rejections, summary, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
@@ -317,16 +338,17 @@ public sealed class RunCalcSubjectHandler(
     /// проблеми <c>CategoryRuleRejected</c> (ключ рядка, причина; перші <see cref="MaxReportedRejections"/>).
     /// </summary>
     /// <remarks>
-    /// ⚠ Не <c>calc.CalculationIssue</c>: та таблиця адресує документ × таблицю (<c>DocumentId</c>, <c>TableDefId</c> NOT NULL),
-    /// а в суб'єкта їх немає — рядок проблем суб'єкта потребує міграції (токен), до неї підсумок прогону — тут.
+    /// ✎ fx-calc-subject-followups AC-7: відхилені рядки ще й справжні рядки <c>calc.CalculationIssue</c> прогону
+    /// (<see cref="ICalcSubjectStore.CompleteRunAsync"/>, <see cref="ICalcSubjectStore.FailRunAsync"/>); тут — підсумок.
     /// </remarks>
-    internal static string Summary(int sourceRows, int resultRows, CalcSubjectEvaluation evaluation)
+    internal static string Summary(int sourceRows, int resultRows, CalcSubjectEvaluation evaluation, string? warning)
         => System.Text.Json.JsonSerializer.Serialize(new
         {
             calcSubject = new
             {
                 sourceRows,
                 resultRows,
+                warning,
                 rowsWithoutVersion = evaluation.RowsWithoutVersion,
                 rowsWithErrors = evaluation.RowsWithErrors,
                 rowsRejected = evaluation.RowsRejected,
@@ -334,6 +356,13 @@ public sealed class RunCalcSubjectHandler(
                     .Select(r => new { kind = "CategoryRuleRejected", rowKey = r.RowKey, reason = r.Reason }),
             },
         });
+
+    /// <summary>✎ AC-8: попередження «частково відхилений прогін заміщує попередній результат періоду».</summary>
+    internal static string ReplacementWarning(int sourceRows, int rowsRejected, long previousRunId, int previousResults)
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"partial run: {rowsRejected} of {sourceRows} rows rejected, replaces previous result of the period "
+            + $"(run {previousRunId}, {previousResults} results)");
 
     private static BusinessRuleException NoResults(CalcSubjectInfo subject, int periodKey, int sourceRows, CalcSubjectEvaluation evaluation)
     {
@@ -382,4 +411,7 @@ public sealed record CalcSubjectRunResult(long RunId, int SourceRows, int Result
 
     /// <summary>Перші відхилені рядки (ключ і причина) — для журналу задачі.</summary>
     public IReadOnlyList<CalcSubjectRejection> Rejections { get; init; } = [];
+
+    /// <summary>✎ fx-calc-subject-followups AC-8: попередження (частковий прогін заміщує попередній результат); <c>null</c> — немає.</summary>
+    public string? Warning { get; init; }
 }
