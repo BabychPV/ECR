@@ -128,8 +128,9 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
     /// Вʼюхи PI SQL Client: колонка <c>ViewName</c> і необов'язкова <c>TemplateName</c> — у будь-якому порядку
     /// (рядок читається цілим, колонки шукаються за іменем). ⚠ Типового тексту НЕМАЄ: системний
     /// перелік вʼюх RTQP у контурі розробки не перевірено (PI недоступний з машини розробки), а вигаданий дефолт
-    /// виглядав би робочим налаштуванням (той самий принцип, що <see cref="SummaryQueryKey"/>). Без ключа вʼюх у
-    /// корені немає (і запиту вʼюх теж).
+    /// виглядав би робочим налаштуванням (той самий принцип, що <see cref="SummaryQueryKey"/>).
+    /// ✎ integ-pi-source-wizard (11.12, перевірено на живому PI): без ключа вʼюхи кореня беруться з
+    /// метаданих ODBC (<see cref="ReadMetadataObjects"/>), а не вигаданим запитом; ключ, якщо заданий, — першим.
     /// </summary>
     public const string CatalogViewsQueryKey = "PiSqlClient:CatalogViewsQuery";
 
@@ -183,6 +184,13 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
                             result.AddRange(await RunAsync(
                                     connection, root, reader => ReadRootNamesAsync(reader, root.Kind, ct), ct)
                                 .ConfigureAwait(false));
+                        }
+
+                        // ✎ integ-pi-source-wizard (AC-0): без налаштованого запиту вʼюх — вʼюхи
+                        // `[Master].[Category]` з метаданих ODBC (те саме дерево, що PI SQL Commander).
+                        if (ConfiguredQuery(settings, source.Code, CatalogViewsQueryKey) is null)
+                        {
+                            result.AddRange(MetadataObjects(connection, Term(search)));
                         }
 
                         return result;

@@ -34914,6 +34914,18 @@
         ],
         "type": "object"
       },
+      "SourceColumnRole": {
+        "enum": [
+          "Key",
+          "Start",
+          "End",
+          "ChangedAt",
+          "Dimension",
+          "Value",
+          "Text",
+          null
+        ]
+      },
       "SourceCredentialsState": {
         "description": "Стан облікових даних джерела для значка в переліку (P-1126-SRCCRED, R-03) — без розшифрування пароля.",
         "enum": [
@@ -36388,6 +36400,177 @@
           "tableCode",
           "sheetCopyId",
           "rowKey"
+        ],
+        "type": "object"
+      },
+      "SourceObjectColumnDto": {
+        "description": "Колонка об'єкта каталогу з підказкою ролі (крок «Attributes» майстра).",
+        "properties": {
+          "dataType": {
+            "description": "Тип у термінах джерела.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isParameter": {
+            "description": "Параметр табличної функції.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Ім'я колонки.",
+            "type": "string"
+          },
+          "nullable": {
+            "description": "Чи допускає порожнє; `null` — джерело не сказало.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "ordinal": {
+            "description": "Порядковий номер.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "suggestedRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceColumnRole",
+                "description": "Підказана роль; `null` — «не читати»."
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "dataType",
+          "nullable",
+          "ordinal",
+          "isParameter",
+          "suggestedRole"
+        ],
+        "type": "object"
+      },
+      "SourceObjectPreviewColumnDto": {
+        "description": "Колонка перегляду з підказкою ролі.",
+        "properties": {
+          "dataType": {
+            "description": "Тип у термінах джерела.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "description": "Ім'я.",
+            "type": "string"
+          },
+          "suggestedRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceColumnRole",
+                "description": "Підказана роль; `null` — «не читати»."
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "dataType",
+          "suggestedRole"
+        ],
+        "type": "object"
+      },
+      "SourceObjectPreviewDto": {
+        "description": "Результат попереднього перегляду.",
+        "properties": {
+          "columns": {
+            "description": "Колонки в порядку запиту.",
+            "items": {
+              "$ref": "#/components/schemas/SourceObjectPreviewColumnDto"
+            },
+            "type": "array"
+          },
+          "elapsedMs": {
+            "description": "Скільки тривало читання, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Рядки; значення в порядку Columns.",
+            "items": {
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Рядків більше, ніж показано.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "truncated",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
+      "SourceObjectPreviewRequest": {
+        "description": "Запит попереднього перегляду майстра.",
+        "properties": {
+          "fromUtc": {
+            "description": "Початок вікна для власного запиту; `null` — 31 день до кінця.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "description": "Скільки рядків; `null` — 5, не більше 100.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sql": {
+            "description": "Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toUtc": {
+            "description": "Кінець вікна; `null` — зараз.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "view": {
+            "description": "Вʼюха `[Master].[Category].[…]`; задано — Sql не задається.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "sql",
+          "rows",
+          "fromUtc",
+          "toUtc"
         ],
         "type": "object"
       },
@@ -49070,6 +49253,264 @@
         "summary": "Каталог шаблонів подій джерела й їхніх атрибутів. Право `Integration.View` або `Integration.Manage`.",
         "tags": [
           "SourceEvents"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/objects/columns": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Джерело.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Вид об'єкта з каталогу.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ім'я об'єкта з каталогу.",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceObjectColumnDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceObjectColumnDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceObjectColumnDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Колонки вʼюхи (`TemplateView`) чи табличної функції (`TableFunction`) з підказками ролей.",
+        "tags": [
+          "SourceObjects"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/objects/preview": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Джерело.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceObjectPreviewRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceObjectPreviewRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceObjectPreviewRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceObjectPreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceObjectPreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceObjectPreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Перші рядки вʼюхи (від найновішого за колонкою ролі Start) чи власного запиту RTQP; нічого не зберігається.",
+        "tags": [
+          "SourceObjects"
         ]
       }
     },
@@ -94396,6 +94837,9 @@
     },
     {
       "name": "SourceEvents"
+    },
+    {
+      "name": "SourceObjects"
     },
     {
       "name": "Sources"
