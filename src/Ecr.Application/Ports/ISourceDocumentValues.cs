@@ -27,6 +27,18 @@ public interface ISourceDocumentValues
     /// <returns><c>null</c> — у проєкті немає документа цього шаблону за рік («немає даних», AC-4).</returns>
     public Task<SourceDocumentData?> GetAsync(int projectId, string templateCode, int year, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ огляд #1111 №1: остання зміна документа шаблону <paramref name="templateCode"/> проєкту за рік (рядки таблиць і сам
+    /// документ, UTC) — для періодів розрахунків-суб'єктів зі штампом старого формату («змінено після прогону?»).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateCode">Шаблон-джерело.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>null</c> — документа немає або момент невідомий.</returns>
+    public Task<DateTime?> LastChangedAtAsync(int projectId, string templateCode, int year, CancellationToken ct)
+        => Task.FromResult<DateTime?>(null);
+
     /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct);

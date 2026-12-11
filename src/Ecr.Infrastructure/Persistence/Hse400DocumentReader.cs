@@ -75,6 +75,32 @@ public sealed class Hse400DocumentReader(
     }
 
     /// <inheritdoc />
+    public async Task<DateTime?> LastChangedAtAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCode);
+
+        var instances =
+            from t in db.Templates.AsNoTracking()
+            where t.Code == templateCode
+            join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+            join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+            join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+            join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
+            where i.SheetCopyId == null && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
+            join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
+            where doc.ProjectId == projectId
+            select new { i.Id, doc.ModifiedAt };
+
+        var rows = await (
+                from i in instances
+                join r in db.TableRows.AsNoTracking() on i.Id equals r.TableInstanceId
+                select (DateTime?)r.ModifiedAt)
+            .MaxAsync(ct).ConfigureAwait(false);
+        var document = await instances.Select(i => (DateTime?)i.ModifiedAt).MaxAsync(ct).ConfigureAwait(false);
+        return rows is null ? document : document is null ? rows : (rows > document ? rows : document);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct)
     {
         var templates = await db.Templates.AsNoTracking()
