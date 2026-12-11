@@ -266,6 +266,14 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog
         return [.. result.OrderBy(c => c.IsParameter ? 0 : 1).ThenBy(c => c.Ordinal)];
     }
 
+    /// <summary>
+    /// Чи бере корінь каталогу вʼюхи з метаданих ODBC: так, коли <see cref="CatalogViewsQueryKey"/> (джерела чи спільний) не
+    /// задано; заданий ключ — першим, як до integ-pi-source-wizard.
+    /// </summary>
+    /// <param name="dataSourceCode">Код джерела.</param>
+    internal bool ReadsViewsFromMetadata(string dataSourceCode)
+        => ConfiguredQuery(settings, dataSourceCode, CatalogViewsQueryKey) is null;
+
     /// <summary>Вʼюхи схеми <see cref="CategorySchema"/> з метаданих ODBC (корінь каталогу).</summary>
     /// <remarks>
     /// ⚠ Табличні функції (<see cref="ReadMetadataObjects"/> з <see cref="SourceCatalogKinds.TableFunction"/>) у корінь поки НЕ

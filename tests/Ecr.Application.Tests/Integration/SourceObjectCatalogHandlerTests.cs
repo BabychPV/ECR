@@ -92,6 +92,19 @@ public sealed class SourceObjectCatalogHandlerTests
         Assert.Equal(SourceColumnRole.Value, roles["Volume"]);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("bigint")]
+    [InlineData("smallint")]
+    [InlineData("tinyint")]
+    [InlineData("real")]
+    [InlineData("numeric")]
+    [InlineData("Float32")]
+    [InlineData("Float64")]
+    [InlineData("Int64")]
+    public void Числові_типи_SQL_і_PI_дають_роль_значення(string type)
+        => Assert.Equal(SourceColumnRole.Value, SourceObjectCatalogHandler.SuggestRoles([("V", type)])["V"]);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Параметри_табличної_функції_ролі_не_отримують()
@@ -228,15 +241,27 @@ public sealed class SourceObjectCatalogHandlerTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Джерело_що_мовчить_дає_503_за_межею_а_не_висить()
+    public async Task Джерело_що_мовчить_і_не_слухає_токена_дає_503_за_межею_а_місце_звільняє_сирота()
     {
+        // ⚠ Як ODBC PI SQL Client на напіввідкритому сокеті: блокує потік і токена не слухає (огляд #1121 MED1).
+        using var driver = new ManualResetEventSlim(false);
+        var calls = 0;
         _catalog.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, Arg.Any<CancellationToken>())
-            .Returns(call => Hang(call.Arg<CancellationToken>()));
+            .Returns(_ =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    driver.Wait(HangGuard);
+                }
+
+                return Task.FromResult<IReadOnlyList<SourceObjectColumn>>(FlareColumns);
+            });
         var time = new ManualTimeProvider();
         var policy = new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time };
         var handler = new SourceObjectCatalogHandler(_store, [_catalog], policy, _access, _user);
 
         var reading = handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default);
+        await WaitUntilAsync(() => Volatile.Read(ref calls) == 1);
         time.Advance(policy.Timeout - TimeSpan.FromTicks(1));
         Assert.False(reading.IsCompleted);
         time.Advance(TimeSpan.FromTicks(1));
@@ -244,6 +269,54 @@ public sealed class SourceObjectCatalogHandlerTests
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => reading.WaitAsync(HangGuard));
         Assert.Equal("ECR-INT-0503", refused.ErrorCode);
         Assert.Equal("err.ECR-INT-0503.catalogTimeout", refused.Details!["messageKey"]);
+
+        // Драйвер повернув керування — місце сироти вільне, наступне читання проходить.
+        driver.Set();
+        await WaitUntilAsync(() => Free() == SourceObjectCatalogHandler.MaxConcurrentReads);
+        var columns = await handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default).WaitAsync(HangGuard);
+        Assert.NotEmpty(columns);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Понад_стелю_одночасних_читань_відмова_503_одразу_а_не_ще_один_повислий_потік()
+    {
+        using var driver = new ManualResetEventSlim(false);
+        var calls = 0;
+        _catalog.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref calls);
+                driver.Wait(HangGuard);
+                return Task.FromResult<IReadOnlyList<SourceObjectColumn>>(FlareColumns);
+            });
+        var handler = Handler();
+
+        var held = Enumerable.Range(0, SourceObjectCatalogHandler.MaxConcurrentReads)
+            .Select(_ => handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default))
+            .ToList();
+        await WaitUntilAsync(() => Volatile.Read(ref calls) == SourceObjectCatalogHandler.MaxConcurrentReads);
+
+        var busy = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default).WaitAsync(HangGuard));
+        Assert.Equal("err.ECR-INT-0503.catalogUnavailable", busy.Details!["messageKey"]);
+        Assert.Equal(SourceObjectCatalogHandler.MaxConcurrentReads, Volatile.Read(ref calls));
+
+        driver.Set();
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+        Assert.Equal(SourceObjectCatalogHandler.MaxConcurrentReads, Free());
+    }
+
+    private static int Free() => SourceObjectCatalogHandler.FreeReads;
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow + HangGuard;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "умова не настала за межу тесту");
+            await Task.Delay(10);
+        }
     }
 
     [Fact]
@@ -262,12 +335,6 @@ public sealed class SourceObjectCatalogHandlerTests
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Handler().PreviewAsync(SourceId, new SourceObjectPreviewRequest(null, "DELETE x", 5, null, null), default));
         Assert.Same(selectOnly, refused);
-    }
-
-    private static async Task<IReadOnlyList<SourceObjectColumn>> Hang(CancellationToken ct)
-    {
-        await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
-        return [];
     }
 
     private void UseSource(ExternalTransport transport)

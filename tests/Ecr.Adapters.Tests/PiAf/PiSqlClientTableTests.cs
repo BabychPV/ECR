@@ -41,6 +41,8 @@ public sealed class PiSqlClientTableTests
     [InlineData("SELECT * FROM [Master].[Category].[V]")]
     [InlineData("  -- коментар\n select 1;")]
     [InlineData("/* x; y */ SELECT 'a;b' AS c")]
+    [InlineData("SELECT 'DELETE INTO EXEC' AS [Into], [Update] FROM [Master].[Category].[Exec_V] -- drop table x")]
+    [InlineData("SELECT UpdatedAt, Executed, Intoxication, Mergeable FROM [Master].[Category].[V] /* insert */")]
     public void Один_SELECT_дозволено(string text)
         => Assert.Equal(text, PiSqlClientDataSource.RequireSelectOnly(text));
 
@@ -49,6 +51,15 @@ public sealed class PiSqlClientTableTests
     [InlineData("EXEC sp_who")]
     [InlineData("SELECT 1; SELECT 2")]
     [InlineData("WITH x AS (SELECT 1) SELECT * FROM x")]
+    [InlineData("SELECT 1 DELETE FROM [Master].[Category].[V]")]
+    [InlineData("SELECT * INTO dbo.Copy FROM [Master].[Category].[V]")]
+    [InlineData("SELECT 1 EXEC sp_who")]
+    [InlineData("SELECT 1 execute('x')")]
+    [InlineData("SELECT 1\nUPDATE t SET a = 1")]
+    [InlineData("SELECT 1 MERGE t USING s ON 1 = 1 WHEN MATCHED THEN DELETE")]
+    [InlineData("SELECT 1 GRANT SELECT ON t TO u")]
+    [InlineData("SELECT 1 /* a /* b */ DELETE FROM t */")]
+    [InlineData("SELECT 1 /* /* */ */")]
     [InlineData("")]
     public void Інше_відмова_до_зʼєднання(string text)
     {

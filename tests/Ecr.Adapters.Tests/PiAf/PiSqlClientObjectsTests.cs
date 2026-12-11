@@ -3,6 +3,7 @@ using Ecr.Adapters.PiAf;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Adapters.Tests.PiAf;
@@ -215,5 +216,23 @@ public sealed class PiSqlClientObjectsTests
         table.Columns.Add("NULLABLE", typeof(short));
         table.Columns.Add("COLUMN_TYPE", typeof(short));
         return table;
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(null, null, true)]
+    [InlineData("SELECT Name FROM X", null, false)]
+    [InlineData(null, "SELECT Name FROM X", false)]
+    [InlineData("   ", null, true)]
+    public void Корінь_без_ключа_вʼюх_бере_вʼюхи_з_метаданих_а_ключ_першим(string? shared, string? own, bool fromMetadata)
+    {
+        // ✎ огляд #1121 LOW6: PiSqlClientCatalog.BrowseAsync додає MetadataObjects у корінь рівно за цієї умови.
+        var settings = Substitute.For<ISecretProvider>();
+        settings.Find(Arg.Any<string>()).Returns((string?)null);
+        settings.Find(PiSqlClientDataSource.CatalogViewsQueryKey).Returns(shared);
+        settings.Find(PiSqlClientDataSource.ScopedKey("FLERT", PiSqlClientDataSource.CatalogViewsQueryKey)).Returns(own);
+        var adapter = new PiSqlClientDataSource(Substitute.For<ICollectionStore>(), Substitute.For<ISecretProvider>(), settings);
+
+        Assert.Equal(fromMetadata, adapter.ReadsViewsFromMetadata("FLERT"));
     }
 }

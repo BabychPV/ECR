@@ -206,14 +206,18 @@ public sealed class SourceObjectCatalogHandler(
 
     private static readonly string[] KeyCandidates = ["ID", "EventId", "EFID", "EventFrameID", "ElementId"];
 
+    /// <summary>Числові типи .NET і SQL/ODBC (огляд #1121 LOW5: bigint/smallint/tinyint/real/numeric/Float32/Float64).</summary>
+    private static readonly HashSet<string> NumericTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Double", "Single", "Float", "Float32", "Float64", "Real", "Decimal", "Numeric", "Money", "SmallMoney",
+        "Byte", "SByte", "BigInt", "SmallInt", "TinyInt", "Number",
+    };
+
     private static bool IsNumeric(string? type)
         => type is not null
            && (type.StartsWith("Int", StringComparison.OrdinalIgnoreCase)
                || type.StartsWith("UInt", StringComparison.OrdinalIgnoreCase)
-               || type is "Double" or "Single" or "Float" or "Real" or "Decimal" or "Numeric" or "Byte" or "SByte"
-               || type.Equals("double", StringComparison.OrdinalIgnoreCase)
-               || type.Equals("float", StringComparison.OrdinalIgnoreCase)
-               || type.Equals("decimal", StringComparison.OrdinalIgnoreCase));
+               || NumericTypes.Contains(type));
 
     private static bool IsText(string? type)
         => type is not null
@@ -235,14 +239,58 @@ public sealed class SourceObjectCatalogHandler(
         return (source, catalog);
     }
 
+    /// <summary>
+    /// Стеля одночасних читань PI з майстра на процес (огляд #1121 LOW3). Читання, що повисло в драйвері після межі, тримає
+    /// своє місце, доки драйвер справді не поверне керування, — повислі потоки не накопичуються без меж.
+    /// </summary>
+    public const int MaxConcurrentReads = 4;
+
+    private static readonly SemaphoreSlim Reads = new(MaxConcurrentReads, MaxConcurrentReads);
+
+    /// <summary>Вільних місць читання зараз (для тестів).</summary>
+    internal static int FreeReads => Reads.CurrentCount;
+
+    /// <summary>
+    /// Читання з межею очікування, яка діє і тоді, коли драйвер токена не слухає (огляд #1121 MED1): ODBC PI SQL Client на
+    /// напіввідкритому сокеті ігнорує і токен, і <c>CommandTimeout</c> (<c>CollectionRunner</c>). Тому читання — на пулі
+    /// потоків, очікування — <c>WaitAsync</c>; після межі відповідь — <c>503</c>, а повисле читання лишається сиротою, чию
+    /// відмову спостережено і чиє місце в <see cref="Reads"/> звільняється, коли драйвер поверне керування (той самий прийом,
+    /// що перевірка з'єднання в <c>DataSourceHandlers</c>).
+    /// </summary>
     private async Task<T> BoundedAsync<T>(DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
+        if (!await Reads.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
+        {
+            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "зайняте попередніми читаннями");
+        }
+
+        var released = 0;
+        void Release()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0)
+            {
+                Reads.Release();
+            }
+        }
+
         using var deadline = new CancellationTokenSource(timeout, policy.Time);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var token = bounded.Token;
+        var running = Task.Run(() => read(token), CancellationToken.None);
 
         try
         {
-            return await read(bounded.Token).ConfigureAwait(false);
+            return await running.WaitAsync(bounded.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!running.IsCompleted)
+        {
+            Abandon(running, Release);
+            if (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -255,7 +303,26 @@ public sealed class SourceObjectCatalogHandler(
         {
             throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "недоступне");
         }
+        finally
+        {
+            if (running.IsCompleted)
+            {
+                Release();
+            }
+        }
     }
+
+    /// <summary>Сирота: відмову спостережено (інакше <c>UnobservedTaskException</c>), місце звільняється, коли драйвер поверне керування.</summary>
+    private static void Abandon<T>(Task<T> running, Action release)
+        => _ = running.ContinueWith(
+            finished =>
+            {
+                release();
+                _ = finished.Exception;
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
         => new(

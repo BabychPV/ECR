@@ -116,8 +116,12 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
 
     /// <summary>
     /// ⛔ D-44: текст — один оператор, що починається з <c>SELECT</c> (після коментарів); <c>;</c> поза літералами — лише в
-    /// кінці. Інакше відмова до з'єднання. Публічний для тестів.
+    /// кінці; поза літералами, іменами в дужках і коментарями немає жодного слова запису чи виконання
+    /// (<see cref="ForbiddenKeywords"/>: <c>SELECT 1 DELETE …</c>, <c>SELECT … INTO</c>, <c>… EXEC …</c> без <c>;</c>);
+    /// вкладений блоковий коментар — відмова (розбір вкладеності не повторюється). Інакше відмова до з'єднання.
+    /// Публічний для тестів.
     /// </summary>
+    /// <remarks>✎ integ-pi-source-wizard, огляд #1121 MED2: власний запит майстра вводить людина, не конфігурація.</remarks>
     /// <param name="text">Текст запиту.</param>
     /// <returns>Той самий текст.</returns>
     public static string RequireSelectOnly(string text)
@@ -125,7 +129,8 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         ArgumentNullException.ThrowIfNull(text);
         var code = CodeOnly(text).Trim().TrimEnd(';').Trim();
         var first = code.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        if (!string.Equals(first, "SELECT", StringComparison.OrdinalIgnoreCase) || code.Contains(';', StringComparison.Ordinal))
+        if (!string.Equals(first, "SELECT", StringComparison.OrdinalIgnoreCase) || code.Contains(';', StringComparison.Ordinal)
+            || ForbiddenKeywords.IsMatch(code) || HasNestedComment(text))
         {
             throw new BusinessRuleException(
                 IExternalDataSource.QueryRefusedCode,
@@ -167,6 +172,37 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
 
         result.Append(text, at, text.Length - at);
         return (result.ToString(), values);
+    }
+
+    /// <summary>Слова запису, зміни схеми, прав і виконання — поза літералами, дужками й коментарями заборонені.</summary>
+    private static readonly System.Text.RegularExpressions.Regex ForbiddenKeywords = new(
+        @"\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|DROP|ALTER|CREATE|TRUNCATE|RENAME|EXEC|EXECUTE|CALL|INTO|GRANT|REVOKE|DENY|"
+        + @"BACKUP|RESTORE|DBCC|SHUTDOWN|KILL|RECONFIGURE|BULK|OPENROWSET|OPENQUERY|OPENDATASOURCE|OPENXML|WAITFOR|DECLARE|USE)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
+
+    /// <summary>Чи є блоковий коментар, усередині якого відкривається ще один (<c>/* /* */ … */</c>) — консервативна відмова.</summary>
+    private static bool HasNestedComment(string text)
+    {
+        var i = 0;
+        while (i < text.Length)
+        {
+            var skip = SkipQuoted(text, i);
+            if (skip > i)
+            {
+                if (text[i] == '/' && text.IndexOf("/*", i + 2, skip - i - 2, StringComparison.Ordinal) >= 0)
+                {
+                    return true;
+                }
+
+                i = skip;
+                continue;
+            }
+
+            i++;
+        }
+
+        return false;
     }
 
     /// <summary>Текст без літералів, імен у дужках і коментарів (для перевірки оператора).</summary>

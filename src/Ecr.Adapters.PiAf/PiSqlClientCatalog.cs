@@ -188,7 +188,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
 
                         // ✎ integ-pi-source-wizard (AC-0): без налаштованого запиту вʼюх — вʼюхи
                         // `[Master].[Category]` з метаданих ODBC (те саме дерево, що PI SQL Commander).
-                        if (ConfiguredQuery(settings, source.Code, CatalogViewsQueryKey) is null)
+                        if (ReadsViewsFromMetadata(source.Code))
                         {
                             result.AddRange(MetadataObjects(connection, Term(search)));
                         }
