@@ -42,6 +42,11 @@ public sealed class CalcSubjectInputStampTests
         Assert.NotEqual(Stamp(June, before), Stamp(June, edited));
     }
 
+    /// <remarks>
+    /// ✎ огляд #1111 LOW-1: контракт — у штамп іде лише місяць ПЕРІОДУ (DOCVALUE читає місяць рядка, тобто місяць прогону).
+    /// Якщо колись з'явиться DOCVALUE з місяцем-зсувом (попередній місяць тощо), цей тест — місце, що мусить змінитись: штамп
+    /// тоді має включати й прочитаний місяць, інакше правка того місяця перерахунку не дасть.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Acceptance", "AC-2")]
@@ -90,6 +95,24 @@ public sealed class CalcSubjectInputStampTests
         Assert.Contains(new CalcSubjectInputEdge(CalcSubjectEdgeKind.Registry, "TOX_FACTORS"), edges);
         Assert.Contains(new CalcSubjectInputEdge(CalcSubjectEdgeKind.SourceDocument, "TOX_SRC"), edges);
         Assert.Equal(2, edges.Count);
+    }
+
+    /// <summary>✎ огляд #1111 №1: остання зміна — лише записів, чинних у місяці, і документів року періоду.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Остання_зміна_лише_входів_місяця()
+    {
+        var mayOnly = Entry(1, new DateOnly(2097, 5, 1), new DateOnly(2097, 6, 1)) with { };
+        var entries = new[]
+        {
+            mayOnly with { LastChangedAt = new DateTime(2097, 1, 1) },
+            Entry(2, new DateOnly(2097, 6, 1), null) with { LastChangedAt = new DateTime(2097, 9, 1) },
+        };
+        var sources = new[] { Source() with { LastChangedAt = new DateTime(2097, 3, 1) }, new CalcSubjectSourceDocumentFact("SRC", 2098, null) { LastChangedAt = new DateTime(2099, 1, 1) } };
+
+        Assert.Equal(new DateTime(2097, 3, 1), CalcSubjectInputStamp.LastChange(May, entries, sources));
+        Assert.Equal(new DateTime(2097, 9, 1), CalcSubjectInputStamp.LastChange(June, entries, sources));
+        Assert.Null(CalcSubjectInputStamp.LastChange(209601, entries, []));
     }
 
     private static string Stamp(int period, IEnumerable<CalcSubjectRegistryEntryFact> entries)

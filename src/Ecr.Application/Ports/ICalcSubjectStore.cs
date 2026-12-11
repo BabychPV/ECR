@@ -81,6 +81,18 @@ public interface ICalcSubjectStore
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
+    /// ✎ огляд #1111 №1: остання зміна входів, які читає прогін кожного періоду (записи довідників, чинні в місяці, — момент
+    /// системної історії; документи-джерела року — момент останньої правки), UTC. Для періодів зі штампом старого формату: зміна
+    /// пізніша за прогін — період застарів, а не «вихідна точка».
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKeys">Періоди РРРРММ.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Період → момент; періоду без відомого моменту в словнику немає.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> LastInputChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
     /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>) чи зі штампом старого
     /// формату, — склад «невідомий»: пише поточний штамп як вихідну точку (лише поки там <paramref name="expected"/>). Результатів
     /// не чіпає; погоджений період теж отримує мітку — це не зміна його чисел.

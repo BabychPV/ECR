@@ -35,13 +35,24 @@ public sealed record CalcSubjectRegistryEntryFact(
     DateOnly? From,
     DateOnly? To,
     long ValueCount,
-    long ValueTicks);
+    long ValueTicks)
+{
+    /// <summary>
+    /// ✎ огляд #1111 №1: остання зміна запису, його значень, батька чи записів первинного ключа (момент системної історії, UTC);
+    /// <c>null</c> — невідомо. Лише для періодів зі штампом старого формату: «змінено після прогону?».
+    /// </summary>
+    public DateTime? LastChangedAt { get; init; }
+}
 
 /// <summary>Документ шаблону-джерела проєкту суб'єкта за рік (те, що читає <c>DOCVALUE</c>).</summary>
 /// <param name="TemplateCode">Код шаблону-джерела.</param>
 /// <param name="Year">Рік.</param>
 /// <param name="Data">Значення; <c>null</c> — документа в проєкті за рік немає.</param>
-public sealed record CalcSubjectSourceDocumentFact(string TemplateCode, int Year, SourceDocumentData? Data);
+public sealed record CalcSubjectSourceDocumentFact(string TemplateCode, int Year, SourceDocumentData? Data)
+{
+    /// <summary>✎ огляд #1111 №1: остання зміна документа за рік (UTC); <c>null</c> — невідомо. Лише для штампів старого формату.</summary>
+    public DateTime? LastChangedAt { get; init; }
+}
 
 /// <summary>
 /// ✎ fx-calc-subject-recalc-triggers: штамп ВХОДІВ розрахунку-суб'єкта за ПЕРІОД — відбиток того, що прогін цього місяця може
@@ -132,6 +143,46 @@ public static class CalcSubjectInputStamp
 
         return Prefix + Convert.ToHexStringLower(hash.GetHashAndReset())[..62];
     }
+
+    /// <summary>
+    /// ✎ огляд #1111 №1: остання зміна входів, які читає прогін періоду, — записів, чинних хоч день у місяці (те саме вікно, що
+    /// й у <see cref="Compute"/>), і документів-джерел року (рівень року: момент зміни місяця документ не зберігає — обережніше).
+    /// Для періоду зі штампом старого формату: зміна пізніша за прогін — період застарів, а не «вихідна точка».
+    /// </summary>
+    /// <param name="periodKey">Період РРРРММ.</param>
+    /// <param name="entries">Записи довідників.</param>
+    /// <param name="sources">Документи-джерела.</param>
+    /// <returns>Момент (UTC); <c>null</c> — жодного відомого моменту.</returns>
+    public static DateTime? LastChange(
+        int periodKey,
+        IEnumerable<CalcSubjectRegistryEntryFact> entries,
+        IEnumerable<CalcSubjectSourceDocumentFact> sources)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(sources);
+
+        var start = new DateOnly(periodKey / 100, periodKey % 100, 1);
+        var end = start.AddMonths(1);
+        DateTime? last = null;
+        foreach (var e in entries)
+        {
+            if ((e.From is { } from && from >= end) || (e.To is { } to && to <= start))
+            {
+                continue;
+            }
+
+            last = Later(last, e.LastChangedAt);
+        }
+
+        foreach (var source in sources.Where(s => s.Year == periodKey / 100))
+        {
+            last = Later(last, source.LastChangedAt);
+        }
+
+        return last;
+    }
+
+    private static DateTime? Later(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : (a > b ? a : b);
 
     private static void Append(IncrementalHash hash, string text) => hash.AppendData(Encoding.UTF8.GetBytes(text));
 

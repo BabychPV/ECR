@@ -70,6 +70,9 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
         var versions = await query
             .Where(v => v.Engine == MethodologyEngine.Script
                         && v.ScriptText != null
+
+                        // ✎ огляд #1111 LOW-3: скрипт без жодного REG* не компілювати на кожному старті (ребер у нього не буде).
+                        && v.ScriptText.Contains("REG")
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
                         && !db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id))
             .OrderBy(v => v.Id)

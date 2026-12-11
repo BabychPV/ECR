@@ -16,8 +16,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// записом: між перевіркою й записом погодити не можна.
 /// </remarks>
 public sealed class CalcSubjectStore(
-    EcrDbContext db, ICalculationResultStore results, ISourceDocumentValues? sourceDocuments = null) : ICalcSubjectStore
+    EcrDbContext db,
+    ICalculationResultStore results,
+    ISourceDocumentValues? sourceDocuments = null,
+    CalcSubjectRegistryFactsCache? factsCache = null) : ICalcSubjectStore
 {
+    /// <summary>✎ огляд #1111 №2: записи довідників — спільний кеш процесу (без DI — власний на екземпляр).</summary>
+    private readonly CalcSubjectRegistryFactsCache _facts = factsCache ?? new CalcSubjectRegistryFactsCache();
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectInfo>> ListAsync(CancellationToken ct)
         => await Query().ToListAsync(ct).ConfigureAwait(false) is var rows ? [.. rows.Select(Info)] : [];
@@ -244,6 +250,40 @@ public sealed class CalcSubjectStore(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
+        var inputs = await InputsAsync(subjectId, periodKeys, withChanges: false, ct).ConfigureAwait(false);
+        return inputs is null
+            ? new Dictionary<int, string>()
+            : periodKeys.Distinct().ToDictionary(
+                p => p, p => CalcSubjectInputStamp.Compute(p, inputs.Value.RegistryIds, inputs.Value.Entries, inputs.Value.Sources));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, DateTime>> LastInputChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var inputs = await InputsAsync(subjectId, periodKeys, withChanges: true, ct).ConfigureAwait(false);
+        var result = new Dictionary<int, DateTime>();
+        if (inputs is null)
+        {
+            return result;
+        }
+
+        foreach (var period in periodKeys.Distinct())
+        {
+            if (CalcSubjectInputStamp.LastChange(period, inputs.Value.Entries, inputs.Value.Sources) is { } last)
+            {
+                result[period] = last;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш) і документи-джерела років періодів.</summary>
+    private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources)?>
+        InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
+    {
 
         var subject = await db.CalcSubjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
@@ -252,7 +292,7 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         if (subject is null || periodKeys.Count == 0)
         {
-            return new Dictionary<int, string>();
+            return null;
         }
 
         // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
@@ -305,12 +345,84 @@ public sealed class CalcSubjectStore(
                 foreach (var template in templates)
                 {
                     sources.Add(new CalcSubjectSourceDocumentFact(
-                        template, year, await sourceDocuments.GetAsync(projectId, template, year, ct).ConfigureAwait(false)));
+                        template, year, await sourceDocuments.GetAsync(projectId, template, year, ct).ConfigureAwait(false))
+                    {
+                        LastChangedAt = withChanges
+                            ? await sourceDocuments.LastChangedAtAsync(projectId, template, year, ct).ConfigureAwait(false)
+                            : null,
+                    });
                 }
             }
         }
 
-        return periodKeys.Distinct().ToDictionary(p => p, p => CalcSubjectInputStamp.Compute(p, registryIds, entries, sources));
+        return (registryIds, entries, sources);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1111 №2: записи довідників через спільний кеш процесу (<see cref="CalcSubjectRegistryFactsCache"/>): прохід,
+    /// прогін і сторінка періодів перевіряють лише токени; повне читання — тільки довідника, що змінився.
+    /// </summary>
+    private async Task<IReadOnlyList<CalcSubjectRegistryEntryFact>> EntryFactsAsync(List<int> registryIds, CancellationToken ct)
+    {
+        if (registryIds.Count == 0)
+        {
+            return [];
+        }
+
+        // ✎ огляд #1111 №2: токени — два агреговані запити; записи читаються лише для довідників, чий токен змінився.
+        var entriesToken = await db.Database
+            .SqlQuery<TokenRow>($"""
+                SELECT 0 AS RegistryDefId, COUNT_BIG(*) AS Cnt,
+                       ISNULL(SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), e.PeriodStart)), 0) AS Ticks
+                  FROM dic.RegistryEntry e
+                """)
+            .FirstAsync(ct)
+            .ConfigureAwait(false);
+        var valueTokens = (await db.Database
+                .SqlQuery<TokenRow>($"""
+                    SELECT e.RegistryDefId AS RegistryDefId, COUNT_BIG(*) AS Cnt,
+                           SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks
+                      FROM dic.RegistryValue x
+                      JOIN dic.RegistryEntry e ON e.Id = x.RegistryEntryId
+                     GROUP BY e.RegistryDefId
+                    """)
+                .Where(t => registryIds.Contains(t.RegistryDefId))
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(t => t.RegistryDefId);
+
+        var tokens = registryIds.Distinct().ToDictionary(
+            id => id,
+            id => string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{entriesToken.Cnt}:{entriesToken.Ticks}|{valueTokens.GetValueOrDefault(id)?.Cnt ?? 0}:{valueTokens.GetValueOrDefault(id)?.Ticks ?? 0}"));
+
+        var result = new List<CalcSubjectRegistryEntryFact>();
+        var missing = new List<int>();
+        foreach (var (id, token) in tokens)
+        {
+            if (_facts.TryGet(id, token, out var cached))
+            {
+                result.AddRange(cached);
+            }
+            else
+            {
+                missing.Add(id);
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            var loaded = await LoadEntryFactsAsync(missing, ct).ConfigureAwait(false);
+            foreach (var id in missing)
+            {
+                var own = loaded.Where(f => f.RegistryDefId == id).ToList();
+                _facts.Put(id, tokens[id], own);
+                result.AddRange(own);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -322,25 +434,22 @@ public sealed class CalcSubjectStore(
     /// Момент системної історії рядка значення лише росте з кожною правкою (SQL Server відмовляє в зміні з ранішим моментом),
     /// тож сума змінюється з будь-якою правкою, вставкою чи видаленням значення.
     /// </remarks>
-    private async Task<List<CalcSubjectRegistryEntryFact>> EntryFactsAsync(List<int> registryIds, CancellationToken ct)
+    private async Task<List<CalcSubjectRegistryEntryFact>> LoadEntryFactsAsync(List<int> registryIds, CancellationToken ct)
     {
-        if (registryIds.Count == 0)
-        {
-            return [];
-        }
-
         var rows = await db.Database
             .SqlQuery<EntryFactRow>($"""
                 SELECT CAST(e.Id AS bigint) AS EntryId, CAST(e.RegistryDefId AS int) AS RegistryDefId, e.Code, e.IsActive, e.IsDeleted, CAST(e.ParentEntryId AS bigint) AS ParentEntryId,
                        e.ValidFrom, e.ValidTo, p.ValidFrom AS ParentFrom, p.ValidTo AS ParentTo, k.KeyFrom, k.KeyTo,
-                       CAST(ISNULL(v.Cnt, 0) AS bigint) AS ValueCount, CAST(ISNULL(v.Ticks, 0) AS bigint) AS ValueTicks
+                       CAST(ISNULL(v.Cnt, 0) AS bigint) AS ValueCount, CAST(ISNULL(v.Ticks, 0) AS bigint) AS ValueTicks,
+                       e.PeriodStart AS EntryChanged, p.PeriodStart AS ParentChanged, v.Changed AS ValueChanged, k.KeyChanged
                   FROM dic.RegistryEntry e
                   LEFT JOIN dic.RegistryEntry p ON p.Id = e.ParentEntryId
                   OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
-                                      SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks
+                                      SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks,
+                                      MAX(x.PeriodStart) AS Changed
                                  FROM dic.RegistryValue x
                                 WHERE x.RegistryEntryId = e.Id) v
-                  OUTER APPLY (SELECT MAX(r.ValidFrom) AS KeyFrom, MIN(r.ValidTo) AS KeyTo
+                  OUTER APPLY (SELECT MAX(r.ValidFrom) AS KeyFrom, MIN(r.ValidTo) AS KeyTo, MAX(r.PeriodStart) AS KeyChanged
                                  FROM dic.RegistryValue kv
                                  JOIN cfg.RegistryKeyField kf ON kf.RegistryFieldDefId = kv.RegistryFieldDefId
                                  JOIN cfg.RegistryKeyDef kd ON kd.Id = kf.RegistryKeyDefId
@@ -363,7 +472,12 @@ public sealed class CalcSubjectStore(
             Latest(r.ValidFrom, r.ParentFrom, r.KeyFrom),
             Earliest(r.ValidTo, r.ParentTo, r.KeyTo),
             r.ValueCount,
-            r.ValueTicks))];
+            r.ValueTicks)
+        {
+            LastChangedAt = new[] { r.EntryChanged, r.ParentChanged, r.ValueChanged, r.KeyChanged }.Max() is { } changed
+                ? DateTime.SpecifyKind(changed, DateTimeKind.Utc)
+                : null,
+        })];
     }
 
     /// <summary>Найпізніша з відомих дат (<c>null</c> — «без межі», не звужує).</summary>
@@ -426,6 +540,24 @@ public sealed class CalcSubjectStore(
         public long ValueCount { get; init; }
 
         public long ValueTicks { get; init; }
+
+        public DateTime? EntryChanged { get; init; }
+
+        public DateTime? ParentChanged { get; init; }
+
+        public DateTime? ValueChanged { get; init; }
+
+        public DateTime? KeyChanged { get; init; }
+    }
+
+    /// <summary>Токен довідника: кількість рядків і сума моментів системної історії (мс).</summary>
+    private sealed class TokenRow
+    {
+        public int RegistryDefId { get; init; }
+
+        public long Cnt { get; init; }
+
+        public long Ticks { get; init; }
     }
 
     /// <inheritdoc />

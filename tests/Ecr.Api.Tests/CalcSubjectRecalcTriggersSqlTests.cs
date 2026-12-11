@@ -104,6 +104,81 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ огляд #1111 №1: період зі штампом СТАРОГО формату (так на live: sha256 порожнього cfg.RegistryUse), чиї входи змінились
+    /// ПІСЛЯ прогону, — застарілий і в черзі (саме дефект live: SG пораховано на старому складі); погоджений — лише «змінено після
+    /// погодження»; змін після прогону не було — вихідна точка без перерахунку. ⛔ RED до фіксу: вихідна точка для всіх — 0 у черзі.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-0")]
+    public async Task Штамп_старого_формату_зі_зміною_після_прогону_застарілий_інакше_вихідна_точка()
+    {
+        var f = await ArrangeRegistryAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await RunAsync(f, 209705);
+        await ApproveAsync(f, 209705);
+
+        var legacy = new string('e', 64);
+        await LegacyAsync(f, 209703, legacy, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await LegacyAsync(f, 209704, legacy, new DateTime(2999, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await LegacyAsync(f, 209705, legacy, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        await SetValueAsync(f, f.EntryA, 3m);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal([209703], queued.Select(q => q.PeriodKey).ToList());
+        Assert.Equal(1, sweep.ApprovedChanged);
+
+        await using var db = f.Builder.CreateContext();
+        var stamps = await db.CalcSubjectPeriods.AsNoTracking()
+            .Where(p => p.CalcSubjectId == f.SubjectId)
+            .ToDictionaryAsync(p => p.PeriodKey, p => p.CompositionStamp);
+        Assert.True(CalcSubjectInputStamp.IsCurrentFormat(stamps[209704]), "без змін після прогону — вихідна точка");
+        Assert.Equal(legacy, stamps[209703]);
+        Assert.Equal(legacy, stamps[209705]);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1111 №2: записи довідників — у спільному кеші: повторний штамп без змін не читає записів (лише токени);
+    /// правка значення довідника складу перечитує ЛИШЕ його, не довідник кейсів.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Записи_довідників_читаються_раз_на_зміну_довідника()
+    {
+        var f = await ArrangeRegistryAsync();
+        var cache = new CalcSubjectRegistryFactsCache();
+
+        var first = await StampAsync(f, cache, 209703);
+        Assert.Equal(2, cache.Loads);
+        Assert.Equal(first, await StampAsync(f, cache, 209703));
+        Assert.Equal(2, cache.Loads);
+
+        await SetValueAsync(f, f.EntryA, 3m);
+        Assert.NotEqual(first, await StampAsync(f, cache, 209703));
+        Assert.Equal(3, cache.Loads);
+    }
+
+    private static async Task<string> StampAsync(Fixture f, CalcSubjectRegistryFactsCache cache, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), null, cache);
+        return (await store.CompositionStampsAsync(f.SubjectId, [periodKey], default))[periodKey];
+    }
+
+    private static async Task LegacyAsync(Fixture f, int periodKey, string stamp, DateTime calculatedAt)
+    {
+        await using var db = f.Builder.CreateContext();
+        Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE calc.CalcSubjectPeriod SET CompositionStamp = {stamp}, CalculatedAt = {calculatedAt} WHERE CalcSubjectId = {f.SubjectId} AND PeriodKey = {periodKey}"));
+    }
+
+    /// <summary>
     /// AC-2: значення документа-джерела (будь-який шаблон <c>DOCVALUE</c>) за травень змінилися (правка чи затвердження в стані
     /// «лише затверджене») — застарілий лише травень суб'єкта з тим самим проєктом; погоджений травень не ставиться.
     /// </summary>
