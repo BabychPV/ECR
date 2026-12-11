@@ -84,6 +84,18 @@ BEGIN
 END;
 GO
 
+-- integ-calc-pi-3: вʼюха потоку розрахунку для джерела «зовнішній розрахунок» (форма 3): rpt.cs_<Код потоку>. Вʼюху
+-- будує генератор потоків (rpt.usp_GenerateCalcSubjectViews, integ-calc-pi-2) строго за calc.CalcSubjectViewColumn +
+-- службові _PeriodKey, _PeriodStatus, _PermitId і ProjectId (NULL); тут — лише імʼя, тим самим правилом fn_SafeViewName.
+-- NULL — коду немає.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetCalcSubjectView (@Code nvarchar(100))
+RETURNS sysname
+AS
+BEGIN
+    RETURN CASE WHEN NULLIF(@Code, N'') IS NULL THEN NULL ELSE rpt.fn_SafeViewName(N'cs_' + @Code) END;
+END;
+GO
+
 -- Вʼюха, яку читає приєднання джерела набору (PLAN.md, розд. 14). @Kind — cfg.ReportDatasetSource.JoinsJson[].kind:
 --   0 шапка дозволу  rpt.pt_<ТипДозволу>            (@Code — код типу дозволу)
 --   1 таблиця дозволу rpt.pt_<ТипДозволу>_<Таблиця> (@Code — код типу, @Table — код таблиці типу)
@@ -257,12 +269,15 @@ BEGIN
     SET NOCOUNT ON;
     SELECT @Body = NULL, @Error = NULL, @CheckSql = NULL;
 
-    DECLARE @svc TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL);
-    INSERT INTO @svc (Ord, Name) VALUES
-        (1, N'_ProjectId'), (2, N'_ProjectCode'), (3, N'_DocumentId'), (4, N'_DocumentKey'), (5, N'_PeriodKey'),
-        (6, N'_Month'), (7, N'_Status'), (8, N'_RowId'), (9, N'_RowKey'), (10, N'_RowOrdinal'), (11, N'_TemplateVersion'),
-        (12, N'_SheetCopyOrdinal'), (13, N'_SheetDisplayName'), (14, N'_IsArchived'), (15, N'_WorkflowMode'),
-        (16, N'_RecalculatedAfterSubmission');
+    -- SqlType — тип службової колонки в стабільних вʼюхах (05-rpt-views.sql): гілка «зовнішній розрахунок» (форма 3), де
+    -- документа, рядка й версії шаблону немає, віддає NULL саме цього типу, щоб UNION ALL з гілками таблиць не міняв типів.
+    DECLARE @svc TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL, SqlType nvarchar(40) NOT NULL);
+    INSERT INTO @svc (Ord, Name, SqlType) VALUES
+        (1, N'_ProjectId', N'int'), (2, N'_ProjectCode', N'nvarchar(64)'), (3, N'_DocumentId', N'bigint'),
+        (4, N'_DocumentKey', N'nvarchar(200)'), (5, N'_PeriodKey', N'int'), (6, N'_Month', N'tinyint'), (7, N'_Status', N'tinyint'),
+        (8, N'_RowId', N'bigint'), (9, N'_RowKey', N'nvarchar(100)'), (10, N'_RowOrdinal', N'int'), (11, N'_TemplateVersion', N'nvarchar(20)'),
+        (12, N'_SheetCopyOrdinal', N'smallint'), (13, N'_SheetDisplayName', N'nvarchar(4000)'), (14, N'_IsArchived', N'bit'),
+        (15, N'_WorkflowMode', N'tinyint'), (16, N'_RecalculatedAfterSubmission', N'tinyint');
 
     DECLARE @kind TABLE (Kind tinyint NOT NULL PRIMARY KEY, Sql nvarchar(40) NOT NULL, TypeName sysname NOT NULL,
                          MaxLength smallint NOT NULL, [Precision] tinyint NOT NULL, Scale tinyint NOT NULL);
@@ -284,32 +299,40 @@ BEGIN
         RETURN;
     END
 
-    DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
+    DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint, @calc nvarchar(100),
             @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max), @baseJoin nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
 
     DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
         SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson,
-               JoinsJson
+               JoinsJson, CalcSubjectCode
           FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId ORDER BY Ordinal;
     OPEN cur_src;
-    FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins;
+    FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins, @calc;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @view = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape);
+        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         IF @oid IS NULL
         BEGIN
-            SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' does not exist (template ', @tpl, N', sheet ', @sheet,
-                                     N', table ', @tbl, CASE @shape WHEN 1 THEN N', month rows' WHEN 2 THEN N', permit fact' ELSE N'' END, N')'), 2000);
+            SET @Error = LEFT(CASE WHEN @shape = 3
+                                   THEN CONCAT(N'source ', @ord, N': view rpt.', COALESCE(@view, N'cs_'), N' does not exist (calculation stream ',
+                                               COALESCE(@calc, N'(not set)'), N')')
+                                   ELSE CONCAT(N'source ', @ord, N': view rpt.', @view, N' does not exist (template ', @tpl, N', sheet ', @sheet,
+                                               N', table ', @tbl, CASE @shape WHEN 1 THEN N', month rows' WHEN 2 THEN N', permit fact' ELSE N'' END, N')')
+                              END, 2000);
             BREAK;
         END
 
         -- Службові: як у джерелі. Широка вʼюха не має _Month — у наборі він NULL того самого типу.
+        -- «Зовнішній розрахунок» (форма 3, rpt.cs_<Код>): з вʼюхи потоку обовʼязковий лише _PeriodKey; _Status — з
+        -- _PeriodStatus (цілого типу, інакше NULL), _ProjectId — з ProjectId (потік спільний для проєктів, зазвичай NULL),
+        -- решта — NULL типу стабільних вʼюх: документа, рядка шаблону, копії аркуша й версії шаблону в потоку немає.
         SELECT TOP (1) @missing = s.Name
           FROM @svc AS s
          WHERE NOT (s.Name = N'_Month' AND @shape = 0)
+           AND (@shape <> 3 OR s.Name = N'_PeriodKey')
            AND NOT EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = s.Name)
          ORDER BY s.Ord;
         IF @@ROWCOUNT > 0
@@ -317,11 +340,28 @@ BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' has no service column ', @missing), 2000);
             BREAK;
         END
-        SET @svcList = STUFF((SELECT N', ' + CASE WHEN s.Name = N'_Month' AND @shape = 0 THEN N'CAST(NULL AS tinyint) AS [_Month]'
-                                                  ELSE N's.' + QUOTENAME(s.Name) END
-                                FROM @svc AS s
-                               ORDER BY s.Ord
-                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+        IF @shape = 3
+            SET @svcList = STUFF((SELECT N', ' + CASE s.Name
+                                                     WHEN N'_PeriodKey' THEN N'CAST(s.[_PeriodKey] AS int) AS [_PeriodKey]'
+                                                     WHEN N'_Status' THEN CASE WHEN EXISTS (SELECT 1 FROM sys.columns AS c
+                                                                                             WHERE c.object_id = @oid AND c.name = N'_PeriodStatus'
+                                                                                               AND TYPE_NAME(c.system_type_id) IN (N'tinyint', N'smallint', N'int', N'bigint'))
+                                                                               THEN N'TRY_CAST(s.[_PeriodStatus] AS tinyint) AS [_Status]'
+                                                                               ELSE N'CAST(NULL AS tinyint) AS [_Status]' END
+                                                     WHEN N'_ProjectId' THEN CASE WHEN EXISTS (SELECT 1 FROM sys.columns AS c
+                                                                                                WHERE c.object_id = @oid AND c.name = N'ProjectId')
+                                                                                  THEN N'TRY_CAST(s.[ProjectId] AS int) AS [_ProjectId]'
+                                                                                  ELSE N'CAST(NULL AS int) AS [_ProjectId]' END
+                                                     ELSE N'CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name) END
+                                    FROM @svc AS s
+                                   ORDER BY s.Ord
+                                     FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+        ELSE
+            SET @svcList = STUFF((SELECT N', ' + CASE WHEN s.Name = N'_Month' AND @shape = 0 THEN N'CAST(NULL AS tinyint) AS [_Month]'
+                                                      ELSE N's.' + QUOTENAME(s.Name) END
+                                    FROM @svc AS s
+                                   ORDER BY s.Ord
+                                     FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
 
         -- Приєднання джерела: N = 0 — вбудована шапка документа, далі — описані, за порядком в описі.
         DECLARE @join TABLE (N int NOT NULL PRIMARY KEY, Alias nvarchar(64) NULL, ViewName sysname NULL, Oid int NULL,
@@ -332,9 +372,11 @@ BEGIN
                             PRIMARY KEY (N, K));
         DELETE FROM @join;
         DELETE FROM @key;
+        -- Шапки документа в потоку розрахунку немає (форма 3): вбудованого приєднання «header» він не має.
         INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
         SELECT 0, N'header', x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'), N'h', NULL, 0
-          FROM (SELECT rpt.fn_DatasetJoinView(255, @tpl, NULL) AS V) AS x;
+          FROM (SELECT rpt.fn_DatasetJoinView(255, @tpl, NULL) AS V) AS x
+         WHERE @shape <> 3;
         IF @joins IS NOT NULL AND ISJSON(@joins) = 1
             INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used, SameDoc)
             SELECT CAST(j.[key] AS int) + 1, NULLIF(a.alias, N''), x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'),
@@ -346,7 +388,7 @@ BEGIN
                                sheet nvarchar(100) N'$.target.sheet',
                                keys nvarchar(max) N'$.keys' AS JSON) AS a
              CROSS APPLY (SELECT CASE WHEN a.kind = N'3'
-                                      THEN CASE WHEN NULLIF(a.sheet, N'') IS NOT NULL AND NULLIF(a.tbl, N'') IS NOT NULL
+                                      THEN CASE WHEN @shape <> 3 AND NULLIF(a.sheet, N'') IS NOT NULL AND NULLIF(a.tbl, N'') IS NOT NULL
                                                 THEN rpt.fn_DatasetSourceView(@tpl, a.sheet, a.tbl, 0) END
                                       ELSE rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
                                                                   CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END, a.tbl)
@@ -416,6 +458,18 @@ BEGIN
         IF @missing IS NOT NULL
         BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N', ', @missing), 2000);
+            BREAK;
+        END
+
+        -- Потік розрахунку (форма 3) дає дозвіл рядка сам (_PermitId): історії дозволу документа в нього немає.
+        IF @shape = 3 AND EXISTS (SELECT 1 FROM @key AS k WHERE k.AsOf = 1)
+        BEGIN
+            SET @Error = CONCAT(N'source ', @ord, N': a calculation stream has no document permit history; "permit valid at period end" does not apply');
+            BREAK;
+        END
+        IF @shape = 3 AND @versions IS NOT NULL AND ISJSON(@versions) = 1 AND EXISTS (SELECT 1 FROM OPENJSON(@versions))
+        BEGIN
+            SET @Error = CONCAT(N'source ', @ord, N': a calculation stream has no template versions');
             BREAK;
         END
 
@@ -510,7 +564,10 @@ BEGIN
                                               ORDER BY CAST(j.[key] AS int)
                                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)')
                                           + N'NULL)' END
-                    WHEN 4 THEN N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
+                    -- Потік розрахунку (форма 3): лише рік, місяць і період — решти службових значень у нього немає.
+                    WHEN 4 THEN CASE WHEN @shape = 3 AND COALESCE(JSON_VALUE(m.ArgsJson, N'$.service'), N'') NOT IN (N'year', N'month', N'periodKey')
+                                     THEN NULL ELSE
+                                N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
                                                     WHEN N'year' THEN N's.[_PeriodKey] / 100'
                                                     WHEN N'month' THEN CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE 0 END'   -- рядок немісячних колонок (_Month = 0) — власне відро 0, а не місяць періоду: інакше він дублює місячний рядок
                                                                                    ELSE N's.[_PeriodKey] % 100' END
@@ -518,7 +575,7 @@ BEGIN
                                                     WHEN N'projectCode' THEN N's.[_ProjectCode]'
                                                     WHEN N'templateVersion' THEN N's.[_TemplateVersion]'
                                                     WHEN N'sheetDisplayName' THEN N's.[_SheetDisplayName]'
-                                                    WHEN N'rowKey' THEN N's.[_RowKey]' END + N' AS ' + k.Sql + N')'
+                                                    WHEN N'rowKey' THEN N's.[_RowKey]' END + N' AS ' + k.Sql + N')' END
                END,
                CASE COALESCE(m.Kind, 2)
                     WHEN 0 THEN CONCAT(N'source column ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.column'), N'(not set)'),
@@ -547,9 +604,9 @@ BEGIN
                                ORDER BY e.Ordinal
                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
 
-        -- Межа періодів. _PeriodKey = рік × 100 + місяць.
+        -- Межа періодів. _PeriodKey = рік × 100 + місяць. Потік розрахунку (форма 3) — як широка вʼюха: місяць рядка = _PeriodKey.
         SET @where = N'';
-        IF @shape = 0
+        IF @shape IN (0, 3)
         BEGIN
             IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from);
             IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to);
@@ -614,7 +671,8 @@ BEGIN
         SET @branch = CONCAT(
 N'SELECT ', @svcList, N',
        CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
-            REPLACE(@tbl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
+            -- Потік розрахунку: шаблону немає (_SourceTemplate порожній), _SourceTable — код потоку.
+            REPLACE(CASE WHEN @shape = 3 THEN @calc ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList, N'
   FROM rpt.', QUOTENAME(@view), N' AS s', REPLACE(@joinSql, N' LEFT JOIN rpt.', N'
@@ -640,7 +698,7 @@ N'SELECT COUNT_BIG(*) AS SourceRows,
 UNION ALL
 ' END + @branch;
 
-        FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins;
+        FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins, @calc;
     END
     CLOSE cur_src;
     DEALLOCATE cur_src;
@@ -866,13 +924,28 @@ CREATE OR ALTER PROCEDURE rpt.usp_DescribeDatasetSource
     @TemplateCode nvarchar(100),
     @SheetCode nvarchar(100),
     @TableCode nvarchar(100),
-    @Shape tinyint = 0
+    @Shape tinyint = 0,
+    @CalcSubjectCode nvarchar(100) = NULL
 WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @Shape NOT IN (0, 1, 2)
-        THROW 50434, N'rpt.usp_DescribeDatasetSource: @Shape — 0 (широка), 1 (місяць — рядок) або 2 (факт за дозволом).', 1;
+    IF @Shape NOT IN (0, 1, 2, 3)
+        THROW 50434, N'rpt.usp_DescribeDatasetSource: @Shape — 0 (широка), 1 (місяць — рядок), 2 (факт за дозволом) або 3 (зовнішній розрахунок).', 1;
+    -- «Зовнішній розрахунок» (integ-calc-pi-3): вʼюха потоку rpt.cs_<Код>; таблиці шаблону й кандидатів ключа дозволу
+    -- немає (дозвіл рядка — _PermitId самого потоку), тож третього набору рядків немає.
+    IF @Shape = 3
+    BEGIN
+        DECLARE @csView sysname = rpt.fn_DatasetCalcSubjectView(@CalcSubjectCode);
+        IF @csView IS NULL
+            THROW 50434, N'rpt.usp_DescribeDatasetSource: для форми 3 потрібен @CalcSubjectCode.', 1;
+        DECLARE @csOid int = OBJECT_ID(N'rpt.' + QUOTENAME(@csView), N'V');
+        SELECT @csView AS ViewName, CAST(CASE WHEN @csOid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists;
+        SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
+          FROM rpt.fn_DatasetViewColumns(@csOid, 0) AS c
+         ORDER BY c.Ordinal;
+        RETURN;
+    END
     -- «Факт за дозволом»: вʼюху rpt.<вʼюха>_p будує сам генератор наборів, на вимогу — щойно джерело обрали в редакторі.
     IF @Shape = 2
     BEGIN
@@ -1012,7 +1085,7 @@ BEGIN
     SET @sql = CONCAT(N'SELECT TOP (@top) q.* FROM (
 ', @body, N'
 ) AS q
- WHERE q.[_ProjectId] = @p
+ WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3) спільний для проєктів
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
  ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]
@@ -1194,33 +1267,35 @@ BEGIN
     DECLARE @result TABLE (SourceOrdinal int NOT NULL, ViewName sysname NOT NULL, PeriodKey int NOT NULL, [Rows] bigint NOT NULL);
     DECLARE @rev int = (SELECT TOP (1) r.Id FROM cfg.ReportDatasetRevision AS r WHERE r.DatasetId = @DatasetId AND r.Status = 1 ORDER BY r.Id DESC);
 
-    DECLARE @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
+    DECLARE @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint, @calc nvarchar(100),
             @view sysname, @oid int, @period nvarchar(400), @inside nvarchar(max), @data nvarchar(max), @sql nvarchar(max);
 
+    -- CalcSubjectCode — у групі: джерела «зовнішній розрахунок» (форма 3) різних потоків мають однакові порожні коди таблиці.
     DECLARE cur_oor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT MIN(s.Ordinal), s.TemplateCode, s.SheetCode, s.TableCode, s.Shape
+        SELECT MIN(s.Ordinal), s.TemplateCode, s.SheetCode, s.TableCode, s.Shape, s.CalcSubjectCode
           FROM cfg.ReportDatasetSource AS s
          WHERE s.RevisionId = @rev
-         GROUP BY s.TemplateCode, s.SheetCode, s.TableCode, s.Shape
+         GROUP BY s.TemplateCode, s.SheetCode, s.TableCode, s.Shape, s.CalcSubjectCode
         HAVING MIN(CASE WHEN s.FromYearMonth IS NULL AND s.ToYearMonth IS NULL THEN 0 ELSE 1 END) = 1
          ORDER BY MIN(s.Ordinal);
     OPEN cur_oor;
-    FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape;
+    FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape, @calc;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @view = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape);
+        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         -- Вʼюхи немає або вона без службових колонок періоду — це показує стан вʼюх набору, а не ця перевірка.
         IF @oid IS NOT NULL
            AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_PeriodKey')
-           AND (@shape = 0 OR EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_Month'))
+           AND (@shape IN (0, 3) OR EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_Month'))
         BEGIN
-            SET @period = CASE @shape WHEN 0 THEN N's.[_PeriodKey]'
+            SET @period = CASE WHEN @shape IN (0, 3) THEN N's.[_PeriodKey]'
                                ELSE N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_PeriodKey] / 100 * 100 + s.[_Month] ELSE s.[_PeriodKey] END' END;
 
             SET @inside = STUFF((SELECT CONCAT(N' OR p.PeriodKey BETWEEN ', COALESCE(s.FromYearMonth, 0), N' AND ', COALESCE(s.ToYearMonth, 999912))
                                    FROM cfg.ReportDatasetSource AS s
                                   WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = @shape
+                                    AND (s.CalcSubjectCode = @calc OR (s.CalcSubjectCode IS NULL AND @calc IS NULL))
                                   ORDER BY s.Ordinal
                                     FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
 
@@ -1233,7 +1308,8 @@ BEGIN
                                                      SELECT j.[value] FROM OPENJSON(CASE WHEN m.Kind = 3 THEN m.ArgsJson END, N'$.columns') AS j) AS x
                                          JOIN sys.columns AS c ON c.object_id = @oid AND c.name = x.col
                                         WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl
-                                          AND s.Shape = @shape AND c.name NOT LIKE N'[_]%') AS u
+                                          AND s.Shape = @shape AND (s.CalcSubjectCode = @calc OR (s.CalcSubjectCode IS NULL AND @calc IS NULL))
+                                          AND c.name NOT LIKE N'[_]%') AS u
                                 ORDER BY u.name
                                   FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
 
@@ -1249,7 +1325,7 @@ OPTION (RECOMPILE);');
             EXEC sys.sp_executesql @sql, N'@v sysname', @v = @view;
         END
 
-        FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape;
+        FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape, @calc;
     END
     CLOSE cur_oor;
     DEALLOCATE cur_oor;

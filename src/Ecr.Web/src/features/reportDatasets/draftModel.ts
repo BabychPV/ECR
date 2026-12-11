@@ -16,12 +16,39 @@ export type DatasetJoinKind = components['schemas']['ReportDatasetJoinKind'];
 /** Версія формату опису, яку пише редактор. */
 export const DATASET_SPEC_SCHEMA = 1;
 
-/** Таблиця шаблону, з якої читає джерело. */
+/**
+ * Звідки читає джерело: таблиця шаблону або — для форми `CalcSubject` («Зовнішній розрахунок», integ-calc-pi-3) — вʼюха
+ * потоку розрахунку `rpt.cs_<Код>`; тоді коди шаблону, аркуша й таблиці порожні, а потік — `calcSubjectCode`.
+ */
 export interface SourceRef {
   templateCode: string;
   sheetCode: string;
   tableCode: string;
   shape: DatasetSourceShape;
+  calcSubjectCode?: string | null;
+}
+
+/** Потік розрахунку для джерела «Зовнішній розрахунок». */
+export type DatasetCalcSubject = components['schemas']['DatasetCalcSubject'];
+
+/** Псевдонім приєднання шапки дозволу, яке редактор додає джерелу «Зовнішній розрахунок» з типом дозволу. */
+export const CALC_PERMIT_JOIN_ALIAS = 'permit';
+
+/** Чи джерело читає потік розрахунку, а не таблицю шаблону. */
+export function isCalcSubjectSource(source: Pick<DatasetSourceSpec, 'shape'>): boolean {
+  return source.shape === 'CalcSubject';
+}
+
+/** Посилання на джерело опису (для колонок вʼюхи й автомапінгу). */
+export function sourceRefOf(source: DatasetSourceSpec): SourceRef {
+  return isCalcSubjectSource(source)
+    ? { templateCode: '', sheetCode: '', tableCode: '', shape: 'CalcSubject', calcSubjectCode: source.calcSubjectCode ?? '' }
+    : { templateCode: source.templateCode, sheetCode: source.sheetCode, tableCode: source.tableCode, shape: source.shape };
+}
+
+/** Посилання на потік розрахунку як джерело. */
+export function calcSubjectRef(code: string): SourceRef {
+  return { templateCode: '', sheetCode: '', tableCode: '', shape: 'CalcSubject', calcSubjectCode: code };
 }
 
 /** Клітинка матриці: колонка набору × джерело. `source` — номер джерела з 1, як у зауваженнях перевірки. */
@@ -61,27 +88,51 @@ export function emptySpec(code: string, name: Record<string, string>, consumer: 
   return { schema: DATASET_SPEC_SCHEMA, code, name, description: null, consumer, columns: [], sources: [] };
 }
 
-/** Джерело без меж і відповідностей. */
-export function newSource(ref: SourceRef): DatasetSourceSpec {
+/**
+ * Джерело без меж і відповідностей. Для потоку розрахунку з типом дозволу (`permitTypeCode`) — одразу з приєднанням шапки
+ * дозволу за `_PermitId` рядка потоку (`permit`): колонки дозволу автор бере з нього, у вʼюху воно потрапляє лише тоді.
+ */
+export function newSource(ref: SourceRef, permitTypeCode: string | null = null): DatasetSourceSpec {
+  const calc = ref.shape === 'CalcSubject';
   return {
-    templateCode: ref.templateCode,
-    sheetCode: ref.sheetCode,
-    tableCode: ref.tableCode,
+    templateCode: calc ? '' : ref.templateCode,
+    sheetCode: calc ? '' : ref.sheetCode,
+    tableCode: calc ? '' : ref.tableCode,
     shape: ref.shape,
+    ...(calc ? { calcSubjectCode: ref.calcSubjectCode ?? '' } : {}),
     label: null,
     fromYearMonth: null,
     toYearMonth: null,
     succeeds: null,
     templateVersions: null,
     rowFilter: null,
-    joins: null,
+    joins:
+      calc && permitTypeCode !== null && permitTypeCode.length > 0
+        ? [
+            {
+              alias: CALC_PERMIT_JOIN_ALIAS,
+              kind: 'PermitHeader',
+              target: { permitType: permitTypeCode, table: null, registry: null, sheet: null },
+              keys: [{ source: '_PermitId', target: '_EntryId', from: null, asOf: null }],
+            },
+          ]
+        : null,
     map: {},
   };
 }
 
-/** Колонки вʼюхи таблиці, які стають колонками набору: без службових (`_…`) і супутніх. */
-export function dataColumns(schema: DatasetSourceSchema): DatasetSourceColumn[] {
-  return schema.columns.filter((column) => !column.isService && !column.isCompanion && isValidCode(column.name));
+/** Колонка проєкту вʼюхи потоку розрахунку (`rpt.cs_<Код>`): службова, хоч і без «_» (потік спільний для проєктів). */
+const CALC_PROJECT_COLUMN = 'ProjectId';
+
+/** Колонки вʼюхи джерела, які стають колонками набору: без службових (`_…`, у потоку ще `ProjectId`) і супутніх. */
+export function dataColumns(schema: DatasetSourceSchema, shape: DatasetSourceShape = 'Wide'): DatasetSourceColumn[] {
+  return schema.columns.filter(
+    (column) =>
+      !column.isService &&
+      !column.isCompanion &&
+      isValidCode(column.name) &&
+      !(shape === 'CalcSubject' && column.name === CALC_PROJECT_COLUMN),
+  );
 }
 
 /** Набір «одна таблиця»: кожна колонка даних таблиці — колонка набору з тим самим кодом, змаплена один до одного. */
@@ -91,9 +142,10 @@ export function specFromTable(
   consumer: string | null,
   ref: SourceRef,
   schema: DatasetSourceSchema,
+  permitTypeCode: string | null = null,
 ): DatasetSpec {
-  const columns = dataColumns(schema);
-  const source = newSource(ref);
+  const columns = dataColumns(schema, ref.shape);
+  const source = newSource(ref, permitTypeCode);
   for (const column of columns) {
     source.map[column.name] = { kind: 'Column', column: column.name };
   }

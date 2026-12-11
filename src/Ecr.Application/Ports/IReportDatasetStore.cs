@@ -126,6 +126,15 @@ public interface IReportDatasetStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<TemplateTableHistory>> TableHistoriesAsync(
         IReadOnlyList<DatasetTableKey> tables, int? candidateVersionId, CancellationToken ct);
+
+    /// <summary>Потоки розрахунку (<c>calc.CalcSubject</c>) — для джерела «зовнішній розрахунок»; за кодом.</summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetCalcSubject>> CalcSubjectsAsync(CancellationToken ct);
+
+    /// <summary>Потоки розрахунку з колонками вʼюхи (<c>calc.CalcSubjectViewColumn</c>) за кодами; невідомих кодів немає у відповіді.</summary>
+    /// <param name="codes">Коди потоків.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetCalcSubjectDetail>> CalcSubjectDetailsAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>
@@ -187,6 +196,11 @@ public interface IReportDatasetViewGenerator
     /// <summary>Колонки стабільної вʼюхи джерела.</summary>
     public Task<DatasetSourceSchema> DescribeSourceAsync(
         string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct);
+
+    /// <summary>Колонки вʼюхи потоку розрахунку <c>rpt.cs_&lt;Код&gt;</c> (джерело «зовнішній розрахунок»). Лише метадані.</summary>
+    /// <param name="calcSubjectCode">Код потоку.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<DatasetSourceSchema> DescribeCalcSubjectAsync(string calcSubjectCode, CancellationToken ct);
 
     /// <summary>
     /// Колонки вʼюхи приєднання (<c>rpt.usp_DescribeDatasetJoin</c>): шапка чи таблиця дозволу, реєстр, шапка документа.

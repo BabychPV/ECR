@@ -25699,6 +25699,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/calc-subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,
+         *     методологія. Лише метадані; право `ReportDataset.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetCalcSubject"][];
+                        "text/json": components["schemas"]["DatasetCalcSubject"][];
+                        "text/plain": components["schemas"]["DatasetCalcSubject"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/coverage": {
         parameters: {
             query?: never;
@@ -25808,7 +25849,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
+        /**
+         * Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми `CalcSubject` — колонки
+         *     вʼюхи потоку розрахунку `rpt.cs_&lt;Код&gt;` (calcSubjectCode, коди таблиці не потрібні). Лише метадані.
+         */
         get: {
             parameters: {
                 query?: {
@@ -25816,6 +25860,7 @@ export interface paths {
                     sheetCode?: string;
                     tableCode?: string;
                     shape?: components["schemas"]["ReportDatasetSourceShape"];
+                    calcSubjectCode?: string;
                 };
                 header?: never;
                 path?: never;
@@ -25832,6 +25877,17 @@ export interface paths {
                         "application/json": components["schemas"]["DatasetSourceSchema"];
                         "text/json": components["schemas"]["DatasetSourceSchema"];
                         "text/plain": components["schemas"]["DatasetSourceSchema"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -38885,6 +38941,7 @@ export interface components {
         };
         /** @description Гілка набору (джерело) для обраної колонки. */
         ColumnChainBranchDto: {
+            calcSubject?: null | components["schemas"]["ColumnChainCalcSubjectDto"];
             /** @description Колонки таблиці шаблону з родоводом. */
             columns: components["schemas"]["ColumnChainColumnDto"][];
             /** @description Колонка з приєднаної вʼюхи: вид приєднання (`PermitHeader`, `Registry`, …) або `null`. */
@@ -38906,6 +38963,33 @@ export interface components {
             templateCode: string;
             /** @description Для `constant` — значення, для `service` — службове значення. */
             value: null | string;
+        };
+        /**
+         * @description Ланцюг колонки джерела «зовнішній розрахунок» (integ-calc-pi-3, AC-4): колонка вʼюхи `rpt.cs_&lt;Код&gt;` → потік
+         *     розрахунку → методологія потоку.
+         */
+        ColumnChainCalcSubjectDto: {
+            /** @description Код потоку. */
+            code: string;
+            /** @description Вид колонки за конфігурацією потоку: `Input`, `Output`, `Permit`, `Service`; `null` — немає в конфігурації. */
+            columnKind: null | string;
+            /** @description Колонка вʼюхи потоку, з якої гілка бере значення; `null` — стала, порожня чи службова. */
+            columnName: null | string;
+            /** @description Чи потік існує. */
+            found: boolean;
+            /** @description Чи потік діє. */
+            isActive: boolean;
+            /** @description Код методології. */
+            methodologyCode: null | string;
+            /**
+             * Format: int32
+             * @description Методологія потоку.
+             */
+            methodologyId: null | number;
+            /** @description Назва потоку; `null` — потоку немає. */
+            name: null | string;
+            /** @description Звідки колонка в потоці: поле входу, вихід методології, поле дозволу. */
+            sourceName: null | string;
         };
         /** @description Хто збирає колонку: джерело → сутність збору → поле джерела. */
         ColumnChainCollectorDto: {
@@ -40108,6 +40192,24 @@ export interface components {
             transport: components["schemas"]["ExternalTransport"];
             userName: null | string;
         };
+        /** @description Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису). */
+        DatasetCalcSubject: {
+            /** @description Код потоку — частина імені вʼюхи `rpt.cs_&lt;Код&gt;`. */
+            code: string;
+            /** @description Чи потік діє. */
+            isActive: boolean;
+            /** @description Код методології. */
+            methodologyCode: null | string;
+            /**
+             * Format: int32
+             * @description Методологія потоку.
+             */
+            methodologyId: number;
+            /** @description Назва потоку. */
+            name: string;
+            /** @description Тип дозволу потоку (для приєднання шапки дозволу за `_PermitId`); `null` — не задано. */
+            permitTypeCode: null | string;
+        };
         /** @description Колонка набору. */
         DatasetColumnSpec: {
             code: string;
@@ -40320,6 +40422,12 @@ export interface components {
         };
         /** @description Джерело набору. */
         DatasetSourceSpec: {
+            /**
+             * @description Для ReportDatasetSourceShape.CalcSubject: код потоку розрахунку, вʼюха `rpt.cs_&lt;Код&gt;`; тоді
+             *     TemplateCode, SheetCode, TableCode порожні. Для решти форм —
+             *     `null`. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.
+             */
+            calcSubjectCode?: null | string;
             /**
              * Format: int32
              * @description Перший місяць межі `yyyymm`, включно.
@@ -49881,6 +49989,8 @@ export interface components {
         };
         /** @description Запит автомапінгу нового джерела. */
         ReportDatasetAutoMapRequest: {
+            /** @description Для ReportDatasetSourceShape.CalcSubject — код потоку розрахунку. */
+            calcSubjectCode?: null | string;
             /** @description Колонки набору (з чернетки, збереженої чи ні). */
             columns: null | components["schemas"]["DatasetColumnSpec"][];
             /** @description Форма джерела. */
@@ -50062,7 +50172,7 @@ export interface components {
          * @description Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.
          * @enum {unknown}
          */
-        ReportDatasetSourceShape: "Wide" | "MonthRows" | "PermitFact";
+        ReportDatasetSourceShape: "Wide" | "MonthRows" | "PermitFact" | "CalcSubject";
         /**
          * @description Опис звітного набору як значення: одна форма для API, файла обміну й перевірки. Посилання на шаблон — кодами, тож
          *     опис переноситься між базами.

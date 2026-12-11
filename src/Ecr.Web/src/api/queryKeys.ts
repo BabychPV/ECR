@@ -399,6 +399,9 @@ const reportDatasets = {
   /** `GET /api/v1/report-datasets/source-columns` — колонки вʼюхи таблиці шаблону (метадані, від набору не залежать). */
   sourceColumns: (templateCode: string, sheetCode: string, tableCode: string, shape: string) =>
     ['reportDatasets', 'sourceColumns', templateCode, sheetCode, tableCode, shape] as const,
+
+  /** `GET /api/v1/report-datasets/calc-subjects` — потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3). */
+  calcSubjects: () => ['reportDatasets', 'calcSubjects'] as const,
 };
 
 export const queryKeys = {

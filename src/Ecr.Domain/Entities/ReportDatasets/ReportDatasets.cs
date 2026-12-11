@@ -48,6 +48,13 @@ public enum ReportDatasetSourceShape : byte
     /// між дозволами, — рядок на частину (<c>rpt.v_DocumentCellsByPermit</c>).
     /// </summary>
     PermitFact = 2,
+
+    /// <summary>
+    /// «Зовнішній розрахунок» (integ-calc-pi-3, DESIGN §6): широка вʼюха потоку <c>rpt.cs_&lt;Код потоку&gt;</c> — вхід із
+    /// джерела, виходи методології й дозвіл рядка (<c>_PermitId</c>). Таблиці шаблону немає: коди шаблону, аркуша й таблиці
+    /// порожні, джерело задає <see cref="ReportDatasetSource.CalcSubjectCode"/>.
+    /// </summary>
+    CalcSubject = 3,
 }
 
 /// <summary>
@@ -314,6 +321,11 @@ public sealed class ReportDatasetSource
         ArgumentException.ThrowIfNullOrWhiteSpace(templateCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(sheetCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(tableCode);
+        if (shape == ReportDatasetSourceShape.CalcSubject)
+        {
+            throw new ArgumentException("Джерело «зовнішній розрахунок» створюється через ForCalcSubject.", nameof(shape));
+        }
+
         RevisionId = revisionId;
         Ordinal = ordinal;
         TemplateCode = templateCode;
@@ -324,11 +336,48 @@ public sealed class ReportDatasetSource
         ToYearMonth = toYearMonth;
     }
 
+    /// <summary>
+    /// Джерело «зовнішній розрахунок»: широка вʼюха потоку <c>rpt.cs_&lt;Код&gt;</c>. Коди шаблону, аркуша й таблиці порожні
+    /// (так тримає і перевірка бази <c>CK_ReportDatasetSource_CalcSubject</c>).
+    /// </summary>
+    /// <param name="revisionId">Редакція.</param>
+    /// <param name="ordinal">Номер гілки, з 1.</param>
+    /// <param name="calcSubjectCode">Код потоку розрахунку (<c>calc.CalcSubject.Code</c>).</param>
+    /// <param name="fromYearMonth">Перший місяць межі.</param>
+    /// <param name="toYearMonth">Останній місяць межі.</param>
+    public static ReportDatasetSource ForCalcSubject(int revisionId, int ordinal, string calcSubjectCode, int? fromYearMonth, int? toYearMonth)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(calcSubjectCode);
+        if (calcSubjectCode.Length > MaxCalcSubjectCodeLength)
+        {
+            throw new ArgumentException("Код потоку розрахунку — до 100 символів.", nameof(calcSubjectCode));
+        }
+
+        return new ReportDatasetSource
+        {
+            RevisionId = revisionId,
+            Ordinal = ordinal,
+            TemplateCode = string.Empty,
+            SheetCode = string.Empty,
+            TableCode = string.Empty,
+            Shape = ReportDatasetSourceShape.CalcSubject,
+            CalcSubjectCode = calcSubjectCode,
+            FromYearMonth = fromYearMonth,
+            ToYearMonth = toYearMonth,
+        };
+    }
+
+    /// <summary>Найбільша довжина коду потоку розрахунку в джерелі.</summary>
+    public const int MaxCalcSubjectCodeLength = 100;
+
     /// <summary>Ідентифікатор.</summary>
     public int Id { get; private set; }
 
     /// <summary>Редакція.</summary>
     public int RevisionId { get; private set; }
+
+    /// <summary>Код потоку розрахунку для <see cref="ReportDatasetSourceShape.CalcSubject"/>; для решти форм — <c>null</c>.</summary>
+    public string? CalcSubjectCode { get; private set; }
 
     /// <summary>Номер гілки вʼюхи (<c>_SourceOrdinal</c>), з 1.</summary>
     public int Ordinal { get; private set; }

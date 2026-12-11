@@ -10,19 +10,13 @@ import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
-import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec, type SourceRef } from './draftModel';
-import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec } from './draftModel';
+import { EmptySourcePick, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
 type CreateMode = 'table' | 'empty' | 'file';
 
 /** Найбільший файл опису, який форма читає. */
 const MaxFileBytes = 2 * 1024 * 1024;
-
-function refOf(pick: SourcePick): SourceRef | null {
-  return pick.templateCode !== null && pick.sheetCode !== null && pick.tableCode !== null
-    ? { templateCode: pick.templateCode, sheetCode: pick.sheetCode, tableCode: pick.tableCode, shape: pick.shape }
-    : null;
-}
 
 /**
  * Створення набору (PLAN.md 7.2), три входи: з таблиці шаблону (усі її колонки, змаплені один до одного — основний
@@ -50,7 +44,7 @@ export function CreateDatasetModal({
   const [fileError, setFileError] = useState<string | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
 
-  const ref = refOf(pick);
+  const ref = pickRef(pick);
   const codeOk = isValidCode(code.trim());
 
   const create = useMutation({
@@ -74,7 +68,7 @@ export function CreateDatasetModal({
           return null;
         }
 
-        spec = specFromTable(code.trim(), name, consumerText, ref, schema);
+        spec = specFromTable(code.trim(), name, consumerText, ref, schema, pick.calcPermitType ?? null);
       } else {
         spec = emptySpec(code.trim(), name, consumerText);
       }

@@ -396,13 +396,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("ApprovedConflicts")
                         .HasColumnType("int");
 
-                    b.Property<int>("DeletedRows")
-                        .HasColumnType("int");
-
                     b.Property<string>("DeferredPeriods")
                         .HasMaxLength(4000)
                         .IsUnicode(false)
                         .HasColumnType("varchar(4000)");
+
+                    b.Property<int>("DeletedRows")
+                        .HasColumnType("int");
 
                     b.Property<string>("DirtyPeriods")
                         .HasMaxLength(4000)
@@ -7096,6 +7096,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CalcSubjectCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<int?>("FromYearMonth")
                         .HasColumnType("int");
 
@@ -7159,9 +7163,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ReportDatasetSource_Bounds", "([FromYearMonth] IS NULL OR ([FromYearMonth] BETWEEN 190001 AND 999912 AND [FromYearMonth] % 100 BETWEEN 1 AND 12)) AND ([ToYearMonth] IS NULL OR ([ToYearMonth] BETWEEN 190001 AND 999912 AND [ToYearMonth] % 100 BETWEEN 1 AND 12)) AND ([FromYearMonth] IS NULL OR [ToYearMonth] IS NULL OR [FromYearMonth] <= [ToYearMonth])");
 
+                            t.HasCheckConstraint("CK_ReportDatasetSource_CalcSubject", "([Shape] = 3 AND [CalcSubjectCode] IS NOT NULL AND LEN([CalcSubjectCode]) > 0 AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'') OR ([Shape] <> 3 AND [CalcSubjectCode] IS NULL)");
+
                             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
-                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2)");
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

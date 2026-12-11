@@ -21,12 +21,16 @@ public static class ReportDatasetValidator
     /// Що база знає про вʼюхи приєднань; ключ — номер джерела з 1 і псевдонім (<see cref="DatasetJoinSpec.HeaderAlias"/> —
     /// шапка документа). Без запису — приєднання не звірялось.
     /// </param>
+    /// <param name="calcSubjects">
+    /// Потоки розрахунку за кодом (джерело «зовнішній розрахунок», integ-calc-pi-3); <c>null</c> — не звірялись.
+    /// </param>
     public static IReadOnlyList<DatasetDiagnostic> Validate(
         ReportDatasetSpec draft,
         ReportDatasetSpec? published,
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
         ReportDatasetLimits limits,
-        IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas = null)
+        IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas = null,
+        IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(sourceSchemas);
@@ -46,7 +50,7 @@ public static class ReportDatasetValidator
 
         CheckColumns(draft, limits, result);
         CheckContract(draft, published, result);
-        CheckSources(draft, sourceSchemas, joinSchemas, limits, result);
+        CheckSources(draft, sourceSchemas, joinSchemas, calcSubjects, limits, result);
         CheckBounds(draft, result);
         return result;
     }
@@ -65,6 +69,12 @@ public static class ReportDatasetValidator
 
     /// <summary>Імʼя вʼюхи набору.</summary>
     public static string ViewName(string datasetCode) => "ds_" + datasetCode;
+
+    /// <summary>
+    /// Службові значення, які має джерело «зовнішній розрахунок»: у потоку є лише період (<c>_PeriodKey</c>) — документа,
+    /// рядка шаблону, копії аркуша й версії шаблону немає.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CalcSubjectServiceValues = ["year", "month", "periodKey"];
 
     private static void CheckColumns(ReportDatasetSpec draft, ReportDatasetLimits limits, List<DatasetDiagnostic> result)
     {
@@ -149,6 +159,7 @@ public static class ReportDatasetValidator
         ReportDatasetSpec draft,
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
         IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas,
+        IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects,
         ReportDatasetLimits limits,
         List<DatasetDiagnostic> result)
     {
@@ -183,10 +194,26 @@ public static class ReportDatasetValidator
             var ordinal = i + 1;
             var source = draft.Sources[i];
 
-            if (string.IsNullOrWhiteSpace(source.TemplateCode) || string.IsNullOrWhiteSpace(source.SheetCode)
+            var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
+            if (isCalc)
+            {
+                if (!CheckCalcSubject(source, ordinal, calcSubjects, result))
+                {
+                    continue;
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(source.TemplateCode) || string.IsNullOrWhiteSpace(source.SheetCode)
                 || string.IsNullOrWhiteSpace(source.TableCode))
             {
                 result.Add(Error("rds.check.sourceTable", $"Source {ordinal}: template, sheet and table codes are required.", ordinal));
+                continue;
+            }
+            else if (source.CalcSubjectCode is not null)
+            {
+                result.Add(Error(
+                    "rds.check.calcSubjectSource",
+                    $"Source {ordinal}: a calculation stream code is set, but the source reads a template table.",
+                    ordinal));
                 continue;
             }
 
@@ -205,7 +232,17 @@ public static class ReportDatasetValidator
             }
 
             sourceSchemas.TryGetValue(ordinal, out var schema);
-            if (schema is { Exists: false })
+            if (schema is { Exists: false } && isCalc)
+            {
+                result.Add(Error(
+                    "rds.check.calcSubjectViewMissing",
+                    $"Source {ordinal}: view rpt.{schema.ViewName} of calculation stream '{source.CalcSubjectCode}' does not exist. "
+                    + "Generate the stream views first.",
+                    ordinal,
+                    parameters: P(("view", schema.ViewName), ("subject", source.CalcSubjectCode ?? string.Empty))));
+                schema = null;
+            }
+            else if (schema is { Exists: false })
             {
                 result.Add(Error(
                     "rds.check.sourceViewMissing",
@@ -233,6 +270,17 @@ public static class ReportDatasetValidator
                 }
 
                 CheckMap(map, column, ordinal, sourceColumns, joins, result);
+                if (isCalc && map.Kind == ReportDatasetMapKind.Service && map.Service is not null
+                    && DatasetMapSpec.ServiceValues.Contains(map.Service, StringComparer.Ordinal)
+                    && !CalcSubjectServiceValues.Contains(map.Service, StringComparer.Ordinal))
+                {
+                    result.Add(Error(
+                        "rds.check.calcSubjectService",
+                        $"Source {ordinal}, column '{code}': a calculation stream has only the period; '{map.Service}' is not available.",
+                        ordinal,
+                        code,
+                        P(("service", map.Service))));
+                }
             }
 
             // Колонка без відповідності в джерелі — не помилка (у старій таблиці її могло не бути), але видна.
@@ -397,11 +445,17 @@ public static class ReportDatasetValidator
             .Where(m => !string.IsNullOrWhiteSpace(m.Join)).Select(m => m.Join!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // Шапка документа — вбудоване приєднання: її вʼюха потрібна лише тоді, коли з неї щось береться.
+        // Шапка документа — вбудоване приєднання: її вʼюха потрібна лише тоді, коли з неї щось береться. У потоку розрахунку
+        // (integ-calc-pi-3) документа немає — і шапки теж: посилання на неї — «немає такого приєднання».
+        var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
         var headerUsed = mapped.Contains(DatasetJoinSpec.HeaderAlias)
             || joins.Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
-        known[DatasetJoinSpec.HeaderAlias] = Columns(DatasetJoinSpec.HeaderAlias, headerUsed);
-        var headerColumns = known[DatasetJoinSpec.HeaderAlias];
+        if (!isCalc)
+        {
+            known[DatasetJoinSpec.HeaderAlias] = Columns(DatasetJoinSpec.HeaderAlias, headerUsed);
+        }
+
+        var headerColumns = known.GetValueOrDefault(DatasetJoinSpec.HeaderAlias);
 
         if (joins.Count > DatasetJoinSpec.MaxPerSource)
         {
@@ -430,6 +484,17 @@ public static class ReportDatasetValidator
             {
                 result.Add(Error(
                     "rds.check.joinAliasDuplicate", $"Source {ordinal}: join '{join.Alias}' is declared twice.", ordinal,
+                    parameters: P(("join", join.Alias))));
+                continue;
+            }
+
+            if (isCalc && join.Kind == ReportDatasetJoinKind.TemplateTable)
+            {
+                known[join.Alias] = null;
+                result.Add(Error(
+                    "rds.check.calcSubjectJoin",
+                    $"Source {ordinal}, join '{join.Alias}': a calculation stream has no template document; join a permit or a registry.",
+                    ordinal,
                     parameters: P(("join", join.Alias))));
                 continue;
             }
@@ -477,6 +542,16 @@ public static class ReportDatasetValidator
                         ordinal,
                         parameters: P(("join", join.Alias))));
                 }
+                else if (key.AsOf is not null && isCalc)
+                {
+                    // Потік дає дозвіл рядка сам (_PermitId); історії дозволу документа в нього немає.
+                    result.Add(Error(
+                        "rds.check.calcSubjectJoin",
+                        $"Source {ordinal}, join '{join.Alias}': a calculation stream takes the permit of the row (_PermitId); "
+                        + "'permit valid at period end' must be off.",
+                        ordinal,
+                        parameters: P(("join", join.Alias))));
+                }
                 else if (key.AsOf is not null && source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.PermitFact)
                 {
                     // «Факт за дозволом» уже розкладає клітинки за дозволом, чинним на дату: режим переписав би частини
@@ -489,7 +564,8 @@ public static class ReportDatasetValidator
                         parameters: P(("join", join.Alias))));
                 }
 
-                if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader))
+                if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader)
+                    || (fromHeader && isCalc))
                 {
                     result.Add(Error(
                         "rds.check.joinKey",
@@ -571,6 +647,56 @@ public static class ReportDatasetValidator
 
             return null;
         }
+    }
+
+    /// <summary>
+    /// Джерело «зовнішній розрахунок»: код потоку задано, полів таблиці шаблону немає, потік відомий і діє, версій шаблону
+    /// немає. <c>false</c> — далі джерело не перевіряється (немає що звіряти).
+    /// </summary>
+    private static bool CheckCalcSubject(
+        DatasetSourceSpec source, int ordinal, IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects, List<DatasetDiagnostic> result)
+    {
+        if (string.IsNullOrWhiteSpace(source.CalcSubjectCode) || source.CalcSubjectCode.Length > ReportDatasetSource.MaxCalcSubjectCodeLength
+            || !string.IsNullOrEmpty(source.TemplateCode) || !string.IsNullOrEmpty(source.SheetCode) || !string.IsNullOrEmpty(source.TableCode))
+        {
+            result.Add(Error(
+                "rds.check.calcSubjectSource",
+                $"Source {ordinal}: an external calculation source needs a calculation stream and no template, sheet or table.",
+                ordinal));
+            return false;
+        }
+
+        if (calcSubjects is not null)
+        {
+            if (!calcSubjects.TryGetValue(source.CalcSubjectCode, out var subject))
+            {
+                result.Add(Error(
+                    "rds.check.calcSubjectUnknown",
+                    $"Source {ordinal}: calculation stream '{source.CalcSubjectCode}' does not exist.",
+                    ordinal,
+                    parameters: P(("subject", source.CalcSubjectCode))));
+                return false;
+            }
+
+            if (!subject.IsActive)
+            {
+                result.Add(Error(
+                    "rds.check.calcSubjectInactive",
+                    $"Source {ordinal}: calculation stream '{source.CalcSubjectCode}' is switched off.",
+                    ordinal,
+                    parameters: P(("subject", source.CalcSubjectCode))));
+            }
+        }
+
+        if (source.TemplateVersions is { Count: > 0 })
+        {
+            result.Add(Error(
+                "rds.check.calcSubjectVersions",
+                $"Source {ordinal}: a calculation stream has no template versions; clear the version list.",
+                ordinal));
+        }
+
+        return true;
     }
 
     private static readonly string[] IntegerTypes = ["bigint", "int", "smallint", "tinyint"];

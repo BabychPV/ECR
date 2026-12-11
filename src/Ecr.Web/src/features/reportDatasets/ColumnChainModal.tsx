@@ -29,8 +29,72 @@ function branchNote(branch: ColumnChainBranch): string | null {
   }
 }
 
+/** Вид колонки вʼюхи потоку (`CalcSubjectViewColumnKind`): вхід, результат методології, дозвіл, службова. */
+function calcKindLabel(kind: string): string {
+  switch (kind) {
+    case 'Input':
+      return t('piflow.chainCalcKind.Input');
+    case 'Output':
+      return t('piflow.chainCalcKind.Output');
+    case 'Permit':
+      return t('piflow.chainCalcKind.Permit');
+    case 'Service':
+      return t('piflow.chainCalcKind.Service');
+    default:
+      return kind;
+  }
+}
+
+/** Гілка джерела «Зовнішній розрахунок»: потік, його методологія і звідки в потоці береться колонка. */
+function CalcBranch({ branch, calc }: { readonly branch: ColumnChainBranch; readonly calc: NonNullable<ColumnChainBranch['calcSubject']> }): JSX.Element {
+  const note = branchNote(branch);
+  return (
+    <Stack gap="xs" data-chain-branch={branch.sourceOrdinal} data-chain-calc={calc.code}>
+      <Title order={3} size="h6">
+        {t('piflow.chainCalcBranch', { ordinal: branch.sourceOrdinal, code: calc.code })}
+      </Title>
+      {!calc.found && (
+        <Text size="sm" c="dimmed">
+          {t('piflow.chainCalcMissing')}
+        </Text>
+      )}
+      {calc.found && !calc.isActive && (
+        <Text size="sm" c="dimmed">
+          {t('piflow.chainCalcInactive')}
+        </Text>
+      )}
+      {note !== null && (
+        <Text size="sm" c="dimmed">
+          {note}
+        </Text>
+      )}
+      {calc.methodologyCode !== null && calc.methodologyCode !== undefined && (
+        <Text size="sm">{t('piflow.chainCalcMethodology', { methodology: calc.methodologyCode })}</Text>
+      )}
+      {calc.columnName !== null && calc.columnName !== undefined && (
+        <Stack gap="xs" pl="sm" data-chain-column={calc.columnName}>
+          <Text size="sm" fw={600}>
+            {t('piflow.chainCalcColumn', { column: calc.columnName })}
+          </Text>
+          {calc.columnKind !== null && calc.columnKind !== undefined && (
+            <Text size="sm">
+              {t('piflow.chainCalcColumnFrom', {
+                kind: calcKindLabel(calc.columnKind),
+                source: calc.sourceName ?? '',
+              })}
+            </Text>
+          )}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 function Branch({ branch }: { readonly branch: ColumnChainBranch }): JSX.Element {
   const note = branchNote(branch);
+  if (branch.calcSubject !== null && branch.calcSubject !== undefined) {
+    return <CalcBranch branch={branch} calc={branch.calcSubject} />;
+  }
 
   return (
     <Stack gap="xs" data-chain-branch={branch.sourceOrdinal}>

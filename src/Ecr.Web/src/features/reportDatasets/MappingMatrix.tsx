@@ -34,7 +34,8 @@ export function sourceTitle(spec: DatasetSpec, ordinal: number): string {
     return String(ordinal);
   }
 
-  const label = source.label !== null && source.label.length > 0 ? source.label : `${source.templateCode}.${source.tableCode}`;
+  const fallback = source.shape === 'CalcSubject' ? (source.calcSubjectCode ?? '') : `${source.templateCode}.${source.tableCode}`;
+  const label = source.label !== null && source.label.length > 0 ? source.label : fallback;
   return `${String(ordinal)}. ${label}`;
 }
 
