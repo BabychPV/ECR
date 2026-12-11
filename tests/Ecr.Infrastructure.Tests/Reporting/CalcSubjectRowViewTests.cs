@@ -1,0 +1,327 @@
+// tests/Ecr.Infrastructure.Tests/Reporting/CalcSubjectRowViewTests.cs
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// calc-pi-2b (integ-calc-pi-2 AC-3, AC-4, AC-L): <c>rpt.v_CalcSubjectRow</c> зіставляє рядок потоку з дозволом ЛИШЕ правилами
+/// потоку (<c>calc.CalcSubjectPermitRule</c>: перше за порядком, що збіглося → поле-прапорець → вікно
+/// <c>rpt.fn_PermitWindows</c>), а <c>rpt.usp_GenerateCalcSubjectViews</c> будує <c>rpt.cs_&lt;Code&gt;</c> строго за
+/// <c>calc.CalcSubjectViewColumn</c> + службові колонки; довідковий потік (без методології) теж має свою вʼюху.
+/// </summary>
+/// <remarks>
+/// ⚠ Свої тип дозволу, прапорці (<c>F_A</c>, <c>F_B</c>) і код потоку на прогін — спільна тестова база не підмішує чужих.
+/// Мутації (докази): (1) у <c>v_CalcSubjectRow</c> правило <c>ORDER BY x.Ordinal DESC</c> — червоніє «перше правило»
+/// (рядок A-17 іде за F_B → Unknown); (2) прибрати <c>UPPER</c>/<c>LTRIM(RTRIM</c> в Equals — червоніє « d-1 »; (3) у
+/// процедурі не відкидати колонку з невідомим джерелом — вʼюха не збирається (Failed) і червоніє «строго за переліком».
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+
+    private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-3")]
+    public async Task Рядок_зіставляється_першим_правилом_потоку_а_без_збігу_чи_поза_вікном_Unknown_permit()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+
+        var rows = await RowsAsync(kit.SubjectId);
+
+        // r1 «A-17»: обидва правила збігаються (StartsWith a, Contains -1) — перше за порядком (F_A) → PA.
+        Assert.Equal(($"PA {_tag}", "F_A", false), rows["r1"]);
+
+        // r2 « d-1 »: StartsWith після обрізання зліва НЕ «a», Contains «-1» → F_B → PB (квітень у [березень, червень)).
+        Assert.Equal(($"PB {_tag}", "F_B", false), rows["r2"]);
+
+        // r3 «Z»: жодне правило → Unknown permit, рядок не губиться.
+        Assert.Equal(("Unknown permit", null, true), rows["r3"]);
+
+        // r4 «A-1» 2025-06: правило F_A, але до початку PA → Unknown; r5 «d-1» липень: F_B, а PB скінчився → Unknown (не F_A).
+        Assert.Equal(("Unknown permit", "F_A", true), rows["r4"]);
+        Assert.Equal(("Unknown permit", "F_B", true), rows["r5"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Вʼюха_потоку_строго_за_переліком_колонок_із_виходами_поточного_прогону_і_перегенерується()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+
+        var results = await GenerateAsync(kit.SubjectId);
+        Assert.Contains(results, r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        Assert.Contains(results, r => r.Action == "Warning" && r.Message!.Contains("Bogus", StringComparison.Ordinal));
+
+        var (columns, data) = await ReadViewAsync(kit.ViewName);
+        Assert.Equal(
+            ["_RowKey", "_PeriodKey", "_PeriodStatus", "_PermitId", "ProjectId", "ProjectCode",
+             "Location", "Volume", "StartAt", "Y_out", "Permit", "RowDateCol"],
+            columns);
+
+        var r1 = data["r1"];
+        Assert.Equal(202602, r1["_PeriodKey"]);
+        Assert.Equal("Open", r1["_PeriodStatus"]);
+        Assert.Equal(kit.PermitA, Convert.ToInt64(r1["_PermitId"], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(DBNull.Value, r1["ProjectId"]);
+        Assert.Equal("A-17", r1["Location"]);
+        Assert.Equal(12.5m, (decimal)r1["Volume"]);
+        Assert.Equal(new DateTime(2026, 2, 10, 6, 30, 0), r1["StartAt"]);
+        Assert.Equal(4.5m, (decimal)r1["Y_out"]);   // поточний прогін, не замінений (99)
+        Assert.Equal($"PA {_tag}", r1["Permit"]);
+        Assert.Equal(DBNull.Value, data["r3"]["_PermitId"]);
+        Assert.Equal(DBNull.Value, data["r2"]["Y_out"]);   // результату рядка немає
+
+        // Перегенерація після зміни конфігурації: прихована колонка зникає з вʼюхи.
+        await using (var db = Context())
+        {
+            await db.CalcSubjectViewColumns.Where(c => c.CalcSubjectId == kit.SubjectId && c.ColumnName == "Volume").ExecuteDeleteAsync();
+        }
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        Assert.DoesNotContain("Volume", (await ReadViewAsync(kit.ViewName)).Columns);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Лічильники_дозволу_для_ланцюга_потоку_і_наявна_вʼюха()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        var (_, data) = await ReadViewAsync(kit.ViewName);
+        Assert.Equal(5, data.Count);
+
+        await using var db = Context();
+        var counts = await new CalcSubjectViewGenerator(db).PermitCountsAsync(kit.SubjectId, default);
+        Assert.Equal(
+            new Application.Ports.CalcSubjectPermitCount[] { new(null, 0, 1), new("F_A", 1, 1), new("F_B", 1, 1) },
+            counts.OrderBy(c => c.PermitFlagField, StringComparer.Ordinal).ToList());
+        Assert.Equal(kit.ViewName, await new CalcSubjectViewGenerator(db).ExistingViewAsync(kit.SubjectId, default));
+    }
+
+    // ── помічники ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    private sealed record Kit(int SubjectId, string ViewName, long PermitA);
+
+    private async Task<Kit> ArrangeAsync(bool withMethodology)
+    {
+        await using var db = Context();
+
+        // Дозволи: тип із шапкою й двома довільними прапорцями.
+        var header = new RegistryDef(EcrCode.Create($"PRM_CS{_tag}"), Name("Header"), isTemporal: true);
+        db.RegistryDefs.Add(header);
+        await db.SaveChangesAsync();
+        var fields = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ordinal = 0;
+        foreach (var (code, dataType) in new[]
+                 {
+                     ("Permit_Number", CellDataType.String), ("Issue_Date", CellDataType.Date), ("F_A", CellDataType.Bool),
+                     ("F_B", CellDataType.Bool),
+                 })
+        {
+            var field = new RegistryFieldDef(header.Id, EcrCode.Create(code), Name(code), dataType, ++ordinal);
+            db.RegistryFieldDefs.Add(field);
+            await db.SaveChangesAsync();
+            fields[code] = field.Id;
+        }
+
+        var type = new PermitTypeDef(EcrCode.Create($"CS{_tag}"), Name("Rows"), PermitCategory.Air, header.Id);
+        db.PermitTypeDefs.Add(type);
+        await db.SaveChangesAsync();
+        type.Publish(1, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+
+        var pa = await PermitAsync(db, header.Id, fields, "PA", new(2026, 1, 1), new(2027, 1, 1), new(2025, 12, 1), "F_A");
+        _ = await PermitAsync(db, header.Id, fields, "PB", new(2026, 3, 1), new(2026, 6, 1), new(2026, 2, 1), "F_B");
+
+        // Потік: джерело, вʼюха, методологія (або без неї — довідковий).
+        var source = new DataSource(EcrCode.Create("SRCV_" + _tag), Name("source"), ExternalTransport.Sql, "sql://test", "secret-" + _tag);
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+        var entity = new SourceEntity(source.Id, "VIEW_" + _tag, RegistrySourceKind.External, SourceEntityKind.TemplateView);
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync();
+
+        var methodologyId = 0;
+        var versionId = 0;
+        var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        if (withMethodology)
+        {
+            var methodology = new Methodology(EcrCode.Create("CSV_" + _tag), Name("m"));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+            db.MethodologyVersions.Add(version);
+            await db.SaveChangesAsync();
+            (methodologyId, versionId) = (methodology.Id, version.Id);
+        }
+
+        var subjectCode = "CSV_" + _tag;
+        var subject = new CalcSubject(
+            subjectCode, "Rows " + _tag, source.Id, string.Empty, "EventId", "Start", methodologyId, CalcSubjectGrain.Event, null,
+            new CalcSubjectStreamSettings(entity.Id, "EventId", null, null, null, "Loc", type.Code, CalcSubjectUnpackKind.None, null, null, false, null));
+        db.CalcSubjects.Add(subject);
+        await db.SaveChangesAsync();
+
+        db.CalcSubjectPermitRules.Add(new CalcSubjectPermitRule(subject.Id, 1, CalcSubjectRuleOp.StartsWith, "a", "F_A"));
+        db.CalcSubjectPermitRules.Add(new CalcSubjectPermitRule(subject.Id, 2, CalcSubjectRuleOp.Contains, "-1", "F_B"));
+        short n = 0;
+        foreach (var (kind, src, name, typeName, visible) in new[]
+                 {
+                     (CalcSubjectViewColumnKind.Input, "LOC", "Location", "Text", true),   // ключ без регістру
+                     (CalcSubjectViewColumnKind.Input, "Vol", "Volume", "Number", true),
+                     (CalcSubjectViewColumnKind.Input, "Start", "StartAt", "Date", true),
+                     (CalcSubjectViewColumnKind.Output, "Y", "Y_out", "Number", true),
+                     (CalcSubjectViewColumnKind.Permit, "PermitNumber", "Permit", "Text", true),
+                     (CalcSubjectViewColumnKind.Service, "RowDate", "RowDateCol", "Date", true),
+                     (CalcSubjectViewColumnKind.Permit, "Bogus", "BadColumn", "Text", true),
+                     (CalcSubjectViewColumnKind.Input, "Vol", "Hidden", "Number", false),
+                 })
+        {
+            db.CalcSubjectViewColumns.Add(new CalcSubjectViewColumn(subject.Id, ++n, kind, src, name, typeName, visible));
+        }
+
+        foreach (var (key, loc, date) in new[]
+                 {
+                     ("r1", "A-17", new DateTime(2026, 2, 10, 6, 30, 0)), ("r2", " d-1 ", new DateTime(2026, 4, 5)),
+                     ("r3", "Z", new DateTime(2026, 4, 6)), ("r4", "A-1", new DateTime(2025, 6, 1)),
+                     ("r5", "d-1", new DateTime(2026, 7, 1)),
+                 })
+        {
+            var row = new CalcSubjectSourceRow(subject.Id, key);
+            var json = CalcSubjectValues.ToJson(
+                [new("EventId", key), new("Loc", loc), new("Vol", 12.5m), new("Start", date)]);
+            row.Set(key, DateTime.SpecifyKind(date, DateTimeKind.Utc), date.Year * 100 + date.Month, date, null, json,
+                CalcSubjectValues.Hash(json), Now);
+            db.CalcSubjectSourceRows.Add(row);
+        }
+
+        await db.SaveChangesAsync();
+
+        if (withMethodology)
+        {
+            // Поточний прогін лютого (Y = 4.5) і замінений (Y = 99): у вʼюсі — лише поточний.
+            var old = CalculationRun.ForSubject(subject.Id, 202602, null, Now);
+            var current = CalculationRun.ForSubject(subject.Id, 202602, null, Now);
+            db.CalculationRuns.AddRange(old, current);
+            await db.SaveChangesAsync();
+            old.Complete("Succeeded", Now, null, null);
+            old.Supersede();
+            current.Complete("Succeeded", Now, null, null);
+            current.MakeCurrent();
+            db.CalculationResults.Add(await WithIdAsync(db, CalculationResult.ForSubject(old.Id, subject.Id, versionId, 202602, "r1", "Y", 99m, unitId)));
+            db.CalculationResults.Add(await WithIdAsync(db, CalculationResult.ForSubject(current.Id, subject.Id, versionId, 202602, "r1", "Y", 4.5m, unitId)));
+            await db.SaveChangesAsync();
+        }
+
+        return new Kit(subject.Id, "cs_" + subjectCode, pa);
+    }
+
+    private async Task<long> PermitAsync(
+        EcrDbContext db, int headerDef, Dictionary<string, int> fields, string code, DateOnly from, DateOnly to, DateOnly issue, string flag)
+    {
+        var entry = new RegistryEntry(headerDef, EcrCode.Create($"{code}_{_tag}"), Name(code), 1, DateTime.UtcNow);
+        entry.SetValidity(from, to);
+        db.RegistryEntries.Add(entry);
+        await db.SaveChangesAsync();
+        Set(db, entry, fields["Permit_Number"], CellDataType.String, $"{code} {_tag}");
+        Set(db, entry, fields["Issue_Date"], CellDataType.Date, issue);
+        Set(db, entry, fields["F_A"], CellDataType.Bool, flag == "F_A");
+        Set(db, entry, fields["F_B"], CellDataType.Bool, flag == "F_B");
+        await db.SaveChangesAsync();
+        return entry.Id;
+    }
+
+    /// <summary>Id результату — з послідовності, як у записувача прогону (властивість Id не генерується EF).</summary>
+    private static async Task<CalculationResult> WithIdAsync(EcrDbContext db, CalculationResult result)
+    {
+        var id = (await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR calc.CalculationResultSeq AS Value").ToListAsync()).Single();
+        typeof(CalculationResult).GetProperty(nameof(CalculationResult.Id))!.SetValue(result, id);
+        return result;
+    }
+
+    private static void Set(EcrDbContext db, RegistryEntry entry, int fieldId, CellDataType type, object? value)
+    {
+        var v = new RegistryValue(entry, fieldId);
+        v.Set(type, value, null);
+        db.RegistryValues.Add(v);
+    }
+
+    private async Task<Dictionary<string, (string Label, string? Flag, bool Unknown)>> RowsAsync(int subjectId)
+    {
+        var rows = new Dictionary<string, (string, string?, bool)>(StringComparer.Ordinal);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT RowKey, PermitLabel, PermitFlagField, PermitUnknown, PermitId FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = @id";
+        command.Parameters.AddWithValue("@id", subjectId);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var unknown = reader.GetBoolean(3);
+            Assert.Equal(unknown, reader.IsDBNull(4));
+            rows[reader.GetString(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), unknown);
+        }
+
+        return rows;
+    }
+
+    private async Task<IReadOnlyList<Application.Ports.CalcSubjectViewResult>> GenerateAsync(int subjectId)
+    {
+        await using var db = Context();
+        return await new CalcSubjectViewGenerator(db).GenerateAsync(subjectId, default);
+    }
+
+    private async Task<(List<string> Columns, Dictionary<string, Dictionary<string, object>> Data)> ReadViewAsync(string view)
+    {
+        var columns = new List<string>();
+        var data = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM rpt.[{view}]";
+        await using var reader = await command.ExecuteReaderAsync();
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            columns.Add(reader.GetName(i));
+        }
+
+        while (await reader.ReadAsync())
+        {
+            var row = new Dictionary<string, object>(StringComparer.Ordinal);
+            for (var i = 0; i < reader.FieldCount; i++)
+            {
+                row[reader.GetName(i)] = reader.GetValue(i);
+            }
+
+            data[reader.GetString(0)] = row;
+        }
+
+        return (columns, data);
+    }
+
+    private EcrDbContext Context()
+        => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}

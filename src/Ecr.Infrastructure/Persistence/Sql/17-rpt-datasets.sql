@@ -1704,3 +1704,218 @@ next_hdr:
     SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
 END;
 GO
+
+-- ══ CALC-PI PR-2b: рядки потоків розрахунку для SSRS (integ-calc-pi-2, DESIGN calc-universal-pi §4–5; AC-3, AC-4) ══
+-- Людина 11.12 (ПОСТІЙНЕ): у SSRS віддаємо РЯДКИ — вхід із PI + виходи методології + дозвіл (_PermitId, вікно, прапорець);
+-- шару агрегації немає, агрегує SSRS.
+--   rpt.v_CalcSubjectRow — рядок потоку (calc.CalcSubjectSourceRow) + зіставлений дозвіл + поточний прогін його періоду;
+--   rpt.usp_GenerateCalcSubjectViews — rpt.cs_<Code> СТРОГО за calc.CalcSubjectViewColumn (+ службові колонки).
+-- ⛔ Жодного імені потоку, форми чи прапорця в тексті (сторож CalcSubjectStreamNoLiteralsTests): відповідність рядка й
+-- дозволу — лише правила потоку calc.CalcSubjectPermitRule (значення колонки PermitFormColumn → Op/Value → поле-прапорець
+-- шапки типу PermitTypeCode → rpt.fn_PermitWindows). Новий потік, нове правило чи новий прапорець — лише дані.
+-- Правило: перше за Ordinal, що збіглося; операції — як RuleMatcher застосунку (текст без регістру; Equals — з обрізанням
+-- пробілів; StartsWith — після обрізання зліва; Contains; IsEmpty — NULL чи пробіли; Any). Без збігу, без правил, без
+-- типу дозволу чи поза вікнами — «Unknown permit» (_PermitId NULL, PermitUnknown = 1), рядок НЕ губиться.
+-- Дата зіставлення — CAST(COALESCE(RowDate, SourceTime) AS date) (DESIGN §4).
+-- ⚠ SQL Server 2016: шлях JSON_VALUE лише літералом — значення колонки рядка читаються через OPENJSON без схеми (ключ
+-- без регістру, як у застосунку).
+-- Права: SELECT — роль db_datareader служби й rpt_reader SSRS (схема rpt); EXECUTE на процедуру — ServiceAccountGrants.
+-- Номер помилки: 50435 (хибний параметр).
+CREATE OR ALTER VIEW rpt.v_CalcSubjectRow
+AS
+SELECT r.CalcSubjectId, s.Code AS SubjectCode, r.RowKey, r.EventId, r.SourceTime, r.RowDate, r.PeriodKey,
+       CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
+       r.ValuesJson, s.PermitTypeCode, fv.FormValue AS PermitFormValue, pr.Ordinal AS PermitRuleOrdinal,
+       pr.PermitFlagField, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo,
+       COALESCE(w.PermitLabel, N'Unknown permit') AS PermitLabel,
+       CAST(CASE WHEN w.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
+       run.Id AS CalculationRunId,
+       CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
+  FROM calc.CalcSubjectSourceRow AS r
+  JOIN calc.CalcSubject AS s ON s.Id = r.CalcSubjectId
+  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = r.CalcSubjectId AND p.PeriodKey = r.PeriodKey
+ OUTER APPLY (SELECT TOP (1) x.Id
+                FROM calc.CalculationRun AS x
+               WHERE x.CalcSubjectId = r.CalcSubjectId AND x.PeriodKey = r.PeriodKey AND x.Status = N'Current'
+               ORDER BY x.Id DESC) AS run
+ OUTER APPLY (SELECT TOP (1) j.[value] COLLATE DATABASE_DEFAULT AS FormValue   -- ключ OPENJSON — BIN2
+                FROM OPENJSON(r.ValuesJson) AS j
+               WHERE s.PermitFormColumn IS NOT NULL AND UPPER(j.[key] COLLATE DATABASE_DEFAULT) = UPPER(s.PermitFormColumn)) AS fv
+ OUTER APPLY (SELECT TOP (1) x.Ordinal, x.PermitFlagField
+                FROM calc.CalcSubjectPermitRule AS x
+               WHERE x.CalcSubjectId = r.CalcSubjectId AND s.PermitTypeCode IS NOT NULL
+                 AND (    x.Op = 5   -- Any
+                      OR (x.Op = 4 AND LTRIM(RTRIM(COALESCE(fv.FormValue, N''))) = N'')   -- IsEmpty
+                      OR (x.Op = 1 AND fv.FormValue IS NOT NULL
+                          AND UPPER(LTRIM(RTRIM(fv.FormValue))) = UPPER(LTRIM(RTRIM(x.Value))))   -- Equals
+                      OR (x.Op = 2 AND fv.FormValue IS NOT NULL AND x.Value IS NOT NULL
+                          AND LEFT(UPPER(LTRIM(fv.FormValue)), DATALENGTH(x.Value) / 2) = UPPER(x.Value))   -- StartsWith
+                      OR (x.Op = 3 AND fv.FormValue IS NOT NULL AND x.Value IS NOT NULL
+                          AND CHARINDEX(UPPER(x.Value), UPPER(fv.FormValue)) > 0))   -- Contains
+               ORDER BY x.Ordinal) AS pr
+ OUTER APPLY (SELECT TOP (1) x.PermitId, x.PermitNumber, x.ValidFrom, x.ValidTo, x.PermitLabel
+                FROM rpt.fn_PermitWindows(s.PermitTypeCode, pr.PermitFlagField) AS x
+               WHERE pr.PermitFlagField IS NOT NULL
+                 AND x.ValidFrom <= CAST(COALESCE(r.RowDate, r.SourceTime) AS date)
+                 AND x.ValidTo > CAST(COALESCE(r.RowDate, r.SourceTime) AS date)
+               ORDER BY x.IsUnknown, x.ValidFrom DESC) AS w
+ WHERE s.SourceEntityId IS NOT NULL;
+GO
+
+-- rpt.usp_GenerateCalcSubjectViews(@CalcSubjectId) — вʼюха rpt.cs_<Code> кожного потоку (NULL — усіх; тоді й прибирає
+-- rpt.cs_*, для яких потоку з таким кодом більше немає). Колонки — рівно видимі рядки calc.CalcSubjectViewColumn за
+-- Ordinal, ПІСЛЯ службових: _RowKey, _PeriodKey, _PeriodStatus, _PermitId, ProjectId (NULL), ProjectCode (NULL).
+--   Kind 1 Input   — значення колонки рядка (ключ ValuesJson без регістру); Kind 2 Output — вихід методології (OutputCode,
+--   без речовини) поточного прогону періоду рядка; Kind 3 Permit — поле зіставлення з rpt.v_CalcSubjectRow (PermitNumber,
+--   PermitValidFrom, PermitValidTo, PermitLabel, PermitFlagField, PermitUnknown, PermitFormValue); Kind 4 Service —
+--   RowKey, EventId, SourceTime, RowDate, PeriodKey, SubjectCode.
+--   Тип: Text → nvarchar(4000), Number → decimal(38, 12) (TRY_CONVERT: нечислове — NULL), Date → datetime2(3).
+-- Колонка з невідомим джерелом чи іменем службової — пропускається з попередженням (рядок Action = N'Warning'), вʼюха
+-- будується з решти: перегенерація при збереженні конфігурації не падає через одну колонку.
+-- Результат: (CalcSubjectId, ViewName, Action ∈ Created|Dropped|Warning|Failed, Message).
+CREATE OR ALTER PROCEDURE rpt.usp_GenerateCalcSubjectViews
+    @CalcSubjectId int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF @CalcSubjectId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Id = @CalcSubjectId)
+        THROW 50435, N'rpt.usp_GenerateCalcSubjectViews: потоку @CalcSubjectId немає.', 1;
+
+    DECLARE @result TABLE (CalcSubjectId int NULL, ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Message nvarchar(2000) NULL);
+    DECLARE @subjects TABLE (Id int NOT NULL PRIMARY KEY, ViewName sysname NOT NULL);
+
+    INSERT INTO @subjects (Id, ViewName)
+    SELECT s.Id, LEFT(N'cs_' + s.Code, 128)
+      FROM calc.CalcSubject AS s
+     WHERE s.SourceEntityId IS NOT NULL AND (@CalcSubjectId IS NULL OR s.Id = @CalcSubjectId);
+
+    -- Потік перестав бути потоком (запит на кожен прогін) — його вʼюху прибираємо.
+    IF @CalcSubjectId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @subjects)
+    BEGIN
+        DECLARE @gone sysname = (SELECT LEFT(N'cs_' + Code, 128) FROM calc.CalcSubject WHERE Id = @CalcSubjectId);
+        IF OBJECT_ID(N'rpt.' + QUOTENAME(@gone), N'V') IS NOT NULL
+        BEGIN
+            DECLARE @dropOne nvarchar(400) = N'DROP VIEW rpt.' + QUOTENAME(@gone) + N';';
+            EXEC sys.sp_executesql @dropOne;
+            INSERT INTO @result VALUES (@CalcSubjectId, @gone, N'Dropped', NULL);
+        END
+    END
+
+    DECLARE @id int, @view sysname, @cols nvarchar(max), @inputs nvarchar(max), @outputs nvarchar(max), @sql nvarchar(max);
+    DECLARE cur CURSOR LOCAL FAST_FORWARD FOR SELECT Id, ViewName FROM @subjects ORDER BY Id;
+    OPEN cur;
+    FETCH NEXT FROM cur INTO @id, @view;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        DECLARE @c TABLE (Ordinal smallint NOT NULL, Kind tinyint NOT NULL, SourceName nvarchar(128) NOT NULL,
+                          ColumnName nvarchar(128) NOT NULL, DataType nvarchar(16) NOT NULL, Ok bit NOT NULL, Why nvarchar(400) NULL);
+        DELETE FROM @c;
+        INSERT INTO @c
+        SELECT c.Ordinal, c.Kind, c.SourceName, c.ColumnName, c.DataType,
+               CASE WHEN dup.n > 1 OR c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode')
+                         OR (c.Kind = 3 AND c.SourceName NOT IN (N'PermitNumber', N'PermitValidFrom', N'PermitValidTo', N'PermitLabel',
+                                                                 N'PermitFlagField', N'PermitUnknown', N'PermitFormValue'))
+                         OR (c.Kind = 4 AND c.SourceName NOT IN (N'RowKey', N'EventId', N'SourceTime', N'RowDate', N'PeriodKey', N'SubjectCode'))
+                         OR c.Kind NOT IN (1, 2, 3, 4)
+                    THEN 0 ELSE 1 END,
+               CASE WHEN dup.n > 1 THEN N'duplicate column name'
+                    WHEN c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode')
+                         THEN N'name of a service column'
+                    WHEN c.Kind NOT IN (1, 2, 3, 4) THEN N'unknown kind'
+                    ELSE N'unknown source ' + c.SourceName END
+          FROM calc.CalcSubjectViewColumn AS c
+         CROSS APPLY (SELECT COUNT(*) AS n FROM calc.CalcSubjectViewColumn AS d
+                       WHERE d.CalcSubjectId = c.CalcSubjectId AND d.IsVisible = 1 AND UPPER(d.ColumnName) = UPPER(c.ColumnName)) AS dup
+         WHERE c.CalcSubjectId = @id AND c.IsVisible = 1;
+
+        INSERT INTO @result (CalcSubjectId, ViewName, Action, Message)
+        SELECT @id, @view, N'Warning', LEFT(CONCAT(N'column ', ColumnName, N' skipped: ', Why), 2000) FROM @c WHERE Ok = 0;
+
+        -- Значення вʼюхи: i<n> — сирий текст входу (OPENJSON), o<n> — вихід; типізація — у списку колонок.
+        SET @cols = N''; SET @inputs = N''; SET @outputs = N'';
+        SELECT @cols = @cols + N',
+       ' + CASE c.DataType
+                WHEN N'Number' THEN N'TRY_CONVERT(decimal(38, 12), ' + v.Expr + N')'
+                WHEN N'Date' THEN CASE WHEN c.Kind = 1
+                                       THEN N'TRY_CONVERT(datetime2(3), CASE WHEN ISJSON(' + v.Expr + N') = 1 THEN JSON_VALUE(' + v.Expr + N', N''$."$date"'') ELSE ' + v.Expr + N' END, 126)'
+                                       ELSE N'TRY_CONVERT(datetime2(3), ' + v.Expr + N')' END
+                ELSE N'TRY_CONVERT(nvarchar(4000), ' + v.Expr + N')'
+            END + N' AS ' + QUOTENAME(c.ColumnName),
+               @inputs = @inputs + CASE WHEN c.Kind = 1
+                                        THEN N', MAX(CASE WHEN UPPER(j.[key] COLLATE DATABASE_DEFAULT) = UPPER(N' + QUOTENAME(c.SourceName, N'''') + N') THEN j.[value] END) AS '
+                                             + QUOTENAME(N'i' + CAST(c.Ordinal AS nvarchar(10)))
+                                        ELSE N'' END,
+               @outputs = @outputs + CASE WHEN c.Kind = 2
+                                          THEN N', MAX(CASE WHEN cr.OutputCode = N' + QUOTENAME(c.SourceName, N'''') + N' THEN cr.Value END) AS '
+                                               + QUOTENAME(N'o' + CAST(c.Ordinal AS nvarchar(10)))
+                                          ELSE N'' END
+          FROM @c AS c
+         CROSS APPLY (SELECT CASE c.Kind
+                                 WHEN 1 THEN N'i.' + QUOTENAME(N'i' + CAST(c.Ordinal AS nvarchar(10)))
+                                 WHEN 2 THEN N'o.' + QUOTENAME(N'o' + CAST(c.Ordinal AS nvarchar(10)))
+                                 ELSE N'r.' + QUOTENAME(c.SourceName) END AS Expr) AS v
+         WHERE c.Ok = 1
+         ORDER BY c.Ordinal;
+
+        SET @sql = N'CREATE OR ALTER VIEW rpt.' + QUOTENAME(@view) + N'
+AS
+SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_PeriodStatus], r.PermitId AS [_PermitId],
+       r.ProjectId, r.ProjectCode' + @cols + N'
+  FROM rpt.v_CalcSubjectRow AS r'
+            + CASE WHEN @inputs <> N'' THEN N'
+ OUTER APPLY (SELECT ' + STUFF(@inputs, 1, 2, N'') + N' FROM OPENJSON(r.ValuesJson) AS j) AS i' ELSE N'' END
+            + CASE WHEN @outputs <> N'' THEN N'
+ OUTER APPLY (SELECT ' + STUFF(@outputs, 1, 2, N'') + N'
+                FROM calc.CalculationResult AS cr
+               WHERE cr.CalculationRunId = r.CalculationRunId AND cr.CalcSubjectId = r.CalcSubjectId
+                 AND cr.SourceRowKey = r.RowKey AND cr.Kind = 0 AND cr.SubstanceEntryId IS NULL) AS o' ELSE N'' END + N'
+ WHERE r.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N';';
+
+        BEGIN TRY
+            DECLARE @ddl nvarchar(max) = N'SET LOCK_TIMEOUT 5000; EXEC sys.sp_executesql @d;';
+            EXEC sys.sp_executesql @ddl, N'@d nvarchar(max)', @d = @sql;
+            INSERT INTO @result VALUES (@id, @view, N'Created', NULL);
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            INSERT INTO @result VALUES (@id, @view, N'Failed', LEFT(CONCAT(N'error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE()), 2000));
+        END CATCH
+
+        FETCH NEXT FROM cur INTO @id, @view;
+    END
+    CLOSE cur;
+    DEALLOCATE cur;
+
+    -- Повний прогін прибирає вʼюхи потоків, яких більше немає (код змінено чи суб'єкт уже не потік).
+    IF @CalcSubjectId IS NULL
+    BEGIN
+        DECLARE @orphan sysname, @drop nvarchar(400);
+        DECLARE cur_o CURSOR LOCAL FAST_FORWARD FOR
+            SELECT v.name FROM sys.views AS v
+             WHERE v.schema_id = SCHEMA_ID(N'rpt') AND v.name LIKE N'cs[_]%'
+               AND NOT EXISTS (SELECT 1 FROM @subjects AS s WHERE s.ViewName = v.name);
+        OPEN cur_o;
+        FETCH NEXT FROM cur_o INTO @orphan;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SET @drop = N'DROP VIEW rpt.' + QUOTENAME(@orphan) + N';';
+            BEGIN TRY
+                EXEC sys.sp_executesql @drop;
+                INSERT INTO @result VALUES (NULL, @orphan, N'Dropped', NULL);
+            END TRY
+            BEGIN CATCH
+                INSERT INTO @result VALUES (NULL, @orphan, N'Failed', LEFT(CONCAT(N'error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE()), 2000));
+            END CATCH
+            FETCH NEXT FROM cur_o INTO @orphan;
+        END
+        CLOSE cur_o;
+        DEALLOCATE cur_o;
+    END
+
+    SELECT CalcSubjectId, ViewName, Action, Message FROM @result ORDER BY ViewName, Action;
+END;
+GO
