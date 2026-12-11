@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { MethodologyDto, SourceEntityStatus } from '@/api/types';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { listDataSources } from '@/features/integration/dataSourceApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { localized } from '@/shared/i18n/localized';
@@ -25,7 +26,7 @@ import {
 import { RuleListEditor } from './RuleListEditor';
 import { UnpackRuleEditor } from './UnpackRuleEditor';
 import { ViewColumnsEditor } from './ViewColumnsEditor';
-import { GRAINS, describeCron, emptyStream } from './streamModel';
+import { GRAINS, describeCron, emptyStream, isNotStream } from './streamModel';
 
 const PreviewRows = 20;
 
@@ -122,6 +123,7 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
     return shown.detail ?? shown.title;
   };
 
+  const saveLoading = usePendingLoading(save.isPending);
   const cron = describeCron(draft.scheduleCron);
   const valid = draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0 && draft.methodologyId > 0;
   const reason = !valid ? t('extcalc.save.incomplete') : !dirty ? t('extcalc.save.noChanges') : null;
@@ -318,7 +320,7 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
             {t('common.cancel')}
           </Button>
         )}
-        <Button disabled={reason !== null} loading={save.isPending} data-testid="extcalc-save" title={reason ?? undefined} onClick={() => !save.isPending && save.mutate()}>
+        <Button disabled={reason !== null} loading={saveLoading} data-testid="extcalc-save" title={reason ?? undefined} onClick={() => !save.isPending && save.mutate()}>
           {t('common.save')}
         </Button>
       </Group>
@@ -348,6 +350,7 @@ export function StreamEditor({ streamId, onSaved, onCancel }: { readonly streamI
   };
   if (streamId === null) return <StreamForm key={`new-${String(version)}`} initial={emptyStream()} onSaved={saved} onCancel={onCancel} />;
   if (stream.isPending) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
+  if (isNotStream(stream.error)) return <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">{t('extcalc.notStream.text')}</Alert>;
   if (stream.error !== null) return <ErrorAlert error={stream.error} onRetry={() => void stream.refetch()} />;
   return <StreamForm key={`${String(streamId)}-${String(version)}`} initial={stream.data} onSaved={saved} onCancel={onCancel} />;
 }

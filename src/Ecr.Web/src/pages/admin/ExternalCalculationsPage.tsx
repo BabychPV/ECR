@@ -13,6 +13,7 @@ import {
 } from '@/features/calcSubjects/api';
 import { CalcSubjectPanel } from '@/features/calcSubjects/CalcSubjectPanel';
 import { StreamEditor } from '@/features/calcSubjects/StreamEditor';
+import { isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain, StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
@@ -76,6 +77,7 @@ export function ExternalCalculationsPage(): JSX.Element {
   const chains = useQueries({
     queries: (subjects ?? []).map((s) => ({ queryKey: streamKeys.pipeline(s.id), queryFn: () => getCalcSubjectPipeline(s.id) })),
   });
+  const chainFailed = (id: number): boolean => isNotStream(chains[(subjects ?? []).findIndex((s) => s.id === id)]?.error);
   const chainOf = (id: number) => chains[(subjects ?? []).findIndex((s) => s.id === id)]?.data;
 
   const exportAll = useMutation({
@@ -126,7 +128,7 @@ export function ExternalCalculationsPage(): JSX.Element {
         />
       ),
     },
-    { key: 'chain', label: t('extcalc.col.chain'), sortable: false, render: (s) => <MiniChain pipeline={chainOf(s.id)} /> },
+    { key: 'chain', label: t('extcalc.col.chain'), sortable: false, render: (s) => <MiniChain pipeline={chainOf(s.id)} failed={chainFailed(s.id)} /> },
     { key: 'methodology', label: t('flaring.col.methodology'), mono: true, sortValue: (s) => s.methodologyCode, render: (s) => s.methodologyCode },
     { key: 'source', label: t('flaring.col.source'), mono: true, sortValue: (s) => s.dataSourceCode, render: (s) => s.dataSourceCode },
     {

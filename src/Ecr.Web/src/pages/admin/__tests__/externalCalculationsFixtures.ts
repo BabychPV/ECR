@@ -45,6 +45,7 @@ const Approved = { ...Open, periodKey: 209702, status: 'Approved', lastRunId: 40
 
 export interface Options {
   pipeline?: unknown;
+  notStream?: boolean;
   putResponse?: Response;
 }
 
@@ -54,6 +55,9 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
     if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Catalog });
     if (url.endsWith('/api/v1/me')) return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Calculation.View'], simulatedForUserId: null, userId: 1, userName: 'tester' });
     if (url.endsWith('/api/v1/calc-subjects')) return json({ items: [Subject], canRun: true, canApprove: true });
+    if (options.notStream === true && (url.endsWith('/calc-subjects/7/pipeline') || url.endsWith('/calc-subjects/7/stream'))) {
+      return json({ title: 'Not found', status: 404, errorCode: 'ECR-X' }, 404);
+    }
     if (url.endsWith('/calc-subjects/7/pipeline')) return json(options.pipeline ?? Healthy);
     if (url.endsWith('/calc-subjects/7/sync-state')) return json({ subjectId: 7, lastStatus: 'Succeeded', sourceRows: 12, lastSyncAt: null, lastReconcileAt: null, watermarkModified: null, skippedDeletes: 0, deletedRows: 0, droppedSlots: 0, approvedConflicts: 0, deferredPeriods: [], dirtyPeriods: [], range: [], rangeChanged: false, message: null });
     if (url.endsWith('/calc-subjects/7/sync') && init?.method === 'POST') return json({ jobId: 'job-sync' }, 202);

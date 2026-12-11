@@ -77,6 +77,16 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(chain.querySelector('[data-step="map"]')?.getAttribute('data-narrowed')).toBe('false');
   });
 
+  it('розрахунок, що не є потоком (404): у списку «—», у шторці пояснення замість ланцюга й налаштувань', async () => {
+    serve({ notStream: true });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    expect(await screen.findByTestId('extcalc-not-stream')).toBeTruthy();
+    expect(await screen.findByTestId('extcalc-minichain-none')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    expect(await screen.findByTestId('extcalc-not-stream')).toBeTruthy();
+  });
+
   it('«Синхронізувати»: POST …/sync і стеження за задачею', async () => {
     const fetchMock = serve();
     await loadCatalog('en', 'private');

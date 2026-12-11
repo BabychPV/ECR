@@ -5,8 +5,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 /**
  * «Зовнішні розрахунки» (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7) на живому стенді.
  *
- * Тест 1 — РЕАЛЬНИЙ API стенда: пункт меню, редирект зі старого `/admin/flaring`, перелік потоків із міні-ланцюгом, ланцюг стану
- * потоку, вкладка налаштувань. Потік кладе `tools/e2e/flaring-seed.sql` (сирий SQL у тимчасову базу, як у `flaring.spec.ts`).
+ * Тест 1 — РЕАЛЬНИЙ API стенда: пункт меню, редирект зі старого `/admin/flaring`, перелік, повідомлення для розрахунку, що не є потоком,
+ * вкладка періодів і рядків. Розрахунок кладе `tools/e2e/flaring-seed.sql` (сирий SQL у тимчасову базу, як у `flaring.spec.ts`).
  *
  * Тест 2 — майстер «Новий потік» і ланцюг до «Розраховано». ⚠ МОКИ (`page.route`): на стенді немає PI-джерела, тому
  * підключення, представлення, перегляд його рядків, збереження потоку, ланцюг стану й синхронізацію віддає заглушка; усе інше
@@ -47,7 +47,7 @@ function seed(tag: string): void {
 const json = (route: Route, body: unknown, status = 200): Promise<void> =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-test('Зовнішні розрахунки: меню, редирект зі старого адреса, перелік, ланцюг і налаштування (реальний API)', async ({ page }) => {
+test('Зовнішні розрахунки: меню, редирект зі старого адреса, перелік, періоди й рядки (реальний API)', async ({ page }) => {
   test.setTimeout(180_000);
   const tag = Date.now().toString(36).toUpperCase();
   seed(tag);
@@ -66,25 +66,21 @@ test('Зовнішні розрахунки: меню, редирект зі с�
   const open = page.locator(`[data-subject-open="${code}"]`);
   await expect(open).toBeVisible({ timeout: 15_000 });
 
-  // Міні-ланцюг у рядку: п'ять позначок, «Дозвіл» і «Звітні набори» ще недоступні (сервер не віддає цих кроків).
-  const mini = open.locator('xpath=ancestor::tr').getByTestId('extcalc-minichain');
-  await expect(mini.locator('[data-mini-step]')).toHaveCount(5, { timeout: 15_000 });
-  await expect(mini.locator('[data-mini-step="permit"]')).toHaveAttribute('data-mini-state', 'unavailable');
-
+  // Прежній розрахунок зі своїм запитом (його кладе flaring-seed) — не потік: ланцюга й налаштувань немає, екран каже про це.
+  // Справжній ланцюг потоку на стенді неможливий без PI-джерела — його покриває тест нижче (мокі).
+  await expect(open.locator('xpath=ancestor::tr').getByTestId('extcalc-minichain-none')).toBeVisible({ timeout: 15_000 });
   await open.click();
-  const chain = page.getByTestId('extcalc-chain');
-  await expect(chain.locator('[data-calc-step]')).toHaveCount(5, { timeout: 15_000 });
-  await expect(chain.locator('[data-calc-step="permit"]')).toHaveAttribute('data-available', 'false');
-  await expect(chain.locator('[data-calc-step="datasets"]')).toHaveAttribute('data-available', 'false');
-  await expect(chain.locator('[data-calc-step="source"]')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('extcalc-chain-1366.png'), fullPage: true });
+  await expect(page.getByTestId('extcalc-not-stream')).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: test.info().outputPath('extcalc-legacy-1366.png'), fullPage: true });
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.screenshot({ path: test.info().outputPath('extcalc-chain-1600.png'), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('extcalc-legacy-1600.png'), fullPage: true });
 
-  // Налаштування: редактор читає справжню конфігурацію потоку.
-  await page.getByRole('tab', { name: 'Settings' }).click();
-  await expect(page.getByTestId('extcalc-editor')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByLabel('Code', { exact: true })).toHaveValue(code);
+  // Періоди з рядками «вхід | розраховане | дозвіл» — справжні дані стенда.
+  await page.getByRole('tab', { name: 'Periods and rows' }).click();
+  await expect(page.getByTestId('flaring-recalc-202610')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('row', { name: /October 2026/ }).click();
+  await expect(page.getByTestId('extcalc-rows')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'F-1', exact: true }).first()).toBeVisible();
 });
 
 test('Зовнішні розрахунки: новий потік заводиться лише через UI і проходить ланцюг до «Розраховано» (МОКИ джерела)', async ({ page }) => {
@@ -147,16 +143,16 @@ test('Зовнішні розрахунки: новий потік заводи�
   const tag = Date.now().toString(36).toUpperCase();
   await page.getByLabel('Code', { exact: true }).fill(`E2E_NEW_${tag}`);
   await page.getByLabel('Name', { exact: true }).fill(`E2E new stream ${tag}`);
-  await page.getByLabel('Methodology', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Methodology', exact: true }).click();
   await page.getByRole('option', { name: /MOCK_METHOD/ }).click();
-  await page.getByLabel('Connection', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Connection', exact: true }).click();
   await page.getByRole('option', { name: 'MOCK_SRC' }).click();
-  await page.getByLabel('View', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'View', exact: true }).click();
   await page.getByRole('option', { name: 'Mock view' }).click();
   await page.getByTestId('extcalc-preview').click();
   await expect(page.getByTestId('extcalc-preview-table')).toContainText('R-1');
-  await page.getByLabel('Event ID column').fill('EventId');
-  await page.getByLabel('Row key columns').fill('Id');
+  await page.getByRole('textbox', { name: 'Event ID column' }).fill('EventId');
+  await page.getByRole('textbox', { name: 'Row key columns' }).fill('Id');
   await page.keyboard.press('Enter');
   await page.getByLabel('Schedule (cron)', { exact: false }).fill('0 3 * * *');
   await expect(page.getByTestId('extcalc-cron-text')).toHaveText('Every day at 03:00');

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { Anchor, Badge, Button, Group, List, Paper, Skeleton, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Group, List, Paper, Skeleton, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -23,7 +23,7 @@ import {
   type CalcSubjectPipeline,
   type CalcSubjectSyncState,
 } from './api';
-import { CHAIN, chainOf, stepOf, type ChainKey, type ChainStep } from './streamModel';
+import { CHAIN, chainOf, isNotStream, stepOf, type ChainKey, type ChainStep } from './streamModel';
 
 /** Куди веде клік по кроку: вкладка екрана потоку. */
 export type StreamTab = 'chain' | 'periods' | 'settings';
@@ -233,6 +233,13 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
   const reason = !canRun ? t('flaring.noRunRight') : busy ? t('extcalc.syncRunning') : null;
 
   if (pipeline.isPending) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
+  if (isNotStream(pipeline.error)) {
+    return (
+      <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
+        {t('extcalc.notStream.text')}
+      </Alert>
+    );
+  }
   if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
 
   const chain = chainOf(pipeline.data, syncState.data);
@@ -308,7 +315,14 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
  * Міні-ланцюг у списку потоків: п'ять компактних позначок станів (знак + підказка + `aria-label`; колір не єдиний носій).
  * ⚠ Повні `PipelineStepBadge` п'ять разів у рядку таблиці не вміщаються на 1366 px.
  */
-export function MiniChain({ pipeline }: { readonly pipeline: CalcSubjectPipeline | undefined }): JSX.Element {
+export function MiniChain({ pipeline, failed = false }: { readonly pipeline: CalcSubjectPipeline | undefined; readonly failed?: boolean }): JSX.Element {
+  if (failed) {
+    return (
+      <Text span size="sm" c="dimmed" data-testid="extcalc-minichain-none" title={t('extcalc.notStream.title')}>
+        —
+      </Text>
+    );
+  }
   if (pipeline === undefined) return <Skeleton h={22} w={140} />;
   const chain = chainOf(pipeline);
   return (

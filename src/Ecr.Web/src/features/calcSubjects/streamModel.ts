@@ -1,3 +1,4 @@
+import { EcrApiError } from '@/api/client';
 import type { PipelineStepState } from '@/features/pipeline/pipelineSteps';
 import { t } from '@/shared/i18n';
 import type { CalcSubjectPipeline, CalcSubjectPipelineStep, CalcSubjectResult, CalcSubjectStream, CalcSubjectSyncState } from './api';
@@ -7,6 +8,11 @@ import type { CalcSubjectPipeline, CalcSubjectPipelineStep, CalcSubjectResult, C
  * порожня конфігурація, людський опис cron, стан кроків ланцюга з відповіді `…/pipeline` і зведення результатів у рядки.
  * ⛔ Жодних кодів потоків, форм чи назв колонок: усе, що тут є, — загальні механізми над конфігурацією.
  */
+
+/** Потік без налаштування: старий розрахунок із власним запитом (не потік) — сервер віддає 404 на `…/pipeline` і `…/stream`. */
+export function isNotStream(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.status === 404;
+}
 
 export const OPS = ['Equals', 'StartsWith', 'Contains', 'IsEmpty', 'Any'] as const;
 export const GRAINS = ['Event', 'Day', 'Month'] as const;
