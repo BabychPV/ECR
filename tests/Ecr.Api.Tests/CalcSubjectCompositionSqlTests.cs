@@ -91,7 +91,7 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         {
             var period = await db.CalcSubjectPeriods.AsNoTracking().SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209705);
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
-            Assert.Equal(await store.CompositionStampAsync(f.SubjectId, default), period.CompositionStamp);
+            Assert.Equal((await store.CompositionStampsAsync(f.SubjectId, [209705], default))[209705], period.CompositionStamp);
             Assert.Equal(64, period.CompositionStamp!.Length);
         }
 
@@ -132,8 +132,9 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         await using (var db = f.Builder.CreateContext())
         {
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
-            var stamp = await store.CompositionStampAsync(f.SubjectId, default);
-            Assert.All(await store.ListPeriodsAsync(f.SubjectId, default), p => Assert.Equal(stamp, p.CompositionStamp));
+            var periods = await store.ListPeriodsAsync(f.SubjectId, default);
+            var stamps = await store.CompositionStampsAsync(f.SubjectId, [.. periods.Select(p => p.PeriodKey)], default);
+            Assert.All(periods, p => Assert.Equal(stamps[p.PeriodKey], p.CompositionStamp));
         }
 
         // Наступна правка складу — уже зміна: відкритий ставиться, погоджений лічиться.
@@ -311,9 +312,12 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         // Лічильники — лише свого суб'єкта: прохід бачить і суб'єкти інших тестів спільної бази.
         await using var db = f.Builder.CreateContext();
         var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
-        var stamp = await store.CompositionStampAsync(f.SubjectId, default);
-        var approvedChanged = (await store.ListPeriodsAsync(f.SubjectId, default))
-            .Count(p => p.Status == CalcSubjectPeriodStatus.Approved && p.LastRunId is not null && p.CompositionStamp != stamp);
+        var periods = await store.ListPeriodsAsync(f.SubjectId, default);
+        var stamps = periods.Count == 0
+            ? new Dictionary<int, string>()
+            : await store.CompositionStampsAsync(f.SubjectId, [.. periods.Select(p => p.PeriodKey)], default);
+        var approvedChanged = periods
+            .Count(p => p.Status == CalcSubjectPeriodStatus.Approved && p.LastRunId is not null && p.CompositionStamp != stamps[p.PeriodKey]);
         Assert.Equal(0, result.Failed);
         return new CalcSubjectSweepResult(queued.Count, approvedChanged, result.Failed, result.FirstError);
     }

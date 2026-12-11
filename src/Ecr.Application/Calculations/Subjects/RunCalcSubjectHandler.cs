@@ -81,7 +81,7 @@ public sealed class RunCalcSubjectHandler(
 
         // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
         // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.
-        var stamp = await store.CompositionStampAsync(subjectId, ct).ConfigureAwait(false);
+        var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false))[periodKey];
         var runId = await store.StartRunAsync(subjectId, periodKey, userId, clock.UtcNow, ct).ConfigureAwait(false);
         await store.RecordAttemptStampAsync(runId, stamp, ct).ConfigureAwait(false);
         string? summary = null;

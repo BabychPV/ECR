@@ -31,7 +31,9 @@ public sealed partial class RegistryImpactRecalculationJob(
     IRegistryImpactStore impact,
     ICalculationTrigger trigger,
     ILogger<RegistryImpactRecalculationJob>? logger = null,
-    IDependencyGraphProvider? graph = null) : IRegistryImpactRecalculationJob
+    IDependencyGraphProvider? graph = null,
+    // ✎ fx-calc-subject-recalc-triggers (AC-2): у DI завжди є; без нього (ручна збірка в тестах) розрахунки-суб'єкти підбере розклад.
+    IBackgroundJobScheduler? jobs = null) : IRegistryImpactRecalculationJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -45,6 +47,11 @@ public sealed partial class RegistryImpactRecalculationJob(
 
         var request = RegistryImpactRecalculationRequest.Parse(payload);
         var wanted = request.DocumentIds.ToHashSet();
+
+        if (request.IsSourceDocumentChange)
+        {
+            await EnqueueSubjectSweepAsync(request, ct).ConfigureAwait(false);
+        }
 
         await progress.ReportKeyAsync(10, "jobs.registryImpactReading", ct).ConfigureAwait(false);
 
@@ -257,6 +264,37 @@ public sealed partial class RegistryImpactRecalculationJob(
     private static partial void LogRouting(
         ILogger logger, string source, int consumerTemplateId, int year, string month, string decision, string reason, int count,
         string periods);
+
+    /// <summary>
+    /// ✎ fx-calc-subject-recalc-triggers (AC-2): змінився чи затверджений/повернений документ-джерело (будь-який шаблон-джерело
+    /// <c>DOCVALUE</c>, той самий шлях для правки, затвердження, повернення й видалення) — прохід штампів розрахунків-суб'єктів
+    /// (злита ціль). Розрахунки-суб'єкти не документи, тож графа споживачів вище не бачать; які з них застаріли, вирішує
+    /// штамп періоду (значення джерела проєкту суб'єкта за місяць), погоджені не ставляться. Збій постановки — лише журнал:
+    /// розклад (10 хв) підбере зміну.
+    /// </summary>
+    private async Task EnqueueSubjectSweepAsync(RegistryImpactRecalculationRequest request, CancellationToken ct)
+    {
+        if (jobs is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await jobs.EnqueueCoalescedAsync<Application.Calculations.Subjects.ICalcSubjectCompositionJob>(
+                    Application.Calculations.Subjects.CalcSubjectCompositionSweep.Target, null, ct, createdByUserId: null)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSubjectSweepFailed(_logger, request.SourceTemplateId ?? 0, ex);
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Документ-джерело (шаблон {SourceTemplateId}) змінився, але прохід розрахунків-суб'єктів не поставлено; його підбере розклад.")]
+    private static partial void LogSubjectSweepFailed(ILogger logger, int sourceTemplateId, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Error,

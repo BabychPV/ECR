@@ -1013,7 +1013,7 @@ public sealed partial class GasCompositionService(
     }
 
     /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>
-    public const string SubjectSweepTarget = "calc-subject-composition";
+    public const string SubjectSweepTarget = Calculations.Subjects.CalcSubjectCompositionSweep.Target;
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Склад газу змінено, але прохід перерахунку розрахунків-суб'єктів не поставлено; його підбере розклад (10 хв).")]
