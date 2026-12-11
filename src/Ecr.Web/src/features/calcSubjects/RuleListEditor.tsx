@@ -41,6 +41,8 @@ interface RuleListEditorProps<T extends Row> {
   readonly columnHints: readonly string[];
   readonly testId: string;
   readonly disabled?: boolean;
+  /** Вкладений вміст під полями рядка (наприклад, фільтр проєкту); `update` замінює рядок цілком. */
+  readonly renderExtra?: ((row: T, update: (next: T) => void) => JSX.Element) | undefined;
 }
 
 /** Впорядкований перелік правил: перше, що збіглось, виграє. Порядок — порядок рядків. */
@@ -54,6 +56,7 @@ export function RuleListEditor<T extends Row>({
   columnHints,
   testId,
   disabled = false,
+  renderExtra,
 }: RuleListEditorProps<T>): JSX.Element {
   const set = (index: number, key: string, value: unknown): void => onChange(rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
   return (
@@ -171,6 +174,7 @@ export function RuleListEditor<T extends Row>({
               </Button>
             </Group>
           </Group>
+          {renderExtra?.(row, (next) => onChange(rows.map((r, i) => (i === index ? next : r))))}
         </Paper>
       ))}
       <Group>

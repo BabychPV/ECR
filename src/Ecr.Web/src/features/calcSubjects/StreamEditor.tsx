@@ -241,6 +241,30 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
             { kind: 'number', key: 'offsetAfterDays', label: t('extcalc.ed.offsetAfter') },
           ]}
           newRow={() => ({ projectId: 0, offsetBeforeDays: 0, offsetAfterDays: 0, filter: [] })}
+          renderExtra={(row, update) => (
+            <Stack gap="xs" mt="sm" data-testid="extcalc-project-filter">
+              <Text size="sm" fw={600}>
+                {t('extcalc.ed.filter')}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {t('extcalc.ed.filterHint')}
+              </Text>
+              <RuleListEditor<CalcSubjectRule & Record<string, unknown>>
+                testId="extcalc-project-filter-rows"
+                rows={row.filter as (CalcSubjectRule & Record<string, unknown>)[]}
+                onChange={(filter) => update({ ...row, filter })}
+                columnHints={columns}
+                fields={[
+                  { kind: 'column', key: 'column', label: t('extcalc.rule.column') },
+                  { kind: 'op', key: 'op', label: t('extcalc.rule.op') },
+                  { kind: 'text', key: 'value', label: t('extcalc.rule.value') },
+                ]}
+                newRow={() => ({ column: '', op: 'Equals', value: null })}
+                addLabel={t('extcalc.ed.addFilter')}
+                emptyLabel={t('extcalc.ed.noFilter')}
+              />
+            </Stack>
+          )}
           addLabel={t('extcalc.ed.addProject')}
           emptyLabel={t('extcalc.ed.noProjects')}
         />

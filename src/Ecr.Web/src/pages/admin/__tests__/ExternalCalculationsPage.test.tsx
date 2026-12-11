@@ -87,6 +87,23 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(await screen.findByTestId('extcalc-not-stream')).toBeTruthy();
   });
 
+  it('фільтр проєкту редагується: умова потрапляє в PUT у filter проєкту', async () => {
+    const fetchMock = serve({ streamOverride: { projects: [{ projectId: 1, offsetBeforeDays: 0, offsetAfterDays: 0, filter: [] }] } });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const filter = await screen.findByTestId('extcalc-project-filter');
+    fireEvent.click(within(filter).getByRole('button', { name: Catalog['extcalc.ed.addFilter']! }));
+    const value = within(filter).getByLabelText(`${Catalog['extcalc.rule.value']!} 1`) as HTMLInputElement;
+    fireEvent.change(value, { target: { value: 'ABC' } });
+    fireEvent.click(screen.getByTestId('extcalc-save'));
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT');
+      expect(put).toBeTruthy();
+      expect(JSON.parse(String((put![1] as RequestInit).body)).projects[0].filter).toEqual([{ column: '', op: 'Equals', value: 'ABC' }]);
+    });
+  });
+
   it('«Синхронізувати»: POST …/sync і стеження за задачею', async () => {
     const fetchMock = serve();
     await loadCatalog('en', 'private');

@@ -301,7 +301,7 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
                     {todo}
                   </Text>
                 )}
-                {key !== 'datasets' && key !== 'permit' && action}
+                {key !== 'datasets' && key !== 'permit' && <Group>{action}</Group>}
               </Stack>
             </PipelineStepCard>
           </div>
