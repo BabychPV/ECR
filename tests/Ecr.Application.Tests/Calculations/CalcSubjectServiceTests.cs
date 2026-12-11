@@ -132,9 +132,9 @@ public sealed class CalcSubjectServiceTests
         var (service, store, _) = Create(Everything());
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
         store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
+            .Returns(new Dictionary<int, string> { [209803] = S3('b') });
         store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, "s2old"));
+            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, S3('a')));
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
 
@@ -155,7 +155,7 @@ public sealed class CalcSubjectServiceTests
         var legacy = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, null);
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
         store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
+            .Returns(new Dictionary<int, string> { [209803] = S3('b') });
         store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([legacy]);
         store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>()).Returns(legacy);
         store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
@@ -181,11 +181,42 @@ public sealed class CalcSubjectServiceTests
         var legacy = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, new string('e', 64));
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
         store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
+            .Returns(new Dictionary<int, string> { [209803] = S3('b') });
         store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([legacy]);
 
         Assert.False(Assert.Single(await service.ListPeriodsAsync(1, default)).CompositionChanged);
     }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-0/AC-1): джерело місяця затвердили ПІСЛЯ прогону (значення ті самі) — екран показує
+    /// «змінено», погодження відкритого періоду — 409 до перерахунку; штамп попереднього формату s2 з тими самими значеннями —
+    /// не «змінено». ⛔ Доказ: у <c>IsStale</c> порівнювати лише частину значень — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public async Task Затвердження_джерела_після_прогону_застарілий_s2_з_тими_самими_значеннями_ні()
+    {
+        var (service, store, _) = Create(Everything());
+        var open = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, S3('a'));
+        var previous = new CalcSubjectPeriodInfo(209804, CalcSubjectPeriodStatus.Open, 6, 3, 3, null, null, null, "s2" + new string('a', 62));
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [209803] = S3('a', approved: 1), [209804] = S3('a', approved: 1) });
+        store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([open, previous]);
+        store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>()).Returns(open);
+
+        var periods = await service.ListPeriodsAsync(1, default);
+        Assert.True(periods.Single(p => p.PeriodKey == 209803).CompositionChanged);
+        Assert.False(periods.Single(p => p.PeriodKey == 209804).CompositionChanged);
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
+        Assert.Equal(CalcSubjectService.CompositionStaleKey, refused.Details!["messageKey"]);
+    }
+
+    /// <summary>Штамп третього формату: 2 символи затверджених частин + 60 символів значень.</summary>
+    private static string S3(char values, int approved = 0)
+        => "s3" + approved.ToString("x2", System.Globalization.CultureInfo.InvariantCulture) + new string(values, 60);
 
     private static AccessBuilder Everything()
         => new AccessBuilder { UserId = UserId }

@@ -101,6 +101,51 @@ public sealed class Hse400DocumentReader(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Документ року — той самий вибір, що в читанні (<see cref="Hse400CompositionReader"/>: найбільший Id серед екземплярів
+    /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
+    /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця шаблону.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, int>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCode);
+
+        var tables = await (
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                where !d.IsDeleted
+                select d.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (tables.Count == 0)
+        {
+            return new Dictionary<int, int>();
+        }
+
+        var document = await (
+                from i in db.TableInstances.AsNoTracking()
+                where tables.Contains(i.TableDefId) && i.SheetCopyId == null
+                      && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
+                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
+                where doc.ProjectId == projectId
+                select (long?)i.DocumentId)
+            .MaxAsync(ct).ConfigureAwait(false);
+        if (document is not { } documentId)
+        {
+            return new Dictionary<int, int>();
+        }
+
+        var approved = await DocumentSourceGate.ApprovedMonthTimesAsync(db, [documentId], tables, ct).ConfigureAwait(false);
+        return approved.Keys
+            .Where(k => k.Year == year)
+            .GroupBy(k => k.Month)
+            .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct)
     {
         var templates = await db.Templates.AsNoTracking()

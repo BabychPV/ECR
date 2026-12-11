@@ -176,9 +176,13 @@ public sealed class CalcSubjectService(
     /// Пораховано на іншому складі, ніж поточний. ✎ огляд #1100 №1: штамп <c>NULL</c> (прогін до штампів) — склад невідомий,
     /// не «змінився»: прохід поставить йому вихідний штамп. ✎ fx-calc-subject-recalc-triggers: так само штамп старого формату.
     /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-subject-approve-trigger: той самий вердикт, що в проході (<see cref="CalcSubjectInputStamp.Compare"/>): штамп
+    /// попереднього формату з тими самими значеннями — не «змінився»; джерело місяця затвердили після прогону — змінився.
+    /// </remarks>
     private static bool IsStale(CalcSubjectPeriodInfo p, string? currentStamp)
-        => p.LastRunId is not null && currentStamp is not null && CalcSubjectInputStamp.IsCurrentFormat(p.CompositionStamp)
-           && !string.Equals(p.CompositionStamp, currentStamp, StringComparison.Ordinal);
+        => p.LastRunId is not null && currentStamp is not null
+           && CalcSubjectInputStamp.Compare(p.CompositionStamp, currentStamp) == CalcSubjectStampVerdict.Stale;
 }
 
 /// <summary>Маркер задачі прогону суб'єкта розрахунку.</summary>

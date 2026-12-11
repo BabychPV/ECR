@@ -240,8 +240,68 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(0, Enqueued(jobs));
     }
 
-    private static int Enqueued(IBackgroundJobScheduler jobs)
-        => jobs.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync));
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-2): затвердження і повернення документа-джерела в БУДЬ-ЯКОМУ стані (тут <c>Any</c>,
+    /// де задачі впливу немає) і навіть з вимкненим бітом перерахунку ставлять злитий прохід штампів розрахунків-суб'єктів; аркуш
+    /// шаблону, що не є джерелом, — ні. ⛔ RED до фіксу: прохід ставила лише задача впливу (ApprovedOnly + біт) — 0 викликів.
+    /// Мутація: прибрати виклик <c>EnqueueSubjectSweepAsync</c> у тригері — червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Затвердження_джерела_в_будь_якому_стані_ставить_прохід_розрахунків_суб_єктів()
+    {
+        var world = await ArrangeAsync(DocumentSourceState.Any);
+        await new SourceDependencyWorld(Sql).SetRecalculateDependentsAsync(world.BindingId, false);
+        var other = await new SourceDependencyWorld(Sql).DocumentAsync([Month]);
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await using var db = Sql.CreateContext();
+        var trigger = new SourceApprovalChangeTrigger(db, jobs);
+        await trigger.OnSourceSheetApprovalChangedAsync(
+            other.DocumentId, other.SheetDefId, SourceDependencyWorld.Period(Month),
+            SourceApprovalChange.Approved, ActorId, CancellationToken.None);
+        Assert.Equal(0, SubjectSweeps(jobs));
+
+        await trigger.OnSourceSheetApprovalChangedAsync(
+            world.Source.DocumentId, world.Source.SheetDefId, SourceDependencyWorld.Period(Month),
+            SourceApprovalChange.Approved, ActorId, CancellationToken.None);
+        await trigger.OnSourceSheetApprovalChangedAsync(
+            world.Source.DocumentId, world.Source.SheetDefId, SourceDependencyWorld.Period(Month),
+            SourceApprovalChange.Reopened, ActorId, CancellationToken.None);
+
+        Assert.Equal(2, SubjectSweeps(jobs));
+        await jobs.Received(2).EnqueueCoalescedAsync<Ecr.Application.Calculations.Subjects.ICalcSubjectCompositionJob>(
+            Ecr.Application.Calculations.Subjects.CalcSubjectCompositionSweep.Target, null, Arg.Any<CancellationToken>(), null);
+        Assert.Equal(0, Enqueued(jobs));
+    }
+
+    /// <summary>Збій постановки проходу не валить дію і не заважає задачі впливу (ApprovedOnly).</summary>
+    [Fact]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Збій_постановки_проходу_не_заважає_задачі_впливу()
+    {
+        var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<Ecr.Application.Calculations.Subjects.ICalcSubjectCompositionJob>(default!, default, default, default)
+            .ReturnsForAnyArgs<string>(_ => throw new InvalidOperationException("queue down"));
+
+        await using var db = Sql.CreateContext();
+        await new SourceApprovalChangeTrigger(db, jobs).OnSourceSheetApprovalChangedAsync(
+            world.Source.DocumentId, world.Source.SheetDefId, SourceDependencyWorld.Period(Month),
+            SourceApprovalChange.Approved, ActorId, CancellationToken.None);
+
+        Assert.Equal(1, Enqueued(jobs));
+    }
+
+    /// <summary>Постановки задачі впливу джерела (без проходу розрахунків-суб'єктів, у якого власний лічильник).</summary>
+    private static int Enqueued(IBackgroundJobScheduler jobs) => Calls(jobs, typeof(IRegistryImpactRecalculationJob));
+
+    private static int SubjectSweeps(IBackgroundJobScheduler jobs)
+        => Calls(jobs, typeof(Ecr.Application.Calculations.Subjects.ICalcSubjectCompositionJob));
+
+    private static int Calls(IBackgroundJobScheduler jobs, Type job)
+        => jobs.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync)
+                                           && c.GetMethodInfo().GetGenericArguments().SequenceEqual([job]));
 
     private static DbBackgroundJobScheduler Scheduler(Host host)
         => new(

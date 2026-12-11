@@ -52,6 +52,28 @@ public sealed record CalcSubjectSourceDocumentFact(string TemplateCode, int Year
 {
     /// <summary>✎ огляд #1111 №1: остання зміна документа за рік (UTC); <c>null</c> — невідомо. Лише для штампів старого формату.</summary>
     public DateTime? LastChangedAt { get; init; }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): місяць → скільки частин документа затверджено
+    /// (<see cref="ISourceDocumentValues.ApprovedPartsAsync"/>); <c>null</c> — невідомо (як «нічого не затверджено»).
+    /// </summary>
+    public IReadOnlyDictionary<int, int>? ApprovedParts { get; init; }
+}
+
+/// <summary>✎ fx-calc-subject-approve-trigger: що робити з періодом, порівнявши записаний штамп із поточним.</summary>
+public enum CalcSubjectStampVerdict
+{
+    /// <summary>Входи ті самі (або лише стало менше затвердженого — повернення в роботу без правки): нічого.</summary>
+    Same,
+
+    /// <summary>Значення змінились або джерело місяця затвердили після прогону: період застарів.</summary>
+    Stale,
+
+    /// <summary>Штамп попереднього формату (<c>s2</c>) з тими самими значеннями: новий штамп — вихідна точка без перерахунку.</summary>
+    Baseline,
+
+    /// <summary>Штамп без префікса (до штампів входів) чи порожній: склад невідомий, вирішує «змінено після прогону?».</summary>
+    Legacy,
 }
 
 /// <summary>
@@ -78,18 +100,73 @@ public sealed record CalcSubjectReferenceRowFact(
 /// обрізане так само, як до правки.</item>
 /// <item>AC-2: значення документа-джерела — лише місяця періоду, лише ті, що бачить <c>DOCVALUE</c> (стан джерела «лише
 /// затверджене» читач уже врахував) — правка чи затвердження іншого місяця штампа не змінює.</item>
-/// <item>Формат: <see cref="Prefix"/> + 62 шістнадцяткові символи SHA-256 (64 — довжина колонки). Штамп без префікса — старого
-/// формату (до цієї гілки): склад невідомий, прохід ставить новий як вихідну точку без перерахунку.</item>
+/// <item>✎ fx-calc-subject-approve-trigger (AC-1): формат <see cref="Prefix"/> + 2 шістнадцяткові символи «скільки частин
+/// документів-джерел затверджено в місяці» (0..255) + 60 символів SHA-256 значень (64 — довжина колонки). Частина значень — ті
+/// самі перші 60 символів, що в штампі попереднього формату <see cref="PreviousPrefix"/> (+62 символи SHA тих самих входів).
+/// Тому штамп <c>s2</c> порівнюється за значеннями: ті самі — вихідна точка без перерахунку (викатка не перераховує все), інші —
+/// справжня зміна (<see cref="Compare"/>). Штамп без префікса — до штампів входів: склад невідомий.</item>
+/// <item>AC-0/AC-3: затвердження — монотонна частина: застарілим робить лише БІЛЬШЕ затверджених частин, ніж на момент прогону.
+/// Повернення в роботу без правки (менше) — нічого; повторне затвердження без змін повертає ту саму кількість — теж нічого
+/// (другого перерахунку немає). Правка значень під час повернення — зміна значень, як завжди.</item>
 /// </list>
 /// </remarks>
 public static class CalcSubjectInputStamp
 {
-    /// <summary>Префікс штампа входів (другий формат).</summary>
-    public const string Prefix = "s2";
+    /// <summary>Префікс штампа входів (третій формат: значення + затверджені частини).</summary>
+    public const string Prefix = "s3";
 
-    /// <summary>Чи штамп поточного формату (порівнюваний).</summary>
+    /// <summary>Префікс попереднього формату (лише значення; fx-calc-subject-recalc-triggers, #1111).</summary>
+    public const string PreviousPrefix = "s2";
+
+    private const int ValuesLength = 60;
+
+    /// <summary>Чи штамп поточного формату.</summary>
     /// <param name="stamp">Штамп періоду.</param>
-    public static bool IsCurrentFormat(string? stamp) => stamp is not null && stamp.StartsWith(Prefix, StringComparison.Ordinal);
+    public static bool IsCurrentFormat(string? stamp)
+        => stamp is { Length: 64 } && stamp.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger: вердикт за записаним штампом періоду і поточним (<see cref="Compute"/>).
+    /// </summary>
+    /// <param name="stored">Штамп, на якому період пораховано.</param>
+    /// <param name="current">Поточний штамп.</param>
+    /// <returns>Що робити з періодом.</returns>
+    public static CalcSubjectStampVerdict Compare(string? stored, string current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (string.Equals(stored, current, StringComparison.Ordinal))
+        {
+            return CalcSubjectStampVerdict.Same;
+        }
+
+        var storedValues = ValuesPart(stored);
+        var currentValues = ValuesPart(current);
+        if (storedValues is null || currentValues is null)
+        {
+            return CalcSubjectStampVerdict.Legacy;
+        }
+
+        if (!string.Equals(storedValues, currentValues, StringComparison.Ordinal))
+        {
+            return CalcSubjectStampVerdict.Stale;
+        }
+
+        if (!IsCurrentFormat(stored))
+        {
+            return CalcSubjectStampVerdict.Baseline;
+        }
+
+        return ApprovedParts(current) > ApprovedParts(stored!) ? CalcSubjectStampVerdict.Stale : CalcSubjectStampVerdict.Same;
+    }
+
+    /// <summary>Частина значень штампа (60 символів); <c>null</c> — штамп невідомого формату.</summary>
+    private static string? ValuesPart(string? stamp)
+        => IsCurrentFormat(stamp) ? stamp![4..]
+            : stamp is { Length: 64 } && stamp.StartsWith(PreviousPrefix, StringComparison.Ordinal) ? stamp[2..(2 + ValuesLength)]
+            : null;
+
+    private static int ApprovedParts(string stamp)
+        => int.TryParse(stamp.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
     /// <summary>Рахує штамп періоду.</summary>
     /// <param name="periodKey">Період РРРРММ.</param>
@@ -169,7 +246,14 @@ public static class CalcSubjectInputStamp
                 $"s{row.StreamCode.ToUpperInvariant()}|{row.RowKey}|{row.Time:O}|{row.SourceTime:O}|{row.ValuesHash};"));
         }
 
-        return Prefix + Convert.ToHexStringLower(hash.GetHashAndReset())[..62];
+        // ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документів-джерел МІСЯЦЯ періоду — поза хешем значень,
+        // щоб штамп s2 лишався порівнюваним за значеннями, а затвердження — монотонним (Compare).
+        var approved = sources
+            .Where(s => s.Year == year && s.Data is not null)
+            .Sum(s => s.ApprovedParts?.GetValueOrDefault(month) ?? 0);
+        return Prefix
+               + Math.Clamp(approved, 0, 255).ToString("x2", CultureInfo.InvariantCulture)
+               + Convert.ToHexStringLower(hash.GetHashAndReset())[..ValuesLength];
     }
 
     /// <summary>

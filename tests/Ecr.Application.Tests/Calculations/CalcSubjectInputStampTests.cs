@@ -65,13 +65,94 @@ public sealed class CalcSubjectInputStampTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public void Формат_s2_і_64_символи()
+    public void Формат_s3_і_64_символи()
     {
         var stamp = Stamp(May, [Entry(1, null, null)]);
         Assert.Equal(64, stamp.Length);
+        Assert.StartsWith("s300", stamp, StringComparison.Ordinal);
         Assert.True(CalcSubjectInputStamp.IsCurrentFormat(stamp));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat(new string('e', 64)));
+        Assert.False(CalcSubjectInputStamp.IsCurrentFormat("s2" + new string('e', 62)));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat(null));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1, AC-0): затвердження документа-джерела за травень БЕЗ зміни значень змінює штамп
+    /// травня (і лише травня) і робить період застарілим. ⛔ RED до фіксу: штамп рахувався лише зі значень — однаковий.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public void Затвердження_джерела_місяця_без_зміни_значень_робить_місяць_застарілим()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m), new SourceDocumentValue(6, "T", "R", 1m) };
+        var draft = Source(values);
+        var approvedMay = Source(values) with { ApprovedParts = new Dictionary<int, int> { [5] = 1 } };
+
+        var mayBefore = CalcSubjectInputStamp.Compute(May, [], [], [draft]);
+        var mayAfter = CalcSubjectInputStamp.Compute(May, [], [], [approvedMay]);
+        Assert.NotEqual(mayBefore, mayAfter);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(mayBefore, mayAfter));
+        Assert.Equal(CalcSubjectInputStamp.Compute(June, [], [], [draft]), CalcSubjectInputStamp.Compute(June, [], [], [approvedMay]));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-3): повернення в роботу без правки (менше затверджено) — нічого; повторне затвердження
+    /// без змін — той самий вердикт «без змін» (другого перерахунку немає); правка значень під час повернення — застарілий.
+    /// ⛔ Доказ: у <c>Compare</c> «затверджено інакше» замість «більше» — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public void Повторне_затвердження_без_змін_не_застаріле()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var approvedParts = new Dictionary<int, int> { [5] = 1 };
+        var approved = CalcSubjectInputStamp.Compute(May, [], [], [Source(values) with { ApprovedParts = approvedParts }]);
+        var reopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
+        var reapproved = CalcSubjectInputStamp.Compute(May, [], [], [Source(values) with { ApprovedParts = approvedParts }]);
+
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(approved, reopened));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(approved, reapproved));
+
+        var editedWhileReopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 2m))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(approved, editedWhileReopened));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (огляд #1111 MED-1): штамп попереднього формату <c>s2</c> з тими самими значеннями —
+    /// вихідна точка (викатка не ставить усіх у чергу), з іншими — застарілий; штамп без префікса — як і раніше, «невідомо».
+    /// ⛔ Доказ: у <c>ValuesPart</c> не розпізнавати <c>s2</c> — червоне (Legacy замість Baseline/Stale).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public void Штамп_s2_порівнюється_за_значеннями()
+    {
+        var current = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1m)) with { ApprovedParts = new Dictionary<int, int> { [5] = 2 } }]);
+        var sameValues = "s2" + current[4..] + "9f";
+        var otherValues = "s2" + new string('0', 62);
+
+        Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(sameValues, current));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(otherValues, current));
+        Assert.Equal(CalcSubjectStampVerdict.Legacy, CalcSubjectInputStamp.Compare(new string('e', 64), current));
+        Assert.Equal(CalcSubjectStampVerdict.Legacy, CalcSubjectInputStamp.Compare(null, current));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(current, current));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger: частина значень штампа s3 — ті самі символи, що в s2 (хеш тих самих входів), тож
+    /// перехід формату нічого не перераховує. Еталон — SHA-256 входів, порахований тут незалежно.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Частина_значень_s3_збігається_з_хешем_s2()
+    {
+        var stamp = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1.50m))]);
+        var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..60];
+
+        Assert.Equal(expected, stamp[4..]);
     }
 
     /// <summary>

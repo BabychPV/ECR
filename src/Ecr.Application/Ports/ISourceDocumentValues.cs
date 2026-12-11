@@ -39,6 +39,19 @@ public interface ISourceDocumentValues
     public Task<DateTime?> LastChangedAtAsync(int projectId, string templateCode, int year, CancellationToken ct)
         => Task.FromResult<DateTime?>(null);
 
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): скільки частин (таблиць оригіналу аркушів) документа шаблону
+    /// <paramref name="templateCode"/> проєкту за рік ЗАТВЕРДЖЕНО в кожному місяці — для штампа періоду розрахунку-суб'єкта
+    /// («пораховано на затвердженому документі?»). Місяці — за періодом-власником (річний період затверджує всі 12).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateCode">Шаблон-джерело.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Місяць 1..12 → кількість затверджених частин; місяця немає — нічого не затверджено.</returns>
+    public Task<IReadOnlyDictionary<int, int>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<int, int>>(new Dictionary<int, int>());
+
     /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct);

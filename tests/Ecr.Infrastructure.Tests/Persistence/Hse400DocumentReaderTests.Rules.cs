@@ -133,6 +133,33 @@ public sealed partial class Hse400DocumentReaderTests
         Assert.False(otherYear.UnapprovedMonthWithData);
     }
 
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документа-джерела за місяць (для штампа розрахунку-суб'єкта)
+    /// — за будь-якого стану-воріт (тут <c>Any</c>): затверджений січень дає частини січня, лютий — ні; затверджена КОПІЯ аркуша
+    /// не рахується; повернення в роботу прибирає; чужий проєкт — нічого.
+    /// </summary>
+    /// <remarks>Мутація: у <c>ApprovedPartsAsync</c> не фільтрувати проєкт документа — рядок «чужий проєкт» червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "fx-calc-subject-approve-trigger-AC-1")]
+    public async Task Затверджені_частини_документа_джерела_за_місяць()
+    {
+        var m = await MonthsAsync(("Density_20", 1, 0.81m), ("Density_20", 2, 0.82m));
+        Assert.Empty(await PartsAsync(m, m.Document.ProjectId));
+
+        var january = await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 1, DateTime.UtcNow, DateTime.UtcNow);
+        await SourceIssueWorld.AddCopyStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 2, DateTime.UtcNow, DateTime.UtcNow);
+
+        var parts = await PartsAsync(m, m.Document.ProjectId);
+        Assert.True(parts.GetValueOrDefault(1) >= 1, "затверджений січень");
+        Assert.False(parts.ContainsKey(2), "затверджена лише копія лютого");
+
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        Assert.Empty(await PartsAsync(m, other.ProjectId));
+
+        await SourceIssueWorld.ReopenAsync(sql, january, DateTime.UtcNow);
+        Assert.Empty(await PartsAsync(m, m.Document.ProjectId));
+    }
+
     /// <remarks>Мутація (B80-M5, період-власник): у <c>OwnedMonths</c> річний період = 1 місяць — червоний.</remarks>
     [Fact]
     public void Період_володіє_місяцями_за_періодичністю_проєкту()
@@ -197,6 +224,12 @@ public sealed partial class Hse400DocumentReaderTests
     {
         await using var db = sql.CreateContext();
         return await Reader(db).GetAsync(m.Document.ProjectId, m.Code, Year, CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyDictionary<int, int>> PartsAsync(Months m, int projectId)
+    {
+        await using var db = sql.CreateContext();
+        return await Reader(db).ApprovedPartsAsync(projectId, m.Code, Year, CancellationToken.None);
     }
 
     private async Task<SystemHealthSnapshot> HealthAsync(Months m, DateTime utcNow)
