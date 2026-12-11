@@ -544,7 +544,18 @@ def sg_script(code, kind, when, subject):
 
 def docvalue(table, row):
     row = HSE400_ROW_ALIAS.get((table, row), row)
-    return f'DOCVALUE("HSE400", "{table}", "{row}")' if row in HSE400_ROWS[table] else '0'
+    return f'DOCVALUE("HSE400", "{table}", "{hse400_indicator(row)}")' if row in HSE400_ROWS[table] else '0'
+
+
+def hse400_indicator(row):
+    """Template row F_<X> -> the indicator name DOCVALUE reads (Hse400CompositionMapping: F_ dropped, _20 -> 20, _0 -> 0).
+
+    fx-shadow-stream-binding (live b64): DOCVALUE("HSE400", t, "F_Density20") never matched - the reader and the editor
+    know only indicator names (Density20), so every FG row was rejected hse400_composition_missing. The _V2 suffix applies
+    only when an input row X exists next to F_X; none of the FG composition rows has one.
+    """
+    name = row[2:] if row.startswith('F_') else row
+    return re.sub(r'_0(?=$|_)', '0', re.sub(r'_20(?=$|_)', '20', name))
 
 
 def fg_script(code, kind, when, subject):

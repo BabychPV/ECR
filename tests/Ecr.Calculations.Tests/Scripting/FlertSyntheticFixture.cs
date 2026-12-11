@@ -238,10 +238,7 @@ internal static class FlertSyntheticFixture
     {
         var (table, slot) = FuelTypes[fuelType];
         double Gas(string row)
-        {
-            var name = table == "FG_Makat" && row == "F_Density20" ? "F_Density_20" : row;
-            return (double)(hse400.SingleOrDefault(v => v.Table == table && v.Row == name)?.Value ?? 0m);
-        }
+            => (double)(hse400.SingleOrDefault(v => v.Table == table && v.Row == Indicator(table, row))?.Value ?? 0m);
 
         var density = Gas("F_Density20");
         double Ec(string row) => total * density * Gas(row) / 100000;
@@ -282,11 +279,27 @@ internal static class FlertSyntheticFixture
                     "F_TotalSulphurContent" => Amount(random, 0.001m, 0.02m),
                     _ => Amount(random, 0.0001m, 0.005m),
                 };
-                values.Add(new SourceDocumentValue(month, table, table == "FG_Makat" && row == "F_Density20" ? "F_Density_20" : row, value));
+                values.Add(new SourceDocumentValue(month, table, Indicator(table, row), value));
             }
         }
 
         return values;
+    }
+
+    /// <summary>
+    /// ✎ fx-shadow-stream-binding: ім'я, під яким читач HSE400 віддає DOCVALUE рядок шаблону <c>F_&lt;X&gt;</c> (без <c>F_</c>,
+    /// <c>_20</c> → <c>20</c>; суфікса <c>_V2</c> FG-показники не мають — поруч немає рядка вводу з тим самим ім'ям). Фікстура з
+    /// ключами <c>F_…</c> давала зелений паритет, а на live кожен FG-рядок відхилявся hse400_composition_missing; відповідність
+    /// справжньому відображенню тримає FlertCompositionTests.Генератор_читає_DOCVALUE_іменами_показників_читача_HSE400.
+    /// </summary>
+    /// <param name="table">Таблиця HSE400 (не використовується: ім'я однакове для всіх FG-таблиць).</param>
+    /// <param name="rowKey">Ключ рядка шаблону.</param>
+    internal static string Indicator(string table, string rowKey)
+    {
+        _ = table;
+        var name = rowKey.StartsWith("F_", StringComparison.Ordinal) ? rowKey[2..] : rowKey;
+        return System.Text.RegularExpressions.Regex.Replace(
+            System.Text.RegularExpressions.Regex.Replace(name, "_20(?=$|_)", "20"), "_0(?=$|_)", "0");
     }
 
     // ─── Спільне ─────────────────────────────────────────────────────────────
