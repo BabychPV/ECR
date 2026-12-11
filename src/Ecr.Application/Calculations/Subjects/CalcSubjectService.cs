@@ -43,6 +43,9 @@ public sealed class CalcSubjectService(
     /// </summary>
     public const string CompositionStaleKey = "err.ECR-CALC-0409.calcSubjectCompositionStale";
 
+    /// <summary>✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік <c>X_PI</c> не погоджується — він лише для звірки.</summary>
+    public const string ShadowNotApprovableKey = "err.ECR-CALC-0409.calcSubjectShadowNotApprovable";
+
     /// <summary>Стеля рядків результатів у відповіді.</summary>
     public const int MaxResultRows = 5_000;
 
@@ -124,6 +127,18 @@ public sealed class CalcSubjectService(
         var profile = await PermissionCheck.RequireAsync(access, currentUser, ApprovePermission, ct).ConfigureAwait(false);
         _ = RunCalcSubjectHandler.Bounds(periodKey);
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        if (subject.IsShadow)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Розрахунок {subject.Code} — тіньовий потік PI для звірки паритету: його періоди не погоджуються.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = ShadowNotApprovableKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
 
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Open } open

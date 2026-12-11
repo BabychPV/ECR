@@ -1878,7 +1878,9 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
                  OUTER APPLY (SELECT x.Ordinal, x.PermitFlagField
                                 FROM rpt.fn_CalcSubjectPermitRule(r.CalcSubjectId, fv.FormValue) AS x
                                WHERE s.PermitTypeCode IS NOT NULL) AS pr
-                 WHERE s.SourceEntityId IS NOT NULL) AS b
+                 WHERE s.SourceEntityId IS NOT NULL
+                   -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI — не у звітні рядки.
+                   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS sb WHERE s.Code = sb.Code + N'_PI')) AS b
           LEFT JOIN rpt.v_CalcSubjectPermitWindow AS w
             ON w.PermitTypeCode = b.PermitTypeCode AND w.PermitFlagField = b.PermitFlagField
            AND w.ValidFrom <= b.MatchDate AND w.ValidTo > b.MatchDate) AS z
@@ -1913,7 +1915,9 @@ BEGIN
     INSERT INTO @subjects (Id, ViewName)
     SELECT s.Id, rpt.fn_SafeViewName(N'cs_' + s.Code)   -- те саме правило, що PR-3 (#1113) для пошуку
       FROM calc.CalcSubject AS s
-     WHERE s.SourceEntityId IS NOT NULL AND (@CalcSubjectId IS NULL OR s.Id = @CalcSubjectId);
+     WHERE s.SourceEntityId IS NOT NULL AND (@CalcSubjectId IS NULL OR s.Id = @CalcSubjectId)
+       -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI вʼюхи rpt.cs_ не має (наявну прибере @stale).
+       AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS sb WHERE s.Code = sb.Code + N'_PI');
 
     -- Застарілі вʼюхи — ЛИШЕ згенеровані цією процедурою (позначка Ecr_CalcSubjectId на вʼюсі; чужих rpt.cs_* не чіпаємо):
     -- потік змінив код (ім'я інше), перестав бути потоком (запит на кожен прогін) чи зник (лише повний прогін).

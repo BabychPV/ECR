@@ -1,0 +1,358 @@
+{
+  "fictional": true,
+  "comment": "FICTIONAL catalog with the SHAPE of the real 8-stream catalog (fx-calc-streams-live-ready AC-4): event streams as a UNION of auto/day/manual views with fluid/stream filters and an ID alias, daily streams unpivoted with a join key, a slot-packed stream, two reference streams. Tokens __TAG, __SOURCE__, __PROJECT__ are replaced by the test.",
+  "streams": [
+    {
+      "code": "INT_SG__TAG",
+      "name": "Live-shape: INT_SG",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Evt_Auto_V",
+      "methodology": "M_EVT__TAG",
+      "grain": "Event",
+      "keyColumns": [
+        "EFID"
+      ],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Location",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "StartTime",
+          "dataType": "Date"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) > 0 UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) > 0 UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) > 0 UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) > 0",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "INT_FG__TAG",
+      "name": "Live-shape: INT_FG",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Evt_Auto_V",
+      "methodology": "M_EVT__TAG",
+      "grain": "Event",
+      "keyColumns": [
+        "EFID"
+      ],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Location",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "StartTime",
+          "dataType": "Date"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND (INSTR(FluidDepressurized, N'fuel', 1, 1) = 1 OR Stream <> N'Nitrogen' OR Stream IS NULL) UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND (INSTR(FluidDepressurized, N'fuel', 1, 1) = 1 OR Stream <> N'Nitrogen' OR Stream IS NULL) UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND (INSTR(FluidDepressurized, N'fuel', 1, 1) = 1 OR Stream <> N'Nitrogen' OR Stream IS NULL) UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND (INSTR(FluidDepressurized, N'fuel', 1, 1) = 1 OR Stream <> N'Nitrogen' OR Stream IS NULL)",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "INT_FG_N2__TAG",
+      "name": "Live-shape: INT_FG_N2",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Evt_Auto_V",
+      "methodology": "M_EVT__TAG",
+      "grain": "Event",
+      "keyColumns": [
+        "EFID"
+      ],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Location",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "StartTime",
+          "dataType": "Date"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND INSTR(FluidDepressurized, N'fuel', 1, 1) <> 1 AND Stream = N'Nitrogen' UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 1 AS IsAuto FROM [Master].[Category].[Evt_Auto_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND INSTR(FluidDepressurized, N'fuel', 1, 1) <> 1 AND Stream = N'Nitrogen' UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND INSTR(FluidDepressurized, N'fuel', 1, 1) <> 1 AND Stream = N'Nitrogen' UNION ALL SELECT Location, StartTime, Modified, ID AS EFID, EndTime, FluidDepressurized, Stream, AdjustedV AS Total, 0 AS IsAuto FROM [Master].[Category].[Evt_Manual_Day_V] WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND INSTR(FluidDepressurized, N'sour', 1, 1) = 0 AND INSTR(FluidDepressurized, N'fuel', 1, 1) <> 1 AND Stream = N'Nitrogen'",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "CONT_SG__TAG",
+      "name": "Live-shape: CONT_SG",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Daily_V",
+      "methodology": "M_EVT__TAG",
+      "grain": "Day",
+      "keyColumns": [
+        "EFID",
+        "DataForJoin"
+      ],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "DataForJoin",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT ID AS EFID, Modified, StartTime, N'Onshore_Sour' AS DataForJoin, Onshore_Sour AS Total FROM [Master].[Category].[Daily_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Onshore_Sour IS NOT NULL UNION ALL SELECT ID AS EFID, Modified, StartTime, N'Island_Sour' AS DataForJoin, Island_Sour AS Total FROM [Master].[Category].[Daily_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Island_Sour IS NOT NULL",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "CONT_FG__TAG",
+      "name": "Live-shape: CONT_FG",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Daily_V",
+      "methodology": "M_EVT__TAG",
+      "grain": "Day",
+      "keyColumns": [
+        "EFID",
+        "DataForJoin"
+      ],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "DataForJoin",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT ID AS EFID, Modified, StartTime, N'HP_Purge' AS DataForJoin, HP_Purge AS Total FROM [Master].[Category].[Daily_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND HP_Purge IS NOT NULL UNION ALL SELECT ID AS EFID, Modified, StartTime, N'HP_Pilot' AS DataForJoin, HP_Pilot AS Total FROM [Master].[Category].[Daily_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND HP_Pilot IS NOT NULL",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "TOX__TAG",
+      "name": "Live-shape: TOX",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Tox_V",
+      "methodology": "M_TOX__TAG",
+      "grain": "Day",
+      "keyColumns": [
+        "EFID",
+        "Train",
+        "Date"
+      ],
+      "dateColumn": "Date",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "Time",
+      "unpack": {
+        "kind": "SplitSlots",
+        "columnPattern": "A*",
+        "separator": ";",
+        "dropWithoutSeparator": true,
+        "keySlots": "Train;Date"
+      },
+      "slots": [
+        {
+          "name": "Train",
+          "dataType": "Text"
+        },
+        {
+          "name": "Date",
+          "dataType": "Date"
+        },
+        {
+          "name": "Volume",
+          "dataType": "Number"
+        }
+      ],
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Train",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "Volume",
+          "dataType": "Number"
+        },
+        {
+          "kind": "Output",
+          "source": "Y",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT ID AS EFID, Modified, Time, A0010, A0020 FROM [Master].[Category].[Tox_V] WHERE Time >= @PeriodStart AND Time < @PeriodEnd",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "TOX_LIMIT_T__TAG",
+      "name": "Live-shape: TOX_LIMIT_T",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Tox_Limit_t_V",
+      "methodology": null,
+      "grain": "Event",
+      "keyColumns": [
+        "EventFrame",
+        "Train"
+      ],
+      "dateColumn": "Time",
+      "eventIdColumn": "EventFrame",
+      "modifiedColumn": null,
+      "rangeColumn": "Time",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Train",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT Name AS EventFrame, Time, Total, Train FROM [Master].[Category].[Tox_Limit_t_V] WHERE Time >= @PeriodStart AND Time < @PeriodEnd",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    },
+    {
+      "code": "TOX_LIMIT_GS__TAG",
+      "name": "Live-shape: TOX_LIMIT_GS",
+      "dataSource": "__SOURCE__",
+      "sourceEntity": "Tox_Limit_gs_V",
+      "methodology": null,
+      "grain": "Event",
+      "keyColumns": [
+        "EventFrame",
+        "Train"
+      ],
+      "dateColumn": "Time",
+      "eventIdColumn": "EventFrame",
+      "modifiedColumn": null,
+      "rangeColumn": "Time",
+      "viewColumns": [
+        {
+          "kind": "Input",
+          "source": "Train",
+          "dataType": "Text"
+        },
+        {
+          "kind": "Input",
+          "source": "Total",
+          "dataType": "Number"
+        }
+      ],
+      "query": "SELECT Name AS EventFrame, Time, Total, Train FROM [Master].[Category].[Tox_Limit_gs_V] WHERE Time >= @PeriodStart AND Time < @PeriodEnd",
+      "projects": [
+        {
+          "code": "__PROJECT__",
+          "offsetBeforeDays": 0,
+          "offsetAfterDays": 0
+        }
+      ]
+    }
+  ]
+}

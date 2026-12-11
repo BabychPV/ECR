@@ -26,7 +26,8 @@ namespace Ecr.Api.Tests;
 /// водяний знак.
 /// </summary>
 /// <remarks>
-/// Джерело — фейкова вʼюха (<see cref="IExternalTableSource"/> + <see cref="IExternalEventIdSource"/>), у PI тест не ходить.
+/// Джерело — фейкова вʼюха (<see cref="IExternalTableSource"/> + <see cref="IExternalEventIdSource"/>), у PI тест не ходить;
+/// ✎ fx-calc-streams-live-ready (AC-2): ID-звірка читає ті самі рядки (без водяного знаку), що й дельта.
 /// Мутаційні докази (локально, не комітити): прибрати запобіжник «джерело порожнє» в <c>SyncPlan.Reconcile</c> — червоніє
 /// <see cref="Порожнє_джерело_нічого_не_видаляє"/>; у <c>CalcSubjectSyncStore.CommitSyncAsync</c> не видаляти
 /// <c>DeleteKeys</c> — червоніє <see cref="Синк_зберігає_рядки_раз_а_звірка_видаляє_зниклу_подію"/>.
@@ -42,7 +43,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Синк_зберігає_рядки_раз_а_звірка_видаляє_зниклу_подію()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1", "E2", "E3"];
         f.View.Rows =
         [
             Row("E1", Utc(2026, 3, 5), "North", 10m),
@@ -73,8 +73,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         Assert.Equal((2, 2), (run.SourceRows, run.ResultRows));
 
         // Подія E2 зникла з джерела → рядок видалено, відкритий березень — знову в черзі.
-        f.View.Ids = ["E1", "E3"];
-        f.View.Rows = [];
+        // ✎ fx-calc-streams-live-ready (AC-2): звірка — тим самим запитом, що й читання: джерело віддає E1 і E3 (незмінені).
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m), Row("E3", Utc(2027, 1, 10), "North", 1m)];
         var second = await SyncAsync(f);
         Assert.Equal(1, second.RowsDeleted);
         Assert.Equal([202603], second.EnqueuedPeriods);
@@ -89,11 +89,9 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Порожнє_джерело_нічого_не_видаляє()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1", "E2"];
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m), Row("E2", Utc(2026, 4, 5), "North", 2m)];
         await SyncAsync(f);
 
-        f.View.Ids = [];
         f.View.Rows = [];
         var result = await SyncAsync(f);
 
@@ -111,7 +109,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Збій_читання_лишає_водяний_знак_і_рядки()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1"];
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
         await SyncAsync(f);
 
@@ -167,7 +164,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Запис_синку_перевіряє_погодження_у_своїй_транзакції()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1", "E2"];
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m), Row("E2", Utc(2026, 3, 6), "North", 2m)];
         await SyncAsync(f);
         await RunAsync(f, 202603);
@@ -203,7 +199,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Відкладена_зміна_погодженого_періоду_доходить_після_повторного_відкриття()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1", "E2"];
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m), Row("E2", Utc(2026, 4, 5), "North", 1m)];
         await SyncAsync(f);
         await RunAsync(f, 202603);
@@ -234,7 +229,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     public async Task Збій_постановки_прогону_не_губить_змінений_період()
     {
         var f = await ArrangeAsync();
-        f.View.Ids = ["E1"];
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
         var broken = Substitute.For<IBackgroundJobScheduler>();
         broken.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
@@ -391,8 +385,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     {
         public IReadOnlyList<object?[]> Rows { get; set; } = [];
 
-        public IReadOnlyCollection<string> Ids { get; set; } = [];
-
         public Exception? Failure { get; set; }
 
         public ExternalTransport Transport => ExternalTransport.Sql;
@@ -413,10 +405,6 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
                         .Where(r => !parameters.TryGetValue("Modified", out var mark) || mark is not DateTime m || (DateTime)r[2]! > m)
                         .Select(r => (IReadOnlyList<object?>)r)],
                     false));
-
-        public Task<ExternalEventIds> ReadEventIdsAsync(
-            int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds, CancellationToken ct)
-            => Task.FromResult(new ExternalEventIds(Ids, false));
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "SELECT * FROM " + view;
     }

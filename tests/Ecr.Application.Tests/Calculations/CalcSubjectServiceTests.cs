@@ -92,6 +92,21 @@ public sealed class CalcSubjectServiceTests
         Assert.Equal(CalcSubjectService.NotCalculatedKey, refused.Details!["messageKey"]);
     }
 
+    /// <summary>✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI — лише для звірки паритету, погодженню не підлягає.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-MED")]
+    public async Task Погодження_тіньового_потоку_409_і_нічого_не_пише()
+    {
+        var (service, store, _) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { Code = Subject.Code + "_PI", IsShadow = true });
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
+
+        Assert.Equal(CalcSubjectService.ShadowNotApprovableKey, refused.Details!["messageKey"]);
+        await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Прогін_ставиться_злитою_задачею_з_ключем_суб_єкта_й_періоду()

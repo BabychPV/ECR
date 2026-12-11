@@ -73,6 +73,15 @@ public sealed class CalcSubject : Entity<int>
         SetStream(stream);
     }
 
+    /// <summary>
+    /// ✎ integ-calc-streams-live (огляд #1118 MED): суфікс коду ТІНЬОВОГО потоку. <c>X_PI</c> — тінь суб'єкта <c>X</c>, доки
+    /// суб'єкт <c>X</c> існує (до й після перемикання): рахується з PI паралельно для звірки паритету і НЕ потрапляє в звітні
+    /// вʼюхи (<c>rpt.v_FlaringResults</c>, <c>rpt.v_CalcSubjectRow</c>, <c>rpt.cs_*</c>), експорт, звітні набори й погодження.
+    /// Ознака виводиться з кодів, без окремої колонки (без міграції): той самий предикат у SQL —
+    /// <c>EXISTS (SELECT 1 FROM calc.CalcSubject b WHERE s.Code = b.Code + N'_PI')</c>.
+    /// </summary>
+    public const string ShadowSuffix = "_PI";
+
     /// <summary>Код (FLERT_INT_SG…).</summary>
     public string Code { get; private set; } = null!;
 

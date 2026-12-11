@@ -13,6 +13,7 @@ import {
   Table,
   TagsInput,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from '@mantine/core';
@@ -251,6 +252,27 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
             onChange={(v) => patch({ sourceEntityId: v === null ? 0 : Number(v) })}
           />
         </Group>
+        <Textarea
+          label={t('extcalc.ed.query')}
+          description={t('extcalc.ed.queryHint')}
+          autosize
+          minRows={3}
+          maxRows={12}
+          spellCheck={false}
+          styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+          data-testid="extcalc-query"
+          value={draft.query ?? ''}
+          error={errorOf('query')}
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            patch({ query: value.trim() === '' ? null : value });
+          }}
+        />
+        {draft.queryOverridden === true && (
+          <Alert color="statusWarning" data-testid="extcalc-query-overridden">
+            {t('extcalc.ed.queryOverridden', { code: draft.code })}
+          </Alert>
+        )}
         <Group>
           <Button
             size="xs"

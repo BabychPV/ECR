@@ -3,13 +3,15 @@ using System.Data.Common;
 using System.Data.Odbc;
 using System.Text;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
 /// ✎ integ-calc-pi-1 (AC-2, DESIGN calc-universal-pi §1): таблиця з вʼюхи PI SQL Client для потоків розрахунку —
-/// <see cref="IExternalTableSource"/> (рядки) і <see cref="IExternalEventIdSource"/> (ID подій для звірки).
+/// <see cref="IExternalTableSource"/> (рядки) і <see cref="IExternalEventIdSource"/> (типовий запит вʼюхи; ✎ fx-calc-streams-live-ready:
+/// ID-звірка — тим самим запитом потоку, окремого читання ID немає).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -22,12 +24,6 @@ namespace Ecr.Adapters.PiAf;
 /// </remarks>
 public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExternalEventIdSource
 {
-    /// <summary>Ключ запиту ID подій вʼюхи; <c>{view}</c>, <c>{id}</c>, <c>{range}</c> — імена в дужках, два <c>?</c> — межі.</summary>
-    public const string ViewEventIdQueryKey = "PiSqlClient:ViewEventIdQuery";
-
-    /// <summary>Типовий текст <see cref="ViewEventIdQueryKey"/> (еталон legacy <c>*_ID_Get</c>).</summary>
-    public const string DefaultViewEventIdQuery = "SELECT {id} FROM [Master].[Category].{view} WHERE {range} >= ? AND {range} < ?";
-
     /// <summary>Колонка часу вʼюх подій RTQP.</summary>
     public const string StartTimeColumn = "StartTime";
 
@@ -39,6 +35,14 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
 
     /// <inheritdoc />
     public string DefaultRangeColumn => StartTimeColumn;
+
+    /// <inheritdoc />
+    public async Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(queryKey);
+        return await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false) is { } source
+               && ConfiguredQuery(settings, source.Code, queryKey) is not null;
+    }
 
     /// <inheritdoc />
     public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
@@ -89,53 +93,6 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     }
 
     /// <inheritdoc />
-    public async Task<ExternalEventIds> ReadEventIdsAsync(
-        int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds,
-        CancellationToken ct)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(view);
-        ArgumentException.ThrowIfNullOrWhiteSpace(idColumn);
-        ArgumentException.ThrowIfNullOrWhiteSpace(rangeColumn);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxIds);
-
-        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
-                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
-        var text = RequireSelectOnly(EventIdQuery(Query(source.Code, ViewEventIdQueryKey, DefaultViewEventIdQuery), view, idColumn, rangeColumn));
-        return await WithConnectionAsync(
-                source,
-                async connection =>
-                {
-                    using var command = NewCommand(connection, eventQueryTimeoutSeconds);
-                    command.CommandText = text;
-                    command.Parameters.Add(Parameter(0, AsUtc(fromUtc)));
-                    command.Parameters.Add(Parameter(1, AsUtc(toUtc)));
-                    using var reader = await ExecuteNamedAsync(command, source.Code, view, ct).ConfigureAwait(false);
-                    var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    var truncated = false;
-                    while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                    {
-                        var id = Text(reader.IsDBNull(0) ? null : reader.GetValue(0))?.Trim();
-                        if (string.IsNullOrEmpty(id) || ids.Contains(id))
-                        {
-                            continue;
-                        }
-
-                        if (ids.Count >= maxIds)
-                        {
-                            truncated = true;
-                            break;
-                        }
-
-                        ids.Add(id);
-                    }
-
-                    return new ExternalEventIds(ids, truncated);
-                },
-                ct)
-            .ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
     public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => ViewRowsQuery(view, rangeColumn, modifiedColumn);
 
     /// <summary>Текст запиту рядків вʼюхи потоку (див. <see cref="IExternalEventIdSource.ViewQuery"/>). Публічний для тестів.</summary>
@@ -155,19 +112,6 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         }
 
         return text.Append(" ORDER BY ").Append(range).ToString();
-    }
-
-    /// <summary>Текст запиту ID подій. Публічний для тестів.</summary>
-    /// <param name="configured">Шаблон.</param>
-    /// <param name="view">Вʼюха.</param>
-    /// <param name="idColumn">Колонка ID.</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    public static string EventIdQuery(string configured, string view, string idColumn, string rangeColumn)
-    {
-        ArgumentNullException.ThrowIfNull(configured);
-        return configured.Replace("{view}", QuoteName(view), StringComparison.Ordinal)
-            .Replace("{id}", QuoteName(idColumn), StringComparison.Ordinal)
-            .Replace("{range}", QuoteName(rangeColumn), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -205,44 +149,23 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         var lookup = new Dictionary<string, object?>(parameters, StringComparer.OrdinalIgnoreCase);
         var result = new StringBuilder(text.Length);
         var values = new List<object?>();
-        var i = 0;
-        while (i < text.Length)
+        var at = 0;
+        foreach (var (start, end, name) in SqlTextScanner.Parameters(text))
         {
-            var skip = SkipQuoted(text, i);
-            if (skip > i)
+            if (!lookup.TryGetValue(name, out var value))
             {
-                result.Append(text, i, skip - i);
-                i = skip;
-                continue;
+                throw new BusinessRuleException(
+                    IExternalDataSource.QueryRefusedCode,
+                    $"Запит має параметр @{name}, якого не передано.",
+                    new Dictionary<string, object?> { ["messageKey"] = ParameterMissingKey, ["parameter"] = name });
             }
 
-            if (text[i] == '@' && i + 1 < text.Length && (char.IsLetter(text[i + 1]) || text[i + 1] == '_'))
-            {
-                var end = i + 1;
-                while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '_'))
-                {
-                    end++;
-                }
-
-                var name = text[(i + 1)..end];
-                if (!lookup.TryGetValue(name, out var value))
-                {
-                    throw new BusinessRuleException(
-                        IExternalDataSource.QueryRefusedCode,
-                        $"Запит має параметр @{name}, якого не передано.",
-                        new Dictionary<string, object?> { ["messageKey"] = ParameterMissingKey, ["parameter"] = name });
-                }
-
-                values.Add(value);
-                result.Append('?');
-                i = end;
-                continue;
-            }
-
-            result.Append(text[i]);
-            i++;
+            values.Add(value);
+            result.Append(text, at, start - at).Append('?');
+            at = end;
         }
 
+        result.Append(text, at, text.Length - at);
         return (result.ToString(), values);
     }
 
@@ -268,48 +191,8 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         return result.ToString();
     }
 
-    /// <summary>Кінець літералу <c>'…'</c>, імені <c>[…]</c>/<c>"…"</c> чи коментаря, що починається в <paramref name="i"/>; інакше <paramref name="i"/>.</summary>
-    private static int SkipQuoted(string text, int i)
-    {
-        var c = text[i];
-        if (c == '-' && i + 1 < text.Length && text[i + 1] == '-')
-        {
-            var end = text.IndexOf('\n', i);
-            return end < 0 ? text.Length : end + 1;
-        }
-
-        if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
-        {
-            var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
-            return end < 0 ? text.Length : end + 2;
-        }
-
-        var close = c switch { '\'' => '\'', '[' => ']', '"' => '"', _ => '\0' };
-        if (close == '\0')
-        {
-            return i;
-        }
-
-        var j = i + 1;
-        while (j < text.Length)
-        {
-            if (text[j] == close)
-            {
-                // Подвоєний закривач — екранування.
-                if (j + 1 < text.Length && text[j + 1] == close)
-                {
-                    j += 2;
-                    continue;
-                }
-
-                return j + 1;
-            }
-
-            j++;
-        }
-
-        return text.Length;
-    }
+    /// <summary>Кінець літералу, імені чи коментаря — спільний розбір <see cref="SqlTextScanner"/>.</summary>
+    private static int SkipQuoted(string text, int i) => SqlTextScanner.SkipQuoted(text, i);
 
     private static OdbcParameter Parameter(int index, object? value)
     {

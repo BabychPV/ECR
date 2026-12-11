@@ -2639,6 +2639,18 @@
             },
             "type": "array"
           },
+          "query": {
+            "description": "Запит рядків потоку: один SELECT з межами `@PeriodStart`/`@PeriodEnd`, зберігається в `calc.CalcSubject.SourceQuery`; `null` — типовий запит вʼюхи (fx-calc-streams-live AC-1).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "queryOverridden": {
+            "default": false,
+            "description": "Лише читання: запит перевизначено ключем налаштувань сервера `Sql:CalcSubject:&lt;код&gt;` — синк читає його, а не `Query` (огляд #1118 LOW-3).",
+            "type": "boolean"
+          },
           "rangeColumn": {
             "description": "Колонка часу діапазону.",
             "type": [
