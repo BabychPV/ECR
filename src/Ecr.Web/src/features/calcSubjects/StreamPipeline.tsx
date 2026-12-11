@@ -19,7 +19,7 @@ import {
   type CalcSubjectSyncState,
 } from './api';
 import { Titles } from './MiniChain';
-import { CHAIN, chainOf, isNotStream, stepOf, type ChainKey, type ChainStep } from './streamModel';
+import { CHAIN, chainOf, isEmptyChain, isNotStream, stepOf, type ChainKey, type ChainStep } from './streamModel';
 
 /** Куди веде клік по кроку: вкладка екрана потоку. */
 export type StreamTab = 'chain' | 'periods' | 'settings';
@@ -178,6 +178,8 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
   const syncState = useQuery({
     queryKey: streamKeys.syncState(subjectId),
     queryFn: () => getCalcSubjectSyncState(subjectId),
+    // Без потоку (порожній ланцюг) стан синку теж 404 — не питаємо.
+    enabled: pipeline.data !== undefined && !isEmptyChain(pipeline.data),
   });
 
   const tracker = useJobTracker();
@@ -200,7 +202,7 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
   const reason = !canRun ? t('flaring.noRunRight') : busy ? t('extcalc.syncRunning') : null;
 
   if (pipeline.isPending) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
-  if (isNotStream(pipeline.error)) {
+  if (isNotStream(pipeline.error) || isEmptyChain(pipeline.data)) {
     return (
       <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
         {t('extcalc.notStream.text')}

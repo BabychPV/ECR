@@ -84,7 +84,8 @@ public sealed partial class TestDataSourceFormHandler(
     ILogger<TestDataSourceFormHandler> logger,
     IDataSourceCredentialResolver? credentials = null,
     IDataSourceCredentialRejections? rejections = null,
-    SourceTestPolicy? policy = null)
+    SourceTestPolicy? policy = null,
+    IEnumerable<IExternalDataSource>? adapters = null)
 {
     private readonly SourceTestPolicy deadline = policy ?? SourceTestPolicy.Default;
 
@@ -150,7 +151,7 @@ public sealed partial class TestDataSourceFormHandler(
                 ? (TestDataSourceConnectionHandler.Failed(failed), false)
                 : await TestDataSourceConnectionHandler.WithDeadlineAsync(
                         deadline,
-                        token => ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, token),
+                        token => ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, stored, token),
                         logger,
                         code,
                         gate,
@@ -251,7 +252,7 @@ public sealed partial class TestDataSourceFormHandler(
 
     private async Task<DataSourceTestResult> ProbeAsync(
         DataSourceFormTest form, string code, string endpoint, string? spare, ResolvedCredentials? resolved,
-        string target, DataSource? storedUsed, CancellationToken ct)
+        string target, DataSource? storedUsed, DataSource? stored, CancellationToken ct)
     {
         var probe = probes.FirstOrDefault(p => p.Transport == form.Transport);
         if (probe is null)
@@ -270,7 +271,7 @@ public sealed partial class TestDataSourceFormHandler(
             await probe.ProbeAsync(spec, resolved, ct).ConfigureAwait(false);
             lockout.RecordSuccess(target);
 
-            return new DataSourceTestResult(true, null, 0);
+            return new DataSourceTestResult(true, null, await CatalogSizeAsync(form, endpoint, spare, storedUsed, stored, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -297,6 +298,42 @@ public sealed partial class TestDataSourceFormHandler(
                 logger, code, category, SafeLogException.Of(e, null, resolved?.Password.Reveal(), resolved?.UserName));
 
             return TestDataSourceConnectionHandler.Failed(category);
+        }
+    }
+
+    /// <summary>
+    /// ✎ fx-live-b64-meds AC-1: розмір каталогу — тим самим <c>DiscoverAsync</c>, що й «Test connection» збереженого джерела
+    /// (раніше форма завжди казала «0 сутностей»). Каталог читається за id збереженого джерела, тож лише коли форма не
+    /// змінила ціль, каталог, режим входу й пароль; інакше (нове чи змінене джерело) каталог невідомий — 0, як і було.
+    /// </summary>
+    private async Task<int> CatalogSizeAsync(
+        DataSourceFormTest form, string endpoint, string? spare, DataSource? storedUsed, DataSource? stored, CancellationToken ct)
+    {
+        var adapter = adapters?.FirstOrDefault(a => a.Transport == form.Transport);
+        var unchanged = adapter is not null
+                        && stored is not null
+                        && stored.Transport == form.Transport
+                        && stored.AuthMode == form.AuthMode
+                        && (form.AuthMode == SourceAuthMode.Windows || storedUsed is not null)
+                        && string.Equals(
+                            string.IsNullOrWhiteSpace(stored.Catalog) ? null : stored.Catalog.Trim(),
+                            string.IsNullOrWhiteSpace(form.Catalog) ? null : form.Catalog.Trim(),
+                            StringComparison.Ordinal)
+                        && DataSourceAddress.SameTarget(
+                            stored.Transport, stored.Endpoint, stored.SecondaryEndpoint, form.Transport, endpoint, spare);
+        if (!unchanged)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return (await adapter!.DiscoverAsync(stored!.Id, ct).ConfigureAwait(false)).Count;
+        }
+        catch (SourceNotConfiguredException)
+        {
+            // Каталогу в джерела немає (AC-2 збереженого): з'єднання вже перевірено, розмір — 0.
+            return 0;
         }
     }
 

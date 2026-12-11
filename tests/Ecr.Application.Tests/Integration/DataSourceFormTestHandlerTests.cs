@@ -209,6 +209,33 @@ public sealed class DataSourceFormTestHandlerTests
         Assert.Equal(SourceAuthMode.UserPassword, source.AuthMode);
     }
 
+    /// <summary>✎ fx-live-b64-meds AC-1: форма незміненого джерела показує той самий розмір каталогу, що «Test connection» збереженого.</summary>
+    [Fact]
+    public async Task AC1_форма_незміненого_джерела_дає_той_самий_розмір_каталогу_що_збережене()
+    {
+        Windows();
+        var catalog = Enumerable.Range(0, 7).Select(i => new SourceEntityDescriptor("E" + i, null, null, null, null)).ToList();
+        var adapter = Substitute.For<IExternalDataSource>();
+        adapter.Transport.Returns(ExternalTransport.Sql);
+        adapter.DiscoverAsync(5, Arg.Any<CancellationToken>()).Returns(catalog);
+        var byId = new TestDataSourceConnectionHandler(
+            _store, [adapter], new SourceProbeGate(), _access, _audit, _user, _clock,
+            Substitute.For<ILogger<TestDataSourceConnectionHandler>>());
+        var handler = new TestDataSourceFormHandler(
+            _store, [_probe],
+            new SaveDataSourceHandler(_store, Substitute.For<ISecretProvider>(), _access, _uow, _audit, _user, _clock),
+            new SourceProbeGate(), _lockout, _access, _audit, _user, _clock,
+            Substitute.For<ILogger<TestDataSourceFormHandler>>(), _resolver, adapters: [adapter]);
+
+        var saved = await byId.HandleAsync(5, default);
+        var form = await handler.HandleAsync(Form(5, ExternalTransport.Sql, SqlEndpoint, SourceAuthMode.Windows, null, null), default);
+        var moved = await handler.HandleAsync(Form(5, ExternalTransport.Sql, "Server=other;Database=Vol", SourceAuthMode.Windows, null, null), default);
+
+        Assert.Equal(7, saved.Entities);
+        Assert.Equal(saved.Entities, form.Entities);
+        Assert.Equal(0, moved.Entities);
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     private static Dictionary<string, string> Name() => new() { ["en"] = "S" };

@@ -31,6 +31,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import {
   createCalcSubjectStream,
+  getCalcSubjectPipeline,
   getCalcSubjectStream,
   previewSourceView,
   streamKeys,
@@ -43,7 +44,7 @@ import {
 import { RuleListEditor } from './RuleListEditor';
 import { UnpackRuleEditor } from './UnpackRuleEditor';
 import { ViewColumnsEditor } from './ViewColumnsEditor';
-import { GRAINS, describeCron, emptyStream, isNotStream } from './streamModel';
+import { GRAINS, describeCron, emptyStream, isEmptyChain, isNotStream } from './streamModel';
 
 const PreviewRows = 20;
 
@@ -571,10 +572,16 @@ export function StreamEditor({
   readonly draft?: CalcSubjectStream | undefined;
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
 }): JSX.Element {
+  const chain = useQuery({
+    queryKey: streamKeys.pipeline(streamId ?? 0),
+    queryFn: () => getCalcSubjectPipeline(streamId ?? 0),
+    enabled: streamId !== null,
+  });
   const stream = useQuery({
     queryKey: streamKeys.stream(streamId ?? 0),
     queryFn: () => getCalcSubjectStream(streamId ?? 0),
-    enabled: streamId !== null,
+    // ✎ fx-live-b64-meds AC-2: не-потік (порожній ланцюг) не питає /stream — 404 у консолі; ланцюг спільний із вкладкою «Ланцюг» (кеш).
+    enabled: streamId !== null && (chain.isSuccess ? !isEmptyChain(chain.data) : chain.isError),
     // ⚠ Фонове перечитування посеред редагування не має підміняти введене: форма береться з сервера один раз і після збереження.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -594,6 +601,12 @@ export function StreamEditor({
         onSaved={saved}
         onCancel={onCancel}
       />
+    );
+  if (chain.isSuccess && isEmptyChain(chain.data))
+    return (
+      <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
+        {t('extcalc.notStream.text')}
+      </Alert>
     );
   if (stream.isPending) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
   if (isNotStream(stream.error))
