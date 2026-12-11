@@ -686,7 +686,9 @@ public sealed class CalcSubjectStore(
            join d in db.DataSources.AsNoTracking() on s.DataSourceId equals d.Id
            join m0 in db.Methodologies.AsNoTracking() on s.MethodologyId equals (int?)m0.Id into ms
            from m in ms.DefaultIfEmpty()
-           select new SubjectRow(s, d.Code, d.Transport, m != null ? m.Code : string.Empty);
+           select new SubjectRow(
+               s, d.Code, d.Transport, m != null ? m.Code : string.Empty,
+               db.CalcSubjects.Any(b => s.Code == b.Code + CalcSubject.ShadowSuffix));
 
     private static CalcSubjectInfo Info(SubjectRow row)
         => new(
@@ -706,6 +708,7 @@ public sealed class CalcSubjectStore(
             row.Subject.IsActive)
         {
             SourceEntityId = row.Subject.SourceEntityId,
+            IsShadow = row.IsShadow,
         };
 
     private static CalcSubjectPeriodInfo Info(CalcSubjectPeriod p)
@@ -713,5 +716,5 @@ public sealed class CalcSubjectStore(
             p.CompositionStamp);
 
     private sealed record SubjectRow(
-        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode);
+        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode, bool IsShadow);
 }

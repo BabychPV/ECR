@@ -268,6 +268,11 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
             patch({ query: value.trim() === '' ? null : value });
           }}
         />
+        {draft.queryOverridden === true && (
+          <Alert color="statusWarning" data-testid="extcalc-query-overridden">
+            {t('extcalc.ed.queryOverridden', { code: draft.code })}
+          </Alert>
+        )}
         <Group>
           <Button
             size="xs"

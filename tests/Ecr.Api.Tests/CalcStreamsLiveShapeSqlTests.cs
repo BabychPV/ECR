@@ -111,6 +111,10 @@ public sealed partial class CalcStreamsLiveShapeSqlTests(SqlServerFixture sql)
                 Assert.False(await db.CalculationResults.AnyAsync(r => r.CalcSubjectId == legacy.Id));
             }
 
+            // ✎ огляд #1118 MED: тіньовий INT_SG_PI має результати, але НЕ потрапляє ні у звітну вʼюху факелів, ні в експорт,
+            // ні в рядки rpt.v_CalcSubjectRow, ні у вʼюху rpt.cs_, ні в перелік джерел звітних наборів; сусід INT_FG — потрапляє.
+            await AssertShadowHiddenAsync(f, ids["INT_SG"], ids["INT_FG"]);
+
             // AC-2: повторний синк нічого не видаляє (ручні й добові події — у тому самому запиті звірки); зникла ручна подія —
             // видаляється, її відкритий місяць знову в черзі.
             var shadow = ids["INT_SG"];
@@ -130,6 +134,46 @@ public sealed partial class CalcStreamsLiveShapeSqlTests(SqlServerFixture sql)
     private static readonly string[] OtherViews = ["Daily_V", "Tox_V", "Tox_Limit_t_V", "Tox_Limit_gs_V"];
     private static readonly string[] EntityViews = ["Evt_Auto_V", "Daily_V", "Tox_V", "Tox_Limit_t_V", "Tox_Limit_gs_V"];
     private static readonly string[] StreamNames = ["INT_SG", "INT_FG", "INT_FG_N2", "CONT_SG", "CONT_FG", "TOX", "TOX_LIMIT_T", "TOX_LIMIT_GS"];
+
+    private async Task AssertShadowHiddenAsync(Fixture f, int shadowId, int neighbourId)
+    {
+        await using var db = f.Builder.CreateContext();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        Assert.True((await store.FindAsync(shadowId, default))!.IsShadow);
+        Assert.False((await store.FindAsync(neighbourId, default))!.IsShadow);
+        Assert.True(await db.CalculationResults.AnyAsync(r => r.CalcSubjectId == shadowId));   // результати тіні є — сховано саме звітом
+
+        foreach (var period in new[] { 202610, 202611 })
+        {
+            var export = await store.ReadExportAsync(period, null, 10_000, default);
+            Assert.DoesNotContain(export, r => r.SubjectCode == f.Code("INT_SG") + "_PI");
+            Assert.Empty(await store.ReadExportAsync(period, shadowId, 10_000, default));
+            Assert.Contains(export, r => r.SubjectCode == f.Code("INT_FG"));
+        }
+
+        Assert.Equal((0, true, 0, true), (
+            await CountAsync($"SELECT COUNT(*) FROM rpt.v_FlaringResults WHERE CalcSubjectId = {shadowId}"),
+            await CountAsync($"SELECT COUNT(*) FROM rpt.v_FlaringResults WHERE CalcSubjectId = {neighbourId}") > 0,
+            await CountAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {shadowId}"),
+            await CountAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {neighbourId}") > 0));
+        Assert.Equal((0, 1), (
+            await CountAsync($"SELECT COUNT(*) FROM sys.views WHERE [object_id] = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_SafeViewName(N'cs_{f.Code("INT_SG")}_PI')))"),
+            await CountAsync($"SELECT COUNT(*) FROM sys.views WHERE [object_id] = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_SafeViewName(N'cs_{f.Code("INT_FG")}')))")));
+
+        var datasets = new ReportDatasetStore(db);
+        var listed = (await datasets.CalcSubjectsAsync(default)).Select(s => s.Code).ToList();
+        Assert.DoesNotContain(f.Code("INT_SG") + "_PI", listed);
+        Assert.Contains(f.Code("INT_FG"), listed);
+        Assert.Empty(await datasets.CalcSubjectDetailsAsync([f.Code("INT_SG") + "_PI"], default));
+    }
+
+    private async Task<int> CountAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(text, connection);
+        return (int)(await command.ExecuteScalarAsync())!;
+    }
 
     private const string LegacyQuery = "SELECT 1 AS EFID WHERE @PeriodStart < @PeriodEnd";
 

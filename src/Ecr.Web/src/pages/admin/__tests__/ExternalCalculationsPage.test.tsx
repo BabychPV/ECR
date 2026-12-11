@@ -220,6 +220,22 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(query.getAttribute('aria-invalid')).toBe('true');
   });
 
+  // ✎ огляд #1118 LOW-3: перевизначення запиту налаштуваннями сервера видно біля поля; без нього — підказки немає.
+  it('запит, перевизначений налаштуваннями сервера: попередження біля поля з кодом потоку', async () => {
+    serve({ streamOverride: { query: 'SELECT 1', queryOverridden: true } });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const hint = await screen.findByTestId('extcalc-query-overridden');
+    expect(hint.textContent).toContain('Sql:CalcSubject:' + Subject.code);
+    cleanup();
+    serve();
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    await screen.findByLabelText(Catalog['extcalc.ed.query']!, { exact: false });
+    expect(screen.queryByTestId('extcalc-query-overridden')).toBeNull();
+  });
+
   it('«Новий потік»: порожній редактор, «Зберегти» вимкнена з поясненням', async () => {
     serve();
     await loadCatalog('en', 'private');

@@ -86,6 +86,9 @@ BEGIN
 
     SET @why = CASE
         WHEN @code IS NULL OR @code = N'' THEN N'code is empty'
+        -- ✎ огляд #1118 MED: X_PI поруч із X — тіньовий потік (поза звітами й погодженням); каталог не займає цей код сам.
+        WHEN RIGHT(@code, 3) = N'_PI' AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code + N'_PI' = @code)
+             THEN CONCAT(N'code ', @code, N' is reserved for the PI shadow of ', LEFT(@code, LEN(@code) - 3))
         WHEN @ds IS NULL THEN N'data source not found'
         WHEN @ent IS NULL THEN N'source entity not found in the data source'
         WHEN @mcode IS NOT NULL AND @met IS NULL THEN CONCAT(N'methodology ', @mcode, N' not found')

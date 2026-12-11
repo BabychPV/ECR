@@ -37336,6 +37336,11 @@ export interface components {
             projects: components["schemas"]["CalcSubjectProjectLinkDto"][];
             /** @description Запит рядків потоку: один SELECT з межами `@PeriodStart`/`@PeriodEnd`, зберігається в `calc.CalcSubject.SourceQuery`; `null` — типовий запит вʼюхи (fx-calc-streams-live AC-1). */
             query?: null | string;
+            /**
+             * @description Лише читання: запит перевизначено ключем налаштувань сервера `Sql:CalcSubject:&lt;код&gt;` — синк читає його, а не `Query` (огляд #1118 LOW-3).
+             * @default false
+             */
+            queryOverridden: boolean;
             /** @description Колонка часу діапазону. */
             rangeColumn: null | string;
             /** @description Правила методології. */

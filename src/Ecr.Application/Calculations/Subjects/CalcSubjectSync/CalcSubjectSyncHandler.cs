@@ -1,6 +1,7 @@
 // src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectSyncHandler.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -73,7 +74,11 @@ public sealed class CalcSubjectSyncHandler(
     /// <summary>✎ fx-calc-streams-live-ready (AC-1): власний запит потоку читає обидві межі періоду.</summary>
     /// <param name="query">Текст запиту.</param>
     public static bool HasPeriodBounds(string query)
-        => query.Contains("@PeriodStart", StringComparison.OrdinalIgnoreCase) && query.Contains("@PeriodEnd", StringComparison.OrdinalIgnoreCase);
+    {
+        // ✎ огляд #1118 LOW-1: той самий розбір, що й в адаптера (SqlTextScanner) — @PeriodStart у коментарі чи літералі не рахується.
+        var names = SqlTextScanner.Parameters(query).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return names.Contains("PeriodStart") && names.Contains("PeriodEnd");
+    }
 
     /// <summary>Ціль злиття задачі синку.</summary>
     /// <param name="subjectId">Потік.</param>

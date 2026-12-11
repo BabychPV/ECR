@@ -26,4 +26,13 @@ public interface IExternalEventIdSource
     /// <param name="rangeColumn">Колонка часу.</param>
     /// <param name="modifiedColumn">Колонка водяного знаку; <c>null</c> — без фільтра зміни.</param>
     public string ViewQuery(string view, string rangeColumn, string? modifiedColumn);
+
+    /// <summary>
+    /// ✎ integ-calc-streams-live (огляд #1118 LOW-3): чи перевизначено запит ключем налаштувань сервера (для потоку —
+    /// <c>Sql:CalcSubject:&lt;код&gt;</c>); тоді адаптер читає його, а не запит із визначення потоку. Типово — ні.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="queryKey">Ключ налаштувань.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(false);
 }

@@ -197,6 +197,12 @@ public sealed record CalcSubjectInfo(
 {
     /// <summary>✎ integ-calc-pi-1: потік — сутність джерела; <c>null</c> — суб'єкт із запитом на кожен прогін (як раніше).</summary>
     public int? SourceEntityId { get; init; }
+
+    /// <summary>
+    /// ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік <c>X_PI</c> поруч із суб'єктом <c>X</c>
+    /// (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowSuffix"/>) — не погоджується й не йде у звіти.
+    /// </summary>
+    public bool IsShadow { get; init; }
 }
 
 /// <summary>

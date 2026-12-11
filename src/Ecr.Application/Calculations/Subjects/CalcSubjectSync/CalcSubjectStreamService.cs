@@ -41,6 +41,12 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Ключ: конфігурація потоку неправильна.</summary>
     public const string InvalidKey = "err.ECR-CALC-0422.calcSubjectStreamInvalid";
 
+    /// <summary>
+    /// ✎ огляд #1118 LOW-3: ключ читання при перевірці конфігурації — свідомо НЕ <c>Sql:CalcSubject:&lt;код&gt;</c>, щоб
+    /// перевизначення з налаштувань сервера не підмінило збережуваний запит. Налаштуванням цей ключ не задається.
+    /// </summary>
+    public const string ValidateQueryKey = "Sql:CalcSubjectStreamValidate";
+
     /// <summary>Ключ: код зайнятий.</summary>
     public const string CodeTakenKey = "err.ECR-CALC-0409.calcSubjectCodeTaken";
 
@@ -50,7 +56,7 @@ public sealed class CalcSubjectStreamService(
     public async Task<CalcSubjectStreamDto> GetAsync(int id, CancellationToken ct)
     {
         _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
-        return await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        return await WithOverrideAsync(await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id), ct).ConfigureAwait(false);
     }
 
     /// <summary>Створює потік.</summary>
@@ -63,7 +69,7 @@ public sealed class CalcSubjectStreamService(
         var id = await admin.SaveAsync(null, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
         await RefreshViewAsync(id, ct).ConfigureAwait(false);
-        return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
+        return await WithOverrideAsync((await admin.LoadAsync(id, ct).ConfigureAwait(false))!, ct).ConfigureAwait(false);
     }
 
     /// <summary>Змінює потік цілком.</summary>
@@ -78,7 +84,7 @@ public sealed class CalcSubjectStreamService(
         await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
         await RefreshViewAsync(id, ct).ConfigureAwait(false);
-        return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
+        return await WithOverrideAsync((await admin.LoadAsync(id, ct).ConfigureAwait(false))!, ct).ConfigureAwait(false);
     }
 
     /// <summary>Ставить синк потоку: 202 з <c>jobId</c>.</summary>
@@ -239,9 +245,20 @@ public sealed class CalcSubjectStreamService(
         var fallback = string.IsNullOrWhiteSpace(config.Query)
             ? ids.ViewQuery(view, config.RangeColumn ?? ids.DefaultRangeColumn, null)
             : config.Query.Trim();
+        // ✎ огляд #1118 LOW-3: перевіряється ЗБЕРЕЖУВАНИЙ запит, а не перевизначення Sql:CalcSubject:<код> з налаштувань сервера.
         return await table
-            .ReadTableAsync(config.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + config.Code.Trim(), fallback, parameters, PreviewRows, ct)
+            .ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>✎ огляд #1118 LOW-3: позначка «запит перевизначено налаштуваннями сервера» для екрана.</summary>
+    private async Task<CalcSubjectStreamDto> WithOverrideAsync(CalcSubjectStreamDto dto, CancellationToken ct)
+    {
+        var view = await admin.FindViewAsync(dto.DataSourceId, dto.SourceEntityId, ct).ConfigureAwait(false);
+        var ids = view is { } found ? eventIds.FirstOrDefault(t => t.Transport == found.Transport) : null;
+        var overridden = ids is not null
+                         && await ids.HasQueryOverrideAsync(dto.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + dto.Code, ct).ConfigureAwait(false);
+        return dto with { QueryOverridden = overridden };
     }
 
     /// <summary>Перевіряє конфігурацію: обовʼязкове, довідки, cron, колонки — на перших рядках вʼюхи.</summary>
@@ -435,6 +452,7 @@ public sealed class CalcSubjectStreamService(
 /// <param name="ViewColumns">Колонки вигляду.</param>
 /// <param name="Projects">Звʼязки з проєктами.</param>
 /// <param name="Query">Запит рядків потоку: один SELECT з межами <c>@PeriodStart</c>/<c>@PeriodEnd</c>, зберігається в <c>calc.CalcSubject.SourceQuery</c>; <c>null</c> — типовий запит вʼюхи (fx-calc-streams-live AC-1).</param>
+/// <param name="QueryOverridden">Лише читання: запит перевизначено ключем налаштувань сервера <c>Sql:CalcSubject:&lt;код&gt;</c> — синк читає його, а не <c>Query</c> (огляд #1118 LOW-3).</param>
 public sealed record CalcSubjectStreamDto(
     int? Id,
     string Code,
@@ -462,7 +480,8 @@ public sealed record CalcSubjectStreamDto(
     IReadOnlyList<CalcSubjectPermitRuleDto> PermitRules,
     IReadOnlyList<CalcSubjectViewColumnDto> ViewColumns,
     IReadOnlyList<CalcSubjectProjectLinkDto> Projects,
-    string? Query = null);
+    string? Query = null,
+    bool QueryOverridden = false);
 
 /// <summary>Слот.</summary>
 /// <param name="Name">Ім'я.</param>

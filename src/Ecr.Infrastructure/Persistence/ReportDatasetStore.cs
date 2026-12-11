@@ -545,7 +545,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     public async Task<IReadOnlyList<DatasetCalcSubject>> CalcSubjectsAsync(CancellationToken ct)
     {
         // Потоків розрахунку — одиниці й десятки; стеля лише від некерованого переліку.
-        var subjects = await db.CalcSubjects.AsNoTracking().OrderBy(s => s.Code).Take(MaxCalcSubjects).ToListAsync(ct).ConfigureAwait(false);
+        var subjects = await NotShadow().OrderBy(s => s.Code).Take(MaxCalcSubjects).ToListAsync(ct).ConfigureAwait(false);
         return await ToDatasetSubjectsAsync(subjects, ct).ConfigureAwait(false);
     }
 
@@ -559,7 +559,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             return [];
         }
 
-        var subjects = await db.CalcSubjects.AsNoTracking().Where(s => wanted.Contains(s.Code)).ToListAsync(ct).ConfigureAwait(false);
+        var subjects = await NotShadow().Where(s => wanted.Contains(s.Code)).ToListAsync(ct).ConfigureAwait(false);
         var ids = subjects.Select(s => s.Id).ToList();
         var columns = await db.CalcSubjectViewColumns.AsNoTracking().Where(c => ids.Contains(c.CalcSubjectId))
             .OrderBy(c => c.CalcSubjectId).ThenBy(c => c.Ordinal).ToListAsync(ct).ConfigureAwait(false);
@@ -568,6 +568,14 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             d,
             [.. columns.Where(c => c.CalcSubjectId == s.Id).Select(c => new DatasetCalcSubjectColumn(c.ColumnName, c.Kind.ToString(), c.SourceName))]))];
     }
+
+    /// <summary>
+    /// ✎ integ-calc-streams-live (огляд #1118 MED): потоки без тіньових <c>X_PI</c> (поруч суб'єкт <c>X</c>) — тінь лише для
+    /// звірки паритету, вʼюхи <c>rpt.cs_</c> не має і джерелом звітного набору бути не може.
+    /// </summary>
+    private IQueryable<Domain.Entities.Calculations.CalcSubject> NotShadow()
+        => db.CalcSubjects.AsNoTracking()
+            .Where(s => !db.CalcSubjects.Any(b => s.Code == b.Code + Domain.Entities.Calculations.CalcSubject.ShadowSuffix));
 
     private async Task<List<DatasetCalcSubject>> ToDatasetSubjectsAsync(List<Domain.Entities.Calculations.CalcSubject> subjects, CancellationToken ct)
     {

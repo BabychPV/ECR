@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Data.Odbc;
 using System.Text;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 
 namespace Ecr.Adapters.PiAf;
@@ -34,6 +35,14 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
 
     /// <inheritdoc />
     public string DefaultRangeColumn => StartTimeColumn;
+
+    /// <inheritdoc />
+    public async Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(queryKey);
+        return await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false) is { } source
+               && ConfiguredQuery(settings, source.Code, queryKey) is not null;
+    }
 
     /// <inheritdoc />
     public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
@@ -140,44 +149,23 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         var lookup = new Dictionary<string, object?>(parameters, StringComparer.OrdinalIgnoreCase);
         var result = new StringBuilder(text.Length);
         var values = new List<object?>();
-        var i = 0;
-        while (i < text.Length)
+        var at = 0;
+        foreach (var (start, end, name) in SqlTextScanner.Parameters(text))
         {
-            var skip = SkipQuoted(text, i);
-            if (skip > i)
+            if (!lookup.TryGetValue(name, out var value))
             {
-                result.Append(text, i, skip - i);
-                i = skip;
-                continue;
+                throw new BusinessRuleException(
+                    IExternalDataSource.QueryRefusedCode,
+                    $"Запит має параметр @{name}, якого не передано.",
+                    new Dictionary<string, object?> { ["messageKey"] = ParameterMissingKey, ["parameter"] = name });
             }
 
-            if (text[i] == '@' && i + 1 < text.Length && (char.IsLetter(text[i + 1]) || text[i + 1] == '_'))
-            {
-                var end = i + 1;
-                while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '_'))
-                {
-                    end++;
-                }
-
-                var name = text[(i + 1)..end];
-                if (!lookup.TryGetValue(name, out var value))
-                {
-                    throw new BusinessRuleException(
-                        IExternalDataSource.QueryRefusedCode,
-                        $"Запит має параметр @{name}, якого не передано.",
-                        new Dictionary<string, object?> { ["messageKey"] = ParameterMissingKey, ["parameter"] = name });
-                }
-
-                values.Add(value);
-                result.Append('?');
-                i = end;
-                continue;
-            }
-
-            result.Append(text[i]);
-            i++;
+            values.Add(value);
+            result.Append(text, at, start - at).Append('?');
+            at = end;
         }
 
+        result.Append(text, at, text.Length - at);
         return (result.ToString(), values);
     }
 
@@ -203,48 +191,8 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         return result.ToString();
     }
 
-    /// <summary>Кінець літералу <c>'…'</c>, імені <c>[…]</c>/<c>"…"</c> чи коментаря, що починається в <paramref name="i"/>; інакше <paramref name="i"/>.</summary>
-    private static int SkipQuoted(string text, int i)
-    {
-        var c = text[i];
-        if (c == '-' && i + 1 < text.Length && text[i + 1] == '-')
-        {
-            var end = text.IndexOf('\n', i);
-            return end < 0 ? text.Length : end + 1;
-        }
-
-        if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
-        {
-            var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
-            return end < 0 ? text.Length : end + 2;
-        }
-
-        var close = c switch { '\'' => '\'', '[' => ']', '"' => '"', _ => '\0' };
-        if (close == '\0')
-        {
-            return i;
-        }
-
-        var j = i + 1;
-        while (j < text.Length)
-        {
-            if (text[j] == close)
-            {
-                // Подвоєний закривач — екранування.
-                if (j + 1 < text.Length && text[j + 1] == close)
-                {
-                    j += 2;
-                    continue;
-                }
-
-                return j + 1;
-            }
-
-            j++;
-        }
-
-        return text.Length;
-    }
+    /// <summary>Кінець літералу, імені чи коментаря — спільний розбір <see cref="SqlTextScanner"/>.</summary>
+    private static int SkipQuoted(string text, int i) => SqlTextScanner.SkipQuoted(text, i);
 
     private static OdbcParameter Parameter(int index, object? value)
     {

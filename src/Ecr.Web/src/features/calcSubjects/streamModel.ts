@@ -38,6 +38,7 @@ export function emptyStream(): CalcSubjectStream {
     permitTypeCode: null,
     projects: [],
     query: null,
+    queryOverridden: false,
     rangeColumn: null,
     rowMethodologies: [],
     scheduleCron: null,

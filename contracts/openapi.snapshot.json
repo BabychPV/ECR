@@ -2646,6 +2646,11 @@
               "string"
             ]
           },
+          "queryOverridden": {
+            "default": false,
+            "description": "Лише читання: запит перевизначено ключем налаштувань сервера `Sql:CalcSubject:&lt;код&gt;` — синк читає його, а не `Query` (огляд #1118 LOW-3).",
+            "type": "boolean"
+          },
           "rangeColumn": {
             "description": "Колонка часу діапазону.",
             "type": [

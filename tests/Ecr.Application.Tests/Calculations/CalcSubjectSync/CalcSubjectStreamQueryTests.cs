@@ -37,7 +37,7 @@ public sealed class CalcSubjectStreamQueryTests
         await service.CreateAsync(Config(Query), default);
 
         var call = Assert.Single(view.Calls);
-        Assert.Equal((RunCalcSubjectHandler.QueryKeyPrefix + "S_A", Query), (call.QueryKey, call.Fallback));
+        Assert.Equal((CalcSubjectStreamService.ValidateQueryKey, Query), (call.QueryKey, call.Fallback));
         Assert.Equal(CalcSubjectSyncHandler.NoWatermark, call.Parameters["Modified"]);
         await admin.Received(1).SaveAsync(null, Arg.Is<CalcSubjectStreamDto>(c => c.Query == Query), Arg.Any<CancellationToken>());
     }
@@ -83,6 +83,51 @@ public sealed class CalcSubjectStreamQueryTests
         Assert.Equal("VIEW V", Assert.Single(view.Calls).Fallback);
     }
 
+    /// <summary>✎ огляд #1118 LOW-3: перевизначення з налаштувань сервера позначено для екрана й не підміняє перевірку.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-LOW-3")]
+    public async Task Перевизначений_налаштуваннями_запит_позначено_а_перевіряється_збережуваний()
+    {
+        var (service, _, view) = Create();
+        view.Overrides.Add(RunCalcSubjectHandler.QueryKeyPrefix + "S_A");
+
+        var saved = await service.CreateAsync(Config(Query), default);
+
+        Assert.True(saved.QueryOverridden);
+        Assert.Equal((CalcSubjectStreamService.ValidateQueryKey, Query), (Assert.Single(view.Calls).QueryKey, view.Calls[0].Fallback));
+        view.Overrides.Clear();
+        Assert.False((await service.GetAsync(11, default)).QueryOverridden);
+    }
+
+    /// <summary>✎ огляд #1118 LOW-1: межі періоду рахуються лише як параметри — не в коментарі, літералі чи імені в дужках.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-LOW-1")]
+    [InlineData("SELECT ID AS EFID FROM V WHERE StartTime >= @PeriodStart AND StartTime < @periodend", true)]
+    [InlineData("SELECT ID AS EFID FROM V -- @PeriodStart @PeriodEnd", false)]
+    [InlineData("SELECT ID AS EFID FROM V /* @PeriodStart */ WHERE StartTime < @PeriodEnd", false)]
+    [InlineData("SELECT ID AS EFID, N'@PeriodStart' AS x FROM V WHERE StartTime < @PeriodEnd", false)]
+    [InlineData("SELECT [@PeriodStart], ID AS EFID FROM V WHERE StartTime < @PeriodEnd", false)]
+    [InlineData("SELECT ID AS EFID FROM V WHERE StartTime >= @PeriodStartX AND StartTime < @PeriodEnd", false)]
+    public void Межі_періоду_рахуються_лише_як_параметри_запиту(string query, bool expected)
+        => Assert.Equal(expected, CalcSubjectSyncHandler.HasPeriodBounds(query));
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-LOW-1")]
+    public async Task Межі_лише_в_коментарі_відхиляються_при_збереженні()
+    {
+        var (service, admin, view) = Create();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => service.CreateAsync(Config("SELECT ID AS EFID, StartTime, Modified FROM V -- WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"), default));
+
+        Assert.Equal("query", error.Details!["field"]);
+        Assert.Empty(view.Calls);
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+    }
+
     private static CalcSubjectStreamDto Config(string? query)
         => new(
             null, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
@@ -99,7 +144,7 @@ public sealed class CalcSubjectStreamQueryTests
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectStreamService.ManagePermission).Build());
+            .Returns(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectStreamService.ManagePermission).Permission(CalcSubjectService.ViewPermission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
         var clock = Substitute.For<IClock>();
@@ -132,5 +177,9 @@ public sealed class CalcSubjectStreamQueryTests
         }
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "VIEW " + view;
+
+        public HashSet<string> Overrides { get; } = new(StringComparer.Ordinal);
+
+        public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(Overrides.Contains(queryKey));
     }
 }
