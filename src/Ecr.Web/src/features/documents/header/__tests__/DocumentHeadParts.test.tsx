@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
@@ -85,6 +86,48 @@ describe('чип місяця і легенда — та сама палітра
   });
 });
 
+describe('легенда — popup на місяці (fx-dochead-legend-popup)', () => {
+  it('hover на місяці показує легенду зі статусом цього місяця виділеним; aria-describedby; Esc закриває', async () => {
+    show(<MonthStrip months={Months} selected={202602} onSelect={() => undefined} />);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    const march = screen.getByTestId('document-month-strip').querySelectorAll('button')[2]!;
+    await userEvent.hover(march);
+    const popup = await screen.findByRole('tooltip');
+    expect(popup.querySelectorAll('[data-legend-state]')).toHaveLength(4);
+    const active = popup.querySelectorAll('[data-active="true"]');
+    expect(active).toHaveLength(1);
+    expect(active[0]!.getAttribute('data-legend-state')).toBe('Rejected');
+    expect(march.getAttribute('aria-describedby')).toBe(popup.id);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  });
+
+  it('клік мишею на місяці закриває легенду, і вона не лишається, поки вказівник на місяці; відведення — теж закриває', async () => {
+    const onSelect = vi.fn();
+    show(<MonthStrip months={Months} selected={null} onSelect={onSelect} />);
+    const april = screen.getByTestId('document-month-strip').querySelectorAll('button')[3]!;
+    await userEvent.hover(april);
+    await screen.findByTestId('document-month-legend-popup');
+    await userEvent.click(april);
+    expect(onSelect).toHaveBeenCalledWith(202604);
+    await waitFor(() => expect(screen.queryByTestId('document-month-legend-popup')).toBeNull());
+    await userEvent.unhover(april);
+    expect(screen.queryByTestId('document-month-legend-popup')).toBeNull();
+  });
+
+  it('focus (Tab) теж показує легенду, blur — закриває', async () => {
+    show(<MonthStrip months={Months} selected={null} onSelect={() => undefined} />);
+    const january = screen.getByTestId('document-month-strip').querySelectorAll('button')[0]!;
+    await userEvent.tab();
+    const popup = await screen.findByRole('tooltip');
+    expect(popup.querySelector('[data-active="true"]')?.getAttribute('data-legend-state')).toBe('Approved');
+    expect(document.activeElement).toBe(january);
+    await userEvent.click(document.body);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  });
+});
 describe('рядок «Next step»', () => {
   it('заголовок + речення; «Open issues» — лише коли проблеми є', () => {
     const { rerender } = render(

@@ -202,16 +202,6 @@
   flex: none;
 }
 
-.ecr-month-legend {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--mantine-spacing-sm);
-  margin-inline-start: auto;
-  color: var(--ecr-text);
-  font-size: var(--mantine-font-size-xs);
-}
-
 /*
  * ✎ doc-header-redesign: праворуч у ряду 3 — «Document header» (згорнута, обрізається) і кнопки інспектора в місці СТАЛОЇ
  * ширини (лічильники Issues змінюються — кнопки рухаються лише всередині місця, нічого поруч не зсувається).
@@ -227,16 +217,17 @@
   margin-inline-start: auto;
 }
 
-.ecr-head-tools-header {
-  max-width: calc(14rem * var(--ecr-fs, 1));
+.ecr-head-header-row {
+  width: 100%;
   min-width: 0;
+  text-align: start;
 }
 
-.ecr-head-tools-header:empty {
+.ecr-head-header-row:empty {
   display: none;
 }
 
-.ecr-head-tools-header h2 {
+.ecr-head-header-row h2 {
   margin: 0;
   overflow: hidden;
   font-size: var(--mantine-font-size-sm);
@@ -244,7 +235,14 @@
   white-space: nowrap;
 }
 
-.ecr-head-tools-header [data-testid='document-header-toggle'] {
+.ecr-head-header-row [data-testid='document-header-summary'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ecr-head-header-row [data-testid='document-header-toggle'] {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -265,22 +263,24 @@
   display: none;
 }
 
-/*
- * Легенда — коли поруч із «Next step» і кнопками є місце; вужче (1366 з «Document header», відкрита панель) вона йде:
- * стани місяців і так сказані словом у чипі й в aria-label кожного місяця смужки, а «Next step» важливіший.
- */
-/* ✎ fx-dochead-b63: поріг 1250 → 1450 — рішення, «Document header» і кнопки в одному рядку мають ~1430 px; на 1600 легенда
-   стискала «Document header» до «▸ D…» (легенда йде першою, вона другорядна). */
-@container doc-head (max-width: 1450px) {
-  .ecr-doc-head:has(.ecr-head-tools-header:not(:empty)) .ecr-month-legend {
-    display: none;
-  }
+/* Як випадне меню / popover застосунку (Mantine Popover dropdown): поверхня, межа, текст, радіус і тінь - токени теми, без літералів. */
+div.ecr-month-legend-popup {
+  max-width: calc(100vw - 1rem);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  color: var(--mantine-color-text);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-default);
+  box-shadow: var(--mantine-shadow-md);
 }
 
-@container doc-head (max-width: 1000px) {
-  .ecr-month-legend {
-    display: none;
-  }
+/* ✎ fx-dochead-legend-popup: легенда статусів — popup на місяці (hover / focus / tap); статус цього місяця виділено. */
+.ecr-month-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  font-size: var(--mantine-font-size-xs);
 }
 
 .ecr-month-legend-item {
@@ -288,6 +288,12 @@
   align-items: center;
   gap: calc(var(--mantine-spacing-xs) / 2);
   white-space: nowrap;
+}
+
+.ecr-month-legend-item[data-active='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ecr-idle-note {
@@ -401,30 +407,8 @@
   .ecr-head-tools {
     flex: 1 1 0;
     flex-wrap: nowrap;
-    min-width: calc(24.5rem * var(--ecr-fs, 1) + var(--mantine-spacing-sm));
+    min-width: calc(22rem * var(--ecr-fs, 1));
     max-width: max-content;
-  }
-
-  .ecr-head-tools-header {
-    flex: 0 1 auto;
-    min-width: calc(2.5rem * var(--ecr-fs, 1));
-  }
-
-  /* Тісно (1366): спершу зникає підсумок «· Area …», потім «Document header» - трикрапкою, а не обрізаним «Doc». */
-  /* Назва не стискається поруч із підсумком (інакше частка стиснення дає «Document head…» за 0.5 px нестачі); обмежена
-     лише шириною кнопки - трикрапка, коли місця немає навіть на неї. */
-  .ecr-head-tools-header [data-testid='document-header-toggle'] > span:nth-child(2) {
-    flex: 0 0 auto;
-    max-width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .ecr-head-tools-header [data-testid='document-header-summary'] {
-    flex: 0 1000 auto;
-    min-width: 0;
   }
 
   .ecr-head-tools-inspector {

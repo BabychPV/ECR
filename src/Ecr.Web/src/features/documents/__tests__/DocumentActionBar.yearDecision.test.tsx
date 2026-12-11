@@ -1143,12 +1143,12 @@ describe('шапка документа за макетом v5 (doc-header-redes
   });
   const allMonths: Months = { 1: 'Approved', 2: 'Submitted', 3: 'Rejected', 4: 'Draft', 5: 'Draft', 6: 'Draft' };
 
-  it('AC-1: меню «Month: …» немає — смужка місяців, легенда; чип і клітинка вибраного місяця — одна палітра', async () => {
+  it('AC-1: меню «Month: …» немає — смужка місяців, без постійної легенди; чип і клітинка вибраного місяця — одна палітра', async () => {
     show(allMonths, { submit: draftOpen([Mar, Apr, May, Jun]) });
     await approveButton('February 2026');
 
     expect(screen.queryByTestId('document-month-picker')).toBeNull();
-    expect(screen.getByTestId('document-month-legend')).toBeTruthy();
+    expect(screen.queryByTestId('document-month-legend')).toBeNull(); // легенда — popup на місяці, не постійний рядок
     const pressed = screen.getByTestId('document-month-strip').querySelector('[aria-pressed="true"]');
     expect(pressed?.getAttribute('data-action-month')).toBe(String(Feb));
     expect(screen.getByTestId('document-head-status').getAttribute('data-cell')).toBe(pressed?.getAttribute('data-cell'));

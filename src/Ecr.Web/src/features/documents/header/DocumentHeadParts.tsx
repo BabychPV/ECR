@@ -1,5 +1,5 @@
-import type { JSX } from 'react';
-import { Anchor, Text, UnstyledButton } from '@mantine/core';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { Anchor, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
@@ -45,35 +45,79 @@ export function MonthStrip({
   readonly selected: number | null;
   readonly onSelect: (periodKey: number) => void;
 }): JSX.Element | null {
+  // ✎ fx-dochead-legend-popup: легенда відкривається наведенням, клавіатурним фокусом (:focus-visible) і дотиком; клік мишею, відведення,
+  // blur і Esc її закривають (фокус після кліку мишею її не тримає - інакше вона виглядає постійною легендою).
+  const [open, setOpen] = useState<number | null>(null);
+  const pointerType = useRef<string>('mouse');
+  useEffect(() => {
+    if (open === null) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
 
   return (
     <div className="ecr-month-strip" role="group" aria-label={t('document.strip.label', { year })} data-testid="document-month-strip">
       {months.map((month) => (
-        <UnstyledButton
+        <Tooltip
           key={month.periodKey}
+          label={<StatusLegend active={monthCellOf(month.status)} testId="document-month-legend-popup" />}
+          opened={open === month.periodKey}
+          position="bottom-start"
+          offset={6}
+          withinPortal
+          classNames={{ tooltip: 'ecr-month-legend-popup' }}
+        >
+        <UnstyledButton
           className="ecr-month-strip-btn"
           data-cell={monthCellOf(month.status)}
           data-action-month={month.periodKey}
           data-month-status={month.status}
           aria-pressed={month.periodKey === selected}
           aria-label={t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: stateWord(month.status) })}
-          onClick={() => onSelect(month.periodKey)}
+          onPointerEnter={(event) => {
+            pointerType.current = event.pointerType;
+            setOpen(month.periodKey);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== 'touch') setOpen(null);
+          }}
+          onFocus={(event) => {
+            let keyboard = true;
+            try {
+              keyboard = event.currentTarget.matches(':focus-visible');
+            } catch {
+              keyboard = true;
+            }
+            if (keyboard) setOpen(month.periodKey);
+          }}
+          onBlur={() => setOpen(null)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setOpen(null);
+          }}
+          onClick={() => {
+            if (pointerType.current !== 'touch') setOpen(null);
+            onSelect(month.periodKey);
+          }}
         >
           {formatMonthName(month.periodKey % 100).slice(0, 3)}
         </UnstyledButton>
+        </Tooltip>
       ))}
     </div>
   );
 }
 
 /** Легенда кольорів: Draft / Submitted / Returned / Approved — та сама палітра, що в чипі й смужці. */
-export function StatusLegend(): JSX.Element {
+export function StatusLegend({ active, testId = 'document-month-legend' }: { readonly active?: string; readonly testId?: string } = {}): JSX.Element {
   return (
-    <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid="document-month-legend">
+    <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid={testId}>
       {LegendStates.map((state) => (
-        <span key={state} className="ecr-month-legend-item" data-legend-state={state}>
+        <span key={state} className="ecr-month-legend-item" data-legend-state={state} data-active={active === monthCellOf(state) ? 'true' : undefined}>
           <span className="ecr-month-swatch" data-cell={monthCellOf(state)} aria-hidden="true" />
           {stateWord(state)}
         </span>
