@@ -5895,6 +5895,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("OwnerEntityId")
                         .HasColumnType("int");
 
+                    b.Property<byte?>("ReadMethod")
+                        .HasColumnType("tinyint");
+
                     b.Property<int?>("RegistryDefId")
                         .HasColumnType("int");
 
@@ -5902,6 +5905,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint")
                         .HasDefaultValue((byte)0);
+
+                    b.Property<string>("SourceSql")
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("ValidFromAttribute")
                         .HasMaxLength(200)
@@ -5932,6 +5939,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_SE_Kind", "[Kind] BETWEEN 0 AND 7");
 
                             t.HasCheckConstraint("CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)");
+
+                            t.HasCheckConstraint("CK_SE_ReadMethod", "[ReadMethod] IS NULL OR [ReadMethod] BETWEEN 1 AND 3");
                         });
                 });
 
@@ -9800,6 +9809,59 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RegistryDefId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_SE_Registry");
+
+                    b.OwnsMany("Ecr.Domain.Entities.External.SourceEntityColumn", "Columns", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("ColumnName")
+                                .IsRequired()
+                                .HasMaxLength(256)
+                                .HasColumnType("nvarchar(256)");
+
+                            b1.Property<string>("DataType")
+                                .HasMaxLength(64)
+                                .HasColumnType("nvarchar(64)");
+
+                            b1.Property<string>("EcrName")
+                                .IsRequired()
+                                .HasMaxLength(128)
+                                .HasColumnType("nvarchar(128)");
+
+                            b1.Property<int>("Ordinal")
+                                .HasColumnType("int");
+
+                            b1.Property<byte>("Role")
+                                .HasColumnType("tinyint");
+
+                            b1.Property<int>("SourceEntityId")
+                                .HasColumnType("int");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("SourceEntityId", "ColumnName")
+                                .IsUnique()
+                                .HasDatabaseName("UQ_SEC_Column");
+
+                            b1.HasIndex("SourceEntityId", "EcrName")
+                                .IsUnique()
+                                .HasDatabaseName("UQ_SEC_EcrName");
+
+                            b1.ToTable("SourceEntityColumn", "ext", t =>
+                                {
+                                    t.HasCheckConstraint("CK_SEC_Role", "[Role] BETWEEN 1 AND 7");
+                                });
+
+                            b1.WithOwner()
+                                .HasForeignKey("SourceEntityId")
+                                .HasConstraintName("FK_SEC_SourceEntity");
+                        });
+
+                    b.Navigation("Columns");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.External.SourceEventFieldMap", b =>

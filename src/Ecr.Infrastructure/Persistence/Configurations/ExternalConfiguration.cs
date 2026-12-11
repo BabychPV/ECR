@@ -112,7 +112,7 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
             "CK_SE_ReadMethod", "[ReadMethod] IS NULL OR [ReadMethod] BETWEEN 1 AND 3"));
 
         // ⚠ Власна колекція: EF завантажує колонки разом із сутністю й замінює набір цілком (ConfigureColumns).
-        // Видалення сутності — м'яке (Deactivate), тож Restrict на FK (цикл у EcrDbContext) не заважає.
+        // FK власності — каскад (рядки колонок не живуть без сутності); цикл Restrict у EcrDbContext його не чіпає.
         builder.OwnsMany(x => x.Columns, column =>
         {
             column.ToTable("SourceEntityColumn", "ext", t => t.HasCheckConstraint(

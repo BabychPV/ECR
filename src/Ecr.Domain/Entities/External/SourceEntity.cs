@@ -204,8 +204,24 @@ public sealed class SourceEntity : Entity<int>
     /// <summary>Стеля кількості обраних колонок.</summary>
     public const int MaxColumns = 200;
 
-    /// <summary>Префікс ключа повідомлення відмови набору колонок; повний ключ — префікс + причина (<c>Key</c>, <c>Start</c>…).</summary>
-    public const string ColumnsInvalidKeyPrefix = "err.ECR-REQ-0422.sourceColumns";
+    /// <summary>
+    /// Ключ повідомлення відмови набору колонок за причиною (<c>Key</c>, <c>Start</c>…). Кожен ключ — повним літералом:
+    /// сторож <c>ErrorTitleCatalogTests</c> звіряє з сідом саме літерали.
+    /// </summary>
+    /// <param name="reason">Причина відмови.</param>
+    public static string ColumnsInvalidKey(string reason) => reason switch
+    {
+        "Method" => "err.ECR-REQ-0422.sourceColumnsMethod",
+        "Sql" => "err.ECR-REQ-0422.sourceColumnsSql",
+        "Count" => "err.ECR-REQ-0422.sourceColumnsCount",
+        "Column" => "err.ECR-REQ-0422.sourceColumnsColumn",
+        "Duplicate" => "err.ECR-REQ-0422.sourceColumnsDuplicate",
+        "ChangedAtType" => "err.ECR-REQ-0422.sourceColumnsChangedAtType",
+        "Key" => "err.ECR-REQ-0422.sourceColumnsKey",
+        "SingleRole" => "err.ECR-REQ-0422.sourceColumnsSingleRole",
+        "Start" => "err.ECR-REQ-0422.sourceColumnsStart",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Невідома причина відмови набору колонок."),
+    };
 
     private readonly List<SourceEntityColumn> _columns = [];
 
@@ -232,7 +248,7 @@ public sealed class SourceEntity : Entity<int>
     /// <param name="method">Спосіб читання.</param>
     /// <param name="sourceSql">Запит для <see cref="SourceReadMethod.Sql"/>; інакше <c>null</c>.</param>
     /// <param name="columns">Обрані колонки в порядку показу.</param>
-    /// <exception cref="DomainException"><c>ECR-REQ-0422</c> <see cref="ColumnsInvalidKeyPrefix"/> + причина.</exception>
+    /// <exception cref="DomainException"><c>ECR-REQ-0422</c> <see cref="ColumnsInvalidKey"/>.</exception>
     public void ConfigureColumns(
         SourceReadMethod method,
         string? sourceSql,
@@ -337,7 +353,7 @@ public sealed class SourceEntity : Entity<int>
             message,
             new Dictionary<string, object?>
             {
-                ["messageKey"] = ColumnsInvalidKeyPrefix + reason,
+                ["messageKey"] = ColumnsInvalidKey(reason),
                 ["reason"] = reason,
                 ["column"] = column ?? string.Empty,
                 ["max"] = MaxColumns,

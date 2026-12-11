@@ -155,7 +155,7 @@ public sealed class SourceEntityColumnsHandlerTests
         var error = await Assert.ThrowsAsync<DomainException>(() => Handler().HandleAsync(
             EntityId, new SetSourceEntityColumnsCommand(SourceReadMethod.View, null, Flare[1..]), default));
 
-        Assert.Equal(SourceEntity.ColumnsInvalidKeyPrefix + "Key", error.Details!["messageKey"]);
+        Assert.Equal(SourceEntity.ColumnsInvalidKey("Key"), error.Details!["messageKey"]);
         await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
     }
 }

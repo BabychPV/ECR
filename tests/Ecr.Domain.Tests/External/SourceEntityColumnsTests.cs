@@ -1,6 +1,7 @@
 // tests/Ecr.Domain.Tests/External/SourceEntityColumnsTests.cs
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
 using Ecr.TestKit;
 using Xunit;
@@ -117,7 +118,7 @@ public sealed class SourceEntityColumnsTests
         var error = Assert.Throws<DomainException>(() => entity.ConfigureColumns(method, sql, columns));
 
         Assert.Equal(ErrorCodes.RequestInvalid, error.ErrorCode);
-        Assert.Equal(SourceEntity.ColumnsInvalidKeyPrefix + reason, error.Details!["messageKey"]);
+        Assert.Equal("err.ECR-REQ-0422.sourceColumns" + reason, error.Details!["messageKey"]);
         Assert.Null(entity.ReadMethod);
         Assert.Empty(entity.Columns);
         Assert.Null(entity.KeyAttribute);

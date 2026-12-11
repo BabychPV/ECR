@@ -33896,6 +33896,38 @@
         ],
         "type": "object"
       },
+      "SetSourceEntityColumnsRequest": {
+        "description": "Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2).",
+        "properties": {
+          "columns": {
+            "description": "Обрані колонки в порядку показу.",
+            "items": {
+              "$ref": "#/components/schemas/SourceEntityColumnDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "readMethod": {
+            "$ref": "#/components/schemas/SourceReadMethod",
+            "description": "Спосіб читання."
+          },
+          "sql": {
+            "description": "Власний запит — лише для `Sql`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "readMethod",
+          "sql",
+          "columns"
+        ],
+        "type": "object"
+      },
       "SetSourceEntityKeyAttributeRequest": {
         "description": "Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).",
         "properties": {
@@ -34946,12 +34978,52 @@
           "Unreadable"
         ]
       },
+      "SourceEntityColumnDto": {
+        "description": "Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).",
+        "properties": {
+          "columnName": {
+            "description": "Ім'я колонки в джерелі.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Тип із метаданих; `null` — невідомий.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ecrName": {
+            "description": "Назва в ECR.",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/SourceColumnRole",
+            "description": "Роль."
+          }
+        },
+        "required": [
+          "columnName",
+          "role",
+          "ecrName"
+        ],
+        "type": "object"
+      },
       "SourceEntityDto": {
         "description": "Сутність збору у відповіді на заведення чи прив'язку.",
         "properties": {
           "code": {
             "description": "Код у джерелі.",
             "type": "string"
+          },
+          "columns": {
+            "description": "Обрані колонки з ролями; `null` — набір не задано.",
+            "items": {
+              "$ref": "#/components/schemas/SourceEntityColumnDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "dataSourceId": {
             "description": "З'єднання.",
@@ -35004,6 +35076,17 @@
               "integer"
             ]
           },
+          "readMethod": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceReadMethod",
+                "description": "Спосіб читання (integ-pi-source-wizard); `null` — наявні рядки, як раніше."
+              }
+            ]
+          },
           "registryDefId": {
             "description": "Довідник; `null` — не прив'язана.",
             "format": "int32",
@@ -35015,6 +35098,13 @@
           "sourceKind": {
             "$ref": "#/components/schemas/RegistrySourceKind",
             "description": "Хто master."
+          },
+          "sourceSql": {
+            "description": "Власний запит (лише спосіб `Sql`).",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "validFromAttribute": {
             "description": "Атрибут початку чинності; `null` — не синхронізується.",
@@ -36645,6 +36735,14 @@
           "quality"
         ],
         "type": "object"
+      },
+      "SourceReadMethod": {
+        "enum": [
+          "View",
+          "Template",
+          "Sql",
+          null
+        ]
       },
       "SplitMonthDto": {
         "description": "A month of a row that must be split between permits (j2).",
@@ -84517,6 +84615,131 @@
           }
         },
         "summary": "Запускає збір для сутності джерела. Право `Integration.Manage`.",
+        "tags": [
+          "Sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/columns": {
+      "put": {
+        "description": "⚠ Не обрані колонки не зберігаються. Рівно одна `Key` (пише й атрибут ключа), не більше однієї\n`Start`/`End`/`ChangedAt`; вʼюсі, запиту й шаблону подій потрібен `Start` — інакше\n`422 ECR-REQ-0422` (`sourceColumns*`). Запит — лише один SELECT (`querySelectOnly`). Зміна ключа, за\nяким уже є синхронізовані записи, — `422` (`keyAttributeLocked`). До джерела не звертається.",
+        "parameters": [
+          {
+            "description": "Сутність збору.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityColumnsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityColumnsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityColumnsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEntityDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).\nПраво `Integration.Manage`.",
         "tags": [
           "Sources"
         ]

@@ -29161,6 +29161,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).
+         *     Право `Integration.Manage`.
+         * @description ⚠ Не обрані колонки не зберігаються. Рівно одна `Key` (пише й атрибут ключа), не більше однієї
+         *     `Start`/`End`/`ChangedAt`; вʼюсі, запиту й шаблону подій потрібен `Start` — інакше
+         *     `422 ECR-REQ-0422` (`sourceColumns*`). Запит — лише один SELECT (`querySelectOnly`). Зміна ключа, за
+         *     яким уже є синхронізовані записи, — `422` (`keyAttributeLocked`). До джерела не звертається.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetSourceEntityColumnsRequest"];
+                    "application/json": components["schemas"]["SetSourceEntityColumnsRequest"];
+                    "text/json": components["schemas"]["SetSourceEntityColumnsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceEntityDto"];
+                        "text/json": components["schemas"]["SourceEntityDto"];
+                        "text/plain": components["schemas"]["SourceEntityDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/key-attribute": {
         parameters: {
             query?: never;
@@ -52291,6 +52379,15 @@ export interface components {
             /** @description `КОД_ДОВІДНИКА:КОД_ЗАПИСУ`, наприклад `LAND_GENERIC_EQUIPSTATUS:Running`; `null` — зняти. */
             filter: null | string;
         };
+        /** @description Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2). */
+        SetSourceEntityColumnsRequest: {
+            /** @description Обрані колонки в порядку показу. */
+            columns: null | components["schemas"]["SourceEntityColumnDto"][];
+            /** @description Спосіб читання. */
+            readMethod: components["schemas"]["SourceReadMethod"];
+            /** @description Власний запит — лише для `Sql`. */
+            sql: null | string;
+        };
         /** @description Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). */
         SetSourceEntityKeyAttributeRequest: {
             /** @description Атрибут ключа; `null` — зіставлення за `ID` AF. */
@@ -52762,10 +52859,23 @@ export interface components {
          * @enum {unknown}
          */
         SourceCredentialsState: "Ok" | "Rejected" | "Unreadable";
+        /** @description Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2). */
+        SourceEntityColumnDto: {
+            /** @description Ім'я колонки в джерелі. */
+            columnName: string;
+            /** @description Тип із метаданих; `null` — невідомий. */
+            dataType?: null | string;
+            /** @description Назва в ECR. */
+            ecrName: string;
+            /** @description Роль. */
+            role: components["schemas"]["SourceColumnRole"];
+        };
         /** @description Сутність збору у відповіді на заведення чи прив'язку. */
         SourceEntityDto: {
             /** @description Код у джерелі. */
             code: string;
+            /** @description Обрані колонки з ролями; `null` — набір не задано. */
+            columns?: null | components["schemas"]["SourceEntityColumnDto"][];
             /**
              * Format: int32
              * @description З'єднання.
@@ -52793,6 +52903,7 @@ export interface components {
              * @description Сутність-власник; `null` — без власника.
              */
             ownerEntityId?: null | number;
+            readMethod?: null | components["schemas"]["SourceReadMethod"];
             /**
              * Format: int32
              * @description Довідник; `null` — не прив'язана.
@@ -52800,6 +52911,8 @@ export interface components {
             registryDefId: null | number;
             /** @description Хто master. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
+            /** @description Власний запит (лише спосіб `Sql`). */
+            sourceSql?: null | string;
             /** @description Атрибут початку чинності; `null` — не синхронізується. */
             validFromAttribute: null | string;
             /** @description Атрибут кінця чинності; `null` — не синхронізується. */
@@ -53557,6 +53670,8 @@ export interface components {
             /** @description Текстове значення для нечислових атрибутів. */
             valueString: null | string;
         };
+        /** @enum {unknown} */
+        SourceReadMethod: "View" | "Template" | "Sql" | null;
         /** @description A month of a row that must be split between permits (j2). */
         SplitMonthDto: {
             /** @description The month cells of the row: current total and the entered parts (pre-fill of the split dialog). */
