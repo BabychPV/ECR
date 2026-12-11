@@ -366,7 +366,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         {
             var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), f.Documents);
             var current = await store.CompositionStampsAsync(f.SubjectId, [209704, 209705], default);
-            await LegacyAsync(f, 209704, "s2" + current[209704][16..] + new string('0', 14), new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            await LegacyAsync(f, 209704, "s2" + current[209704][18..] + new string('0', 16), new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             await LegacyAsync(f, 209705, "s2" + new string('0', 62), new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         }
 

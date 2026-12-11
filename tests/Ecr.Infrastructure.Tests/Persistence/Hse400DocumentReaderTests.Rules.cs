@@ -136,9 +136,13 @@ public sealed partial class Hse400DocumentReaderTests
     /// <summary>
     /// ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документа-джерела за місяць (для штампа розрахунку-суб'єкта)
     /// — за будь-якого стану-воріт (тут <c>Any</c>): затверджений січень дає частини січня, лютий — ні; затверджена КОПІЯ аркуша
-    /// не рахується; повернення в роботу прибирає; чужий проєкт — нічого.
+    /// не рахується; затвердження аркуша без таблиць-потоків (DOCVALUE його не читає) не рахується; повернення в роботу прибирає;
+    /// чужий проєкт — нічого.
     /// </summary>
-    /// <remarks>Мутація: у <c>ApprovedPartsAsync</c> не фільтрувати проєкт документа — рядок «чужий проєкт» червоний.</remarks>
+    /// <remarks>
+    /// Мутації: у <c>ApprovedPartsAsync</c> не фільтрувати проєкт документа — рядок «чужий проєкт» червоний; прибрати фільтр
+    /// таблиць-потоків (огляд #1115 LOW) — січень дає 2 частини (і таблиця не-потоку) і березень зі стороннім аркушем, червоний.
+    /// </remarks>
     [Fact]
     [Trait("Requirement", "fx-calc-subject-approve-trigger-AC-1")]
     public async Task Затверджені_частини_документа_джерела_за_місяць()
@@ -149,9 +153,20 @@ public sealed partial class Hse400DocumentReaderTests
         var january = await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 1, DateTime.UtcNow, DateTime.UtcNow);
         await SourceIssueWorld.AddCopyStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 2, DateTime.UtcNow, DateTime.UtcNow);
 
+        // Сторонній аркуш шаблону лише з таблицею не-потоку, затверджений за березень.
+        var otherSheet = await SourceIssueWorld.AddSheetAsync(sql, m.Document);
+        await using (var db = sql.CreateContext())
+        {
+            db.TableDefs.Add(new TableDef(otherSheet, EcrCode.Create("NOTES"), Name("notes"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed));
+            await db.SaveChangesAsync();
+        }
+
+        await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, otherSheet, (Year * 100) + 3, DateTime.UtcNow, DateTime.UtcNow);
+
         var parts = await PartsAsync(m, m.Document.ProjectId);
-        Assert.True(parts.GetValueOrDefault(1) >= 1, "затверджений січень");
+        Assert.Equal(1, parts.GetValueOrDefault(1));
         Assert.False(parts.ContainsKey(2), "затверджена лише копія лютого");
+        Assert.False(parts.ContainsKey(3), "аркуш без таблиць-потоків");
 
         var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         Assert.Empty(await PartsAsync(m, other.ProjectId));

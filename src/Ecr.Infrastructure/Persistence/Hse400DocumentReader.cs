@@ -104,12 +104,15 @@ public sealed class Hse400DocumentReader(
     /// <remarks>
     /// Документ року — той самий вибір, що в читанні (<see cref="Hse400CompositionReader"/>: найбільший Id серед екземплярів
     /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
-    /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця шаблону.
+    /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця-потік шаблону (те, що читає DOCVALUE).
     /// </remarks>
     public async Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
+        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (таблиці-потоки, як у Hse400CompositionReader), — затвердження
+        // аркуша без потоків перерахунку не дає.
+        var streams = Hse400CompositionMapping.Streams.ToList();
         var tables = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == templateCode
@@ -117,7 +120,7 @@ public sealed class Hse400DocumentReader(
                 join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                 where !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
+                where !d.IsDeleted && streams.Contains(d.Code)
                 select d.Id)
             .ToListAsync(ct).ConfigureAwait(false);
         if (tables.Count == 0)

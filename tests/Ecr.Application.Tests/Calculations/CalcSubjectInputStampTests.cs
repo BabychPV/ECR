@@ -99,8 +99,8 @@ public sealed class CalcSubjectInputStampTests
     /// <summary>
     /// ✎ fx-calc-subject-approve-trigger (AC-3): дубль події затвердження (той самий момент) — той самий штамп; лише повернення в
     /// роботу — нічого; повторне затвердження ПІСЛЯ повернення (новий момент) — застарілий один раз; правка значень — застарілий.
-    /// ⛔ Доказ: у <c>Compare</c> не порівнювати момент найпізнішого затвердження (будь-який інший набір — Stale) — червоне на кроці
-    /// «лише повернення»; без хешу набору — червоне на повторному затвердженні з тим самим найпізнішим моментом іншої частини.
+    /// ⛔ Доказ: у <c>Compare</c> будь-яка різниця частини затвердження — Stale — червоне на кроці «лише повернення»; без
+    /// порівняння моменту — червоне на повторному затвердженні.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -145,6 +145,34 @@ public sealed class CalcSubjectInputStampTests
     }
 
     /// <summary>
+    /// ✎ огляд #1115 MED: друга частина, затверджена в ту саму СЕКУНДУ (інша мілісекунда) чи в ту саму мілісекунду, — застарілий;
+    /// частина без моменту затвердження теж рахується. ⛔ RED на 3e38b0ed1 (секунди, без кількості): обидва «без змін».
+    /// Мутація: у <c>Compare</c> прибрати «той самий момент і частин більше» — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-0")]
+    public void Друга_частина_в_ту_саму_секунду_чи_без_моменту_застаріла()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var at = new DateTime(2097, 6, 1, 8, 0, 0, 100, DateTimeKind.Utc);
+        var one = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at))]);
+
+        var sameSecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), Part(5, 2, at.AddMilliseconds(400)))]);
+        var sameMillisecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), Part(5, 2, at))]);
+        var withoutMoment = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), new SourceApprovedPart(5, 1, 3, null))]);
+
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, sameSecond));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, sameMillisecond));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, withoutMoment));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(sameMillisecond, one));
+
+        var draft = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
+        var onlyWithoutMoment = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, new SourceApprovedPart(5, 1, 3, null))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(draft, onlyWithoutMoment));
+    }
+
+    /// <summary>
     /// ✎ fx-calc-subject-approve-trigger (огляд #1111 MED-1): штамп попереднього формату <c>s2</c> з тими самими значеннями —
     /// вихідна точка (викатка не ставить усіх у чергу), з іншими — застарілий; штамп без префікса — як і раніше, «невідомо».
     /// ⛔ Доказ: у <c>ValuesPart</c> не розпізнавати <c>s2</c> — червоне (Legacy замість Baseline/Stale).
@@ -155,7 +183,7 @@ public sealed class CalcSubjectInputStampTests
     public void Штамп_s2_порівнюється_за_значеннями()
     {
         var current = CalcSubjectInputStamp.Compute(May, [], [], [Approved([new SourceDocumentValue(5, "T", "R", 1m)], Part(5, 1, At(1)), Part(5, 2, At(3)))]);
-        var sameValues = "s2" + current[16..] + "9f00112233aabb";
+        var sameValues = "s2" + current[18..] + "9f00112233aabbcc";
         var otherValues = "s2" + new string('0', 62);
 
         Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(sameValues, current));
@@ -175,10 +203,10 @@ public sealed class CalcSubjectInputStampTests
     {
         var stamp = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1.50m))]);
         var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..48];
+            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..46];
 
-        Assert.Equal(expected, stamp[16..]);
-        Assert.StartsWith("s300000000000000", stamp, StringComparison.Ordinal);
+        Assert.Equal(expected, stamp[18..]);
+        Assert.StartsWith("s3" + new string('0', 16), stamp, StringComparison.Ordinal);
     }
 
     /// <summary>

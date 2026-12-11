@@ -100,16 +100,18 @@ public sealed record CalcSubjectReferenceRowFact(
 /// обрізане так само, як до правки.</item>
 /// <item>AC-2: значення документа-джерела — лише місяця періоду, лише ті, що бачить <c>DOCVALUE</c> (стан джерела «лише
 /// затверджене» читач уже врахував) — правка чи затвердження іншого місяця штампа не змінює.</item>
-/// <item>✎ fx-calc-subject-approve-trigger (AC-1, огляд координатора): формат <see cref="Prefix"/> + 8 шістнадцяткових символів
-/// «найпізніше затвердження частин документів-джерел місяця» (секунди від 2020-01-01 UTC) + 6 символів хешу НАБОРУ затверджених
-/// частин (шаблон, документ, частина, момент) + 48 символів SHA-256 значень (64 — довжина колонки). Частина значень — ті самі
-/// перші 48 символів SHA, що в штампі попереднього формату <see cref="PreviousPrefix"/> (+62 символи SHA тих самих входів).
-/// Тому штамп <c>s2</c> порівнюється за значеннями: ті самі — вихідна точка без перерахунку (викатка не перераховує все), інші —
-/// справжня зміна (<see cref="Compare"/>). Штамп без префікса — до штампів входів: склад невідомий.</item>
-/// <item>AC-0/AC-3: застарілим робить кожне НОВЕ затвердження — набір інший і найпізніше затвердження пізніше, ніж під час
-/// прогону (зокрема повторне затвердження після повернення й затвердження одного шаблону разом із поверненням іншого — без
-/// взаємного погашення). Дубль події з тим самим моментом — той самий штамп, нічого. Лише повернення в роботу без правки (набір
-/// менший, нового затвердження немає) — нічого. Правка значень — зміна значень, як завжди.</item>
+/// <item>✎ fx-calc-subject-approve-trigger (AC-1, огляди координатора й #1115): формат <see cref="Prefix"/> + 12 шістнадцяткових
+/// символів «найпізніше затвердження частин документів-джерел місяця» (мс від 2020-01-01 UTC; колонка datetime2(3)) + 4 символи
+/// «скільки частин затверджено» + 46 символів SHA-256 значень (64 — довжина колонки). Частина значень — ті самі перші 46 символів
+/// SHA, що в штампі попереднього формату <see cref="PreviousPrefix"/> (+62 символи SHA тих самих входів). Тому штамп <c>s2</c>
+/// порівнюється за значеннями: ті самі — вихідна точка без перерахунку (викатка не перераховує все; затвердження між останнім
+/// прогоном s2 і викаткою поглинає вихідна точка — свідомий компроміс), інші — справжня зміна (<see cref="Compare"/>). Штамп без
+/// префікса — до штампів входів: склад невідомий.</item>
+/// <item>AC-0/AC-3: застарілим робить кожне НОВЕ затвердження: найпізніший момент пізніший, ніж під час прогону (повторне
+/// затвердження після повернення; «затвердили B, повернули A» — без погашення), або той самий момент і частин більше (друга
+/// частина в ту саму мілісекунду; затвердження без моменту). Дубль події — той самий штамп; лише повернення (частин менше, нового
+/// моменту немає) — нічого. Хешу набору немає навмисно: пара «момент + кількість» вирішує всі випадки, а короткий хеш лише
+/// додавав би колізії. Правка значень — зміна значень, як завжди.</item>
 /// </list>
 /// </remarks>
 public static class CalcSubjectInputStamp
@@ -120,9 +122,13 @@ public static class CalcSubjectInputStamp
     /// <summary>Префікс попереднього формату (лише значення; fx-calc-subject-recalc-triggers, #1111).</summary>
     public const string PreviousPrefix = "s2";
 
-    private const int ValuesLength = 48;
+    private const int ValuesLength = 46;
 
-    private const int ApprovalLength = 14;
+    private const int LatestLength = 12;
+
+    private const int CountLength = 4;
+
+    private const int ApprovalLength = LatestLength + CountLength;
 
     private static readonly DateTime Epoch = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -162,23 +168,22 @@ public static class CalcSubjectInputStamp
             return CalcSubjectStampVerdict.Baseline;
         }
 
-        // Набір той самий — нічого; інший і є затвердження, новіше за найпізніше під час прогону, — застарів; лише менше — нічого.
-        if (string.Equals(stored![2..(2 + ApprovalLength)], current[2..(2 + ApprovalLength)], StringComparison.Ordinal))
-        {
-            return CalcSubjectStampVerdict.Same;
-        }
-
-        return LatestApproval(current) > LatestApproval(stored) ? CalcSubjectStampVerdict.Stale : CalcSubjectStampVerdict.Same;
+        // Нове затвердження — пізніший момент або той самий момент і більше частин; лише повернення (менше, без нового моменту) — нічого.
+        var (currentLatest, currentCount) = (Hex(current, 2, LatestLength), Hex(current, 2 + LatestLength, CountLength));
+        var (storedLatest, storedCount) = (Hex(stored!, 2, LatestLength), Hex(stored!, 2 + LatestLength, CountLength));
+        return currentLatest > storedLatest || (currentLatest == storedLatest && currentCount > storedCount)
+            ? CalcSubjectStampVerdict.Stale
+            : CalcSubjectStampVerdict.Same;
     }
 
-    /// <summary>Частина значень штампа (48 символів); <c>null</c> — штамп невідомого формату.</summary>
+    /// <summary>Частина значень штампа (46 символів); <c>null</c> — штамп невідомого формату.</summary>
     private static string? ValuesPart(string? stamp)
         => IsCurrentFormat(stamp) ? stamp![(2 + ApprovalLength)..]
             : stamp is { Length: 64 } && stamp.StartsWith(PreviousPrefix, StringComparison.Ordinal) ? stamp[2..(2 + ValuesLength)]
             : null;
 
-    private static long LatestApproval(string stamp)
-        => long.TryParse(stamp.AsSpan(2, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
+    private static long Hex(string stamp, int start, int length)
+        => long.TryParse(stamp.AsSpan(start, length), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
     /// <summary>Рахує штамп періоду.</summary>
     /// <param name="periodKey">Період РРРРММ.</param>
@@ -259,23 +264,17 @@ public static class CalcSubjectInputStamp
         }
 
         // ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документів-джерел МІСЯЦЯ періоду — поза хешем значень,
-        // щоб штамп s2 лишався порівнюваним за значеннями (Compare): найпізніше затвердження + хеш набору.
+        // щоб штамп s2 лишався порівнюваним за значеннями (Compare): найпізніший момент (мс) + кількість частин.
         var parts = sources
             .Where(s => s.Year == year && s.Data is not null)
-            .SelectMany(s => (s.ApprovedParts ?? []).Where(p => p.Month == month).Select(p => (Template: s.TemplateCode.ToUpperInvariant(), Part: p)))
-            .Select(x => (Key: string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{x.Template}|{x.Part.DocumentId}|{x.Part.PartId}|{x.Part.ApprovedAt?.Ticks ?? 0};"),
-                x.Part.ApprovedAt))
-            .OrderBy(x => x.Key, StringComparer.Ordinal)
+            .SelectMany(s => (s.ApprovedParts ?? []).Where(p => p.Month == month))
             .ToList();
-        var latest = parts.Count == 0 ? 0L : parts.Max(x => x.ApprovedAt is { } at ? Math.Max(0L, (long)(at - Epoch).TotalSeconds) : 0L);
-        var setHash = parts.Count == 0
-            ? "000000"
-            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(parts.Select(x => x.Key)))))[..6];
+        var latest = parts.Count == 0
+            ? 0L
+            : parts.Max(p => p.ApprovedAt is { } at ? Math.Max(0L, (long)(at - Epoch).TotalMilliseconds) : 0L);
         return Prefix
-               + Math.Min(latest, 0xFFFFFFFFL).ToString("x8", CultureInfo.InvariantCulture)
-               + setHash
+               + Math.Min(latest, 0xFFFFFFFFFFFFL).ToString("x12", CultureInfo.InvariantCulture)
+               + Math.Min(parts.Count, 0xFFFF).ToString("x4", CultureInfo.InvariantCulture)
                + Convert.ToHexStringLower(hash.GetHashAndReset())[..ValuesLength];
     }
 
