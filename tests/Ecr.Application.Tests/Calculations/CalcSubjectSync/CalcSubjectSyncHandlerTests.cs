@@ -197,6 +197,38 @@ public sealed class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
+    /// ✎ fx-shadow-stream-binding (AC-0, live b64 FLERT_INT_SG_PI 202512): PI віддає час у UTC; подія 01.01 02:00 Атирау
+    /// (31.12 21:00Z) з колонкою дати StartTime лягала в грудень з датою реєстру 01.01 → «registry date outside the document
+    /// period». Рядок зберігається в місцевому часі проєкту: період і дата — січень, StartTime/EndTime у значеннях — місцеві
+    /// (їх читає методологія), чиста дата (00:00:00) — без зсуву.
+    /// </summary>
+    /// <remarks>Мутація: значення без переведення в місцевий час — червоніють період, дата рядка й значення.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Час_джерела_UTC_зберігається_місцевим_і_колонка_дати_дає_місцевий_місяць()
+    {
+        var atyrau = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [atyrau], subject: Subject with { DateColumn = "StartTime" });
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime", "Day"];
+        source.Rows =
+        [
+            ["E1", new DateTime(2025, 12, 31, 21, 0, 0), null, 1m, new DateTime(2026, 1, 1, 21, 0, 0), new DateTime(2026, 3, 5)],
+        ];
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        Assert.Equal((202601, (DateTime?)new DateTime(2026, 1, 1), new DateTime(2026, 1, 1)), (row.PeriodKey, row.RowDate, row.LocalDate));
+        Assert.Equal(new DateTime(2025, 12, 31, 21, 0, 0), row.SourceTime);   // час події для діапазонів — UTC, як був
+        var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
+        Assert.Equal(new DateTime(2026, 1, 1, 2, 0, 0), values["StartTime"]);
+        Assert.Equal(new DateTime(2026, 1, 2, 2, 0, 0), values["EndTime"]);
+        Assert.Equal(new DateTime(2026, 3, 5), values["Day"]);
+    }
+
+    /// <summary>
     /// ✎ calc-pi-2b (AC-L): довідковий потік (без методології й правил рядка) не рахується — синк пише рядки, а брудні періоди
     /// лише знімає, без постановки прогону (прогін однаково відмовив би 0409).
     /// </summary>
