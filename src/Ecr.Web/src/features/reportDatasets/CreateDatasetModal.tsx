@@ -189,7 +189,9 @@ export function CreateDatasetModal({
 
         {viewMissing !== null && (
           <Alert color="yellow" title={t('reportDatasets.create.viewMissingTitle')}>
-            {t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
+            {pick.shape === 'CalcSubject'
+              ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
+              : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}
 
