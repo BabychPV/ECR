@@ -487,6 +487,9 @@ public sealed record CreateSourceEntityCommand(
 /// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
 /// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
 /// <param name="KeyAttribute">Атрибут бізнес-ключа (AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
+/// <param name="ReadMethod">Спосіб читання (integ-pi-source-wizard); <c>null</c> — наявні рядки, як раніше.</param>
+/// <param name="SourceSql">Власний запит (лише спосіб <c>Sql</c>).</param>
+/// <param name="Columns">Обрані колонки з ролями; <c>null</c> — набір не задано.</param>
 public sealed record SourceEntityDto(
     int Id,
     int DataSourceId,
@@ -502,7 +505,10 @@ public sealed record SourceEntityDto(
     bool ValidToInclusive,
     SourceEntityKind Kind = SourceEntityKind.Element,
     int? OwnerEntityId = null,
-    string? KeyAttribute = null)
+    string? KeyAttribute = null,
+    SourceReadMethod? ReadMethod = null,
+    string? SourceSql = null,
+    IReadOnlyList<SourceEntityColumnDto>? Columns = null)
 {
     /// <summary>DTO з сутності.</summary>
     /// <param name="entity">Сутність.</param>
@@ -514,6 +520,17 @@ public sealed record SourceEntityDto(
             entity.Id, entity.DataSourceId, entity.Code, entity.DisplayName, entity.EntityPath,
             entity.SourceKind, entity.RegistryDefId, entity.IsActive,
             entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive,
-            entity.Kind, entity.OwnerEntityId, entity.KeyAttribute);
+            entity.Kind, entity.OwnerEntityId, entity.KeyAttribute,
+            entity.ReadMethod, entity.SourceSql,
+            entity.Columns.Count == 0
+                ? null
+                : [.. entity.Columns.OrderBy(c => c.Ordinal).Select(c => new SourceEntityColumnDto(c.ColumnName, c.Role, c.EcrName, c.DataType))]);
     }
 }
+
+/// <summary>Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).</summary>
+/// <param name="ColumnName">Ім'я колонки в джерелі.</param>
+/// <param name="Role">Роль.</param>
+/// <param name="EcrName">Назва в ECR.</param>
+/// <param name="DataType">Тип із метаданих; <c>null</c> — невідомий.</param>
+public sealed record SourceEntityColumnDto(string ColumnName, SourceColumnRole Role, string EcrName, string? DataType = null);

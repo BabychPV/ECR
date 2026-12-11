@@ -20,8 +20,37 @@ public sealed class SourcesController(
     Ecr.Application.Sources.CreateSourceEntityHandler create,
     Ecr.Application.Sources.BindSourceEntityRegistryHandler bindRegistry,
     Ecr.Application.Sources.SetSourceEntityRegistryPolicyHandler registryPolicy,
-    Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute) : ControllerBase
+    Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute,
+    Ecr.Application.Sources.SetSourceEntityColumnsHandler columns) : ControllerBase
 {
+    /// <summary>
+    /// Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).
+    /// Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="request">Спосіб читання, запит (лише <c>Sql</c>), колонки цілком.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⚠ Не обрані колонки не зберігаються. Рівно одна <c>Key</c> (пише й атрибут ключа), не більше однієї
+    /// <c>Start</c>/<c>End</c>/<c>ChangedAt</c>; вʼюсі, запиту й шаблону подій потрібен <c>Start</c> — інакше
+    /// <c>422 ECR-REQ-0422</c> (<c>sourceColumns*</c>). Запит — лише один SELECT (<c>querySelectOnly</c>). Зміна ключа, за
+    /// яким уже є синхронізовані записи, — <c>422</c> (<c>keyAttributeLocked</c>). До джерела не звертається.
+    /// </remarks>
+    [HttpPut("{id:int}/columns")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetColumns(
+        int id, [FromBody] SetSourceEntityColumnsRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await columns
+            .HandleAsync(id, new Ecr.Application.Sources.SetSourceEntityColumnsCommand(request.ReadMethod, request.Sql, request.Columns), ct)
+            .ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Задає або знімає атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). Право <c>Integration.Manage</c>.
     /// </summary>
@@ -248,3 +277,12 @@ public sealed record SetRegistrySyncPolicyRequest(
 /// <summary>Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).</summary>
 /// <param name="KeyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
 public sealed record SetSourceEntityKeyAttributeRequest(string? KeyAttribute);
+
+/// <summary>Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2).</summary>
+/// <param name="ReadMethod">Спосіб читання.</param>
+/// <param name="Sql">Власний запит — лише для <c>Sql</c>.</param>
+/// <param name="Columns">Обрані колонки в порядку показу.</param>
+public sealed record SetSourceEntityColumnsRequest(
+    Ecr.Domain.Enums.SourceReadMethod ReadMethod,
+    string? Sql,
+    IReadOnlyList<Ecr.Application.Sources.SourceEntityColumnDto>? Columns);

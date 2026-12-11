@@ -104,6 +104,30 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
                .HasConstraintName("FK_SE_DataSource");
         builder.HasOne<RegistryDef>().WithMany().HasForeignKey(x => x.RegistryDefId)
                .HasConstraintName("FK_SE_Registry");
+
+        // integ-pi-source-wizard lane 2: спосіб читання й обрані колонки з ролями. NULL — наявні рядки, поведінка без змін.
+        builder.Property(x => x.ReadMethod).HasColumnType("tinyint");
+        builder.Property(x => x.SourceSql).HasMaxLength(SourceEntity.MaxSourceSqlLength);
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_ReadMethod", "[ReadMethod] IS NULL OR [ReadMethod] BETWEEN 1 AND 3"));
+
+        // ⚠ Власна колекція: EF завантажує колонки разом із сутністю й замінює набір цілком (ConfigureColumns).
+        // Видалення сутності — м'яке (Deactivate), тож Restrict на FK (цикл у EcrDbContext) не заважає.
+        builder.OwnsMany(x => x.Columns, column =>
+        {
+            column.ToTable("SourceEntityColumn", "ext", t => t.HasCheckConstraint(
+                "CK_SEC_Role", "[Role] BETWEEN 1 AND 7"));
+            column.WithOwner().HasForeignKey("SourceEntityId").HasConstraintName("FK_SEC_SourceEntity");
+            column.Property<int>("Id").ValueGeneratedOnAdd();
+            column.HasKey("Id");
+            column.Property(x => x.ColumnName).HasMaxLength(SourceEntity.MaxColumnNameLength).IsRequired();
+            column.Property(x => x.Role).HasColumnType("tinyint");
+            column.Property(x => x.EcrName).HasMaxLength(SourceEntity.MaxEcrNameLength).IsRequired();
+            column.Property(x => x.DataType).HasMaxLength(SourceEntity.MaxDataTypeLength);
+            column.HasIndex("SourceEntityId", nameof(SourceEntityColumn.ColumnName)).IsUnique().HasDatabaseName("UQ_SEC_Column");
+            column.HasIndex("SourceEntityId", nameof(SourceEntityColumn.EcrName)).IsUnique().HasDatabaseName("UQ_SEC_EcrName");
+        });
+        builder.Navigation(x => x.Columns).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
