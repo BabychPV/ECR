@@ -14,6 +14,11 @@ export function isNotStream(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
 }
 
+/** ✎ fx-live-b64-meds (AC-2): сервер віддає розрахунку без потоку 200 з порожнім ланцюгом (без 404 у консолі). */
+export function isEmptyChain(pipeline: CalcSubjectPipeline | undefined): boolean {
+  return pipeline !== undefined && pipeline.steps.length === 0;
+}
+
 export const OPS = ['Equals', 'StartsWith', 'Contains', 'IsEmpty', 'Any'] as const;
 export const GRAINS = ['Event', 'Day', 'Month'] as const;
 export const DATA_TYPES = ['Text', 'Number', 'Date'] as const;

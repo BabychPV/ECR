@@ -128,6 +128,20 @@ public sealed class CalcSubjectStreamQueryTests
         await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
     }
 
+    /// <summary>✎ fx-live-b64-meds AC-2: розрахунок без потоку — порожній ланцюг (200), а не 404 на кожне відкриття сторінки.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "FX-LIVE-B64-AC-2")]
+    public async Task Ланцюг_суб_єкта_без_потоку_порожній_а_не_404()
+    {
+        var (service, _, _) = Create();
+
+        var chain = await service.PipelineAsync(99, default);
+
+        Assert.Equal(99, chain.SubjectId);
+        Assert.Empty(chain.Steps);
+    }
+
     private static CalcSubjectStreamDto Config(string? query)
         => new(
             null, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,

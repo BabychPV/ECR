@@ -136,7 +136,12 @@ public sealed class CalcSubjectStreamService(
     public async Task<CalcSubjectPipelineDto> PipelineAsync(int id, CancellationToken ct)
     {
         _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
-        _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        // ✎ fx-live-b64-meds (AC-2): розрахунок без потоку — 200 з порожнім ланцюгом, а не 404 (клієнт питає по кожному рядку списку).
+        if (await admin.LoadAsync(id, ct).ConfigureAwait(false) is null)
+        {
+            return new CalcSubjectPipelineDto(id, []);
+        }
+
         var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
         var rows = await admin.ReadAllRowsAsync(id, ct).ConfigureAwait(false);
         var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);

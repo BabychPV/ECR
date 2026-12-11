@@ -13,7 +13,7 @@ import {
   type CalcSubjectStream,
 } from '@/features/calcSubjects/api';
 import { JobTrackerProvider } from '@/features/calcSubjects/jobTracker';
-import { isNotStream } from '@/features/calcSubjects/streamModel';
+import { isEmptyChain, isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain } from '@/features/calcSubjects/MiniChain';
 import type { DraftApi } from './ExternalCalculationsScreen';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -102,8 +102,9 @@ function ExternalCalculations(): JSX.Element {
       queryFn: () => getCalcSubjectPipeline(s.id),
     })),
   });
-  const chainFailed = (id: number): boolean => isNotStream(chains[(subjects ?? []).findIndex((s) => s.id === id)]?.error);
   const chainOf = (id: number) => chains[(subjects ?? []).findIndex((s) => s.id === id)]?.data;
+  const chainFailed = (id: number): boolean =>
+    isNotStream(chains[(subjects ?? []).findIndex((s) => s.id === id)]?.error) || isEmptyChain(chainOf(id));
 
   const exportAll = useMutation({
     mutationFn: (periodKey: number) => fetchCalcSubjectExport(periodKey, null),

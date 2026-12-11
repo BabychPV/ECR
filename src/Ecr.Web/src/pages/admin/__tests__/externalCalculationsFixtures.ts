@@ -46,6 +46,8 @@ const Approved = { ...Open, periodKey: 209702, status: 'Approved', lastRunId: 40
 export interface Options {
   pipeline?: unknown;
   notStream?: boolean;
+  /** Сервер віддає 200 з порожнім ланцюгом (розрахунок без потоку), а sync-state/stream — 404. */
+  emptyChain?: boolean;
   streamOverride?: Record<string, unknown>;
   putResponse?: Response;
   /** Скільки різних рядків віддавати в результатах періоду (за замовчуванням — один ROW-1 із двома виходами). */
@@ -59,6 +61,10 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
     if (url.endsWith('/api/v1/me')) return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Calculation.View'], simulatedForUserId: null, userId: 1, userName: 'tester' });
     if (url.endsWith('/api/v1/calc-subjects')) return json({ items: [Subject], canRun: true, canApprove: true });
     if (options.notStream === true && (url.endsWith('/calc-subjects/7/pipeline') || url.endsWith('/calc-subjects/7/stream'))) {
+      return json({ title: 'Not found', status: 404, errorCode: 'ECR-X' }, 404);
+    }
+    if (options.emptyChain === true && url.endsWith('/calc-subjects/7/pipeline')) return json({ subjectId: 7, steps: [] });
+    if (options.emptyChain === true && (url.endsWith('/calc-subjects/7/sync-state') || url.endsWith('/calc-subjects/7/stream'))) {
       return json({ title: 'Not found', status: 404, errorCode: 'ECR-X' }, 404);
     }
     if (url.endsWith('/calc-subjects/7/pipeline')) return json(options.pipeline ?? Healthy);
