@@ -90,6 +90,10 @@ public sealed class SourceEntityColumnsTests
         { "Sql", SourceEntityKind.TemplateView, SourceReadMethod.View, "SELECT 1", Flare },
         { "Sql", SourceEntityKind.TemplateView, SourceReadMethod.Sql, "SELECT " + new string('x', SourceEntity.MaxSourceSqlLength), Flare },
         { "Count", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [] },
+        {
+            "Count", SourceEntityKind.TemplateView, SourceReadMethod.View, null,
+            [.. Flare, .. Enumerable.Range(0, SourceEntity.MaxColumns).Select(i => ($"T{i}", SourceColumnRole.Text, $"Текст {i}", (string?)null))]
+        },
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, (" ", SourceColumnRole.Text, "Порожнє", null)] },
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("Note", SourceColumnRole.Text, "", null)] },
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("Note", (SourceColumnRole)0, "Нотатка", null)] },
