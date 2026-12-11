@@ -230,8 +230,8 @@ public sealed class CalcSubjectSyncHandler(
                 // ✎ fx-shadow-stream-binding: PI SQL віддає час у UTC, а стара система й методології працюють у місцевому часі
                 // проєкту (місяць події = місцевий StartTime, «registry as of row.EndTime»). Тож рядок PI зберігається з
                 // місцевим часом: інакше доба 00:00 Атирау (19:00 UTC попереднього дня) і подія 1 січня 02:00 лягають у
-                // попередній день/місяць (live b64: FLERT_INT_SG_PI 202512 — «registry date 2026-01-01 outside the document
-                // period»). Інші транспорти (SQL FLERT старих суб'єктів 11–15) уже віддають місцевий час — як є (огляд #1123 HIGH).
+                // попередній день/місяць (live b64: тіньовий потік PI, період 202512 — «registry date 2026-01-01 outside the document
+                // period»). Інші транспорти (старе SQL-джерело) уже віддають місцевий час — як є (огляд #1123 HIGH).
                 var utcSource = UtcTimestamps(subject.Transport);
                 var local = utcSource ? LocalValues(row.Values, zone) : row.Values;
                 var localLookup = RowUnpacker.Lookup(local);
