@@ -263,8 +263,15 @@
   display: none;
 }
 
-.ecr-month-legend-popup {
+/* Як випадне меню / popover застосунку (Mantine Popover dropdown): поверхня, межа, текст, радіус і тінь - токени теми, без літералів. */
+div.ecr-month-legend-popup {
   max-width: calc(100vw - 1rem);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  color: var(--mantine-color-text);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-default);
+  box-shadow: var(--mantine-shadow-md);
 }
 
 /* ✎ fx-dochead-legend-popup: легенда статусів — popup на місяці (hover / focus / tap); статус цього місяця виділено. */

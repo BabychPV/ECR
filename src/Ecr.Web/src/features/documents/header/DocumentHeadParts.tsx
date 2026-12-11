@@ -68,6 +68,7 @@ export function MonthStrip({
           label={<StatusLegend active={monthCellOf(month.status)} testId="document-month-legend-popup" />}
           opened={open === month.periodKey}
           position="bottom"
+          offset={6}
           withinPortal
           classNames={{ tooltip: 'ecr-month-legend-popup' }}
         >
