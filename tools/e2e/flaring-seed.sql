@@ -41,6 +41,10 @@ DECLARE @subject int = SCOPE_IDENTITY();
 -- Штамп складу без довідників = SHA-256 порожнього рядка (CalcSubjectStore.Stamp) — «свіжий» для відкритого періоду.
 DECLARE @fresh nvarchar(64) = LOWER(CONVERT(varchar(64), HASHBYTES('SHA2_256', ''), 2));
 
+-- ✎ integ-calc-pi-4 (після #1111): штамп старого формату без змін входів після прогону — «вихідна точка», а не «склад змінено».
+-- Для позначки «склад змінено після погодження» штамп має бути поточного формату (префікс s2) і відрізнятися від чинного.
+DECLARE @stale nvarchar(64) = N's2-e2e-stale';
+
 DECLARE @open bigint, @approved bigint;
 INSERT INTO calc.CalculationRun (PeriodKey, TriggeredByUserId, Status, StartedAt, FinishedAt, CalcSubjectId)
 VALUES (202610, @user, N'Current', DATEADD(MINUTE, -5, SYSUTCDATETIME()), SYSUTCDATETIME(), @subject);
@@ -63,6 +67,6 @@ SELECT NEXT VALUE FOR calc.CalculationResultSeq, v.PeriodKey, v.RunId, @version,
 INSERT INTO calc.CalcSubjectPeriod (CalcSubjectId, PeriodKey, Status, LastRunId, SourceRows, ResultRows, CompositionStamp, CalculatedAt, ApprovedAt, ApprovedByUserId)
 VALUES
     (@subject, 202610, 0, @open, 2, 4, @fresh, SYSUTCDATETIME(), NULL, NULL),
-    (@subject, 202609, 1, @approved, 2, 2, N'e2e-stale', DATEADD(DAY, -30, SYSUTCDATETIME()), DATEADD(DAY, -29, SYSUTCDATETIME()), @user);
+    (@subject, 202609, 1, @approved, 2, 2, @stale, DATEADD(DAY, -30, SYSUTCDATETIME()), DATEADD(DAY, -29, SYSUTCDATETIME()), @user);
 
 COMMIT;

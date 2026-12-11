@@ -159,10 +159,16 @@ const GasCompositionPageLoader = async () => ({
 });
 export const GasCompositionPage = lazy(GasCompositionPageLoader);
 
-const FlaringPageLoader = async () => ({
+const ExternalCalculationsPageLoader = async () => ({
+  default: (await import('@/pages/admin/ExternalCalculationsPage')).ExternalCalculationsPage,
+});
+export const ExternalCalculationsPage = lazy(ExternalCalculationsPageLoader);
+
+// ✎ integ-calc-pi-4: старий адрес — лише редирект; чанк мізерний, окремого prefetch не потребує.
+const FlaringRedirectLoader = async () => ({
   default: (await import('@/pages/admin/FlaringPage')).FlaringPage,
 });
-export const FlaringPage = lazy(FlaringPageLoader);
+export const FlaringPage = lazy(FlaringRedirectLoader);
 
 const ConsistencyIssuesPageLoader = async () => ({
   default: (await import('@/pages/admin/ConsistencyIssuesPage')).ConsistencyIssuesPage,
@@ -226,7 +232,7 @@ const routeChunkLoaders: Partial<Record<string, () => Promise<unknown>>> = {
   [routes.adminReportDatasets.id]: ReportDatasetsPageLoader,
   [routes.adminReportDataset.id]: ReportDatasetEditorPageLoader,
   [routes.adminGasComposition.id]: GasCompositionPageLoader,
-  [routes.adminFlaring.id]: FlaringPageLoader,
+  [routes.adminExternalCalculations.id]: ExternalCalculationsPageLoader,
   [routes.adminConsistency.id]: ConsistencyIssuesPageLoader,
   [routes.adminUiStrings.id]: UiStringsPageLoader,
   [routes.adminHealth.id]: HealthPageLoader,

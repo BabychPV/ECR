@@ -33,7 +33,7 @@ export const Routes = [
   { path: '/admin/units', name: 'units' },
   { path: '/admin/report-datasets', name: 'report-datasets' },
   { path: '/admin/gas-composition', name: 'gas-composition' },
-  { path: '/admin/flaring', name: 'flaring' },
+  { path: '/admin/external-calculations', name: 'external-calculations' },
   { path: '/admin/security', name: 'security' },
   // ✎ Projects (08.11): «Periods» і «Project settings» — один перелік /projects.
   { path: '/projects', name: 'projects' },

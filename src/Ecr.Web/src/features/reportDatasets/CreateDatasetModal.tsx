@@ -11,7 +11,7 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
 import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec } from './draftModel';
-import { EmptySourcePick, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
 type CreateMode = 'table' | 'empty' | 'file';
 
@@ -27,8 +27,11 @@ export function CreateDatasetModal({
   opened,
   onClose,
   onCreated,
+  initialCalcSubject,
 }: {
   readonly opened: boolean;
+  /** ✎ integ-calc-pi-4: код потоку розрахунку, обраного джерелом наперед (посилання з «Зовнішніх розрахунків»). */
+  readonly initialCalcSubject?: string | null;
   readonly onClose: () => void;
   readonly onCreated: (datasetId: number) => void;
 }): JSX.Element {
@@ -39,7 +42,11 @@ export function CreateDatasetModal({
   const [consumer, setConsumer] = useState('');
   // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
   useRestoreFocus(opened);
-  const [pick, setPick] = useState<SourcePick>(EmptySourcePick);
+  const [pick, setPick] = useState<SourcePick>(
+    initialCalcSubject !== undefined && initialCalcSubject !== null && initialCalcSubject !== ''
+      ? { ...EmptySourcePick, shape: 'CalcSubject', calcSubjectCode: initialCalcSubject }
+      : EmptySourcePick,
+  );
   const [fileSpec, setFileSpec] = useState<DatasetSpec | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
@@ -125,6 +132,9 @@ export function CreateDatasetModal({
     }
 
     if (mode === 'table' && ref === null) {
+      needed.push(t('reportDatasets.create.table'));
+    } else if (mode === 'table' && pickMissing(pick).length > 0) {
+      // Потік вибрано, але тип його дозволу ще не завантажено (див. `pickMissing`): чекаємо, не створюємо без шапки дозволу.
       needed.push(t('reportDatasets.create.table'));
     }
   }

@@ -23,6 +23,7 @@ import { PipelinePage } from '@/pages/admin/PipelinePage';
 import { JobsPage } from '@/pages/admin/JobsPage';
 import { NotificationsPage } from '@/pages/admin/NotificationsPage';
 import { CampaignOverviewPage } from '@/pages/admin/CampaignOverviewPage';
+import { ExternalCalculationsPage } from '@/pages/admin/ExternalCalculationsPage';
 
 /**
  * WCAG 2.1 AA на кожному маршруті (`ФВ-14.16`, `D-127`) — частина 3 із 4
@@ -60,6 +61,9 @@ const Pages: [string, () => JSX.Element][] = [
 
   // ⚠ «Дані з PI» (`D-463`) — сюди ж, з тієї самої причини (найлегша частина).
   ['/admin/pi-data', PiDataPage],
+
+  // ✎ integ-calc-pi-4: «Зовнішні розрахунки» — перелік потоків; шторка й вкладки — у власному `ExternalCalculations.a11y.test.tsx`.
+  ['/admin/external-calculations', ExternalCalculationsPage],
 ];
 
 registerA11yFetchMock();

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type JSX } from 'react';
 import { Anchor, Badge, Box, Button, Checkbox, Group, Stack } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -12,10 +12,19 @@ import { useReportDatasets, type ReportDatasetListItem } from '@/features/report
 import { DatasetLifecycleDialog } from '@/features/reportDatasets/DatasetLifecycleDialog';
 import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
-import { datasetState, datasetTitle, datasetViewName, filterDatasets, lifecycleAction, type DatasetListState } from '@/features/reportDatasets/listModel';
+import {
+  datasetState,
+  datasetTitle,
+  datasetViewName,
+  filterDatasets,
+  lifecycleAction,
+  type DatasetListState,
+} from '@/features/reportDatasets/listModel';
 
 // Діалог створення відкривається рідко, а тягне форму, вибір таблиці й LocalizedInput - не в чанк маршруту (бюджет D-132).
-const CreateDatasetModal = lazy(async () => ({ default: (await import('@/features/reportDatasets/CreateDatasetModal')).CreateDatasetModal }));
+const CreateDatasetModal = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/CreateDatasetModal')).CreateDatasetModal,
+}));
 
 /** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
 const StateColor: Record<DatasetListState, string | null> = {
@@ -39,7 +48,9 @@ function stateLabel(state: DatasetListState): string {
   }
 }
 
-function columns(onAction: ((item: ReportDatasetListItem, mode: 'delete' | 'archive') => void) | null): DataTableColumn<ReportDatasetListItem>[] {
+function columns(
+  onAction: ((item: ReportDatasetListItem, mode: 'delete' | 'archive') => void) | null,
+): DataTableColumn<ReportDatasetListItem>[] {
   return [
     {
       key: 'name',
@@ -87,11 +98,7 @@ function columns(onAction: ((item: ReportDatasetListItem, mode: 'delete' | 'arch
       sortValue: (row) => datasetState(row),
       render: (row) => {
         const state = datasetState(row);
-        return (
-          <Badge {...stateBadgeProps(StateColor[state])}>
-            {stateLabel(state)}
-          </Badge>
-        );
+        return <Badge {...stateBadgeProps(StateColor[state])}>{stateLabel(state)}</Badge>;
       },
     },
     ...(onAction === null
@@ -145,7 +152,12 @@ export function ReportDatasetsPage(): JSX.Element {
   const [acting, setActing] = useState<{ item: ReportDatasetListItem; mode: 'delete' | 'archive' } | null>(null);
   const tableColumns = useMemo(() => columns(mayEdit ? (item, mode) => setActing({ item, mode }) : null), [mayEdit]);
   const hasAny = (datasets.data?.length ?? 0) > 0;
+  // ✎ integ-calc-pi-4: `?calcSubject=<код>` відкриває «Створити» з потоком розрахунку як джерелом (лише з правом на редагування).
+  const [calcSubject] = useUrlState('calcSubject');
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    if (mayEdit && calcSubject !== null && calcSubject !== '') setCreating(true);
+  }, [mayEdit, calcSubject]);
   const navigate = useNavigate();
 
   return (
@@ -158,7 +170,19 @@ export function ReportDatasetsPage(): JSX.Element {
 
       {creating && (
         <Suspense fallback={null}>
-          <CreateDatasetModal opened onClose={() => setCreating(false)} onCreated={(id) => void navigate(datasetEditorPath(id))} />
+          <CreateDatasetModal
+            opened
+            initialCalcSubject={calcSubject}
+            onClose={() => {
+              setCreating(false);
+              if (calcSubject !== null) setParams({ calcSubject: null });
+            }}
+            onCreated={(id) => {
+              // Параметр знімається (replace) ДО переходу: «Назад» з редактора не відкриває діалог знову.
+              if (calcSubject !== null) setParams({ calcSubject: null });
+              void navigate(datasetEditorPath(id));
+            }}
+          />
         </Suspense>
       )}
 

@@ -1,0 +1,168 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from "react";
+import { notifications } from "@mantine/notifications";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/api/client";
+import { queryKeys } from "@/api/queryKeys";
+import type { JobStatus } from "@/api/types";
+import { jobRefetchInterval, outcomeOf } from "@/features/workflow/jobFollow";
+import { notificationCloseButtonProps, showDone } from "@/shared/ui/notify";
+import { errorCodeText } from "@/shared/ui/problemText";
+
+/**
+ * Стеження за фоновими задачами розділу «Зовнішні розрахунки» (синхронізація, прогін періоду) — НАД вкладками й шторкою.
+ *
+ * ⛔ Раніше id задачі жив у стані вкладки (`keepMounted={false}`): перемикання вкладки чи закриття шторки губило задачу — спінер
+ * без кінця, без оновлення даних, а «Синхронізувати» знову вмикалась посеред задачі. Тепер стан «іде» береться зі стану
+ * задачі НА СЕРВЕРІ (`GET /api/v1/jobs/{id}` з опитуванням); локально лише перелік id, збережений у `sessionStorage` (переживає
+ * і перезавантаження сторінки).
+ */
+export interface TrackOptions {
+  readonly subjectId: number;
+  readonly queuedText: string;
+  readonly doneText: string;
+  readonly failedText: string;
+}
+
+interface Tracked extends TrackOptions {
+  readonly jobId: string;
+}
+
+interface JobTracker {
+  track: (key: string, jobId: string, options: TrackOptions) => void;
+  /** Чи іде задача, ключ якої починається з `prefix` (`sync:7`, `run:7:`). */
+  isRunning: (prefix: string) => boolean;
+}
+
+const Storage = "extcalc-jobs";
+const Context = createContext<JobTracker | null>(null);
+
+function restore(): Record<string, Tracked> {
+  try {
+    const raw = sessionStorage.getItem(Storage);
+    return raw === null ? {} : (JSON.parse(raw) as Record<string, Tracked>);
+  } catch {
+    return {};
+  }
+}
+
+function Watcher({
+  trackedKey,
+  tracked,
+  onFinished,
+}: {
+  readonly trackedKey: string;
+  readonly tracked: Tracked;
+  readonly onFinished: (key: string) => void;
+}): null {
+  const queryClient = useQueryClient();
+  const job = useQuery({
+    queryKey: ["job", tracked.jobId],
+    queryFn: () =>
+      apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(tracked.jobId)}`),
+    refetchInterval: (query) => jobRefetchInterval(query),
+    retry: false,
+  });
+  const outcome = outcomeOf(job.data?.state, job.isError);
+  const reported = useRef(false);
+
+  useEffect(() => {
+    if (outcome === "running" || reported.current) return;
+    reported.current = true;
+    notifications.hide(`extcalc-job-${tracked.jobId}`);
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.calcSubjects.subject(tracked.subjectId),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.calcSubjects.list(),
+    });
+    if (outcome === "succeeded") showDone(tracked.doneText);
+    else
+      notifications.show({
+        color: "statusError",
+        message: errorCodeText(job.data?.errorCode, tracked.failedText),
+        closeButtonProps: notificationCloseButtonProps,
+      });
+    onFinished(trackedKey);
+  }, [
+    outcome,
+    job.data?.errorCode,
+    queryClient,
+    tracked,
+    trackedKey,
+    onFinished,
+  ]);
+
+  return null;
+}
+
+export function JobTrackerProvider({
+  children,
+}: {
+  readonly children: ReactNode;
+}): JSX.Element {
+  const [jobs, setJobs] = useState<Record<string, Tracked>>(restore);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(Storage, JSON.stringify(jobs));
+    } catch {
+      /* сховище недоступне — стеження живе лише в памʼяті */
+    }
+  }, [jobs]);
+
+  const finish = useCallback(
+    (key: string) =>
+      setJobs((current) =>
+        Object.fromEntries(Object.entries(current).filter(([k]) => k !== key)),
+      ),
+    [],
+  );
+  const value = useMemo<JobTracker>(
+    () => ({
+      track: (key, jobId, options) => {
+        notifications.show({
+          id: `extcalc-job-${jobId}`,
+          message: options.queuedText,
+          loading: true,
+          autoClose: false,
+          withCloseButton: false,
+        });
+        setJobs((current) => ({ ...current, [key]: { jobId, ...options } }));
+      },
+      isRunning: (prefix) =>
+        Object.keys(jobs).some((k) => k.startsWith(prefix)),
+    }),
+    [jobs],
+  );
+
+  return (
+    <Context.Provider value={value}>
+      {children}
+      {Object.entries(jobs).map(([key, tracked]) => (
+        <Watcher
+          key={`${key}|${tracked.jobId}`}
+          trackedKey={key}
+          tracked={tracked}
+          onFinished={finish}
+        />
+      ))}
+    </Context.Provider>
+  );
+}
+
+export function useJobTracker(): JobTracker {
+  const value = useContext(Context);
+  if (value === null)
+    throw new Error("useJobTracker: немає JobTrackerProvider");
+  return value;
+}
