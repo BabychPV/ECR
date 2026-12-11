@@ -150,7 +150,9 @@ test('doc-workflow-ux: the grid top is identical for every calculation chip stat
       upToDate: base,
       stale: { ...base, resultsStale: true, resultsStaleSince: now },
       queued: { ...base, activeJobs: [job] },
-      failed: { ...base, lastFailure: { errorCode: 'ECR-CALC-0500', correlationId: 'abc', at: now, kind: 'auto', jobId: 'j0', periodKey: arranged.periodKey } },
+      // ✎ fx-e2e-b63: збій чип показує лише при `resultsStale !== false` (calcStatusModel, огляд B26) — інакше це «актуально», і
+      // стан «збій з кнопкою» не перевірявся зовсім (e2e 48753526676: failed рендерився як upToDate).
+      failed: { ...base, resultsStale: true, resultsStaleSince: now, lastFailure: { errorCode: 'ECR-CALC-0500', correlationId: 'abc', at: now, kind: 'auto', jobId: 'j0', periodKey: arranged.periodKey } },
     };
     let current = 'upToDate';
     await page.route('**/calc-status**', (route) => route.fulfill({ json: states[current] }));
@@ -159,7 +161,8 @@ test('doc-workflow-ux: the grid top is identical for every calculation chip stat
       current = name;
       await page.goto(url);
       await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByTestId('calc-status')).toHaveAttribute('data-calc-status', /.+/, { timeout: 15_000 });
+      // ✎ fx-e2e-b63: чип справді в стані, який міряємо (а не будь-якому) — інакше «однаковий верх» нічого не доводить.
+      await expect(page.getByTestId('calc-status')).toHaveAttribute('data-calc-status', name, { timeout: 15_000 });
       await page.waitForTimeout(1_200);
       tops[name] = Math.round((await page.locator('revo-grid').first().boundingBox())!.y * 10) / 10;
       if (name === 'stale' || name === 'queued') await shot(page, `header-${name}`);
