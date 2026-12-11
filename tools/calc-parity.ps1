@@ -19,6 +19,11 @@
     1 - RED (any count/key/value/sum difference); 3 - CANNOT RUN (nothing red, but some pair has no current ECR results:
     sync + run the streams first); 4 - configuration error (legacy table or shared column missing).
 
+    -Totals (fx-shadow-stream-binding; human decision 11.12): monthly totals/content instead of event keys - for a source
+    whose event IDs can never match the legacy ones (PI database3 is a different AF database: other event-frame GUIDs).
+    Per month x table x column: rows legacy/ECR (count, no key matching) and the column sums; GREEN when the counts are
+    equal and every sum is within -Tolerance. Event-key parity stays the default (production AF).
+
 .EXAMPLE
     powershell -File tools\calc-parity.ps1 -Database ECR_NEW -LegacyDatabase ECR -Months 2026-03,2026-04
 #>
@@ -29,6 +34,7 @@ param(
     [Parameter(Mandatory)] [string] $Database,
     [string] $LegacyDatabase = 'ECR',
     [double] $Tolerance = 0.001,
+    [switch] $Totals,
     # legacy table -> Date column, Key (SQL over the legacy row = ECR RowKey of the stream), Streams (codes).
     # ECR RowKey = the stream key columns joined by ';' (CalcSubjectStreamDto.KeyColumns).
     [System.Collections.IDictionary] $Pairs = [ordered]@{
@@ -112,6 +118,25 @@ SELECT r.SourceRowKey, r.OutputCode, SUM(r.Value) AS Value
         }
 
         $sums = ($shared | ForEach-Object { "SUM(CAST([$_] AS decimal(38,12))) AS [$_]" }) -join ', '
+        if ($Totals) {
+            $tot = (Invoke-Select $LegacyDatabase "SELECT COUNT(DISTINCT $($pair.Key)) AS [__rows], $sums FROM dbo.[$table] WHERE [$($pair.Date)] >= @s AND [$($pair.Date)] < @e" @{ '@s' = $start; '@e' = $end }).Rows[0]
+            $countsOk = [int]$tot.__rows -eq $ecrRows.Count
+            if (-not $countsOk) { $red = $true }
+            foreach ($col in $shared) {
+                $sumL = if ($tot[$col] -is [DBNull]) { [decimal]0 } else { [decimal]$tot[$col] }
+                $sumE = [decimal]0
+                foreach ($k in $ecrRows.Keys) { if ($ecrRows[$k].ContainsKey($col)) { $sumE += $ecrRows[$k][$col] } }
+                $sumRel = Get-Rel $sumL $sumE
+                if ($sumRel -gt $Tolerance) { $red = $true }
+                $report += [pscustomobject]@{
+                    Month = $month; Table = $table; Column = $col; RowsLegacy = [int]$tot.__rows; RowsEcr = $ecrRows.Count
+                    SumLegacy = $sumL; SumEcr = $sumE; SumRel = [math]::Round($sumRel, 6)
+                    Note = if (-not $countsOk) { 'totals: row counts differ' } elseif ($sumRel -gt $Tolerance) { 'totals: sums differ' } else { 'ok' }
+                }
+            }
+            continue
+        }
+
         $legacy = Invoke-Select $LegacyDatabase "SELECT $($pair.Key) AS [__key], $sums FROM dbo.[$table] WHERE [$($pair.Date)] >= @s AND [$($pair.Date)] < @e GROUP BY $($pair.Key)" @{ '@s' = $start; '@e' = $end }
         $legacyRows = @{}
         foreach ($row in $legacy.Rows) { $legacyRows[(Get-Key $row.__key)] = $row }
@@ -151,7 +176,7 @@ $report | Select-Object Month, Table, Column, Note, RowsLegacy, RowsEcr, OnlyLeg
 
 $exit = if ($red) { 1 } elseif ($config) { 4 } elseif ($cannot) { 3 } else { 0 }
 switch ($exit) {
-    0 { Write-Host "calc-parity: GREEN (tolerance $Tolerance relative, per row and sum, equal keys)." -ForegroundColor Green }
+    0 { Write-Host "calc-parity: GREEN (tolerance $Tolerance relative, $(if ($Totals) { 'monthly totals: equal row counts and sums' } else { 'per row and sum, equal keys' }))." -ForegroundColor Green }
     1 { Write-Host "calc-parity: RED - row counts/keys or values differ (tolerance $Tolerance)." -ForegroundColor Red }
     3 { Write-Host 'calc-parity: CANNOT RUN - no current stream results for some pairs (sync + run first); not a pass.' -ForegroundColor Yellow }
     4 { Write-Host 'calc-parity: CONFIGURATION ERROR - legacy table/columns missing (see Note).' -ForegroundColor Red }
