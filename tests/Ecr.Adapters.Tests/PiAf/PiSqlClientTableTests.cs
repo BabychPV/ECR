@@ -58,6 +58,7 @@ public sealed class PiSqlClientTableTests
     [InlineData("SELECT 1\nUPDATE t SET a = 1")]
     [InlineData("SELECT 1 MERGE t USING s ON 1 = 1 WHEN MATCHED THEN DELETE")]
     [InlineData("SELECT 1 GRANT SELECT ON t TO u")]
+    [InlineData("SELECT * FROM OPENROWSET('SQLNCLI', 's', 'SELECT 1')")]
     [InlineData("SELECT 1 /* a /* b */ DELETE FROM t */")]
     [InlineData("SELECT 1 /* /* */ */")]
     [InlineData("")]
