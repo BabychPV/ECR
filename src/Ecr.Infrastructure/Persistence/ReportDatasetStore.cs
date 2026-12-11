@@ -487,7 +487,8 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 s.RowFilterJson is null ? null : JsonSerializer.Deserialize<List<DatasetRowFilterSpec>>(s.RowFilterJson, FilterJson),
                 maps.Where(m => m.SourceId == s.Id)
                     .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase),
-                s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson)))]);
+                s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson),
+                s.CalcSubjectCode))]);
 
         return new ReportDatasetRevisionSpec(datasetId, revision.Id, revision.Revision, revision.Status, spec, revision.RowVersion);
     }
@@ -513,8 +514,11 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         ordinal = 0;
         foreach (var s in spec.Sources ?? [])
         {
-            var source = new ReportDatasetSource(
-                revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
+            // integ-calc-pi-3: «зовнішній розрахунок» — лише код потоку; таблиці шаблону немає (CK_ReportDatasetSource_CalcSubject).
+            var source = s.Shape == ReportDatasetSourceShape.CalcSubject
+                ? ReportDatasetSource.ForCalcSubject(revisionId, ++ordinal, (s.CalcSubjectCode ?? string.Empty).Trim(), s.FromYearMonth, s.ToYearMonth)
+                : new ReportDatasetSource(
+                    revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
             source.SetOptions(
                 s.Label,
                 s.TemplateVersions is { Count: > 0 } ? JsonSerializer.Serialize(s.TemplateVersions) : null,
@@ -532,6 +536,46 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 }
             }
         }
+    }
+
+    /// <summary>Стеля переліку потоків розрахунку для вибору джерела.</summary>
+    private const int MaxCalcSubjects = 1000;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetCalcSubject>> CalcSubjectsAsync(CancellationToken ct)
+    {
+        // Потоків розрахунку — одиниці й десятки; стеля лише від некерованого переліку.
+        var subjects = await db.CalcSubjects.AsNoTracking().OrderBy(s => s.Code).Take(MaxCalcSubjects).ToListAsync(ct).ConfigureAwait(false);
+        return await ToDatasetSubjectsAsync(subjects, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetCalcSubjectDetail>> CalcSubjectDetailsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var subjects = await db.CalcSubjects.AsNoTracking().Where(s => wanted.Contains(s.Code)).ToListAsync(ct).ConfigureAwait(false);
+        var ids = subjects.Select(s => s.Id).ToList();
+        var columns = await db.CalcSubjectViewColumns.AsNoTracking().Where(c => ids.Contains(c.CalcSubjectId))
+            .OrderBy(c => c.CalcSubjectId).ThenBy(c => c.Ordinal).ToListAsync(ct).ConfigureAwait(false);
+        var dto = await ToDatasetSubjectsAsync(subjects, ct).ConfigureAwait(false);
+        return [.. subjects.Zip(dto, (s, d) => new DatasetCalcSubjectDetail(
+            d,
+            [.. columns.Where(c => c.CalcSubjectId == s.Id).Select(c => new DatasetCalcSubjectColumn(c.ColumnName, c.Kind.ToString(), c.SourceName))]))];
+    }
+
+    private async Task<List<DatasetCalcSubject>> ToDatasetSubjectsAsync(List<Domain.Entities.Calculations.CalcSubject> subjects, CancellationToken ct)
+    {
+        var methodologyIds = subjects.Select(s => s.MethodologyId).Distinct().ToList();
+        var methodologies = await db.Methodologies.AsNoTracking().Where(m => methodologyIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.Code }).ToDictionaryAsync(m => m.Id, m => m.Code, ct).ConfigureAwait(false);
+        return [.. subjects.Select(s => new DatasetCalcSubject(
+            s.Code, s.Name, s.IsActive, s.PermitTypeCode, s.MethodologyId, methodologies.GetValueOrDefault(s.MethodologyId)))];
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex)

@@ -107,7 +107,9 @@ export function SourcesPanel({
                     <Table.Th scope="row">
                       <Stack gap="xs">
                         <Text size="sm" ff="monospace">
-                          {`${String(ordinal)}. ${source.templateCode} / ${source.sheetCode} / ${source.tableCode}`}
+                          {source.shape === 'CalcSubject'
+                            ? `${String(ordinal)}. ${t('reportDatasets.sources.calcSubjectTitle', { code: source.calcSubjectCode ?? '' })}`
+                            : `${String(ordinal)}. ${source.templateCode} / ${source.sheetCode} / ${source.tableCode}`}
                         </Text>
                         <Group gap="xs">
                           <Badge size="sm" {...neutralBadgeProps}>
@@ -115,7 +117,9 @@ export function SourcesPanel({
                         ? t('reportDatasets.shape.monthRows')
                         : source.shape === 'PermitFact'
                           ? t('reportDatasets.shape.permitFact')
-                          : t('reportDatasets.shape.wide')}
+                          : source.shape === 'CalcSubject'
+                            ? t('reportDatasets.shape.calcSubject')
+                            : t('reportDatasets.shape.wide')}
                           </Badge>
                           {(joins > 0 || !readOnly) && (
                             <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>

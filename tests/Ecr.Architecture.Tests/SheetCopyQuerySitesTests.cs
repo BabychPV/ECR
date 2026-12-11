@@ -80,6 +80,8 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
+        ["src/Ecr.Infrastructure/Persistence/Hse400DocumentReader.cs"] =
+            "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в Hse400CompositionReader",
         ["src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs"] =
             "HSE400: склад газу для Land — лише екземпляри оригіналу (SheetCopyId == null); копії аркуша складу не дають",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs"] =

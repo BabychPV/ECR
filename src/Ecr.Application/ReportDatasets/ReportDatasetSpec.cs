@@ -56,6 +56,11 @@ public sealed record DatasetColumnSpec(
 /// <param name="RowFilter">Відбір рядків.</param>
 /// <param name="Map">Код колонки набору → звідки брати. Колонка без запису — порожня в цьому джерелі.</param>
 /// <param name="Joins">Приєднання: довідкові вʼюхи, з яких джерело бере додаткові колонки. Рядків не додають.</param>
+/// <param name="CalcSubjectCode">
+/// Для <see cref="ReportDatasetSourceShape.CalcSubject"/>: код потоку розрахунку, вʼюха <c>rpt.cs_&lt;Код&gt;</c>; тоді
+/// <paramref name="TemplateCode"/>, <paramref name="SheetCode"/>, <paramref name="TableCode"/> порожні. Для решти форм —
+/// <c>null</c>. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.
+/// </param>
 public sealed record DatasetSourceSpec(
     string? Label,
     string TemplateCode,
@@ -68,7 +73,8 @@ public sealed record DatasetSourceSpec(
     int? Succeeds,
     IReadOnlyList<DatasetRowFilterSpec>? RowFilter,
     IReadOnlyDictionary<string, DatasetMapSpec> Map,
-    IReadOnlyList<DatasetJoinSpec>? Joins = null);
+    IReadOnlyList<DatasetJoinSpec>? Joins = null,
+    string? CalcSubjectCode = null);
 
 /// <summary>
 /// Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — <c>LEFT JOIN</c>; у текст потрапляє
@@ -221,6 +227,27 @@ public sealed record DatasetPermitKeyCandidate(DatasetPermitKeySource Source, st
 public sealed record DatasetSourceSchema(
     string ViewName, bool Exists, IReadOnlyList<DatasetSourceColumn> Columns,
     IReadOnlyList<DatasetPermitKeyCandidate>? PermitKeys = null);
+
+/// <summary>Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису).</summary>
+/// <param name="Code">Код потоку — частина імені вʼюхи <c>rpt.cs_&lt;Код&gt;</c>.</param>
+/// <param name="Name">Назва потоку.</param>
+/// <param name="IsActive">Чи потік діє.</param>
+/// <param name="PermitTypeCode">Тип дозволу потоку (для приєднання шапки дозволу за <c>_PermitId</c>); <c>null</c> — не задано.</param>
+/// <param name="MethodologyId">Методологія потоку.</param>
+/// <param name="MethodologyCode">Код методології.</param>
+public sealed record DatasetCalcSubject(
+    string Code, string Name, bool IsActive, string? PermitTypeCode, int MethodologyId, string? MethodologyCode);
+
+/// <summary>Колонка вʼюхи потоку за конфігурацією (<c>calc.CalcSubjectViewColumn</c>) — для ланцюга й покриття.</summary>
+/// <param name="ColumnName">Імʼя колонки вʼюхи.</param>
+/// <param name="Kind"><c>Input</c>, <c>Output</c>, <c>Permit</c> або <c>Service</c>.</param>
+/// <param name="SourceName">Звідки колонка: поле входу, вихід методології чи поле дозволу.</param>
+public sealed record DatasetCalcSubjectColumn(string ColumnName, string Kind, string SourceName);
+
+/// <summary>Потік розрахунку з колонками вʼюхи.</summary>
+/// <param name="Subject">Потік.</param>
+/// <param name="Columns">Колонки вʼюхи за конфігурацією, у порядку.</param>
+public sealed record DatasetCalcSubjectDetail(DatasetCalcSubject Subject, IReadOnlyList<DatasetCalcSubjectColumn> Columns);
 
 /// <summary>Стелі опису набору.</summary>
 /// <remarks>

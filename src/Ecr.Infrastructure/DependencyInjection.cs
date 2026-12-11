@@ -255,6 +255,7 @@ public static class DependencyInjection
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
         services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
+        services.AddSingleton<CalcSubjectRegistryFactsCache>(); // ✎ огляд #1111 №2: записи довідників для штампів — раз на зміну
         services.AddScoped<CalcSubjectSyncStore>(); // ✎ integ-calc-pi-1: синк потоку й збережені рядки
         services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
         services.AddScoped<ICalcSubjectRowSource>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());

@@ -131,9 +131,10 @@ public sealed class CalcSubjectServiceTests
     {
         var (service, store, _) = Create(Everything());
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
-        store.CompositionStampAsync(1, Arg.Any<CancellationToken>()).Returns("new");
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
         store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, "old"));
+            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, "s2old"));
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
 
@@ -153,7 +154,8 @@ public sealed class CalcSubjectServiceTests
         var (service, store, _) = Create(Everything());
         var legacy = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, null);
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
-        store.CompositionStampAsync(1, Arg.Any<CancellationToken>()).Returns("new");
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
         store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([legacy]);
         store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>()).Returns(legacy);
         store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
@@ -164,6 +166,25 @@ public sealed class CalcSubjectServiceTests
 
         var approved = await service.ApproveAsync(1, 209803, default);
         Assert.False(approved.CompositionChanged);
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-recalc-triggers: штамп старого формату (без префікса <c>s2</c>, рахувався з порожнього cfg.RegistryUse) —
+    /// склад невідомий, як <c>NULL</c>: без позначки «склад змінено» і без заборони погодження. ⛔ Доказ: прибрати
+    /// <c>IsCurrentFormat</c> в <c>IsStale</c> — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Період_зі_штампом_старого_формату_не_застарілий()
+    {
+        var (service, store, _) = Create(Everything());
+        var legacy = new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, new string('e', 64));
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [209803] = "s2new" });
+        store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns([legacy]);
+
+        Assert.False(Assert.Single(await service.ListPeriodsAsync(1, default)).CompositionChanged);
     }
 
     private static AccessBuilder Everything()

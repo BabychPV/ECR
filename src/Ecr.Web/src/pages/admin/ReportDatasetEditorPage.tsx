@@ -27,6 +27,7 @@ import {
   moveColumns,
   removeColumns,
   setMap,
+  sourceRefOf,
   unmappedCells,
   updateColumn,
   type CellRef,
@@ -178,14 +179,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const moveMatrixColumn = useCallback((code: string, toIndex: number) => changeNow((current) => moveColumn(current, code, toIndex)), [changeNow]);
 
   const schemas = useQueries({
-    queries: spec.sources.map((source) =>
-      sourceColumnsQuery({
-        templateCode: source.templateCode,
-        sheetCode: source.sheetCode,
-        tableCode: source.tableCode,
-        shape: source.shape,
-      }),
-    ),
+    queries: spec.sources.map((source) => sourceColumnsQuery(sourceRefOf(source))),
   });
 
   const selectedColumn = editorCell === null ? undefined : spec.columns.find((column) => column.code === editorCell.column);

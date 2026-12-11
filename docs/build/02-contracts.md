@@ -5245,6 +5245,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/report-datasets/{id}` | `ReportDataset.Edit` | 7 |
 | `POST` | `/api/v1/report-datasets/{id}/archive` | `ReportDataset.Edit` | 7 |
 | `GET` | `/api/v1/report-datasets/{id}/column-chain` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/calc-subjects` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |

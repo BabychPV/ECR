@@ -86,6 +86,15 @@ export function permitJoinKeys(
   ];
 }
 
+/**
+ * Ключ приєднання дозволу для джерела «Зовнішній розрахунок»: дозвіл рядка потоку — його колонка `_PermitId`
+ * (шапки документа в потоку немає). Для інших видів приєднання ключ задає автор.
+ */
+export function calcPermitJoinKeys(kind: string): { source: string; target: string; from: string | null }[] {
+  if (kind !== 'PermitHeader' && kind !== 'PermitTable') return [];
+  return [{ source: '_PermitId', target: kind === 'PermitHeader' ? '_EntryId' : '_PermitId', from: null }];
+}
+
 /** Коди для підказки поля «код цілі» за видом приєднання. */
 export function targetCodeOptions(lists: JoinTargetLists, kind: string): readonly JoinTargetOption[] {
   if (kind === 'PermitHeader' || kind === 'PermitTable') return lists.permitTypes;

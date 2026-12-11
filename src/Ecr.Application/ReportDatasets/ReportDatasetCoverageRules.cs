@@ -48,7 +48,11 @@ public static class ReportDatasetCoverageRules
     /// <summary>Рахує зауваження покриття для одного опису.</summary>
     /// <param name="spec">Опис набору.</param>
     /// <param name="histories">Історії таблиць, які читають джерела.</param>
-    public static IReadOnlyList<DatasetDiagnostic> Evaluate(ReportDatasetSpec spec, IReadOnlyList<TemplateTableHistory> histories)
+    /// <param name="calcSubjects">
+    /// Потоки розрахунку з колонками вʼюхи для джерел «зовнішній розрахунок» (integ-calc-pi-3); <c>null</c> — не звірялись.
+    /// </param>
+    public static IReadOnlyList<DatasetDiagnostic> Evaluate(
+        ReportDatasetSpec spec, IReadOnlyList<TemplateTableHistory> histories, IReadOnlyList<DatasetCalcSubjectDetail>? calcSubjects = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(histories);
@@ -59,6 +63,18 @@ public static class ReportDatasetCoverageRules
         {
             var source = sources[i];
             var ordinal = i + 1;
+
+            // Потік розрахунку — не таблиця шаблону: історії версій немає, звіряються колонки вʼюхи потоку з конфігурацією.
+            if (source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.CalcSubject)
+            {
+                if (calcSubjects is not null)
+                {
+                    EvaluateCalcSubject(source, ordinal, calcSubjects, result);
+                }
+
+                continue;
+            }
+
             var table = $"{source.TemplateCode}.{source.SheetCode}.{source.TableCode}";
             var history = histories.FirstOrDefault(h =>
                 Same(h.Table.TemplateCode, source.TemplateCode) && Same(h.Table.SheetCode, source.SheetCode) && Same(h.Table.TableCode, source.TableCode));
@@ -165,6 +181,65 @@ public static class ReportDatasetCoverageRules
         }
 
         return result;
+    }
+
+    /// <summary>Коди потоків розрахунку, які читають джерела «зовнішній розрахунок» (без повторів).</summary>
+    public static IReadOnlyList<string> CalcSubjects(ReportDatasetSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return [.. (spec.Sources ?? [])
+            .Where(s => s.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.CalcSubject && !string.IsNullOrWhiteSpace(s.CalcSubjectCode))
+            .Select(s => s.CalcSubjectCode!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Покриття джерела «зовнішній розрахунок»: потік є й діє, а кожна колонка, яку бере опис, є в конфігурації колонок
+    /// вʼюхи потоку (<c>calc.CalcSubjectViewColumn</c>). Службові колонки (<c>_…</c>) і <c>ProjectId</c> вʼюха має завжди.
+    /// </summary>
+    private static void EvaluateCalcSubject(
+        DatasetSourceSpec source, int ordinal, IReadOnlyList<DatasetCalcSubjectDetail> calcSubjects, List<DatasetDiagnostic> result)
+    {
+        var code = source.CalcSubjectCode ?? string.Empty;
+        var detail = calcSubjects.FirstOrDefault(d => Same(d.Subject.Code, code));
+        if (detail is null)
+        {
+            result.Add(new DatasetDiagnostic(
+                DatasetDiagnosticLevel.Warning,
+                "rds.coverage.calcSubjectUnknown",
+                $"Source {ordinal}: calculation stream '{code}' does not exist; the dataset gets no rows from it.",
+                ordinal,
+                MessageParams: Params(("subject", code))));
+            return;
+        }
+
+        if (!detail.Subject.IsActive)
+        {
+            result.Add(new DatasetDiagnostic(
+                DatasetDiagnosticLevel.Warning,
+                "rds.coverage.calcSubjectInactive",
+                $"Source {ordinal}: calculation stream '{code}' is switched off; its rows are no longer refreshed.",
+                ordinal,
+                MessageParams: Params(("subject", code))));
+        }
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, columnCode) in Referenced(source))
+        {
+            if (name.StartsWith('_') || Same(name, "ProjectId") || !used.Add(name)
+                || detail.Columns.Any(c => Same(c.ColumnName, name)))
+            {
+                continue;
+            }
+
+            result.Add(new DatasetDiagnostic(
+                DatasetDiagnosticLevel.Warning,
+                "rds.coverage.calcColumnGone",
+                $"Source {ordinal}: column '{name}' is not among the view columns of calculation stream '{code}'; it comes empty.",
+                ordinal,
+                columnCode,
+                Params(("subject", code), ("column", name))));
+        }
     }
 
     /// <summary>Таблиці, які читають джерела опису (без повторів).</summary>

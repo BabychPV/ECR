@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
-import type { DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
+import type { DatasetCalcSubject, DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
 
 /** Рядок переліку звітних наборів. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
@@ -94,24 +94,44 @@ export function validateDatasetDraft(datasetId: number, spec: DatasetSpec): Prom
   });
 }
 
-/** Колонки стабільної вʼюхи таблиці шаблону. Лише метадані. */
+/** Колонки стабільної вʼюхи таблиці шаблону, а для «Зовнішнього розрахунку» — вʼюхи потоку `rpt.cs_<Код>`. Лише метадані. */
 export function fetchSourceColumns(ref: SourceRef): Promise<DatasetSourceSchema> {
-  const query = new URLSearchParams({
-    templateCode: ref.templateCode,
-    sheetCode: ref.sheetCode,
-    tableCode: ref.tableCode,
-    shape: ref.shape,
-  });
+  const query =
+    ref.shape === 'CalcSubject'
+      ? new URLSearchParams({ shape: ref.shape, calcSubjectCode: ref.calcSubjectCode ?? '' })
+      : new URLSearchParams({
+          templateCode: ref.templateCode,
+          sheetCode: ref.sheetCode,
+          tableCode: ref.tableCode,
+          shape: ref.shape,
+        });
   return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/source-columns?${query.toString()}`);
 }
 
-/** Запит колонок таблиці шаблону — спільний для створення набору й матриці редактора. */
+/** Запит колонок джерела — спільний для створення набору й матриці редактора. Потік — у ключі замість таблиці. */
 export function sourceColumnsQuery(ref: SourceRef): { queryKey: readonly unknown[]; queryFn: () => Promise<DatasetSourceSchema> } {
+  const calc = ref.shape === 'CalcSubject';
   return {
-    queryKey: queryKeys.reportDatasets.sourceColumns(ref.templateCode, ref.sheetCode, ref.tableCode, ref.shape),
+    queryKey: queryKeys.reportDatasets.sourceColumns(
+      calc ? '' : ref.templateCode,
+      calc ? '' : ref.sheetCode,
+      calc ? (ref.calcSubjectCode ?? '') : ref.tableCode,
+      ref.shape,
+    ),
     queryFn: () => fetchSourceColumns(ref),
   };
 }
+
+/** Потоки розрахунку для джерела «Зовнішній розрахунок» (`GET /api/v1/report-datasets/calc-subjects`, право `ReportDataset.View`). */
+export function fetchCalcSubjects(): Promise<DatasetCalcSubject[]> {
+  return apiFetch<DatasetCalcSubject[]>('/api/v1/report-datasets/calc-subjects');
+}
+
+/** Запит переліку потоків розрахунку. */
+export const calcSubjectsQuery = {
+  queryKey: queryKeys.reportDatasets.calcSubjects(),
+  queryFn: fetchCalcSubjects,
+};
 
 /** Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору. */
 export function automapSource(request: AutoMapRequest): Promise<ReportDatasetAutoMap> {
