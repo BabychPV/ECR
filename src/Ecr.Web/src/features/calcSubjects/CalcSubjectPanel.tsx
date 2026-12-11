@@ -11,6 +11,7 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { CalcSubjectRows } from './CalcSubjectRows';
+import { routes } from '@/app/routes';
 import { useJobTracker } from './jobTracker';
 import {
   approveCalcSubjectPeriod,
@@ -284,6 +285,7 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
             </Text>
           )}
           <CalcSubjectRows
+            reportDatasetsHref={`${routes.adminReportDatasets.path}?calcSubject=${encodeURIComponent(subject.code)}`}
             results={shown.lastRunId === null ? { items: [], truncated: false } : results.data}
             isPending={shown.lastRunId !== null && results.isPending}
             error={results.error}

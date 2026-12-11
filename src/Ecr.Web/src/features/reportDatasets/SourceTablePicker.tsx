@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { Select, SimpleGrid } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
@@ -91,6 +91,13 @@ function CalcSubjectPicker({
 }): JSX.Element {
   const subjects = useQuery(calcSubjectsQuery);
   const items = subjects.data ?? [];
+  // ✎ integ-calc-pi-4: потік, обраний наперед посиланням, не має типу дозволу, доки перелік не приїхав, — доповнюємо.
+  useEffect(() => {
+    const code = value.calcSubjectCode;
+    if (code === null || code === undefined || value.calcPermitType !== undefined) return;
+    const found = subjects.data?.find((item) => item.code === code);
+    if (found !== undefined) onChange({ ...value, calcPermitType: found.permitTypeCode ?? null });
+  }, [subjects.data, value, onChange]);
   return (
     <Select
       label={t('reportDatasets.pick.calcSubject')}
@@ -167,9 +174,7 @@ export function SourceTablePicker({
         const next = SHAPES.find((item) => item === shape) ?? 'Wide';
         // Перехід між таблицею шаблону й потоком розрахунку скидає вибір: спільного в них немає.
         onChange(
-          (next === 'CalcSubject') === (value.shape === 'CalcSubject')
-            ? { ...value, shape: next }
-            : { ...EmptySourcePick, shape: next },
+          (next === 'CalcSubject') === (value.shape === 'CalcSubject') ? { ...value, shape: next } : { ...EmptySourcePick, shape: next },
         );
       }}
     />

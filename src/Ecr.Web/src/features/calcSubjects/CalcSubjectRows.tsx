@@ -1,5 +1,6 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Group, Stack, Text, TextInput } from '@mantine/core';
+import { Anchor, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Link } from 'react-router-dom';
 import { useDebouncedValue } from '@mantine/hooks';
 import { formatDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -16,23 +17,15 @@ interface CalcSubjectRowsProps {
   readonly error: unknown;
   readonly onRetry: () => void;
   readonly caption: string;
-  /** Чи віддає сервер рядки з входом і дозволом (PR integ-calc-pi-2b); доти колонки «Вхід» і «Дозвіл» — «ще недоступно». */
-  readonly hasInputAndPermit?: boolean;
+  /** Куди веде «Рядки у Звітних наборах»: вхід і дозвіл рядка показує вʼюха `rpt.cs_<Код>` звітного набору, не цей екран. */
+  readonly reportDatasetsHref: string;
 }
 
 /**
- * Таблиця рядків «вхід | розраховане | дозвіл» (AC-5): результати прогону, зведені за ключем рядка джерела; фільтр за
+ * Таблиця «ключ рядка | розраховане» (AC-5; вхід і дозвіл рядка — у Звітних наборах, див. посилання): результати прогону, зведені за ключем рядка джерела; фільтр за
  * ключем чи кодом виходу (з debounce — запиту немає, лише перелік у памʼяті), ліниве малювання DataTable, обрізання понад стелю.
- * Колонки «Вхід» і «Дозвіл» читаються з рядків, яких основний контракт ще не віддає: це видно в тексті, а не вигадується.
  */
-export function CalcSubjectRows({
-  results,
-  isPending,
-  error,
-  onRetry,
-  caption,
-  hasInputAndPermit = false,
-}: CalcSubjectRowsProps): JSX.Element {
+export function CalcSubjectRows({ results, isPending, error, onRetry, caption, reportDatasetsHref }: CalcSubjectRowsProps): JSX.Element {
   const [text, setText] = useState('');
   const [query] = useDebouncedValue(text.trim().toLowerCase(), 300);
   // ⛔ Сортування ОДИН раз при отриманні результатів (а не в таблиці на кожен набраний символ); таблиця малює лише порцію.
@@ -61,16 +54,6 @@ export function CalcSubjectRows({
         render: (g) => (g.key === '' ? '—' : g.key),
       },
       {
-        key: 'input',
-        label: t('extcalc.rows.input'),
-        sortable: false,
-        render: () => (
-          <Text span size="sm" c="dimmed" title={hasInputAndPermit ? undefined : t('extcalc.rows.notAvailable')}>
-            —
-          </Text>
-        ),
-      },
-      {
         key: 'calculated',
         label: t('extcalc.rows.calculated'),
         sortable: false,
@@ -89,18 +72,8 @@ export function CalcSubjectRows({
           </Stack>
         ),
       },
-      {
-        key: 'permit',
-        label: t('extcalc.rows.permit'),
-        sortable: false,
-        render: () => (
-          <Text span size="sm" c="dimmed" title={hasInputAndPermit ? undefined : t('extcalc.rows.notAvailable')}>
-            —
-          </Text>
-        ),
-      },
     ],
-    [hasInputAndPermit],
+    [],
   );
 
   return (
@@ -116,11 +89,9 @@ export function CalcSubjectRows({
           }}
           miw={280}
         />
-        {!hasInputAndPermit && (
-          <Text size="sm" c="dimmed" maw={420} data-testid="extcalc-rows-note">
-            {t('extcalc.rows.notAvailable')}
-          </Text>
-        )}
+        <Anchor component={Link} to={reportDatasetsHref} size="sm" data-testid="extcalc-rows-datasets">
+          {t('extcalc.rows.inReportDatasets')}
+        </Anchor>
       </Group>
       <DataTable<RowGroup>
         columns={columns}

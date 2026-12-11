@@ -158,7 +158,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const cell = await within(rows).findByText('ROW-1');
     const tr = cell.closest('tr')!;
     expect(tr.querySelectorAll('[data-output]').length).toBe(2);
-    expect(within(rows).getByTestId('extcalc-rows-note')).toBeTruthy();
+    expect(within(rows).getByTestId('extcalc-rows-datasets').getAttribute('href')).toBe(`/admin/report-datasets?calcSubject=${Subject.code}`);
   });
 
   it('редактор: людський опис cron, збереження шле PUT з новим розкладом', async () => {
