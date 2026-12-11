@@ -63,7 +63,7 @@ public sealed class CalcSubjectViewGenerator(EcrDbContext db) : ICalcSubjectView
                 .SqlQuery<string>($"""
                     SELECT v.name AS Value
                       FROM sys.views AS v
-                      JOIN calc.CalcSubject AS s ON v.name = LEFT(N'cs_' + s.Code, 128)
+                      JOIN calc.CalcSubject AS s ON v.name = rpt.fn_SafeViewName(N'cs_' + s.Code)
                      WHERE v.schema_id = SCHEMA_ID(N'rpt') AND s.Id = {calcSubjectId}
                     """)
                 .ToListAsync(ct)

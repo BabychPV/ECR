@@ -18,7 +18,7 @@
   (SELECT — роль db_datareader / rpt_reader схеми rpt). Згенеровані `rpt.cs_*` позначено розширеною властивістю
   `Ecr_CalcSubjectId`: процедура прибирає лише свої вʼюхи (зміна коду потоку → стара вʼюха видаляється), чужі `rpt.cs_*` не чіпає.
 - процедура `rpt.usp_GenerateCalcSubjectViews @CalcSubjectId int = NULL` (`EXECUTE AS OWNER`) — будує
-  `rpt.cs_<Code>` строго за `calc.CalcSubjectViewColumn` (видимі, за `Ordinal`): службові `_RowKey`, `_PeriodKey`,
+  `rpt.cs_<Code>` (імʼя — `rpt.fn_SafeViewName(N'cs_' + Code)`: недозволені символи → «_», як шукає PR-3) строго за `calc.CalcSubjectViewColumn` (видимі, за `Ordinal`): службові `_RowKey`, `_PeriodKey`,
   `_PeriodStatus`, `_PermitId`, `ProjectId`, `ProjectCode`, далі вхід (ключ JSON без регістру), вихід поточного прогону,
   поле дозволу, службове поле. Колонка з невідомим джерелом чи дубль імені — пропуск із рядком `Warning`; без
   параметра — усі потоки й прибирання вʼюх зниклих. Викликається застосунком після збереження потоку і на старті.

@@ -1820,7 +1820,7 @@ BEGIN
     DECLARE @subjects TABLE (Id int NOT NULL PRIMARY KEY, ViewName sysname NOT NULL);
 
     INSERT INTO @subjects (Id, ViewName)
-    SELECT s.Id, LEFT(N'cs_' + s.Code, 128)
+    SELECT s.Id, rpt.fn_SafeViewName(N'cs_' + s.Code)   -- те саме правило, що PR-3 (#1113) для пошуку
       FROM calc.CalcSubject AS s
      WHERE s.SourceEntityId IS NOT NULL AND (@CalcSubjectId IS NULL OR s.Id = @CalcSubjectId);
 

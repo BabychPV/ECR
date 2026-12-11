@@ -214,7 +214,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
             UPDATE calc.CalcSubject SET Code = N'{code.Replace("'", "''", StringComparison.Ordinal)}' WHERE Id = {kit.SubjectId};
             UPDATE calc.CalcSubjectViewColumn SET ColumnName = N'Vol]''x', SourceName = N'Vol' WHERE CalcSubjectId = {kit.SubjectId} AND ColumnName = N'Volume';
             """);
-        var view = "cs_" + code;
+        var view = $"cs_CSQ__{_tag}";   // rpt.fn_SafeViewName: ] і ' → _
         Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == view);
         var quoted = "rpt.[" + view.Replace("]", "]]", StringComparison.Ordinal) + "]";
         Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM {quoted} WHERE [Vol]]'x] = 12.5"));
@@ -245,6 +245,37 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
             revert.CommandText = "REVERT;";
             await revert.ExecuteNonQueryAsync();
         }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Імʼя_вʼюхи_коду_FLARE_300_за_rpt_fn_SafeViewName_як_шукає_PR3()
+    {
+        // Контракт із PR-3 (#1113): вʼюха потоку = rpt.fn_SafeViewName(N'cs_' + Code); код із дефісом → «cs_FLARE_300».
+        var kit = await ArrangeAsync(withMethodology: true);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        await ExecAsync($"""
+            UPDATE calc.CalcSubject SET Code = CONCAT(Code, N'-old-', N'{_tag}') WHERE Code = N'FLARE-300' AND Id <> {kit.SubjectId};
+            IF OBJECT_ID(N'rpt.cs_FLARE_300', N'V') IS NOT NULL EXEC rpt.usp_GenerateCalcSubjectViews;
+            UPDATE calc.CalcSubject SET Code = N'FLARE-300' WHERE Id = {kit.SubjectId};
+            """);
+
+        var results = await GenerateAsync(kit.SubjectId);
+        Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_FLARE_300");
+        Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
+        Assert.Equal(6, await CountAsync("SELECT COUNT(*) FROM rpt.cs_FLARE_300"));
+        await using (var db = Context())
+        {
+            Assert.Equal("cs_FLARE_300", await new CalcSubjectViewGenerator(db).ExistingViewAsync(kit.SubjectId, default));
+        }
+
+        Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name = rpt.fn_SafeViewName(N'cs_FLARE-300')"));
+
+        // Звільнити код для наступних прогонів у спільній тестовій базі.
+        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'CSF_{_tag}' WHERE Id = {kit.SubjectId};");
+        await GenerateAsync(kit.SubjectId);
     }
 
     // ── помічники ───────────────────────────────────────────────────────────────────────────────────────────────
