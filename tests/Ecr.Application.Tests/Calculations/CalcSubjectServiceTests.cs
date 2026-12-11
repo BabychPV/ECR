@@ -214,9 +214,10 @@ public sealed class CalcSubjectServiceTests
         Assert.Equal(CalcSubjectService.CompositionStaleKey, refused.Details!["messageKey"]);
     }
 
-    /// <summary>Штамп третього формату: 2 символи затверджених частин + 60 символів значень.</summary>
+    /// <summary>Штамп третього формату: 8 символів найпізнішого затвердження + 6 хешу набору + 48 символів значень.</summary>
     private static string S3(char values, int approved = 0)
-        => "s3" + approved.ToString("x2", System.Globalization.CultureInfo.InvariantCulture) + new string(values, 60);
+        => "s3" + approved.ToString("x8", System.Globalization.CultureInfo.InvariantCulture)
+                + (approved == 0 ? "000000" : "abcdef") + new string(values, 48);
 
     private static AccessBuilder Everything()
         => new AccessBuilder { UserId = UserId }

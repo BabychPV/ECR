@@ -229,7 +229,9 @@ public sealed partial class Hse400DocumentReaderTests
     private async Task<IReadOnlyDictionary<int, int>> PartsAsync(Months m, int projectId)
     {
         await using var db = sql.CreateContext();
-        return await Reader(db).ApprovedPartsAsync(projectId, m.Code, Year, CancellationToken.None);
+        var parts = await Reader(db).ApprovedPartsAsync(projectId, m.Code, Year, CancellationToken.None);
+        Assert.All(parts, p => Assert.NotNull(p.ApprovedAt));
+        return parts.GroupBy(p => p.Month).ToDictionary(g => g.Key, g => g.Count());
     }
 
     private async Task<SystemHealthSnapshot> HealthAsync(Months m, DateTime utcNow)

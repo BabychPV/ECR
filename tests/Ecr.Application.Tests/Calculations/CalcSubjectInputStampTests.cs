@@ -69,7 +69,7 @@ public sealed class CalcSubjectInputStampTests
     {
         var stamp = Stamp(May, [Entry(1, null, null)]);
         Assert.Equal(64, stamp.Length);
-        Assert.StartsWith("s300", stamp, StringComparison.Ordinal);
+        Assert.StartsWith("s3", stamp, StringComparison.Ordinal);
         Assert.True(CalcSubjectInputStamp.IsCurrentFormat(stamp));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat(new string('e', 64)));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat("s2" + new string('e', 62)));
@@ -87,7 +87,7 @@ public sealed class CalcSubjectInputStampTests
     {
         var values = new[] { new SourceDocumentValue(5, "T", "R", 1m), new SourceDocumentValue(6, "T", "R", 1m) };
         var draft = Source(values);
-        var approvedMay = Source(values) with { ApprovedParts = new Dictionary<int, int> { [5] = 1 } };
+        var approvedMay = Approved(values, Part(5, 1, At(1)));
 
         var mayBefore = CalcSubjectInputStamp.Compute(May, [], [], [draft]);
         var mayAfter = CalcSubjectInputStamp.Compute(May, [], [], [approvedMay]);
@@ -97,26 +97,51 @@ public sealed class CalcSubjectInputStampTests
     }
 
     /// <summary>
-    /// ✎ fx-calc-subject-approve-trigger (AC-3): повернення в роботу без правки (менше затверджено) — нічого; повторне затвердження
-    /// без змін — той самий вердикт «без змін» (другого перерахунку немає); правка значень під час повернення — застарілий.
-    /// ⛔ Доказ: у <c>Compare</c> «затверджено інакше» замість «більше» — червоне.
+    /// ✎ fx-calc-subject-approve-trigger (AC-3): дубль події затвердження (той самий момент) — той самий штамп; лише повернення в
+    /// роботу — нічого; повторне затвердження ПІСЛЯ повернення (новий момент) — застарілий один раз; правка значень — застарілий.
+    /// ⛔ Доказ: у <c>Compare</c> не порівнювати момент найпізнішого затвердження (будь-який інший набір — Stale) — червоне на кроці
+    /// «лише повернення»; без хешу набору — червоне на повторному затвердженні з тим самим найпізнішим моментом іншої частини.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Acceptance", "AC-3")]
-    public void Повторне_затвердження_без_змін_не_застаріле()
+    public void Повторне_затвердження_після_повернення_застаріле_один_раз_дубль_ні()
     {
         var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
-        var approvedParts = new Dictionary<int, int> { [5] = 1 };
-        var approved = CalcSubjectInputStamp.Compute(May, [], [], [Source(values) with { ApprovedParts = approvedParts }]);
+        var approved = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(1)))]);
+        var duplicate = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(1)))]);
         var reopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
-        var reapproved = CalcSubjectInputStamp.Compute(May, [], [], [Source(values) with { ApprovedParts = approvedParts }]);
+        var reapproved = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(2)))]);
 
+        Assert.Equal(approved, duplicate);
         Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(approved, reopened));
-        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(approved, reapproved));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(approved, reapproved));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(reopened, reapproved));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(reapproved, reapproved));
 
         var editedWhileReopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 2m))]);
         Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(approved, editedWhileReopened));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (огляд координатора): затвердили частину шаблону B і повернули частину шаблону A того
+    /// самого місяця — кількість затверджених та сама, але це нове затвердження: застарілий. ⛔ RED на версії з кількістю
+    /// (628dde3c5): там вердикт «без змін».
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-0")]
+    public void Затвердження_одного_шаблону_з_поверненням_іншого_не_гаситься()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var before = CalcSubjectInputStamp.Compute(May, [], [], [
+            Approved(values, Part(5, 1, At(1))) with { TemplateCode = "SRC_A" },
+            Source(values) with { TemplateCode = "SRC_B" }]);
+        var after = CalcSubjectInputStamp.Compute(May, [], [], [
+            Source(values) with { TemplateCode = "SRC_A" },
+            Approved(values, Part(5, 7, At(2))) with { TemplateCode = "SRC_B" }]);
+
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(before, after));
     }
 
     /// <summary>
@@ -129,8 +154,8 @@ public sealed class CalcSubjectInputStampTests
     [Trait("Acceptance", "AC-1")]
     public void Штамп_s2_порівнюється_за_значеннями()
     {
-        var current = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1m)) with { ApprovedParts = new Dictionary<int, int> { [5] = 2 } }]);
-        var sameValues = "s2" + current[4..] + "9f";
+        var current = CalcSubjectInputStamp.Compute(May, [], [], [Approved([new SourceDocumentValue(5, "T", "R", 1m)], Part(5, 1, At(1)), Part(5, 2, At(3)))]);
+        var sameValues = "s2" + current[16..] + "9f00112233aabb";
         var otherValues = "s2" + new string('0', 62);
 
         Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(sameValues, current));
@@ -150,9 +175,10 @@ public sealed class CalcSubjectInputStampTests
     {
         var stamp = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1.50m))]);
         var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..60];
+            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..48];
 
-        Assert.Equal(expected, stamp[4..]);
+        Assert.Equal(expected, stamp[16..]);
+        Assert.StartsWith("s300000000000000", stamp, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -233,4 +259,11 @@ public sealed class CalcSubjectInputStampTests
 
     private static CalcSubjectSourceDocumentFact Source(params SourceDocumentValue[] values)
         => new("SRC", 2097, new SourceDocumentData(values));
+
+    private static CalcSubjectSourceDocumentFact Approved(SourceDocumentValue[] values, params SourceApprovedPart[] parts)
+        => Source(values) with { ApprovedParts = parts };
+
+    private static SourceApprovedPart Part(int month, int part, DateTime at) => new(month, 1, part, at);
+
+    private static DateTime At(int minute) => new(2097, 6, 1, 8, minute, 0, DateTimeKind.Utc);
 }

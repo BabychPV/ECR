@@ -106,7 +106,7 @@ public sealed class Hse400DocumentReader(
     /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
     /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця шаблону.
     /// </remarks>
-    public async Task<IReadOnlyDictionary<int, int>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    public async Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
@@ -122,7 +122,7 @@ public sealed class Hse400DocumentReader(
             .ToListAsync(ct).ConfigureAwait(false);
         if (tables.Count == 0)
         {
-            return new Dictionary<int, int>();
+            return [];
         }
 
         var document = await (
@@ -135,14 +135,17 @@ public sealed class Hse400DocumentReader(
             .MaxAsync(ct).ConfigureAwait(false);
         if (document is not { } documentId)
         {
-            return new Dictionary<int, int>();
+            return [];
         }
 
         var approved = await DocumentSourceGate.ApprovedMonthTimesAsync(db, [documentId], tables, ct).ConfigureAwait(false);
-        return approved.Keys
-            .Where(k => k.Year == year)
-            .GroupBy(k => k.Month)
-            .ToDictionary(g => g.Key, g => g.Count());
+        return
+        [
+            .. approved
+                .Where(a => a.Key.Year == year)
+                .Select(a => new SourceApprovedPart(a.Key.Month, a.Key.DocumentId, a.Key.TableDefId, a.Value))
+                .OrderBy(p => p.Month).ThenBy(p => p.PartId),
+        ];
     }
 
     /// <inheritdoc />

@@ -40,17 +40,17 @@ public interface ISourceDocumentValues
         => Task.FromResult<DateTime?>(null);
 
     /// <summary>
-    /// ✎ fx-calc-subject-approve-trigger (AC-1): скільки частин (таблиць оригіналу аркушів) документа шаблону
-    /// <paramref name="templateCode"/> проєкту за рік ЗАТВЕРДЖЕНО в кожному місяці — для штампа періоду розрахунку-суб'єкта
-    /// («пораховано на затвердженому документі?»). Місяці — за періодом-власником (річний період затверджує всі 12).
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): ЗАТВЕРДЖЕНІ частини (таблиці оригіналу аркушів) документа шаблону
+    /// <paramref name="templateCode"/> проєкту за рік — місяць, частина і момент затвердження — для штампа періоду
+    /// розрахунку-суб'єкта («на якому затвердженні пораховано?»). Місяці — за періодом-власником (річний затверджує всі 12).
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="templateCode">Шаблон-джерело.</param>
     /// <param name="year">Рік.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Місяць 1..12 → кількість затверджених частин; місяця немає — нічого не затверджено.</returns>
-    public Task<IReadOnlyDictionary<int, int>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
-        => Task.FromResult<IReadOnlyDictionary<int, int>>(new Dictionary<int, int>());
+    /// <returns>Затверджені частини; порожньо — нічого не затверджено.</returns>
+    public Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<SourceApprovedPart>>([]);
 
     /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
     /// <param name="ct">Токен скасування.</param>
@@ -60,6 +60,13 @@ public interface ISourceDocumentValues
 /// <summary>Значення документа-джерела проєкту за рік.</summary>
 /// <param name="Values">(місяць, таблиця, рядок) → значення.</param>
 public sealed record SourceDocumentData(IReadOnlyList<SourceDocumentValue> Values);
+
+/// <summary>✎ fx-calc-subject-approve-trigger: затверджена частина документа-джерела за місяць.</summary>
+/// <param name="Month">Місяць 1..12.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PartId">Частина (таблиця шаблону).</param>
+/// <param name="ApprovedAt">Момент затвердження (UTC); <c>null</c> — невідомо.</param>
+public sealed record SourceApprovedPart(int Month, long DocumentId, int PartId, DateTime? ApprovedAt);
 
 /// <summary>Одне значення документа-джерела.</summary>
 /// <param name="Month">Місяць, 1..12.</param>
