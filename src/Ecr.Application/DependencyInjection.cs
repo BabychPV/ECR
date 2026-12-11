@@ -624,6 +624,7 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
         services.AddScoped<Integration.BrowseSourceCatalogHandler>();
+        services.AddScoped<Integration.SourceObjectCatalogHandler>(); // integ-pi-source-wizard: колонки вʼюх RTQP і перегляд
 
         // ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне
         // читання одного значення тим самим адаптером, що збір.

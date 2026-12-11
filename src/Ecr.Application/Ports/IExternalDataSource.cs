@@ -515,6 +515,11 @@ public static class SourceCatalogKinds
     /// <summary>Шаблон event frames.</summary>
     public const string EventTemplate = "EventTemplate";
 
+    /// <summary>
+    /// ✎ integ-pi-source-wizard: таблична функція RTQP схеми <c>[Master].[Category]</c> (з параметрами); листок каталогу.
+    /// </summary>
+    public const string TableFunction = "TableFunction";
+
     /// <summary>Елемент AF (екземпляр шаблону).</summary>
     public const string Element = "Element";
 
@@ -535,6 +540,7 @@ public static class SourceCatalogKinds
     {
         ElementTemplate => 0,
         TemplateView => 1,
+        TableFunction => 1,
         EventTemplate => 2,
         TemplateAttribute => 3,
         Element => 4,

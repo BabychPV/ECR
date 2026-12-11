@@ -4097,6 +4097,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/objects/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Колонки вʼюхи (`TemplateView`) чи табличної функції (`TableFunction`) з підказками ролей. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Вид об'єкта з каталогу. */
+                    kind?: string;
+                    /** @description Ім'я об'єкта з каталогу. */
+                    name?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Джерело. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceObjectColumnDto"][];
+                        "text/json": components["schemas"]["SourceObjectColumnDto"][];
+                        "text/plain": components["schemas"]["SourceObjectColumnDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-sources/{id}/objects/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перші рядки вʼюхи (від найновішого за колонкою ролі Start) чи власного запиту RTQP; нічого не зберігається. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Джерело. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SourceObjectPreviewRequest"];
+                    "application/json": components["schemas"]["SourceObjectPreviewRequest"];
+                    "text/json": components["schemas"]["SourceObjectPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceObjectPreviewDto"];
+                        "text/json": components["schemas"]["SourceObjectPreviewDto"];
+                        "text/plain": components["schemas"]["SourceObjectPreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/probe": {
         parameters: {
             query?: never;
@@ -52581,6 +52755,8 @@ export interface components {
             items: components["schemas"]["SourceCatalogItem"][];
             nextCursor: null | string;
         };
+        /** @enum {unknown} */
+        SourceColumnRole: "Key" | "Start" | "End" | "ChangedAt" | "Dimension" | "Value" | "Text" | null;
         /**
          * @description Стан облікових даних джерела для значка в переліку (P-1126-SRCCRED, R-03) — без розшифрування пароля.
          * @enum {unknown}
@@ -53293,6 +53469,67 @@ export interface components {
             sheetCopyId: null | number;
             /** @description Код таблиці. */
             tableCode: string;
+        };
+        /** @description Колонка об'єкта каталогу з підказкою ролі (крок «Attributes» майстра). */
+        SourceObjectColumnDto: {
+            /** @description Тип у термінах джерела. */
+            dataType: null | string;
+            /** @description Параметр табличної функції. */
+            isParameter: boolean;
+            /** @description Ім'я колонки. */
+            name: string;
+            /** @description Чи допускає порожнє; `null` — джерело не сказало. */
+            nullable: null | boolean;
+            /**
+             * Format: int32
+             * @description Порядковий номер.
+             */
+            ordinal: number;
+            suggestedRole: null | components["schemas"]["SourceColumnRole"];
+        };
+        /** @description Колонка перегляду з підказкою ролі. */
+        SourceObjectPreviewColumnDto: {
+            /** @description Тип у термінах джерела. */
+            dataType: null | string;
+            /** @description Ім'я. */
+            name: string;
+            suggestedRole: null | components["schemas"]["SourceColumnRole"];
+        };
+        /** @description Результат попереднього перегляду. */
+        SourceObjectPreviewDto: {
+            /** @description Колонки в порядку запиту. */
+            columns: components["schemas"]["SourceObjectPreviewColumnDto"][];
+            /**
+             * Format: int64
+             * @description Скільки тривало читання, мс.
+             */
+            elapsedMs: number;
+            /** @description Рядки; значення в порядку Columns. */
+            rows: unknown[][];
+            /** @description Рядків більше, ніж показано. */
+            truncated: boolean;
+        };
+        /** @description Запит попереднього перегляду майстра. */
+        SourceObjectPreviewRequest: {
+            /**
+             * Format: date-time
+             * @description Початок вікна для власного запиту; `null` — 31 день до кінця.
+             */
+            fromUtc: null | string;
+            /**
+             * Format: int32
+             * @description Скільки рядків; `null` — 5, не більше 100.
+             */
+            rows: null | number;
+            /** @description Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна). */
+            sql: null | string;
+            /**
+             * Format: date-time
+             * @description Кінець вікна; `null` — зараз.
+             */
+            toUtc: null | string;
+            /** @description Вʼюха `[Master].[Category].[…]`; задано — Sql не задається. */
+            view: null | string;
         };
         /** @description Наслідок пробного читання одного значення мапінгу (ФВ-13.17). */
         SourcePathProbeResult: {
