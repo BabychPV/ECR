@@ -319,6 +319,10 @@ public static class FlertProvisionCommand
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await materializer.MaterializeAsync(version.Id, methodology.Id, compiled, environment, new ScriptMaterializeOptions(Publish: false), ct)
                 .ConfigureAwait(false);
+
+            // ✎ fx-calc-subject-recalc-triggers (AC-1): ребра довідників — як при публікації (без них прохід штампів складу не бачив
+            // GAS_COMPOSITION/STREAM_CASE версій 195–199 на live).
+            await materializer.WriteRegistryUsesAsync(version.Id, compiled, ct).ConfigureAwait(false);
             methodology.PublishVersion(version, userId, Reason, script.EffectiveFrom, testsPassed: true /* evidence: parity-verified.json */, clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             report.Versions++;

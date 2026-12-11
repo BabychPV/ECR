@@ -61,34 +61,37 @@ public interface ICalcSubjectStore
     /// <param name="rejections">✎ AC-7: відхилені рядки — рядки <c>calc.CalculationIssue</c> прогону (перші <see cref="MaxIssues"/>).</param>
     /// <param name="summaryJson">✎ integ-flert-methodologies: підсумок прогону (відхилені рядки) — у профіль прогону.</param>
     /// <param name="compositionStamp">
-    /// ✎ integ-flert-ui (AC-4): штамп складу (<see cref="CompositionStampAsync"/>), узятий ДО читання джерела, — у стан періоду.
+    /// ✎ integ-flert-ui (AC-4): штамп входів періоду (<see cref="CompositionStampsAsync"/>), узятий ДО читання джерела, — у стан періоду.
     /// </param>
     public Task<CalcSubjectCompleteOutcome> CompleteRunAsync(
         long runId, int subjectId, int periodKey, IReadOnlyList<CalculationOutput> outputs, int sourceRows,
         IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-flert-ui (AC-4, DESIGN §4.5): поточний штамп складу суб'єкта — SHA-256 переліку «довідник:ревізія даних»
-    /// (<c>cfg.RegistryDef.DataRevision</c>) усіх довідників, які читає будь-яка версія методології суб'єкта
-    /// (<c>cfg.RegistryUse</c>, джерело — версія методології). Нова версія складу газу (правка <c>dic.*</c>) піднімає ревізію →
-    /// штамп інший → період, пораховано на старому складі, застарів.
+    /// ✎ fx-calc-subject-recalc-triggers: поточні штампи ВХОДІВ суб'єкта за періодами (<see cref="Calculations.Subjects.CalcSubjectInputStamp"/>)
+    /// — записи довідників, чинні в місяці (ребра <c>cfg.RegistryUse</c> версій методологій суб'єкта й правил потоку та
+    /// <c>REG*</c> їхніх скриптів), і значення документів-джерел <c>DOCVALUE</c> проєкту суб'єкта за місяць. Штамп іншого місяця від
+    /// правки поза ним не змінюється (AC-2, AC-3).
     /// </summary>
     /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKeys">Періоди РРРРММ.</param>
     /// <param name="ct">Скасування.</param>
-    /// <returns>64 шістнадцяткові символи; суб'єкт без довідників — штамп порожнього переліку (не <c>null</c>).</returns>
-    public Task<string> CompositionStampAsync(int subjectId, CancellationToken ct);
+    /// <returns>Період → штамп (64 символи, префікс <c>s2</c>); суб'єкта немає — порожньо.</returns>
+    public Task<IReadOnlyDictionary<int, string>> CompositionStampsAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>), — склад «невідомий»:
-    /// пише поточний штамп як вихідну точку (лише поки там <c>NULL</c>). Результатів не чіпає; погоджений період теж отримує
-    /// мітку — це не зміна його чисел.
+    /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>) чи зі штампом старого
+    /// формату, — склад «невідомий»: пише поточний штамп як вихідну точку (лише поки там <paramref name="expected"/>). Результатів
+    /// не чіпає; погоджений період теж отримує мітку — це не зміна його чисел.
     /// </summary>
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="periodKey">Період.</param>
+    /// <param name="expected">Штамп, який має стояти зараз (<c>null</c> — порожньо).</param>
     /// <param name="stamp">Поточний штамп.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns><c>true</c> — мітку поставлено.</returns>
-    public Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string stamp, CancellationToken ct);
+    public Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string? expected, string stamp, CancellationToken ct);
 
     /// <summary>
     /// ✎ integ-flert-ui (огляд #1100 №2): запам'ятовує в прогоні штамп складу, на якому його запущено

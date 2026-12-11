@@ -69,7 +69,49 @@ public sealed partial class CalcSubjectStreamNoLiteralsTests
             + string.Join(Environment.NewLine, problems));
     }
 
-    private static void Scan(string[] paths, bool codeOnly, List<string> problems)
+    /// <summary>
+    /// ✎ fx-calc-subject-recalc-triggers (AC-4): тригери перерахунку суб'єктів (штамп входів, ребра зі скрипта, прохід, дозапис
+    /// ребер, постановка з задачі джерела) не знають жодної конкретної методології чи шаблону-джерела — ребра виводяться зі
+    /// скрипта (<c>REG*</c>, <c>DOCVALUE</c>). Нові файли — увесь текст, змінені наявні — лише код.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait(TestCategories.Check, TestCategories.Static)]
+    [Trait("Acceptance", "AC-4")]
+    public void Тригери_перерахунку_суб_єктів_не_містять_імен_методологій_і_шаблонів()
+    {
+        Assert.Equal(3, Forbidden("HSE400 Hse400Reader isHse400", TriggerNames).Count);
+
+        var problems = new List<string>();
+        Scan(
+            [
+                "src/Ecr.Application/Calculations/Subjects/CalcSubjectInputEdges.cs",
+                "src/Ecr.Application/Calculations/Subjects/CalcSubjectInputStamp.cs",
+                "src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs",
+            ],
+            codeOnly: false,
+            problems,
+            TriggerNames);
+        Scan(
+            [
+                "src/Ecr.Application/Calculations/Subjects/CalcSubjectCompositionSweep.cs",
+                "src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs",
+                "src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs",
+                "src/Ecr.Infrastructure/Jobs/RegistryImpactRecalculationJob.cs",
+            ],
+            codeOnly: true,
+            problems,
+            TriggerNames);
+
+        Assert.True(problems.Count == 0,
+            "Імʼя конкретної методології чи шаблону в тригерах суб'єктів — виводь ребро зі скрипта:" + Environment.NewLine
+            + string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>Заборонені в тригерах імена: ті самі, що в потоках, і шаблони-джерела.</summary>
+    private static readonly string[] TriggerNames = [.. Names, "HSE400", "GAS_COMPOSITION", "STREAM_CASE"];
+
+    private static void Scan(string[] paths, bool codeOnly, List<string> problems, string[]? names = null)
     {
         var files = paths
             .SelectMany(p =>
@@ -86,7 +128,7 @@ public sealed partial class CalcSubjectStreamNoLiteralsTests
             var lines = (codeOnly ? CodeOnly(File.ReadAllText(file)) : File.ReadAllText(file)).Split('\n');
             for (var i = 0; i < lines.Length; i++)
             {
-                problems.AddRange(Forbidden(lines[i]).Select(m => $"{Path.GetRelativePath(SourceTree.Root, file)}:{i + 1}: {m}"));
+                problems.AddRange(Forbidden(lines[i], names).Select(m => $"{Path.GetRelativePath(SourceTree.Root, file)}:{i + 1}: {m}"));
             }
         }
     }
@@ -95,10 +137,10 @@ public sealed partial class CalcSubjectStreamNoLiteralsTests
     /// Входження імен без регістру: початок — межа слова (не літера перед ним) або «горб» camelCase (мала літера, потім
     /// велика); <c>A0010</c> — не частина довшого числа.
     /// </summary>
-    private static List<string> Forbidden(string line)
+    private static List<string> Forbidden(string line, string[]? names = null)
     {
         var found = new List<string>();
-        foreach (var name in Names)
+        foreach (var name in names ?? Names)
         {
             for (var at = line.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0;
                  at = line.IndexOf(name, at + 1, StringComparison.OrdinalIgnoreCase))

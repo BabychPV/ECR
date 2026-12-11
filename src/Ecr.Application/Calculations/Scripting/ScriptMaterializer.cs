@@ -312,6 +312,20 @@ public sealed class ScriptMaterializer(
         return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)]);
     }
 
+    /// <summary>
+    /// ✎ fx-calc-subject-recalc-triggers (AC-1): ребра <c>cfg.RegistryUse</c> скрипта версії — те саме, що пише публікація
+    /// (<see cref="MaterializeAsync"/> з <see cref="ScriptMaterializeOptions.Publish"/>), для шляхів, які публікують версію
+    /// поза обробником публікації (провізія, імпорт). Без ребер штамп складу й «Де використано» версії не бачили б довідників.
+    /// </summary>
+    /// <param name="versionId">Версія.</param>
+    /// <param name="script">Скомпільований скрипт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task WriteRegistryUsesAsync(int versionId, CompiledScript script, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+        return ReplaceRegistryUsesAsync(versionId, script, ct);
+    }
+
     private async Task ReplaceRegistryUsesAsync(int versionId, CompiledScript script, CancellationToken ct)
     {
         if (registryUses is null || registries is null)

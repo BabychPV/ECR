@@ -5,8 +5,10 @@ namespace Ecr.Application.Calculations.Subjects;
 
 /// <summary>
 /// ✎ integ-flert-ui (AC-4, DESIGN-pi-composition-methodology §4.5): перерахунок розрахунків-суб'єктів за зміною складу газу.
-/// Для кожного активного суб'єкта порівнює поточний штамп складу (<see cref="ICalcSubjectStore.CompositionStampAsync"/>) зі
-/// штампом, на якому пораховано кожен період, і ставить прогін кожного ВІДКРИТОГО застарілого періоду.
+/// Для кожного активного суб'єкта порівнює поточний штамп входів КОЖНОГО періоду (<see cref="ICalcSubjectStore.CompositionStampsAsync"/>:
+/// довідники, чинні в місяці, і документи-джерела <c>DOCVALUE</c> за місяць) зі штампом, на якому його пораховано, і ставить
+/// прогін кожного ВІДКРИТОГО застарілого періоду. ✎ fx-calc-subject-recalc-triggers: штамп — за періодом, тож правка складу з
+/// травня чи правка документа-джерела за травень не чіпає інших місяців (AC-2, AC-3).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -21,6 +23,12 @@ namespace Ecr.Application.Calculations.Subjects;
 /// </remarks>
 public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgroundJobScheduler jobs)
 {
+    /// <summary>
+    /// Ціль злиття постановки проходу (<see cref="ICalcSubjectCompositionJob"/>): правка складу газу, зміна чи затвердження
+    /// документа-джерела, розклад — одна задача, поки перша чекає.
+    /// </summary>
+    public const string Target = "calc-subject-composition";
+
     /// <summary>Один прохід по всіх активних суб'єктах.</summary>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки поставлено, скільки погоджених зі зміненим складом, скільки збоїв постановки.</returns>
@@ -40,19 +48,32 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                 continue;
             }
 
-            var stamp = await store.CompositionStampAsync(subject.Id, ct).ConfigureAwait(false);
-            foreach (var period in await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
+            var periods = (await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
+                .Where(p => p.LastRunId is not null)
+                .ToList();
+            if (periods.Count == 0)
             {
-                if (period.LastRunId is null || string.Equals(period.CompositionStamp, stamp, StringComparison.Ordinal))
+                continue;
+            }
+
+            var stamps = await store
+                .CompositionStampsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
+            foreach (var period in periods)
+            {
+                if (!stamps.TryGetValue(period.PeriodKey, out var stamp)
+                    || string.Equals(period.CompositionStamp, stamp, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
                 // ✎ огляд #1100 №1: пораховано до штампів — склад невідомий; не «змінився». Поточний штамп стає вихідною
                 // точкою: без примусового перерахунку всіх відкритих і без хибної позначки на погоджених після викатки.
-                if (period.CompositionStamp is null)
+                // ✎ fx-calc-subject-recalc-triggers: так само штамп старого формату (без префікса): він рахувався з
+                // cfg.RegistryUse, якого для скриптів провізії не було, тож нічого не доводить.
+                if (!CalcSubjectInputStamp.IsCurrentFormat(period.CompositionStamp))
                 {
-                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, stamp, ct).ConfigureAwait(false))
+                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
                     {
                         backfilled++;
                     }

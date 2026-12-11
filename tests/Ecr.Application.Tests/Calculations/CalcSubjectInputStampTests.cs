@@ -1,0 +1,103 @@
+// tests/Ecr.Application.Tests/Calculations/CalcSubjectInputStampTests.cs
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations;
+
+/// <summary>
+/// ✎ fx-calc-subject-recalc-triggers: штамп входів періоду (<see cref="CalcSubjectInputStamp"/>) і ребра зі скрипта
+/// (<see cref="CalcSubjectInputEdges"/>). ⛔ Доказ (локально): у <c>Compute</c> не пропускати записи поза місяцем чи не обрізати
+/// вікно — червоніє <see cref="Нова_версія_з_червня_не_змінює_штампів_до_червня"/>; не фільтрувати значення джерела за місяцем —
+/// червоніє <see cref="Значення_джерела_іншого_місяця_штампа_не_змінює"/>.
+/// </summary>
+public sealed class CalcSubjectInputStampTests
+{
+    private const int May = 209705;
+    private const int June = 209706;
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public void Нова_версія_з_червня_не_змінює_штампів_до_червня()
+    {
+        var before = new[] { Entry(1, null, null) };
+        var after = new[] { Entry(1, null, new DateOnly(2097, 6, 1)), Entry(2, new DateOnly(2097, 6, 1), null) };
+
+        Assert.Equal(Stamp(May, before), Stamp(May, after));
+        Assert.NotEqual(Stamp(June, before), Stamp(June, after));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public void Правка_значення_запису_змінює_лише_місяці_його_вікна()
+    {
+        var before = new[] { Entry(2, new DateOnly(2097, 6, 1), null) };
+        var edited = new[] { Entry(2, new DateOnly(2097, 6, 1), null) with { ValueTicks = 99 } };
+
+        Assert.Equal(Stamp(May, before), Stamp(May, edited));
+        Assert.NotEqual(Stamp(June, before), Stamp(June, edited));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-2")]
+    public void Значення_джерела_іншого_місяця_штампа_не_змінює()
+    {
+        var before = Source(new SourceDocumentValue(5, "T", "R", 1m), new SourceDocumentValue(6, "T", "R", 1m));
+        var after = Source(new SourceDocumentValue(5, "T", "R", 1m), new SourceDocumentValue(6, "T", "R", 2m));
+
+        Assert.Equal(CalcSubjectInputStamp.Compute(May, [], [], [before]), CalcSubjectInputStamp.Compute(May, [], [], [after]));
+        Assert.NotEqual(CalcSubjectInputStamp.Compute(June, [], [], [before]), CalcSubjectInputStamp.Compute(June, [], [], [after]));
+
+        // Документ з'явився (затвердили в стані «лише затверджене») — теж зміна.
+        var none = new CalcSubjectSourceDocumentFact("SRC", 2097, null);
+        Assert.NotEqual(CalcSubjectInputStamp.Compute(June, [], [], [none]), CalcSubjectInputStamp.Compute(June, [], [], [before]));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Формат_s2_і_64_символи()
+    {
+        var stamp = Stamp(May, [Entry(1, null, null)]);
+        Assert.Equal(64, stamp.Length);
+        Assert.True(CalcSubjectInputStamp.IsCurrentFormat(stamp));
+        Assert.False(CalcSubjectInputStamp.IsCurrentFormat(new string('e', 64)));
+        Assert.False(CalcSubjectInputStamp.IsCurrentFormat(null));
+    }
+
+    /// <summary>
+    /// AC-4/AC-5: майбутня методологія (вигаданий код TOX_*) отримує обидва ребра — довідник і документ-джерело — лише зі
+    /// скрипта, без жодного літерала в коді тригерів.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-5")]
+    public void Майбутня_методологія_отримує_обидва_ребра_зі_скрипта()
+    {
+        const string script = """
+            rows from FLERT;
+            var f = REGFIELD(REGFIND("TOX_FACTORS", "C1"), "FACTOR");
+            var g = DOCVALUE("TOX_SRC", "T1", "R1");
+            output Y: kg = row.Volume * f * g;
+            """;
+
+        var edges = CalcSubjectInputEdges.FromScript(script, NumericMode.Strict, isLibrary: false, isModuleLevel: false);
+
+        Assert.Contains(new CalcSubjectInputEdge(CalcSubjectEdgeKind.Registry, "TOX_FACTORS"), edges);
+        Assert.Contains(new CalcSubjectInputEdge(CalcSubjectEdgeKind.SourceDocument, "TOX_SRC"), edges);
+        Assert.Equal(2, edges.Count);
+    }
+
+    private static string Stamp(int period, IEnumerable<CalcSubjectRegistryEntryFact> entries)
+        => CalcSubjectInputStamp.Compute(period, [10], entries, []);
+
+    private static CalcSubjectRegistryEntryFact Entry(long id, DateOnly? from, DateOnly? to)
+        => new(id, 10, "C" + id, true, false, null, from, to, 2, 1000 + id);
+
+    private static CalcSubjectSourceDocumentFact Source(params SourceDocumentValue[] values)
+        => new("SRC", 2097, new SourceDocumentData(values));
+}

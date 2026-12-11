@@ -137,6 +137,12 @@ public static partial class StartupSequence
 
         Lap(logger, lap, "4d поля читання скриптів");
 
+        // 4e) ✎ fx-calc-subject-recalc-triggers (AC-1): ребра cfg.RegistryUse версій-скриптів, опублікованих поза обробником
+        //     публікації (провізія). Ідемпотентно — лише версії без жодного ребра; сам не кидає (збій — у журнал).
+        await new MethodologyRegistryUseBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
+
+        Lap(logger, lap, "4e ребра довідників скриптів");
+
         // 4b) ✎ P-4b P3: вʼюхи rpt.v_* — тепер ПІСЛЯ кроку 5 (покинуті задачі), див. нижче.
 
         // 4a) Bootstrap-адміністратор. ⛔ Крок був ОГОЛОШЕНИЙ (обробник є,
