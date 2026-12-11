@@ -17,11 +17,13 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// і шапкою дозволу за <c>_PermitId</c> рядка. Власна база.
 /// </summary>
 /// <remarks>
-/// Вʼюха потоку тут ПІДСТАВНА (контракт PR-2b: колонки конфігурації + <c>_PeriodKey</c>, <c>_PeriodStatus</c>,
-/// <c>_PermitId</c>, <c>ProjectId</c>): справжню будує генератор потоків. Колонка <c>CO2</c> навмисно текстова — генератор
-/// набору мусить привести її до числа (<c>TRY_CAST</c>), інакше в контракті вʼюхи набору був би текст.
-/// Мутації <c>rpt.usp_BuildDatasetSelect</c>: без приведення типу — червоний «типи й рядки»; межа періоду лише для
-/// <c>@shape = 0</c> — червоний «типи й рядки» (зайві місяці).
+/// Вʼюха потоку тут ПІДСТАВНА, але з колонками й типами справжнього генератора PR-2b (<c>rpt.usp_GenerateCalcSubjectViews</c>,
+/// 350b0f50a): <c>_RowKey nvarchar(100)</c>, <c>_PeriodKey int</c>, <c>_PeriodStatus</c> ТЕКСТОМ (<c>N'Approved'</c> /
+/// <c>N'Open'</c>), <c>_PermitId int</c>, <c>ProjectId int</c>, <c>ProjectCode nvarchar(64)</c>, далі колонки конфігурації:
+/// текст <c>nvarchar(4000)</c>, число <c>decimal(38,12)</c>.
+/// Мутації <c>rpt.usp_BuildDatasetSelect</c>: без приведення типу — червоний «типи й рядки» (Emission стає decimal(38,12));
+/// межа періоду лише для <c>@shape = 0</c> — червоний «типи й рядки» (зайві місяці); текстовий <c>_PeriodStatus</c> лише
+/// для цілого типу — червоний «типи й рядки» (<c>_Status</c> порожній).
 /// </remarks>
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "RDS")]
@@ -35,6 +37,7 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
     [
         new("Flare", ReportDatasetColumnKind.Text),
         new("Emission", ReportDatasetColumnKind.Number),
+        new("EmissionWide", ReportDatasetColumnKind.WideNumber),
         new("Period", ReportDatasetColumnKind.Number),
         new("PermitNo", ReportDatasetColumnKind.Text),
         new("Form300", ReportDatasetColumnKind.Bool),
@@ -73,23 +76,27 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
         Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
 
         // Без агрегування: кожен рядок потоку в межах — рядок набору (два рядки F1 за січень лишаються двома).
+        // _Status — код стану як у гілках таблиць: N'Approved' → 2, N'Open' → 0.
         var rows = await QueryAsync(
-            "SELECT Flare, Emission, Period, PermitNo, Form300, _PeriodKey, _Status, _ProjectId, _SourceTable FROM rpt.ds_Flares300 ORDER BY _PeriodKey, Emission");
+            "SELECT Flare, Emission, EmissionWide, Period, PermitNo, Form300, _PeriodKey, _Status, _ProjectId, _ProjectCode, _SourceTable FROM rpt.ds_Flares300 ORDER BY _PeriodKey, EmissionWide");
         Assert.Equal(
-            ["F1|1.5|202601|A-1|True|202601|1||FLARE",
-             "F1|2.5|202601|A-1|True|202601|1||FLARE",
-             "F1||202602|||202602|0||FLARE"],   // «x» не число — порожньо; дозволу в рядку немає — колонки дозволу порожні
+            ["F1|1.5|1.5|202601|A-1|True|202601|2|||FLARE",
+             "F1|2.5|2.5|202601|A-1|True|202601|2|||FLARE",
+             // 21 цілий знак: у «число» (decimal(34,16)) не влазить — порожньо; «широке число» бере значення потоку як є.
+             // Дозволу в рядку немає — колонки дозволу порожні.
+             "F1||123456789012345678901.5|202602|||202602|0|||FLARE"],
             rows.Select(Line).ToList());
 
-        // Контракт вʼюхи — типи колонок набору, а не текст потоку.
+        // Контракт вʼюхи — типи колонок набору: «число» decimal(34,16), «широке число» — тип потоку decimal(38,12).
         var types = await QueryAsync(
-            "SELECT c.name, t.name FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(N'rpt.ds_Flares300') AND c.name IN (N'Emission', N'Form300', N'_PeriodKey')");
+            "SELECT c.name, t.name, c.precision, c.scale FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(N'rpt.ds_Flares300') AND c.name IN (N'Emission', N'EmissionWide', N'Form300', N'_PeriodKey', N'_Status')");
         Assert.Equal(
-            ["Emission|decimal", "Form300|bit", "_PeriodKey|int"],
+            ["EmissionWide|decimal|38|12", "Emission|decimal|34|16", "Form300|bit|1|0", "_PeriodKey|int|10|0", "_Status|tinyint|3|0"],
             types.Select(Line).OrderBy(x => x, StringComparer.Ordinal).ToList());
 
         var definition = await DefinitionAsync("ds_Flares300");
         Assert.Contains("FROM rpt.[cs_FLARE] AS s", definition, StringComparison.Ordinal);
+        Assert.Contains("s.[CO2] AS [EmissionWide]", definition, StringComparison.Ordinal);   // тип той самий — без TRY_CAST
         Assert.Contains("LEFT JOIN rpt.[pt_AIR] AS j1 ON j1.[_EntryId] = s.[_PermitId]", definition, StringComparison.Ordinal);
         Assert.DoesNotContain("hdr_", definition, StringComparison.Ordinal);       // шапки документа в потоку немає
         Assert.DoesNotContain("GROUP BY", definition, StringComparison.OrdinalIgnoreCase);
@@ -108,7 +115,9 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
 
         Assert.Equal(("cs_FLARE", true), (stream.ViewName, stream.Exists));
         Assert.Contains(stream.Columns, c => c.Name == "_PermitId" && c.IsService);
-        Assert.Contains(stream.Columns, c => c.Name == "CO2" && !c.IsService);
+        Assert.Contains(stream.Columns, c => c.Name == "CO2" && !c.IsService && c.Kind == ReportDatasetColumnKind.WideNumber);
+        Assert.Contains(stream.Columns, c => c.Name == "Source" && c.Kind == ReportDatasetColumnKind.Text);
+        Assert.Contains(stream.Columns, c => c.Name == "ProjectCode");
         Assert.Equal(("cs_NOPE", false), (missing.ViewName, missing.Exists));
     }
 
@@ -167,19 +176,21 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Вʼюха потоку за контрактом PR-2b і шапка дозволу (як у <c>rpt.pt_AIR</c>: <c>_EntryId int</c>, позначки форм — <c>bit</c>).
-    /// Рядок 202512 і 202603 — поза межами першого тесту; рядок проєкту 2 — лише для перегляду.
+    /// Вʼюха потоку з колонками й типами генератора PR-2b (службові в його порядку; текст — <c>nvarchar(4000)</c>, число —
+    /// <c>TRY_CONVERT(decimal(38, 12), …)</c>) і шапка дозволу (як у <c>rpt.pt_AIR</c>: <c>_EntryId int</c>, позначки форм —
+    /// <c>bit</c>). Рядок 202512 і 202603 — поза межами першого тесту; рядок проєкту 2 — лише для перегляду.
     /// </summary>
     private const string FakeViews = """
         CREATE VIEW rpt.cs_FLARE AS
-        SELECT CAST(v.period AS int) AS _PeriodKey, CAST(v.status AS tinyint) AS _PeriodStatus, CAST(v.permit AS int) AS _PermitId,
-               CAST(v.project AS int) AS ProjectId, CAST(v.src AS nvarchar(200)) AS Source, CAST(v.co2 AS nvarchar(50)) AS CO2
-          FROM (VALUES (202512, 0, 1, NULL, N'F1', N'9'),
-                       (202601, 1, 1, NULL, N'F1', N'1.5'),
-                       (202601, 1, 1, NULL, N'F1', N'2.5'),
-                       (202601, 1, 2, NULL, N'F2', N'7'),
-                       (202602, 0, NULL, NULL, N'F1', N'x'),
-                       (202603, 0, 1, 2, N'F1', N'4')) AS v(period, status, permit, project, src, co2)
+        SELECT CAST(v.rk AS nvarchar(100)) AS [_RowKey], CAST(v.period AS int) AS [_PeriodKey], v.status AS [_PeriodStatus],
+               CAST(v.permit AS int) AS [_PermitId], CAST(v.project AS int) AS ProjectId, CAST(v.pcode AS nvarchar(64)) AS ProjectCode,
+               CAST(v.src AS nvarchar(4000)) AS Source, TRY_CONVERT(decimal(38, 12), v.co2) AS CO2
+          FROM (VALUES (N'r0', 202512, N'Open', 1, NULL, NULL, N'F1', N'9'),
+                       (N'r1', 202601, N'Approved', 1, NULL, NULL, N'F1', N'1.5'),
+                       (N'r2', 202601, N'Approved', 1, NULL, NULL, N'F1', N'2.5'),
+                       (N'r3', 202601, N'Approved', 2, NULL, NULL, N'F2', N'7'),
+                       (N'r4', 202602, N'Open', NULL, NULL, NULL, N'F1', N'123456789012345678901.5'),
+                       (N'r5', 202603, N'Open', 1, 2, N'P2', N'F1', N'4')) AS v(rk, period, status, permit, project, pcode, src, co2)
          WHERE v.src = N'F1' OR v.period = 202601;
         GO
         CREATE VIEW rpt.pt_AIR AS
@@ -195,6 +206,7 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
         {
             ["Flare"] = new(ReportDatasetMapKind.Column, Column: "Source"),
             ["Emission"] = new(ReportDatasetMapKind.Column, Column: "CO2"),
+            ["EmissionWide"] = new(ReportDatasetMapKind.Column, Column: "CO2"),
             ["Period"] = new(ReportDatasetMapKind.Service, Service: "periodKey"),
             ["PermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "permit"),
             ["Form300"] = new(ReportDatasetMapKind.Column, Column: "Form_300", Join: "permit"),

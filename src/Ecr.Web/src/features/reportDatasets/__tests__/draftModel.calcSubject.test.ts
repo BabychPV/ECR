@@ -11,7 +11,7 @@ import {
 } from '../draftModel';
 import { sourceColumnsQuery } from '../api';
 
-/** Вʼюха потоку `rpt.cs_<Код>` за контрактом PR-2b: службові `_…`, `ProjectId` і колонки конфігурації потоку. */
+/** Вʼюха потоку `rpt.cs_<Код>` за контрактом PR-2b: службові `_…`, `ProjectId`, `ProjectCode` і колонки конфігурації потоку. */
 const Stream: DatasetSourceSchema = {
   viewName: 'cs_FLARE300',
   exists: true,
@@ -19,8 +19,9 @@ const Stream: DatasetSourceSchema = {
     { name: '_PeriodKey', typeName: 'int', kind: 'Number', isService: true, isCompanion: false },
     { name: '_PermitId', typeName: 'int', kind: 'Number', isService: true, isCompanion: false },
     { name: 'ProjectId', typeName: 'int', kind: 'Number', isService: false, isCompanion: false },
+    { name: 'ProjectCode', typeName: 'nvarchar', kind: 'Text', isService: false, isCompanion: false },
     { name: 'Source', typeName: 'nvarchar', kind: 'Text', isService: false, isCompanion: false },
-    { name: 'CO2', typeName: 'decimal', kind: 'Number', isService: false, isCompanion: false },
+    { name: 'CO2', typeName: 'decimal', kind: 'WideNumber', isService: false, isCompanion: false },
   ],
   permitKeys: null,
 };
@@ -54,10 +55,13 @@ describe('джерело «Зовнішній розрахунок» (integ-calc
     expect(isCalcSubjectSource(table)).toBe(false);
   });
 
-  it('колонки набору з потоку — без службових і без ProjectId', () => {
+  it('колонки набору з потоку — без службових, ProjectId і ProjectCode; число потоку — «широке число»', () => {
     expect(dataColumns(Stream, 'CalcSubject').map((column) => column.name)).toEqual(['Source', 'CO2']);
     const spec = specFromTable('Flares', { en: 'Flares' }, null, calcSubjectRef('FLARE300'), Stream, 'AIR');
-    expect(spec.columns.map((column) => column.code)).toEqual(['Source', 'CO2']);
+    expect(spec.columns.map((column) => [column.code, column.kind])).toEqual([
+      ['Source', 'Text'],
+      ['CO2', 'WideNumber'],
+    ]);
     expect(spec.sources[0]?.map['CO2']).toEqual({ kind: 'Column', column: 'CO2' });
     expect(spec.sources[0]?.joins?.[0]?.alias).toBe(CALC_PERMIT_JOIN_ALIAS);
   });

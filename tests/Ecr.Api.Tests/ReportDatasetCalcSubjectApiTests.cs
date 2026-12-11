@@ -67,7 +67,8 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
         using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
         var code = "Calc" + subject.Code[^8..];
 
-        var created = await JsonAsync(await client.PostAsJsonAsync(Root, Spec(code, subject.Code)).ConfigureAwait(true)).ConfigureAwait(true);
+        // Код із пробілами довкола зберігається обрізаним — інакше вʼюха набору шукала б rpt.cs_ із пробілом і не зібралась.
+        var created = await JsonAsync(await client.PostAsJsonAsync(Root, Spec(code, $" {subject.Code} ")).ConfigureAwait(true)).ConfigureAwait(true);
         var datasetId = created.GetProperty("datasetId").GetInt32();
         var rowVersion = created.GetProperty("rowVersion").GetString();
 
@@ -76,9 +77,12 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
         Assert.False(unknown.GetProperty("canPublish").GetBoolean());
         Assert.Contains("rds.check.calcSubjectUnknown", unknown.GetRawText(), StringComparison.Ordinal);
 
+        // Код із пробілами довкола — той самий потік; «число» над decimal(38,12) потоку — попередження, не помилка.
         var check = await JsonAsync(
-            await client.PostAsJsonAsync(At(datasetId, "draft/validate"), Spec(code, subject.Code)).ConfigureAwait(true)).ConfigureAwait(true);
+            await client.PostAsJsonAsync(At(datasetId, "draft/validate"), Spec(code, $" {subject.Code} ")).ConfigureAwait(true)).ConfigureAwait(true);
         Assert.True(check.GetProperty("canPublish").GetBoolean(), check.GetRawText());
+        Assert.Contains("rds.check.numberNarrowed", check.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("rds.check.calcSubjectUnknown", check.GetRawText(), StringComparison.Ordinal);
 
         var published = await JsonAsync(
             await client.PostAsJsonAsync(At(datasetId, "draft/publish"), new { rowVersion, reason = "calc stream" }).ConfigureAwait(true))
@@ -150,9 +154,10 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
 
         await ExecuteAsync($"""
             CREATE VIEW rpt.[cs_{code}] AS
-            SELECT CAST(v.period AS int) AS _PeriodKey, CAST(1 AS tinyint) AS _PeriodStatus, CAST(NULL AS int) AS _PermitId,
-                   CAST(NULL AS int) AS ProjectId, CAST(v.src AS nvarchar(200)) AS Source, CAST(v.co2 AS decimal(19,6)) AS CO2
-              FROM (VALUES (202601, N'F1', 1.5), (202602, N'F2', 2.5)) AS v(period, src, co2);
+            SELECT CAST(v.rk AS nvarchar(100)) AS [_RowKey], CAST(v.period AS int) AS [_PeriodKey], N'Approved' AS [_PeriodStatus],
+                   CAST(NULL AS int) AS [_PermitId], CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
+                   CAST(v.src AS nvarchar(4000)) AS Source, TRY_CONVERT(decimal(38, 12), v.co2) AS CO2
+              FROM (VALUES (N'r1', 202601, N'F1', N'1.5'), (N'r2', 202602, N'F2', N'2.5')) AS v(rk, period, src, co2);
             """).ConfigureAwait(false);
         return new Subject(code, "RDSM_" + tag);
     }

@@ -121,17 +121,17 @@ export function newSource(ref: SourceRef, permitTypeCode: string | null = null):
   };
 }
 
-/** Колонка проєкту вʼюхи потоку розрахунку (`rpt.cs_<Код>`): службова, хоч і без «_» (потік спільний для проєктів). */
-const CALC_PROJECT_COLUMN = 'ProjectId';
+/** Колонки проєкту вʼюхи потоку розрахунку (`rpt.cs_<Код>`): службові, хоч і без «_» (у наборі — `_ProjectId` / `_ProjectCode`). */
+const CALC_PROJECT_COLUMNS: readonly string[] = ['ProjectId', 'ProjectCode'];
 
-/** Колонки вʼюхи джерела, які стають колонками набору: без службових (`_…`, у потоку ще `ProjectId`) і супутніх. */
+/** Колонки вʼюхи джерела, які стають колонками набору: без службових (`_…`, у потоку ще `ProjectId` і `ProjectCode`) і супутніх. */
 export function dataColumns(schema: DatasetSourceSchema, shape: DatasetSourceShape = 'Wide'): DatasetSourceColumn[] {
   return schema.columns.filter(
     (column) =>
       !column.isService &&
       !column.isCompanion &&
       isValidCode(column.name) &&
-      !(shape === 'CalcSubject' && column.name === CALC_PROJECT_COLUMN),
+      !(shape === 'CalcSubject' && CALC_PROJECT_COLUMNS.includes(column.name)),
   );
 }
 

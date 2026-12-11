@@ -50030,7 +50030,7 @@ export interface components {
          * @description Тип колонки набору — тип, до якого вʼюха явно приводить значення кожного джерела.
          * @enum {unknown}
          */
-        ReportDatasetColumnKind: "Text" | "Number" | "Date" | "Bool" | "Key";
+        ReportDatasetColumnKind: "Text" | "Number" | "Date" | "Bool" | "Key" | "WideNumber";
         /** @description Файл опису набору. */
         ReportDatasetCoverageItemDto: {
             /** @description Колонка набору. */

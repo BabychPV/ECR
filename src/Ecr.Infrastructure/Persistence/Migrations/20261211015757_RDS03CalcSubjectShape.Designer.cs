@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261210235635_RDS03CalcSubjectShape")]
+    [Migration("20261211015757_RDS03CalcSubjectShape")]
     partial class RDS03CalcSubjectShape
     {
         /// <inheritdoc />
@@ -6988,7 +6988,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ReportDatasetColumn_Code", "[Code] NOT LIKE '%[^A-Za-z0-9_]%' AND LEN([Code]) > 0");
 
-                            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 4");
+                            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 5");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

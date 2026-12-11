@@ -128,6 +128,9 @@ RETURN
                      WHEN TYPE_NAME(c.system_type_id) IN (N'date', N'datetime', N'datetime2', N'smalldatetime', N'datetimeoffset') THEN 2
                      WHEN TYPE_NAME(c.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint')
                           THEN CASE WHEN c.name LIKE N'%[_]Id' THEN 4 ELSE 1 END
+                     -- Ширше за число набору decimal(34,16) (понад 18 цілих знаків; так числа вʼюхи потоку rpt.cs_* — decimal(38,12)):
+                     -- «широке число» decimal(38,12), щоб набір над потоком не втрачав значень на приведенні (integ-calc-pi-3).
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric') AND c.[precision] - c.scale > 18 THEN 5
                      WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric', N'float', N'real', N'money', N'smallmoney') THEN 1
                      ELSE 0 END AS tinyint) AS Kind,
            CAST(CASE WHEN c.name LIKE N'[_]%' THEN 1 ELSE 0 END AS bit) AS IsService,
@@ -252,7 +255,7 @@ GO
 -- вʼюхи-джерела (sys.columns); значення — літералами з подвоєнням лапок; у коментарі користувацького тексту немає (D-535).
 --
 -- Типи колонок набору (cfg.ReportDatasetColumn.Kind): 0 текст nvarchar(4000), 1 число decimal(34,16), 2 дата
--- datetime2(3), 3 так/ні bit, 4 ключ bigint. TRY_CAST, а не CAST: вʼюха не має падати в звіті на одному «кривому»
+-- datetime2(3), 3 так/ні bit, 4 ключ bigint, 5 широке число decimal(38,12) (тип чисел вʼюхи потоку rpt.cs_*). TRY_CAST, а не CAST: вʼюха не має падати в звіті на одному «кривому»
 -- значенні — сумісність типів перевіряє публікація редакції, а не читач.
 --
 -- @Error NOT NULL — тіло не зібрано (@Body = NULL): джерела чи колонки немає в базі. NULL замість даних мовчки не
@@ -286,7 +289,8 @@ BEGIN
         (1, N'decimal(34, 16)', N'decimal', 17, 34, 16),
         (2, N'datetime2(3)', N'datetime2', 7, 23, 3),
         (3, N'bit', N'bit', 1, 1, 0),
-        (4, N'bigint', N'bigint', 8, 19, 0);
+        (4, N'bigint', N'bigint', 8, 19, 0),
+        (5, N'decimal(38, 12)', N'decimal', 17, 38, 12);
 
     IF NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId)
     BEGIN
@@ -327,8 +331,10 @@ BEGIN
 
         -- Службові: як у джерелі. Широка вʼюха не має _Month — у наборі він NULL того самого типу.
         -- «Зовнішній розрахунок» (форма 3, rpt.cs_<Код>): з вʼюхи потоку обовʼязковий лише _PeriodKey; _Status — з
-        -- _PeriodStatus (цілого типу, інакше NULL), _ProjectId — з ProjectId (потік спільний для проєктів, зазвичай NULL),
-        -- решта — NULL типу стабільних вʼюх: документа, рядка шаблону, копії аркуша й версії шаблону в потоку немає.
+        -- _PeriodStatus: текст потоку (N'Approved' / N'Open', PR-2b) → код стану аркуша як у гілках таблиць (DocumentStatus:
+        -- Approved = 2, відкритий = Draft 0; інше — NULL), ціле — як є; _ProjectId / _ProjectCode — з ProjectId / ProjectCode
+        -- (потік спільний для проєктів, зазвичай NULL); решта — NULL типу стабільних вʼюх: документа, рядка шаблону, копії
+        -- аркуша й версії шаблону в потоку немає.
         SELECT TOP (1) @missing = s.Name
           FROM @svc AS s
          WHERE NOT (s.Name = N'_Month' AND @shape = 0)
@@ -347,7 +353,15 @@ BEGIN
                                                                                              WHERE c.object_id = @oid AND c.name = N'_PeriodStatus'
                                                                                                AND TYPE_NAME(c.system_type_id) IN (N'tinyint', N'smallint', N'int', N'bigint'))
                                                                                THEN N'TRY_CAST(s.[_PeriodStatus] AS tinyint) AS [_Status]'
+                                                                               WHEN EXISTS (SELECT 1 FROM sys.columns AS c
+                                                                                             WHERE c.object_id = @oid AND c.name = N'_PeriodStatus')
+                                                                               THEN N'CAST(CASE CAST(s.[_PeriodStatus] AS nvarchar(40)) WHEN N''Approved'' THEN 2 '
+                                                                                  + N'WHEN N''Open'' THEN 0 END AS tinyint) AS [_Status]'
                                                                                ELSE N'CAST(NULL AS tinyint) AS [_Status]' END
+                                                     WHEN N'_ProjectCode' THEN CASE WHEN EXISTS (SELECT 1 FROM sys.columns AS c
+                                                                                                  WHERE c.object_id = @oid AND c.name = N'ProjectCode')
+                                                                                    THEN N'TRY_CAST(s.[ProjectCode] AS nvarchar(64)) AS [_ProjectCode]'
+                                                                                    ELSE N'CAST(NULL AS nvarchar(64)) AS [_ProjectCode]' END
                                                      WHEN N'_ProjectId' THEN CASE WHEN EXISTS (SELECT 1 FROM sys.columns AS c
                                                                                                 WHERE c.object_id = @oid AND c.name = N'ProjectId')
                                                                                   THEN N'TRY_CAST(s.[ProjectId] AS int) AS [_ProjectId]'

@@ -56,16 +56,29 @@ public static class ReportDatasetValidator
     }
 
     /// <summary>Чи можна змінити тип колонки діючого набору з <paramref name="from"/> на <paramref name="to"/> без зламу звіту.</summary>
-    /// <remarks>Ширшим за все є текст: число, дата, так/ні й ключ читаються як текст; ключ читається як число.</remarks>
+    /// <remarks>
+    /// Ширшим за все є текст: число, дата, так/ні й ключ читаються як текст; ключ читається як число; число й ключ — як
+    /// широке число (<c>decimal(38,12)</c>).
+    /// </remarks>
     public static bool IsWidening(ReportDatasetColumnKind from, ReportDatasetColumnKind to)
         => from == to
            || to == ReportDatasetColumnKind.Text
-           || (from == ReportDatasetColumnKind.Key && to == ReportDatasetColumnKind.Number);
+           || (from == ReportDatasetColumnKind.Key && to is ReportDatasetColumnKind.Number or ReportDatasetColumnKind.WideNumber)
+           || (from == ReportDatasetColumnKind.Number && to == ReportDatasetColumnKind.WideNumber);
 
     /// <summary>Чи значення типу джерела <paramref name="source"/> приводиться до типу колонки набору <paramref name="target"/>.</summary>
     public static bool IsCompatible(ReportDatasetColumnKind source, ReportDatasetColumnKind target)
         => IsWidening(source, target)
-           || (source == ReportDatasetColumnKind.Bool && target is ReportDatasetColumnKind.Number or ReportDatasetColumnKind.Key);
+           || (source == ReportDatasetColumnKind.Bool
+               && target is ReportDatasetColumnKind.Number or ReportDatasetColumnKind.Key or ReportDatasetColumnKind.WideNumber)
+           || IsNarrowingNumber(source, target);
+
+    /// <summary>
+    /// Широке число джерела (<c>decimal(38,12)</c>, числа вʼюхи потоку <c>rpt.cs_*</c>) у колонці «число» набору
+    /// (<c>decimal(34,16)</c>): приводиться, але значення понад 18 цілих знаків стануть NULL — перевірка попереджає.
+    /// </summary>
+    public static bool IsNarrowingNumber(ReportDatasetColumnKind source, ReportDatasetColumnKind target)
+        => source == ReportDatasetColumnKind.WideNumber && target == ReportDatasetColumnKind.Number;
 
     /// <summary>Імʼя вʼюхи набору.</summary>
     public static string ViewName(string datasetCode) => "ds_" + datasetCode;
@@ -426,6 +439,17 @@ public static class ReportDatasetValidator
                 column.Code,
                 P(("sourceColumn", name), ("from", sourceColumn.Kind), ("to", column.Kind))));
         }
+        else if (IsNarrowingNumber(sourceColumn.Kind, column.Kind))
+        {
+            result.Add(new DatasetDiagnostic(
+                DatasetDiagnosticLevel.Warning,
+                "rds.check.numberNarrowed",
+                $"Source {ordinal}, column '{column.Code}': source column '{name}' is {sourceColumn.Kind} (decimal(38,12)), the dataset column "
+                + $"is {column.Kind} (decimal(34,16)): values with more than 18 integer digits will become NULL. Choose {ReportDatasetColumnKind.WideNumber} to keep them.",
+                ordinal,
+                column.Code,
+                P(("sourceColumn", name), ("from", sourceColumn.Kind), ("to", column.Kind))));
+        }
     }
 
     /// <summary>
@@ -656,7 +680,7 @@ public static class ReportDatasetValidator
     private static bool CheckCalcSubject(
         DatasetSourceSpec source, int ordinal, IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects, List<DatasetDiagnostic> result)
     {
-        if (string.IsNullOrWhiteSpace(source.CalcSubjectCode) || source.CalcSubjectCode.Length > ReportDatasetSource.MaxCalcSubjectCodeLength
+        if (string.IsNullOrWhiteSpace(source.CalcSubjectCode) || source.CalcSubjectCode.Trim().Length > ReportDatasetSource.MaxCalcSubjectCodeLength
             || !string.IsNullOrEmpty(source.TemplateCode) || !string.IsNullOrEmpty(source.SheetCode) || !string.IsNullOrEmpty(source.TableCode))
         {
             result.Add(Error(
@@ -668,7 +692,7 @@ public static class ReportDatasetValidator
 
         if (calcSubjects is not null)
         {
-            if (!calcSubjects.TryGetValue(source.CalcSubjectCode, out var subject))
+            if (!calcSubjects.TryGetValue(source.CalcSubjectCode.Trim(), out var subject))
             {
                 result.Add(Error(
                     "rds.check.calcSubjectUnknown",
@@ -781,7 +805,7 @@ public static class ReportDatasetValidator
 
     private static bool ConstantFits(string value, ReportDatasetColumnKind kind) => kind switch
     {
-        ReportDatasetColumnKind.Number => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out _),
+        ReportDatasetColumnKind.Number or ReportDatasetColumnKind.WideNumber => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out _),
         ReportDatasetColumnKind.Key => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
         ReportDatasetColumnKind.Bool => value is "0" or "1",
         ReportDatasetColumnKind.Date => DateTime.TryParseExact(

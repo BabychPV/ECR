@@ -16,12 +16,15 @@ public sealed class ReportDatasetValidatorCalcSubjectTests
         "cs_FLARE",
         Exists: true,
         [
-            new DatasetSourceColumn("_PeriodKey", "int", ReportDatasetColumnKind.Number, IsService: true, IsCompanion: false),
-            new DatasetSourceColumn("_PeriodStatus", "tinyint", ReportDatasetColumnKind.Number, true, false),
+            // Колонки й типи генератора PR-2b: _PeriodStatus — текст, числа — decimal(38,12) («широке число»).
+            new DatasetSourceColumn("_RowKey", "nvarchar", ReportDatasetColumnKind.Text, IsService: true, IsCompanion: false),
+            new DatasetSourceColumn("_PeriodKey", "int", ReportDatasetColumnKind.Number, true, false),
+            new DatasetSourceColumn("_PeriodStatus", "nvarchar", ReportDatasetColumnKind.Text, true, false),
             new DatasetSourceColumn("_PermitId", "int", ReportDatasetColumnKind.Number, true, false),
             new DatasetSourceColumn("ProjectId", "int", ReportDatasetColumnKind.Number, false, false),
+            new DatasetSourceColumn("ProjectCode", "nvarchar", ReportDatasetColumnKind.Text, false, false),
             new DatasetSourceColumn("Source", "nvarchar", ReportDatasetColumnKind.Text, false, false),
-            new DatasetSourceColumn("CO2", "decimal", ReportDatasetColumnKind.Number, false, false),
+            new DatasetSourceColumn("CO2", "decimal", ReportDatasetColumnKind.WideNumber, false, false),
         ]);
 
     private static readonly DatasetSourceSchema PermitView = new(
@@ -181,4 +184,43 @@ public sealed class ReportDatasetValidatorCalcSubjectTests
 
         Assert.DoesNotContain("rds.check.calcSubjectService", Errors(Stream(map: map)));
     }
+
+    [Fact]
+    public void Код_потоку_з_пробілами_довкола_знаходить_той_самий_потік()
+        => Assert.Empty(Errors(Stream(code: " FLARE ")));
+
+    [Fact]
+    public void Широке_число_потоку_в_колонці_число_попереджає_а_в_широкому_числі_ні()
+    {
+        static List<DatasetDiagnostic> Validate(ReportDatasetColumnKind emissionKind)
+            => [.. ReportDatasetValidator.Validate(
+                new ReportDatasetSpec(
+                    ReportDatasetSpec.CurrentSchema, "FlaringReport", new Dictionary<string, string> { ["en"] = "Flaring" }, null, "SSRS",
+                    [new DatasetColumnSpec("Emission", emissionKind), new DatasetColumnSpec("Permit", ReportDatasetColumnKind.Text)],
+                    [Stream()]),
+                null,
+                new Dictionary<int, DatasetSourceSchema> { [1] = StreamView },
+                Limits,
+                new Dictionary<(int Ordinal, string Alias), DatasetSourceSchema> { [(1, "permit")] = PermitView },
+                Subjects)];
+
+        var narrowed = Validate(ReportDatasetColumnKind.Number);
+        var warning = Assert.Single(narrowed, d => d.MessageKey == "rds.check.numberNarrowed");
+        Assert.Equal((DatasetDiagnosticLevel.Warning, 1, "Emission"), (warning.Level, warning.SourceOrdinal, warning.ColumnCode));
+        Assert.DoesNotContain(narrowed, d => d.Level == DatasetDiagnosticLevel.Error);
+
+        var wide = Validate(ReportDatasetColumnKind.WideNumber);
+        Assert.DoesNotContain(wide, d => d.MessageKey == "rds.check.numberNarrowed" || d.Level == DatasetDiagnosticLevel.Error);
+
+        // Ключ із дробового числа — та сама помилка типу, що й для таблиць.
+        Assert.Contains(Validate(ReportDatasetColumnKind.Key), d => d.MessageKey == "rds.check.sourceColumnType");
+    }
+
+    [Theory]
+    [InlineData(ReportDatasetColumnKind.Number, ReportDatasetColumnKind.WideNumber, true)]
+    [InlineData(ReportDatasetColumnKind.Key, ReportDatasetColumnKind.WideNumber, true)]
+    [InlineData(ReportDatasetColumnKind.WideNumber, ReportDatasetColumnKind.Number, false)]
+    [InlineData(ReportDatasetColumnKind.WideNumber, ReportDatasetColumnKind.Text, true)]
+    public void Широке_число_ширше_за_число_і_ключ(ReportDatasetColumnKind from, ReportDatasetColumnKind to, bool widening)
+        => Assert.Equal(widening, ReportDatasetValidator.IsWidening(from, to));
 }

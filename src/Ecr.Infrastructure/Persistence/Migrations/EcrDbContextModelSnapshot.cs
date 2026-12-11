@@ -6985,7 +6985,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ReportDatasetColumn_Code", "[Code] NOT LIKE '%[^A-Za-z0-9_]%' AND LEN([Code]) > 0");
 
-                            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 4");
+                            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 5");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

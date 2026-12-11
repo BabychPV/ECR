@@ -32,6 +32,12 @@ public enum ReportDatasetColumnKind : byte
 
     /// <summary>Ціле (<c>bigint</c>) — супутник <c>&lt;Код&gt;_Id</c> довідника чи одиниці.</summary>
     Key = 4,
+
+    /// <summary>
+    /// Широке число (<c>decimal(38,12)</c>) — тип чисел вʼюхи потоку <c>rpt.cs_&lt;Код&gt;</c> (integ-calc-pi-3): набір над
+    /// потоком бере його без приведення; звуження до <see cref="Number"/> перевірка позначає попередженням.
+    /// </summary>
+    WideNumber = 5,
 }
 
 /// <summary>Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.</summary>
@@ -348,6 +354,7 @@ public sealed class ReportDatasetSource
     public static ReportDatasetSource ForCalcSubject(int revisionId, int ordinal, string calcSubjectCode, int? fromYearMonth, int? toYearMonth)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(calcSubjectCode);
+        calcSubjectCode = calcSubjectCode.Trim();
         if (calcSubjectCode.Length > MaxCalcSubjectCodeLength)
         {
             throw new ArgumentException("Код потоку розрахунку — до 100 символів.", nameof(calcSubjectCode));

@@ -29241,7 +29241,8 @@
           "Number",
           "Date",
           "Bool",
-          "Key"
+          "Key",
+          "WideNumber"
         ]
       },
       "ReportDatasetCoverageItemDto": {

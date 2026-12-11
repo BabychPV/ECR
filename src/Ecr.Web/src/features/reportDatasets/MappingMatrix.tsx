@@ -20,7 +20,7 @@ import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
 // Панель масових дій (з діалогом підтвердження) — окремим чанком: бюджет маршруту редактора (D-132, 250 КБ gzip).
 const ColumnBulkBar = lazy(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
 
-const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'Date', 'Bool', 'Key'];
+const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'WideNumber', 'Date', 'Bool', 'Key'];
 const KindOptions = ColumnKinds.map((kind) => ({ value: kind, label: kind }));
 
 function kindOf(value: string | null): DatasetColumnKind {
