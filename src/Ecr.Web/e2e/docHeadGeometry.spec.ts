@@ -639,6 +639,10 @@ test('docHeadGeometry: approver on a Submitted month — decision row and inspec
       await page.waitForTimeout(600);
       const { problems, gap } = await decisionRowProblems(page);
       console.log(`[docHead] b63 approver ${String(width)}: header→grid ${gap.toFixed(1)} px; ${problems.join('; ') || 'ok'}`);
+      // ✎ fx-dochead-legend-popup: після кліку мишею на місяць легенда-popup закрита (не схожа на постійну легенду), навіть поки вказівник над місяцем.
+      await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
+      await page.mouse.move(5, 5);
+      await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
       await shots(page, `band-approver-${String(width)}`);
       expect.soft(problems, `${String(width)} px`).toEqual([]);
       expect.soft(gap, `${String(width)} px: від низу шапки до картки сітки`).toBeLessThanOrEqual(16);

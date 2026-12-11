@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Anchor, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatMonthName } from '@/shared/format/period';
@@ -45,6 +45,18 @@ export function MonthStrip({
   readonly selected: number | null;
   readonly onSelect: (periodKey: number) => void;
 }): JSX.Element | null {
+  // ✎ fx-dochead-legend-popup: легенда відкривається наведенням, клавіатурним фокусом (:focus-visible) і дотиком; клік мишею, відведення,
+  // blur і Esc її закривають (фокус після кліку мишею її не тримає - інакше вона виглядає постійною легендою).
+  const [open, setOpen] = useState<number | null>(null);
+  const pointerType = useRef<string>('mouse');
+  useEffect(() => {
+    if (open === null) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
 
@@ -54,10 +66,9 @@ export function MonthStrip({
         <Tooltip
           key={month.periodKey}
           label={<StatusLegend active={monthCellOf(month.status)} testId="document-month-legend-popup" />}
-          events={{ hover: true, focus: true, touch: true }}
+          opened={open === month.periodKey}
           position="bottom"
           withinPortal
-          openDelay={150}
           classNames={{ tooltip: 'ecr-month-legend-popup' }}
         >
         <UnstyledButton
@@ -67,7 +78,30 @@ export function MonthStrip({
           data-month-status={month.status}
           aria-pressed={month.periodKey === selected}
           aria-label={t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: stateWord(month.status) })}
-          onClick={() => onSelect(month.periodKey)}
+          onPointerEnter={(event) => {
+            pointerType.current = event.pointerType;
+            setOpen(month.periodKey);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== 'touch') setOpen(null);
+          }}
+          onFocus={(event) => {
+            let keyboard = true;
+            try {
+              keyboard = event.currentTarget.matches(':focus-visible');
+            } catch {
+              keyboard = true;
+            }
+            if (keyboard) setOpen(month.periodKey);
+          }}
+          onBlur={() => setOpen(null)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setOpen(null);
+          }}
+          onClick={() => {
+            if (pointerType.current !== 'touch') setOpen(null);
+            onSelect(month.periodKey);
+          }}
         >
           {formatMonthName(month.periodKey % 100).slice(0, 3)}
         </UnstyledButton>

@@ -92,7 +92,7 @@ describe('легенда — popup на місяці (fx-dochead-legend-popup)',
     expect(screen.queryByRole('tooltip')).toBeNull();
 
     const march = screen.getByTestId('document-month-strip').querySelectorAll('button')[2]!;
-    fireEvent.mouseEnter(march);
+    await userEvent.hover(march);
     const popup = await screen.findByRole('tooltip');
     expect(popup.querySelectorAll('[data-legend-state]')).toHaveLength(4);
     const active = popup.querySelectorAll('[data-active="true"]');
@@ -100,8 +100,21 @@ describe('легенда — popup на місяці (fx-dochead-legend-popup)',
     expect(active[0]!.getAttribute('data-legend-state')).toBe('Rejected');
     expect(march.getAttribute('aria-describedby')).toBe(popup.id);
 
-    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  });
+
+  it('клік мишею на місяці закриває легенду, і вона не лишається, поки вказівник на місяці; відведення — теж закриває', async () => {
+    const onSelect = vi.fn();
+    show(<MonthStrip months={Months} selected={null} onSelect={onSelect} />);
+    const april = screen.getByTestId('document-month-strip').querySelectorAll('button')[3]!;
+    await userEvent.hover(april);
+    await screen.findByTestId('document-month-legend-popup');
+    await userEvent.click(april);
+    expect(onSelect).toHaveBeenCalledWith(202604);
+    await waitFor(() => expect(screen.queryByTestId('document-month-legend-popup')).toBeNull());
+    await userEvent.unhover(april);
+    expect(screen.queryByTestId('document-month-legend-popup')).toBeNull();
   });
 
   it('focus (Tab) теж показує легенду, blur — закриває', async () => {
