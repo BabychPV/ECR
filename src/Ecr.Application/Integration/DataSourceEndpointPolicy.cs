@@ -518,6 +518,82 @@ public static class DataSourceEndpointPolicy
 
     private static readonly IPAddress AwsMetadataV6 = IPAddress.Parse("fd00:ec2::254");
 
+    private static readonly IPAddress[] MetadataAddresses =
+        [AwsMetadataV6, IPAddress.Parse("169.254.169.254"), IPAddress.Parse("169.254.170.2")];
+
+    /// <summary>
+    /// IPv6 link-local ІЗ зоною (<c>fe80::…%N</c>) — адреса власного інтерфейсу. Windows завжди додає їх до
+    /// розв'язання ВЛАСНОГО імені хоста (fx-linklocal-resolve: <c>work_machine</c> → 192.168.1.73 + три
+    /// <c>fe80::…%N</c>); з DNS-запису зона не приходить.
+    /// </summary>
+    public static bool IsScopedLinkLocalV6(IPAddress ip)
+    {
+        ArgumentNullException.ThrowIfNull(ip);
+
+        return ip.AddressFamily == AddressFamily.InterNetworkV6 && ip.IsIPv6LinkLocal && ip.ScopeId != 0;
+    }
+
+    /// <summary>Розв'язані адреси, до яких дозволено з'єднуватися: без <see cref="IsScopedLinkLocalV6"/>.</summary>
+    public static IReadOnlyList<IPAddress> ConnectableAddresses(IEnumerable<IPAddress> resolved)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+
+        return [.. resolved.Where(ip => !IsScopedLinkLocalV6(ip))];
+    }
+
+    /// <summary>
+    /// ЄДИНЕ правило для розв'язаного ІМЕНІ (збереження, проба, збір, сокет, SMTP). Відмова, якщо:
+    /// будь-яка IPv4 у 169.254/16 чи 0.0.0.0/8; будь-яка — відома metadata (<c>169.254.169.254</c>,
+    /// <c>169.254.170.2</c>, <c>fd00:ec2::254</c>); УСІ адреси — link-local; або будь-яка адреса, крім
+    /// <see cref="IsScopedLinkLocalV6"/>, заборонена правилом виклику <paramref name="blocked"/>. Зонована
+    /// fe80 поруч із маршрутизованими відмови не дає — з'єднання до неї не йде (<see cref="ConnectableAddresses"/>).
+    /// Порожній набір — не відмова (рішення про нерозв'язане ім'я — за викликом).
+    /// </summary>
+    public static bool IsResolvedNameForbidden(IEnumerable<IPAddress> resolved, Func<IPAddress, bool> blocked)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        ArgumentNullException.ThrowIfNull(blocked);
+
+        var all = resolved.Select(ip => ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToList();
+
+        if (all.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var ip in all)
+        {
+            if (IsMetadataAddress(ip))
+            {
+                return true;
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var b = ip.GetAddressBytes();
+
+                if (b[0] == 0 || (b[0] == 169 && b[1] == 254))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var connectable = ConnectableAddresses(all);
+
+        return connectable.Count == 0 || connectable.Any(blocked);
+    }
+
+    private static bool IsMetadataAddress(IPAddress ip)
+    {
+        // ⚠ ScopeId на IPv4 кидає SocketException — зона лише для IPv6.
+        var bare = ip.AddressFamily != AddressFamily.InterNetworkV6 || ip.ScopeId == 0
+            ? ip
+            : new IPAddress(ip.GetAddressBytes());
+
+        return MetadataAddresses.Contains(bare);
+    }
+
     private static bool IsAwsMetadataV6(IPAddress ip)
     {
         // Зона (`%eth0`) не змінює адресу призначення.

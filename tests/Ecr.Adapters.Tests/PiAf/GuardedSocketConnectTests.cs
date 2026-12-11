@@ -43,6 +43,53 @@ public sealed class GuardedSocketConnectTests
         Assert.Equal(0, opened);
     }
 
+    /// <summary>
+    /// fx-linklocal-resolve: власне ім'я Windows-хоста дає v4 + зоновані fe80 — не відмова, але сокет до fe80
+    /// не відкривається. ⛔ Мутація: Validate повертає `resolved` замість ConnectableAddresses — червоний.
+    /// </summary>
+    [Fact]
+    public async Task Зоновані_fe80_власного_хоста_відфільтровані_сокет_лише_до_маршрутизованих()
+    {
+        var tried = new List<IPAddress>();
+
+        await using var stream = await GuardedSocketConnect.ConnectAsync(
+            "work_machine",
+            443,
+            (_, _) => Task.FromResult(new[]
+            {
+                IPAddress.Parse("fe80::1c2b:3a4d:5e6f:7081%12"), IPAddress.Parse("192.168.1.73"),
+                IPAddress.Parse("fe80::a1b2:c3d4:e5f6:1%7"),
+            }),
+            (address, _, _) =>
+            {
+                tried.Add(address);
+                return address.IsIPv6LinkLocal
+                    ? Task.FromException<Stream>(new System.Net.Sockets.SocketException(10051))
+                    : Task.FromResult<Stream>(new MemoryStream());
+            },
+            CancellationToken.None);
+
+        Assert.Equal([IPAddress.Parse("192.168.1.73")], tried);
+    }
+
+    [Theory]
+    [InlineData("fe80::1%3", "fe80::2%5")]
+    [InlineData("192.168.1.73", "fe80::1%3", "fd00:ec2::254")]
+    [InlineData("192.168.1.73", "169.254.169.254")]
+    public async Task Лише_link_local_чи_metadata_поруч_відмова_до_сокета(params string[] raw)
+    {
+        var opened = 0;
+
+        await Assert.ThrowsAsync<HttpRequestException>(async () => await GuardedSocketConnect.ConnectAsync(
+            "pi.corp",
+            443,
+            (_, _) => Task.FromResult(raw.Select(IPAddress.Parse).ToArray()),
+            (_, _, _) => { opened++; return Task.FromResult<Stream>(new MemoryStream()); },
+            CancellationToken.None));
+
+        Assert.Equal(0, opened);
+    }
+
     [Theory]
     [InlineData("10.1.2.3")]
     [InlineData("192.168.5.5")]
