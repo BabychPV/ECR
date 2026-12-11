@@ -4328,6 +4328,21 @@ public interface IDataSourceStore
 }
 ```
 
+#### `ISourceObjectCatalog`
+
+✎ integ-pi-source-wizard (lane 1): колонки об'єктів RTQP схеми `[Master].[Category]` з метаданих ODBC і попередній перегляд
+вʼюхи чи власного запиту (один `SELECT`, `RequireSelectOnly`) — лише читання (D-44); реалізація — `PiSqlClientDataSource`.
+Споживач — `GET /api/v1/data-sources/{id}/objects/columns`, `POST /api/v1/data-sources/{id}/objects/preview`.
+
+```csharp
+public interface ISourceObjectCatalog
+{
+    public ExternalTransport Transport { get; }
+    public Task<IReadOnlyList<SourceObjectColumn>> ColumnsAsync(int dataSourceId, string kind, string name, CancellationToken ct);
+    public Task<SourcePreview> PreviewAsync(int dataSourceId, SourcePreviewQuery query, CancellationToken ct);
+}
+```
+
 #### `ISourceCatalogReader`
 
 Каталог імен джерела для мапінгу (ФВ-13.13); реалізація — `PiAfCatalogReader`,
@@ -5606,6 +5621,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
+| `GET` | `/api/v1/data-sources/{id}/objects/columns` | `Integration.Manage` (integ-pi-source-wizard: колонки вʼюхи `[Master].[Category]` чи табличної функції RTQP — `?kind=` (`TemplateView` або `TableFunction`) і `&name=`; тип, порожність, підказана роль `SourceColumnRole`; вʼюхи немає — `422 sourceViewMissing`; межа `Integration:CatalogTimeoutSeconds`, PI мовчить — `503`) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
