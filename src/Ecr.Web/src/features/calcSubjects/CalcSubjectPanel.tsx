@@ -11,7 +11,6 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { CalcSubjectRows } from './CalcSubjectRows';
-import { routes } from '@/app/routes';
 import { useJobTracker } from './jobTracker';
 import {
   approveCalcSubjectPeriod,
@@ -28,6 +27,8 @@ interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
   readonly canRun: boolean;
   readonly canApprove: boolean;
+  /** Адреса «Звітних наборів» (шар `features` не знає про маршрути — її дає сторінка). */
+  readonly reportDatasetsPath: string;
 }
 
 /** Стан періоду мовою інтерфейсу — ключі літералами (сторож каталогу бачить кожен). */
@@ -43,7 +44,7 @@ function statusText(status: string): string {
  * відмовить 409. Відкритий період зі зміненим складом перераховується сам (прохід штампів складу) — позначка лише каже, що
  * числа зараз оновляться.
  */
-export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPanelProps): JSX.Element {
+export function CalcSubjectPanel({ subject, canRun, canApprove, reportDatasetsPath }: CalcSubjectPanelProps): JSX.Element {
   const queryClient = useQueryClient();
   const [newPeriod, setNewPeriod] = useState<number | null>(() => previousMonthKey());
   const [selected, setSelected] = useState<number | null>(null);
@@ -285,7 +286,7 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
             </Text>
           )}
           <CalcSubjectRows
-            reportDatasetsHref={`${routes.adminReportDatasets.path}?calcSubject=${encodeURIComponent(subject.code)}`}
+            reportDatasetsHref={`${reportDatasetsPath}?calcSubject=${encodeURIComponent(subject.code)}`}
             results={shown.lastRunId === null ? { items: [], truncated: false } : results.data}
             isPending={shown.lastRunId !== null && results.isPending}
             error={results.error}

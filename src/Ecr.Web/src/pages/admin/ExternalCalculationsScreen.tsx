@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useState, type JSX } from 'react';
 import { Skeleton, Tabs } from '@mantine/core';
+import { routes } from '@/app/routes';
 import type { CalcSubject, CalcSubjectStream } from '@/features/calcSubjects/api';
 import { StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
 import { t } from '@/shared/i18n';
@@ -54,7 +55,12 @@ export function StreamScreen({
       </Tabs.Panel>
       <Tabs.Panel value="periods">
         <Suspense fallback={<Fallback />}>
-          <CalcSubjectPanel subject={subject} canRun={canRun} canApprove={canApprove} />
+          <CalcSubjectPanel
+            subject={subject}
+            canRun={canRun}
+            canApprove={canApprove}
+            reportDatasetsPath={routes.adminReportDatasets.path}
+          />
         </Suspense>
       </Tabs.Panel>
       <Tabs.Panel value="settings">
