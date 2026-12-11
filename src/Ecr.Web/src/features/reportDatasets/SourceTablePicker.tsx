@@ -42,7 +42,12 @@ export function pickRef(pick: SourcePick): SourceRef | null {
 /** Підписи полів, яких ще не вибрано (для «Ще потрібно»). */
 export function pickMissing(pick: SourcePick): string[] {
   if (pick.shape === 'CalcSubject') {
-    return pick.calcSubjectCode === null || pick.calcSubjectCode === undefined || pick.calcSubjectCode.length === 0
+    // ✎ integ-calc-pi-4: потік без `calcPermitType` (перелік ще не приїхав) — вибір не завершено: інакше набір створився б без
+    // приєднання шапки дозволу.
+    return pick.calcSubjectCode === null ||
+      pick.calcSubjectCode === undefined ||
+      pick.calcSubjectCode.length === 0 ||
+      pick.calcPermitType === undefined
       ? [t('reportDatasets.pick.calcSubject')]
       : [];
   }
@@ -95,8 +100,10 @@ function CalcSubjectPicker({
   useEffect(() => {
     const code = value.calcSubjectCode;
     if (code === null || code === undefined || value.calcPermitType !== undefined) return;
-    const found = subjects.data?.find((item) => item.code === code);
-    if (found !== undefined) onChange({ ...value, calcPermitType: found.permitTypeCode ?? null });
+    if (subjects.data === undefined) return;
+    const found = subjects.data.find((item) => item.code === code);
+    // Невідомий (чи видалений) код з адреси — не вибір: скидаємо, і «Ще потрібно» називає потік.
+    onChange(found === undefined ? { ...value, calcSubjectCode: null } : { ...value, calcPermitType: found.permitTypeCode ?? null });
   }, [subjects.data, value, onChange]);
   return (
     <Select

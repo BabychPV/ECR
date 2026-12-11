@@ -89,7 +89,9 @@ describe('SourceTablePicker', () => {
       shape: 'CalcSubject',
       calcSubjectCode: 'FLARE300',
     });
-    expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300' })).toEqual([]);
+    // ✎ integ-calc-pi-4: потік без `calcPermitType` (перелік ще не приїхав) — вибір не завершено, інакше набір створився б без шапки дозволу.
+    expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300' })).toEqual(['Calculation stream']);
+    expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300', calcPermitType: null })).toEqual([]);
     expect(pickMissing(EmptySourcePick)).toEqual(['Template', 'Sheet', 'Table']);
   });
 });

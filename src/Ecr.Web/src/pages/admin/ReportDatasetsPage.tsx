@@ -177,7 +177,11 @@ export function ReportDatasetsPage(): JSX.Element {
               setCreating(false);
               if (calcSubject !== null) setParams({ calcSubject: null });
             }}
-            onCreated={(id) => void navigate(datasetEditorPath(id))}
+            onCreated={(id) => {
+              // Параметр знімається (replace) ДО переходу: «Назад» з редактора не відкриває діалог знову.
+              if (calcSubject !== null) setParams({ calcSubject: null });
+              void navigate(datasetEditorPath(id));
+            }}
           />
         </Suspense>
       )}

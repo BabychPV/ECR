@@ -11,7 +11,7 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
 import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec } from './draftModel';
-import { EmptySourcePick, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
 type CreateMode = 'table' | 'empty' | 'file';
 
@@ -132,6 +132,9 @@ export function CreateDatasetModal({
     }
 
     if (mode === 'table' && ref === null) {
+      needed.push(t('reportDatasets.create.table'));
+    } else if (mode === 'table' && pickMissing(pick).length > 0) {
+      // Потік вибрано, але тип його дозволу ще не завантажено (див. `pickMissing`): чекаємо, не створюємо без шапки дозволу.
       needed.push(t('reportDatasets.create.table'));
     }
   }
