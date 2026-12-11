@@ -84,6 +84,36 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-S")]
+    public async Task Потік_із_невідомою_операцією_видом_чи_методологією_правила_пропускається_з_причиною_решта_застосовується()
+    {
+        _ = await ArrangeAsync();
+        string Stream(string code, string parts) => $$"""
+            { "code": "{{Code(code)}}", "dataSource": "{{Code("EX_PI")}}", "sourceEntity": "Example_Events_V",
+              "methodology": "{{Code("EX_EVENTS_M")}}", "grain": "Event", "keyColumns": ["EFID"], "eventIdColumn": "EFID", {{parts}} }
+            """;
+        var catalog = $$"""
+            { "streams": [
+              {{Stream("BAD_RULE_M", "\"rowMethodologies\": [ { \"column\": \"Fluid\", \"op\": \"Equals\", \"value\": \"N2\", \"methodology\": \"NO_SUCH_M\" } ]")}},
+              {{Stream("BAD_OP", "\"permitRules\": [ { \"op\": \"Like\", \"value\": \"A\", \"flag\": \"Form_A\" } ]")}},
+              {{Stream("BAD_KIND", "\"viewColumns\": [ { \"kind\": \"Formula\", \"source\": \"X\" } ]")}},
+              {{Stream("GOOD", "\"permitRules\": [ { \"op\": \"Any\", \"flag\": \"Form_A\" } ]")}}
+            ] }
+            """;
+
+        var result = await ApplyAsync(catalog);
+
+        Assert.Equal(("Skipped", "rowMethodologies[0]: methodology NO_SUCH_M not found"), result[Code("BAD_RULE_M")]);
+        Assert.Equal(("Skipped", "permitRules[0]: op Like is unknown"), result[Code("BAD_OP")]);
+        Assert.Equal(("Skipped", "viewColumns[0]: kind Formula is unknown"), result[Code("BAD_KIND")]);
+        Assert.Equal("Inserted", result[Code("GOOD")].Action);
+        await using var db = Context();
+        Assert.Equal(0, await db.CalcSubjects.CountAsync(s => s.Code.StartsWith("BAD_") && s.Code.EndsWith(_tag)));
+    }
+
     private string Code(string code) => $"{code}_{_tag}";
 
     private async Task<string> ArrangeAsync()

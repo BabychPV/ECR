@@ -1,16 +1,23 @@
 <#
 .SYNOPSIS
-    integ-calc-pi-2 AC-5: read-only parity of calculation STREAM results (current runs) with the legacy CalcResult_* tables.
+    integ-calc-pi-2 AC-5: read-only parity GATE of calculation STREAM results (current runs) with the legacy CalcResult_*.
 
 .DESCRIPTION
-    For each month and each pair "legacy table <- stream codes" it sums every output column the two sides share (e.g.
-    EC_NO2_tonn ... EC_C2H6S_tonn) - ECR: calc.CalculationResult of the CURRENT run of the streams for the period (Kind 0,
-    without substance split); legacy: SUM(<column>) of the table for the month of <date column> - and prints one line per
-    month x table x column: legacy, ECR, absolute and relative difference.
+    For each month and each pair "legacy table <- stream codes" (5 FLERT_* and TOX by default):
+      * rows   - the legacy rows of the month (by the pair's Date column) and the ECR rows (distinct SourceRowKey of the
+                 CURRENT run of the streams for the period) are matched BY EVENT KEY (legacy Key expression = ECR RowKey,
+                 case- and blank-insensitive); the counts must be equal and every key must be on both sides;
+      * values - for every output column the two sides share, each matched row must agree within -Tolerance (relative,
+                 default 0.001 = 0.1 %; |a-b| <= tol * max(|a|,|b|), both ~0 agree), and so must the column sum.
+    One line per month x table x column: rows legacy/ECR, keys only on one side, rows over tolerance, max row difference,
+    sums and their relative difference.
 
-    SELECT only, on both databases. Exit codes: 0 - all within -Tolerance; 1 - a difference above it; 3 - parity cannot run
-    (the streams have no current results for a month: sync + run first). It never fakes a side: a month without ECR results
-    is reported as "no ECR results", not as zero.
+    SELECT only, on both databases (ApplicationIntent=ReadOnly). It never fakes a side: a pair without current ECR results
+    is "cannot run", not zero.
+
+    Exit codes (the gate): 0 - GREEN (every pair: equal row counts, same keys, all rows and sums within tolerance);
+    1 - RED (any count/key/value/sum difference); 3 - CANNOT RUN (nothing red, but some pair has no current ECR results:
+    sync + run the streams first); 4 - configuration error (legacy table or shared column missing).
 
 .EXAMPLE
     powershell -File tools\calc-parity.ps1 -Database ECR_NEW -LegacyDatabase ECR -Months 2026-03,2026-04
@@ -21,13 +28,15 @@ param(
     [string] $Server = 'localhost',
     [Parameter(Mandatory)] [string] $Database,
     [string] $LegacyDatabase = 'ECR',
-    [double] $Tolerance = 1e-6,
-    # legacy table = "date column|stream code;stream code"
-    [hashtable] $Pairs = [ordered]@{
-        'CalcResult_FlaringsIntermittent_FG' = 'DateTime|FLERT_INT_FG;FLERT_INT_FG_N2'
-        'CalcResult_FlaringsIntermittent_SG' = 'DateTime|FLERT_INT_SG'
-        'CalcResult_FlaringsContinuous_FG'   = 'DateTime|FLERT_CONT_FG'
-        'CalcResult_FlaringsContinuous_SG'   = 'DateTime|FLERT_CONT_SG'
+    [double] $Tolerance = 0.001,
+    # legacy table -> Date column, Key (SQL over the legacy row = ECR RowKey of the stream), Streams (codes).
+    # ECR RowKey = the stream key columns joined by ';' (CalcSubjectStreamDto.KeyColumns).
+    [System.Collections.IDictionary] $Pairs = [ordered]@{
+        'CalcResult_FlaringsIntermittent_FG' = @{ Date = 'DateTime'; Key = 'CONVERT(nvarchar(64), EFID)'; Streams = 'FLERT_INT_FG;FLERT_INT_FG_N2' }
+        'CalcResult_FlaringsIntermittent_SG' = @{ Date = 'DateTime'; Key = 'CONVERT(nvarchar(64), EFID)'; Streams = 'FLERT_INT_SG' }
+        'CalcResult_FlaringsContinuous_FG'   = @{ Date = 'DateTime'; Key = "CONCAT(CONVERT(nvarchar(64), EFID), N';', DataForJoin)"; Streams = 'FLERT_CONT_FG' }
+        'CalcResult_FlaringsContinuous_SG'   = @{ Date = 'DateTime'; Key = "CONCAT(CONVERT(nvarchar(64), EFID), N';', DataForJoin)"; Streams = 'FLERT_CONT_SG' }
+        'CalcResult_FlaringThermaloxidizer'  = @{ Date = 'Date'; Key = "CONCAT(CONVERT(nvarchar(64), EFID), N';', Train, N';', CONVERT(nvarchar(10), [Date], 23))"; Streams = 'TOX_HSE372' }
     }
 )
 
@@ -48,55 +57,103 @@ function Invoke-Select([string] $db, [string] $sql, [hashtable] $parameters) {
     finally { $c.Close() }
 }
 
-$exit = 0
+function Get-Key([object] $v) { if ($v -is [DBNull] -or $null -eq $v) { '' } else { ([string]$v).Trim().ToUpperInvariant() } }
+
+function Get-Rel([decimal] $a, [decimal] $b) {
+    $m = [math]::Max([math]::Abs([double]$a), [math]::Abs([double]$b))
+    if ($m -lt 1e-12) { return 0.0 }
+    return [math]::Abs([double]($a - $b)) / $m
+}
+
+$red = $false; $cannot = $false; $config = $false
 $report = @()
 foreach ($month in $Months) {
     $start = [datetime]::ParseExact($month, 'yyyy-MM', [Globalization.CultureInfo]::InvariantCulture)
     $end = $start.AddMonths(1)
     $periodKey = $start.Year * 100 + $start.Month
     foreach ($table in $Pairs.Keys) {
-        $dateColumn, $codes = $Pairs[$table].Split('|')
-        $codeList = $codes.Split(';')
+        $pair = $Pairs[$table]
 
-        # Columns of the legacy table (decimal/float) that are outputs of the streams' methodologies.
-        $legacyColumns = (Invoke-Select $LegacyDatabase "SELECT c.name FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(@t) AND t.name IN (N'decimal', N'numeric', N'float', N'real')" @{ '@t' = "dbo.$table" }).Rows | ForEach-Object { $_.name }
+        $legacyColumns = @((Invoke-Select $LegacyDatabase "SELECT c.name FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(@t) AND t.name IN (N'decimal', N'numeric', N'float', N'real')" @{ '@t' = "dbo.$table" }).Rows | ForEach-Object { $_.name })
+        if ($legacyColumns.Count -eq 0) {
+            $report += [pscustomobject]@{ Month = $month; Table = $table; Column = '*'; Note = "legacy table dbo.$table not found or has no numeric columns" }
+            $config = $true
+            continue
+        }
 
-        $inCodes = ($codeList | ForEach-Object { "N'" + $_.Replace("'", "''") + "'" }) -join ','
+        $inCodes = ($pair.Streams.Split(';') | ForEach-Object { "N'" + $_.Replace("'", "''") + "'" }) -join ','
         $ecr = Invoke-Select $Database @"
-SELECT r.OutputCode, SUM(r.Value) AS Value, COUNT_BIG(*) AS N
+SELECT r.SourceRowKey, r.OutputCode, SUM(r.Value) AS Value
   FROM calc.CalculationResult AS r
   JOIN calc.CalculationRun AS cr ON cr.Id = r.CalculationRunId AND cr.Status = N'Current'
   JOIN calc.CalcSubject AS s ON s.Id = cr.CalcSubjectId
  WHERE s.Code IN ($inCodes) AND cr.PeriodKey = @p AND r.PeriodKey = @p AND r.Kind = 0 AND r.SubstanceEntryId IS NULL
- GROUP BY r.OutputCode
+ GROUP BY r.SourceRowKey, r.OutputCode
 "@ @{ '@p' = $periodKey }
         if ($ecr.Rows.Count -eq 0) {
-            $report += [pscustomobject]@{ Month = $month; Table = $table; Column = '*'; Legacy = $null; Ecr = $null; Diff = $null; Rel = $null; Note = 'no ECR results (sync + run the streams first)' }
-            if ($exit -eq 0) { $exit = 3 }
+            $report += [pscustomobject]@{ Month = $month; Table = $table; Column = '*'; Note = 'cannot run: no current ECR results (sync + run the streams first)' }
+            $cannot = $true
             continue
         }
 
-        $ecrByCode = @{}
-        foreach ($row in $ecr.Rows) { $ecrByCode[$row.OutputCode] = [decimal]$row.Value }
-        $shared = $legacyColumns | Where-Object { $ecrByCode.ContainsKey($_) }
-        if (-not $shared) { continue }
+        $ecrRows = @{}
+        foreach ($row in $ecr.Rows) {
+            $k = Get-Key $row.SourceRowKey
+            if (-not $ecrRows.ContainsKey($k)) { $ecrRows[$k] = @{} }
+            $ecrRows[$k][[string]$row.OutputCode] = [decimal]$row.Value
+        }
+        $codes = @{}
+        foreach ($r in $ecrRows.Values) { foreach ($c in $r.Keys) { $codes[$c] = $true } }
+        $shared = @($legacyColumns | Where-Object { $codes.ContainsKey($_) })
+        if ($shared.Count -eq 0) {
+            $report += [pscustomobject]@{ Month = $month; Table = $table; Column = '*'; Note = 'no output column shared with the legacy table' }
+            $config = $true
+            continue
+        }
+
         $sums = ($shared | ForEach-Object { "SUM(CAST([$_] AS decimal(38,12))) AS [$_]" }) -join ', '
-        $legacy = (Invoke-Select $LegacyDatabase "SELECT $sums FROM dbo.[$table] WHERE [$dateColumn] >= @s AND [$dateColumn] < @e" @{ '@s' = $start; '@e' = $end }).Rows[0]
+        $legacy = Invoke-Select $LegacyDatabase "SELECT $($pair.Key) AS [__key], $sums FROM dbo.[$table] WHERE [$($pair.Date)] >= @s AND [$($pair.Date)] < @e GROUP BY $($pair.Key)" @{ '@s' = $start; '@e' = $end }
+        $legacyRows = @{}
+        foreach ($row in $legacy.Rows) { $legacyRows[(Get-Key $row.__key)] = $row }
+
+        $onlyLegacy = @($legacyRows.Keys | Where-Object { -not $ecrRows.ContainsKey($_) }).Count
+        $onlyEcr = @($ecrRows.Keys | Where-Object { -not $legacyRows.ContainsKey($_) }).Count
+        $countsOk = ($legacyRows.Count -eq $ecrRows.Count) -and $onlyLegacy -eq 0 -and $onlyEcr -eq 0
+        if (-not $countsOk) { $red = $true }
+
         foreach ($col in $shared) {
-            $l = if ($legacy[$col] -is [DBNull]) { [decimal]0 } else { [decimal]$legacy[$col] }
-            $e = $ecrByCode[$col]
-            $d = $e - $l
-            $rel = if ($l -ne 0) { [double]([math]::Abs($d) / [math]::Abs($l)) } elseif ($e -ne 0) { 1.0 } else { 0.0 }
-            if ($rel -gt $Tolerance) { $exit = 1 }
-            $report += [pscustomobject]@{ Month = $month; Table = $table; Column = $col; Legacy = $l; Ecr = $e; Diff = $d; Rel = $rel; Note = '' }
+            $over = 0; $maxRel = 0.0; $sumL = [decimal]0; $sumE = [decimal]0
+            foreach ($k in $legacyRows.Keys) {
+                $l = if ($legacyRows[$k][$col] -is [DBNull]) { [decimal]0 } else { [decimal]$legacyRows[$k][$col] }
+                $sumL += $l
+                if ($ecrRows.ContainsKey($k)) {
+                    $e = if ($ecrRows[$k].ContainsKey($col)) { $ecrRows[$k][$col] } else { [decimal]0 }
+                    $rel = Get-Rel $l $e
+                    if ($rel -gt $Tolerance) { $over++ }
+                    if ($rel -gt $maxRel) { $maxRel = $rel }
+                }
+            }
+            foreach ($k in $ecrRows.Keys) { if ($ecrRows[$k].ContainsKey($col)) { $sumE += $ecrRows[$k][$col] } }
+            $sumRel = Get-Rel $sumL $sumE
+            if ($over -gt 0 -or $sumRel -gt $Tolerance) { $red = $true }
+            $report += [pscustomobject]@{
+                Month = $month; Table = $table; Column = $col; RowsLegacy = $legacyRows.Count; RowsEcr = $ecrRows.Count
+                OnlyLegacy = $onlyLegacy; OnlyEcr = $onlyEcr; RowsOver = $over; MaxRowRel = [math]::Round($maxRel, 6)
+                SumLegacy = $sumL; SumEcr = $sumE; SumRel = [math]::Round($sumRel, 6)
+                Note = if (-not $countsOk) { 'row counts/keys differ' } elseif ($over -gt 0 -or $sumRel -gt $Tolerance) { 'values differ' } else { 'ok' }
+            }
         }
     }
 }
 
-$report | Format-Table -AutoSize | Out-String -Width 260 | Write-Host
+$report | Select-Object Month, Table, Column, Note, RowsLegacy, RowsEcr, OnlyLegacy, OnlyEcr, RowsOver, MaxRowRel, SumLegacy, SumEcr, SumRel |
+    Format-Table -AutoSize | Out-String -Width 320 | Write-Host
+
+$exit = if ($red) { 1 } elseif ($config) { 4 } elseif ($cannot) { 3 } else { 0 }
 switch ($exit) {
-    0 { Write-Host "calc-parity: GREEN (tolerance $Tolerance)." -ForegroundColor Green }
-    1 { Write-Host "calc-parity: RED - differences above $Tolerance." -ForegroundColor Red }
-    3 { Write-Host 'calc-parity: CANNOT RUN for some months - no current stream results.' -ForegroundColor Yellow }
+    0 { Write-Host "calc-parity: GREEN (tolerance $Tolerance relative, per row and sum, equal keys)." -ForegroundColor Green }
+    1 { Write-Host "calc-parity: RED - row counts/keys or values differ (tolerance $Tolerance)." -ForegroundColor Red }
+    3 { Write-Host 'calc-parity: CANNOT RUN - no current stream results for some pairs (sync + run first); not a pass.' -ForegroundColor Yellow }
+    4 { Write-Host 'calc-parity: CONFIGURATION ERROR - legacy table/columns missing (see Note).' -ForegroundColor Red }
 }
 exit $exit

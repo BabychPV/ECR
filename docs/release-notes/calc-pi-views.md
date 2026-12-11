@@ -13,6 +13,10 @@
   колонки форми рядка, дає поле-прапорець; вікно — `rpt.fn_PermitWindows(<тип дозволу потоку>, <прапорець>)` на дату
   рядка. Жодне правило / поза вікнами → `PermitLabel = 'Unknown permit'`, `PermitUnknown = 1` (рядок не губиться).
   Поточний прогін періоду — `CalculationRunId`.
+- функція `rpt.fn_CalcSubjectPermitRule` (перше правило дозволу потоку, що збіглося) і вʼюха `rpt.v_CalcSubjectPermitWindow`
+  (вікна дозволів раз на пару тип×прапорець) — спільні для `rpt.v_CalcSubjectRow` і `rpt.cs_*`; нових прав не потребують
+  (SELECT — роль db_datareader / rpt_reader схеми rpt). Згенеровані `rpt.cs_*` позначено розширеною властивістю
+  `Ecr_CalcSubjectId`: процедура прибирає лише свої вʼюхи (зміна коду потоку → стара вʼюха видаляється), чужі `rpt.cs_*` не чіпає.
 - процедура `rpt.usp_GenerateCalcSubjectViews @CalcSubjectId int = NULL` (`EXECUTE AS OWNER`) — будує
   `rpt.cs_<Code>` строго за `calc.CalcSubjectViewColumn` (видимі, за `Ordinal`): службові `_RowKey`, `_PeriodKey`,
   `_PeriodStatus`, `_PermitId`, `ProjectId`, `ProjectCode`, далі вхід (ключ JSON без регістру), вихід поточного прогону,

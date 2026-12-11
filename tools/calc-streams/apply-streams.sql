@@ -76,6 +76,52 @@ BEGIN
         WHEN @unpack IS NULL THEN N'unpack.kind must be None or SplitSlots'
     END;
 
+    -- Частини потоку перевіряються ДО запису: невідома операція, вид колонки чи код методології правила рядка — потік
+    -- пропускається з причиною (не мовчазна підміна методологією потоку), решта каталогу йде далі.
+    IF @why IS NULL
+        SET @why = (
+            SELECT TOP (1) Why FROM (
+                SELECT CONCAT(N'rowMethodologies[', j.[key], N']: op ', COALESCE(x.Op, N'(none)'), N' is unknown') AS Why, 1 AS o, CAST(j.[key] AS int) AS k
+                  FROM OPENJSON(@body, N'$.rowMethodologies') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Op nvarchar(16) N'$.op') AS x
+                 WHERE x.Op IS NULL OR x.Op NOT IN (N'Equals', N'StartsWith', N'Contains', N'IsEmpty', N'Any')
+                UNION ALL
+                SELECT CONCAT(N'rowMethodologies[', j.[key], N']: methodology ', x.Methodology, N' not found'), 2, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.rowMethodologies') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Methodology nvarchar(128) N'$.methodology') AS x
+                 WHERE x.Methodology IS NOT NULL AND NOT EXISTS (SELECT 1 FROM calc.Methodology AS m WHERE m.Code = x.Methodology)
+                UNION ALL
+                SELECT CONCAT(N'rowMethodologies[', j.[key], N']: no methodology and the stream has none'), 3, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.rowMethodologies') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Methodology nvarchar(128) N'$.methodology') AS x
+                 WHERE x.Methodology IS NULL AND @met IS NULL
+                UNION ALL
+                SELECT CONCAT(N'permitRules[', j.[key], N']: op ', COALESCE(x.Op, N'(none)'), N' is unknown'), 4, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.permitRules') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Op nvarchar(16) N'$.op') AS x
+                 WHERE x.Op IS NULL OR x.Op NOT IN (N'Equals', N'StartsWith', N'Contains', N'IsEmpty', N'Any')
+                UNION ALL
+                SELECT CONCAT(N'permitRules[', j.[key], N']: flag is empty'), 5, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.permitRules') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Flag nvarchar(256) N'$.flag') AS x
+                 WHERE NULLIF(LTRIM(RTRIM(x.Flag)), N'') IS NULL
+                UNION ALL
+                SELECT CONCAT(N'viewColumns[', j.[key], N']: kind ', COALESCE(x.Kind, N'(none)'), N' is unknown'), 6, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.viewColumns') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (Kind nvarchar(16) N'$.kind') AS x
+                 WHERE x.Kind IS NULL OR x.Kind NOT IN (N'Input', N'Output', N'Permit', N'Service')
+                UNION ALL
+                SELECT CONCAT(N'viewColumns[', j.[key], N']: dataType ', x.DataType, N' is unknown'), 7, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.viewColumns') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (DataType nvarchar(32) N'$.dataType') AS x
+                 WHERE x.DataType IS NOT NULL AND x.DataType NOT IN (N'Text', N'Number', N'Date')
+                UNION ALL
+                SELECT CONCAT(N'slots[', j.[key], N']: dataType ', x.DataType, N' is unknown'), 8, CAST(j.[key] AS int)
+                  FROM OPENJSON(@body, N'$.slots') AS j
+                 CROSS APPLY OPENJSON(j.[value]) WITH (DataType nvarchar(32) N'$.dataType') AS x
+                 WHERE x.DataType IS NOT NULL AND x.DataType NOT IN (N'Text', N'Number', N'Date')
+            ) AS bad ORDER BY o, k);
+
     IF @why IS NOT NULL
     BEGIN
         INSERT INTO @out VALUES (COALESCE(@code, N''), NULL, N'Skipped', @why);
@@ -130,7 +176,7 @@ BEGIN
         INSERT INTO calc.CalcSubjectMethodologyRule (CalcSubjectId, Ordinal, [Column], Op, Value, MethodologyId)
         SELECT @id, CAST(j.[key] AS smallint), x.[Column],
                CASE x.Op WHEN N'Equals' THEN 1 WHEN N'StartsWith' THEN 2 WHEN N'Contains' THEN 3 WHEN N'IsEmpty' THEN 4 WHEN N'Any' THEN 5 END,
-               x.Value, COALESCE(m.Id, @met)
+               x.Value, CASE WHEN x.Methodology IS NULL THEN @met ELSE m.Id END   -- невідомий код відсіяно вище
           FROM OPENJSON(@body, N'$.rowMethodologies') AS j
          CROSS APPLY OPENJSON(j.[value]) WITH (
                 [Column] nvarchar(256) N'$.column', Op nvarchar(16) N'$.op', Value nvarchar(400) N'$.value',

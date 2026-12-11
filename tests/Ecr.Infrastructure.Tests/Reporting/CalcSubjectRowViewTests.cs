@@ -12,6 +12,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
 
@@ -28,7 +29,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// процедурі не відкидати колонку з невідомим джерелом — вʼюха не збирається (Failed) і червоніє «строго за переліком».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
+public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
 
@@ -56,6 +57,10 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
         // r4 «A-1» 2025-06: правило F_A, але до початку PA → Unknown; r5 «d-1» липень: F_B, а PB скінчився → Unknown (не F_A).
         Assert.Equal(("Unknown permit", "F_A", true), rows["r4"]);
         Assert.Equal(("Unknown permit", "F_B", true), rows["r5"]);
+
+        // r6 «A-1» 10.04: перше правило (F_A) збіглося, але дозвіл PA скінчився 15.03 — «Unknown permit» з F_A, хоч друге правило
+        // (F_B, PB діє у квітні) дало б дозвіл: правило обирає прапорець, наступні правила не пробуються (як RuleMatcher).
+        Assert.Equal(("Unknown permit", "F_A", true), rows["r6"]);
     }
 
     [Fact]
@@ -109,17 +114,162 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
 
         Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
         var (_, data) = await ReadViewAsync(kit.ViewName);
-        Assert.Equal(5, data.Count);
+        Assert.Equal(6, data.Count);
 
         await using var db = Context();
         var counts = await new CalcSubjectViewGenerator(db).PermitCountsAsync(kit.SubjectId, default);
         Assert.Equal(
-            new Application.Ports.CalcSubjectPermitCount[] { new(null, 0, 1), new("F_A", 1, 1), new("F_B", 1, 1) },
+            new Application.Ports.CalcSubjectPermitCount[] { new(null, 0, 1), new("F_A", 1, 2), new("F_B", 1, 1) },
             counts.OrderBy(c => c.PermitFlagField, StringComparer.Ordinal).ToList());
         Assert.Equal(kit.ViewName, await new CalcSubjectViewGenerator(db).ExistingViewAsync(kit.SubjectId, default));
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Вʼюха_потоку_на_20_тисячах_рядків_читається_в_межах_бюджету()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = """
+                WITH n AS (SELECT TOP (20000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns a CROSS JOIN sys.all_columns b)
+                INSERT INTO calc.CalcSubjectSourceRow (CalcSubjectId, RowKey, EventId, SourceTime, PeriodKey, RowDate, ModifiedAt, ValuesJson, ValuesHash, SyncedAt)
+                SELECT @id, CONCAT(N'p', n.i), CONCAT(N'p', n.i), DATEADD(MINUTE, n.i * 20, '2026-01-01'),
+                       YEAR(DATEADD(MINUTE, n.i * 20, '2026-01-01')) * 100 + MONTH(DATEADD(MINUTE, n.i * 20, '2026-01-01')), NULL, NULL,
+                       CONCAT(N'{"EventId":"p', n.i, N'","Loc":"', CASE n.i % 3 WHEN 0 THEN N'A-' WHEN 1 THEN N'd-1' ELSE N'Z' END,
+                              N'","Vol":', n.i % 97, N'.5}'),
+                       0x00, SYSUTCDATETIME()
+                  FROM n;
+                """;
+            command.Parameters.AddWithValue("@id", kit.SubjectId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = $"SELECT COUNT(*), COUNT(_PermitId), SUM(Volume) FROM rpt.[{kit.ViewName}]";
+            await using var reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(20006, reader.GetInt32(0));
+            Assert.True(reader.GetInt32(1) > 0);
+        }
+
+        watch.Stop();
+        output.WriteLine($"rpt.{kit.ViewName}: 20006 rows read in {watch.ElapsedMilliseconds} ms");
+
+        // Бюджет із запасом (вимір на локальному SSD — у картці): сторож від повернення до перерахунку вікон на кожен рядок.
+        Assert.True(watch.ElapsedMilliseconds < 15000, $"{watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Зміна_коду_прибирає_стару_вʼюху_а_повний_прогін_не_чіпає_чужих_cs()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        var foreign = $"cs_FOREIGN_{_tag}";
+        await ExecAsync($"CREATE VIEW rpt.[{foreign}] AS SELECT 1 AS X;");
+
+        var renamed = $"CSR_{_tag}";
+        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{renamed}' WHERE Id = {kit.SubjectId};");
+        var results = await GenerateAsync(kit.SubjectId);
+
+        Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
+        Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_" + renamed);
+        Assert.False(await ViewExistsAsync(kit.ViewName));
+
+        // Повний прогін: чужу (не згенеровану) вʼюху rpt.cs_* не прибирає.
+        var all = await GenerateAsync(null);
+        Assert.DoesNotContain(all, r => r.ViewName == foreign);
+        Assert.True(await ViewExistsAsync(foreign));
+        Assert.True(await ViewExistsAsync("cs_" + renamed));
+
+        // Ім'я, зайняте чужою вʼюхою, не перезаписується.
+        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'FOREIGN_{_tag}' WHERE Id = {kit.SubjectId};");
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Failed" && r.ViewName == foreign);
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{foreign}] WHERE X = 1"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Код_і_імʼя_колонки_з_дужкою_й_апострофом_і_читання_ролі_rpt_reader()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        var code = $"CSQ]'{_tag}";
+        await ExecAsync($"""
+            UPDATE calc.CalcSubject SET Code = N'{code.Replace("'", "''", StringComparison.Ordinal)}' WHERE Id = {kit.SubjectId};
+            UPDATE calc.CalcSubjectViewColumn SET ColumnName = N'Vol]''x', SourceName = N'Vol' WHERE CalcSubjectId = {kit.SubjectId} AND ColumnName = N'Volume';
+            """);
+        var view = "cs_" + code;
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == view);
+        var quoted = "rpt.[" + view.Replace("]", "]]", StringComparison.Ordinal) + "]";
+        Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM {quoted} WHERE [Vol]]'x] = 12.5"));
+
+        // SSRS (rpt_reader) читає згенеровану вʼюху ланцюгом власності, без прав на calc.*.
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using (var setup = connection.CreateCommand())
+        {
+            setup.CommandText = "IF USER_ID(N'rpt_probe') IS NULL CREATE USER rpt_probe WITHOUT LOGIN; ALTER ROLE rpt_reader ADD MEMBER rpt_probe; EXECUTE AS USER = N'rpt_probe';";
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using var read = connection.CreateCommand();
+            read.CommandText = $"SELECT COUNT(*) FROM {quoted}; ";
+            Assert.Equal(6, (int)(await read.ExecuteScalarAsync())!);
+            read.CommandText = $"SELECT COUNT(*) FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {kit.SubjectId};";
+            Assert.Equal(6, (int)(await read.ExecuteScalarAsync())!);
+            read.CommandText = "SELECT COUNT(*) FROM calc.CalcSubjectSourceRow;";
+            var denied = await Assert.ThrowsAsync<SqlException>(() => read.ExecuteScalarAsync());
+            Assert.Equal(229, denied.Number);
+        }
+        finally
+        {
+            await using var revert = connection.CreateCommand();
+            revert.CommandText = "REVERT;";
+            await revert.ExecuteNonQueryAsync();
+        }
+    }
+
     // ── помічники ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    private async Task ExecAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<int> CountAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        return (int)(await command.ExecuteScalarAsync())!;
+    }
+
+    private Task<bool> ViewExistsAsync(string view)
+        => CountAsync($"SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name = N'{view.Replace("'", "''", StringComparison.Ordinal)}'")
+            .ContinueWith(t => t.Result == 1, TaskScheduler.Default);
 
     private sealed record Kit(int SubjectId, string ViewName, long PermitA);
 
@@ -151,7 +301,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
         type.Publish(1, DateTime.UtcNow);
         await db.SaveChangesAsync();
 
-        var pa = await PermitAsync(db, header.Id, fields, "PA", new(2026, 1, 1), new(2027, 1, 1), new(2025, 12, 1), "F_A");
+        var pa = await PermitAsync(db, header.Id, fields, "PA", new(2026, 1, 1), new(2026, 3, 15), new(2025, 12, 1), "F_A");
         _ = await PermitAsync(db, header.Id, fields, "PB", new(2026, 3, 1), new(2026, 6, 1), new(2026, 2, 1), "F_B");
 
         // Потік: джерело, вʼюха, методологія (або без неї — довідковий).
@@ -205,7 +355,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
                  {
                      ("r1", "A-17", new DateTime(2026, 2, 10, 6, 30, 0)), ("r2", " d-1 ", new DateTime(2026, 4, 5)),
                      ("r3", "Z", new DateTime(2026, 4, 6)), ("r4", "A-1", new DateTime(2025, 6, 1)),
-                     ("r5", "d-1", new DateTime(2026, 7, 1)),
+                     ("r5", "d-1", new DateTime(2026, 7, 1)), ("r6", "A-1", new DateTime(2026, 4, 10)),
                  })
         {
             var row = new CalcSubjectSourceRow(subject.Id, key);
@@ -286,7 +436,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql)
         return rows;
     }
 
-    private async Task<IReadOnlyList<Application.Ports.CalcSubjectViewResult>> GenerateAsync(int subjectId)
+    private async Task<IReadOnlyList<Application.Ports.CalcSubjectViewResult>> GenerateAsync(int? subjectId)
     {
         await using var db = Context();
         return await new CalcSubjectViewGenerator(db).GenerateAsync(subjectId, default);
