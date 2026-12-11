@@ -1,5 +1,6 @@
 using Ecr.Application;
 using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
@@ -209,6 +210,85 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         queued.Clear();
         var sweep = await SweepAsync(f, queued);
         Assert.Equal((0, 1), (sweep.Queued, sweep.ApprovedChanged));
+    }
+
+    /// <summary>
+    /// ✎ calc-pi-2b (item 7): ребро <see cref="CalcSubjectEdgeKind.ReferenceStream"/> — скрипт читає довідковий потік
+    /// <c>STREAMVALUE</c>; новий рядок потоку з часом у березні робить застарілим відкритий березень (перерахунок бере нове
+    /// значення), погоджений квітень лише лічиться; рядок червня березня й квітня не чіпає. RED до фіксу (потоку не було в штампі).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "CALC-PI-AC-L")]
+    public async Task Зміна_рядків_довідкового_потоку_ставить_залежні_відкриті_періоди()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var stream = "RREF_" + tag;
+        int subjectId, versionId;
+        await using (var db = builder.CreateContext())
+        {
+            var text = $"rows from FLERT;\nvar lim = STREAMVALUE(\"{stream}\", \"Limit\", period.End);\noutput Y: kg = row.Volume * lim;";
+            (subjectId, versionId) = await SubjectAsync(db, tag, text, projectId: null);
+            var owner = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == subjectId);
+            var entity = new SourceEntity(owner.DataSourceId, "RREFV_" + tag, RegistrySourceKind.External, SourceEntityKind.TemplateView);
+            db.SourceEntities.Add(entity);
+            await db.SaveChangesAsync();
+
+            // Справжній довідковий потік (міграція CalcSubjectReferenceStreams): без методології, лише рядки джерела.
+            db.CalcSubjects.Add(new CalcSubject(
+                stream, "Reference " + tag, owner.DataSourceId, string.Empty, "K", "T", null, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(entity.Id, "K", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null)));
+            await db.SaveChangesAsync();
+        }
+
+        var f = new Fixture(builder, subjectId, versionId, 0, 0, 0, 0, new FakeTableSource(), new FakeSourceDocuments(string.Empty));
+        await ReferenceRowAsync(f, stream, "L1", new DateTime(2097, 3, 1), 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209703));
+
+        await ReferenceRowAsync(f, stream, "L2", new DateTime(2097, 3, 20), 4m);
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((1, 1), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Equal(209703, Assert.Single(queued).PeriodKey);
+        await RunAsync(f, 209703, userId: null);
+        Assert.Equal(["EF1|40"], await CurrentShapeAsync(f, 209703));
+
+        // Сам довідковий потік не рахується (AC-L): прогін відмовляє ключем 0409.
+        int referenceId;
+        await using (var db = builder.CreateContext())
+        {
+            referenceId = await db.CalcSubjects.Where(s => s.Code == stream).Select(s => s.Id).SingleAsync();
+        }
+
+        await using (var provider = Provider(f, Substitute.For<IBackgroundJobScheduler>()))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => scope.ServiceProvider
+                .GetRequiredService<RunCalcSubjectHandler>().RunAsync(referenceId, 209703, 7, CancellationToken.None));
+            Assert.Equal(RunCalcSubjectHandler.ReferenceKey, refused.Details!["messageKey"]);
+        }
+
+        // Рядок червня as-of березня й квітня не видно — нічого не ставиться.
+        await ReferenceRowAsync(f, stream, "L3", new DateTime(2097, 6, 2), 9m);
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+    }
+
+    private static async Task ReferenceRowAsync(Fixture f, string stream, string key, DateTime time, decimal limit)
+    {
+        await using var db = f.Builder.CreateContext();
+        var streamId = await db.CalcSubjects.Where(s => s.Code == stream).Select(s => s.Id).SingleAsync();
+        var row = new CalcSubjectSourceRow(streamId, key);
+        var json = CalcSubjectValues.ToJson([new("K", key), new("Limit", limit)]);
+        row.Set(key, DateTime.SpecifyKind(time, DateTimeKind.Utc), (time.Year * 100) + time.Month, time, null, json, CalcSubjectValues.Hash(json), Now);
+        db.CalcSubjectSourceRows.Add(row);
+        await db.SaveChangesAsync();
     }
 
     // ─── Допоміжне ────────────────────────────────────────────────────────────

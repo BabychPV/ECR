@@ -189,7 +189,7 @@ public sealed record CalcSubjectInfo(
     string SourceQuery,
     IReadOnlyList<string> KeyColumns,
     string? DateColumn,
-    int MethodologyId,
+    int? MethodologyId,
     string MethodologyCode,
     CalcSubjectGrain Grain,
     int? SourceProjectId,
@@ -345,7 +345,11 @@ public sealed record CalcSubjectRowHead(string RowKey, string EventId, DateTime 
 /// <param name="ValuesHash">Хеш.</param>
 public sealed record CalcSubjectRowWrite(
     string RowKey, string EventId, DateTime SourceTime, int PeriodKey, DateTime? RowDate, DateTime? ModifiedAt, string ValuesJson,
-    string ValuesHash);
+    string ValuesHash)
+{
+    /// <summary>✎ calc-pi-2b (огляд #1112 №4): місцевий день рядка (дата рядка або день події в поясі проєкту).</summary>
+    public DateTime? LocalDate { get; init; }
+}
 
 /// <summary>Зміна в погодженому періоді (B69): лише проблема, рядок не змінюється.</summary>
 /// <param name="RowKey">Ключ.</param>

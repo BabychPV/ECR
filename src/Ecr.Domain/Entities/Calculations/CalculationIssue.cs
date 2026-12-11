@@ -128,7 +128,7 @@ public sealed class CalculationIssue : Entity<long>
     /// <param name="kind">Вид (<see cref="CategoryRuleRejectedKind"/>).</param>
     /// <param name="reason">Причина (обрізається до <see cref="MaxReasonLength"/>).</param>
     public static CalculationIssue ForSubject(
-        int calcSubjectId, int periodKey, string rowKey, int rowNumber, int methodologyId, long calculationRunId,
+        int calcSubjectId, int periodKey, string rowKey, int rowNumber, int? methodologyId, long calculationRunId,
         DateTime detectedAt, string kind, string? reason)
     {
         ArgumentException.ThrowIfNullOrEmpty(rowKey);

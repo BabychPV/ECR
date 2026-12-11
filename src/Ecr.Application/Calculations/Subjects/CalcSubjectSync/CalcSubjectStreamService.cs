@@ -25,7 +25,9 @@ public sealed class CalcSubjectStreamService(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IBackgroundJobScheduler jobs,
-    Domain.Abstractions.IClock clock)
+    Domain.Abstractions.IClock clock,
+    CalcSubjectViewRefresh? views = null,
+    ICalcSubjectViewGenerator? viewData = null)
 {
     /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
     public const string ManagePermission = "Integration.Manage";
@@ -60,6 +62,7 @@ public sealed class CalcSubjectStreamService(
         await ValidateAsync(null, config, ct).ConfigureAwait(false);
         var id = await admin.SaveAsync(null, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
+        await RefreshViewAsync(id, ct).ConfigureAwait(false);
         return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
     }
 
@@ -74,6 +77,7 @@ public sealed class CalcSubjectStreamService(
         await ValidateAsync(id, config, ct).ConfigureAwait(false);
         await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
+        await RefreshViewAsync(id, ct).ConfigureAwait(false);
         return (await admin.LoadAsync(id, ct).ConfigureAwait(false))!;
     }
 
@@ -132,6 +136,11 @@ public sealed class CalcSubjectStreamService(
         var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);
         var counts = await admin.PeriodCountsAsync(id, ct).ConfigureAwait(false);
 
+        // ✎ calc-pi-2b (AC-4): крок «Дозвіл» — зіставлено / Unknown permit за полем-прапорцем правила (rpt.v_CalcSubjectRow), і
+        // «Звітна вʼюха» — чи є rpt.cs_<Code> для SSRS.
+        IReadOnlyList<CalcSubjectPermitCount> permits = viewData is null ? [] : await viewData.PermitCountsAsync(id, ct).ConfigureAwait(false);
+        var view = viewData is null ? null : await viewData.ExistingViewAsync(id, ct).ConfigureAwait(false);
+
         var perProject = links.ToDictionary(l => l.ProjectId, _ => 0);
         var outside = 0;
         foreach (var row in rows)
@@ -164,6 +173,12 @@ public sealed class CalcSubjectStreamService(
                 new CalcSubjectPipelineStepDto("approvedPeriods", counts.ApprovedPeriods, null, null),
                 new CalcSubjectPipelineStepDto("rejectedRows", counts.Rejected, null, null),
                 new CalcSubjectPipelineStepDto("results", counts.ResultRows, null, null),
+                .. permits.OrderBy(p => p.PermitFlagField, StringComparer.OrdinalIgnoreCase).SelectMany(p => new[]
+                {
+                    new CalcSubjectPipelineStepDto("permitMatched", p.Matched, p.PermitFlagField, null),
+                    new CalcSubjectPipelineStepDto("permitUnknown", p.Unknown, p.PermitFlagField, p.PermitFlagField is null ? "no permit rule matched" : null),
+                }),
+                new CalcSubjectPipelineStepDto("reportView", view is null ? 0 : 1, view, view is null ? "rpt view not generated" : null),
             ]);
     }
 
@@ -252,7 +267,10 @@ public sealed class CalcSubjectStreamService(
         var view = await admin.FindViewAsync(config.DataSourceId, config.SourceEntityId, ct).ConfigureAwait(false)
                    ?? throw Invalid($"Сутності {config.SourceEntityId} немає в джерелі {config.DataSourceId}.", "sourceEntityId");
 
-        var methodologies = config.RowMethodologies.Select(r => r.MethodologyId ?? config.MethodologyId).Append(config.MethodologyId).Distinct().ToList();
+        // ✎ calc-pi-2b (AC-L): без методології потоку — правило рядка мусить назвати свою (інакше рядок нічим рахувати).
+        Require(config.MethodologyId is not null || config.RowMethodologies.All(r => r.MethodologyId is not null), "methodologyId");
+        var methodologies = config.RowMethodologies.Select(r => r.MethodologyId ?? config.MethodologyId).Append(config.MethodologyId)
+            .OfType<int>().Distinct().ToList();
         if (await admin.MissingMethodologiesAsync(methodologies, ct).ConfigureAwait(false) is { Count: > 0 } missingM)
         {
             throw Invalid($"Методологій {string.Join(',', missingM)} немає.", "methodologyId");
@@ -287,6 +305,14 @@ public sealed class CalcSubjectStreamService(
         if (needed.FirstOrDefault(n => !produced.Contains(n.Column.Trim())) is { Column: not null } absent)
         {
             throw Invalid($"Вʼюха {view.ViewName} не має колонки {absent.Column}.", absent.Field);
+        }
+    }
+
+    private async Task RefreshViewAsync(int id, CancellationToken ct)
+    {
+        if (views is not null)
+        {
+            _ = await views.RefreshAsync(id, ct).ConfigureAwait(false);
         }
     }
 
@@ -356,7 +382,7 @@ public sealed class CalcSubjectStreamService(
 /// <param name="SourceEntityId">Сутність джерела (вʼюха).</param>
 /// <param name="KeyColumns">Колонки ключа рядка.</param>
 /// <param name="DateColumn">Колонка дати рядка.</param>
-/// <param name="MethodologyId">Методологія за замовчуванням.</param>
+/// <param name="MethodologyId">Методологія за замовчуванням; ✎ calc-pi-2b (AC-L) <c>null</c> — довідковий потік (рядки без розрахунку) або методологія лише з правил рядка.</param>
 /// <param name="Grain">Event, Day, Month.</param>
 /// <param name="IsActive">Активний.</param>
 /// <param name="EventIdColumn">Колонка ID події.</param>
@@ -383,7 +409,7 @@ public sealed record CalcSubjectStreamDto(
     int SourceEntityId,
     IReadOnlyList<string> KeyColumns,
     string? DateColumn,
-    int MethodologyId,
+    int? MethodologyId,
     string Grain,
     bool IsActive,
     string EventIdColumn,
@@ -480,7 +506,7 @@ public sealed record CalcSubjectSyncStateDto(
 public sealed record CalcSubjectPipelineDto(int SubjectId, IReadOnlyList<CalcSubjectPipelineStepDto> Steps);
 
 /// <summary>Крок ланцюга.</summary>
-/// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results.</param>
+/// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; <c>null</c> — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).</param>
 /// <param name="Count">Кількість.</param>
 /// <param name="Label">Підпис (код проєкту, стан джерела).</param>
 /// <param name="Message">Повідомлення.</param>

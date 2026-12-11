@@ -41,7 +41,7 @@ public static class RuleMatcher
     /// <param name="values">Значення рядка (без регістру імені).</param>
     /// <param name="defaultMethodologyId">Методологія потоку.</param>
     public static int? MethodologyFor(
-        IReadOnlyList<CalcSubjectRuleInfo> rules, IReadOnlyDictionary<string, object?> values, int defaultMethodologyId)
+        IReadOnlyList<CalcSubjectRuleInfo> rules, IReadOnlyDictionary<string, object?> values, int? defaultMethodologyId)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(values);

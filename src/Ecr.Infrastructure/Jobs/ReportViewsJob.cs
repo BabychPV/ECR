@@ -35,7 +35,8 @@ public sealed partial class ReportViewsJob(
     IReportViewGenerator generator,
     IReportViewStatus? status = null,
     IReportDatasetViewGenerator? datasets = null,
-    ILogger<ReportViewsJob>? logger = null) : IReportViewsJob
+    ILogger<ReportViewsJob>? logger = null,
+    Application.Calculations.Subjects.CalcSubjectViewRefresh? calcSubjectViews = null) : IReportViewsJob
 {
     private static readonly System.Text.Json.JsonSerializerOptions Options = new(System.Text.Json.JsonSerializerDefaults.Web);
 
@@ -177,6 +178,12 @@ public sealed partial class ReportViewsJob(
 
         return TryAsync(async () =>
         {
+            // ✎ calc-pi-2b (AC-4): вʼюхи потоків rpt.cs_* — усі (збій лише в журнал, CalcSubjectViewRefresh); набір може їх читати.
+            if (calcSubjectViews is not null)
+            {
+                _ = await calcSubjectViews.RefreshAsync(null, ct).ConfigureAwait(false);
+            }
+
             // Вʼюхи реєстрів, типів дозволів і шапки документа — перед наборами: набір із приєднанням читає їх.
             var registryViews = await datasets.GenerateRegistryViewsAsync(null, ct).ConfigureAwait(false);
             var headerViews = await datasets.GenerateHeaderViewsAsync(null, ct).ConfigureAwait(false);

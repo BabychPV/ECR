@@ -43,6 +43,9 @@ public sealed partial class CalcSubjectStreamNoLiteralsTests
         "src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs",
         "src/Ecr.Api/Controllers/CalcSubjectsController.cs",
         "src/Ecr.Infrastructure/Persistence/Configurations/CalcSubjectConfiguration.cs",
+        "src/Ecr.Application/Calculations/Subjects/CalcSubjectViewRefresh.cs", // ✎ calc-pi-2b
+        "src/Ecr.Application/Ports/ICalcSubjectViewGenerator.cs",
+        "src/Ecr.Infrastructure/Reporting/CalcSubjectViewGenerator.cs",
     ];
 
     /// <summary>Заборонені імена (без регістру).</summary>

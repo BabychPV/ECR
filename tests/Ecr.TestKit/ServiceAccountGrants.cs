@@ -33,6 +33,7 @@ public static class ServiceAccountGrants
         "rpt.usp_GenerateDatasetViews", "rpt.usp_DescribeDatasetSource", "rpt.usp_PreviewDataset", "rpt.usp_DatasetViewState",
         "rpt.usp_DatasetOutOfRangeRows", "rpt.usp_GenerateRegistryViews", "rpt.usp_GenerateHeaderViews",
         "rpt.usp_DescribeDatasetJoin", "rpt.usp_CheckDatasetJoin", "rpt.usp_ArchiveDataset",
+        "rpt.usp_GenerateCalcSubjectViews", // ✎ calc-pi-2b: вʼюхи потоків rpt.cs_<Code>
     ];
 
     /// <summary>Скалярні функції, які застосунок викликає у власних запитах (не через вʼюху) — право <c>EXECUTE</c>.</summary>

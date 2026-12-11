@@ -36,6 +36,9 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Ключ: період погоджено.</summary>
     public const string PeriodApprovedKey = "err.ECR-CALC-0409.calcSubjectPeriodApproved";
 
+    /// <summary>✎ calc-pi-2b (AC-L): ключ — довідковий потік не рахується.</summary>
+    public const string ReferenceKey = "err.ECR-CALC-0409.calcSubjectReference";
+
     /// <summary>Ключ: суб'єкт вимкнено.</summary>
     public const string InactiveKey = "err.ECR-CALC-0409.calcSubjectInactive";
 
@@ -77,6 +80,14 @@ public sealed class RunCalcSubjectHandler(
             throw Rule(ErrorCodes.MethodologyConflict, InactiveKey, $"Розрахунок {subject.Code} вимкнено.", subject.Code, periodKey);
         }
 
+        // ✎ calc-pi-2b (AC-L): довідковий потік (без методології й без правил рядка) не рахується — його рядки читають інші
+        // методології функцією STREAMVALUE.
+        if (subject.MethodologyId is null && (subject.SourceEntityId is null
+                || (await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false)).Count == 0))
+        {
+            throw Rule(ErrorCodes.MethodologyConflict, ReferenceKey, $"Потік {subject.Code} довідковий: методології немає, він не рахується.", subject.Code, periodKey);
+        }
+
         await EnsureOpenAsync(subject, periodKey, ct).ConfigureAwait(false);
 
         // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
@@ -95,7 +106,7 @@ public sealed class RunCalcSubjectHandler(
                 var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
                 rows = RowsOf(subject, table, periodKey);
                 evaluation = await evaluator
-                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId, periodKey, bounds, subject.SourceProjectId, rows), ct)
+                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId!.Value, periodKey, bounds, subject.SourceProjectId, rows), ct)
                     .ConfigureAwait(false);
             }
             else

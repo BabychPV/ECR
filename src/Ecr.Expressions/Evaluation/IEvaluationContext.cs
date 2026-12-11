@@ -116,6 +116,12 @@ public interface IEvaluationContext
     public ISourceDocumentLookup? SourceDocuments => null;
 
     /// <summary>
+    /// ✎ calc-pi-2b: довідкові потоки розрахунку, підготовлені до обчислення, для <c>STREAMVALUE</c>
+    /// (<see cref="ReferenceStreamForms"/>); <c>null</c> — потоків не готували (перегляд, тест без сховища): <c>null</c>.
+    /// </summary>
+    public IReferenceStreamLookup? ReferenceStreams => null;
+
+    /// <summary>
     /// ✎ hse400-direct-ref P1 (AC-6): місяць колонки, у якій рахується формула (<c>ColumnDef.MonthNumber</c> місячної
     /// колонки); <c>null</c> — не місячна колонка або контекст колонок не має: тоді <c>DOCVALUE</c> бере місяць періоду.
     /// </summary>

@@ -1555,6 +1555,20 @@ issue `SourceChangedAfterApproval` (B69). Ендпоінти — у таблиц
 `…/sync-state`, `…/pipeline`, `GET /api/v1/sources/{id}/views/{name}/preview`). Ключі:
 `err.ECR-INT-0422.querySelectOnly`, `err.ECR-INT-0422.queryParameterMissing`.
 
+✎ 2026-12-11 (calc-pi-2b): довідкові потоки в скрипті методології — `STREAMVALUE(потік, колонка, asOf [, ключ, значення …])`
+(до 8 пар; найпізніший збережений рядок потоку з часом `RowDate ?? SourceTime` ≤ asOf за ключами; немає рядка — `#N/A`;
+потік не літералом — `#REF`; без підготовлених потоків — `null`). Порт `ICalcSubjectReferenceRows` (рядки потоків за кодами
+з часом < межі; адаптер `CalcSubjectReferenceRowStore`, EF без відстеження) — модуль скрипта читає його раз на прив'язку
+для кодів `CompiledScript.ReferenceStreams` до кінця періоду (останній день включно).
+
+✎ 2026-12-11 (calc-pi-2b, AC-3/AC-4): рядки потоків для SSRS — `rpt.v_CalcSubjectRow` (рядок + період + дозвіл за першим
+правилом `calc.CalcSubjectPermitRule` → `rpt.fn_PermitWindows`; без збігу — `Unknown permit`) і `rpt.cs_<Code>` строго за
+`calc.CalcSubjectViewColumn`. Порт `ICalcSubjectViewGenerator` (адаптер `CalcSubjectViewGenerator`: `EXEC
+rpt.usp_GenerateCalcSubjectViews`, наявність вʼюхи, лічильники кроку «Дозвіл» ланцюга) — викликає
+`CalcSubjectViewRefresh` після створення/зміни потоку (`POST /api/v1/calc-subjects/streams`, `PUT
+/api/v1/calc-subjects/{id}/stream`) і `ReportViewsJob` на старті; `GET /api/v1/calc-subjects/{id}/pipeline` додає кроки
+`permitMatched`, `permitUnknown`, `reportView`.
+
 Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
 `ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
 «рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
