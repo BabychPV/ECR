@@ -204,6 +204,12 @@ public sealed class SourceEntity : Entity<int>
     /// <summary>Стеля кількості обраних колонок.</summary>
     public const int MaxColumns = 200;
 
+    /// <summary>Колонка ідентифікатора рядка/події джерела: як ключ означає <see cref="KeyAttribute"/> = <c>null</c>.</summary>
+    public const string RowIdColumn = "ID";
+
+    /// <summary>Символи, недопустимі в імені колонки джерела: вона йде в текст запиту читання (lane 3) у квадратних дужках.</summary>
+    private static readonly char[] ColumnNameForbidden = [']', '[', ';', '\'', '"'];
+
     /// <summary>
     /// Ключ повідомлення відмови набору колонок за причиною (<c>Key</c>, <c>Start</c>…). Кожен ключ — повним літералом:
     /// сторож <c>ErrorTitleCatalogTests</c> звіряє з сідом саме літерали.
@@ -282,10 +288,10 @@ public sealed class SourceEntity : Entity<int>
             var name = columnName?.Trim();
             var ecr = ecrName?.Trim();
             var type = string.IsNullOrWhiteSpace(dataType) ? null : dataType.Trim();
-            if (!IsName(name, MaxColumnNameLength) || !IsName(ecr, MaxEcrNameLength)
+            if (!IsName(name, MaxColumnNameLength) || name!.IndexOfAny(ColumnNameForbidden) >= 0 || !IsName(ecr, MaxEcrNameLength)
                 || (type is not null && type.Length > MaxDataTypeLength) || !Enum.IsDefined(role))
             {
-                throw ColumnsInvalid("Column", name, $"Колонка «{name}»: ім'я 1…{MaxColumnNameLength}, назва 1…{MaxEcrNameLength} символів, роль відома.");
+                throw ColumnsInvalid("Column", name, $"Колонка «{name}»: ім'я 1…{MaxColumnNameLength} без ] [ ; ' \", назва 1…{MaxEcrNameLength} символів, роль відома.");
             }
 
             if (!names.Add(name!) || !ecrNames.Add(ecr!))
@@ -327,7 +333,9 @@ public sealed class SourceEntity : Entity<int>
         SourceSql = method == SourceReadMethod.Sql ? sql : null;
         _columns.Clear();
         _columns.AddRange(result);
-        KeyAttribute = key;
+        // ⛔ Ключ «ID» — це сам row.Id / ідентифікатор події, а не атрибут: KeyAttribute = null, як і без ключа (SourceRowKeys
+        // шукає непорожній KeyAttribute у Values/атрибутах події; «ID» там немає — синк загубив би всі рядки й події).
+        KeyAttribute = string.Equals(key, RowIdColumn, StringComparison.OrdinalIgnoreCase) ? null : key;
     }
 
     private static bool MethodFits(SourceReadMethod method, SourceEntityKind kind) => method switch

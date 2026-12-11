@@ -54,10 +54,10 @@ public sealed class SourceEntityColumnsHandlerTests
         var dto = await Handler().HandleAsync(EntityId, new SetSourceEntityColumnsCommand(SourceReadMethod.View, null, Flare), default);
 
         Assert.Equal(SourceReadMethod.View, dto.ReadMethod);
-        Assert.Equal("ID", dto.KeyAttribute);
+        Assert.Null(dto.KeyAttribute);
         Assert.Equal(Flare, dto.Columns);
         await _sources.Received(1).SaveSourceEntityAsync(
-            Arg.Is<SourceEntity>(e => e.Columns.Count == 4 && e.KeyAttribute == "ID"), Arg.Any<CancellationToken>());
+            Arg.Is<SourceEntity>(e => e.Columns.Count == 4 && e.KeyAttribute == null), Arg.Any<CancellationToken>());
         await _audit.Received(1).WriteStructureChangeAsync(
             Arg.Is<StructureChangeRecord>(r =>
                 r.Operation == SetSourceEntityColumnsHandler.AuditOperation
@@ -124,14 +124,32 @@ public sealed class SourceEntityColumnsHandlerTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Той_самий_ключ_після_синку_дозволено()
+    public async Task Ключ_ID_на_синхронізованій_сутності_без_атрибута_не_змінює_ключ_і_не_дає_422()
     {
-        _entity.SetKeyAttribute("ID");
+        // (a) Сутність уже синхронізована за row.Id (KeyAttribute = null); ключ «ID» — той самий ключ, а не новий атрибут.
+        Assert.Null(_entity.KeyAttribute);
         _sources.HasSyncedKeysAsync(_entity.Id, Arg.Any<CancellationToken>()).Returns(true);
 
         var dto = await Handler().HandleAsync(EntityId, new SetSourceEntityColumnsCommand(SourceReadMethod.View, null, Flare), default);
 
         Assert.Equal(4, dto.Columns!.Count);
+        Assert.Null(_entity.KeyAttribute);
+        await _sources.Received(1).SaveSourceEntityAsync(Arg.Is<SourceEntity>(e => ReferenceEquals(e, _entity) && e.KeyAttribute == null), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("ID")]
+    [InlineData("id")]
+    public async Task Ключ_ID_синк_бере_row_Id_а_не_значення_колонки(string keyColumn)
+    {
+        // (b) Синк ключує рядки й події через SourceRowKeys.KeyOf(row, KeyAttribute): з «ID» в атрибуті він шукав би «ID»
+        // у Values (там його немає) і губив усі рядки.
+        SourceEntityColumnDto[] columns = [Flare[0] with { ColumnName = keyColumn }, .. Flare[1..]];
+        await Handler().HandleAsync(EntityId, new SetSourceEntityColumnsCommand(SourceReadMethod.View, null, columns), default);
+
+        var row = new SourceRow("ef-1", "Подія 1", new Dictionary<string, object?> { ["Volume"] = 1.5 });
+        Assert.Equal("ef-1", SourceRowKeys.KeyOf(row, _entity.KeyAttribute));
     }
 
     [Fact]

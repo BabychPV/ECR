@@ -46,7 +46,7 @@ public sealed class SourceEntityColumnsStoreTests(SqlServerFixture sql)
 
             Assert.Equal(SourceReadMethod.Sql, entity!.ReadMethod);
             Assert.StartsWith("SELECT ID", entity.SourceSql, StringComparison.Ordinal);
-            Assert.Equal("ID", entity.KeyAttribute);
+            Assert.Null(entity.KeyAttribute);
             Assert.Equal(["ID", "StartTime", "Volume"], entity.Columns.OrderBy(c => c.Ordinal).Select(c => c.ColumnName));
             Assert.Equal(SourceColumnRole.Value, entity.Columns.Single(c => c.ColumnName == "Volume").Role);
 

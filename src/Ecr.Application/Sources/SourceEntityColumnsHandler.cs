@@ -45,7 +45,7 @@ public sealed class SetSourceEntityColumnsHandler(
     public const string ReasonKey = "integrationAudit.sourceColumnsChanged";
 
     /// <summary>Відмова: власний запит — не один SELECT (<c>D-44</c>).</summary>
-    public const string SelectOnlyKey = "err.ECR-INT-0422.querySelectOnly";
+    public const string SelectOnlyKey = "err.ECR-REQ-0422.sourceColumnsSelectOnly";
 
     /// <summary>Замінює спосіб читання й набір колонок.</summary>
     /// <param name="sourceEntityId">Сутність збору.</param>

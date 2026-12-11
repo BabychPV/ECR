@@ -38,7 +38,7 @@ public sealed class SourceEntityColumnsTests
         Assert.Null(entity.SourceSql);
         Assert.Equal(["ID", "StartTime", "EndTime", "Modified", "Flare", "Volume"], entity.Columns.Select(c => c.ColumnName));
         Assert.Equal([1, 2, 3, 4, 5, 6], entity.Columns.Select(c => c.Ordinal));
-        Assert.Equal("ID", entity.KeyAttribute);
+        Assert.Null(entity.KeyAttribute); // «ID» = row.Id, не атрибут
         Assert.Equal("Обʼєм", entity.Columns.Single(c => c.Role == SourceColumnRole.Value).EcrName);
     }
 
@@ -99,6 +99,10 @@ public sealed class SourceEntityColumnsTests
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("Note", (SourceColumnRole)0, "Нотатка", null)] },
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("No\tte", SourceColumnRole.Text, "Нотатка", null)] },
         { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, (new string('n', SourceEntity.MaxColumnNameLength + 1), SourceColumnRole.Text, "Нотатка", null)] },
+        { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("No]te", SourceColumnRole.Text, "Нотатка", null)] },
+        { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("No;te", SourceColumnRole.Text, "Нотатка", null)] },
+        { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("No'te", SourceColumnRole.Text, "Нотатка", null)] },
+        { "Column", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("No\"te", SourceColumnRole.Text, "Нотатка", null)] },
         { "Duplicate", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("volume", SourceColumnRole.Value, "Обʼєм 2", "Double")] },
         { "Duplicate", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [.. Flare, ("Volume2", SourceColumnRole.Value, "обʼєм", "Double")] },
         { "ChangedAtType", SourceEntityKind.TemplateView, SourceReadMethod.View, null, [Flare[0], Flare[1], ("Rev", SourceColumnRole.ChangedAt, "Ревізія", "Int32")] },
