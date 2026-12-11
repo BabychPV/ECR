@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import { Anchor, Badge, Button, Group, Modal, Skeleton, Stack, Tabs, Text } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
@@ -14,12 +14,12 @@ import {
 } from '@/features/calcSubjects/api';
 import { JobTrackerProvider } from '@/features/calcSubjects/jobTracker';
 import { isNotStream } from '@/features/calcSubjects/streamModel';
-import { MiniChain, StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
+import { MiniChain } from '@/features/calcSubjects/MiniChain';
+import type { DraftApi } from './ExternalCalculationsScreen';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
-import { DiscardPrompt } from '@/shared/ui/DiscardPrompt';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { ListPage } from '@/shared/ui/ListPage';
@@ -28,13 +28,10 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter } from '@/shared/ui/useUrlState';
 
-/**
- * Редактор потоку — окремий чанк: він найважчий у розділі й потрібен лише на вкладці «Налаштування» та в «Новому потоці»
- * (бюджет маршруту `D-132`, 250 КБ gzip: динамічні чанки у вагу маршруту не входять).
- */
+/** Екран потоку й редактор «Нового потоку» — окремі чанки (бюджет маршруту `D-132`, 250 КБ gzip). */
+const StreamScreen = lazy(async () => ({ default: (await import('./ExternalCalculationsScreen')).StreamScreen }));
+const DiscardModal = lazy(async () => ({ default: (await import('./ExternalCalculationsDiscard')).DiscardModal }));
 const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
-
-const CalcSubjectPanel = lazy(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
 
 function EditorFallback(): JSX.Element {
   return <Skeleton h={240} />;
@@ -47,55 +44,6 @@ export function subjectPanelId(id: number): string {
 
 /** Значення `?panel=` шторки «Новий потік». */
 export const NewStreamPanel = 'new-stream';
-
-/** Чернетки редактора за ключем шторки; живуть над шторкою, тож закриття шторки їх не губить. */
-interface DraftApi {
-  readonly drafts: Readonly<Record<string, CalcSubjectStream>>;
-  readonly setDraft: (key: string, draft: CalcSubjectStream | null) => void;
-  /** Виконує дію; якщо чернетка `key` незбережена — спершу питає «Відкинути зміни?». */
-  readonly guard: (key: string, action: () => void) => void;
-}
-
-/** Екран одного потоку: ланцюг стану, періоди з діями і рядками, налаштування. */
-function StreamScreen({
-  subject,
-  canRun,
-  canApprove,
-  drafts,
-}: {
-  readonly subject: CalcSubject;
-  readonly canRun: boolean;
-  readonly canApprove: boolean;
-  readonly drafts: DraftApi;
-}): JSX.Element {
-  const [tab, setTab] = useState<StreamTab>('chain');
-  const key = subjectPanelId(subject.id);
-  const onDraftChange = useCallback((d: CalcSubjectStream | null) => drafts.setDraft(key, d), [drafts, key]);
-  // ⛔ Із вкладки «Налаштування» з незбереженими змінами виходять лише після підтвердження.
-  const go = (next: StreamTab): void => (tab === 'settings' && next !== 'settings' ? drafts.guard(key, () => setTab(next)) : setTab(next));
-  return (
-    <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
-      <Tabs.List mb="md">
-        <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
-        <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
-        <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="chain">
-        <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
-      </Tabs.Panel>
-      <Tabs.Panel value="periods">
-        <Suspense fallback={<EditorFallback />}>
-          <CalcSubjectPanel subject={subject} canRun={canRun} canApprove={canApprove} />
-        </Suspense>
-      </Tabs.Panel>
-      <Tabs.Panel value="settings">
-        <Suspense fallback={<EditorFallback />}>
-          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
-        </Suspense>
-      </Tabs.Panel>
-    </Tabs>
-  );
-}
 
 /**
  * «Зовнішні розрахунки» (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7): перелік потоків із міні-ланцюгом стану; шторка
@@ -276,12 +224,15 @@ function ExternalCalculations(): JSX.Element {
             closeLabel: t('common.close'),
             size: 'xl',
             children: (
-              <StreamScreen
-                subject={open}
-                canRun={list.data?.canRun === true}
-                canApprove={list.data?.canApprove === true}
-                drafts={drafts}
-              />
+              <Suspense fallback={<EditorFallback />}>
+                <StreamScreen
+                  subject={open}
+                  panelKey={subjectPanelId(open.id)}
+                  canRun={list.data?.canRun === true}
+                  canApprove={list.data?.canApprove === true}
+                  drafts={drafts}
+                />
+              </Suspense>
             ),
           };
 
@@ -372,18 +323,19 @@ function ExternalCalculations(): JSX.Element {
         }
         detail={detail}
       />
-      <Modal opened={pending !== null} onClose={() => setPending(null)} withCloseButton={false} size="sm" centered title={null}>
-        <DiscardPrompt
-          onKeep={() => setPending(null)}
-          onDiscard={() => {
-            if (pending === null) return;
-            setDraft(pending.key, null);
-            const { action } = pending;
-            setPending(null);
-            action();
-          }}
-        />
-      </Modal>
+      {pending !== null && (
+        <Suspense fallback={null}>
+          <DiscardModal
+            onKeep={() => setPending(null)}
+            onDiscard={() => {
+              setDraft(pending.key, null);
+              const { action } = pending;
+              setPending(null);
+              action();
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

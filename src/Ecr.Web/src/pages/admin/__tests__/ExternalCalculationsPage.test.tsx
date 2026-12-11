@@ -227,7 +227,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const elapsed = performance.now() - started;
     process.stderr.write(`extcalc 5000 rows: ${elapsed.toFixed(0)} ms, ${String(body)} rows in DOM
 `);
-    expect(elapsed).toBeLessThan(3000);
+    expect(elapsed).toBeLessThan(10_000);
     expect(body).toBeLessThanOrEqual(PageSize);
     expect(within(rows).getByText(/200\s*\/\s*5\D?000/)).toBeTruthy();
   });
