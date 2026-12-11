@@ -271,9 +271,22 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog
     /// ⚠ Табличні функції (<see cref="ReadMetadataObjects"/> з <see cref="SourceCatalogKinds.TableFunction"/>) у корінь поки НЕ
     /// йдуть: наявний клієнт каталогу не знає цього виду і показав би функцію як «Element», який можна завести сутністю.
     /// Вони з'являться разом із клієнтом майстра (ланка 6 DESIGN), колонки функції вже читаються (<see cref="ColumnsAsync"/>).
+    /// <para>
+    /// ⛔ Самоогляд: драйвер без колекції метаданих «Views» (інша версія PI SQL Client) не має валити весь корінь каталогу
+    /// (шаблони вже прочитано) — тоді вʼюх у корені просто немає, як до цієї зміни.
+    /// </para>
     /// </remarks>
     private static IReadOnlyList<SourceEntityDescriptor> MetadataObjects(OdbcConnection connection, string? search)
-        => ReadMetadataObjects(connection.GetSchema("Views", [null, CategorySchema]), SourceCatalogKinds.TemplateView, search);
+    {
+        try
+        {
+            return ReadMetadataObjects(connection.GetSchema("Views", [null, CategorySchema]), SourceCatalogKinds.TemplateView, search);
+        }
+        catch (Exception e) when (e is OdbcException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
 
     private static string? TypeOf(DbDataReader reader, int ordinal)
     {
