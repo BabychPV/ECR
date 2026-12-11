@@ -29,6 +29,9 @@ public sealed partial class PiSqlClientDataSource(
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
+    /// <summary>✎ pi-sql-local-time: межа ODBC — час драйвера (пояс клієнта) ⇄ UTC адаптера, в одному місці.</summary>
+    private readonly PiSqlClientClock clock = new(options);
+
     /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
     private readonly int commandTimeoutSeconds = options?.CommandTimeoutSeconds is > 0 and var seconds
         ? seconds
@@ -183,8 +186,7 @@ public sealed partial class PiSqlClientDataSource(
         // ⚠ Потоково через reader, не ToList() над усім: каталог AF — це
         // десятки тисяч рядків, і матеріалізація його в пам'ять коштує більше,
         // ніж усе читання разом.
-        using var reader = await command
-            .ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct)
+        using var reader = await ExecuteAsync(command, CommandBehavior.SequentialAccess, ct)
             .ConfigureAwait(false);
 
         // ⚠ `ElementId` (GUID елемента, S1) — необов'язкова: запит каталогу
@@ -292,8 +294,8 @@ public sealed partial class PiSqlClientDataSource(
             ? ValueQuery(source.Code, template, attribute)
             : Fill(queryText, template, attribute);
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
-        command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = request.FromUtc });
-        command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = request.ToUtc });
+        command.Parameters.Add(clock.Parameter("from", request.FromUtc));
+        command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
         if (request.Kind == SourceQueryKind.Interpolated)
         {
@@ -308,7 +310,7 @@ public sealed partial class PiSqlClientDataSource(
         // ⛔ Q-251: те саме читання, що йшло без жодного повтору — разовий
         // таймаут RTQP під навантаженням одразу провалював увесь інтервал.
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+            () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -406,11 +408,11 @@ public sealed partial class PiSqlClientDataSource(
         using var command = NewCommand(connection);
         command.CommandText = SummaryQuery(configured, template, attribute, request.Summary);
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
-        command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = request.FromUtc });
-        command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = request.ToUtc });
+        command.Parameters.Add(clock.Parameter("from", request.FromUtc));
+        command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SingleRow, ct),
+            () => ExecuteAsync(command, CommandBehavior.SingleRow, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -609,7 +611,7 @@ public sealed partial class PiSqlClientDataSource(
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
 
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SingleRow, ct),
+            () => ExecuteAsync(command, CommandBehavior.SingleRow, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -691,11 +693,11 @@ public sealed partial class PiSqlClientDataSource(
                     // повна звірка річного періоду — один запит на весь рік, і 60 с сторінки тега для нього замало.
                     using var command = NewCommand(connection, eventQueryTimeoutSeconds);
                     command.CommandText = EventQuery(text, query.Template);
-                    command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = from });
-                    command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = to });
+                    command.Parameters.Add(clock.Parameter("from", from));
+                    command.Parameters.Add(clock.Parameter("to", to));
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -723,7 +725,7 @@ public sealed partial class PiSqlClientDataSource(
                     command.CommandText = text;
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -846,7 +848,7 @@ public sealed partial class PiSqlClientDataSource(
     /// <remarks>
     /// ⚠ Ключ <c>.eventTimestampUnreadable</c>, а не точковий <c>.timestampUnreadable</c>:
     /// текст того говорить про <c>Ts</c> і запит значень, а людина тут читає про подію.
-    /// <see cref="DateTime"/> без поясу вважається UTC — те саме явне припущення.
+    /// <see cref="DateTime"/> без поясу вважається UTC — результат ODBC уже переведено (<see cref="PiSqlClientClock"/>).
     /// </remarks>
     /// <param name="raw">Значення колонки.</param>
     /// <param name="dataSource">Код джерела.</param>
@@ -956,7 +958,7 @@ public sealed partial class PiSqlClientDataSource(
                     command.Parameters.Add(new OdbcParameter("root", OdbcType.NVarChar) { Value = root });
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -1599,10 +1601,9 @@ public sealed partial class PiSqlClientDataSource(
     /// <list type="bullet">
     /// <item><see cref="DateTimeOffset"/> — <b>конвертується</b> в UTC: пояс записано в самому значенні.</item>
     /// <item><see cref="DateTime"/> без поясу — <b>вважається UTC</b> (переозначення, не конвертація).
-    /// ⚠ Це ЯВНЕ ПРИПУЩЕННЯ, типове від людини (аудит A7, як <c>SqlDataSource</c>): RTQP
-    /// віддає час PI як UTC, а межі <c>?</c> ідуть у запит теж UTC, тож фільтр і
-    /// мітки живуть в одній шкалі. Якщо текст запиту поверне місцевий час, ряд
-    /// зсунеться на зсув поясу — лікується в самому тексті запиту.</item>
+    /// ✎ pi-sql-local-time: це вже правда — драйвер віддає місцевий час КЛІЄНТА (виміряно на живому AF), і
+    /// результат ODBC переводить його в UTC на межі (<see cref="PiSqlClientClock"/>, <see cref="ExecuteAsync"/>),
+    /// а межі <c>?</c> ідуть у запит місцевим часом клієнта — фільтр і мітки в одній шкалі.</item>
     /// <item>усе інше, зокрема <c>NULL</c>, — відмова <c>ECR-INT-0422</c>
     /// <c>.timestampUnreadable</c>, а не пропуск рядка.</item>
     /// </list>
@@ -1702,7 +1703,7 @@ public sealed partial class PiSqlClientDataSource(
         // всередині щойно виправленого методу.
         // ⚠ Без `SingleRow`: цей режим просить драйвер віддати один рядок, а потрібно побачити другий.
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.Default, ct),
+            () => ExecuteAsync(command, CommandBehavior.Default, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -1818,6 +1819,13 @@ public sealed partial class PiSqlClientDataSource(
             ? (sourcePath[..separator], sourcePath[(separator + 1)..])
             : (sourcePath, sourcePath);
     }
+
+    /// <summary>
+    /// ✎ pi-sql-local-time: ЄДИНЕ виконання команди ODBC адаптера — результат віддає час уже в UTC
+    /// (<see cref="PiSqlClientClock.Reader"/>); межі часу йдуть параметрами через <see cref="PiSqlClientClock.Parameter"/>.
+    /// </summary>
+    private async Task<DbDataReader> ExecuteAsync(OdbcCommand command, CommandBehavior behavior, CancellationToken ct)
+        => clock.Reader(await command.ExecuteReaderAsync(behavior, ct).ConfigureAwait(false));
 
     /// <summary>Команда з тайм-аутом із налаштування (D-462), а не типовими 30 с драйвера.</summary>
     private OdbcCommand NewCommand(OdbcConnection connection) => NewCommand(connection, commandTimeoutSeconds);

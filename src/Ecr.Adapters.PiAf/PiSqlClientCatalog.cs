@@ -485,7 +485,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
             command.Parameters.Add(new OdbcParameter(parameter.Name, parameter.Type) { Value = parameter.Value });
         }
 
-        using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
+        using var reader = await ExecuteAsync(command, CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
         return await read(reader).ConfigureAwait(false);
     }
 

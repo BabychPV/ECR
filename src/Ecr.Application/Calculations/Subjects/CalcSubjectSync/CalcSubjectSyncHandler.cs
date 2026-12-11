@@ -394,6 +394,10 @@ public sealed class CalcSubjectSyncHandler(
     };
 
     /// <summary>✎ fx-shadow-stream-binding: транспорт віддає мітки часу в UTC (PI SQL: кожна колонка DateTime — мітка AF у UTC).</summary>
+    /// <remarks>
+    /// ✎ pi-sql-local-time: UTC гарантує адаптер — драйвер віддає місцевий час машини-клієнта, і межа ODBC переводить його
+    /// (Kind=Utc). Тут — рівно одне переведення UTC → пояс проєкту (<see cref="LocalValues"/>), без другого зсуву.
+    /// </remarks>
     /// <param name="transport">Транспорт суб'єкта.</param>
     public static bool UtcTimestamps(ExternalTransport transport) => transport == ExternalTransport.PiSqlClient;
 

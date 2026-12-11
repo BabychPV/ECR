@@ -233,6 +233,36 @@ public sealed class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
+    /// ✎ pi-sql-local-time: адаптер PI SQL віддає час уже в UTC з Kind=Utc (драйвер — 21:00 листопада на клієнті FLE, межа
+    /// ODBC — 19:00Z). Рядок лягає в північ наступного дня об'єкта рівно одним переведенням, а колишня форма — UTC.
+    /// </summary>
+    /// <remarks>Мутація: друге переведення (Kind=Utc як місцевий) або жодного — червоні час, дата й період.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Час_адаптера_з_Kind_Utc_переводиться_в_пояс_проєкту_один_раз()
+    {
+        var site = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [site], subject: Subject with { DateColumn = "StartTime" });
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime"];
+        var start = new DateTime(2026, 11, 30, 19, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 1, 19, 0, 0, DateTimeKind.Utc);
+        source.Rows = [["E1", start, null, 1m, end]];
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        Assert.Equal((202612, (DateTime?)new DateTime(2026, 12, 1), new DateTime(2026, 12, 1)), (row.PeriodKey, row.RowDate, row.LocalDate));
+        Assert.Equal(start, row.SourceTime);
+        var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
+        Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0), values["StartTime"]);
+        Assert.Equal(new DateTime(2026, 12, 2, 0, 0, 0), values["EndTime"]);
+        Assert.Equal(CalcSubjectValues.Hash(CalcSubjectValues.ToJson(
+            [new("EventId", "E1"), new("StartTime", start), new("Modified", null), new("Value", 1m), new("EndTime", end)])), row.PreviousFormHash);
+    }
+
+    /// <summary>
     /// ✎ fx-shadow-stream-binding (огляд #1123 HIGH): SQL-джерело (FLERT старих суб'єктів 11–15) уже віддає місцевий час — значення,
     /// дата й період без зсуву, колишньої форми немає.
     /// </summary>

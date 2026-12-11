@@ -172,15 +172,15 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     }
 
 
-    private static OdbcParameter Parameter(int index, object? value)
+    private OdbcParameter Parameter(int index, object? value)
     {
         var name = "p" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return value switch
         {
             null => new OdbcParameter(name, DBNull.Value),
-            DateTime t => new OdbcParameter(name, OdbcType.DateTime) { Value = AsUtc(t) },
-            DateTimeOffset o => new OdbcParameter(name, OdbcType.DateTime) { Value = o.UtcDateTime },
-            DateOnly d => new OdbcParameter(name, OdbcType.DateTime) { Value = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) },
+            DateTime t => clock.Parameter(name, t),
+            DateTimeOffset o => clock.Parameter(name, o.UtcDateTime),
+            DateOnly d => clock.Parameter(name, d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
             decimal m => new OdbcParameter(name, OdbcType.Decimal) { Value = m },
             int n => new OdbcParameter(name, OdbcType.Int) { Value = n },
             long n => new OdbcParameter(name, OdbcType.BigInt) { Value = n },
