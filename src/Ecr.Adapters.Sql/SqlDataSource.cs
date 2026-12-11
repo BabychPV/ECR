@@ -523,7 +523,7 @@ public sealed partial class SqlDataSource(
                     continue;
                 }
 
-                if (resolved.Any(DataSourceEndpointPolicy.IsLinkLocal))
+                if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, DataSourceEndpointPolicy.IsLinkLocal))
                 {
                     verdict = EndpointVerdict.HostForbidden;
                     break;

@@ -749,7 +749,7 @@ public sealed partial class SaveDataSourceHandler(
 
             var resolved = await network.ResolveAsync(host, ct).ConfigureAwait(false);
 
-            if (resolved.Any(DataSourceEndpointPolicy.IsLinkLocal))
+            if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, DataSourceEndpointPolicy.IsLinkLocal))
             {
                 verdict = EndpointVerdict.HostForbidden;
             }
@@ -803,7 +803,7 @@ public sealed partial class SaveDataSourceHandler(
             // Кожна A/AAAA-адреса; приватні за ім'ям дозволені (корпоративний AF).
             var resolved = await network.ResolveAsync(name, ct).ConfigureAwait(false);
 
-            if (resolved.Any(DataSourceEndpointPolicy.IsBlocked))
+            if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, DataSourceEndpointPolicy.IsBlocked))
             {
                 verdict = EndpointVerdict.HostForbidden;
             }

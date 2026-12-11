@@ -91,7 +91,7 @@ public sealed class SmtpEndpointPolicy(
         // ⛔ P2-1: помилка/тайм-аут/порожня відповідь DNS — відмова для проби й збереження (failClosed), дозвіл із
         // Warning-логом для черги. Вікно DNS-rebinding між цією перевіркою і розв'язанням SmtpClient лишається
         // (IP пінити не можна: STARTTLS перевіряє ім'я сертифіката).
-        return resolved.Count == 0 ? Unresolved(failClosed) : !resolved.Any(IsBlockedAddress);
+        return resolved.Count == 0 ? Unresolved(failClosed) : !DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, IsBlockedAddress);
     }
 
     private bool Unresolved(bool failClosed)

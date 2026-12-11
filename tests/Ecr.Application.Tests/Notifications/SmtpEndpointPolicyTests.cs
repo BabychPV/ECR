@@ -173,6 +173,23 @@ public sealed class SmtpEndpointPolicyTests
         Assert.False(SmtpEndpointStrictness.IsStrict);
     }
 
+    /// <summary>fx-linklocal-resolve: SMTP на власному імені Windows-хоста (v4 + зоновані fe80) — те саме правило імені.</summary>
+    [Fact]
+    public async Task Ім_я_з_v4_і_зонованими_fe80_дозволене_лише_fe80_ні()
+    {
+        _net.Resolve = () => Task.FromResult<IReadOnlyList<IPAddress>>(
+            [IPAddress.Parse("192.168.1.73"), IPAddress.Parse("fe80::1c2b:3a4d:5e6f:7081%12")]);
+        Assert.True(await Policy().IsHostAllowedAsync("work_machine", failClosed: true, CancellationToken.None));
+
+        _net.Resolve = () => Task.FromResult<IReadOnlyList<IPAddress>>(
+            [IPAddress.Parse("fe80::1%3"), IPAddress.Parse("fe80::2%5")]);
+        Assert.False(await Policy().IsHostAllowedAsync("work_machine", failClosed: true, CancellationToken.None));
+
+        _net.Resolve = () => Task.FromResult<IReadOnlyList<IPAddress>>(
+            [IPAddress.Parse("192.168.1.73"), IPAddress.Parse("fd00:ec2::254")]);
+        Assert.False(await Policy().IsHostAllowedAsync("work_machine", failClosed: true, CancellationToken.None));
+    }
+
     private sealed class StubNetwork : IEndpointNetwork
     {
         public Func<Task<IReadOnlyList<IPAddress>>> Resolve { get; set; } =
