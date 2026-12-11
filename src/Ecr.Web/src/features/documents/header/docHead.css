@@ -269,7 +269,9 @@
  * Легенда — коли поруч із «Next step» і кнопками є місце; вужче (1366 з «Document header», відкрита панель) вона йде:
  * стани місяців і так сказані словом у чипі й в aria-label кожного місяця смужки, а «Next step» важливіший.
  */
-@container doc-head (max-width: 1250px) {
+/* ✎ fx-dochead-b63: поріг 1250 → 1450 — рішення, «Document header» і кнопки в одному рядку мають ~1430 px; на 1600 легенда
+   стискала «Document header» до «▸ D…» (легенда йде першою, вона другорядна). */
+@container doc-head (max-width: 1450px) {
   .ecr-doc-head:has(.ecr-head-tools-header:not(:empty)) .ecr-month-legend {
     display: none;
   }
@@ -376,5 +378,56 @@
   .ecr-next-step {
     flex: 1 1 20rem;
     overflow: hidden;
+  }
+
+  /*
+   * ✎ fx-dochead-b63 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач: «знов помилка»): місце кнопок інспектора мало
+   * `min-width: min(22rem, 100%)`. Відсоток у власну (max-content) ширину блоку кнопок не входить, тож блок отримував ширину
+   * «Document header» + фактичні кнопки (~283 px), а при розкладці мінімум 22rem (352 px) уже не вміщався — і «Document header»
+   * з кнопками ламалися на ДВА рядки: згорнута шапка напівпорожнім рядком праворуч, кнопки під нею, ряд рішення вдвічі вищий,
+   * зліва порожня смуга. Тут: мінімум — довжиною (входить у ширину блоку), блок НЕ переноситься всередині, а «Document header»
+   * стискається (трикрапка; повний підсумок - у розгорнутій шапці).
+   * Ряд не має переносити блок кнопок на власний рядок, щойно відкрито панель (Discussion 400 px на 1366 - сітка стрибала б,
+   * e2e doc-header-1366-3/4): база рішення й блоку - 0 (у перенос рахується лише мінімум блоку: кнопки + «▸»), а місце
+   * роздається спершу рішенню до його повної ширини (`max-width: max-content`, ріст 100), решта - блоку («Document header» до
+   * 14rem; ріст 1 - НЕ дробовий: за сумою ростів < 1 flex роздає лише цю частку місця, і «Document header» лишався «▸ Doc»).
+   * Перенос лишається запобіжником, коли не влазить навіть мінімум (≤ ~420 px ряду).
+   */
+  .ecr-next-step {
+    flex: 100 1 0;
+    max-width: max-content;
+  }
+
+  .ecr-head-tools {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    min-width: calc(24.5rem * var(--ecr-fs, 1) + var(--mantine-spacing-sm));
+    max-width: max-content;
+  }
+
+  .ecr-head-tools-header {
+    flex: 0 1 auto;
+    min-width: calc(2.5rem * var(--ecr-fs, 1));
+  }
+
+  /* Тісно (1366): спершу зникає підсумок «· Area …», потім «Document header» - трикрапкою, а не обрізаним «Doc». */
+  /* Назва не стискається поруч із підсумком (інакше частка стиснення дає «Document head…» за 0.5 px нестачі); обмежена
+     лише шириною кнопки - трикрапка, коли місця немає навіть на неї. */
+  .ecr-head-tools-header [data-testid='document-header-toggle'] > span:nth-child(2) {
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ecr-head-tools-header [data-testid='document-header-summary'] {
+    flex: 0 1000 auto;
+    min-width: 0;
+  }
+
+  .ecr-head-tools-inspector {
+    min-width: calc(22rem * var(--ecr-fs, 1));
   }
 }
