@@ -170,8 +170,8 @@ public sealed partial class PiSqlClientDataSource
             {
                 using var command = NewCommand(connection, eventQueryTimeoutSeconds);
                 command.CommandText = text;
-                command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = from });
-                command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = to });
+                command.Parameters.Add(clock.Parameter("from", from));
+                command.Parameters.Add(clock.Parameter("to", to));
 
                 using var reader = await ExecuteNamedAsync(command, source.Code, view, ct).ConfigureAwait(false);
                 return await ReadEventViewRowsAsync(reader, source.Code, query.Template, query.MaxEvents, query.Attributes, columns, ct)
@@ -181,13 +181,13 @@ public sealed partial class PiSqlClientDataSource
     }
 
     /// <summary>Виконує запит; відсутня вʼюха — відмова <see cref="ViewMissingKey"/> без повторів (AC-9).</summary>
-    private static Task<DbDataReader> ExecuteNamedAsync(OdbcCommand command, string dataSource, string? view, CancellationToken ct)
+    private Task<DbDataReader> ExecuteNamedAsync(OdbcCommand command, string dataSource, string? view, CancellationToken ct)
         => RetryAsync<DbDataReader>(
                 async () =>
                 {
                     try
                     {
-                        return await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
+                        return await ExecuteAsync(command, CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
                     }
                     catch (OdbcException error) when (view is not null && IsObjectMissing(StatesOf(error), error.Message, view))
                     {

@@ -242,6 +242,9 @@ public static partial class EcrConfigurationValidation
 
         // D-464: «Month» — помісячне читання вікна подій; «Mnth» інакше мовчки лишав би одне читання на рік.
         (Ecr.Infrastructure.Jobs.SourceEventSyncOptions.EventQueryChunkKey, Enum.GetNames<Ecr.Infrastructure.Jobs.SourceEventQueryChunk>()),
+
+        // ✎ pi-sql-local-time: «Utс» з кириличною «с» інакше мовчки лишав би місцевий час клієнта.
+        (Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey, Enum.GetNames<Ecr.Adapters.PiAf.PiSqlClientTimestampZone>()),
     ];
 
     /// <summary>Ключ додаткових портів SMTP (ent6 S4).</summary>

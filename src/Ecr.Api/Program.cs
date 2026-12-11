@@ -72,7 +72,12 @@ builder.Services.AddPiAfAdapters(
         builder.Configuration[Ecr.Adapters.PiAf.CollectionRunnerOptions.DeleteMissingOnSecondaryKey]),
     new Ecr.Adapters.PiAf.PiSqlClientOptions(
         builder.Configuration.GetValue<int?>(Ecr.Adapters.PiAf.PiSqlClientOptions.CommandTimeoutSecondsKey),
-        builder.Configuration.GetValue<int?>(Ecr.Adapters.PiAf.PiSqlClientOptions.EventQueryTimeoutSecondsKey)));
+        builder.Configuration.GetValue<int?>(Ecr.Adapters.PiAf.PiSqlClientOptions.EventQueryTimeoutSecondsKey),
+        // ✎ pi-sql-local-time: шкала часу драйвера; недійсне значення зупиняє старт раніше (EcrConfigurationValidation).
+        Enum.TryParse<Ecr.Adapters.PiAf.PiSqlClientTimestampZone>(
+            builder.Configuration[Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey], ignoreCase: true, out var piSqlZone)
+            ? piSqlZone
+            : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal));
 // ⚠ Окремим викликом, а не всередині AddPiAfAdapters: SQL-джерело (FLERT,
 // ФВ-11.8) — не PI, і зібрати їх в одну реєстрацію означало б повторити в
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало

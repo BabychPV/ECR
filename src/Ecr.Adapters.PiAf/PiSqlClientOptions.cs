@@ -16,8 +16,25 @@ namespace Ecr.Adapters.PiAf;
 /// синку подій (ліміту прогону збору в ній немає): найгірша сторінка подій — до трьох
 /// <see cref="EventQueryTimeoutSeconds"/> плюс паузи.
 /// </remarks>
-public sealed record PiSqlClientOptions(int? CommandTimeoutSeconds, int? EventQueryTimeoutSeconds = null)
+/// <param name="TimestampZone">
+/// ✎ pi-sql-local-time: шкала часу драйвера (<c>PiSqlClient:TimestampZone</c>): <see cref="PiSqlClientTimestampZone.ClientLocal"/>
+/// (типово) — драйвер віддає й приймає місцевий час машини-клієнта; <see cref="PiSqlClientTimestampZone.Utc"/> — UTC.
+/// Переведення — <see cref="PiSqlClientClock"/>.
+/// </param>
+public sealed record PiSqlClientOptions(
+    int? CommandTimeoutSeconds,
+    int? EventQueryTimeoutSeconds = null,
+    PiSqlClientTimestampZone TimestampZone = PiSqlClientTimestampZone.ClientLocal)
 {
+    /// <summary>Ключ конфігурації шкали часу драйвера (✎ pi-sql-local-time).</summary>
+    public const string TimestampZoneKey = "PiSqlClient:TimestampZone";
+
+    /// <summary>
+    /// Пояс клієнта для <see cref="PiSqlClientTimestampZone.ClientLocal"/>; <c>null</c> — <see cref="TimeZoneInfo.Local"/>.
+    /// Для тестів: пояс із DST без залежності від машини.
+    /// </summary>
+    public TimeZoneInfo? ClientZone { get; init; }
+
     /// <summary>Ключ конфігурації тайм-ауту команди.</summary>
     public const string CommandTimeoutSecondsKey = "PiSqlClient:CommandTimeoutSeconds";
 

@@ -18,6 +18,12 @@ public interface IExternalTableSource
     /// <summary>Транспорт, який реалізує адаптер.</summary>
     public ExternalTransport Transport { get; }
 
+    /// <summary>
+    /// ✎ pi-sql-local-time: пояс, у якому драйвер джерела віддає час (адаптер переводить його в UTC); <c>null</c> — адаптер
+    /// час не переводить. Потрібен синку для форм, записаних до переведення, і для часу текстом.
+    /// </summary>
+    public TimeZoneInfo? DriverZone => null;
+
     /// <summary>Виконує налаштований запит <paramref name="queryKey"/> джерела і повертає всі рядки (до стелі).</summary>
     /// <param name="dataSourceId">Джерело (<c>ext.DataSource</c>).</param>
     /// <param name="queryKey">Ключ запиту в каналі налаштувань, напр. <c>Sql:CompositionQuery</c>.</param>
