@@ -110,6 +110,10 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.endsWith('/calc-subjects/7/sync-state'))).toBe(false);
     expect(urls.some((u) => u.endsWith('/calc-subjects/7/stream'))).toBe(false);
+    // Вкладка «Налаштування» теж не питає /stream (інакше 404 у консолі).
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    expect(await screen.findByTestId('extcalc-not-stream')).toBeTruthy();
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/calc-subjects/7/stream'))).toBe(false);
   });
 
   it('розрахунок, що не є потоком (404): у списку «—», у шторці пояснення замість ланцюга й налаштувань', async () => {
