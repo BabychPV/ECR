@@ -197,6 +197,29 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(cron.getAttribute('aria-invalid')).toBe('true');
   });
 
+  // ✎ fx-calc-streams-live-ready (AC-1): запит потоку редагується тут і йде в тілі PUT; помилка сервера — біля поля.
+  it('запит потоку: збережений показано, змінений іде в PUT, помилка «query» — біля поля', async () => {
+    const saved = 'SELECT ID AS EFID, StartTime FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd';
+    const fetchMock = serve({
+      streamOverride: { query: saved },
+      putResponse: json(
+        { title: 'Invalid', status: 422, errorCode: 'ECR-X', detail: 'Query has no bounds', messageKey: 'err.x', field: 'query' },
+        422,
+      ),
+    });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const query = (await screen.findByLabelText(Catalog['extcalc.ed.query']!, { exact: false })) as HTMLTextAreaElement;
+    expect(query.value).toBe(saved);
+    fireEvent.change(query, { target: { value: 'SELECT 1 AS EFID' } });
+    fireEvent.click(screen.getByTestId('extcalc-save'));
+    expect(await screen.findByTestId('extcalc-save-error')).toBeTruthy();
+    const put = fetchMock.mock.calls.find(([u, init]) => String(u).endsWith('/calc-subjects/7/stream') && (init as RequestInit | undefined)?.method === 'PUT');
+    expect((JSON.parse(String((put![1] as RequestInit).body)) as { query: string | null }).query).toBe('SELECT 1 AS EFID');
+    expect(query.getAttribute('aria-invalid')).toBe('true');
+  });
+
   it('«Новий потік»: порожній редактор, «Зберегти» вимкнена з поясненням', async () => {
     serve();
     await loadCatalog('en', 'private');

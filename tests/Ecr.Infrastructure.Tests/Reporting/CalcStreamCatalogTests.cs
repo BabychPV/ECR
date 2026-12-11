@@ -14,13 +14,17 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
 /// calc-pi-2b (integ-calc-pi-2 AC-S): <c>tools/calc-streams/apply-streams.sql</c> застосовує каталог потоків ідемпотентно за
-/// кодом — новий потік додає, наявний (зокрема старий суб'єкт без потоку, як живі 11–15) переводить у потік зі збереженням
-/// <c>SourceQuery</c>, повтор того самого каталогу нічого не змінює, а потік без джерела/методології пропускає з причиною.
+/// кодом — новий потік додає, повтор того самого каталогу нічого не змінює, а потік без джерела/методології пропускає з
+/// причиною. ✎ fx-calc-streams-live-ready: запит каталогу — у визначенні потоку (SourceQuery, AC-1); режим Shadow не чіпає
+/// старий суб'єкт без потоку (як живі 11–15), а пише тіньовий <c>&lt;код&gt;_PI</c>; Switch — окремий крок: старий стає
+/// потоком, тіньовий вимикається; "projects" привʼязує потік до проєктів (AC-3).
 /// </summary>
 /// <remarks>
 /// Каталог — <c>tools/calc-streams/example/streams.json</c> (вигаданий; справжній — поза git) з кодами, суфіксованими на
 /// прогін. Мутації (докази): MERGE без збігу за <c>Code</c> (завжди INSERT) — другий прогін падає на унікальному коді;
-/// порівняння «до/після» завжди «Updated» — червоніє «Unchanged».
+/// порівняння «до/після» завжди «Updated» — червоніє «Unchanged». ✎ fx-calc-streams-live-ready: ціль завжди <c>@code</c>
+/// (без тіньового) — червоніє «старий не чіпається»; Switch без вимкнення тіньового — червоніє <c>IsActive</c>; звʼязки поза
+/// знімком «до/після» — червоніє «Unchanged» після зміни зміщення.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
@@ -31,28 +35,33 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "CALC-PI-AC-S")]
-    public async Task Каталог_потоків_застосовується_за_кодом_ідемпотентно_і_переводить_старий_суб_єкт_у_потік()
+    public async Task Каталог_потоків_застосовується_за_кодом_ідемпотентно_а_старий_суб_єкт_отримує_тіньовий_потік()
     {
         var catalog = await ArrangeAsync();
 
         var first = await ApplyAsync(catalog);
         Assert.Equal("Inserted", first[Code("EX_EVENTS")].Action);
-        Assert.Equal("Updated", first[Code("EX_UNITS")].Action);   // старий суб'єкт із тим самим кодом
+        Assert.Equal("Inserted", first[Shadow("EX_UNITS")].Action);   // старий суб'єкт із тим самим кодом — тіньовий потік
+        Assert.False(first.ContainsKey(Code("EX_UNITS")));
+        Assert.Contains($"shadow of {Code("EX_UNITS")}", first[Shadow("EX_UNITS")].Message, StringComparison.Ordinal);
         Assert.Contains("Created", first[Code("EX_EVENTS")].Message, StringComparison.Ordinal);
         Assert.Equal("Inserted", first[Code("EX_LIMITS")].Action);   // довідковий потік (без методології) — після міграції CalcSubjectReferenceStreams
 
         await using (var db = Context())
         {
             Assert.Null((await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_LIMITS"))).MethodologyId);
-            var units = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_UNITS"));
-            Assert.Equal("SELECT 1 AS Legacy", units.SourceQuery);   // старий шлях не затерто
+            var legacy = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_UNITS"));
+            Assert.Equal(("SELECT 1 AS Legacy", (int?)null, "legacy"), (legacy.SourceQuery, legacy.SourceEntityId, legacy.Name)); // не чіпано
+            var units = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Shadow("EX_UNITS"));
+            Assert.Equal(string.Empty, units.SourceQuery);   // у каталозі запиту немає — типовий запит вʼюхи
+            Assert.EndsWith("(PI shadow)", units.Name, StringComparison.Ordinal);
             Assert.NotNull(units.SourceEntityId);
             Assert.Equal(CalcSubjectUnpackKind.SplitSlots, units.UnpackKind);
             Assert.Equal("EFID;Unit", units.RowKeyColumns);
             Assert.Equal(3, await db.CalcSubjectSlots.CountAsync(x => x.CalcSubjectId == units.Id));
 
             var events = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_EVENTS"));
-            Assert.Equal(string.Empty, events.SourceQuery);
+            Assert.StartsWith("SELECT ID AS EFID", events.SourceQuery, StringComparison.Ordinal);   // AC-1: запит — у визначенні потоку
             var rules = await db.CalcSubjectPermitRules.AsNoTracking().Where(x => x.CalcSubjectId == events.Id)
                 .OrderBy(x => x.Ordinal).Select(x => new { x.Op, x.Value, x.PermitFlagField }).ToListAsync();
             Assert.Equal(
@@ -67,7 +76,7 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         // Повтор того самого каталогу — нічого не змінено.
         var second = await ApplyAsync(catalog);
         Assert.Equal("Unchanged", second[Code("EX_EVENTS")].Action);
-        Assert.Equal("Unchanged", second[Code("EX_UNITS")].Action);
+        Assert.Equal("Unchanged", second[Shadow("EX_UNITS")].Action);
 
         // Зміна в каталозі (друге правило дозволу прибрано) — Updated, частини замінено цілком.
         var changed = catalog.Replace(
@@ -75,7 +84,7 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         Assert.NotEqual(catalog, changed);
         var third = await ApplyAsync(changed);
         Assert.Equal("Updated", third[Code("EX_EVENTS")].Action);
-        Assert.Equal("Unchanged", third[Code("EX_UNITS")].Action);
+        Assert.Equal("Unchanged", third[Shadow("EX_UNITS")].Action);
         await using (var db = Context())
         {
             var id = await db.CalcSubjects.Where(s => s.Code == Code("EX_EVENTS")).Select(s => s.Id).SingleAsync();
@@ -114,7 +123,91 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         Assert.Equal(0, await db.CalcSubjects.CountAsync(s => s.Code.StartsWith("BAD_") && s.Code.EndsWith(_tag)));
     }
 
+    /// <summary>
+    /// ✎ fx-calc-streams-live-ready (AC-3): Switch — окремий крок після паритету: старий суб'єкт стає потоком із запитом
+    /// каталогу, тіньовий вимикається; повтор Switch — Unchanged.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-3")]
+    public async Task Switch_переводить_старий_суб_єкт_у_потік_і_вимикає_тіньовий()
+    {
+        var catalog = await ArrangeAsync();
+        _ = await ApplyAsync(catalog);
+
+        var switched = await ApplyAsync(catalog, "Switch");
+
+        Assert.Equal("Updated", switched[Code("EX_UNITS")].Action);
+        Assert.Contains($"shadow {Shadow("EX_UNITS")} deactivated", switched[Code("EX_UNITS")].Message, StringComparison.Ordinal);
+        Assert.Equal("Unchanged", switched[Code("EX_EVENTS")].Action);   // не мав старого — ціль та сама
+        await using (var db = Context())
+        {
+            var units = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_UNITS"));
+            Assert.NotNull(units.SourceEntityId);
+            Assert.Equal(string.Empty, units.SourceQuery);   // старий T-SQL замінено запитом каталогу (тут — типовий запит вʼюхи)
+            Assert.Equal(CalcSubjectUnpackKind.SplitSlots, units.UnpackKind);
+            Assert.False((await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Shadow("EX_UNITS"))).IsActive);
+        }
+
+        var again = await ApplyAsync(catalog, "Switch");
+        Assert.Equal("Unchanged", again[Code("EX_UNITS")].Action);
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-streams-live-ready (AC-3): "projects" каталогу привʼязує потік до проєктів (зміщення й фільтри); повтор —
+    /// Unchanged, зміна зміщення — Updated, порожній перелік знімає звʼязки, немає ключа — звʼязки не чіпає, невідомий
+    /// проєкт — потік пропускається.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-3")]
+    public async Task Проєкти_каталогу_привʼязують_потік_ідемпотентно()
+    {
+        _ = await ArrangeAsync();
+        var projectId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).ProjectId;
+        string projectCode;
+        await using (var db = Context())
+        {
+            projectCode = await db.Projects.Where(p => p.Id == projectId).Select(p => p.Code).SingleAsync();
+        }
+
+        string Catalog(string projects) => $$"""
+            { "streams": [ { "code": "{{Code("LINKED")}}", "dataSource": "{{Code("EX_PI")}}", "sourceEntity": "Example_Events_V",
+              "methodology": "{{Code("EX_EVENTS_M")}}", "grain": "Event", "keyColumns": ["EFID"], "eventIdColumn": "EFID"{{projects}} } ] }
+            """;
+        var linked = Catalog(
+            ", \"projects\": [ { \"code\": \"" + projectCode + "\", \"offsetAfterDays\": 5, "
+            + "\"filters\": [ { \"column\": \"Category\", \"op\": \"StartsWith\", \"value\": \"North\" } ] } ]");
+
+        Assert.Equal("Inserted", (await ApplyAsync(linked))[Code("LINKED")].Action);
+        await using (var db = Context())
+        {
+            var id = await db.CalcSubjects.Where(s => s.Code == Code("LINKED")).Select(s => s.Id).SingleAsync();
+            var link = await db.CalcSubjectProjects.AsNoTracking().SingleAsync(l => l.CalcSubjectId == id);
+            Assert.Equal((projectId, (short)0, (short)5), (link.ProjectId, link.OffsetBeforeDays, link.OffsetAfterDays));
+            var filter = await db.CalcSubjectProjectFilters.AsNoTracking().SingleAsync(f => f.CalcSubjectId == id);
+            Assert.Equal(("Category", CalcSubjectRuleOp.StartsWith, (string?)"North"), (filter.Column, filter.Op, filter.Value));
+        }
+
+        Assert.Equal("Unchanged", (await ApplyAsync(linked))[Code("LINKED")].Action);
+        Assert.Equal("Updated", (await ApplyAsync(linked.Replace("\"offsetAfterDays\": 5", "\"offsetAfterDays\": 7", StringComparison.Ordinal)))[Code("LINKED")].Action);
+        Assert.Equal("Unchanged", (await ApplyAsync(Catalog(string.Empty)))[Code("LINKED")].Action);   // немає ключа — звʼязки лишились
+        Assert.Equal("Updated", (await ApplyAsync(Catalog(", \"projects\": []")))[Code("LINKED")].Action);
+        await using (var db = Context())
+        {
+            var id = await db.CalcSubjects.Where(s => s.Code == Code("LINKED")).Select(s => s.Id).SingleAsync();
+            Assert.False(await db.CalcSubjectProjects.AnyAsync(l => l.CalcSubjectId == id));
+        }
+
+        var missing = await ApplyAsync(Catalog(", \"projects\": [ { \"code\": \"NO_SUCH_PROJECT\" } ]"));
+        Assert.Equal(("Skipped", "projects[0]: project NO_SUCH_PROJECT not found"), missing[Code("LINKED")]);
+    }
+
     private string Code(string code) => $"{code}_{_tag}";
+
+    private string Shadow(string code) => $"{Code(code)}_PI";
 
     private async Task<string> ArrangeAsync()
     {
@@ -149,7 +242,7 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         return text;
     }
 
-    private async Task<Dictionary<string, (string Action, string Message)>> ApplyAsync(string catalog)
+    private async Task<Dictionary<string, (string Action, string Message)>> ApplyAsync(string catalog, string mode = "Shadow")
     {
         var script = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tools", "calc-streams", "apply-streams.sql"));
         var result = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
@@ -159,6 +252,7 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         command.CommandText = script;
         command.CommandTimeout = 120;
         command.Parameters.Add(new SqlParameter("@Catalog", SqlDbType.NVarChar, -1) { Value = catalog });
+        command.Parameters.Add(new SqlParameter("@Mode", SqlDbType.NVarChar, 16) { Value = mode });
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {

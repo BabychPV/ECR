@@ -71,13 +71,6 @@ public sealed class PiSqlClientTableTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public void Текст_ID_подій_з_конфігурованого_шаблону()
-        => Assert.Equal(
-            "SELECT [EFID] FROM [Master].[Category].[V] WHERE [StartTime] >= ? AND [StartTime] < ?",
-            PiSqlClientDataSource.EventIdQuery(PiSqlClientDataSource.DefaultViewEventIdQuery, "V", "EFID", "StartTime"));
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Рядки_до_стелі_з_ознакою_обрізання()
     {
         using var data = new DataTable();

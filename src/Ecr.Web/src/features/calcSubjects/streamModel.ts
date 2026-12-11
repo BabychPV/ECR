@@ -37,6 +37,7 @@ export function emptyStream(): CalcSubjectStream {
     permitRules: [],
     permitTypeCode: null,
     projects: [],
+    query: null,
     rangeColumn: null,
     rowMethodologies: [],
     scheduleCron: null,

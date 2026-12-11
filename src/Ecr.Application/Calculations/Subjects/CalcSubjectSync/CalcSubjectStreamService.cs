@@ -219,6 +219,31 @@ public sealed class CalcSubjectStreamService(
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// ✎ fx-calc-streams-live-ready (AC-1): перші рядки ТОГО САМОГО запиту, яким читатиме синк (ключ налаштувань потоку →
+    /// збережений запит → типовий запит вʼюхи), — колонки конфігурації перевіряються на ньому, а не на сирій вʼюсі (у ній
+    /// немає псевдонімів запиту, напр. <c>ID AS EFID</c>).
+    /// </summary>
+    private async Task<ExternalTable> ReadStreamPreviewAsync(
+        Domain.Enums.ExternalTransport transport, CalcSubjectStreamDto config, string view, CancellationToken ct)
+    {
+        var table = tables.FirstOrDefault(t => t.Transport == transport);
+        var ids = eventIds.FirstOrDefault(t => t.Transport == transport);
+        if (table is null || ids is null)
+        {
+            throw Invalid($"Транспорт {transport} не читає вʼюх.", "dataSourceId");
+        }
+
+        var to = clock.UtcNow;
+        var parameters = CalcSubjectSyncHandler.QueryParameters(to.AddDays(-PreviewDays), to, CalcSubjectSyncHandler.NoWatermark);
+        var fallback = string.IsNullOrWhiteSpace(config.Query)
+            ? ids.ViewQuery(view, config.RangeColumn ?? ids.DefaultRangeColumn, null)
+            : config.Query.Trim();
+        return await table
+            .ReadTableAsync(config.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + config.Code.Trim(), fallback, parameters, PreviewRows, ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Перевіряє конфігурацію: обовʼязкове, довідки, cron, колонки — на перших рядках вʼюхи.</summary>
     private async Task ValidateAsync(int? id, CalcSubjectStreamDto config, CancellationToken ct)
     {
@@ -235,6 +260,10 @@ public sealed class CalcSubjectStreamService(
         Require(config.Slots.Select(s => s.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.Slots.Count, "slots");
         Require(config.ViewColumns.Select(c => c.ColumnName.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.ViewColumns.Count, "viewColumns");
         Require(config.Projects.Select(p => p.ProjectId).Distinct().Count() == config.Projects.Count, "projects");
+
+        // ✎ fx-calc-streams-live-ready (AC-1): власний запит потоку читає межі періоду — без них синк читав би все джерело, а
+        // ID-звірка не мала б меж.
+        Require(string.IsNullOrWhiteSpace(config.Query) || CalcSubjectSyncHandler.HasPeriodBounds(config.Query), "query");
         Require(config.Projects.All(p => p.OffsetBeforeDays is >= 0 and <= CalcSubjectProject.MaxOffsetDays
                                          && p.OffsetAfterDays is >= 0 and <= CalcSubjectProject.MaxOffsetDays), "projects.offset");
         foreach (var rule in config.RowMethodologies.Concat(config.Projects.SelectMany(p => p.Filter)))
@@ -282,7 +311,7 @@ public sealed class CalcSubjectStreamService(
         }
 
         // Колонки — на перших рядках вʼюхи: назва колонки з конфігурації, якої вʼюха не має, — відмова до запису.
-        var preview = await ReadPreviewAsync(view.Transport, config.DataSourceId, view.ViewName, config.RangeColumn, null, null, ct).ConfigureAwait(false);
+        var preview = await ReadStreamPreviewAsync(view.Transport, config, view.ViewName, ct).ConfigureAwait(false);
         var columns = preview.Columns.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var produced = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         if (unpack == CalcSubjectUnpackKind.SplitSlots)
@@ -304,7 +333,11 @@ public sealed class CalcSubjectStreamService(
         needed.AddRange(config.ViewColumns.Select(c => (c.SourceName, "viewColumns.sourceName")));
         if (needed.FirstOrDefault(n => !produced.Contains(n.Column.Trim())) is { Column: not null } absent)
         {
-            throw Invalid($"Вʼюха {view.ViewName} не має колонки {absent.Column}.", absent.Field);
+            throw Invalid(
+                string.IsNullOrWhiteSpace(config.Query)
+                    ? $"Вʼюха {view.ViewName} не має колонки {absent.Column}."
+                    : $"Запит потоку не повертає колонки {absent.Column}.",
+                absent.Field);
         }
     }
 
@@ -401,6 +434,7 @@ public sealed class CalcSubjectStreamService(
 /// <param name="PermitRules">Правила дозволу.</param>
 /// <param name="ViewColumns">Колонки вигляду.</param>
 /// <param name="Projects">Звʼязки з проєктами.</param>
+/// <param name="Query">Запит рядків потоку: один SELECT з межами <c>@PeriodStart</c>/<c>@PeriodEnd</c>, зберігається в <c>calc.CalcSubject.SourceQuery</c>; <c>null</c> — типовий запит вʼюхи (fx-calc-streams-live AC-1).</param>
 public sealed record CalcSubjectStreamDto(
     int? Id,
     string Code,
@@ -427,7 +461,8 @@ public sealed record CalcSubjectStreamDto(
     IReadOnlyList<CalcSubjectRuleDto> RowMethodologies,
     IReadOnlyList<CalcSubjectPermitRuleDto> PermitRules,
     IReadOnlyList<CalcSubjectViewColumnDto> ViewColumns,
-    IReadOnlyList<CalcSubjectProjectLinkDto> Projects);
+    IReadOnlyList<CalcSubjectProjectLinkDto> Projects,
+    string? Query = null);
 
 /// <summary>Слот.</summary>
 /// <param name="Name">Ім'я.</param>

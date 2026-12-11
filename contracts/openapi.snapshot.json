@@ -2639,6 +2639,13 @@
             },
             "type": "array"
           },
+          "query": {
+            "description": "Запит рядків потоку: один SELECT з межами `@PeriodStart`/`@PeriodEnd`, зберігається в `calc.CalcSubject.SourceQuery`; `null` — типовий запит вʼюхи (fx-calc-streams-live AC-1).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "rangeColumn": {
             "description": "Колонка часу діапазону.",
             "type": [
@@ -2735,7 +2742,8 @@
           "rowMethodologies",
           "permitRules",
           "viewColumns",
-          "projects"
+          "projects",
+          "query"
         ],
         "type": "object"
       },

@@ -30,10 +30,10 @@ public sealed class CalcSubjectSyncHandler(
     IClock clock,
     ICalcSubjectRowSource? rules = null)
 {
-    /// <summary>Стеля ID подій за інтервал діапазону; більше — видалення пропускаються.</summary>
-    public const int MaxEventIds = 1_000_000;
-
-    /// <summary>Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається.</summary>
+    /// <summary>
+    /// Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається. Для ID-звірки — та сама стеля:
+    /// понад неї перелік неповний, і видалення пропускаються.
+    /// </summary>
     public const int MaxDeltaRows = 200_000;
 
     /// <summary>Ключ: потоку немає (або суб'єкт не потік).</summary>
@@ -44,6 +44,36 @@ public sealed class CalcSubjectSyncHandler(
 
     /// <summary>Ключ: у результаті немає колонки потоку.</summary>
     public const string ColumnMissingKey = "err.ECR-CALC-0422.calcSubjectSyncColumn";
+
+    /// <summary>
+    /// ✎ fx-calc-streams-live-ready (AC-2): значення <c>@Modified</c> для читань без водяного знаку (ID-звірка, перегляд):
+    /// запит, що фільтрує за <c>@Modified</c>, повертає всі рядки діапазону.
+    /// </summary>
+    public static readonly DateTime NoWatermark = new(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Параметри запиту потоку: межі інтервалу і, якщо задано, водяний знак.</summary>
+    /// <param name="fromUtc">Початок (включно).</param>
+    /// <param name="toUtc">Кінець (виключно).</param>
+    /// <param name="modified">Водяний знак; <c>null</c> — без параметра <c>@Modified</c>.</param>
+    public static Dictionary<string, object?> QueryParameters(DateTime fromUtc, DateTime toUtc, DateTime? modified)
+    {
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["PeriodStart"] = fromUtc,
+            ["PeriodEnd"] = toUtc,
+        };
+        if (modified is not null)
+        {
+            parameters["Modified"] = modified;
+        }
+
+        return parameters;
+    }
+
+    /// <summary>✎ fx-calc-streams-live-ready (AC-1): власний запит потоку читає обидві межі періоду.</summary>
+    /// <param name="query">Текст запиту.</param>
+    public static bool HasPeriodBounds(string query)
+        => query.Contains("@PeriodStart", StringComparison.OrdinalIgnoreCase) && query.Contains("@PeriodEnd", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Ціль злиття задачі синку.</summary>
     /// <param name="subjectId">Потік.</param>
@@ -115,40 +145,46 @@ public sealed class CalcSubjectSyncHandler(
         var table = tables.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
         var idSource = eventIds.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
         var rangeColumn = stream.RangeColumn ?? idSource.DefaultRangeColumn;
+        var queryKey = RunCalcSubjectHandler.QueryKeyPrefix + subject.Code;
+
+        // ✎ fx-calc-streams-live-ready (AC-1): запит потоку — збережений у визначенні (SourceQuery); порожній — типовий запит
+        // вʼюхи. Ключ налаштувань Sql:CalcSubject:<код> джерела адаптер ставить ПЕРЕД ним — лише перевизначення.
+        var ownQuery = string.IsNullOrWhiteSpace(subject.SourceQuery) ? null : subject.SourceQuery;
 
         // 1. ID-звірка — ПО ІНТЕРВАЛУ кожного проєкту (review HIGH-1): запобіжники рахуються на рядках саме цього інтервалу.
+        // ✎ fx-calc-streams-live-ready (AC-2): тим самим запитом, що й читання (ті самі вʼюхи, фільтри й псевдоніми), без
+        // водяного знаку, і за колонкою ID потоку з його результату: сира вʼюха сутності не знає псевдонімів (ID AS EFID) і
+        // не бачить рядків інших вʼюх запиту (UNION ручних/добових), які інакше вважались би зниклими.
+        var fullQuery = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, null);
+        var fullReads = new Dictionary<SyncInterval, ExternalTable>();
         var idReads = new List<IntervalIds>();
         foreach (var interval in config.Projects.Select(SyncRange.Of).Distinct().OrderBy(i => i.FromUtc).ThenBy(i => i.ToUtc))
         {
-            var read = await idSource
-                .ReadEventIdsAsync(subject.DataSourceId, config.ViewName, stream.EventIdColumn, rangeColumn, interval.FromUtc, interval.ToUtc, MaxEventIds, ct)
+            var all = await table
+                .ReadTableAsync(subject.DataSourceId, queryKey, fullQuery, QueryParameters(interval.FromUtc, interval.ToUtc, NoWatermark), MaxDeltaRows, ct)
                 .ConfigureAwait(false);
-            idReads.Add(new IntervalIds(interval, read.Ids.ToHashSet(StringComparer.OrdinalIgnoreCase), read.Truncated));
+            fullReads[interval] = all;
+            idReads.Add(new IntervalIds(interval, EventIds(all, stream.EventIdColumn, subject.Code), all.Truncated));
         }
 
         var reconcile = SyncPlan.ReconcileIntervals(idReads, inRange, approved);
 
-        // 2. Дельта: змінені після водяного знаку (без знаку — усе в діапазоні).
+        // 2. Дельта: змінені після водяного знаку (без знаку — усе в діапазоні; тоді повне читання звірки того ж інтервалу
+        // використовується ще раз, без другого запиту до джерела).
         var useModified = watermark is not null && stream.ModifiedColumn is not null;
-        var query = idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
+        var query = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
         var readRows = new List<CalcSubjectRowWrite>();
         var dropped = 0;
         var withoutId = 0;
         foreach (var interval in intervals)
         {
-            var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["PeriodStart"] = interval.FromUtc,
-                ["PeriodEnd"] = interval.ToUtc,
-            };
-            if (useModified)
-            {
-                parameters["Modified"] = watermark;
-            }
-
-            var result = await table
-                .ReadTableAsync(subject.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + subject.Code, query, parameters, MaxDeltaRows, ct)
-                .ConfigureAwait(false);
+            var result = !useModified && fullReads.TryGetValue(interval, out var cached)
+                ? cached
+                : await table
+                    .ReadTableAsync(
+                        subject.DataSourceId, queryKey, query, QueryParameters(interval.FromUtc, interval.ToUtc, useModified ? watermark : NoWatermark),
+                        MaxDeltaRows, ct)
+                    .ConfigureAwait(false);
             if (result.Truncated)
             {
                 throw new BusinessRuleException(
@@ -288,6 +324,36 @@ public sealed class CalcSubjectSyncHandler(
     private async Task<bool> IsReferenceAsync(CalcSubjectInfo subject, CancellationToken ct)
         => subject.MethodologyId is null
            && (rules is null || (await rules.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false)).Count == 0);
+
+    /// <summary>ID подій з результату запиту потоку — за колонкою ID потоку (без регістру); немає колонки — відмова.</summary>
+    private static HashSet<string> EventIds(ExternalTable table, string column, string code)
+    {
+        var index = -1;
+        for (var i = 0; i < table.Columns.Count; i++)
+        {
+            if (string.Equals(table.Columns[i], column, StringComparison.OrdinalIgnoreCase))
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            _ = Required(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase), column, code);
+        }
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in table.Rows)
+        {
+            if (RuleMatcher.Text(row[index])?.Trim() is { Length: > 0 } id)
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
+    }
 
     private static object? Required(Dictionary<string, object?> values, string column, string code)
         => values.TryGetValue(column, out var value)

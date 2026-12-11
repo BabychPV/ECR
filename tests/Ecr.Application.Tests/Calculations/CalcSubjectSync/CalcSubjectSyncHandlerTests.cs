@@ -49,7 +49,6 @@ public sealed class CalcSubjectSyncHandlerTests
     {
         var (handler, store, source, jobs) = Create();
         store.ApprovedPeriodsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 202602 });
-        source.Ids = ["E1", "E2", "E3"];
         source.Rows =
         [
             ["E1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 6, 0, 0, 0, DateTimeKind.Utc), 1m],
@@ -73,7 +72,9 @@ public sealed class CalcSubjectSyncHandlerTests
             CalcSubjectService.TargetKey(SubjectId, 202602), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
         Assert.Equal(new SyncInterval(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
             new SyncInterval((DateTime)source.LastParameters!["PeriodStart"]!, (DateTime)source.LastParameters["PeriodEnd"]!));
-        Assert.False(source.LastParameters.ContainsKey("Modified")); // першого синку — без водяного знаку
+        // Першого синку — без водяного знаку: дельта бере повне читання ID-звірки того ж інтервалу (один запит, не два).
+        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters["Modified"]);
+        Assert.Single(source.Calls);
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public sealed class CalcSubjectSyncHandlerTests
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo("other-range", mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.False(source.LastParameters!.ContainsKey("Modified"));
+        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters!["Modified"]);
     }
 
     [Fact]
@@ -100,7 +101,11 @@ public sealed class CalcSubjectSyncHandlerTests
     public async Task Зникла_подія_видаляється_а_її_відкритий_період_перераховується()
     {
         var (handler, store, source, jobs) = Create();
-        source.Ids = ["E1", "E2"];
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, 1m],
+            ["E2", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, 2m],
+        ];
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
         [
             new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
@@ -116,7 +121,7 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(["E9"], written!.DeleteKeys);
         Assert.True(written.Reconciled);
         Assert.Equal(2, written.SourceRows);
-        Assert.Equal([202605], result.EnqueuedPeriods);
+        Assert.Equal([202603, 202605], result.EnqueuedPeriods); // березень — змінений хеш E1/E2, травень — видалений E9
         await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202605), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
@@ -146,7 +151,9 @@ public sealed class CalcSubjectSyncHandlerTests
         var (handler, store, source, _) = Create(links: [p2025, Project2026]);
         var y2025 = Enumerable.Range(0, 900).Select(i => $"A{i}").ToList();
         var y2026 = Enumerable.Range(0, 1000).Select(i => $"B{i}").ToList();
-        source.IdsFor = (from, to) => from.Year == 2025 && to.Year == 2026 ? [] : y2026;
+        source.RowsFor = (from, to) => from.Year == 2025 && to.Year == 2026
+            ? []
+            : [.. y2026.Select(id => new object?[] { id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), null, 1m })];
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
             [.. y2025.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202506, "x")),
              .. y2026.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202606, "x"))]);
@@ -171,7 +178,6 @@ public sealed class CalcSubjectSyncHandlerTests
             [new CalcSubjectRuleInfo(0, "Value", CalcSubjectRuleOp.Equals, "99")]);
         var utc = new CalcSubjectProjectLink(2, "UTC", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
         var (handler, store, source, _) = Create(links: [east, utc]);
-        source.Ids = ["E1", "E2"];
         source.Rows =
         [
             ["E1", new DateTime(2026, 1, 31, 21, 0, 0, DateTimeKind.Utc), null, 1m],
@@ -199,7 +205,6 @@ public sealed class CalcSubjectSyncHandlerTests
     public async Task Довідковий_потік_пише_рядки_і_знімає_брудні_періоди_без_постановки_прогону()
     {
         var (handler, store, source, jobs) = Create(subject: Subject with { MethodologyId = null });
-        source.Ids = ["E1"];
         source.Rows = [["E1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc), null, 1m]];
 
         var result = await handler.SyncAsync(SubjectId, 7, default);
@@ -208,6 +213,82 @@ public sealed class CalcSubjectSyncHandlerTests
         await store.Received(1).CommitSyncAsync(Arg.Is<CalcSubjectSyncWrite>(w => w.Upserts.Count == 1), Arg.Any<CancellationToken>());
         await store.Received(1).ClearDirtyPeriodsAsync(SubjectId, Arg.Is<IReadOnlyList<int>>(p => p.Count == 1 && p[0] == 202603), Arg.Any<CancellationToken>());
         await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-streams-live-ready (AC-1, AC-2): запит потоку — з його визначення (SourceQuery); і ID-звірка, і дельта йдуть
+    /// ним (той самий ключ перевизначення), ID — з колонки ID потоку результату. Подія з іншої вʼюхи запиту (ручна) не
+    /// вважається зниклою; зникла — видаляється.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (докази): звірка за <c>ViewQuery</c> сирої вʼюхи замість власного запиту — червоніє перевірка тексту запиту;
+    /// ID з першої колонки замість колонки ID потоку — червоніє видалення (E5 вважається зниклою).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-2")]
+    public async Task Звірка_і_дельта_йдуть_власним_запитом_потоку_і_не_видаляють_подій_інших_вʼюх_запиту()
+    {
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Auto_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Manual_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+        var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = query });
+        source.Columns = ["Value", "StartTime", "Modified", "EventId"]; // ID — не перша колонка
+        source.Rows =
+        [
+            [1m, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, "E1"],
+            [2m, new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), null, "E5"], // з ручної вʼюхи
+        ];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E5", "E5", new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x"),
+        ]);
+        var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([Project2026])), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(["E9"], written!.DeleteKeys);   // E1/E5 не змінені після знаку (дельта порожня) — лишаються за звіркою ID
+        Assert.Empty(written.Upserts);
+        Assert.All(source.Calls, c => Assert.Equal((RunCalcSubjectHandler.QueryKeyPrefix + "STREAM_A", query), (c.QueryKey, c.Fallback)));
+        Assert.Equal(2, source.Calls.Count);
+        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.Calls[0].Parameters["Modified"]); // звірка — без водяного знаку
+        Assert.Equal(mark, source.Calls[1].Parameters["Modified"]); // дельта — з водяним знаком
+    }
+
+    /// <summary>✎ fx-calc-streams-live-ready (AC-2): результат запиту без колонки ID потоку — синк невдалий, нічого не видалено.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-2")]
+    public async Task Без_колонки_ID_потоку_в_запиті_синк_невдалий_і_нічого_не_видаляє()
+    {
+        var (handler, store, source, _) = Create();
+        source.Columns = ["ID", "StartTime", "Modified", "Value"];
+        source.Rows = [["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), null, 1m]];
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(CalcSubjectSyncHandler.ColumnMissingKey, error.Details!["messageKey"]);
+        await store.DidNotReceiveWithAnyArgs().CommitSyncAsync(default!, default);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, Arg.Any<string>(), Now, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ fx-calc-streams-live-ready (AC-1): без власного запиту — типовий запит вʼюхи (дельта — з фільтром водяного знаку).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Без_власного_запиту_типовий_запит_вʼюхи()
+    {
+        var (handler, store, source, _) = Create();
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([Project2026])), Now, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(["SELECT * FROM View_A", "SELECT * FROM View_A WHERE Modified"], source.Calls.Select(c => c.Fallback));
     }
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
@@ -229,18 +310,20 @@ public sealed class CalcSubjectSyncHandlerTests
         return (new CalcSubjectSyncHandler(store, [source], [source], jobs, clock), store, source, jobs);
     }
 
-    /// <summary>Вʼюха-підробка: колонки EventId, StartTime, Modified, Value.</summary>
+    /// <summary>Вʼюха-підробка: колонки EventId, StartTime, Modified, Value (типово); кожен виклик записано.</summary>
     private sealed class FakeView : IExternalTableSource, IExternalEventIdSource
     {
+        public IReadOnlyList<string> Columns { get; set; } = ["EventId", "StartTime", "Modified", "Value"];
+
         public IReadOnlyList<object?[]> Rows { get; set; } = [];
 
-        public IReadOnlyCollection<string> Ids { get; set; } = [];
-
-        public Func<DateTime, DateTime, IReadOnlyCollection<string>>? IdsFor { get; set; }
+        public Func<DateTime, DateTime, IReadOnlyList<object?[]>>? RowsFor { get; set; }
 
         public Exception? Failure { get; set; }
 
-        public IReadOnlyDictionary<string, object?>? LastParameters { get; private set; }
+        public List<(string QueryKey, string? Fallback, IReadOnlyDictionary<string, object?> Parameters)> Calls { get; } = [];
+
+        public IReadOnlyDictionary<string, object?>? LastParameters => Calls.Count == 0 ? null : Calls[^1].Parameters;
 
         public ExternalTransport Transport => ExternalTransport.PiSqlClient;
 
@@ -253,19 +336,25 @@ public sealed class CalcSubjectSyncHandlerTests
             int dataSourceId, string queryKey, string? fallbackQuery, IReadOnlyDictionary<string, object?> parameters, int maxRows,
             CancellationToken ct)
         {
-            LastParameters = parameters;
+            Calls.Add((queryKey, fallbackQuery, parameters));
             if (Failure is not null)
             {
                 throw Failure;
             }
 
-            return Task.FromResult(new ExternalTable(["EventId", "StartTime", "Modified", "Value"], [.. Rows], false));
+            var rows = RowsFor?.Invoke((DateTime)parameters["PeriodStart"]!, (DateTime)parameters["PeriodEnd"]!) ?? Rows;
+
+            // Як джерело: з водяним знаком повертаються лише рядки, змінені після нього (без колонки Modified — усі).
+            var modified = Columns.ToList().FindIndex(c => string.Equals(c, "Modified", StringComparison.OrdinalIgnoreCase));
+            if (modified >= 0 && parameters.TryGetValue("Modified", out var mark) && mark is DateTime m && m > CalcSubjectSyncHandler.NoWatermark)
+            {
+                rows = [.. rows.Where(r => r[modified] is DateTime t && t > m)];
+            }
+
+            return Task.FromResult(new ExternalTable([.. Columns], [.. rows], false));
         }
 
-        public Task<ExternalEventIds> ReadEventIdsAsync(
-            int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds, CancellationToken ct)
-            => Task.FromResult(new ExternalEventIds(IdsFor?.Invoke(fromUtc, toUtc) ?? Ids, false));
-
-        public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "SELECT * FROM " + view;
+        public string ViewQuery(string view, string rangeColumn, string? modifiedColumn)
+            => "SELECT * FROM " + view + (modifiedColumn is null ? string.Empty : " WHERE " + modifiedColumn);
     }
 }

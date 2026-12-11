@@ -45,7 +45,8 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             [.. columns.Select(c => new CalcSubjectViewColumnDto(c.Kind.ToString(), c.SourceName, c.ColumnName, c.DataType, c.IsVisible))],
             [.. links.Select(l => new CalcSubjectProjectLinkDto(
                 l.ProjectId, l.OffsetBeforeDays, l.OffsetAfterDays,
-                [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleDto(f.Column, f.Op.ToString(), f.Value))]))]);
+                [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleDto(f.Column, f.Op.ToString(), f.Value))]))],
+            string.IsNullOrWhiteSpace(s.SourceQuery) ? null : s.SourceQuery);
     }
 
     /// <inheritdoc />
@@ -59,6 +60,9 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             config.UnpackDropWithoutSeparator, config.UnpackKeySlots);
         var keys = string.Join(';', config.KeyColumns.Select(k => k.Trim()));
 
+        // ✎ fx-calc-streams-live-ready (AC-1): запит потоку — у SourceQuery суб'єкта (для потоку порожньо = типовий запит вʼюхи).
+        var query = string.IsNullOrWhiteSpace(config.Query) ? string.Empty : config.Query.Trim();
+
         return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -68,17 +72,17 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             {
                 subject = await db.CalcSubjects.FirstAsync(x => x.Id == id, ct).ConfigureAwait(false);
                 subject.SetStream(stream);
-                subject.Update(config.Name, config.DataSourceId, subject.SourceQuery, keys, config.DateColumn, config.MethodologyId, grain,
+                subject.Update(config.Name, config.DataSourceId, query, keys, config.DateColumn, config.MethodologyId, grain,
                     subject.SourceProjectId, config.IsActive);
                 await DeletePartsAsync(id, ct).ConfigureAwait(false);
             }
             else
             {
-                subject = new CalcSubject(config.Code.Trim(), config.Name, config.DataSourceId, string.Empty, keys, config.DateColumn,
+                subject = new CalcSubject(config.Code.Trim(), config.Name, config.DataSourceId, query, keys, config.DateColumn,
                     config.MethodologyId, grain, null, stream);
                 if (!config.IsActive)
                 {
-                    subject.Update(config.Name, config.DataSourceId, string.Empty, keys, config.DateColumn, config.MethodologyId, grain, null, false);
+                    subject.Update(config.Name, config.DataSourceId, query, keys, config.DateColumn, config.MethodologyId, grain, null, false);
                 }
 
                 db.CalcSubjects.Add(subject);

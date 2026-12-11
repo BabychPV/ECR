@@ -37334,6 +37334,8 @@ export interface components {
             permitTypeCode: null | string;
             /** @description Звʼязки з проєктами. */
             projects: components["schemas"]["CalcSubjectProjectLinkDto"][];
+            /** @description Запит рядків потоку: один SELECT з межами `@PeriodStart`/`@PeriodEnd`, зберігається в `calc.CalcSubject.SourceQuery`; `null` — типовий запит вʼюхи (fx-calc-streams-live AC-1). */
+            query: null | string;
             /** @description Колонка часу діапазону. */
             rangeColumn: null | string;
             /** @description Правила методології. */

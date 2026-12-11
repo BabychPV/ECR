@@ -9,7 +9,8 @@ namespace Ecr.Adapters.PiAf;
 
 /// <summary>
 /// ✎ integ-calc-pi-1 (AC-2, DESIGN calc-universal-pi §1): таблиця з вʼюхи PI SQL Client для потоків розрахунку —
-/// <see cref="IExternalTableSource"/> (рядки) і <see cref="IExternalEventIdSource"/> (ID подій для звірки).
+/// <see cref="IExternalTableSource"/> (рядки) і <see cref="IExternalEventIdSource"/> (типовий запит вʼюхи; ✎ fx-calc-streams-live-ready:
+/// ID-звірка — тим самим запитом потоку, окремого читання ID немає).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -22,12 +23,6 @@ namespace Ecr.Adapters.PiAf;
 /// </remarks>
 public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExternalEventIdSource
 {
-    /// <summary>Ключ запиту ID подій вʼюхи; <c>{view}</c>, <c>{id}</c>, <c>{range}</c> — імена в дужках, два <c>?</c> — межі.</summary>
-    public const string ViewEventIdQueryKey = "PiSqlClient:ViewEventIdQuery";
-
-    /// <summary>Типовий текст <see cref="ViewEventIdQueryKey"/> (еталон legacy <c>*_ID_Get</c>).</summary>
-    public const string DefaultViewEventIdQuery = "SELECT {id} FROM [Master].[Category].{view} WHERE {range} >= ? AND {range} < ?";
-
     /// <summary>Колонка часу вʼюх подій RTQP.</summary>
     public const string StartTimeColumn = "StartTime";
 
@@ -89,53 +84,6 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     }
 
     /// <inheritdoc />
-    public async Task<ExternalEventIds> ReadEventIdsAsync(
-        int dataSourceId, string view, string idColumn, string rangeColumn, DateTime fromUtc, DateTime toUtc, int maxIds,
-        CancellationToken ct)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(view);
-        ArgumentException.ThrowIfNullOrWhiteSpace(idColumn);
-        ArgumentException.ThrowIfNullOrWhiteSpace(rangeColumn);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxIds);
-
-        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
-                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
-        var text = RequireSelectOnly(EventIdQuery(Query(source.Code, ViewEventIdQueryKey, DefaultViewEventIdQuery), view, idColumn, rangeColumn));
-        return await WithConnectionAsync(
-                source,
-                async connection =>
-                {
-                    using var command = NewCommand(connection, eventQueryTimeoutSeconds);
-                    command.CommandText = text;
-                    command.Parameters.Add(Parameter(0, AsUtc(fromUtc)));
-                    command.Parameters.Add(Parameter(1, AsUtc(toUtc)));
-                    using var reader = await ExecuteNamedAsync(command, source.Code, view, ct).ConfigureAwait(false);
-                    var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    var truncated = false;
-                    while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                    {
-                        var id = Text(reader.IsDBNull(0) ? null : reader.GetValue(0))?.Trim();
-                        if (string.IsNullOrEmpty(id) || ids.Contains(id))
-                        {
-                            continue;
-                        }
-
-                        if (ids.Count >= maxIds)
-                        {
-                            truncated = true;
-                            break;
-                        }
-
-                        ids.Add(id);
-                    }
-
-                    return new ExternalEventIds(ids, truncated);
-                },
-                ct)
-            .ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
     public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => ViewRowsQuery(view, rangeColumn, modifiedColumn);
 
     /// <summary>Текст запиту рядків вʼюхи потоку (див. <see cref="IExternalEventIdSource.ViewQuery"/>). Публічний для тестів.</summary>
@@ -155,19 +103,6 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         }
 
         return text.Append(" ORDER BY ").Append(range).ToString();
-    }
-
-    /// <summary>Текст запиту ID подій. Публічний для тестів.</summary>
-    /// <param name="configured">Шаблон.</param>
-    /// <param name="view">Вʼюха.</param>
-    /// <param name="idColumn">Колонка ID.</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    public static string EventIdQuery(string configured, string view, string idColumn, string rangeColumn)
-    {
-        ArgumentNullException.ThrowIfNull(configured);
-        return configured.Replace("{view}", QuoteName(view), StringComparison.Ordinal)
-            .Replace("{id}", QuoteName(idColumn), StringComparison.Ordinal)
-            .Replace("{range}", QuoteName(rangeColumn), StringComparison.Ordinal);
     }
 
     /// <summary>
