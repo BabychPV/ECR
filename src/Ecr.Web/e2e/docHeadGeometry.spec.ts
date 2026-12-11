@@ -640,6 +640,42 @@ test('docHeadGeometry: approver on a Submitted month — decision, legend and Do
   }
 });
 
+/**
+ * ✎ fx-grid-toolbar-gap (людина 11.12: «порожні смуги в документі»): у картці сітки між рядком кнопок (Undo … Lock rows…) і
+ * підказкою «Select a cell to see what is in it» було ~60-120 px порожнього місця (резерв двох рядків панелі + порожній рядок
+ * стану між ними). Тут на 1366, 1600 і 1885: від низу найнижчої кнопки панелі до верху підказки ≤ 12 px.
+ */
+test('docHeadGeometry: grid card — toolbar buttons → "Select a cell…" hint ≤ 12 px at 1366, 1600, 1885 (fx-grid-toolbar-gap)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const width of [1366, 1600, 1885]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openDocument(page, arranged);
+      await expect(page.locator('[data-grid-toolbar] button').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('[data-formula-bar]').first()).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(600);
+      const gap = await page.evaluate(() => {
+        const toolbar = document.querySelector('[data-table-selected="true"] [data-grid-toolbar]') ?? document.querySelector('[data-grid-toolbar]');
+        const hint = (toolbar?.closest('.ecr-doc-work') ?? document).querySelector('[data-formula-bar]');
+        if (toolbar === null || hint === null) return Number.NaN;
+        const bottoms = Array.from(toolbar.querySelectorAll<HTMLElement>('button, select'))
+          .map((element) => element.getBoundingClientRect())
+          .filter((rect) => rect.width > 0 && rect.height > 0)
+          .map((rect) => rect.bottom);
+
+        return hint.getBoundingClientRect().top - Math.max(...bottoms);
+      });
+      console.log(`[docHead] grid-toolbar-gap ${String(width)}: buttons→hint ${gap.toFixed(1)} px`);
+      await shots(page, `grid-toolbar-gap-${String(width)}`);
+      expect.soft(gap, `${String(width)} px: від низу кнопок панелі до підказки`).toBeLessThanOrEqual(12);
+      expect.soft(gap, `${String(width)} px: підказка під панеллю`).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('docHeadGeometry: approver — the approve / return / reopen actions work from the new header (AC-2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {

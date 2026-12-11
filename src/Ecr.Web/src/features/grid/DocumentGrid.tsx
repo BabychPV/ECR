@@ -276,6 +276,22 @@ import './gridToolbar.css';
 
 /** ✎ AC-5 п.4: з цієї ширини вікна «Delete row» і «Lock rows» — у меню «⋯». */
 export const NarrowToolbarQuery = '(max-width: 1100px)';
+export const PanelNarrowQuery = '(min-width: 1181px) and (max-width: 1800px)';
+
+/** Відкритий інспектор або Discussion: позначки `data-inspector-open` / `data-discussion-open` на `<body>`. */
+function useSidePanelOpen(): boolean {
+  const read = (): boolean => document.body.hasAttribute('data-inspector-open') || document.body.hasAttribute('data-discussion-open');
+  const [open, setOpen] = useState(read);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setOpen(read()));
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-inspector-open', 'data-discussion-open'] });
+    setOpen(read());
+
+    return () => observer.disconnect();
+  }, []);
+
+  return open;
+}
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
 import {
@@ -3220,7 +3236,12 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const addRowLoading = usePendingLoading(addRow.isPending);
   // ✎ D9: грант не дозволяє правити жодну вхідну комірку — «Add row» вимкнена з причиною.
   // ✎ AC-5 п.4: вузьке вікно — рідкісні дії з рядками в «⋯» (порядок кнопок не змінюється).
-  const narrowToolbar = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
+  // ✎ fx-grid-toolbar-gap: з відкритим інспектором/Discussion (1181–1800 px) робоча область ~560 px — дії з рядками теж у «⋯»,
+  // і панель лишається ОДНИМ рядком (раніше резервували висоту двох рядків: порожня смуга ~32 px над підказкою).
+  const narrowMedia = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
+  const midWidth = useMediaQuery(PanelNarrowQuery, false, { getInitialValueInEffect: false }) === true;
+  const sidePanelOpen = useSidePanelOpen();
+  const narrowToolbar = narrowMedia || (midWidth && sidePanelOpen);
   const [moreOpened, setMoreOpened] = useState(false);
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
@@ -3667,7 +3688,43 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       </Group>
       </div>
 
-      {/* ✎ AC-5: рядок стану — постійна висота; зміна тексту не зсуває кнопок панелі вище. */}
+
+      {!saveErrorHosted && saveErrorBlock}
+
+      {!roundedHosted && roundedBlock}
+
+      {!conflictHosted && conflictBlock}
+
+      {/* ⛔ Директива «обов'язкові вхідні колонки методології»: Block — батч ВІДХИЛЕНО (ECR-CALC-0437),
+          комірки лишаються dirty, перелік розгорнуто. Warn (запис ПРОЙШОВ) — кнопкою в рядку інструментів вище
+          (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
+      {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
+      {!blockedHosted && (
+        <Suspense fallback={null}>
+          <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
+        </Suspense>
+      )}
+
+      {!patchHosted && patchBlock}
+
+      {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
+          де око шукає «що в комірці, на якій я стою». Під сіткою його
+          закривав би закріплений рядок підсумків. */}
+      {data !== undefined && (
+        <GridFormulaBar
+          tableInstanceId={tableInstanceId}
+          periodKey={periodKey}
+          slice={data}
+          columns={columns}
+          rows={rows}
+          labelProp={RowLabelProp}
+          pending={pending}
+          columnMonths={columnMonths}
+          displayOf={displayOf}
+        />
+      )}
+
+      {/* ✎ fx-grid-toolbar-gap: рядок стану — ПІД підказкою «Select a cell…» (постійна висота, кнопки й сітка не рухаються), а не між панеллю й підказкою: там він лишав порожню смугу ~60 px. */}
       <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
          * ⚠ Видимий індикатор (`B-35`, `#38`): оператор має бачити, чи
@@ -3759,41 +3816,6 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         )}
 
       </Group>
-
-      {!saveErrorHosted && saveErrorBlock}
-
-      {!roundedHosted && roundedBlock}
-
-      {!conflictHosted && conflictBlock}
-
-      {/* ⛔ Директива «обов'язкові вхідні колонки методології»: Block — батч ВІДХИЛЕНО (ECR-CALC-0437),
-          комірки лишаються dirty, перелік розгорнуто. Warn (запис ПРОЙШОВ) — кнопкою в рядку інструментів вище
-          (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
-      {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
-      {!blockedHosted && (
-        <Suspense fallback={null}>
-          <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
-        </Suspense>
-      )}
-
-      {!patchHosted && patchBlock}
-
-      {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
-          де око шукає «що в комірці, на якій я стою». Під сіткою його
-          закривав би закріплений рядок підсумків. */}
-      {data !== undefined && (
-        <GridFormulaBar
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          slice={data}
-          columns={columns}
-          rows={rows}
-          labelProp={RowLabelProp}
-          pending={pending}
-          columnMonths={columnMonths}
-          displayOf={displayOf}
-        />
-      )}
 
       {/* ✎ integ-sheet-open-table AC-4: таблиця без жодного рядка каже це словами (а не порожнім полем) і дає «Add row». */}
       {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
