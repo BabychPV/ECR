@@ -411,8 +411,11 @@
   }
 
   /* Тісно (1366): спершу зникає підсумок «· Area …», потім «Document header» - трикрапкою, а не обрізаним «Doc». */
+  /* Назва не стискається поруч із підсумком (інакше частка стиснення дає «Document head…» за 0.5 px нестачі); обмежена
+     лише шириною кнопки - трикрапка, коли місця немає навіть на неї. */
   .ecr-head-tools-header [data-testid='document-header-toggle'] > span:nth-child(2) {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    max-width: 100%;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

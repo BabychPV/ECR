@@ -597,10 +597,17 @@ async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problem
         problems.push(`«${name}» не в рядку рішення (середина ${middle.toFixed(0)}, рядок ${decision.top.toFixed(0)}–${decision.bottom.toFixed(0)})`);
       }
     }
-    // Від 1600: слово «Document header» видно цілком (не «▸ Doc» - e2e 48782647920 після першого фіксу).
+    // Від 1600: слово «Document header» видно цілком (не «▸ Doc» / «Document head…» - e2e 48782647920, 48787997937). Ширина
+    // тексту - за Range (дробова; scrollWidth цілий і пропускав нестачу < 1 px, яку вже видно трикрапкою).
     const title = document.querySelector<HTMLElement>('[data-testid="document-header-toggle"] > span:nth-child(2)');
-    if (wide && title !== null && (title.clientWidth === 0 || title.scrollWidth > title.clientWidth + 1)) {
-      problems.push(`«Document header» обрізано (${String(title.scrollWidth)} > ${String(title.clientWidth)})`);
+    if (wide && title !== null) {
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect().width;
+      const shown = title.getBoundingClientRect().width;
+      if (shown === 0 || text > shown + 0.25 || title.scrollWidth > title.clientWidth) {
+        problems.push(`«Document header» обрізано (текст ${text.toFixed(1)} > ${shown.toFixed(1)} px)`);
+      }
     }
     const head = box('[data-testid="document-head"]');
     const card = box('.ecr-doc-split');
