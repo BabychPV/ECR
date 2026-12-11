@@ -230,14 +230,29 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] CheckReportDatasetJoinRequest request, CancellationToken ct)
         => Ok(await queries.CheckJoinAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
+    /// <summary>
+    /// Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми <c>CalcSubject</c> — колонки
+    /// вʼюхи потоку розрахунку <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>, коди таблиці не потрібні). Лише метадані.
+    /// </summary>
     [HttpGet("source-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<DatasetSourceSchema>> SourceColumns(
-        [FromQuery] string templateCode,
-        [FromQuery] string sheetCode,
-        [FromQuery] string tableCode,
+        [FromQuery] string? templateCode,
+        [FromQuery] string? sheetCode,
+        [FromQuery] string? tableCode,
         [FromQuery] ReportDatasetSourceShape shape,
+        [FromQuery] string? calcSubjectCode,
         CancellationToken ct)
-        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false));
+        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode).ConfigureAwait(false));
+
+    /// <summary>
+    /// Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,
+    /// методологія. Лише метадані; право <c>ReportDataset.View</c>.
+    /// </summary>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("calc-subjects")]
+    [ProducesResponseType<IReadOnlyList<DatasetCalcSubject>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<DatasetCalcSubject>>> CalcSubjects(CancellationToken ct)
+        => Ok(await queries.ListCalcSubjectsAsync(ct).ConfigureAwait(false));
 }

@@ -116,12 +116,20 @@ public sealed class ReportDatasetCoverage(IReportDatasetStore store)
             .SelectMany(s => ReportDatasetCoverageRules.Tables(s.Spec))
             .DistinctBy(k => $"{k.TemplateCode}\u0001{k.SheetCode}\u0001{k.TableCode}".ToUpperInvariant())
             .ToList();
-        if (tables.Count == 0)
+
+        // integ-calc-pi-3: потоки розрахунку, які читають джерела «зовнішній розрахунок», — колонки вʼюхи за конфігурацією.
+        var calcCodes = specs.SelectMany(s => ReportDatasetCoverageRules.CalcSubjects(s.Spec)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (tables.Count == 0 && calcCodes.Count == 0)
         {
             return [];
         }
 
-        var histories = await store.TableHistoriesAsync(tables, templateVersionId, ct).ConfigureAwait(false);
+        // Версія-кандидат шаблону потоків не змінює: їх покриття — лише в загальному огляді.
+        var calcSubjects = calcCodes.Count == 0 || templateVersionId is not null
+            ? []
+            : await store.CalcSubjectDetailsAsync(calcCodes, ct).ConfigureAwait(false);
+
+        var histories = tables.Count == 0 ? [] : await store.TableHistoriesAsync(tables, templateVersionId, ct).ConfigureAwait(false);
         var candidateTemplates = histories
             .Where(h => h.Versions.Any(v => v.IsCandidate))
             .Select(h => h.Table.TemplateCode)
@@ -135,7 +143,7 @@ public sealed class ReportDatasetCoverage(IReportDatasetStore store)
                 continue;
             }
 
-            result.AddRange(ReportDatasetCoverageRules.Evaluate(revision.Spec, histories).Select(d => new ReportDatasetCoverageItemDto(
+            result.AddRange(ReportDatasetCoverageRules.Evaluate(revision.Spec, histories, templateVersionId is null ? calcSubjects : null).Select(d => new ReportDatasetCoverageItemDto(
                 revision.DatasetId, revision.Spec.Code, d.Level, d.MessageKey, d.Message, d.SourceOrdinal, d.ColumnCode, d.MessageParams)));
         }
 
@@ -149,8 +157,10 @@ public sealed class ReportDatasetCoverage(IReportDatasetStore store)
 /// <param name="SheetCode">Код аркуша.</param>
 /// <param name="TableCode">Код таблиці.</param>
 /// <param name="Shape">Форма джерела.</param>
+/// <param name="CalcSubjectCode">Для <see cref="ReportDatasetSourceShape.CalcSubject"/> — код потоку розрахунку.</param>
 public sealed record ReportDatasetAutoMapRequest(
-    IReadOnlyList<DatasetColumnSpec>? Columns, string TemplateCode, string SheetCode, string TableCode, ReportDatasetSourceShape Shape);
+    IReadOnlyList<DatasetColumnSpec>? Columns, string TemplateCode, string SheetCode, string TableCode, ReportDatasetSourceShape Shape,
+    string? CalcSubjectCode = null);
 
 /// <summary>Пропозиція автомапінгу.</summary>
 /// <param name="ViewName">Стабільна вʼюха джерела.</param>
@@ -178,9 +188,40 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
+
+        // integ-calc-pi-3: джерела «зовнішній розрахунок» — потік має існувати й діяти, колонки — з вʼюхи rpt.cs_<Код>.
+        var calcCodes = (spec.Sources ?? [])
+            .Where(s => s.Shape == ReportDatasetSourceShape.CalcSubject && !string.IsNullOrWhiteSpace(s.CalcSubjectCode))
+            .Select(s => s.CalcSubjectCode!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        Dictionary<string, DatasetCalcSubject>? calcSubjects = null;
+        if (calcCodes.Count > 0)
+        {
+            var details = await store.CalcSubjectDetailsAsync(calcCodes, ct).ConfigureAwait(false);
+            calcSubjects = details.ToDictionary(d => d.Subject.Code, d => d.Subject, StringComparer.OrdinalIgnoreCase);
+        }
+
         for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
         {
             var s = spec.Sources![i];
+            if (s.Shape == ReportDatasetSourceShape.CalcSubject)
+            {
+                if (!string.IsNullOrWhiteSpace(s.CalcSubjectCode) && calcSubjects!.ContainsKey(s.CalcSubjectCode.Trim()))
+                {
+                    var calcKey = (string.Empty, string.Empty, s.CalcSubjectCode.Trim().ToUpperInvariant(), s.Shape);
+                    if (!known.TryGetValue(calcKey, out var calcSchema))
+                    {
+                        calcSchema = await views.DescribeCalcSubjectAsync(s.CalcSubjectCode.Trim(), ct).ConfigureAwait(false);
+                        known[calcKey] = calcSchema;
+                    }
+
+                    schemas[i + 1] = calcSchema;
+                }
+
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(s.TemplateCode) || string.IsNullOrWhiteSpace(s.SheetCode) || string.IsNullOrWhiteSpace(s.TableCode))
             {
                 continue;
@@ -202,14 +243,16 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
         {
             var s = spec.Sources![i];
-            if (string.IsNullOrWhiteSpace(s.TemplateCode))
+            var isCalc = s.Shape == ReportDatasetSourceShape.CalcSubject;
+            if (string.IsNullOrWhiteSpace(s.TemplateCode) && !isCalc)
             {
                 continue;
             }
 
+            // Потік розрахунку не має шапки документа й інших таблиць шаблону — лише дозвіл і реєстри (про решту скаже перевірка).
             var headerUsed = (s.Map?.Values ?? []).Any(m => string.Equals(m.Join, DatasetJoinSpec.HeaderAlias, StringComparison.OrdinalIgnoreCase))
                 || (s.Joins ?? []).Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
-            if (headerUsed)
+            if (headerUsed && !isCalc)
             {
                 joinSchemas[(i + 1, DatasetJoinSpec.HeaderAlias)] = await Cached(null, s.TemplateCode, null).ConfigureAwait(false);
             }
@@ -219,7 +262,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                 // «Інша таблиця документа» — стабільна вʼюха таблиці того самого шаблону: ті самі колонки, що в джерела.
                 if (join.Kind == ReportDatasetJoinKind.TemplateTable)
                 {
-                    if (!string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrWhiteSpace(join.Target?.Sheet)
+                    if (!isCalc && !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrWhiteSpace(join.Target?.Sheet)
                         && !string.IsNullOrWhiteSpace(join.Target?.Table))
                     {
                         var tableKey = (s.TemplateCode, join.Target.Sheet, join.Target.Table, ReportDatasetSourceShape.Wide);
@@ -255,7 +298,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
 
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
-        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas);
+        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects);
 
         async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
         {
@@ -383,12 +426,42 @@ public sealed class ReportDatasetQueries(
         return await store.ListRevisionsAsync(datasetId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Колонки стабільної вʼюхи таблиці — для вибору в редакторі. Лише метадані, даних не читає.</summary>
+    /// <summary>
+    /// Колонки стабільної вʼюхи таблиці — для вибору в редакторі; для «зовнішнього розрахунку» — вʼюхи потоку
+    /// <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>). Лише метадані, даних не читає.
+    /// </summary>
     public async Task<DatasetSourceSchema> DescribeSourceAsync(
-        string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct)
+        string? templateCode, string? sheetCode, string? tableCode, ReportDatasetSourceShape shape, CancellationToken ct, string? calcSubjectCode = null)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        return await views.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false);
+        if (shape == ReportDatasetSourceShape.CalcSubject)
+        {
+            if (string.IsNullOrWhiteSpace(calcSubjectCode))
+            {
+                throw ReportDatasetChecker.Invalid(
+                [
+                    new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Error,
+                        "rds.check.calcSubjectSource",
+                        "An external calculation source needs a calculation stream and no template, sheet or table."),
+                ]);
+            }
+
+            return await views.DescribeCalcSubjectAsync(calcSubjectCode.Trim(), ct).ConfigureAwait(false);
+        }
+
+        return await views.DescribeSourceAsync(templateCode ?? string.Empty, sheetCode ?? string.Empty, tableCode ?? string.Empty, shape, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Потоки розрахунку для джерела «зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу, методологія.
+    /// Лише метадані; право перегляду наборів.
+    /// </summary>
+    public async Task<IReadOnlyList<DatasetCalcSubject>> ListCalcSubjectsAsync(CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        return await store.CalcSubjectsAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -519,8 +592,10 @@ public sealed class ReportDatasetQueries(
         ArgumentNullException.ThrowIfNull(request);
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
-        var schema = await views
-            .DescribeSourceAsync(request.TemplateCode, request.SheetCode, request.TableCode, request.Shape, ct).ConfigureAwait(false);
+        var isCalc = request.Shape == ReportDatasetSourceShape.CalcSubject;
+        var schema = isCalc
+            ? await views.DescribeCalcSubjectAsync(request.CalcSubjectCode ?? string.Empty, ct).ConfigureAwait(false)
+            : await views.DescribeSourceAsync(request.TemplateCode, request.SheetCode, request.TableCode, request.Shape, ct).ConfigureAwait(false);
         var columns = request.Columns ?? [];
         if (!schema.Exists)
         {
@@ -528,7 +603,10 @@ public sealed class ReportDatasetQueries(
                 schema.ViewName, false, [.. columns.Select(c => new DatasetMapProposal(c.Code, null, DatasetMapConfidence.None))]);
         }
 
-        var renames = await store.ColumnRenamesAsync(request.TemplateCode, request.SheetCode, request.TableCode, ct).ConfigureAwait(false);
+        // У потоку розрахунку перейменувань колонок шаблону немає.
+        var renames = isCalc
+            ? []
+            : await store.ColumnRenamesAsync(request.TemplateCode, request.SheetCode, request.TableCode, ct).ConfigureAwait(false);
         return new ReportDatasetAutoMapDto(schema.ViewName, true, ReportDatasetAutoMapper.Propose(columns, schema, renames));
     }
 
@@ -664,9 +742,24 @@ public sealed class SaveReportDatasetHandler(
             var s = spec.Sources![i];
             var boundsOk = IsYearMonth(s.FromYearMonth) && IsYearMonth(s.ToYearMonth)
                            && !(s.FromYearMonth > s.ToYearMonth);
+            if (s.Shape == ReportDatasetSourceShape.CalcSubject)
+            {
+                // «Зовнішній розрахунок»: лише код потоку, без таблиці шаблону (те саме тримає CK_ReportDatasetSource_CalcSubject).
+                if (string.IsNullOrWhiteSpace(s.CalcSubjectCode) || s.CalcSubjectCode.Trim().Length > ReportDatasetSource.MaxCalcSubjectCodeLength
+                    || !string.IsNullOrEmpty(s.TemplateCode) || !string.IsNullOrEmpty(s.SheetCode) || !string.IsNullOrEmpty(s.TableCode) || !boundsOk)
+                {
+                    problems.Add(new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Error, "rds.check.calcSubjectSource",
+                        $"Source {i + 1}: an external calculation source needs a calculation stream, no template, sheet or table, and valid yyyymm bounds.",
+                        SourceOrdinal: i + 1));
+                }
+
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(s.TemplateCode) || string.IsNullOrWhiteSpace(s.SheetCode) || string.IsNullOrWhiteSpace(s.TableCode)
                 || s.TemplateCode.Length > 100 || s.SheetCode.Length > 100 || s.TableCode.Length > 100
-                || !Enum.IsDefined(s.Shape) || !boundsOk)
+                || !Enum.IsDefined(s.Shape) || !boundsOk || s.CalcSubjectCode is not null)
             {
                 problems.Add(new DatasetDiagnostic(
                     DatasetDiagnosticLevel.Error, "rds.check.sourceTable",

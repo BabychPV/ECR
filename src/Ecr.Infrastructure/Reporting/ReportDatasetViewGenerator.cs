@@ -58,6 +58,19 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<DatasetSourceSchema> DescribeCalcSubjectAsync(string calcSubjectCode, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(calcSubjectCode);
+        await using var command = await CreateAsync("rpt.usp_DescribeDatasetSource", ct).ConfigureAwait(false);
+        command.Parameters.Add(new SqlParameter("@TemplateCode", SqlDbType.NVarChar, 100) { Value = string.Empty });
+        command.Parameters.Add(new SqlParameter("@SheetCode", SqlDbType.NVarChar, 100) { Value = string.Empty });
+        command.Parameters.Add(new SqlParameter("@TableCode", SqlDbType.NVarChar, 100) { Value = string.Empty });
+        command.Parameters.Add(new SqlParameter("@Shape", SqlDbType.TinyInt) { Value = (byte)ReportDatasetSourceShape.CalcSubject });
+        command.Parameters.Add(new SqlParameter("@CalcSubjectCode", SqlDbType.NVarChar, 100) { Value = calcSubjectCode });
+        return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Вид «шапка документа» у <c>rpt.fn_DatasetJoinView</c>.</summary>
     private const byte DocumentHeaderJoinKind = 255;
 

@@ -7,17 +7,11 @@ import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { automapSource, fetchSourceColumns } from './api';
-import { addSource, addSuccessor, isYearMonth, newSource, type DatasetSpec, type SourceRef } from './draftModel';
+import { addSource, addSuccessor, isYearMonth, newSource, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { monthError } from './monthError';
-import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 import { YearMonthInput } from './YearMonthInput';
-
-function refOf(pick: SourcePick): SourceRef | null {
-  return pick.templateCode !== null && pick.sheetCode !== null && pick.tableCode !== null
-    ? { templateCode: pick.templateCode, sheetCode: pick.sheetCode, tableCode: pick.tableCode, shape: pick.shape }
-    : null;
-}
 
 /**
  * Додавання джерела: таблиця шаблону, за бажанням — «продовжує джерело N з місяця»; тоді попередник закривається
@@ -41,7 +35,7 @@ export function AddSourceModal({
   const [previous, setPrevious] = useState<number | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
-  const ref = refOf(pick);
+  const ref = pickRef(pick);
 
   const add = useMutation({
     mutationFn: async (): Promise<DatasetSpec | null> => {
@@ -56,9 +50,10 @@ export function AddSourceModal({
       }
 
       const proposals = spec.columns.length === 0 ? [] : (await automapSource({ ...ref, columns: spec.columns })).proposals;
+      const source = newSource(ref, pick.calcPermitType ?? null);
       return previous !== null && from !== null
-        ? addSuccessor(spec, previous, newSource(ref), from, proposals)
-        : addSource(spec, newSource(ref), proposals);
+        ? addSuccessor(spec, previous, source, from, proposals)
+        : addSource(spec, source, proposals);
     },
     onSuccess: (next) => {
       if (next === null) {
@@ -72,19 +67,8 @@ export function AddSourceModal({
   });
   const addLoading = usePendingLoading(add.isPending);
 
-  const needed: string[] = [];
   // Перелік називає те, що справді не вибрано, підписами тих самих полів, що над ними.
-  if (pick.templateCode === null) {
-    needed.push(t('reportDatasets.pick.template'));
-  }
-
-  if (pick.sheetCode === null) {
-    needed.push(t('reportDatasets.pick.sheet'));
-  }
-
-  if (pick.tableCode === null) {
-    needed.push(t('reportDatasets.pick.table'));
-  }
+  const needed: string[] = pickMissing(pick);
 
   if (previous !== null && (from === null || !isYearMonth(from))) {
     needed.push(t('reportDatasets.sources.from'));
@@ -126,7 +110,9 @@ export function AddSourceModal({
 
         {viewMissing !== null && (
           <Alert color="statusWarning" title={t('reportDatasets.create.viewMissingTitle')}>
-            {t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
+            {pick.shape === 'CalcSubject'
+              ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
+              : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}
 
