@@ -552,6 +552,82 @@ for (const role of ['approver', 'owner'] as const) {
   });
 }
 
+/**
+ * ✎ fx-dochead-b63 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач на поданому місяці: «знов помилка»): у ряду рішення
+ * місце кнопок інспектора мало `min-width: min(22rem, 100%)` — відсоток не входить у власну ширину блоку, тож «Document
+ * header» і «N on this sheet · Discussion · History» ламалися на ДВА рядки (згорнута шапка - окремим напівпорожнім рядком), а під
+ * шапкою до картки сітки лишалась порожня смуга (проміжок `Stack` + `pt` панелі аркуша). Тут на 1366, 1600 і 1885:
+ * рішення, легенда і «Document header» не перетинаються; «Document header», кнопки інспектора й легенда стоять в ОДНОМУ рядку з
+ * рішенням; від низу шапки до верху картки сітки ≤ 16 px.
+ */
+async function decisionRowProblems(page: Page): Promise<{ problems: string[]; gap: number }> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const box = (selector: string): DOMRect | null => {
+      const element = document.querySelector(selector);
+      if (element === null) return null;
+      const rect = element.getBoundingClientRect();
+
+      return rect.width > 0 && rect.height > 0 ? rect : null;
+    };
+    const decision = box('[data-testid="document-next-step"]');
+    if (decision === null) return { problems: ['рядка рішення немає'], gap: Number.NaN };
+    const parts: [string, DOMRect | null][] = [
+      ['decision text', box('[data-testid="document-next-step"] .ecr-next-step-text')],
+      ['legend', box('[data-testid="document-month-legend"]')],
+      ['Document header toggle', box('[data-testid="document-header-toggle"]')],
+      ['inspector buttons', box('[data-testid="document-next-row"] [data-inspector-triggers]')],
+    ];
+    if (parts[2]?.[1] === null) problems.push('згорнутої «Document header» немає в ряду рішення');
+    if (parts[3]?.[1] === null) problems.push('кнопок інспектора немає в ряду рішення');
+    const shown = parts.filter((entry): entry is [string, DOMRect] => entry[1] !== null);
+    for (let i = 0; i < shown.length; i += 1) {
+      for (let j = i + 1; j < shown.length; j += 1) {
+        const [an, a] = shown[i] as [string, DOMRect];
+        const [bn, b] = shown[j] as [string, DOMRect];
+        const dx = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const dy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (dx > 0.5 && dy > 0.5) problems.push(`«${an}» перетинає «${bn}» (${dx.toFixed(0)}×${dy.toFixed(0)} px)`);
+      }
+    }
+    // Один рядок: середина кожної частини — у висоті рядка рішення (не окремий напівпорожній рядок під/над ним).
+    for (const [name, rect] of shown) {
+      const middle = (rect.top + rect.bottom) / 2;
+      if (middle < decision.top - 1 || middle > decision.bottom + 1) {
+        problems.push(`«${name}» не в рядку рішення (середина ${middle.toFixed(0)}, рядок ${decision.top.toFixed(0)}–${decision.bottom.toFixed(0)})`);
+      }
+    }
+    const head = box('[data-testid="document-head"]');
+    const card = box('.ecr-doc-split');
+    const gap = head === null || card === null ? Number.NaN : card.top - head.bottom;
+
+    return { problems, gap };
+  });
+}
+
+test('docHeadGeometry: approver on a Submitted month — decision, legend and Document header in one row, no overlap, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const width of [1366, 1600, 1885]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openDocument(page, arranged);
+      await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(arranged.year * 100 + 2)}"]`).click();
+      await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision', { timeout: 30_000 });
+      await expect(page.getByTestId('document-header-toggle')).toBeVisible();
+      await page.waitForTimeout(600);
+      const { problems, gap } = await decisionRowProblems(page);
+      console.log(`[docHead] b63 approver ${String(width)}: header→grid ${gap.toFixed(1)} px; ${problems.join('; ') || 'ok'}`);
+      await shots(page, `band-approver-${String(width)}`);
+      expect.soft(problems, `${String(width)} px`).toEqual([]);
+      expect.soft(gap, `${String(width)} px: від низу шапки до картки сітки`).toBeLessThanOrEqual(16);
+      expect.soft(gap, `${String(width)} px: картка сітки під шапкою, а не на ній`).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('docHeadGeometry: approver — the approve / return / reopen actions work from the new header (AC-2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
