@@ -55,6 +55,18 @@ public sealed record CalcSubjectSourceDocumentFact(string TemplateCode, int Year
 }
 
 /// <summary>
+/// ✎ calc-pi-2b (item 7): рядок довідкового потоку для штампа входів (те, що читає <c>STREAMVALUE</c>).
+/// </summary>
+/// <param name="StreamCode">Код потоку.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="Time">Час рядка для as-of читання: <c>RowDate ?? SourceTime</c>.</param>
+/// <param name="SourceTime">Час події.</param>
+/// <param name="ValuesHash">Хеш значень рядка (синк).</param>
+/// <param name="SyncedAt">Коли рядок записано синком (UTC) — для штампів старого формату.</param>
+public sealed record CalcSubjectReferenceRowFact(
+    string StreamCode, string RowKey, DateTime Time, DateTime SourceTime, string ValuesHash, DateTime SyncedAt);
+
+/// <summary>
 /// ✎ fx-calc-subject-recalc-triggers: штамп ВХОДІВ розрахунку-суб'єкта за ПЕРІОД — відбиток того, що прогін цього місяця може
 /// прочитати: записів довідників (ребра <c>cfg.RegistryUse</c> і <c>REG*</c> скрипта), чинних хоч день у місяці, і значень
 /// документів-джерел (<c>DOCVALUE</c>) за цей місяць.
@@ -84,12 +96,17 @@ public static class CalcSubjectInputStamp
     /// <param name="registryDefIds">Довідники, які читає будь-яка версія методологій суб'єкта.</param>
     /// <param name="entries">Записи цих довідників (з ефективними вікнами).</param>
     /// <param name="sources">Документи-джерела проєкту суб'єкта за рік періоду.</param>
+    /// <param name="references">
+    /// ✎ calc-pi-2b (item 7): рядки довідкових потоків (<c>STREAMVALUE</c>); у штамп ідуть ті, чий час раніший за перший день
+    /// наступного місяця (as-of читання прогону бачить саме їх). Порожньо / <c>null</c> — штамп такий самий, як без потоків.
+    /// </param>
     /// <returns>Штамп (64 символи).</returns>
     public static string Compute(
         int periodKey,
         IEnumerable<int> registryDefIds,
         IEnumerable<CalcSubjectRegistryEntryFact> entries,
-        IEnumerable<CalcSubjectSourceDocumentFact> sources)
+        IEnumerable<CalcSubjectSourceDocumentFact> sources,
+        IEnumerable<CalcSubjectReferenceRowFact>? references = null)
     {
         ArgumentNullException.ThrowIfNull(registryDefIds);
         ArgumentNullException.ThrowIfNull(entries);
@@ -141,6 +158,17 @@ public static class CalcSubjectInputStamp
             }
         }
 
+        var until = end.ToDateTime(TimeOnly.MinValue);
+        foreach (var row in (references ?? [])
+                     .Where(r => r.Time < until)
+                     .OrderBy(r => r.StreamCode, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(r => r.RowKey, StringComparer.Ordinal))
+        {
+            Append(hash, string.Create(
+                CultureInfo.InvariantCulture,
+                $"s{row.StreamCode.ToUpperInvariant()}|{row.RowKey}|{row.Time:O}|{row.SourceTime:O}|{row.ValuesHash};"));
+        }
+
         return Prefix + Convert.ToHexStringLower(hash.GetHashAndReset())[..62];
     }
 
@@ -152,11 +180,13 @@ public static class CalcSubjectInputStamp
     /// <param name="periodKey">Період РРРРММ.</param>
     /// <param name="entries">Записи довідників.</param>
     /// <param name="sources">Документи-джерела.</param>
+    /// <param name="references">✎ calc-pi-2b: рядки довідкових потоків (час синку рядків до кінця місяця).</param>
     /// <returns>Момент (UTC); <c>null</c> — жодного відомого моменту.</returns>
     public static DateTime? LastChange(
         int periodKey,
         IEnumerable<CalcSubjectRegistryEntryFact> entries,
-        IEnumerable<CalcSubjectSourceDocumentFact> sources)
+        IEnumerable<CalcSubjectSourceDocumentFact> sources,
+        IEnumerable<CalcSubjectReferenceRowFact>? references = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(sources);
@@ -177,6 +207,12 @@ public static class CalcSubjectInputStamp
         foreach (var source in sources.Where(s => s.Year == periodKey / 100))
         {
             last = Later(last, source.LastChangedAt);
+        }
+
+        var until = end.ToDateTime(TimeOnly.MinValue);
+        foreach (var row in (references ?? []).Where(r => r.Time < until))
+        {
+            last = Later(last, row.SyncedAt);
         }
 
         return last;

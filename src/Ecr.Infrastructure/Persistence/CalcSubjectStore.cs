@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Microsoft.EntityFrameworkCore;
@@ -254,7 +254,8 @@ public sealed class CalcSubjectStore(
         return inputs is null
             ? new Dictionary<int, string>()
             : periodKeys.Distinct().ToDictionary(
-                p => p, p => CalcSubjectInputStamp.Compute(p, inputs.Value.RegistryIds, inputs.Value.Entries, inputs.Value.Sources));
+                p => p, p => CalcSubjectInputStamp.Compute(
+                    p, inputs.Value.RegistryIds, inputs.Value.Entries, inputs.Value.Sources, inputs.Value.References));
     }
 
     /// <inheritdoc />
@@ -271,7 +272,7 @@ public sealed class CalcSubjectStore(
 
         foreach (var period in periodKeys.Distinct())
         {
-            if (CalcSubjectInputStamp.LastChange(period, inputs.Value.Entries, inputs.Value.Sources) is { } last)
+            if (CalcSubjectInputStamp.LastChange(period, inputs.Value.Entries, inputs.Value.Sources, inputs.Value.References) is { } last)
             {
                 result[period] = last;
             }
@@ -280,8 +281,11 @@ public sealed class CalcSubjectStore(
         return result;
     }
 
-    /// <summary>Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш) і документи-джерела років періодів.</summary>
-    private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources)?>
+    /// <summary>
+    /// Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш), документи-джерела років періодів і (✎ calc-pi-2b)
+    /// рядки довідкових потоків <c>STREAMVALUE</c> з часом до кінця найпізнішого періоду.
+    /// </summary>
+    private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources, List<CalcSubjectReferenceRowFact> References)?>
         InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
     {
 
@@ -355,7 +359,26 @@ public sealed class CalcSubjectStore(
             }
         }
 
-        return (registryIds, entries, sources);
+        // ✎ calc-pi-2b (item 7): ребро ReferenceStream — рядки довідкових потоків (без власних рядків суб'єкта), час до першого
+        // дня після найпізнішого періоду; кожен період бере свою частину (CalcSubjectInputStamp.Compute).
+        var references = new List<CalcSubjectReferenceRowFact>();
+        string[] streams = [.. edges.Where(e => e.Kind == CalcSubjectEdgeKind.ReferenceStream).Select(e => e.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (streams.Length > 0)
+        {
+            var last = periodKeys.Max();
+            var until = new DateTime(last / 100, last % 100, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMonths(1);
+            references = await (
+                    from row in db.CalcSubjectSourceRows.AsNoTracking()
+                    join stream in db.CalcSubjects.AsNoTracking() on row.CalcSubjectId equals stream.Id
+                    where streams.Contains(stream.Code) && stream.Id != subjectId && (row.RowDate ?? row.SourceTime) < until
+                    select new CalcSubjectReferenceRowFact(
+                        stream.Code, row.RowKey, row.RowDate ?? row.SourceTime, row.SourceTime, row.ValuesHash, row.SyncedAt))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        }
+
+        return (registryIds, entries, sources, references);
     }
 
     /// <summary>

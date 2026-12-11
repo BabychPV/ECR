@@ -23,7 +23,8 @@ public static class ScriptRegistryScopeReader
         return Facts(scriptText, numericMode, isLibrary, isModuleLevel).Scopes;
     }
 
-    private sealed record ScriptFacts(IReadOnlyDictionary<string, PeriodScope> Scopes, IReadOnlyList<string> SourceTemplates);
+    private sealed record ScriptFacts(
+        IReadOnlyDictionary<string, PeriodScope> Scopes, IReadOnlyList<string> SourceTemplates, IReadOnlyList<string> ReferenceStreams);
 
     /// <summary>Скільки розборів тримати; понад — кеш скидається цілком.</summary>
     internal const int MaxFacts = 1024;
@@ -46,8 +47,8 @@ public static class ScriptRegistryScopeReader
         // синтаксична відмова (Script == null) лишає читання без обсягу.
         var compilation = ScriptCompiler.Compile(scriptText, new ScriptCompileOptions(numericMode, isLibrary, IsModuleLevel: isModuleLevel));
         facts = compilation.Script is { } script
-            ? new ScriptFacts(ScriptRegistryScopes.Collect(script), script.SourceTemplates)
-            : new ScriptFacts(new Dictionary<string, PeriodScope>(), []);
+            ? new ScriptFacts(ScriptRegistryScopes.Collect(script), script.SourceTemplates, script.ReferenceStreams)
+            : new ScriptFacts(new Dictionary<string, PeriodScope>(), [], []);
         Known.Set(key, facts);
         return facts;
     }
@@ -64,6 +65,19 @@ public static class ScriptRegistryScopeReader
     {
         ArgumentNullException.ThrowIfNull(scriptText);
         return Facts(scriptText, numericMode, isLibrary, isModuleLevel).SourceTemplates;
+    }
 
+    /// <summary>
+    /// ✎ calc-pi-2b (item 7): коди довідкових потоків, які скрипт читає (<c>STREAMVALUE("…", …)</c>, літерал першого аргументу —
+    /// <c>CompiledScript.ReferenceStreams</c>); не компілюється → порожньо.
+    /// </summary>
+    /// <param name="scriptText">Текст скрипта версії.</param>
+    /// <param name="numericMode">Числовий режим версії.</param>
+    /// <param name="isLibrary">Методологія — бібліотека.</param>
+    /// <param name="isModuleLevel">Версія рівня <c>Module</c>.</param>
+    public static IReadOnlyList<string> ReferenceStreams(string scriptText, NumericMode numericMode, bool isLibrary, bool isModuleLevel)
+    {
+        ArgumentNullException.ThrowIfNull(scriptText);
+        return Facts(scriptText, numericMode, isLibrary, isModuleLevel).ReferenceStreams;
     }
 }
