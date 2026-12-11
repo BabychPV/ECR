@@ -37116,13 +37116,13 @@ export interface components {
             id: number;
             /** @description Активний. */
             isActive: boolean;
-            /** @description Код методології. */
+            /** @description Код методології; порожньо — немає. */
             methodologyCode: string;
             /**
              * Format: int32
-             * @description Методологія.
+             * @description Методологія; ✎ calc-pi-2b `null` — довідковий потік (без розрахунку).
              */
-            methodologyId: number;
+            methodologyId: null | number;
             /** @description Назва. */
             name: string;
         };
@@ -37205,7 +37205,7 @@ export interface components {
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
-            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results. */
+            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
             step: string;
         };
         /** @description Звʼязок із проєктом. */
@@ -37319,9 +37319,9 @@ export interface components {
             keyColumns: string[];
             /**
              * Format: int32
-             * @description Методологія за замовчуванням.
+             * @description Методологія за замовчуванням; ✎ calc-pi-2b (AC-L) `null` — довідковий потік (рядки без розрахунку) або методологія лише з правил рядка.
              */
-            methodologyId: number;
+            methodologyId: null | number;
             /** @description Колонка водяного знаку. */
             modifiedColumn: null | string;
             /** @description Назва. */
@@ -40204,7 +40204,7 @@ export interface components {
              * Format: int32
              * @description Методологія потоку.
              */
-            methodologyId: number;
+            methodologyId: null | number;
             /** @description Назва потоку. */
             name: string;
             /** @description Тип дозволу потоку (для приєднання шапки дозволу за `_PermitId`); `null` — не задано. */

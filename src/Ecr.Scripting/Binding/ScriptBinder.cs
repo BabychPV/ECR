@@ -62,6 +62,9 @@ internal sealed class ScriptBinder
 
     /// <summary>✎ hse400-direct-ref P2 (AC-14): усі виклики <c>DOCVALUE</c> (опущені у вирази) — для перевірки публікації.</summary>
     private readonly List<AstNode> sourceCalls = [];
+
+    /// <summary>✎ calc-pi-2b: довідкові потоки з літералів першого аргументу <c>STREAMVALUE</c>.</summary>
+    private readonly List<string> referenceStreams = [];
     private readonly List<UnitUse> units = [];
     private readonly List<MemberInfo> members = [];
     private readonly List<AggregateInfo> aggregates = [];
@@ -342,6 +345,7 @@ internal sealed class ScriptBinder
             Aggregates = aggregates,
             SourceTemplates = sourceTemplates,
             SourceCalls = sourceCalls,
+            ReferenceStreams = referenceStreams,
         };
     }
 
@@ -1383,6 +1387,26 @@ internal sealed class ScriptBinder
             var sourceCall = At(new FunctionNode(name, args), call.Span);
             sourceCalls.Add(sourceCall);
             return sourceCall;
+        }
+        else if (name == ReferenceStreamForms.Name)
+        {
+            // ✎ calc-pi-2b: 3 + пари «колонка ключа — значення»; непарний хвіст — та сама помилка кількості аргументів.
+            if (!ReferenceStreamForms.IsValidArgumentCount(args.Count)
+                && args.Count >= signature.MinArgs
+                && (signature.MaxArgs is not { } most || args.Count <= most))
+            {
+                Report(ScriptDiagnosticCodes.ArgumentCount, call.NameSpan,
+                    $"Function '{name}' takes 3 arguments plus key column/value pairs, got {args.Count}.",
+                    ("name", name), ("expected", "3+2k"), ("actual", args.Count.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            // Модуль скрипта готує рядки лише цих потоків (літерал першого аргументу).
+            if (call.Args.Count > 0
+                && call.Args[0] is StringExpr stream
+                && !referenceStreams.Contains(stream.Value, StringComparer.OrdinalIgnoreCase))
+            {
+                referenceStreams.Add(stream.Value);
+            }
         }
 
         return At(new FunctionNode(name, args), call.Span);

@@ -46,7 +46,7 @@ public sealed class CalcSubject : Entity<int>
         string sourceQuery,
         string rowKeyColumns,
         string? dateColumn,
-        int methodologyId,
+        int? methodologyId,
         CalcSubjectGrain grain,
         int? sourceProjectId = null,
         CalcSubjectStreamSettings? stream = null)
@@ -91,8 +91,14 @@ public sealed class CalcSubject : Entity<int>
     /// <summary>Колонка дати рядка (версія методології, <c>registry as of</c>); <c>null</c> — кінець періоду.</summary>
     public string? DateColumn { get; private set; }
 
-    /// <summary>Методологія, версія якої рахує рядок.</summary>
-    public int MethodologyId { get; private set; }
+    /// <summary>
+    /// Методологія, версія якої рахує рядок. ✎ calc-pi-2b (AC-L): <c>null</c> — лише в потоку: довідковий потік (рядки без
+    /// розрахунку, напр. ліміти дозволу), який методології читають функцією <c>STREAMVALUE</c>.
+    /// </summary>
+    public int? MethodologyId { get; private set; }
+
+    /// <summary>✎ calc-pi-2b (AC-L): довідковий потік — рядки синхронізуються, але не рахуються (немає методології).</summary>
+    public bool IsReference => SourceEntityId is not null && MethodologyId is null;
 
     /// <summary>Зернистість рядка.</summary>
     public CalcSubjectGrain Grain { get; private set; }
@@ -166,7 +172,7 @@ public sealed class CalcSubject : Entity<int>
     /// <param name="sourceProjectId">Проєкт <c>DOCVALUE</c>.</param>
     /// <param name="isActive">Активний.</param>
     public void Update(
-        string name, int dataSourceId, string? sourceQuery, string rowKeyColumns, string? dateColumn, int methodologyId,
+        string name, int dataSourceId, string? sourceQuery, string rowKeyColumns, string? dateColumn, int? methodologyId,
         CalcSubjectGrain grain, int? sourceProjectId, bool isActive)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -246,6 +252,11 @@ public sealed class CalcSubject : Entity<int>
 
     private void EnsureQuery()
     {
+        if (SourceEntityId is null && MethodologyId is null)
+        {
+            throw new ArgumentException("Суб'єкт без сутності джерела потребує методології.", nameof(MethodologyId));
+        }
+
         if (SourceEntityId is null && string.IsNullOrWhiteSpace(SourceQuery))
         {
             throw new ArgumentException("Суб'єкт без сутності джерела потребує запиту рядків.", nameof(SourceQuery));

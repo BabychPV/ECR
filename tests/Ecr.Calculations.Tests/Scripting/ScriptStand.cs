@@ -122,6 +122,9 @@ internal sealed class ScriptStand
     /// <summary>✎ hse400-direct-ref P1: читач документа-джерела свого проєкту для <c>DOCVALUE</c>; <c>null</c> — немає.</summary>
     public ISourceDocumentValues? SourceDocuments { get; set; }
 
+    /// <summary>✎ calc-pi-2b: збережені рядки довідкових потоків для <c>STREAMVALUE</c>; <c>null</c> — сховища немає.</summary>
+    public ICalcSubjectReferenceRows? ReferenceRows { get; set; }
+
     public IReadOnlyList<StandTable> Tables => _tables;
 
     public StandTable Main => _tables[0];
@@ -323,7 +326,8 @@ internal sealed class ScriptStand
             registryLoader: RegistryLoader,
             scriptStore: null,
             limits: Limits,
-            sourceDocuments: SourceDocuments);
+            sourceDocuments: SourceDocuments,
+            referenceRows: ReferenceRows);
     }
 
     /// <summary>

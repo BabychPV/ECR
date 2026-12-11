@@ -161,7 +161,8 @@ public static class DependencyInjection
         services.AddScoped<ITemplatePackageDraftWriter, TemplatePackageDraftWriter>(); // пакет шаблону (запис чернетки)
         services.AddScoped<IReportDatasetStore, ReportDatasetStore>(); // звітні набори: описи
         services.AddScoped<IDataLineageReader, DataLineageReader>(); // PI-FLOW-B (D-600): збір у графі й ланцюг колонки
-        services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>(); // звітні набори: вʼюхи rpt.ds_*
+        services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>();
+        services.AddScoped<ICalcSubjectViewGenerator, Reporting.CalcSubjectViewGenerator>(); // ✎ calc-pi-2b: вʼюхи потоків rpt.cs_* // звітні набори: вʼюхи rpt.ds_*
         services.AddSingleton<ITemplateImportFaultProbe, NoTemplateImportFault>(); // шов тесту атомарності імпорту
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
@@ -260,6 +261,7 @@ public static class DependencyInjection
         services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
         services.AddScoped<ICalcSubjectRowSource>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
         services.AddScoped<ICalcSubjectStreamAdminStore, CalcSubjectStreamAdminStore>();
+        services.AddScoped<ICalcSubjectReferenceRows, CalcSubjectReferenceRowStore>(); // ✎ calc-pi-2b: STREAMVALUE
         services.AddScoped<IScriptRuntimeStore, ScriptRuntimeStore>();
         services.AddScoped<IScriptMigrationStore, ScriptMigrationStore>();
         services.AddScoped<IVersionSourceReader, VersionSourceReader>();

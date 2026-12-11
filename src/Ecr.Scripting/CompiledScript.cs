@@ -272,4 +272,10 @@ public sealed class CompiledScript
     /// перевіряє шаблон, таблицю й рядок так само, як у формулах шаблону.
     /// </summary>
     public IReadOnlyList<Ecr.Expressions.Ast.AstNode> SourceCalls { get; internal init; } = [];
+
+    /// <summary>
+    /// ✎ calc-pi-2b: довідкові потоки з літералів <c>STREAMVALUE("код", …)</c> — для них модуль скрипта готує збережені
+    /// рядки до кінця періоду прогону; порожньо — скрипт потоків не читає.
+    /// </summary>
+    public IReadOnlyList<string> ReferenceStreams { get; internal init; } = [];
 }

@@ -236,7 +236,7 @@ public sealed record DatasetSourceSchema(
 /// <param name="MethodologyId">Методологія потоку.</param>
 /// <param name="MethodologyCode">Код методології.</param>
 public sealed record DatasetCalcSubject(
-    string Code, string Name, bool IsActive, string? PermitTypeCode, int MethodologyId, string? MethodologyCode);
+    string Code, string Name, bool IsActive, string? PermitTypeCode, int? MethodologyId, string? MethodologyCode);
 
 /// <summary>Колонка вʼюхи потоку за конфігурацією (<c>calc.CalcSubjectViewColumn</c>) — для ланцюга й покриття.</summary>
 /// <param name="ColumnName">Імʼя колонки вʼюхи.</param>

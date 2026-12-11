@@ -116,6 +116,12 @@ public static class MethodologyFunctions
             return Evaluation.SourceDocumentForms.Invoke(args, context);
         }
 
+        // ✎ calc-pi-2b: помилку, null і кількість аргументів STREAMVALUE розбирає сам (null потоку — «немає даних»).
+        if (string.Equals(name, Evaluation.ReferenceStreamForms.Name, StringComparison.Ordinal))
+        {
+            return Evaluation.ReferenceStreamForms.Invoke(args, context);
+        }
+
         if (Propagate(args) is { } propagated)
         {
             return propagated;

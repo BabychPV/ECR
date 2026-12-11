@@ -184,14 +184,38 @@ public sealed class CalcSubjectSyncHandlerTests
 
         Assert.Equal(202601, written!.Upserts.Single(u => u.RowKey == "E1").PeriodKey);
         Assert.Equal(202602, written.Upserts.Single(u => u.RowKey == "E2").PeriodKey); // бачать обидва — пояс меншого Id
+
+        // ✎ огляд #1112 №4: місцевий день рядка (за ним — вікно дозволу) — той самий пояс, що й період.
+        Assert.Equal(new DateTime(2026, 1, 31), written.Upserts.Single(u => u.RowKey == "E1").LocalDate);
+        Assert.Equal(new DateTime(2026, 2, 1), written.Upserts.Single(u => u.RowKey == "E2").LocalDate);
+    }
+
+    /// <summary>
+    /// ✎ calc-pi-2b (AC-L): довідковий потік (без методології й правил рядка) не рахується — синк пише рядки, а брудні періоди
+    /// лише знімає, без постановки прогону (прогін однаково відмовив би 0409).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Довідковий_потік_пише_рядки_і_знімає_брудні_періоди_без_постановки_прогону()
+    {
+        var (handler, store, source, jobs) = Create(subject: Subject with { MethodologyId = null });
+        source.Ids = ["E1"];
+        source.Rows = [["E1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc), null, 1m]];
+
+        var result = await handler.SyncAsync(SubjectId, 7, default);
+
+        Assert.Empty(result.EnqueuedPeriods);
+        await store.Received(1).CommitSyncAsync(Arg.Is<CalcSubjectSyncWrite>(w => w.Upserts.Count == 1), Arg.Any<CancellationToken>());
+        await store.Received(1).ClearDirtyPeriodsAsync(SubjectId, Arg.Is<IReadOnlyList<int>>(p => p.Count == 1 && p[0] == 202603), Arg.Any<CancellationToken>());
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
     }
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
-        IReadOnlyList<CalcSubjectProjectLink>? links = null)
+        IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null)
     {
         var store = Substitute.For<ICalcSubjectSyncStore>();
         store.FindStreamAsync(SubjectId, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectStreamConfig(Subject, "View_A", Stream, [], links ?? [Project2026]));
+            .Returns(new CalcSubjectStreamConfig(subject ?? Subject, "View_A", Stream, [], links ?? [Project2026]));
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns([]);
         store.ApprovedPeriodsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
         store.CommitSyncAsync(Arg.Any<CalcSubjectSyncWrite>(), Arg.Any<CancellationToken>())

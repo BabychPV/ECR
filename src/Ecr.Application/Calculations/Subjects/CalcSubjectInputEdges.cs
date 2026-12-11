@@ -14,9 +14,8 @@ public enum CalcSubjectEdgeKind : byte
     SourceDocument = 2,
 
     /// <summary>
-    /// Зарезервовано: опорний потік (функція скрипта читання іншого потоку). Ребро цього виду дасть
-    /// <see cref="CalcSubjectInputEdges.FromScript"/>, щойно компілятор скриптів знатиме коди потоків виклику; відбиток
-    /// даних — окрема частина штампа (<see cref="CalcSubjectInputStamp"/>), як для двох видів вище.
+    /// ✎ calc-pi-2b (item 7): довідковий потік (<c>STREAMVALUE("код", …)</c>): код потоку. Відбиток рядків — окрема частина
+    /// штампа (<see cref="CalcSubjectInputStamp"/>): рядки потоку з часом до кінця місяця періоду (те, що бачить as-of читання).
     /// </summary>
     ReferenceStream = 3,
 }
@@ -38,7 +37,7 @@ public sealed record CalcSubjectInputEdge(CalcSubjectEdgeKind Kind, string Code)
 /// </remarks>
 public static class CalcSubjectInputEdges
 {
-    /// <summary>Ребра скрипта версії: довідники й шаблони-джерела (без повторів, без регістру), впорядковані.</summary>
+    /// <summary>Ребра скрипта версії: довідники, шаблони-джерела й довідкові потоки (без повторів, без регістру), впорядковані.</summary>
     /// <param name="scriptText">Текст скрипта.</param>
     /// <param name="numericMode">Числовий режим версії.</param>
     /// <param name="isLibrary">Методологія — бібліотека.</param>
@@ -51,9 +50,10 @@ public static class CalcSubjectInputEdges
 
         var registries = ScriptRegistryScopeReader.Read(scriptText, numericMode, isLibrary, isModuleLevel).Keys;
         var sources = ScriptRegistryScopeReader.SourceTemplates(scriptText, numericMode, isLibrary, isModuleLevel);
+        var streams = ScriptRegistryScopeReader.ReferenceStreams(scriptText, numericMode, isLibrary, isModuleLevel);
 
-        // Розширення: опорні потоки (CalcSubjectEdgeKind.ReferenceStream) додаються тут третім джерелом кодів — з того самого
-        // скомпільованого скрипта, — а їхній відбиток рахує сховище штампів поруч із довідниками й документами-джерелами.
+        // Довідкові потоки (STREAMVALUE) — третє джерело кодів з того самого скомпільованого скрипта; їхній відбиток рахує
+        // сховище штампів поруч із довідниками й документами-джерелами.
         return
         [
             .. registries
@@ -64,6 +64,10 @@ public static class CalcSubjectInputEdges
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .Select(code => new CalcSubjectInputEdge(CalcSubjectEdgeKind.SourceDocument, code)),
+            .. streams
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .Select(code => new CalcSubjectInputEdge(CalcSubjectEdgeKind.ReferenceStream, code)),
         ];
     }
 }

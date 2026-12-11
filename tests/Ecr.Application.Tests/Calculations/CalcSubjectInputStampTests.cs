@@ -97,6 +97,35 @@ public sealed class CalcSubjectInputStampTests
         Assert.Equal(2, edges.Count);
     }
 
+    /// <summary>
+    /// ✎ calc-pi-2b (item 7): <c>STREAMVALUE</c> дає ребро <see cref="CalcSubjectEdgeKind.ReferenceStream"/>; у штамп місяця
+    /// йдуть лише рядки потоку з часом до кінця місяця (as-of читання), а без потоків штамп той самий, що й до гілки.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "CALC-PI-AC-L")]
+    public void Довідковий_потік_дає_ребро_і_входить_у_штамп_лише_до_кінця_місяця()
+    {
+        const string script = """
+            rows from FLERT;
+            var lim = STREAMVALUE("TOX_LIMIT_X", "Limit", period.End, "Train", row.Train);
+            output Y: kg = row.Volume * lim;
+            """;
+        Assert.Equal(
+            [new CalcSubjectInputEdge(CalcSubjectEdgeKind.ReferenceStream, "TOX_LIMIT_X")],
+            CalcSubjectInputEdges.FromScript(script, NumericMode.Strict, isLibrary: false, isModuleLevel: false));
+
+        var may = new CalcSubjectReferenceRowFact("TOX_LIMIT_X", "A", new DateTime(2097, 5, 31, 23, 0, 0), new DateTime(2097, 5, 31, 23, 0, 0), "h1", default);
+        var june = may with { RowKey = "B", Time = new DateTime(2097, 6, 1), SourceTime = new DateTime(2097, 6, 1) };
+        var none = CalcSubjectInputStamp.Compute(May, [], [], []);
+        Assert.Equal(none, CalcSubjectInputStamp.Compute(May, [], [], [], []));
+        Assert.NotEqual(none, CalcSubjectInputStamp.Compute(May, [], [], [], [may]));
+        Assert.Equal(CalcSubjectInputStamp.Compute(May, [], [], [], [may]), CalcSubjectInputStamp.Compute(May, [], [], [], [may, june]));
+        Assert.NotEqual(
+            CalcSubjectInputStamp.Compute(May, [], [], [], [may]),
+            CalcSubjectInputStamp.Compute(May, [], [], [], [may with { ValuesHash = "h2" }]));
+    }
+
     /// <summary>✎ огляд #1111 №1: остання зміна — лише записів, чинних у місяці, і документів року періоду.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

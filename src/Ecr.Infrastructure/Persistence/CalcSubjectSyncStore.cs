@@ -166,7 +166,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
                         existing[row.RowKey] = entity;
                     }
 
-                    entity.Set(row.EventId, row.SourceTime, row.PeriodKey, row.RowDate, row.ModifiedAt, row.ValuesJson, row.ValuesHash, write.UtcNow);
+                    entity.Set(row.EventId, row.SourceTime, row.PeriodKey, row.RowDate, row.ModifiedAt, row.ValuesJson, row.ValuesHash, write.UtcNow, row.LocalDate);
                 }
 
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);

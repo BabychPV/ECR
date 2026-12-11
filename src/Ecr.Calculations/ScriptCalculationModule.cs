@@ -69,7 +69,8 @@ public sealed class ScriptCalculationModule(
     IScriptRuntimeStore? scriptStore = null,
     CalculationLimits? limits = null,
     IMonthColumnRouter? monthRouter = null,
-    ISourceDocumentValues? sourceDocuments = null) : ICalculationModule
+    ISourceDocumentValues? sourceDocuments = null,
+    ICalcSubjectReferenceRows? referenceRows = null) : ICalculationModule
 {
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
@@ -191,6 +192,10 @@ public sealed class ScriptCalculationModule(
                     sourceDocuments, documentId, sourceTemplates, period.Year, ct)
                 .ConfigureAwait(false);
 
+        // ✎ calc-pi-2b: STREAMVALUE — рядки довідкових потоків із літералів скрипта й бібліотек до кінця періоду (останній
+        // день включно). Скрипт без STREAMVALUE чи без сховища потоків — нуль звернень (STREAMVALUE дає null).
+        var referenceStreams = await ReferenceStreamsAsync(program, period, ct).ConfigureAwait(false);
+
         var runtime = new ScriptRuntime(
             program,
             new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter),
@@ -223,7 +228,34 @@ public sealed class ScriptCalculationModule(
             script,
             substanceIds,
             runtime,
-            SourceDocuments: sourceValues);
+            SourceDocuments: sourceValues)
+        {
+            ReferenceStreams = referenceStreams,
+        };
+    }
+
+    /// <summary>
+    /// ✎ calc-pi-2b: довідкові потоки прив'язки — коди з <c>CompiledScript.ReferenceStreams</c> скрипта й бібліотек, рядки з
+    /// часом до кінця періоду. ✎ P4: у задачі перерахунку — раз на (потоки, кінець періоду).
+    /// </summary>
+    private async Task<IReferenceStreamLookup?> ReferenceStreamsAsync(
+        LoadedProgram program, Ecr.Expressions.PeriodContext period, CancellationToken ct)
+    {
+        string[] codes = [.. ScriptRuntime.AllScripts(program)
+            .SelectMany(s => s.ReferenceStreams)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
+        if (codes.Length == 0 || referenceRows is null)
+        {
+            return null;
+        }
+
+        var until = period.End.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        return await JobCachedAsync<IReferenceStreamLookup>(
+                Key("referenceStreams", string.Join(',', codes).ToUpperInvariant(), until.ToString("O", CultureInfo.InvariantCulture)),
+                async () => PreparedReferenceStreams.Build(
+                    codes, await referenceRows.ReadAsync(codes, until, ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -21,6 +21,9 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
             // ✎ integ-calc-pi-1: потік — сутність джерела разом із колонкою ID події.
             t.HasCheckConstraint("CK_CalcSubject_Stream", "[SourceEntityId] IS NULL OR [EventIdColumn] IS NOT NULL");
             t.HasCheckConstraint("CK_CalcSubject_UnpackKind", "[UnpackKind] IN (0, 1)");
+
+            // ✎ calc-pi-2b (AC-L): без методології — лише потік (довідковий: рядки без розрахунку).
+            t.HasCheckConstraint("CK_CalcSubject_Methodology", "[MethodologyId] IS NOT NULL OR [SourceEntityId] IS NOT NULL");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(CalcSubject.MaxCodeLength).IsRequired();
@@ -151,6 +154,7 @@ public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.RowDate).HasColumnType("datetime2(3)");
         builder.Property(x => x.ModifiedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.SyncedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.LocalDate).HasColumnType("date");
         builder.Property(x => x.ValuesJson).HasColumnType("nvarchar(max)").IsRequired();
         builder.Property(x => x.ValuesHash).HasMaxLength(64).IsUnicode(false).IsRequired();
         builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectSourceRow_Period");

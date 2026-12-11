@@ -76,6 +76,10 @@ public sealed class MethodologyEvaluationContext(
     /// <remarks>✎ hse400-direct-ref P1: значення документа-джерела проєкту документа прив'язки (<c>DOCVALUE</c>).</remarks>
     public ISourceDocumentLookup? SourceDocuments { get; init; }
 
+    /// <inheritdoc />
+    /// <remarks>✎ calc-pi-2b: довідкові потоки прив'язки для <c>STREAMVALUE</c>; <c>null</c> — не готувались.</remarks>
+    public IReferenceStreamLookup? ReferenceStreams { get; init; }
+
     /// <summary>Записує результат формули, доступний далі як <c>!Code</c>.</summary>
     /// <param name="code">Код формули.</param>
     /// <param name="value">Обчислене значення.</param>

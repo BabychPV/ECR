@@ -1,0 +1,78 @@
+{
+  "fictional": true,
+  "comment": "FICTIONAL example stream catalog for CI and the format reference. The real catalog (customer views, locations, permit flags, query overrides) lives outside git, like flert-subjects.json (human 10.12).",
+  "streams": [
+    {
+      "code": "EX_EVENTS",
+      "name": "Example: flaring events",
+      "dataSource": "EX_PI",
+      "sourceEntity": "Example_Events_V",
+      "methodology": "EX_EVENTS_M",
+      "grain": "Event",
+      "keyColumns": ["EFID"],
+      "dateColumn": "StartTime",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "StartTime",
+      "scheduleCron": null,
+      "permitFormColumn": "Category",
+      "permitTypeCode": "PRM_EX",
+      "permitRules": [
+        { "op": "StartsWith", "value": "North", "flag": "Form_N" },
+        { "op": "StartsWith", "value": "South", "flag": "Form_S" }
+      ],
+      "viewColumns": [
+        { "kind": "Input", "source": "Category", "dataType": "Text" },
+        { "kind": "Input", "source": "StartTime", "dataType": "Date" },
+        { "kind": "Input", "source": "Total", "name": "Volume", "dataType": "Number" },
+        { "kind": "Output", "source": "E_CO2", "dataType": "Number" },
+        { "kind": "Permit", "source": "PermitNumber", "name": "Permit", "dataType": "Text" }
+      ],
+      "query": "SELECT ID AS EFID, Location AS Category, StartTime, Modified, AdjustedV AS Total FROM [Example].[Category].[Example_Events_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+    },
+    {
+      "code": "EX_UNITS",
+      "name": "Example: unit sheet rows packed in slots",
+      "dataSource": "EX_PI",
+      "sourceEntity": "Example_Units_V",
+      "methodology": "EX_EVENTS_M",
+      "grain": "Day",
+      "keyColumns": ["EFID", "Unit"],
+      "dateColumn": "Date",
+      "eventIdColumn": "EFID",
+      "modifiedColumn": "Modified",
+      "rangeColumn": "Time",
+      "permitFormColumn": null,
+      "permitTypeCode": "PRM_EX",
+      "unpack": { "kind": "SplitSlots", "columnPattern": "A*", "separator": ";", "dropWithoutSeparator": true, "keySlots": "Unit" },
+      "slots": [
+        { "name": "Unit", "dataType": "Text" },
+        { "name": "Date", "dataType": "Date" },
+        { "name": "Volume", "dataType": "Number" }
+      ],
+      "permitRules": [ { "op": "Any", "value": null, "flag": "Form_U" } ],
+      "viewColumns": [
+        { "kind": "Input", "source": "Unit", "dataType": "Text" },
+        { "kind": "Input", "source": "Volume", "dataType": "Number" },
+        { "kind": "Service", "source": "RowDate", "name": "Day", "dataType": "Date" }
+      ]
+    },
+    {
+      "code": "EX_LIMITS",
+      "name": "Example: reference limits (no methodology)",
+      "dataSource": "EX_PI",
+      "sourceEntity": "Example_Limits_V",
+      "methodology": null,
+      "grain": "Event",
+      "keyColumns": ["Name"],
+      "dateColumn": "Time",
+      "eventIdColumn": "Name",
+      "modifiedColumn": null,
+      "rangeColumn": "Time",
+      "viewColumns": [
+        { "kind": "Input", "source": "Train", "dataType": "Text" },
+        { "kind": "Input", "source": "Total", "dataType": "Number" }
+      ]
+    }
+  ]
+}
