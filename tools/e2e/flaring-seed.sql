@@ -42,8 +42,10 @@ DECLARE @subject int = SCOPE_IDENTITY();
 DECLARE @fresh nvarchar(64) = LOWER(CONVERT(varchar(64), HASHBYTES('SHA2_256', ''), 2));
 
 -- ✎ integ-calc-pi-4 (після #1111): штамп старого формату без змін входів після прогону — «вихідна точка», а не «склад змінено».
--- Для позначки «склад змінено після погодження» штамп має бути поточного формату (префікс s2) і відрізнятися від чинного.
-DECLARE @stale nvarchar(64) = N's2-e2e-stale';
+-- ✎ fx-e2e-b63 (після #1115, CalcSubjectInputStamp): поточний формат — s3 і РІВНО 64 символи (s3 + 12 «момент затвердження» +
+-- 4 «кількість частин» + 46 значень). Короткий 's2-e2e-stale' тепер «невідомий формат» (Legacy): входів після прогону не змінено
+-- — прохід ставить вихідну точку, позначки немає. «Склад змінено» = той самий формат, ІНША частина значень.
+DECLARE @stale nvarchar(64) = N's3' + REPLICATE(N'0', 16) + REPLICATE(N'e', 46);
 
 DECLARE @open bigint, @approved bigint;
 INSERT INTO calc.CalculationRun (PeriodKey, TriggeredByUserId, Status, StartedAt, FinishedAt, CalcSubjectId)
