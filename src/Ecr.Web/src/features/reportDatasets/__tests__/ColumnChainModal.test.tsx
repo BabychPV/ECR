@@ -79,4 +79,26 @@ describe('PI-FLOW-B: ColumnChainModal', () => {
     expect(constant?.textContent).toContain('0');
     expect(constant?.querySelector('[data-chain-column]')).toBeNull();
   });
+
+  // integ-calc-pi-3 AC-4: гілка джерела «Зовнішній розрахунок» — потік, його методологія і звідки колонка вʼюхи потоку.
+  it('гілка потоку розрахунку: потік, методологія і вид колонки вʼюхи', async () => {
+    fetchMock.mockResolvedValue({
+      ...chain,
+      branches: [
+        {
+          sourceOrdinal: 1, label: null, templateCode: '', sheetCode: '', tableCode: '', mapKind: 'column', value: null, joinKind: null, columns: [],
+          calcSubject: {
+            code: 'FLARE300', name: 'Flares 300', found: true, isActive: true, methodologyId: 7, methodologyCode: 'FLR',
+            columnName: 'CO2', columnKind: 'Output', sourceName: 'co2_t',
+          },
+        },
+      ],
+    });
+    render(<Modal />);
+
+    const branch = await screen.findByText((_, el) => el?.getAttribute('data-chain-calc') === 'FLARE300');
+    expect(branch.textContent).toContain('FLARE300');
+    expect(branch.textContent).toContain('FLR');
+    expect(branch.querySelector('[data-chain-column="CO2"]')?.textContent).toContain('co2_t');
+  });
 });

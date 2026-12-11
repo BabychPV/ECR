@@ -8,17 +8,62 @@ import { templatesListQuery, templateVersionsQuery } from '@/features/templates/
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
-import type { DatasetSourceShape } from './draftModel';
+import { calcSubjectsQuery } from './api';
+import { calcSubjectRef, type DatasetSourceShape, type SourceRef } from './draftModel';
 
-/** Незавершений вибір таблиці джерела: кожен наступний рівень скидається зміною попереднього. */
+/**
+ * Незавершений вибір джерела: кожен наступний рівень скидається зміною попереднього. Форма `CalcSubject` («Зовнішній
+ * розрахунок») замість таблиці шаблону обирає потік розрахунку (`calcSubjectCode`, тип дозволу потоку — `calcPermitType`).
+ */
 export interface SourcePick {
   readonly templateCode: string | null;
   readonly sheetCode: string | null;
   readonly tableCode: string | null;
   readonly shape: DatasetSourceShape;
+  readonly calcSubjectCode?: string | null;
+  readonly calcPermitType?: string | null;
 }
 
 export const EmptySourcePick: SourcePick = { templateCode: null, sheetCode: null, tableCode: null, shape: 'Wide' };
+
+/** Готове посилання на джерело або `null`, поки вибір не завершено. */
+export function pickRef(pick: SourcePick): SourceRef | null {
+  if (pick.shape === 'CalcSubject') {
+    return pick.calcSubjectCode !== null && pick.calcSubjectCode !== undefined && pick.calcSubjectCode.length > 0
+      ? calcSubjectRef(pick.calcSubjectCode)
+      : null;
+  }
+
+  return pick.templateCode !== null && pick.sheetCode !== null && pick.tableCode !== null
+    ? { templateCode: pick.templateCode, sheetCode: pick.sheetCode, tableCode: pick.tableCode, shape: pick.shape }
+    : null;
+}
+
+/** Підписи полів, яких ще не вибрано (для «Ще потрібно»). */
+export function pickMissing(pick: SourcePick): string[] {
+  if (pick.shape === 'CalcSubject') {
+    return pick.calcSubjectCode === null || pick.calcSubjectCode === undefined || pick.calcSubjectCode.length === 0
+      ? [t('reportDatasets.pick.calcSubject')]
+      : [];
+  }
+
+  const needed: string[] = [];
+  if (pick.templateCode === null) {
+    needed.push(t('reportDatasets.pick.template'));
+  }
+
+  if (pick.sheetCode === null) {
+    needed.push(t('reportDatasets.pick.sheet'));
+  }
+
+  if (pick.tableCode === null) {
+    needed.push(t('reportDatasets.pick.table'));
+  }
+
+  return needed;
+}
+
+const SHAPES: readonly DatasetSourceShape[] = ['Wide', 'MonthRows', 'PermitFact', 'CalcSubject'];
 
 function nameWithCode(name: string, code: string): string {
   return name.length > 0 && name !== code ? `${name} (${code})` : code;
@@ -34,8 +79,51 @@ function loadError(cause: unknown): string | undefined {
 }
 
 /**
- * Вибір таблиці шаблону для джерела набору: шаблон → аркуш → таблиця → форма рядків. Аркуші й таблиці беруться з
- * останньої опублікованої версії шаблону: вʼюху таблиці (`rpt.tbl_…`) має лише опублікована. Потребує `Template.View`.
+ * Вибір потоку розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): перелік потоків із кодом і назвою;
+ * вимкнені — з позначкою (перевірка опису не пропустить їх до публікації).
+ */
+function CalcSubjectPicker({
+  value,
+  onChange,
+}: {
+  readonly value: SourcePick;
+  readonly onChange: (next: SourcePick) => void;
+}): JSX.Element {
+  const subjects = useQuery(calcSubjectsQuery);
+  const items = subjects.data ?? [];
+  return (
+    <Select
+      label={t('reportDatasets.pick.calcSubject')}
+      description={t('reportDatasets.pick.calcSubjectHint')}
+      inputWrapperOrder={['label', 'input', 'description', 'error']}
+      searchable
+      nothingFoundMessage={t('reportDatasets.pick.nothingFound')}
+      data={items.map((item) => ({
+        value: item.code,
+        label: item.isActive
+          ? nameWithCode(item.name, item.code)
+          : t('reportDatasets.pick.calcSubjectInactive', { name: nameWithCode(item.name, item.code) }),
+      }))}
+      value={value.calcSubjectCode ?? null}
+      error={
+        loadError(subjects.error) ??
+        (subjects.data !== undefined && items.length === 0 ? t('reportDatasets.pick.calcSubjectNone') : undefined)
+      }
+      onChange={(code) =>
+        onChange({
+          ...value,
+          calcSubjectCode: code,
+          calcPermitType: items.find((item) => item.code === code)?.permitTypeCode ?? null,
+        })
+      }
+    />
+  );
+}
+
+/**
+ * Вибір джерела набору: форма рядків, далі шаблон → аркуш → таблиця або — для «Зовнішнього розрахунку» — потік
+ * розрахунку. Аркуші й таблиці беруться з останньої опублікованої версії шаблону: вʼюху таблиці (`rpt.tbl_…`) має лише
+ * опублікована. Потребує `Template.View`.
  */
 export function SourceTablePicker({
   value,
@@ -61,6 +149,40 @@ export function SourceTablePicker({
   const sheets = structure.data?.sheets ?? [];
   const sheet = sheets.find((item) => item.code === value.sheetCode);
   const noPublished = template !== undefined && versions.data !== undefined && versionId === null;
+
+  const shapeSelect = (
+    <Select
+      label={t('reportDatasets.pick.shape')}
+      description={t('reportDatasets.pick.shapeHint')}
+      inputWrapperOrder={['label', 'input', 'description', 'error']}
+      allowDeselect={false}
+      data={[
+        { value: 'Wide', label: t('reportDatasets.shape.wide') },
+        { value: 'MonthRows', label: t('reportDatasets.shape.monthRows') },
+        { value: 'PermitFact', label: t('reportDatasets.shape.permitFact') },
+        { value: 'CalcSubject', label: t('reportDatasets.shape.calcSubject') },
+      ]}
+      value={value.shape}
+      onChange={(shape) => {
+        const next = SHAPES.find((item) => item === shape) ?? 'Wide';
+        // Перехід між таблицею шаблону й потоком розрахунку скидає вибір: спільного в них немає.
+        onChange(
+          (next === 'CalcSubject') === (value.shape === 'CalcSubject')
+            ? { ...value, shape: next }
+            : { ...EmptySourcePick, shape: next },
+        );
+      }}
+    />
+  );
+
+  if (value.shape === 'CalcSubject') {
+    return (
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+        <CalcSubjectPicker value={value} onChange={onChange} />
+        {shapeSelect}
+      </SimpleGrid>
+    );
+  }
 
   return (
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
@@ -97,19 +219,7 @@ export function SourceTablePicker({
         value={value.tableCode}
         onChange={(code) => onChange({ ...value, tableCode: code })}
       />
-      <Select
-        label={t('reportDatasets.pick.shape')}
-        description={t('reportDatasets.pick.shapeHint')}
-        inputWrapperOrder={['label', 'input', 'description', 'error']}
-        allowDeselect={false}
-        data={[
-          { value: 'Wide', label: t('reportDatasets.shape.wide') },
-          { value: 'MonthRows', label: t('reportDatasets.shape.monthRows') },
-          { value: 'PermitFact', label: t('reportDatasets.shape.permitFact') },
-        ]}
-        value={value.shape}
-        onChange={(shape) => onChange({ ...value, shape: shape === 'MonthRows' || shape === 'PermitFact' ? shape : 'Wide' })}
-      />
+      {shapeSelect}
     </SimpleGrid>
   );
 }

@@ -43,6 +43,7 @@ public sealed record ColumnChainColumnDto(
 /// <param name="Value">Для <c>constant</c> — значення, для <c>service</c> — службове значення.</param>
 /// <param name="JoinKind">Колонка з приєднаної вʼюхи: вид приєднання (<c>PermitHeader</c>, <c>Registry</c>, …) або <c>null</c>.</param>
 /// <param name="Columns">Колонки таблиці шаблону з родоводом.</param>
+/// <param name="CalcSubject">Джерело «зовнішній розрахунок»: колонка вʼюхи потоку → потік → методологія; інакше <c>null</c>.</param>
 public sealed record ColumnChainBranchDto(
     int SourceOrdinal,
     string? Label,
@@ -52,7 +53,32 @@ public sealed record ColumnChainBranchDto(
     string MapKind,
     string? Value,
     string? JoinKind,
-    IReadOnlyList<ColumnChainColumnDto> Columns);
+    IReadOnlyList<ColumnChainColumnDto> Columns,
+    ColumnChainCalcSubjectDto? CalcSubject = null);
+
+/// <summary>
+/// Ланцюг колонки джерела «зовнішній розрахунок» (integ-calc-pi-3, AC-4): колонка вʼюхи <c>rpt.cs_&lt;Код&gt;</c> → потік
+/// розрахунку → методологія потоку.
+/// </summary>
+/// <param name="Code">Код потоку.</param>
+/// <param name="Name">Назва потоку; <c>null</c> — потоку немає.</param>
+/// <param name="Found">Чи потік існує.</param>
+/// <param name="IsActive">Чи потік діє.</param>
+/// <param name="MethodologyId">Методологія потоку.</param>
+/// <param name="MethodologyCode">Код методології.</param>
+/// <param name="ColumnName">Колонка вʼюхи потоку, з якої гілка бере значення; <c>null</c> — стала, порожня чи службова.</param>
+/// <param name="ColumnKind">Вид колонки за конфігурацією потоку: <c>Input</c>, <c>Output</c>, <c>Permit</c>, <c>Service</c>; <c>null</c> — немає в конфігурації.</param>
+/// <param name="SourceName">Звідки колонка в потоці: поле входу, вихід методології, поле дозволу.</param>
+public sealed record ColumnChainCalcSubjectDto(
+    string Code,
+    string? Name,
+    bool Found,
+    bool IsActive,
+    int? MethodologyId,
+    string? MethodologyCode,
+    string? ColumnName,
+    string? ColumnKind,
+    string? SourceName);
 
 /// <summary>
 /// «Показати ланцюг» колонки звітного набору (PI-FLOW-B, <c>D-600</c>): колонка <c>rpt.ds_*</c> → колонка таблиці шаблону →
@@ -101,6 +127,10 @@ public sealed class ReportDatasetColumnChainHandler(
             : await lineage.ReadColumnsAsync(addresses, ct).ConfigureAwait(false);
         var byAddress = lineages.ToDictionary(l => l.Address);
 
+        // Потоки розрахунку гілок «зовнішній розрахунок»: потік, методологія, вид колонки вʼюхи за конфігурацією.
+        var calcCodes = plan.Where(p => p.Branch.CalcSubject is not null).Select(p => p.Branch.CalcSubject!.Code).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var calc = calcCodes.Count == 0 ? [] : await store.CalcSubjectDetailsAsync(calcCodes, ct).ConfigureAwait(false);
+
         return new ReportDatasetColumnChainDto(
             datasetId,
             column.Code,
@@ -108,7 +138,32 @@ public sealed class ReportDatasetColumnChainHandler(
             [.. plan.Select(p => p.Branch with
             {
                 Columns = [.. p.Addresses.Select(a => byAddress.TryGetValue(a, out var l) ? ToDto(l) : new ColumnChainColumnDto(a.ColumnCode, false, [], []))],
+                CalcSubject = p.Branch.CalcSubject is { } cs ? Resolve(cs, calc) : null,
             })]);
+    }
+
+    /// <summary>Доповнює гілку потоку даними потоку й конфігурацією колонки його вʼюхи.</summary>
+    private static ColumnChainCalcSubjectDto Resolve(ColumnChainCalcSubjectDto branch, IReadOnlyList<DatasetCalcSubjectDetail> subjects)
+    {
+        var detail = subjects.FirstOrDefault(d => string.Equals(d.Subject.Code, branch.Code, StringComparison.OrdinalIgnoreCase));
+        if (detail is null)
+        {
+            return branch;
+        }
+
+        var viewColumn = branch.ColumnName is null
+            ? null
+            : detail.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, branch.ColumnName, StringComparison.OrdinalIgnoreCase));
+        return branch with
+        {
+            Name = detail.Subject.Name,
+            Found = true,
+            IsActive = detail.Subject.IsActive,
+            MethodologyId = detail.Subject.MethodologyId,
+            MethodologyCode = detail.Subject.MethodologyCode,
+            ColumnKind = viewColumn?.Kind,
+            SourceName = viewColumn?.SourceName,
+        };
     }
 
     /// <summary>Гілка плану: каркас відповіді й адреси колонок таблиць, чий родовід треба прочитати.</summary>
@@ -131,6 +186,32 @@ public sealed class ReportDatasetColumnChainHandler(
             var source = spec.Sources[i];
             var map = source.Map.FirstOrDefault(m => string.Equals(m.Key, columnCode, StringComparison.OrdinalIgnoreCase)).Value
                 ?? new DatasetMapSpec(ReportDatasetMapKind.Empty);
+
+            // integ-calc-pi-3: потік розрахунку — не таблиця шаблону; родовід шаблону не читається, ланцюг іде через потік.
+            if (source.Shape == ReportDatasetSourceShape.CalcSubject)
+            {
+                var calcJoinKind = string.IsNullOrWhiteSpace(map.Join)
+                    ? null
+                    : source.Joins?.FirstOrDefault(j => string.Equals(j.Alias, map.Join, StringComparison.OrdinalIgnoreCase))?.Kind.ToString() ?? map.Join;
+                var calcColumn = calcJoinKind is null
+                    ? map.Kind switch
+                    {
+                        ReportDatasetMapKind.Column => map.Column,
+                        ReportDatasetMapKind.FirstNonEmpty => map.Columns?.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)),
+                        _ => null,
+                    }
+                    : null;
+                branches.Add(new PlannedBranch(
+                    new ColumnChainBranchDto(
+                        i + 1, source.Label, string.Empty, string.Empty, string.Empty,
+                        JsonNamingPolicyCamel(map.Kind.ToString()),
+                        map.Kind switch { ReportDatasetMapKind.Constant => map.Value, ReportDatasetMapKind.Service => map.Service, _ => null },
+                        calcJoinKind,
+                        [],
+                        new ColumnChainCalcSubjectDto(source.CalcSubjectCode ?? string.Empty, null, false, false, null, null, calcColumn, null, null)),
+                    []));
+                continue;
+            }
 
             var (sheet, table, joinKind) = (source.SheetCode, source.TableCode, (string?)null);
             if (!string.IsNullOrWhiteSpace(map.Join))

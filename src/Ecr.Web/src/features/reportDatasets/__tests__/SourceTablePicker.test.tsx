@@ -4,19 +4,36 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TestProviders } from '@/test/render';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
-import { EmptySourcePick, SourceTablePicker } from '../SourceTablePicker';
+import { apiFetch } from '@/api/client';
+import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from '../SourceTablePicker';
 
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string) => Catalog[key] ?? `⟦${key}⟧`,
+  t: (key: string, params?: Record<string, unknown>) =>
+    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? `{${name}}`)),
 }));
+
+const Subjects = [
+  { code: 'FLARE300', name: 'Flares 300', isActive: true, permitTypeCode: 'AIR', methodologyId: 7, methodologyCode: 'FLR' },
+  { code: 'OLD', name: 'Old stream', isActive: false, permitTypeCode: null, methodologyId: 7, methodologyCode: 'FLR' },
+];
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
-  apiFetch: vi.fn(() => Promise.resolve({ items: [] })),
+  apiFetch: vi.fn((url: string) => Promise.resolve(url.endsWith('/calc-subjects') ? Subjects : { items: [] })),
 }));
 
 afterEach(cleanup);
+
+function renderPicker(value: SourcePick, onChange: (next: SourcePick) => void): void {
+  render(
+    <TestProviders>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SourceTablePicker value={value} onChange={onChange} />
+      </QueryClientProvider>
+    </TestProviders>,
+  );
+}
 
 describe('SourceTablePicker', () => {
   // Знайдено на стенді: вибір «факт за дозволом» мовчки лишав «Table rows» — обробник знав лише дві форми.
@@ -26,17 +43,53 @@ describe('SourceTablePicker', () => {
   ])('форма рядків «%s» доходить до опису джерела', async (label, shape) => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(
-      <TestProviders>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <SourceTablePicker value={EmptySourcePick} onChange={onChange} />
-        </QueryClientProvider>
-      </TestProviders>,
-    );
+    renderPicker(EmptySourcePick, onChange);
 
     await user.click(screen.getByRole('textbox', { name: 'Row shape' }));
     await user.click(await screen.findByRole('option', { name: label }));
 
     expect(onChange).toHaveBeenCalledWith({ ...EmptySourcePick, shape });
+  });
+
+  // integ-calc-pi-3 AC-5: «Зовнішній розрахунок» замість таблиці шаблону обирає потік розрахунку.
+  it('«External calculation» скидає вибір таблиці шаблону', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderPicker({ templateCode: 'Land', sheetCode: 'S', tableCode: 'T', shape: 'Wide' }, onChange);
+
+    await user.click(screen.getByRole('textbox', { name: 'Row shape' }));
+    await user.click(await screen.findByRole('option', { name: 'External calculation' }));
+
+    expect(onChange).toHaveBeenCalledWith({ ...EmptySourcePick, shape: 'CalcSubject' });
+  });
+
+  it('перелік потоків: код і назва, вимкнений позначено; вибір несе тип дозволу потоку', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderPicker({ ...EmptySourcePick, shape: 'CalcSubject' }, onChange);
+
+    expect(screen.queryByRole('textbox', { name: 'Template' })).toBeNull();
+    await user.click(screen.getByRole('textbox', { name: 'Calculation stream' }));
+    expect(await screen.findByRole('option', { name: 'Old stream (OLD) (switched off)' })).toBeTruthy();
+    await user.click(await screen.findByRole('option', { name: 'Flares 300 (FLARE300)' }));
+
+    expect(onChange).toHaveBeenCalledWith({ ...EmptySourcePick, shape: 'CalcSubject', calcSubjectCode: 'FLARE300', calcPermitType: 'AIR' });
+    expect(vi.mocked(apiFetch)).toHaveBeenCalledWith('/api/v1/report-datasets/calc-subjects');
+  });
+
+  it('посилання й «ще потрібно» для потоку — лише код потоку', () => {
+    const calc: SourcePick = { ...EmptySourcePick, shape: 'CalcSubject' };
+
+    expect(pickRef(calc)).toBeNull();
+    expect(pickMissing(calc)).toEqual(['Calculation stream']);
+    expect(pickRef({ ...calc, calcSubjectCode: 'FLARE300' })).toEqual({
+      templateCode: '',
+      sheetCode: '',
+      tableCode: '',
+      shape: 'CalcSubject',
+      calcSubjectCode: 'FLARE300',
+    });
+    expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300' })).toEqual([]);
+    expect(pickMissing(EmptySourcePick)).toEqual(['Template', 'Sheet', 'Table']);
   });
 });

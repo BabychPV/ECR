@@ -5985,6 +5985,17 @@
       "ColumnChainBranchDto": {
         "description": "Гілка набору (джерело) для обраної колонки.",
         "properties": {
+          "calcSubject": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ColumnChainCalcSubjectDto",
+                "description": "Джерело «зовнішній розрахунок»: колонка вʼюхи потоку → потік → методологія; інакше `null`."
+              }
+            ]
+          },
           "columns": {
             "description": "Колонки таблиці шаблону з родоводом.",
             "items": {
@@ -6045,6 +6056,78 @@
           "value",
           "joinKind",
           "columns"
+        ],
+        "type": "object"
+      },
+      "ColumnChainCalcSubjectDto": {
+        "description": "Ланцюг колонки джерела «зовнішній розрахунок» (integ-calc-pi-3, AC-4): колонка вʼюхи `rpt.cs_&lt;Код&gt;` → потік\nрозрахунку → методологія потоку.",
+        "properties": {
+          "code": {
+            "description": "Код потоку.",
+            "type": "string"
+          },
+          "columnKind": {
+            "description": "Вид колонки за конфігурацією потоку: `Input`, `Output`, `Permit`, `Service`; `null` — немає в конфігурації.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnName": {
+            "description": "Колонка вʼюхи потоку, з якої гілка бере значення; `null` — стала, порожня чи службова.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "found": {
+            "description": "Чи потік існує.",
+            "type": "boolean"
+          },
+          "isActive": {
+            "description": "Чи потік діє.",
+            "type": "boolean"
+          },
+          "methodologyCode": {
+            "description": "Код методології.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Методологія потоку.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "description": "Назва потоку; `null` — потоку немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceName": {
+            "description": "Звідки колонка в потоці: поле входу, вихід методології, поле дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "found",
+          "isActive",
+          "methodologyId",
+          "methodologyCode",
+          "columnName",
+          "columnKind",
+          "sourceName"
         ],
         "type": "object"
       },
@@ -8851,6 +8934,51 @@
         ],
         "type": "object"
       },
+      "DatasetCalcSubject": {
+        "description": "Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису).",
+        "properties": {
+          "code": {
+            "description": "Код потоку — частина імені вʼюхи `rpt.cs_&lt;Код&gt;`.",
+            "type": "string"
+          },
+          "isActive": {
+            "description": "Чи потік діє.",
+            "type": "boolean"
+          },
+          "methodologyCode": {
+            "description": "Код методології.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Методологія потоку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Назва потоку.",
+            "type": "string"
+          },
+          "permitTypeCode": {
+            "description": "Тип дозволу потоку (для приєднання шапки дозволу за `_PermitId`); `null` — не задано.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "isActive",
+          "permitTypeCode",
+          "methodologyId",
+          "methodologyCode"
+        ],
+        "type": "object"
+      },
       "DatasetColumnSpec": {
         "description": "Колонка набору.",
         "properties": {
@@ -9357,6 +9485,13 @@
       "DatasetSourceSpec": {
         "description": "Джерело набору.",
         "properties": {
+          "calcSubjectCode": {
+            "description": "Для ReportDatasetSourceShape.CalcSubject: код потоку розрахунку, вʼюха `rpt.cs_&lt;Код&gt;`; тоді\nTemplateCode, SheetCode, TableCode порожні. Для решти форм —\n`null`. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fromYearMonth": {
             "description": "Перший місяць межі `yyyymm`, включно.",
             "format": "int32",
@@ -29003,6 +29138,13 @@
       "ReportDatasetAutoMapRequest": {
         "description": "Запит автомапінгу нового джерела.",
         "properties": {
+          "calcSubjectCode": {
+            "description": "Для ReportDatasetSourceShape.CalcSubject — код потоку розрахунку.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "columns": {
             "description": "Колонки набору (з чернетки, збереженої чи ні).",
             "items": {
@@ -29099,7 +29241,8 @@
           "Number",
           "Date",
           "Bool",
-          "Key"
+          "Key",
+          "WideNumber"
         ]
       },
       "ReportDatasetCoverageItemDto": {
@@ -29433,7 +29576,8 @@
         "enum": [
           "Wide",
           "MonthRows",
-          "PermitFact"
+          "PermitFact",
+          "CalcSubject"
         ]
       },
       "ReportDatasetSpec": {
@@ -79530,6 +79674,45 @@
         ]
       }
     },
+    "/api/v1/report-datasets/calc-subjects": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetCalcSubject"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetCalcSubject"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetCalcSubject"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,\nметодологія. Лише метадані; право `ReportDataset.View`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
     "/api/v1/report-datasets/coverage": {
       "get": {
         "parameters": [
@@ -79695,6 +79878,13 @@
             "schema": {
               "$ref": "#/components/schemas/ReportDatasetSourceShape"
             }
+          },
+          {
+            "in": "query",
+            "name": "calcSubjectCode",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -79717,9 +79907,29 @@
               }
             },
             "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
-        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
+        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми `CalcSubject` — колонки\nвʼюхи потоку розрахунку `rpt.cs_&lt;Код&gt;` (calcSubjectCode, коди таблиці не потрібні). Лише метадані.",
         "tags": [
           "ReportDatasets"
         ]
