@@ -75,6 +75,8 @@ public static class DependencyInjection
         // ✎ integ-calc-pi-1: потоки розрахунку читають вʼюхи PI SQL Client таблицею (параметри → позиційні `?`) і ID подій для звірки.
         services.AddScoped<IExternalTableSource, PiSqlClientDataSource>();
         services.AddScoped<IExternalEventIdSource, PiSqlClientDataSource>();
+        // ✎ integ-pi-source-wizard: колонки вʼюх/табличних функцій RTQP і попередній перегляд для майстра «Add PI data».
+        services.AddScoped<ISourceObjectCatalog, PiSqlClientDataSource>();
         services.AddSingleton<IConnectionPoolReset, OdbcPoolReset>();
 
         services.AddScoped<SourceUnitConverter>();

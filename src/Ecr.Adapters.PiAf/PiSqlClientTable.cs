@@ -116,16 +116,18 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
 
     /// <summary>
     /// ⛔ D-44: текст — один оператор, що починається з <c>SELECT</c> (після коментарів); <c>;</c> поза літералами — лише в
-    /// кінці. Інакше відмова до з'єднання. Публічний для тестів.
+    /// кінці; поза літералами, іменами в дужках і коментарями немає жодного слова запису чи виконання
+    /// (<see cref="SqlTextScanner.IsSelectOnly"/>: <c>SELECT 1 DELETE …</c>, <c>SELECT … INTO</c>, <c>… EXEC …</c> без <c>;</c>);
+    /// вкладений блоковий коментар — відмова (розбір вкладеності не повторюється). Інакше відмова до з'єднання.
+    /// Публічний для тестів.
     /// </summary>
+    /// <remarks>✎ integ-pi-source-wizard, огляд #1121 MED2: власний запит майстра вводить людина, не конфігурація.</remarks>
     /// <param name="text">Текст запиту.</param>
     /// <returns>Той самий текст.</returns>
     public static string RequireSelectOnly(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var code = CodeOnly(text).Trim().TrimEnd(';').Trim();
-        var first = code.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        if (!string.Equals(first, "SELECT", StringComparison.OrdinalIgnoreCase) || code.Contains(';', StringComparison.Ordinal))
+        if (!SqlTextScanner.IsSelectOnly(text))
         {
             throw new BusinessRuleException(
                 IExternalDataSource.QueryRefusedCode,
@@ -169,30 +171,6 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         return (result.ToString(), values);
     }
 
-    /// <summary>Текст без літералів, імен у дужках і коментарів (для перевірки оператора).</summary>
-    private static string CodeOnly(string text)
-    {
-        var result = new StringBuilder(text.Length);
-        var i = 0;
-        while (i < text.Length)
-        {
-            var skip = SkipQuoted(text, i);
-            if (skip > i)
-            {
-                result.Append(' ');
-                i = skip;
-                continue;
-            }
-
-            result.Append(text[i]);
-            i++;
-        }
-
-        return result.ToString();
-    }
-
-    /// <summary>Кінець літералу, імені чи коментаря — спільний розбір <see cref="SqlTextScanner"/>.</summary>
-    private static int SkipQuoted(string text, int i) => SqlTextScanner.SkipQuoted(text, i);
 
     private static OdbcParameter Parameter(int index, object? value)
     {

@@ -957,3 +957,31 @@ public enum SourceEntityKind : byte
     /// <summary>Наявний рядок, вид якого не визначено.</summary>
     Unclassified = 7,
 }
+
+/// <summary>
+/// ✎ integ-pi-source-wizard (AC-2): роль колонки вʼюхи / запиту / атрибута шаблону в сутності збору. Колонка без ролі не
+/// читається («not read»).
+/// </summary>
+public enum SourceColumnRole : byte
+{
+    /// <summary>Ключ події чи елемента — ідентифікує рядок між читаннями.</summary>
+    Key = 1,
+
+    /// <summary>Початок події — визначає місяць (рішення людини 11.12).</summary>
+    Start = 2,
+
+    /// <summary>Кінець події.</summary>
+    End = 3,
+
+    /// <summary>Час зміни в джерелі — водяний знак дельти (читаємо лише змінене).</summary>
+    ChangedAt = 4,
+
+    /// <summary>Значення, яке зіставляється зі словником ECR.</summary>
+    Dimension = 5,
+
+    /// <summary>Числове значення.</summary>
+    Value = 6,
+
+    /// <summary>Текст (зберігається, у розрахунок не йде).</summary>
+    Text = 7,
+}
