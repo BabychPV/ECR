@@ -147,7 +147,8 @@ public sealed class CalcSubjectInputStampTests
     /// <summary>
     /// ✎ огляд #1115 MED: друга частина, затверджена в ту саму СЕКУНДУ (інша мілісекунда) чи в ту саму мілісекунду, — застарілий;
     /// частина без моменту затвердження теж рахується. ⛔ RED на 3e38b0ed1 (секунди, без кількості): обидва «без змін».
-    /// Мутація: у <c>Compare</c> прибрати «той самий момент і частин більше» — червоне.
+    /// Мутації: у <c>Compare</c> прибрати «той самий момент і частин більше» — червоне; момент у секундах замість мс — червоне на
+    /// повторному затвердженні тієї самої частини в ту саму секунду.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -166,6 +167,10 @@ public sealed class CalcSubjectInputStampTests
         Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, sameMillisecond));
         Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, withoutMoment));
         Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(sameMillisecond, one));
+
+        // Повернули й знову затвердили ту саму частину в ту саму секунду: кількість та сама, різниця — лише мілісекунди.
+        var reapprovedSameSecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at.AddMilliseconds(300)))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, reapprovedSameSecond));
 
         var draft = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
         var onlyWithoutMoment = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, new SourceApprovedPart(5, 1, 3, null))]);
