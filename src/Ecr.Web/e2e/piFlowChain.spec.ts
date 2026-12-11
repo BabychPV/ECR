@@ -47,6 +47,13 @@ async function shot(page: Page, name: string): Promise<void> {
 test.describe('piFlowChain: збір у графі і «Show chain» звітного набору (D-600)', () => {
   test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає. Стенд: tools/e2e-stand.ps1.');
 
+  // ✎ fx-e2e-b63 (e2e 48753526676): граф перечитує `/dependency-graph` і після останньої перевірки першого тесту; підміна над
+  // `route.fetch`, що летіла в цю мить, падала «route.fetch: Test ended» і валила НАСТУПНИЙ тест («Show chain»). Як у
+  // staleResultsFlow (RC b18): зняти підміни в кінці тесту, ігноруючи ті, що в польоті.
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('piFlowChain: шаблон у графі показує, з якого джерела і якої сутності PI його наповнює збір', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1366, height: 768 });
