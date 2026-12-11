@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import { Anchor, Badge, Button, Group, Modal, Stack, Tabs, Text } from '@mantine/core';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Anchor, Badge, Button, Group, Modal, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
@@ -12,9 +12,7 @@ import {
   type CalcSubject,
   type CalcSubjectStream,
 } from '@/features/calcSubjects/api';
-import { CalcSubjectPanel } from '@/features/calcSubjects/CalcSubjectPanel';
 import { JobTrackerProvider } from '@/features/calcSubjects/jobTracker';
-import { StreamEditor } from '@/features/calcSubjects/StreamEditor';
 import { isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain, StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -29,6 +27,18 @@ import { showApiError } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter } from '@/shared/ui/useUrlState';
+
+/**
+ * Редактор потоку — окремий чанк: він найважчий у розділі й потрібен лише на вкладці «Налаштування» та в «Новому потоці»
+ * (бюджет маршруту `D-132`, 250 КБ gzip: динамічні чанки у вагу маршруту не входять).
+ */
+const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
+
+const CalcSubjectPanel = lazy(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
+
+function EditorFallback(): JSX.Element {
+  return <Skeleton h={240} />;
+}
 
 /** Значення `?panel=` шторки потоку (префікс збережено зі старого екрана «Факели»: закладки живі). */
 export function subjectPanelId(id: number): string {
@@ -74,10 +84,14 @@ function StreamScreen({
         <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
       </Tabs.Panel>
       <Tabs.Panel value="periods">
-        <CalcSubjectPanel subject={subject} canRun={canRun} canApprove={canApprove} />
+        <Suspense fallback={<EditorFallback />}>
+          <CalcSubjectPanel subject={subject} canRun={canRun} canApprove={canApprove} />
+        </Suspense>
       </Tabs.Panel>
       <Tabs.Panel value="settings">
-        <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
+        <Suspense fallback={<EditorFallback />}>
+          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
+        </Suspense>
       </Tabs.Panel>
     </Tabs>
   );
@@ -237,18 +251,20 @@ function ExternalCalculations(): JSX.Element {
           closeLabel: t('common.close'),
           size: 'xl',
           children: (
-            <StreamEditor
-              streamId={null}
-              draft={draftMap[NewStreamPanel]}
-              onDraftChange={(d) => setDraft(NewStreamPanel, d)}
-              onCancel={() => guard(NewStreamPanel, () => setPanel(null))}
-              onSaved={(saved) => {
-                if (saved.id !== null) {
-                  created.current = saved.id;
-                  setPanel(subjectPanelId(saved.id));
-                }
-              }}
-            />
+            <Suspense fallback={<EditorFallback />}>
+              <StreamEditor
+                streamId={null}
+                draft={draftMap[NewStreamPanel]}
+                onDraftChange={(d) => setDraft(NewStreamPanel, d)}
+                onCancel={() => guard(NewStreamPanel, () => setPanel(null))}
+                onSaved={(saved) => {
+                  if (saved.id !== null) {
+                    created.current = saved.id;
+                    setPanel(subjectPanelId(saved.id));
+                  }
+                }}
+              />
+            </Suspense>
           ),
         }
       : open === undefined

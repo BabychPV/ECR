@@ -66,10 +66,12 @@ export const getCalcSubjectSyncState = (id: number): Promise<CalcSubjectSyncStat
 export const syncCalcSubject = (id: number): Promise<AcceptedJob> => apiEnqueue(`/api/v1/calc-subjects/${String(id)}/sync`);
 
 /** Перші рядки вʼюхи джерела (`Integration.Manage`); `dataSourceId` — з'єднання, `view` — вʼюха. */
-export const previewSourceView = (dataSourceId: number, view: string, rangeColumn: string | null): Promise<CalcSubjectViewPreview> => {
-  const query = rangeColumn === null || rangeColumn === '' ? '' : `?rangeColumn=${encodeURIComponent(rangeColumn)}`;
-  return apiFetch<CalcSubjectViewPreview>(`/api/v1/sources/${String(dataSourceId)}/views/${encodeURIComponent(view)}/preview${query}`);
-};
+export const previewSourceView = (dataSourceId: number, view: string, rangeColumn: string | null): Promise<CalcSubjectViewPreview> =>
+  rangeColumn === null || rangeColumn === ''
+    ? apiFetch<CalcSubjectViewPreview>(`/api/v1/sources/${String(dataSourceId)}/views/${encodeURIComponent(view)}/preview`)
+    : apiFetch<CalcSubjectViewPreview>(
+        `/api/v1/sources/${String(dataSourceId)}/views/${encodeURIComponent(view)}/preview?rangeColumn=${encodeURIComponent(rangeColumn)}`,
+      );
 
 export const listCalcSubjects = (): Promise<CalcSubjectList> => apiFetch<CalcSubjectList>('/api/v1/calc-subjects');
 
