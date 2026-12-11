@@ -129,7 +129,10 @@ def hse400(args, month):
     for k, v in result[0].items():
         for table in HSE400_TABLES:
             if k.startswith(table + '_') and isinstance(v, Num):
-                out.setdefault(table, {})['F_' + k[len(table) + 1:]] = str(v)
+                # fx-shadow-stream-binding: keyed by the indicator name the ECR HSE400 reader gives DOCVALUE (Density20), not
+                # by the template row key F_<X>: a fixture keyed F_<X> proved parity that the real reader could never give.
+                name = k[len(table) + 1:]
+                out.setdefault(table, {})[re.sub(r'_0(?=$|_)', '0', re.sub(r'_20(?=$|_)', '20', name))] = str(v)
     return out
 
 

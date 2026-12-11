@@ -3,7 +3,7 @@
   "verified": [
     {
       "script": "FLERT_CONT_FG@2024-01-01",
-      "sha256": "9ef668685c0970fd63551e00bfdd6e73a15b5916dd3d4fe2d250026e3c76fcb4",
+      "sha256": "7015f6c7710b0aeea11df582ed7cfcf819de49796a70c9b3fe59da51dfb9b2b0",
       "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
       "months": [
         "2024-11"
@@ -12,7 +12,7 @@
     },
     {
       "script": "FLERT_CONT_FG@2025-01-01",
-      "sha256": "97a80aedc306989c1f6fdfdba58cfa275259e685e0b6ee2b6b785833d7a10c54",
+      "sha256": "515de2b8e4a2716066f88cc5d0bd0006ee76c2fb4724fa34f5957cc28de2ed84",
       "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
       "months": [
         "2025-07"
@@ -39,7 +39,7 @@
     },
     {
       "script": "FLERT_INT_FG@2024-01-01",
-      "sha256": "27d5d73101e03e57ce7e59567b68106bb75cee5c158948a9ef30b4622c0009e3",
+      "sha256": "b92f39af63c5eaf3ba4b6d9b03d52b436ef742928a96c07516eba9fe6e314028",
       "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
       "months": [
         "2024-11"
@@ -48,7 +48,7 @@
     },
     {
       "script": "FLERT_INT_FG@2025-01-01",
-      "sha256": "d91007d93a985b8d8a6236b880ef0f62ed7e7051314663be588843d31b297683",
+      "sha256": "0180baffb417393f5c90aa72ba35e883c185f6ecaa3d78f680112f908f07cd25",
       "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
       "months": [
         "2025-07"
@@ -57,7 +57,7 @@
     },
     {
       "script": "FLERT_INT_FG_N2@2024-01-01",
-      "sha256": "feabfc1dbcfe4027cb410a25f7c93d5c7f82810ce2e3532168d882c0d18dd5d7",
+      "sha256": "1976d23409d2df9ba52c6a8bab1b559071dd9018b7fc0c4072cf439018a3dfac",
       "evidence": "FlertParityTests.Синтетичний_паритет_вигаданого_каталогу: generated rows, expected values computed independently in the test",
       "months": [
         "2024-11",

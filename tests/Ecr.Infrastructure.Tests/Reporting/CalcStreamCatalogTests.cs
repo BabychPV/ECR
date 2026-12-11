@@ -159,6 +159,42 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ fx-shadow-stream-binding (AC-0, живий випадок b64): тінь <c>FLERT_INT_FG_PI</c>/<c>FLERT_CONT_FG_PI</c> записано з
+    /// порожнім <c>SourceProjectId</c> — DOCVALUE("HSE400", …) без проєкту порожній, і кожен рядок відхилено
+    /// <c>hse400_composition_missing</c>, хоча старий суб'єкт (SourceProjectId = 1) рахує. Тінь бере проєкт старого суб'єкта;
+    /// уже записана тінь із порожнім проєктом заповнюється повторним застосуванням (Updated), далі — Unchanged.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (докази): INSERT тіні з <c>NULL</c> замість проєкту старого — червоніє «тінь бере проєкт»; MATCHED без
+    /// заповнення — червоніє «порожній проєкт заповнено»; <c>SourceProjectId</c> поза знімком «до/після» — червоніє «Updated».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-3")]
+    public async Task Тінь_бере_проєкт_DOCVALUE_старого_суб_єкта_і_заповнює_порожній_повторним_застосуванням()
+    {
+        var catalog = await ArrangeAsync();
+        var projectId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).ProjectId;
+        await SetSourceProjectAsync(Code("EX_UNITS"), projectId);
+
+        Assert.Equal("Inserted", (await ApplyAsync(catalog))[Shadow("EX_UNITS")].Action);
+        Assert.Equal(projectId, await SourceProjectAsync(Shadow("EX_UNITS")));
+        Assert.Null(await SourceProjectAsync(Code("EX_EVENTS")));   // власний потік без старого суб'єкта — проєкту не вигадує
+
+        // Тінь, записана до виправлення (як 17, 18, 20 на live), — порожній проєкт заповнюється повторним застосуванням.
+        await SetSourceProjectAsync(Shadow("EX_UNITS"), null);
+        var healed = await ApplyAsync(catalog);
+        Assert.Equal("Updated", healed[Shadow("EX_UNITS")].Action);
+        Assert.Equal(projectId, await SourceProjectAsync(Shadow("EX_UNITS")));
+        Assert.Equal("Unchanged", (await ApplyAsync(catalog))[Shadow("EX_UNITS")].Action);
+
+        // Switch: старий суб'єкт стає потоком і свій проєкт зберігає.
+        _ = await ApplyAsync(catalog, "Switch");
+        Assert.Equal(projectId, await SourceProjectAsync(Code("EX_UNITS")));
+    }
+
+    /// <summary>
     /// ✎ fx-calc-streams-live-ready (AC-3): "projects" каталогу привʼязує потік до проєктів (зміщення й фільтри); повтор —
     /// Unchanged, зміна зміщення — Updated, порожній перелік знімає звʼязки, немає ключа — звʼязки не чіпає, невідомий
     /// проєкт — потік пропускається.
@@ -264,6 +300,20 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         }
 
         return result;
+    }
+
+    private async Task SetSourceProjectAsync(string code, int? projectId)
+    {
+        await using var db = Context();
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE calc.CalcSubject SET SourceProjectId = {projectId} WHERE Code = {code}");
+        Assert.Equal(1, changed);
+    }
+
+    private async Task<int?> SourceProjectAsync(string code)
+    {
+        await using var db = Context();
+        return await db.CalcSubjects.AsNoTracking().Where(s => s.Code == code).Select(s => s.SourceProjectId).SingleAsync();
     }
 
     private static string RepoRoot()

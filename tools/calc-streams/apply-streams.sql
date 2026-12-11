@@ -15,7 +15,9 @@
 --       Switch (окремий крок ПІСЛЯ зеленої звірки паритету, DESIGN §8) — пишеться під своїм кодом (старий суб'єкт стає
 --         потоком), а тіньовий <code>_PI вимикається (IsActive = 0);
 --   * MERGE calc.CalcSubject за кодом цілі: налаштування потоку і ЗАПИТ ("query" → SourceQuery; немає — '' = типовий запит
---     вʼюхи; ✎ AC-1: запит — у визначенні потоку, а не в Secrets); SourceProjectId НЕ чіпає;
+--     вʼюхи; ✎ AC-1: запит — у визначенні потоку, а не в Secrets); SourceProjectId НЕ чіпає — крім тіньового <code>_PI
+--     (✎ fx-shadow-stream-binding): він бере SourceProjectId старого суб'єкта (проєкт документів DOCVALUE, HSE400 для FG),
+--     і порожній SourceProjectId уже записаної тіні заповнюється так само; інакше FG-методології відхиляють кожен рядок;
 --   * слоти, правила методології, правила дозволу й колонки вʼюхи — заміна цілком (як збереження з екрана потоку);
 --   * ✎ AC-3: "projects": [ { "code", "offsetBeforeDays", "offsetAfterDays", "filters": [ … ] } ] — звʼязки з проєктами
 --     заміна цілком; ключа "projects" немає — звʼязки НЕ чіпає (їх веде адміністратор на екрані потоку);
@@ -68,7 +70,8 @@ WHILE @ord IS NOT NULL
 BEGIN
     DECLARE @code nvarchar(128), @body nvarchar(max), @ds int, @ent int, @met int, @mcode nvarchar(128), @why nvarchar(2000) = NULL,
             @id int, @before nvarchar(max), @after nvarchar(max), @grain tinyint, @unpack tinyint,
-            @target nvarchar(128), @shadowOf nvarchar(128) = NULL, @query nvarchar(max), @links bit, @note nvarchar(400) = NULL;
+            @target nvarchar(128), @shadowOf nvarchar(128) = NULL, @query nvarchar(max), @links bit, @note nvarchar(400) = NULL,
+            @shadowProject int = NULL;
     SELECT @code = LTRIM(RTRIM(Code)), @body = Body, @mcode = Methodology, @query = Query FROM @s WHERE Ordinal = @ord;
     SET @links = CASE WHEN JSON_QUERY(@body, N'$.projects') IS NOT NULL THEN 1 ELSE 0 END;
 
@@ -76,6 +79,9 @@ BEGIN
     SET @target = @code;
     IF @Mode = N'Shadow' AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @code AND SourceEntityId IS NULL)
         SELECT @shadowOf = @code, @target = CONCAT(@code, N'_PI');
+    -- ✎ fx-shadow-stream-binding: тінь рахує ту саму методологію, що й старий суб'єкт, — і з тим самим проєктом DOCVALUE.
+    IF @shadowOf IS NOT NULL
+        SET @shadowProject = (SELECT SourceProjectId FROM calc.CalcSubject WHERE Code = @shadowOf);
 
     SELECT @ds = d.Id FROM ext.DataSource AS d JOIN @s AS s ON s.Ordinal = @ord AND d.Code = s.DataSource;
     SELECT @ent = e.Id FROM ext.SourceEntity AS e JOIN @s AS s ON s.Ordinal = @ord AND e.DataSourceId = @ds AND e.Code = s.SourceEntity;
@@ -183,7 +189,7 @@ BEGIN
         SET @before = (SELECT c.Name, c.DataSourceId, c.SourceEntityId, c.MethodologyId, c.Grain, c.RowKeyColumns, c.DateColumn,
                               c.EventIdColumn, c.ModifiedColumn, c.RangeColumn, c.ScheduleCron, c.PermitFormColumn, c.PermitTypeCode,
                               c.UnpackKind, c.UnpackColumnPattern, c.UnpackSeparator, c.UnpackDropWithoutSeparator, c.UnpackKeySlots,
-                              c.IsActive, c.SourceQuery,
+                              c.IsActive, c.SourceQuery, c.SourceProjectId,
                               (SELECT ProjectId, OffsetBeforeDays, OffsetAfterDays,
                                       (SELECT Ordinal, [Column], Op, Value FROM calc.CalcSubjectProjectFilter AS f
                                         WHERE f.CalcSubjectId = c.Id AND f.ProjectId = l.ProjectId ORDER BY Ordinal FOR JSON PATH) AS f
@@ -203,14 +209,15 @@ BEGIN
             ScheduleCron = s.ScheduleCron, PermitFormColumn = s.PermitFormColumn, PermitTypeCode = s.PermitTypeCode, UnpackKind = @unpack,
             UnpackColumnPattern = s.UnpackColumnPattern, UnpackSeparator = s.UnpackSeparator,
             UnpackDropWithoutSeparator = COALESCE(s.UnpackDropWithoutSeparator, 0), UnpackKeySlots = s.UnpackKeySlots,
-            IsActive = COALESCE(s.IsActive, 1)
+            IsActive = COALESCE(s.IsActive, 1),
+            SourceProjectId = CASE WHEN @shadowOf IS NOT NULL AND t.SourceProjectId IS NULL THEN @shadowProject ELSE t.SourceProjectId END
         WHEN NOT MATCHED THEN INSERT (
             Code, Name, DataSourceId, SourceQuery, RowKeyColumns, DateColumn, MethodologyId, Grain, SourceProjectId, IsActive,
             EventIdColumn, ModifiedColumn, PermitFormColumn, PermitTypeCode, RangeColumn, ScheduleCron, SourceEntityId,
             UnpackColumnPattern, UnpackDropWithoutSeparator, UnpackKeySlots, UnpackKind, UnpackSeparator)
         VALUES (
             @target, CASE WHEN @shadowOf IS NULL THEN s.Name ELSE LEFT(CONCAT(s.Name, N' (PI shadow)'), 200) END, @ds,
-            COALESCE(@query, N''), s.KeyColumns, s.DateColumn, @met, @grain, NULL, COALESCE(s.IsActive, 1),
+            COALESCE(@query, N''), s.KeyColumns, s.DateColumn, @met, @grain, @shadowProject, COALESCE(s.IsActive, 1),
             s.EventIdColumn, s.ModifiedColumn, s.PermitFormColumn, s.PermitTypeCode, s.RangeColumn, s.ScheduleCron, @ent,
             s.UnpackColumnPattern, COALESCE(s.UnpackDropWithoutSeparator, 0), s.UnpackKeySlots, @unpack, s.UnpackSeparator);
 
@@ -287,7 +294,7 @@ BEGIN
         SET @after = (SELECT c.Name, c.DataSourceId, c.SourceEntityId, c.MethodologyId, c.Grain, c.RowKeyColumns, c.DateColumn,
                              c.EventIdColumn, c.ModifiedColumn, c.RangeColumn, c.ScheduleCron, c.PermitFormColumn, c.PermitTypeCode,
                              c.UnpackKind, c.UnpackColumnPattern, c.UnpackSeparator, c.UnpackDropWithoutSeparator, c.UnpackKeySlots,
-                             c.IsActive, c.SourceQuery,
+                             c.IsActive, c.SourceQuery, c.SourceProjectId,
                              (SELECT ProjectId, OffsetBeforeDays, OffsetAfterDays,
                                      (SELECT Ordinal, [Column], Op, Value FROM calc.CalcSubjectProjectFilter AS f
                                        WHERE f.CalcSubjectId = c.Id AND f.ProjectId = l.ProjectId ORDER BY Ordinal FOR JSON PATH) AS f
@@ -305,7 +312,8 @@ BEGIN
         INSERT INTO @applied VALUES (@id);
     END
 
-    SELECT @ds = NULL, @ent = NULL, @met = NULL, @id = NULL, @grain = NULL, @unpack = NULL, @shadowOf = NULL, @note = NULL, @why = NULL;
+    SELECT @ds = NULL, @ent = NULL, @met = NULL, @id = NULL, @grain = NULL, @unpack = NULL, @shadowOf = NULL, @note = NULL, @why = NULL,
+           @shadowProject = NULL;
     SET @ord = (SELECT MIN(Ordinal) FROM @s WHERE Ordinal > @ord);
 END
 

@@ -163,6 +163,14 @@ public static class SyncPlan
 
             if (approvedPeriods.Contains(row.PeriodKey) || (existing is not null && approvedPeriods.Contains(existing.PeriodKey)))
             {
+                // ✎ fx-shadow-stream-binding (огляд #1123 MED2): записаний рядок у колишній формі (UTC) — у джерелі нічого не
+                // змінилось; погоджений рядок лишається як є, без проблеми.
+                if (existing is not null && string.Equals(existing.ValuesHash, row.PreviousFormHash, StringComparison.Ordinal))
+                {
+                    unchanged++;
+                    continue;
+                }
+
                 conflicts.Add(new CalcSubjectSyncConflict(row.RowKey, existing?.PeriodKey ?? row.PeriodKey, ChangedAfterApprovalReason));
                 continue;
             }

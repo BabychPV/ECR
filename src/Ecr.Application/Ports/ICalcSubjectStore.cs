@@ -355,6 +355,12 @@ public sealed record CalcSubjectRowWrite(
 {
     /// <summary>✎ calc-pi-2b (огляд #1112 №4): місцевий день рядка (дата рядка або день події в поясі проєкту).</summary>
     public DateTime? LocalDate { get; init; }
+
+    /// <summary>
+    /// ✎ fx-shadow-stream-binding (огляд #1123 MED2): хеш значень у колишній формі (час PI в UTC). Збіг із записаним хешем —
+    /// зміни в джерелі немає, лише форма запису: у погодженому періоді це не «змінено після погодження».
+    /// </summary>
+    public string? PreviousFormHash { get; init; }
 }
 
 /// <summary>Зміна в погодженому періоді (B69): лише проблема, рядок не змінюється.</summary>

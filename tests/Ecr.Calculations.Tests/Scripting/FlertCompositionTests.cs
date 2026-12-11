@@ -39,6 +39,52 @@ public sealed class FlertCompositionTests
         "F_MMercaptan_mass", "F_TotalSulphurContent",
     ];
 
+    /// <summary>
+    /// ✎ fx-shadow-stream-binding (live b64): FG-методології читали <c>DOCVALUE("HSE400", t, "F_Density20")</c> — ключ рядка шаблону,
+    /// а читач HSE400 (і перевірка виразу) знає лише імена показників (Hse400CompositionMapping: <c>Density20</c>), тож кожен
+    /// FG-рядок відхилявся hse400_composition_missing. Кожне DOCVALUE згенерованих скриптів — ім'я, яке справжнє відображення дає
+    /// для рядка <c>F_&lt;X&gt;</c> шаблону.
+    /// </summary>
+    /// <remarks>Мутація: генератор без hse400_indicator (ключ F_…) — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "B2")]
+    public void Генератор_читає_DOCVALUE_іменами_показників_читача_HSE400()
+    {
+        var scripts = Path.Combine(FlertCatalogs.Example.Directory, FlertCatalog.ScriptsFolder);
+        var references = Directory.GetFiles(scripts, "*.ecrs")
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(
+                File.ReadAllText(f), "DOCVALUE\\(\"HSE400\", \"([^\"]+)\", \"([^\"]+)\"\\)"))
+            .Select(m => (Table: m.Groups[1].Value, Row: m.Groups[2].Value))
+            .Distinct()
+            .ToList();
+        Assert.NotEmpty(references);
+        var wrong = new List<string>();
+        foreach (var table in references.GroupBy(r => r.Table, StringComparer.Ordinal))
+        {
+            // Рядки шаблону F_<X> таблиці (у FG_Makat густина — F_Density_20; HMB має ще F_EMercaptanV2_mass — з нього читач
+            // дає EMercaptan_mass, як стара система) → показники, які дає справжній читач HSE400.
+            var keys = table.Select(r => table.Key == "FG_Makat" && r.Row == "Density20" ? "F_Density_20" : "F_" + r.Row).ToList();
+            if (table.Key.Contains("HMB", StringComparison.Ordinal))
+            {
+                keys.Add("F_EMercaptanV2_mass");
+            }
+
+            var given = Ecr.Application.Registries.Hse400CompositionMapping.ToCompositionRows(
+                    keys.Select(k => new Ecr.Application.Registries.Hse400DocumentCell(2026, 3, table.Key, k, 1m)),
+                    new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [table.Key] = Ecr.Application.Registries.Hse400CompositionMapping.RawIndicators(table.Key, keys),
+                    })
+                .Select(r => r.Indicator)
+                .ToHashSet(StringComparer.Ordinal);
+            wrong.AddRange(table.Where(r => !given.Contains(r.Row))
+                .Select(r => $"DOCVALUE(\"HSE400\", \"{table.Key}\", \"{r.Row}\"): reader gives [{string.Join(", ", given)}]"));
+        }
+
+        Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+    }
+
     [Theory]
     [InlineData(2, "FG_Makat")]
     [InlineData(3, "FG_HMB")]
@@ -209,9 +255,8 @@ public sealed class FlertCompositionTests
                     "F_H2S_mass" or "F_TotalSulphurContent" => sulphur * k,
                     _ => 0.01m,
                 };
-                // Аркуш FG_Makat шаблону HSE400 пише густину з підкресленням (F_Density_20) — генератор читає саме її.
-                var name = table == "FG_Makat" && row == "F_Density20" ? "F_Density_20" : row;
-                values.Add(new SourceDocumentValue(3, table, name, value));
+                // ✎ fx-shadow-stream-binding: під іменем показника, як віддає справжній читач HSE400 (Density20, H2S_mass).
+                values.Add(new SourceDocumentValue(3, table, FlertSyntheticFixture.Indicator(table, row), value));
             }
         }
 

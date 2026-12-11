@@ -119,6 +119,35 @@ public sealed class SyncPlanTests
         Assert.Equal([("a", 202602), ("n", 202602)], delta.Conflicts.Select(c => (c.RowKey, c.PeriodKey)));
     }
 
+    /// <summary>
+    /// ✎ fx-shadow-stream-binding (огляд #1123 MED2): рядок PI, записаний у колишній формі (UTC), у погодженому періоді — не
+    /// проблема (джерело не змінилось); у відкритому — переписується в місцевий час; справжня зміна в погодженому — проблема.
+    /// </summary>
+    /// <remarks>Мутація: без порівняння з PreviousFormHash — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Лише_нова_форма_часу_в_погодженому_періоді_не_проблема()
+    {
+        var stored = new Dictionary<string, CalcSubjectRowHead>
+        {
+            ["a"] = Head("a", "E1", 202601, "utc-a"), ["o"] = Head("o", "E2", 202602, "utc-o"), ["x"] = Head("x", "E3", 202601, "utc-x"),
+        };
+        var approved = new HashSet<int> { 202601 };
+
+        var delta = SyncPlan.Delta(
+            [
+                Read("a", "E1", 202601, "local-a") with { PreviousFormHash = "utc-a" },
+                Read("o", "E2", 202602, "local-o") with { PreviousFormHash = "utc-o" },
+                Read("x", "E3", 202601, "local-x2") with { PreviousFormHash = "utc-x2" },
+            ],
+            stored,
+            approved);
+
+        Assert.Equal(["o"], delta.Upserts.Select(u => u.RowKey));
+        Assert.Equal(1, delta.Unchanged);
+        Assert.Equal(["x"], delta.Conflicts.Select(c => c.RowKey));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Водяний_знак_найбільший_і_не_назад()
