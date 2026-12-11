@@ -101,6 +101,57 @@ public sealed class Hse400DocumentReader(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Документ року — той самий вибір, що в читанні (<see cref="Hse400CompositionReader"/>: найбільший Id серед екземплярів
+    /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
+    /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця-потік шаблону (те, що читає DOCVALUE).
+    /// </remarks>
+    public async Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCode);
+
+        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (таблиці-потоки, як у Hse400CompositionReader), — затвердження
+        // аркуша без потоків перерахунку не дає.
+        var streams = Hse400CompositionMapping.Streams.ToList();
+        var tables = await (
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                where !d.IsDeleted && streams.Contains(d.Code)
+                select d.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (tables.Count == 0)
+        {
+            return [];
+        }
+
+        var document = await (
+                from i in db.TableInstances.AsNoTracking()
+                where tables.Contains(i.TableDefId) && i.SheetCopyId == null
+                      && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
+                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
+                where doc.ProjectId == projectId
+                select (long?)i.DocumentId)
+            .MaxAsync(ct).ConfigureAwait(false);
+        if (document is not { } documentId)
+        {
+            return [];
+        }
+
+        var approved = await DocumentSourceGate.ApprovedMonthTimesAsync(db, [documentId], tables, ct).ConfigureAwait(false);
+        return
+        [
+            .. approved
+                .Where(a => a.Key.Year == year)
+                .Select(a => new SourceApprovedPart(a.Key.Month, a.Key.DocumentId, a.Key.TableDefId, a.Value))
+                .OrderBy(p => p.Month).ThenBy(p => p.PartId),
+        ];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct)
     {
         var templates = await db.Templates.AsNoTracking()

@@ -357,6 +357,11 @@ public sealed class CalcSubjectStore(
                         LastChangedAt = withChanges
                             ? await sourceDocuments.LastChangedAtAsync(projectId, template, year, ct).ConfigureAwait(false)
                             : null,
+
+                        // ✎ fx-calc-subject-approve-trigger (AC-1): затвердження місяця документа-джерела — у штамп періоду.
+                        ApprovedParts = withChanges
+                            ? null
+                            : await sourceDocuments.ApprovedPartsAsync(projectId, template, year, ct).ConfigureAwait(false),
                     });
                 }
             }

@@ -39,6 +39,19 @@ public interface ISourceDocumentValues
     public Task<DateTime?> LastChangedAtAsync(int projectId, string templateCode, int year, CancellationToken ct)
         => Task.FromResult<DateTime?>(null);
 
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): ЗАТВЕРДЖЕНІ частини (таблиці оригіналу аркушів) документа шаблону
+    /// <paramref name="templateCode"/> проєкту за рік — місяць, частина і момент затвердження — для штампа періоду
+    /// розрахунку-суб'єкта («на якому затвердженні пораховано?»). Місяці — за періодом-власником (річний затверджує всі 12).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateCode">Шаблон-джерело.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Затверджені частини; порожньо — нічого не затверджено.</returns>
+    public Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<SourceApprovedPart>>([]);
+
     /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct);
@@ -47,6 +60,13 @@ public interface ISourceDocumentValues
 /// <summary>Значення документа-джерела проєкту за рік.</summary>
 /// <param name="Values">(місяць, таблиця, рядок) → значення.</param>
 public sealed record SourceDocumentData(IReadOnlyList<SourceDocumentValue> Values);
+
+/// <summary>✎ fx-calc-subject-approve-trigger: затверджена частина документа-джерела за місяць.</summary>
+/// <param name="Month">Місяць 1..12.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PartId">Частина (таблиця шаблону).</param>
+/// <param name="ApprovedAt">Момент затвердження (UTC); <c>null</c> — невідомо.</param>
+public sealed record SourceApprovedPart(int Month, long DocumentId, int PartId, DateTime? ApprovedAt);
 
 /// <summary>Одне значення документа-джерела.</summary>
 /// <param name="Month">Місяць, 1..12.</param>

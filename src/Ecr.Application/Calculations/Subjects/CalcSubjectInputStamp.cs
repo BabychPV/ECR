@@ -52,6 +52,28 @@ public sealed record CalcSubjectSourceDocumentFact(string TemplateCode, int Year
 {
     /// <summary>✎ огляд #1111 №1: остання зміна документа за рік (UTC); <c>null</c> — невідомо. Лише для штампів старого формату.</summary>
     public DateTime? LastChangedAt { get; init; }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документа (місяць, частина, момент;
+    /// <see cref="ISourceDocumentValues.ApprovedPartsAsync"/>); <c>null</c> — невідомо (як «нічого не затверджено»).
+    /// </summary>
+    public IReadOnlyList<SourceApprovedPart>? ApprovedParts { get; init; }
+}
+
+/// <summary>✎ fx-calc-subject-approve-trigger: що робити з періодом, порівнявши записаний штамп із поточним.</summary>
+public enum CalcSubjectStampVerdict
+{
+    /// <summary>Входи ті самі (або лише стало менше затвердженого — повернення в роботу без правки): нічого.</summary>
+    Same,
+
+    /// <summary>Значення змінились або джерело місяця затвердили після прогону: період застарів.</summary>
+    Stale,
+
+    /// <summary>Штамп попереднього формату (<c>s2</c>) з тими самими значеннями: новий штамп — вихідна точка без перерахунку.</summary>
+    Baseline,
+
+    /// <summary>Штамп без префікса (до штампів входів) чи порожній: склад невідомий, вирішує «змінено після прогону?».</summary>
+    Legacy,
 }
 
 /// <summary>
@@ -78,18 +100,90 @@ public sealed record CalcSubjectReferenceRowFact(
 /// обрізане так само, як до правки.</item>
 /// <item>AC-2: значення документа-джерела — лише місяця періоду, лише ті, що бачить <c>DOCVALUE</c> (стан джерела «лише
 /// затверджене» читач уже врахував) — правка чи затвердження іншого місяця штампа не змінює.</item>
-/// <item>Формат: <see cref="Prefix"/> + 62 шістнадцяткові символи SHA-256 (64 — довжина колонки). Штамп без префікса — старого
-/// формату (до цієї гілки): склад невідомий, прохід ставить новий як вихідну точку без перерахунку.</item>
+/// <item>✎ fx-calc-subject-approve-trigger (AC-1, огляди координатора й #1115): формат <see cref="Prefix"/> + 12 шістнадцяткових
+/// символів «найпізніше затвердження частин документів-джерел місяця» (мс від 2020-01-01 UTC; колонка datetime2(3)) + 4 символи
+/// «скільки частин затверджено» + 46 символів SHA-256 значень (64 — довжина колонки). Частина значень — ті самі перші 46 символів
+/// SHA, що в штампі попереднього формату <see cref="PreviousPrefix"/> (+62 символи SHA тих самих входів). Тому штамп <c>s2</c>
+/// порівнюється за значеннями: ті самі — вихідна точка без перерахунку (викатка не перераховує все; затвердження між останнім
+/// прогоном s2 і викаткою поглинає вихідна точка — свідомий компроміс), інші — справжня зміна (<see cref="Compare"/>). Штамп без
+/// префікса — до штампів входів: склад невідомий.</item>
+/// <item>AC-0/AC-3: застарілим робить кожне НОВЕ затвердження: найпізніший момент пізніший, ніж під час прогону (повторне
+/// затвердження після повернення; «затвердили B, повернули A» — без погашення), або той самий момент і частин більше (друга
+/// частина в ту саму мілісекунду; затвердження без моменту). Дубль події — той самий штамп; лише повернення (частин менше, нового
+/// моменту немає) — нічого. Хешу набору немає навмисно: пара «момент + кількість» вирішує всі випадки, а короткий хеш лише
+/// додавав би колізії. Правка значень — зміна значень, як завжди.</item>
 /// </list>
 /// </remarks>
 public static class CalcSubjectInputStamp
 {
-    /// <summary>Префікс штампа входів (другий формат).</summary>
-    public const string Prefix = "s2";
+    /// <summary>Префікс штампа входів (третій формат: значення + затверджені частини).</summary>
+    public const string Prefix = "s3";
 
-    /// <summary>Чи штамп поточного формату (порівнюваний).</summary>
+    /// <summary>Префікс попереднього формату (лише значення; fx-calc-subject-recalc-triggers, #1111).</summary>
+    public const string PreviousPrefix = "s2";
+
+    private const int ValuesLength = 46;
+
+    private const int LatestLength = 12;
+
+    private const int CountLength = 4;
+
+    private const int ApprovalLength = LatestLength + CountLength;
+
+    private static readonly DateTime Epoch = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Чи штамп поточного формату.</summary>
     /// <param name="stamp">Штамп періоду.</param>
-    public static bool IsCurrentFormat(string? stamp) => stamp is not null && stamp.StartsWith(Prefix, StringComparison.Ordinal);
+    public static bool IsCurrentFormat(string? stamp)
+        => stamp is { Length: 64 } && stamp.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger: вердикт за записаним штампом періоду і поточним (<see cref="Compute"/>).
+    /// </summary>
+    /// <param name="stored">Штамп, на якому період пораховано.</param>
+    /// <param name="current">Поточний штамп.</param>
+    /// <returns>Що робити з періодом.</returns>
+    public static CalcSubjectStampVerdict Compare(string? stored, string current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (string.Equals(stored, current, StringComparison.Ordinal))
+        {
+            return CalcSubjectStampVerdict.Same;
+        }
+
+        var storedValues = ValuesPart(stored);
+        var currentValues = ValuesPart(current);
+        if (storedValues is null || currentValues is null)
+        {
+            return CalcSubjectStampVerdict.Legacy;
+        }
+
+        if (!string.Equals(storedValues, currentValues, StringComparison.Ordinal))
+        {
+            return CalcSubjectStampVerdict.Stale;
+        }
+
+        if (!IsCurrentFormat(stored))
+        {
+            return CalcSubjectStampVerdict.Baseline;
+        }
+
+        // Нове затвердження — пізніший момент або той самий момент і більше частин; лише повернення (менше, без нового моменту) — нічого.
+        var (currentLatest, currentCount) = (Hex(current, 2, LatestLength), Hex(current, 2 + LatestLength, CountLength));
+        var (storedLatest, storedCount) = (Hex(stored!, 2, LatestLength), Hex(stored!, 2 + LatestLength, CountLength));
+        return currentLatest > storedLatest || (currentLatest == storedLatest && currentCount > storedCount)
+            ? CalcSubjectStampVerdict.Stale
+            : CalcSubjectStampVerdict.Same;
+    }
+
+    /// <summary>Частина значень штампа (46 символів); <c>null</c> — штамп невідомого формату.</summary>
+    private static string? ValuesPart(string? stamp)
+        => IsCurrentFormat(stamp) ? stamp![(2 + ApprovalLength)..]
+            : stamp is { Length: 64 } && stamp.StartsWith(PreviousPrefix, StringComparison.Ordinal) ? stamp[2..(2 + ValuesLength)]
+            : null;
+
+    private static long Hex(string stamp, int start, int length)
+        => long.TryParse(stamp.AsSpan(start, length), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
     /// <summary>Рахує штамп періоду.</summary>
     /// <param name="periodKey">Період РРРРММ.</param>
@@ -169,7 +263,19 @@ public static class CalcSubjectInputStamp
                 $"s{row.StreamCode.ToUpperInvariant()}|{row.RowKey}|{row.Time:O}|{row.SourceTime:O}|{row.ValuesHash};"));
         }
 
-        return Prefix + Convert.ToHexStringLower(hash.GetHashAndReset())[..62];
+        // ✎ fx-calc-subject-approve-trigger (AC-1): затверджені частини документів-джерел МІСЯЦЯ періоду — поза хешем значень,
+        // щоб штамп s2 лишався порівнюваним за значеннями (Compare): найпізніший момент (мс) + кількість частин.
+        var parts = sources
+            .Where(s => s.Year == year && s.Data is not null)
+            .SelectMany(s => (s.ApprovedParts ?? []).Where(p => p.Month == month))
+            .ToList();
+        var latest = parts.Count == 0
+            ? 0L
+            : parts.Max(p => p.ApprovedAt is { } at ? Math.Max(0L, (long)(at - Epoch).TotalMilliseconds) : 0L);
+        return Prefix
+               + Math.Min(latest, 0xFFFFFFFFFFFFL).ToString("x12", CultureInfo.InvariantCulture)
+               + Math.Min(parts.Count, 0xFFFF).ToString("x4", CultureInfo.InvariantCulture)
+               + Convert.ToHexStringLower(hash.GetHashAndReset())[..ValuesLength];
     }
 
     /// <summary>

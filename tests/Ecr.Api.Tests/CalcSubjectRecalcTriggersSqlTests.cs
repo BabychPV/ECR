@@ -291,6 +291,95 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-0, AC-3): документ-джерело за травень ЗАТВЕРДИЛИ без зміни значень — відкритий травень
+    /// застарів і в черзі, погоджений квітень — лише «змінено після погодження»; після перерахунку повторний прохід і дубль події
+    /// (той самий момент) нічого не ставлять, лише повернення в роботу — нічого, повторне затвердження після повернення — ще раз
+    /// один перерахунок; затвердження однієї частини разом із поверненням іншої (кількість та сама) — теж один перерахунок.
+    /// ⛔ RED до фіксу: штамп зі значень не змінюється — 0 у черзі; на версії з кількістю — останні два кроки дають 0.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-0")]
+    public async Task Затвердження_джерела_без_зміни_значень_ставить_відкритий_період_один_раз()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(4, 2m);
+        f.Documents.Set(5, 2m);
+        await RunAsync(f, 209704);
+        await RunAsync(f, 209705);
+        await ApproveAsync(f, 209704);
+
+        f.Documents.Approve(4);
+        f.Documents.Approve(5);
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((1, 1), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Equal(209705, Assert.Single(queued).PeriodKey);
+
+        await RunAsync(f, 209705, userId: null);
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+
+        // AC-3: лише повернення в роботу — нічого; повторне затвердження після повернення — новий момент, один перерахунок.
+        f.Documents.Reopen(5);
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+        f.Documents.Approve(5);
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+        Assert.Equal(209705, Assert.Single(queued).PeriodKey);
+        await RunAsync(f, 209705, userId: null);
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+
+        // Погашення: затвердили другу частину травня і повернули першу — кількість та сама, але затвердження нове.
+        f.Documents.Approve(5, part: 2);
+        f.Documents.Reopen(5, part: 1);
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+        await RunAsync(f, 209705, userId: null);
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (огляд #1111 MED-1): після викатки період зі штампом попереднього формату <c>s2</c> і тими
+    /// самими значеннями — вихідна точка (новий штамп без перерахунку, навіть коли джерело затверджене); з іншими значеннями —
+    /// застарілий. ⛔ Доказ: у <c>Compare</c> вважати s2 «невідомим» чи «застарілим» — червоне (усі в черзі або жодного).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-1")]
+    public async Task Штамп_s2_після_викатки_вихідна_точка_без_масового_перерахунку()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(4, 2m);
+        f.Documents.Set(5, 2m);
+        await RunAsync(f, 209704);
+        await RunAsync(f, 209705);
+        f.Documents.Approve(4);
+        f.Documents.Approve(5);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), f.Documents);
+            var current = await store.CompositionStampsAsync(f.SubjectId, [209704, 209705], default);
+            await LegacyAsync(f, 209704, "s2" + current[209704][18..] + new string('0', 16), new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            await LegacyAsync(f, 209705, "s2" + new string('0', 62), new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        var queued = new List<CalcSubjectRunRequest>();
+        _ = await SweepAsync(f, queued);
+        Assert.Equal([209705], queued.Select(q => q.PeriodKey).ToList());
+
+        await using var check = f.Builder.CreateContext();
+        var april = await check.CalcSubjectPeriods.AsNoTracking()
+            .SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209704);
+        Assert.True(CalcSubjectInputStamp.IsCurrentFormat(april.CompositionStamp), "s2 з тими самими значеннями — вихідна точка s3");
+    }
+
     // ─── Допоміжне ────────────────────────────────────────────────────────────
 
     private sealed record Fixture(
@@ -449,7 +538,8 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         var store = scope.ServiceProvider.GetRequiredService<ICalcSubjectStore>();
         var periods = await store.ListPeriodsAsync(f.SubjectId, default);
         var stamps = await store.CompositionStampsAsync(f.SubjectId, [.. periods.Select(p => p.PeriodKey)], default);
-        var approvedChanged = periods.Count(p => p.Status == CalcSubjectPeriodStatus.Approved && p.CompositionStamp != stamps[p.PeriodKey]);
+        var approvedChanged = periods.Count(p => p.Status == CalcSubjectPeriodStatus.Approved
+                                                 && CalcSubjectInputStamp.Compare(p.CompositionStamp, stamps[p.PeriodKey]) != CalcSubjectStampVerdict.Same);
         Assert.Equal(0, result.Failed);
         return new CalcSubjectSweepResult(queued.Count, approvedChanged, result.Failed, result.FirstError);
     }
@@ -495,10 +585,24 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     private sealed class FakeSourceDocuments(string template) : ISourceDocumentValues
     {
         private readonly Dictionary<int, decimal> _months = [];
+        private readonly Dictionary<(int Month, int Part), DateTime> _approved = [];
+        private DateTime _clock = new(2097, 6, 1, 8, 0, 0, DateTimeKind.Utc);
 
         public int ProjectId { get; init; }
 
         public void Set(int month, decimal value) => _months[month] = value;
+
+        /// <summary>✎ fx-calc-subject-approve-trigger: частину місяця затверджено (кожне затвердження — новий момент).</summary>
+        public void Approve(int month, int part = 1) => _approved[(month, part)] = _clock = _clock.AddMinutes(1);
+
+        /// <summary>Частину місяця повернуто в роботу.</summary>
+        public void Reopen(int month, int part = 1) => _approved.Remove((month, part));
+
+        public Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<SourceApprovedPart>>(
+                projectId == ProjectId && string.Equals(templateCode, template, StringComparison.OrdinalIgnoreCase)
+                    ? [.. _approved.Select(a => new SourceApprovedPart(a.Key.Month, 1, a.Key.Part, a.Value))]
+                    : []);
 
         public Task<int?> ProjectOfDocumentAsync(long documentId, CancellationToken ct) => Task.FromResult<int?>(ProjectId);
 

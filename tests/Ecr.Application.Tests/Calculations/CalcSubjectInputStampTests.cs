@@ -65,13 +65,153 @@ public sealed class CalcSubjectInputStampTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public void Формат_s2_і_64_символи()
+    public void Формат_s3_і_64_символи()
     {
         var stamp = Stamp(May, [Entry(1, null, null)]);
         Assert.Equal(64, stamp.Length);
+        Assert.StartsWith("s3", stamp, StringComparison.Ordinal);
         Assert.True(CalcSubjectInputStamp.IsCurrentFormat(stamp));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat(new string('e', 64)));
+        Assert.False(CalcSubjectInputStamp.IsCurrentFormat("s2" + new string('e', 62)));
         Assert.False(CalcSubjectInputStamp.IsCurrentFormat(null));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-1, AC-0): затвердження документа-джерела за травень БЕЗ зміни значень змінює штамп
+    /// травня (і лише травня) і робить період застарілим. ⛔ RED до фіксу: штамп рахувався лише зі значень — однаковий.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public void Затвердження_джерела_місяця_без_зміни_значень_робить_місяць_застарілим()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m), new SourceDocumentValue(6, "T", "R", 1m) };
+        var draft = Source(values);
+        var approvedMay = Approved(values, Part(5, 1, At(1)));
+
+        var mayBefore = CalcSubjectInputStamp.Compute(May, [], [], [draft]);
+        var mayAfter = CalcSubjectInputStamp.Compute(May, [], [], [approvedMay]);
+        Assert.NotEqual(mayBefore, mayAfter);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(mayBefore, mayAfter));
+        Assert.Equal(CalcSubjectInputStamp.Compute(June, [], [], [draft]), CalcSubjectInputStamp.Compute(June, [], [], [approvedMay]));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (AC-3): дубль події затвердження (той самий момент) — той самий штамп; лише повернення в
+    /// роботу — нічого; повторне затвердження ПІСЛЯ повернення (новий момент) — застарілий один раз; правка значень — застарілий.
+    /// ⛔ Доказ: у <c>Compare</c> будь-яка різниця частини затвердження — Stale — червоне на кроці «лише повернення»; без
+    /// порівняння моменту — червоне на повторному затвердженні.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public void Повторне_затвердження_після_повернення_застаріле_один_раз_дубль_ні()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var approved = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(1)))]);
+        var duplicate = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(1)))]);
+        var reopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
+        var reapproved = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, At(2)))]);
+
+        Assert.Equal(approved, duplicate);
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(approved, reopened));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(approved, reapproved));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(reopened, reapproved));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(reapproved, reapproved));
+
+        var editedWhileReopened = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 2m))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(approved, editedWhileReopened));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (огляд координатора): затвердили частину шаблону B і повернули частину шаблону A того
+    /// самого місяця — кількість затверджених та сама, але це нове затвердження: застарілий. ⛔ RED на версії з кількістю
+    /// (628dde3c5): там вердикт «без змін».
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-0")]
+    public void Затвердження_одного_шаблону_з_поверненням_іншого_не_гаситься()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var before = CalcSubjectInputStamp.Compute(May, [], [], [
+            Approved(values, Part(5, 1, At(1))) with { TemplateCode = "SRC_A" },
+            Source(values) with { TemplateCode = "SRC_B" }]);
+        var after = CalcSubjectInputStamp.Compute(May, [], [], [
+            Source(values) with { TemplateCode = "SRC_A" },
+            Approved(values, Part(5, 7, At(2))) with { TemplateCode = "SRC_B" }]);
+
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(before, after));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1115 MED: друга частина, затверджена в ту саму СЕКУНДУ (інша мілісекунда) чи в ту саму мілісекунду, — застарілий;
+    /// частина без моменту затвердження теж рахується. ⛔ RED на 3e38b0ed1 (секунди, без кількості): обидва «без змін».
+    /// Мутації: у <c>Compare</c> прибрати «той самий момент і частин більше» — червоне; момент у секундах замість мс — червоне на
+    /// повторному затвердженні тієї самої частини в ту саму секунду.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-0")]
+    public void Друга_частина_в_ту_саму_секунду_чи_без_моменту_застаріла()
+    {
+        var values = new[] { new SourceDocumentValue(5, "T", "R", 1m) };
+        var at = new DateTime(2097, 6, 1, 8, 0, 0, 100, DateTimeKind.Utc);
+        var one = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at))]);
+
+        var sameSecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), Part(5, 2, at.AddMilliseconds(400)))]);
+        var sameMillisecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), Part(5, 2, at))]);
+        var withoutMoment = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at), new SourceApprovedPart(5, 1, 3, null))]);
+
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, sameSecond));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, sameMillisecond));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, withoutMoment));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(sameMillisecond, one));
+
+        // Повернули й знову затвердили ту саму частину в ту саму секунду: кількість та сама, різниця — лише мілісекунди.
+        var reapprovedSameSecond = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, Part(5, 1, at.AddMilliseconds(300)))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(one, reapprovedSameSecond));
+
+        var draft = CalcSubjectInputStamp.Compute(May, [], [], [Source(values)]);
+        var onlyWithoutMoment = CalcSubjectInputStamp.Compute(May, [], [], [Approved(values, new SourceApprovedPart(5, 1, 3, null))]);
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(draft, onlyWithoutMoment));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger (огляд #1111 MED-1): штамп попереднього формату <c>s2</c> з тими самими значеннями —
+    /// вихідна точка (викатка не ставить усіх у чергу), з іншими — застарілий; штамп без префікса — як і раніше, «невідомо».
+    /// ⛔ Доказ: у <c>ValuesPart</c> не розпізнавати <c>s2</c> — червоне (Legacy замість Baseline/Stale).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public void Штамп_s2_порівнюється_за_значеннями()
+    {
+        var current = CalcSubjectInputStamp.Compute(May, [], [], [Approved([new SourceDocumentValue(5, "T", "R", 1m)], Part(5, 1, At(1)), Part(5, 2, At(3)))]);
+        var sameValues = "s2" + current[18..] + "9f00112233aabbcc";
+        var otherValues = "s2" + new string('0', 62);
+
+        Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(sameValues, current));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(otherValues, current));
+        Assert.Equal(CalcSubjectStampVerdict.Legacy, CalcSubjectInputStamp.Compare(new string('e', 64), current));
+        Assert.Equal(CalcSubjectStampVerdict.Legacy, CalcSubjectInputStamp.Compare(null, current));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(current, current));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger: частина значень штампа s3 — ті самі символи, що в s2 (хеш тих самих входів), тож
+    /// перехід формату нічого не перераховує. Еталон — SHA-256 входів, порахований тут незалежно.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Частина_значень_s3_збігається_з_хешем_s2()
+    {
+        var stamp = CalcSubjectInputStamp.Compute(May, [], [], [Source(new SourceDocumentValue(5, "T", "R", 1.50m))]);
+        var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("dSRC:T|R|1.5;")))[..46];
+
+        Assert.Equal(expected, stamp[18..]);
+        Assert.StartsWith("s3" + new string('0', 16), stamp, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -152,4 +292,11 @@ public sealed class CalcSubjectInputStampTests
 
     private static CalcSubjectSourceDocumentFact Source(params SourceDocumentValue[] values)
         => new("SRC", 2097, new SourceDocumentData(values));
+
+    private static CalcSubjectSourceDocumentFact Approved(SourceDocumentValue[] values, params SourceApprovedPart[] parts)
+        => Source(values) with { ApprovedParts = parts };
+
+    private static SourceApprovedPart Part(int month, int part, DateTime at) => new(month, 1, part, at);
+
+    private static DateTime At(int minute) => new(2097, 6, 1, 8, minute, 0, DateTimeKind.Utc);
 }

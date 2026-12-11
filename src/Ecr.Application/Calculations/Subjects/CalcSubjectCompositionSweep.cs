@@ -61,15 +61,30 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                 .ConfigureAwait(false);
 
             // ✎ огляд #1111 №1: штамп старого формату нічого не доводить — питаємо, чи входи змінились ПІСЛЯ прогону.
-            var legacy = periods.Where(p => !CalcSubjectInputStamp.IsCurrentFormat(p.CompositionStamp)).Select(p => p.PeriodKey).ToList();
+            // ✎ fx-calc-subject-approve-trigger: вердикт — за значеннями й монотонним «затверджено більше» (CalcSubjectInputStamp.Compare);
+            // штамп попереднього формату s2 з тими самими значеннями — вихідна точка (викатка не перераховує все).
+            var verdicts = periods
+                .Where(p => stamps.ContainsKey(p.PeriodKey))
+                .ToDictionary(p => p.PeriodKey, p => CalcSubjectInputStamp.Compare(p.CompositionStamp, stamps[p.PeriodKey]));
+            var legacy = verdicts.Where(v => v.Value == CalcSubjectStampVerdict.Legacy).Select(v => v.Key).ToList();
             var changes = legacy.Count == 0
                 ? new Dictionary<int, DateTime>()
                 : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
             foreach (var period in periods)
             {
-                if (!stamps.TryGetValue(period.PeriodKey, out var stamp)
-                    || string.Equals(period.CompositionStamp, stamp, StringComparison.Ordinal))
+                if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {
+                    continue;
+                }
+
+                var stamp = stamps[period.PeriodKey];
+                if (verdict == CalcSubjectStampVerdict.Baseline)
+                {
+                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
+                    {
+                        backfilled++;
+                    }
+
                     continue;
                 }
 
@@ -80,7 +95,7 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                 // ✎ огляд #1111 №1: але лише коли входи НЕ змінювались після прогону. Змінились (або момент прогону невідомий)
                 // — це саме дефект live (SG пораховано на старому складі): період застарів — далі як звичайна зміна
                 // (погоджений — лише «змінено після погодження», без вихідної точки).
-                if (!CalcSubjectInputStamp.IsCurrentFormat(period.CompositionStamp)
+                if (verdict == CalcSubjectStampVerdict.Legacy
                     && !(changes.TryGetValue(period.PeriodKey, out var changed)
                          && (period.CalculatedAt is null || changed > period.CalculatedAt)))
                 {
