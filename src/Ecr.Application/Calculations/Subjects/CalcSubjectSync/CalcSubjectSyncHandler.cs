@@ -53,6 +53,12 @@ public sealed class CalcSubjectSyncHandler(
     /// </summary>
     public static readonly DateTime NoWatermark = new(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>
+    /// ✎ pi-sql-local-time: мітка підпису діапазону транспорту, що переводить час драйвера в UTC (<see cref="IExternalTableSource.DriverZone"/>):
+    /// водяний знак із підписом без неї записано до переведення — не діє.
+    /// </summary>
+    public const string UtcWatermarkMark = "tz=utc;";
+
     /// <summary>Параметри запиту потоку: межі інтервалу і, якщо задано, водяний знак.</summary>
     /// <param name="fromUtc">Початок (включно).</param>
     /// <param name="toUtc">Кінець (виключно).</param>
@@ -120,7 +126,11 @@ public sealed class CalcSubjectSyncHandler(
         var subject = config.Subject;
         var stream = config.Stream;
         var intervals = SyncRange.Union(config.Projects);
-        var signature = SyncRange.Signature(intervals);
+        // ✎ pi-sql-local-time (огляд #1126 MED): водяний знак, записаний до переведення часу драйвера, — місцевий час клієнта з
+        // позначкою UTC; пішов би в запит зсунутим на пояс клієнта і загубив би зміни. Мітка в підписі діапазону — підпис
+        // старого формату не збігається, перший синк читає повністю (одноразово, без міграції).
+        var driverZone = tables.FirstOrDefault(t => t.Transport == subject.Transport)?.DriverZone;
+        var signature = SyncRange.Signature(intervals) + (driverZone is null ? string.Empty : UtcWatermarkMark);
         var state = await store.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false);
         var watermark = state is not null && string.Equals(state.RangeSignature, signature, StringComparison.Ordinal)
             ? state.WatermarkModified
@@ -216,14 +226,14 @@ public sealed class CalcSubjectSyncHandler(
                     continue;
                 }
 
-                var sourceTime = AsUtc(Required(values, rangeColumn, subject.Code));
+                var sourceTime = AsUtc(Required(values, rangeColumn, subject.Code), driverZone);
                 if (sourceTime is null)
                 {
                     withoutId++;
                     continue;
                 }
 
-                var modified = stream.ModifiedColumn is { } mc ? AsUtc(values.GetValueOrDefault(mc)) : null;
+                var modified = stream.ModifiedColumn is { } mc ? AsUtc(values.GetValueOrDefault(mc), driverZone) : null;
                 // review MED-2: без колонки дати — пояс проєкту, що бачить рядок (як у ProjectScope), а не проєкту з меншим Id.
                 var zone = SyncRange.Zone(ProjectScope.ZoneOf(sourceTime.Value, values, config.Projects));
 
@@ -253,6 +263,7 @@ public sealed class CalcSubjectSyncHandler(
                 {
                     LocalDate = day.Date,
                     PreviousFormHash = utcFormHash,
+                    LegacyFormHashes = utcSource && driverZone is not null ? LegacyHashes(row.Values, driverZone, zone) : [],
                 });
             }
         }
@@ -384,14 +395,39 @@ public sealed class CalcSubjectSyncHandler(
 
     /// <summary>Значення часу як UTC; текст — інваріантно.</summary>
     /// <param name="value">Значення.</param>
-    public static DateTime? AsUtc(object? value) => value switch
+    /// <param name="textZone">
+    /// ✎ pi-sql-local-time (огляд #1126 LOW): пояс, у якому драйвер віддає час ТЕКСТОМ без поясу (<see cref="IExternalTableSource.DriverZone"/>);
+    /// <c>null</c> — текст без поясу вважається UTC.
+    /// </param>
+    public static DateTime? AsUtc(object? value, TimeZoneInfo? textZone = null) => value switch
     {
         DateTime t => t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : DateTime.SpecifyKind(t, DateTimeKind.Utc),
         DateTimeOffset o => o.UtcDateTime,
-        string s when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var p)
-            => DateTime.SpecifyKind(p, DateTimeKind.Utc),
+        string s when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var p)
+            => p.Kind == DateTimeKind.Utc || textZone is null || textZone.IsInvalidTime(p)
+                ? DateTime.SpecifyKind(p, DateTimeKind.Utc)
+                : TimeZoneInfo.ConvertTimeToUtc(p, textZone),
         _ => null,
     };
+
+    /// <summary>
+    /// ✎ pi-sql-local-time (огляд #1126 HIGH): хеші значень у формах, записаних до переведення часу драйвера, — сирий час
+    /// клієнта з позначкою UTC (до #1123) і він же, «переведений» у пояс проєкту (#1123). Збіг — у джерелі нічого не змінилось.
+    /// </summary>
+    /// <param name="values">Значення рядка в UTC.</param>
+    /// <param name="driverZone">Пояс драйвера (клієнта).</param>
+    /// <param name="zone">Пояс проєкту.</param>
+    public static IReadOnlyList<string> LegacyHashes(
+        IReadOnlyList<KeyValuePair<string, object?>> values, TimeZoneInfo driverZone, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(driverZone);
+        IReadOnlyList<KeyValuePair<string, object?>> raw = [.. values.Select(v => v.Value is DateTime t && t.Kind != DateTimeKind.Local
+            ? new KeyValuePair<string, object?>(
+                v.Key, DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(t, DateTimeKind.Utc), driverZone), DateTimeKind.Unspecified))
+            : v)];
+        return [CalcSubjectValues.Hash(CalcSubjectValues.ToJson(raw)), CalcSubjectValues.Hash(CalcSubjectValues.ToJson(LocalValues(raw, zone)))];
+    }
 
     /// <summary>✎ fx-shadow-stream-binding: транспорт віддає мітки часу в UTC (PI SQL: кожна колонка DateTime — мітка AF у UTC).</summary>
     /// <remarks>

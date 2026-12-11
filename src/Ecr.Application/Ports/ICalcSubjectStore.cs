@@ -361,6 +361,12 @@ public sealed record CalcSubjectRowWrite(
     /// зміни в джерелі немає, лише форма запису: у погодженому періоді це не «змінено після погодження».
     /// </summary>
     public string? PreviousFormHash { get; init; }
+
+    /// <summary>
+    /// ✎ pi-sql-local-time (огляд #1126 HIGH): хеші форм, записаних до переведення часу драйвера PI SQL в UTC (сирий час
+    /// клієнта і його «місцева» форма #1123). Збіг — зміни в джерелі немає: у погодженому періоді не «змінено після погодження».
+    /// </summary>
+    public IReadOnlyList<string> LegacyFormHashes { get; init; } = [];
 }
 
 /// <summary>Зміна в погодженому періоді (B69): лише проблема, рядок не змінюється.</summary>

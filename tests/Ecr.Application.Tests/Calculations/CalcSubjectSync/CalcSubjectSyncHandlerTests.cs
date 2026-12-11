@@ -232,11 +232,95 @@ public sealed class CalcSubjectSyncHandlerTests
              new("EndTime", new DateTime(2026, 1, 1, 21, 0, 0)), new("Midnight", new DateTime(2026, 3, 5))])), row.PreviousFormHash);
     }
 
+    /// <summary>Пояс клієнта драйвера: +2 (листопад на клієнті FLE).</summary>
+    private static readonly TimeZoneInfo Client = TimeZoneInfo.CreateCustomTimeZone("Test +2", TimeSpan.FromHours(2), "Test +2", "Test +2");
+
+    /// <summary>
+    /// ✎ pi-sql-local-time (огляд #1126 HIGH): рядки погодженого періоду, записані до переведення часу драйвера, мають хеш сирого
+    /// часу клієнта з позначкою UTC (до #1123) або його «місцевої» форми (#1123). Те саме джерело після переведення — без змін,
+    /// а не «змінено після погодження» на кожному рядку.
+    /// </summary>
+    /// <remarks>Мутація: SyncPlan без колишніх форм — два конфлікти.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Рядки_погодженого_періоду_в_старих_формах_часу_не_є_змінами()
+    {
+        var site = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [site]);
+        source.DriverZone = Client;
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 11, 9, 19, 0, 0, DateTimeKind.Utc), null, 1m],
+            ["E2", new DateTime(2026, 11, 9, 19, 0, 0, DateTimeKind.Utc), null, 2m],
+            ["E3", new DateTime(2026, 11, 9, 19, 0, 0, DateTimeKind.Utc), null, 3m],
+        ];
+        static string Hash(string id, DateTime start, decimal value) => CalcSubjectValues.Hash(CalcSubjectValues.ToJson(
+            [new("EventId", id), new("StartTime", start), new("Modified", null), new("Value", value)]));
+        var sourceTime = new DateTime(2026, 11, 9, 21, 0, 0, DateTimeKind.Utc);
+        store.ApprovedPeriodsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 202611 });
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", sourceTime, 202611, Hash("E1", new DateTime(2026, 11, 9, 21, 0, 0), 1m)), // до #1123
+            new CalcSubjectRowHead("E2", "E2", sourceTime, 202611, Hash("E2", new DateTime(2026, 11, 10, 2, 0, 0), 2m)),  // #1123
+            new CalcSubjectRowHead("E3", "E3", sourceTime, 202611, Hash("E3", new DateTime(2026, 11, 10, 2, 0, 0), 9m)),  // справжня зміна
+        ]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal("E3", Assert.Single(written!.Conflicts).RowKey);
+        Assert.Empty(written.Upserts);
+    }
+
+    /// <summary>
+    /// ✎ pi-sql-local-time (огляд #1126 MED): водяний знак із підписом без мітки UTC записано до переведення (місцевий час клієнта
+    /// з позначкою UTC) — перший синк читає повністю; новий підпис має мітку, і далі знак діє.
+    /// </summary>
+    /// <remarks>Мутація: підпис без мітки — старий знак іде в запит.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Водяний_знак_до_переведення_часу_драйвера_скидається_один_раз()
+    {
+        var (handler, store, source, _) = Create();
+        source.DriverZone = Client;
+        var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var old = SyncRange.Signature(SyncRange.Union([Project2026]));
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(old, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters!["Modified"]);
+        Assert.Equal(old + CalcSubjectSyncHandler.UtcWatermarkMark, written!.RangeSignature);
+
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(written.RangeSignature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        await handler.SyncAsync(SubjectId, null, default);
+        Assert.Equal(mark, source.LastParameters!["Modified"]);
+    }
+
+    /// <summary>✎ pi-sql-local-time (огляд #1126 LOW): час ТЕКСТОМ без поясу з драйвера — місцевий час клієнта; з поясом — як є.</summary>
+    /// <remarks>Мутація: текст без поясу як UTC — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Час_текстом_з_драйвера_переводиться_з_поясу_клієнта()
+    {
+        Assert.Equal(new DateTime(2026, 11, 9, 19, 0, 0, DateTimeKind.Utc), CalcSubjectSyncHandler.AsUtc("2026-11-09 21:00:00", Client));
+        Assert.Equal(new DateTime(2026, 11, 9, 21, 0, 0, DateTimeKind.Utc), CalcSubjectSyncHandler.AsUtc("2026-11-09T21:00:00Z", Client));
+        Assert.Equal(new DateTime(2026, 11, 9, 21, 0, 0, DateTimeKind.Utc), CalcSubjectSyncHandler.AsUtc("2026-11-09 21:00:00"));
+        Assert.Equal(DateTimeKind.Utc, CalcSubjectSyncHandler.AsUtc("2026-11-09 21:00:00", Client)!.Value.Kind);
+    }
+
     /// <summary>
     /// ✎ pi-sql-local-time: адаптер PI SQL віддає час уже в UTC з Kind=Utc (драйвер — 21:00 листопада на клієнті FLE, межа
     /// ODBC — 19:00Z). Рядок лягає в північ наступного дня об'єкта рівно одним переведенням, а колишня форма — UTC.
     /// </summary>
-    /// <remarks>Мутація: друге переведення (Kind=Utc як місцевий) або жодного — червоні час, дата й період.</remarks>
+    /// <remarks>
+    /// Фіксує поведінку (обробник уже переводив UTC → пояс проєкту один раз): падає, якщо Kind=Utc почне зсуватись удруге або
+    /// не зсуватись; виправлення адаптера він не доводить — це роблять PiSqlClientClockTests.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Час_адаптера_з_Kind_Utc_переводиться_в_пояс_проєкту_один_раз()
@@ -420,6 +504,8 @@ public sealed class CalcSubjectSyncHandlerTests
         public IReadOnlyDictionary<string, object?>? LastParameters => Calls.Count == 0 ? null : Calls[^1].Parameters;
 
         public ExternalTransport Transport { get; set; } = ExternalTransport.PiSqlClient;
+
+        public TimeZoneInfo? DriverZone { get; set; }
 
         public string DefaultRangeColumn => "StartTime";
 

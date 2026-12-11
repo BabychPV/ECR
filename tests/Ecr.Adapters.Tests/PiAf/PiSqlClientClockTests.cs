@@ -73,6 +73,17 @@ public sealed class PiSqlClientClockTests
         Assert.Equal(Raw(11, 9, 21), clock.ToClient(Utc(11, 9, 19).ToLocalTime()));
     }
 
+    /// <summary>Огляд #1126 LOW: дата параметром — північ дати в поясі клієнта, без зсуву на пояс.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Дата_параметром_лишається_північчю_дати_клієнта()
+    {
+        var date = PiSqlClientClock.DateParameter("d", new DateOnly(2026, 11, 9));
+
+        Assert.Equal((OdbcType.DateTime, (object)Raw(11, 9, 0)), (date.OdbcType, date.Value));
+        Assert.Equal(DateTimeKind.Unspecified, ((DateTime)date.Value!).Kind);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Параметр_і_читання_взаємно_обернені_через_межу_DST()
@@ -200,6 +211,7 @@ public sealed class PiSqlClientClockTests
         Assert.Equal(1, execute); // лише в ExecuteAsync
         Assert.Contains("clock.Reader(await command.ExecuteReaderAsync(", files["PiSqlClientDataSource.cs"], StringComparison.Ordinal);
         Assert.Equal(0, dateParameters);
+        Assert.Contains("DateOnly d => PiSqlClientClock.DateParameter(name, d)", files["PiSqlClientTable.cs"], StringComparison.Ordinal);
     }
 
     private static int Count(string text, string needle)

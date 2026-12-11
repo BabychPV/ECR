@@ -32,6 +32,9 @@ public sealed partial class PiSqlClientDataSource(
     /// <summary>✎ pi-sql-local-time: межа ODBC — час драйвера (пояс клієнта) ⇄ UTC адаптера, в одному місці.</summary>
     private readonly PiSqlClientClock clock = new(options);
 
+    /// <inheritdoc />
+    public TimeZoneInfo? DriverZone => clock.Zone;
+
     /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
     private readonly int commandTimeoutSeconds = options?.CommandTimeoutSeconds is > 0 and var seconds
         ? seconds

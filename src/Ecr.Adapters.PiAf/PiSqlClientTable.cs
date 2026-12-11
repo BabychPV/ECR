@@ -180,7 +180,7 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
             null => new OdbcParameter(name, DBNull.Value),
             DateTime t => clock.Parameter(name, t),
             DateTimeOffset o => clock.Parameter(name, o.UtcDateTime),
-            DateOnly d => clock.Parameter(name, d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+            DateOnly d => PiSqlClientClock.DateParameter(name, d),
             decimal m => new OdbcParameter(name, OdbcType.Decimal) { Value = m },
             int n => new OdbcParameter(name, OdbcType.Int) { Value = n },
             long n => new OdbcParameter(name, OdbcType.BigInt) { Value = n },

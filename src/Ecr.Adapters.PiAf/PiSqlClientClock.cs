@@ -82,6 +82,12 @@ public sealed class PiSqlClientClock
     public OdbcParameter Parameter(string name, DateTime utc)
         => new(name, OdbcType.DateTime) { Value = ToClient(utc) };
 
+    /// <summary>Параметр дати ODBC: північ дати в поясі клієнта — дата не зсувається (огляд #1126 LOW).</summary>
+    /// <param name="name">Ім'я параметра.</param>
+    /// <param name="date">Дата.</param>
+    public static OdbcParameter DateParameter(string name, DateOnly date)
+        => new(name, OdbcType.DateTime) { Value = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified) };
+
     /// <summary>Результат драйвера, що віддає кожен <see cref="DateTime"/> уже в UTC.</summary>
     /// <param name="reader">Результат команди ODBC.</param>
     public DbDataReader Reader(DbDataReader reader)
