@@ -209,7 +209,7 @@ public sealed class CalcSubjectSyncHandlerTests
     {
         var atyrau = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
         var (handler, store, source, _) = Create(links: [atyrau], subject: Subject with { DateColumn = "StartTime" });
-        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime", "Day"];
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime", "Midnight"];
         source.Rows =
         [
             ["E1", new DateTime(2025, 12, 31, 21, 0, 0), null, 1m, new DateTime(2026, 1, 1, 21, 0, 0), new DateTime(2026, 3, 5)],
@@ -225,7 +225,39 @@ public sealed class CalcSubjectSyncHandlerTests
         var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
         Assert.Equal(new DateTime(2026, 1, 1, 2, 0, 0), values["StartTime"]);
         Assert.Equal(new DateTime(2026, 1, 2, 2, 0, 0), values["EndTime"]);
-        Assert.Equal(new DateTime(2026, 3, 5), values["Day"]);
+        // Огляд #1123 MED1: 00:00Z у PI — мітка часу, не «чиста дата»: зсувається так само, як StartTime/EndTime.
+        Assert.Equal(new DateTime(2026, 3, 5, 5, 0, 0), values["Midnight"]);
+        Assert.Equal(CalcSubjectValues.Hash(CalcSubjectValues.ToJson(
+            [new("EventId", "E1"), new("StartTime", new DateTime(2025, 12, 31, 21, 0, 0)), new("Modified", null), new("Value", 1m),
+             new("EndTime", new DateTime(2026, 1, 1, 21, 0, 0)), new("Midnight", new DateTime(2026, 3, 5))])), row.PreviousFormHash);
+    }
+
+    /// <summary>
+    /// ✎ fx-shadow-stream-binding (огляд #1123 HIGH): SQL-джерело (FLERT старих суб'єктів 11–15) уже віддає місцевий час — значення,
+    /// дата й період без зсуву, колишньої форми немає.
+    /// </summary>
+    /// <remarks>Мутація: переведення для будь-якого транспорту — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task SQL_джерело_місцевого_часу_зберігається_без_зсуву()
+    {
+        var atyrau = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(
+            links: [atyrau], subject: Subject with { DateColumn = "StartTime", Transport = ExternalTransport.Sql });
+        source.Transport = ExternalTransport.Sql;
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime"];
+        source.Rows = [["E1", new DateTime(2026, 1, 31, 22, 0, 0), null, 1m, new DateTime(2026, 2, 1, 1, 0, 0)]];
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        Assert.Equal((202601, (DateTime?)new DateTime(2026, 1, 31)), (row.PeriodKey, row.RowDate));
+        var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
+        Assert.Equal(new DateTime(2026, 1, 31, 22, 0, 0), values["StartTime"]);
+        Assert.Equal(new DateTime(2026, 2, 1, 1, 0, 0), values["EndTime"]);
+        Assert.Null(row.PreviousFormHash);
     }
 
     /// <summary>
@@ -357,7 +389,7 @@ public sealed class CalcSubjectSyncHandlerTests
 
         public IReadOnlyDictionary<string, object?>? LastParameters => Calls.Count == 0 ? null : Calls[^1].Parameters;
 
-        public ExternalTransport Transport => ExternalTransport.PiSqlClient;
+        public ExternalTransport Transport { get; set; } = ExternalTransport.PiSqlClient;
 
         public string DefaultRangeColumn => "StartTime";
 

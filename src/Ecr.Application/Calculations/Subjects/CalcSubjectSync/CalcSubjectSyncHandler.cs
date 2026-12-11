@@ -5,6 +5,7 @@ using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
@@ -226,16 +227,20 @@ public sealed class CalcSubjectSyncHandler(
                 // review MED-2: без колонки дати — пояс проєкту, що бачить рядок (як у ProjectScope), а не проєкту з меншим Id.
                 var zone = SyncRange.Zone(ProjectScope.ZoneOf(sourceTime.Value, values, config.Projects));
 
-                // ✎ fx-shadow-stream-binding: джерело віддає час у UTC (AsUtc вище), а стара система й методології працюють у
-                // місцевому часі проєкту (місяць події = місцевий StartTime, «registry as of row.EndTime»). Тож рядок
-                // зберігається з місцевим часом: інакше доба 00:00 Атирау (19:00/21:00 UTC попереднього дня) і подія
-                // 1 січня 02:00 лягають у попередній день/місяць (live b64: FLERT_INT_SG_PI 202512 — «registry date
-                // 2026-01-01 outside the document period»). Чиста дата (00:00:00) не зсувається.
-                var local = LocalValues(row.Values, zone);
+                // ✎ fx-shadow-stream-binding: PI SQL віддає час у UTC, а стара система й методології працюють у місцевому часі
+                // проєкту (місяць події = місцевий StartTime, «registry as of row.EndTime»). Тож рядок PI зберігається з
+                // місцевим часом: інакше доба 00:00 Атирау (19:00 UTC попереднього дня) і подія 1 січня 02:00 лягають у
+                // попередній день/місяць (live b64: FLERT_INT_SG_PI 202512 — «registry date 2026-01-01 outside the document
+                // period»). Інші транспорти (SQL FLERT старих суб'єктів 11–15) уже віддають місцевий час — як є (огляд #1123 HIGH).
+                var utcSource = UtcTimestamps(subject.Transport);
+                var local = utcSource ? LocalValues(row.Values, zone) : row.Values;
                 var localLookup = RowUnpacker.Lookup(local);
                 var rowDate = subject.DateColumn is { } dc ? AsDate(localLookup.GetValueOrDefault(dc)) : null;
                 var day = rowDate ?? TimeZoneInfo.ConvertTimeFromUtc(sourceTime.Value, zone);
                 var json = CalcSubjectValues.ToJson(local);
+                // Огляд #1123 MED2: хеш колишньої (UTC) форми — щоб погоджений період не отримав «змінено після погодження» лише
+                // через перехід на місцевий час.
+                var utcFormHash = utcSource ? CalcSubjectValues.Hash(CalcSubjectValues.ToJson(row.Values)) : null;
                 readRows.Add(new CalcSubjectRowWrite(
                     Trim(row.RowKey, CalcSubjectSourceRow.MaxRowKeyLength),
                     Trim(eventId, CalcSubjectSourceRow.MaxEventIdLength),
@@ -247,6 +252,7 @@ public sealed class CalcSubjectSyncHandler(
                     CalcSubjectValues.Hash(json))
                 {
                     LocalDate = day.Date,
+                    PreviousFormHash = utcFormHash,
                 });
             }
         }
@@ -387,9 +393,14 @@ public sealed class CalcSubjectSyncHandler(
         _ => null,
     };
 
+    /// <summary>✎ fx-shadow-stream-binding: транспорт віддає мітки часу в UTC (PI SQL: кожна колонка DateTime — мітка AF у UTC).</summary>
+    /// <param name="transport">Транспорт суб'єкта.</param>
+    public static bool UtcTimestamps(ExternalTransport transport) => transport == ExternalTransport.PiSqlClient;
+
     /// <summary>
-    /// ✎ fx-shadow-stream-binding: значення рядка з часом (UTC джерела) — у місцевому часі поясу проєкту; чиста дата
-    /// (00:00:00) і решта значень — як є.
+    /// ✎ fx-shadow-stream-binding: значення рядка джерела з мітками часу UTC (<see cref="UtcTimestamps"/>) — у місцевому часі
+    /// поясу проєкту. Рішення за ТИПОМ значення (DateTime), не за часом доби: у PI SQL немає типу «лише дата», тож 00:00Z — теж
+    /// мітка часу (огляд #1123 MED1). Значення з Kind=Local і решта — як є.
     /// </summary>
     /// <param name="values">Значення рядка.</param>
     /// <param name="zone">Пояс проєкту.</param>
@@ -398,7 +409,7 @@ public sealed class CalcSubjectSyncHandler(
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(zone);
-        return [.. values.Select(v => v.Value is DateTime t && t.TimeOfDay != TimeSpan.Zero && t.Kind != DateTimeKind.Local
+        return [.. values.Select(v => v.Value is DateTime t && t.Kind != DateTimeKind.Local
             ? new KeyValuePair<string, object?>(
                 v.Key, DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(t, DateTimeKind.Utc), zone), DateTimeKind.Unspecified))
             : v)];
