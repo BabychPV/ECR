@@ -626,7 +626,7 @@ async function decisionRowProblems(page: Page): Promise<{ problems: string[]; ga
   });
 }
 
-test('docHeadGeometry: approver on a Submitted month — decision, legend and Document header in one row, no overlap, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
+test('docHeadGeometry: approver on a Submitted month — decision row and inspector buttons without overlap, Document header on its own row below, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
     const page = await context.newPage();

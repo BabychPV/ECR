@@ -53,7 +53,7 @@ export function MonthStrip({
       {months.map((month) => (
         <Tooltip
           key={month.periodKey}
-          label={<StatusLegend active={monthCellOf(month.status)} />}
+          label={<StatusLegend active={monthCellOf(month.status)} testId="document-month-legend-popup" />}
           events={{ hover: true, focus: true, touch: true }}
           position="bottom"
           withinPortal
@@ -78,9 +78,9 @@ export function MonthStrip({
 }
 
 /** Легенда кольорів: Draft / Submitted / Returned / Approved — та сама палітра, що в чипі й смужці. */
-export function StatusLegend({ active }: { readonly active?: string } = {}): JSX.Element {
+export function StatusLegend({ active, testId = 'document-month-legend' }: { readonly active?: string; readonly testId?: string } = {}): JSX.Element {
   return (
-    <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid="document-month-legend">
+    <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid={testId}>
       {LegendStates.map((state) => (
         <span key={state} className="ecr-month-legend-item" data-legend-state={state} data-active={active === monthCellOf(state) ? 'true' : undefined}>
           <span className="ecr-month-swatch" data-cell={monthCellOf(state)} aria-hidden="true" />
