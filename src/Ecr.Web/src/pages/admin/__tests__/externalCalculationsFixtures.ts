@@ -48,6 +48,8 @@ export interface Options {
   notStream?: boolean;
   streamOverride?: Record<string, unknown>;
   putResponse?: Response;
+  /** Скільки різних рядків віддавати в результатах періоду (за замовчуванням — один ROW-1 із двома виходами). */
+  resultRows?: number;
 }
 
 export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
@@ -66,6 +68,10 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
     if (url.endsWith('/calc-subjects/7/stream')) return json({ ...Stream, ...(options.streamOverride ?? {}) });
     if (url.endsWith('/calc-subjects/7/periods')) return json([Open, Approved]);
     if (url.includes('/calc-subjects/7/periods/') && url.endsWith('/results')) {
+      if (options.resultRows !== undefined) {
+        const items = Array.from({ length: options.resultRows }, (_, i) => ({ sourceRowKey: `ROW-${String(i).padStart(5, '0')}`, outputCode: 'CO2', value: '1.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }));
+        return json({ truncated: false, items });
+      }
       return json({ truncated: false, items: [{ sourceRowKey: 'ROW-1', outputCode: 'CO2', value: '12.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }, { sourceRowKey: 'ROW-1', outputCode: 'CH4', value: '1.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }] });
     }
     if (url.includes('/api/v1/jobs/')) return json({ jobId: 'job-sync', state: 'Running', percent: 10, message: null, error: null });

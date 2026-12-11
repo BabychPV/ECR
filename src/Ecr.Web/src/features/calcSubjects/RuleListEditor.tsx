@@ -10,7 +10,13 @@ export type RuleField =
   | { readonly kind: 'bool'; readonly key: string; readonly label: string }
   | { readonly kind: 'text'; readonly key: string; readonly label: string }
   | { readonly kind: 'number'; readonly key: string; readonly label: string }
-  | { readonly kind: 'select'; readonly key: string; readonly label: string; readonly numeric?: boolean; readonly options: readonly { value: string; label: string }[] };
+  | {
+      readonly kind: 'select';
+      readonly key: string;
+      readonly label: string;
+      readonly numeric?: boolean;
+      readonly options: readonly { value: string; label: string }[];
+    };
 
 type Row = Record<string, unknown>;
 
@@ -58,7 +64,8 @@ export function RuleListEditor<T extends Row>({
   disabled = false,
   renderExtra,
 }: RuleListEditorProps<T>): JSX.Element {
-  const set = (index: number, key: string, value: unknown): void => onChange(rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
+  const set = (index: number, key: string, value: unknown): void =>
+    onChange(rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
   return (
     <Stack gap="xs" data-testid={testId}>
       {rows.length === 0 && (
@@ -68,10 +75,28 @@ export function RuleListEditor<T extends Row>({
       )}
       {rows.map((row, index) => (
         <Paper key={index} withBorder p="xs" data-rule-index={index}>
-          <Group align="flex-end" wrap="wrap" gap="sm">
-            <Text size="sm" fw={600} miw={24} ta="right" aria-hidden>
+          <Group justify="space-between" align="center" wrap="nowrap" mb="xs">
+            <Text size="sm" fw={600} aria-hidden>
               {index + 1}.
             </Text>
+            <Group gap="xs" wrap="nowrap">
+              <Button size="xs" variant="default" disabled={disabled || index === 0} onClick={() => onChange(move(rows, index, -1))}>
+                {t('extcalc.rule.up')}
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                disabled={disabled || index === rows.length - 1}
+                onClick={() => onChange(move(rows, index, 1))}
+              >
+                {t('extcalc.rule.down')}
+              </Button>
+              <Button size="xs" variant="default" disabled={disabled} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+                {t('extcalc.rule.remove')}
+              </Button>
+            </Group>
+          </Group>
+          <Group align="flex-end" wrap="wrap" gap="sm">
             {fields.map((field) => {
               const value = row[field.key];
               const label = `${field.label} ${String(index + 1)}`;
@@ -162,17 +187,6 @@ export function RuleListEditor<T extends Row>({
                   );
               }
             })}
-            <Group gap="xs" wrap="nowrap">
-              <Button size="xs" variant="default" disabled={disabled || index === 0} onClick={() => onChange(move(rows, index, -1))}>
-                {t('extcalc.rule.up')}
-              </Button>
-              <Button size="xs" variant="default" disabled={disabled || index === rows.length - 1} onClick={() => onChange(move(rows, index, 1))}>
-                {t('extcalc.rule.down')}
-              </Button>
-              <Button size="xs" variant="default" disabled={disabled} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
-                {t('extcalc.rule.remove')}
-              </Button>
-            </Group>
           </Group>
           {renderExtra?.(row, (next) => onChange(rows.map((r, i) => (i === index ? next : r))))}
         </Paper>

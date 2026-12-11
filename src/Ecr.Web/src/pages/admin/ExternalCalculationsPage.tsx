@@ -1,5 +1,5 @@
-import { useState, type JSX } from 'react';
-import { Anchor, Badge, Button, Group, Stack, Tabs, Text } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Anchor, Badge, Button, Group, Modal, Stack, Tabs, Text } from '@mantine/core';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
@@ -10,8 +10,10 @@ import {
   previousMonthKey,
   streamKeys,
   type CalcSubject,
+  type CalcSubjectStream,
 } from '@/features/calcSubjects/api';
 import { CalcSubjectPanel } from '@/features/calcSubjects/CalcSubjectPanel';
+import { JobTrackerProvider } from '@/features/calcSubjects/jobTracker';
 import { StreamEditor } from '@/features/calcSubjects/StreamEditor';
 import { isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain, StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
@@ -19,6 +21,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
+import { DiscardPrompt } from '@/shared/ui/DiscardPrompt';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { ListPage } from '@/shared/ui/ListPage';
@@ -35,24 +38,46 @@ export function subjectPanelId(id: number): string {
 /** Значення `?panel=` шторки «Новий потік». */
 export const NewStreamPanel = 'new-stream';
 
+/** Чернетки редактора за ключем шторки; живуть над шторкою, тож закриття шторки їх не губить. */
+interface DraftApi {
+  readonly drafts: Readonly<Record<string, CalcSubjectStream>>;
+  readonly setDraft: (key: string, draft: CalcSubjectStream | null) => void;
+  /** Виконує дію; якщо чернетка `key` незбережена — спершу питає «Відкинути зміни?». */
+  readonly guard: (key: string, action: () => void) => void;
+}
+
 /** Екран одного потоку: ланцюг стану, періоди з діями і рядками, налаштування. */
-function StreamScreen({ subject, canRun, canApprove }: { readonly subject: CalcSubject; readonly canRun: boolean; readonly canApprove: boolean }): JSX.Element {
+function StreamScreen({
+  subject,
+  canRun,
+  canApprove,
+  drafts,
+}: {
+  readonly subject: CalcSubject;
+  readonly canRun: boolean;
+  readonly canApprove: boolean;
+  readonly drafts: DraftApi;
+}): JSX.Element {
   const [tab, setTab] = useState<StreamTab>('chain');
+  const key = subjectPanelId(subject.id);
+  const onDraftChange = useCallback((d: CalcSubjectStream | null) => drafts.setDraft(key, d), [drafts, key]);
+  // ⛔ Із вкладки «Налаштування» з незбереженими змінами виходять лише після підтвердження.
+  const go = (next: StreamTab): void => (tab === 'settings' && next !== 'settings' ? drafts.guard(key, () => setTab(next)) : setTab(next));
   return (
-    <Tabs value={tab} onChange={(v) => setTab((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
+    <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
       <Tabs.List mb="md">
         <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
         <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
         <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="chain">
-        <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={setTab} />
+        <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
       </Tabs.Panel>
       <Tabs.Panel value="periods">
         <CalcSubjectPanel subject={subject} canRun={canRun} canApprove={canApprove} />
       </Tabs.Panel>
       <Tabs.Panel value="settings">
-        <StreamEditor streamId={subject.id} onSaved={() => undefined} />
+        <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
       </Tabs.Panel>
     </Tabs>
   );
@@ -64,18 +89,56 @@ function StreamScreen({ subject, canRun, canApprove }: { readonly subject: CalcS
  * редактор без коду. Усе — з конфігурації потоку; у клієнті немає нічого під конкретний потік.
  */
 export function ExternalCalculationsPage(): JSX.Element {
+  // Задачі (синхронізація, прогін) відстежуються НАД вкладками й шторкою: див. `jobTracker.tsx`.
+  return (
+    <JobTrackerProvider>
+      <ExternalCalculations />
+    </JobTrackerProvider>
+  );
+}
+
+function ExternalCalculations(): JSX.Element {
   const [panel, setPanel] = useDetailPanel();
+  const [draftMap, setDraftMap] = useState<Readonly<Record<string, CalcSubjectStream>>>({});
+  const [pending, setPending] = useState<{
+    readonly key: string;
+    readonly action: () => void;
+  } | null>(null);
+  const created = useRef<number | null>(null);
+  const setDraft = useCallback(
+    (key: string, draft: CalcSubjectStream | null) =>
+      setDraftMap((current) => {
+        if (draft === null) {
+          if (!(key in current)) return current;
+          return Object.fromEntries(Object.entries(current).filter(([k]) => k !== key));
+        }
+        return current[key] === draft ? current : { ...current, [key]: draft };
+      }),
+    [],
+  );
+  const guard = useCallback(
+    (key: string, action: () => void) => (draftMap[key] === undefined ? action() : setPending({ key, action })),
+    [draftMap],
+  );
+  const drafts: DraftApi = { drafts: draftMap, setDraft, guard };
+
   const [params] = useSearchParams();
   const setParams = useUrlParamsSetter();
   const [exportPeriod, setExportPeriod] = useState<number | null>(() => previousMonthKey());
 
-  const list = useQuery({ queryKey: queryKeys.calcSubjects.list(), queryFn: listCalcSubjects });
+  const list = useQuery({
+    queryKey: queryKeys.calcSubjects.list(),
+    queryFn: listCalcSubjects,
+  });
   const subjects = list.data?.items;
   const open = subjects?.find((s) => subjectPanelId(s.id) === panel);
 
   // Міні-ланцюг у рядку: по одному запиту `…/pipeline` на потік (потоків одиниці; кеш спільний зі шторкою).
   const chains = useQueries({
-    queries: (subjects ?? []).map((s) => ({ queryKey: streamKeys.pipeline(s.id), queryFn: () => getCalcSubjectPipeline(s.id) })),
+    queries: (subjects ?? []).map((s) => ({
+      queryKey: streamKeys.pipeline(s.id),
+      queryFn: () => getCalcSubjectPipeline(s.id),
+    })),
   });
   const chainFailed = (id: number): boolean => isNotStream(chains[(subjects ?? []).findIndex((s) => s.id === id)]?.error);
   const chainOf = (id: number) => chains[(subjects ?? []).findIndex((s) => s.id === id)]?.data;
@@ -128,9 +191,26 @@ export function ExternalCalculationsPage(): JSX.Element {
         />
       ),
     },
-    { key: 'chain', label: t('extcalc.col.chain'), sortable: false, render: (s) => <MiniChain pipeline={chainOf(s.id)} failed={chainFailed(s.id)} /> },
-    { key: 'methodology', label: t('flaring.col.methodology'), mono: true, sortValue: (s) => s.methodologyCode, render: (s) => s.methodologyCode },
-    { key: 'source', label: t('flaring.col.source'), mono: true, sortValue: (s) => s.dataSourceCode, render: (s) => s.dataSourceCode },
+    {
+      key: 'chain',
+      label: t('extcalc.col.chain'),
+      sortable: false,
+      render: (s) => <MiniChain pipeline={chainOf(s.id)} failed={chainFailed(s.id)} />,
+    },
+    {
+      key: 'methodology',
+      label: t('flaring.col.methodology'),
+      mono: true,
+      sortValue: (s) => s.methodologyCode,
+      render: (s) => s.methodologyCode,
+    },
+    {
+      key: 'source',
+      label: t('flaring.col.source'),
+      mono: true,
+      sortValue: (s) => s.dataSourceCode,
+      render: (s) => s.dataSourceCode,
+    },
     {
       key: 'active',
       label: t('flaring.col.state'),
@@ -159,9 +239,14 @@ export function ExternalCalculationsPage(): JSX.Element {
           children: (
             <StreamEditor
               streamId={null}
-              onCancel={() => setPanel(null)}
+              draft={draftMap[NewStreamPanel]}
+              onDraftChange={(d) => setDraft(NewStreamPanel, d)}
+              onCancel={() => guard(NewStreamPanel, () => setPanel(null))}
               onSaved={(saved) => {
-                if (saved.id !== null) setPanel(subjectPanelId(saved.id));
+                if (saved.id !== null) {
+                  created.current = saved.id;
+                  setPanel(subjectPanelId(saved.id));
+                }
               }}
             />
           ),
@@ -174,70 +259,115 @@ export function ExternalCalculationsPage(): JSX.Element {
             subtitle: `${open.code} · ${open.methodologyCode}`,
             closeLabel: t('common.close'),
             size: 'xl',
-            children: <StreamScreen subject={open} canRun={list.data?.canRun === true} canApprove={list.data?.canApprove === true} />,
+            children: (
+              <StreamScreen
+                subject={open}
+                canRun={list.data?.canRun === true}
+                canApprove={list.data?.canApprove === true}
+                drafts={drafts}
+              />
+            ),
           };
 
+  // Після збереження нового потоку фокус — на заголовок його шторки (інакше він лишається на знятій кнопці).
+  const openId = open?.id;
+  useEffect(() => {
+    if (openId === undefined || created.current !== openId) return;
+    created.current = null;
+    const frame = requestAnimationFrame(() => {
+      const heading = document.querySelector<HTMLElement>(`[data-panel="${subjectPanelId(openId)}"] h2`);
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openId]);
+
   return (
-    <ListPage
-      header={{ title: t('extcalc.title'), description: t('extcalc.description') }}
-      filters={
-        <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
-          <FilterBar
-            search={{ label: t('flaring.search'), placeholder: t('flaring.searchPlaceholder') }}
-            filters={[
-              {
-                id: 'state',
-                label: t('flaring.col.state'),
-                options: [
-                  { value: 'active', label: t('flaring.active') },
-                  { value: 'inactive', label: t('flaring.inactive') },
-                ],
-              },
-            ]}
-            clearLabel={t('filters.clear')}
+    <>
+      <ListPage
+        header={{
+          title: t('extcalc.title'),
+          description: t('extcalc.description'),
+        }}
+        filters={
+          <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
+            <FilterBar
+              search={{
+                label: t('flaring.search'),
+                placeholder: t('flaring.searchPlaceholder'),
+              }}
+              filters={[
+                {
+                  id: 'state',
+                  label: t('flaring.col.state'),
+                  options: [
+                    { value: 'active', label: t('flaring.active') },
+                    { value: 'inactive', label: t('flaring.inactive') },
+                  ],
+                },
+              ]}
+              clearLabel={t('filters.clear')}
+            />
+            <Stack gap="xs" align="flex-end">
+              <Group gap="sm" align="flex-end" wrap="nowrap">
+                <PeriodPicker
+                  value={exportPeriod}
+                  onChange={setExportPeriod}
+                  label={t('flaring.exportPeriod')}
+                  id="extcalc-export-period"
+                />
+                <Button
+                  variant="default"
+                  loading={exportLoading}
+                  disabled={exportPeriod === null}
+                  data-testid="flaring-export-all"
+                  onClick={() => {
+                    if (exportPeriod !== null && !exportAll.isPending) exportAll.mutate(exportPeriod);
+                  }}
+                >
+                  {t('flaring.exportAll')}
+                </Button>
+                <Button data-testid="extcalc-new" onClick={() => setPanel(NewStreamPanel)}>
+                  {t('extcalc.new')}
+                </Button>
+              </Group>
+            </Stack>
+          </Group>
+        }
+        table={
+          <DataTable<CalcSubject>
+            columns={columns}
+            rows={shown}
+            rowKey={(s) => String(s.id)}
+            defaultSort={{ key: 'name', direction: 'asc' }}
+            urlSortParam="sort"
+            isPending={list.isPending}
+            error={list.error}
+            emptyTitle={t('extcalc.empty')}
+            emptyHint={t('extcalc.emptyHint')}
+            filtered={filtered}
+            noMatchTitle={t('flaring.noMatch')}
+            onClearFilters={() => setParams({ q: null, state: null })}
+            clearFiltersLabel={t('filters.clear')}
+            onRetry={() => void list.refetch()}
+            onRowClick={(s) => setPanel(subjectPanelId(s.id))}
+            selectedKey={open === undefined ? undefined : String(open.id)}
           />
-          <Stack gap="xs" align="flex-end">
-            <Group gap="sm" align="flex-end" wrap="nowrap">
-              <PeriodPicker value={exportPeriod} onChange={setExportPeriod} label={t('flaring.exportPeriod')} id="extcalc-export-period" />
-              <Button
-                variant="default"
-                loading={exportLoading}
-                disabled={exportPeriod === null}
-                data-testid="flaring-export-all"
-                onClick={() => {
-                  if (exportPeriod !== null && !exportAll.isPending) exportAll.mutate(exportPeriod);
-                }}
-              >
-                {t('flaring.exportAll')}
-              </Button>
-              <Button data-testid="extcalc-new" onClick={() => setPanel(NewStreamPanel)}>
-                {t('extcalc.new')}
-              </Button>
-            </Group>
-          </Stack>
-        </Group>
-      }
-      table={
-        <DataTable<CalcSubject>
-          columns={columns}
-          rows={shown}
-          rowKey={(s) => String(s.id)}
-          defaultSort={{ key: 'name', direction: 'asc' }}
-          urlSortParam="sort"
-          isPending={list.isPending}
-          error={list.error}
-          emptyTitle={t('extcalc.empty')}
-          emptyHint={t('extcalc.emptyHint')}
-          filtered={filtered}
-          noMatchTitle={t('flaring.noMatch')}
-          onClearFilters={() => setParams({ q: null, state: null })}
-          clearFiltersLabel={t('filters.clear')}
-          onRetry={() => void list.refetch()}
-          onRowClick={(s) => setPanel(subjectPanelId(s.id))}
-          selectedKey={open === undefined ? undefined : String(open.id)}
+        }
+        detail={detail}
+      />
+      <Modal opened={pending !== null} onClose={() => setPending(null)} withCloseButton={false} size="sm" centered title={null}>
+        <DiscardPrompt
+          onKeep={() => setPending(null)}
+          onDiscard={() => {
+            if (pending === null) return;
+            setDraft(pending.key, null);
+            const { action } = pending;
+            setPending(null);
+            action();
+          }}
         />
-      }
-      detail={detail}
-    />
+      </Modal>
+    </>
   );
 }

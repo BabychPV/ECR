@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { loadCatalog } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { PageSize } from '@/features/calcSubjects/CalcSubjectRows';
 import { Empty, json, serve, Subject } from './externalCalculationsFixtures';
 import { testTheme } from '@/test/render';
 import { ExternalCalculationsPage } from '../ExternalCalculationsPage';
@@ -171,6 +172,64 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const save = (await screen.findByTestId('extcalc-save')) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByText(Catalog['extcalc.save.incomplete']!)).toBeTruthy();
+  });
+
+  it('задача синхронізації переживає перемикання вкладки: «Синхронізувати» лишається вимкненою (стан із сервера)', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+    await waitFor(() => expect((screen.getByTestId('extcalc-sync') as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(screen.getByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    await screen.findByTestId('extcalc-rows');
+    fireEvent.click(screen.getByRole('tab', { name: Catalog['extcalc.tab.chain']! }));
+    const sync = await screen.findByTestId('extcalc-sync');
+    expect((sync as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('набір тексту в «Колонці діапазону» не повторює запит перегляду й не стирає підказок', async () => {
+    const fetchMock = serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const range = (await screen.findByLabelText(Catalog['extcalc.ed.rangeColumn']!, { exact: false })) as HTMLInputElement;
+    const previews = (): number => fetchMock.mock.calls.filter(([u]) => String(u).includes('/preview')).length;
+    const before = previews();
+    for (const v of ['D', 'DA', 'DAT', 'DATE']) fireEvent.change(range, { target: { value: v } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(previews()).toBe(before);
+  });
+
+  it('незбережена зміна: перехід на іншу вкладку питає «Відкинути зміни?»; «Продовжити редагування» лишає як є', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const cron = (await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false })) as HTMLInputElement;
+    fireEvent.change(cron, { target: { value: '30 4 * * *' } });
+    fireEvent.click(screen.getByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    fireEvent.click(await screen.findByTestId('dialog-keep-editing'));
+    expect(screen.getByRole('tab', { name: Catalog['extcalc.tab.settings']! }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    fireEvent.click(await screen.findByTestId('dialog-discard-confirm'));
+    await screen.findByTestId('extcalc-rows');
+  });
+
+  it('5 000 рядків: малюється одна порція, решта — «Показати ще»; час малювання виміряно', async () => {
+    serve({ resultRows: 5000 });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    const rows = await screen.findByTestId('extcalc-rows');
+    const started = performance.now();
+    await within(rows).findByText('ROW-00000');
+    const body = rows.querySelectorAll('tbody tr').length;
+    const elapsed = performance.now() - started;
+    process.stderr.write(`extcalc 5000 rows: ${elapsed.toFixed(0)} ms, ${String(body)} rows in DOM
+`);
+    expect(elapsed).toBeLessThan(3000);
+    expect(body).toBeLessThanOrEqual(PageSize);
+    expect(within(rows).getByText(/200\s*\/\s*5\D?000/)).toBeTruthy();
   });
 
   it('старий /admin/flaring веде на новий адрес і зберігає параметри', async () => {

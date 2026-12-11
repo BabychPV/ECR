@@ -1,5 +1,21 @@
-import { useMemo, useState, type JSX, type ReactNode } from 'react';
-import { Alert, Autocomplete, Button, Group, Paper, ScrollArea, Select, Skeleton, Stack, Switch, Table, TagsInput, Text, TextInput, Title } from '@mantine/core';
+import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
+import {
+  Alert,
+  Autocomplete,
+  Button,
+  Group,
+  Paper,
+  ScrollArea,
+  Select,
+  Skeleton,
+  Stack,
+  Switch,
+  Table,
+  TagsInput,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -41,7 +57,17 @@ function grainText(grain: string): string {
   }
 }
 
-function Section({ index, title, hint, children }: { readonly index: number; readonly title: string; readonly hint?: string; readonly children: ReactNode }): JSX.Element {
+function Section({
+  index,
+  title,
+  hint,
+  children,
+}: {
+  readonly index: number;
+  readonly title: string;
+  readonly hint?: string;
+  readonly children: ReactNode;
+}): JSX.Element {
   return (
     <Paper component="section" withBorder p="md" aria-label={title} data-editor-section={index}>
       <Stack gap="sm">
@@ -72,28 +98,50 @@ interface StreamFormProps {
   readonly initial: CalcSubjectStream;
   readonly onSaved: (stream: CalcSubjectStream) => void;
   readonly onCancel?: (() => void) | undefined;
+  /** Незбережений чернетка з попереднього відкриття (вкладка чи шторка закривались); без неї — `initial`. */
+  readonly draft?: CalcSubjectStream | undefined;
+  /** Повідомляє про зміну чернетки: `null` — незбереженого немає. Користувач — сторінка (запит «Відкинути зміни?»). */
+  readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
 }
 
-function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Element {
+function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel }: StreamFormProps): JSX.Element {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<CalcSubjectStream>(initial);
+  const [draft, setDraft] = useState<CalcSubjectStream>(restored ?? initial);
   const [saveError, setSaveError] = useState<unknown>(null);
   const patch = (changes: Partial<CalcSubjectStream>): void => setDraft((d) => ({ ...d, ...changes }));
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial]);
+  useEffect(() => {
+    onDraftChange?.(dirty ? draft : null);
+  }, [dirty, draft, onDraftChange]);
 
-  const dataSources = useQuery({ queryKey: streamKeys.dataSources(), queryFn: listDataSources });
-  const sources = useQuery({ queryKey: streamKeys.sources(), queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources') });
-  const methodologies = useQuery({ queryKey: streamKeys.methodologies(), queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies') });
+  const dataSources = useQuery({
+    queryKey: streamKeys.dataSources(),
+    queryFn: listDataSources,
+  });
+  const sources = useQuery({
+    queryKey: streamKeys.sources(),
+    queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
+  });
+  const methodologies = useQuery({
+    queryKey: streamKeys.methodologies(),
+    queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),
+  });
   const projects = useQuery(projectsQuery);
 
   const views = (sources.data ?? []).filter((s) => s.dataSourceId === draft.dataSourceId && s.kind === 'TemplateView');
   const view = views.find((s) => s.id === draft.sourceEntityId);
   const viewName = view === undefined ? '' : (view.entityPath ?? view.code);
-  const methodologyOptions = (methodologies.data ?? []).map((m) => ({ value: String(m.id), label: `${m.code} — ${localized(m.nameL10n)}` }));
-  const projectOptions = (projects.data?.items ?? []).map((p) => ({ value: String(p.id), label: p.code }));
+  const methodologyOptions = (methodologies.data ?? []).map((m) => ({
+    value: String(m.id),
+    label: `${m.code} — ${localized(m.nameL10n)}`,
+  }));
+  const projectOptions = (projects.data?.items ?? []).map((p) => ({
+    value: String(p.id),
+    label: p.code,
+  }));
 
   const preview = useQuery({
-    queryKey: streamKeys.preview(draft.dataSourceId, viewName, draft.rangeColumn ?? ''),
+    queryKey: streamKeys.preview(draft.dataSourceId, viewName),
     queryFn: () => previewSourceView(draft.dataSourceId, viewName, draft.rangeColumn),
     enabled: false,
     retry: false,
@@ -104,8 +152,11 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
     mutationFn: () => (draft.id === null ? createCalcSubjectStream(draft) : updateCalcSubjectStream(draft.id, draft)),
     onSuccess: async (saved) => {
       setSaveError(null);
+      onDraftChange?.(null);
       if (saved.id !== null) queryClient.setQueryData(streamKeys.stream(saved.id), saved);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.calcSubjects.all() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.calcSubjects.all(),
+      });
       showDone(t('extcalc.saved', { name: saved.name }));
       onSaved(saved);
     },
@@ -125,15 +176,26 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
 
   const saveLoading = usePendingLoading(save.isPending);
   const cron = describeCron(draft.scheduleCron);
-  const valid = draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0 && draft.methodologyId > 0;
+  const valid =
+    draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0 && draft.methodologyId > 0;
   const reason = !valid ? t('extcalc.save.incomplete') : !dirty ? t('extcalc.save.noChanges') : null;
 
   return (
     <Stack gap="md" data-testid="extcalc-editor">
       <Section index={1} title={t('extcalc.ed.basics')}>
         <Group align="flex-start" grow>
-          <TextInput label={t('extcalc.ed.code')} value={draft.code} error={errorOf('code')} onChange={(e) => patch({ code: e.currentTarget.value })} />
-          <TextInput label={t('extcalc.ed.name')} value={draft.name} error={errorOf('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
+          <TextInput
+            label={t('extcalc.ed.code')}
+            value={draft.code}
+            error={errorOf('code')}
+            onChange={(e) => patch({ code: e.currentTarget.value })}
+          />
+          <TextInput
+            label={t('extcalc.ed.name')}
+            value={draft.name}
+            error={errorOf('name')}
+            onChange={(e) => patch({ name: e.currentTarget.value })}
+          />
         </Group>
         <Group align="flex-start" grow>
           <Select
@@ -161,15 +223,26 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
           <Select
             label={t('extcalc.ed.dataSource')}
             searchable
-            data={(dataSources.data ?? []).map((d) => ({ value: String(d.id), label: d.code }))}
+            data={(dataSources.data ?? []).map((d) => ({
+              value: String(d.id),
+              label: d.code,
+            }))}
             value={draft.dataSourceId > 0 ? String(draft.dataSourceId) : null}
             error={errorOf('dataSourceId')}
-            onChange={(v) => patch({ dataSourceId: v === null ? 0 : Number(v), sourceEntityId: 0 })}
+            onChange={(v) =>
+              patch({
+                dataSourceId: v === null ? 0 : Number(v),
+                sourceEntityId: 0,
+              })
+            }
           />
           <Select
             label={t('extcalc.ed.view')}
             searchable
-            data={views.map((s) => ({ value: String(s.id), label: s.displayName ?? s.entityPath ?? s.code }))}
+            data={views.map((s) => ({
+              value: String(s.id),
+              label: s.displayName ?? s.entityPath ?? s.code,
+            }))}
             value={draft.sourceEntityId > 0 ? String(draft.sourceEntityId) : null}
             nothingFoundMessage={t('extcalc.ed.noViews')}
             disabled={draft.dataSourceId === 0}
@@ -193,7 +266,11 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
         {preview.data !== undefined && (
           <ScrollArea type="auto" data-testid="extcalc-preview-table">
             <Table withTableBorder striped captionSide="top">
-              <Table.Caption>{t('extcalc.ed.previewCaption', { count: Math.min(PreviewRows, preview.data.rows.length) })}</Table.Caption>
+              <Table.Caption>
+                {t('extcalc.ed.previewCaption', {
+                  count: Math.min(PreviewRows, preview.data.rows.length),
+                })}
+              </Table.Caption>
               <Table.Thead>
                 <Table.Tr>
                   {preview.data.columns.map((c) => (
@@ -217,13 +294,44 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
 
       <Section index={3} title={t('extcalc.ed.keys')} hint={t('extcalc.ed.keysHint')}>
         <Group align="flex-start" grow>
-          <Autocomplete label={t('extcalc.ed.eventId')} data={columns} value={draft.eventIdColumn} error={errorOf('eventIdColumn')} onChange={(v) => patch({ eventIdColumn: v })} />
-          <TagsInput label={t('extcalc.ed.keyColumns')} data={columns} value={draft.keyColumns} error={errorOf('keyColumns')} onChange={(v) => patch({ keyColumns: v })} />
+          <Autocomplete
+            label={t('extcalc.ed.eventId')}
+            data={columns}
+            value={draft.eventIdColumn}
+            error={errorOf('eventIdColumn')}
+            onChange={(v) => patch({ eventIdColumn: v })}
+          />
+          <TagsInput
+            label={t('extcalc.ed.keyColumns')}
+            data={columns}
+            value={draft.keyColumns}
+            error={errorOf('keyColumns')}
+            onChange={(v) => patch({ keyColumns: v })}
+          />
         </Group>
         <Group align="flex-start" grow>
-          <Autocomplete label={t('extcalc.ed.dateColumn')} data={columns} value={draft.dateColumn ?? ''} error={errorOf('dateColumn')} onChange={(v) => patch({ dateColumn: v === '' ? null : v })} />
-          <Autocomplete label={t('extcalc.ed.modifiedColumn')} description={t('extcalc.ed.modifiedHint')} data={columns} value={draft.modifiedColumn ?? ''} error={errorOf('modifiedColumn')} onChange={(v) => patch({ modifiedColumn: v === '' ? null : v })} />
-          <Autocomplete label={t('extcalc.ed.rangeColumn')} data={columns} value={draft.rangeColumn ?? ''} error={errorOf('rangeColumn')} onChange={(v) => patch({ rangeColumn: v === '' ? null : v })} />
+          <Autocomplete
+            label={t('extcalc.ed.dateColumn')}
+            data={columns}
+            value={draft.dateColumn ?? ''}
+            error={errorOf('dateColumn')}
+            onChange={(v) => patch({ dateColumn: v === '' ? null : v })}
+          />
+          <Autocomplete
+            label={t('extcalc.ed.modifiedColumn')}
+            description={t('extcalc.ed.modifiedHint')}
+            data={columns}
+            value={draft.modifiedColumn ?? ''}
+            error={errorOf('modifiedColumn')}
+            onChange={(v) => patch({ modifiedColumn: v === '' ? null : v })}
+          />
+          <Autocomplete
+            label={t('extcalc.ed.rangeColumn')}
+            data={columns}
+            value={draft.rangeColumn ?? ''}
+            error={errorOf('rangeColumn')}
+            onChange={(v) => patch({ rangeColumn: v === '' ? null : v })}
+          />
         </Group>
       </Section>
 
@@ -236,11 +344,30 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
           onChange={(projectsRows) => patch({ projects: projectsRows })}
           columnHints={columns}
           fields={[
-            { kind: 'select', key: 'projectId', label: t('extcalc.ed.project'), numeric: true, options: projectOptions },
-            { kind: 'number', key: 'offsetBeforeDays', label: t('extcalc.ed.offsetBefore') },
-            { kind: 'number', key: 'offsetAfterDays', label: t('extcalc.ed.offsetAfter') },
+            {
+              kind: 'select',
+              key: 'projectId',
+              label: t('extcalc.ed.project'),
+              numeric: true,
+              options: projectOptions,
+            },
+            {
+              kind: 'number',
+              key: 'offsetBeforeDays',
+              label: t('extcalc.ed.offsetBefore'),
+            },
+            {
+              kind: 'number',
+              key: 'offsetAfterDays',
+              label: t('extcalc.ed.offsetAfter'),
+            },
           ]}
-          newRow={() => ({ projectId: 0, offsetBeforeDays: 0, offsetAfterDays: 0, filter: [] })}
+          newRow={() => ({
+            projectId: 0,
+            offsetBeforeDays: 0,
+            offsetAfterDays: 0,
+            filter: [],
+          })}
           renderExtra={(row, update) => (
             <Stack gap="xs" mt="sm" data-testid="extcalc-project-filter">
               <Text size="sm" fw={600}>
@@ -255,9 +382,17 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
                 onChange={(filter) => update({ ...row, filter })}
                 columnHints={columns}
                 fields={[
-                  { kind: 'column', key: 'column', label: t('extcalc.rule.column') },
+                  {
+                    kind: 'column',
+                    key: 'column',
+                    label: t('extcalc.rule.column'),
+                  },
                   { kind: 'op', key: 'op', label: t('extcalc.rule.op') },
-                  { kind: 'text', key: 'value', label: t('extcalc.rule.value') },
+                  {
+                    kind: 'text',
+                    key: 'value',
+                    label: t('extcalc.rule.value'),
+                  },
                 ]}
                 newRow={() => ({ column: '', op: 'Equals', value: null })}
                 addLabel={t('extcalc.ed.addFilter')}
@@ -275,7 +410,9 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
       </Section>
 
       <Section index={6} title={t('extcalc.ed.methodRules')} hint={t('extcalc.ed.methodRulesHint')}>
-        {errorOf('rowMethodologies', 'methodologyId') !== undefined && <Alert color="statusError">{errorOf('rowMethodologies', 'methodologyId')}</Alert>}
+        {errorOf('rowMethodologies', 'methodologyId') !== undefined && (
+          <Alert color="statusError">{errorOf('rowMethodologies', 'methodologyId')}</Alert>
+        )}
         <RuleListEditor<CalcSubjectRule & Record<string, unknown>>
           testId="extcalc-method-rules"
           rows={draft.rowMethodologies as (CalcSubjectRule & Record<string, unknown>)[]}
@@ -285,9 +422,20 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
             { kind: 'column', key: 'column', label: t('extcalc.rule.column') },
             { kind: 'op', key: 'op', label: t('extcalc.rule.op') },
             { kind: 'text', key: 'value', label: t('extcalc.rule.value') },
-            { kind: 'select', key: 'methodologyId', label: t('extcalc.ed.methodology'), numeric: true, options: methodologyOptions },
+            {
+              kind: 'select',
+              key: 'methodologyId',
+              label: t('extcalc.ed.methodology'),
+              numeric: true,
+              options: methodologyOptions,
+            },
           ]}
-          newRow={() => ({ column: '', op: 'Equals', value: null, methodologyId: null })}
+          newRow={() => ({
+            column: '',
+            op: 'Equals',
+            value: null,
+            methodologyId: null,
+          })}
           addLabel={t('extcalc.ed.addMethodRule')}
           emptyLabel={t('extcalc.ed.noMethodRules')}
         />
@@ -295,8 +443,23 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
 
       <Section index={7} title={t('extcalc.ed.permit')} hint={t('extcalc.ed.permitHint')}>
         <Group align="flex-start" grow>
-          <Autocomplete label={t('extcalc.ed.permitForm')} data={columns} value={draft.permitFormColumn ?? ''} error={errorOf('permitFormColumn')} onChange={(v) => patch({ permitFormColumn: v === '' ? null : v })} />
-          <TextInput label={t('extcalc.ed.permitType')} value={draft.permitTypeCode ?? ''} error={errorOf('permitTypeCode')} onChange={(e) => patch({ permitTypeCode: e.currentTarget.value === '' ? null : e.currentTarget.value })} />
+          <Autocomplete
+            label={t('extcalc.ed.permitForm')}
+            data={columns}
+            value={draft.permitFormColumn ?? ''}
+            error={errorOf('permitFormColumn')}
+            onChange={(v) => patch({ permitFormColumn: v === '' ? null : v })}
+          />
+          <TextInput
+            label={t('extcalc.ed.permitType')}
+            value={draft.permitTypeCode ?? ''}
+            error={errorOf('permitTypeCode')}
+            onChange={(e) =>
+              patch({
+                permitTypeCode: e.currentTarget.value === '' ? null : e.currentTarget.value,
+              })
+            }
+          />
         </Group>
         {errorOf('permitRules') !== undefined && <Alert color="statusError">{errorOf('permitRules')}</Alert>}
         <RuleListEditor<CalcSubjectPermitRule & Record<string, unknown>>
@@ -307,7 +470,11 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
           fields={[
             { kind: 'op', key: 'op', label: t('extcalc.rule.op') },
             { kind: 'text', key: 'value', label: t('extcalc.rule.value') },
-            { kind: 'text', key: 'permitFlagField', label: t('extcalc.rule.flag') },
+            {
+              kind: 'text',
+              key: 'permitFlagField',
+              label: t('extcalc.rule.flag'),
+            },
           ]}
           newRow={() => ({ op: 'Equals', value: null, permitFlagField: '' })}
           addLabel={t('extcalc.ed.addPermitRule')}
@@ -325,7 +492,11 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
           description={t('extcalc.ed.cronHint')}
           value={draft.scheduleCron ?? ''}
           error={errorOf('scheduleCron')}
-          onChange={(e) => patch({ scheduleCron: e.currentTarget.value === '' ? null : e.currentTarget.value })}
+          onChange={(e) =>
+            patch({
+              scheduleCron: e.currentTarget.value === '' ? null : e.currentTarget.value,
+            })
+          }
         />
         <Text size="sm" data-testid="extcalc-cron-text">
           {cron ?? t('extcalc.cron.manual')}
@@ -344,7 +515,13 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
             {t('common.cancel')}
           </Button>
         )}
-        <Button disabled={reason !== null} loading={saveLoading} data-testid="extcalc-save" title={reason ?? undefined} onClick={() => !save.isPending && save.mutate()}>
+        <Button
+          disabled={reason !== null}
+          loading={saveLoading}
+          data-testid="extcalc-save"
+          title={reason ?? undefined}
+          onClick={() => !save.isPending && save.mutate()}
+        >
           {t('common.save')}
         </Button>
       </Group>
@@ -358,7 +535,19 @@ function StreamForm({ initial, onSaved, onCancel }: StreamFormProps): JSX.Elemen
 }
 
 /** Редактор потоку: `streamId === null` — новий (порожня конфігурація), інакше конфігурація читається із сервера. */
-export function StreamEditor({ streamId, onSaved, onCancel }: { readonly streamId: number | null; readonly onSaved: (stream: CalcSubjectStream) => void; readonly onCancel?: (() => void) | undefined }): JSX.Element {
+export function StreamEditor({
+  streamId,
+  onSaved,
+  onCancel,
+  draft,
+  onDraftChange,
+}: {
+  readonly streamId: number | null;
+  readonly onSaved: (stream: CalcSubjectStream) => void;
+  readonly onCancel?: (() => void) | undefined;
+  readonly draft?: CalcSubjectStream | undefined;
+  readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
+}): JSX.Element {
   const stream = useQuery({
     queryKey: streamKeys.stream(streamId ?? 0),
     queryFn: () => getCalcSubjectStream(streamId ?? 0),
@@ -372,9 +561,33 @@ export function StreamEditor({ streamId, onSaved, onCancel }: { readonly streamI
     setVersion((v) => v + 1);
     onSaved(value);
   };
-  if (streamId === null) return <StreamForm key={`new-${String(version)}`} initial={emptyStream()} onSaved={saved} onCancel={onCancel} />;
+  if (streamId === null)
+    return (
+      <StreamForm
+        key={`new-${String(version)}`}
+        initial={emptyStream()}
+        draft={draft}
+        onDraftChange={onDraftChange}
+        onSaved={saved}
+        onCancel={onCancel}
+      />
+    );
   if (stream.isPending) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
-  if (isNotStream(stream.error)) return <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">{t('extcalc.notStream.text')}</Alert>;
+  if (isNotStream(stream.error))
+    return (
+      <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
+        {t('extcalc.notStream.text')}
+      </Alert>
+    );
   if (stream.error !== null) return <ErrorAlert error={stream.error} onRetry={() => void stream.refetch()} />;
-  return <StreamForm key={`${String(streamId)}-${String(version)}`} initial={stream.data} onSaved={saved} onCancel={onCancel} />;
+  return (
+    <StreamForm
+      key={`${String(streamId)}-${String(version)}`}
+      initial={stream.data}
+      draft={draft}
+      onDraftChange={onDraftChange}
+      onSaved={saved}
+      onCancel={onCancel}
+    />
+  );
 }

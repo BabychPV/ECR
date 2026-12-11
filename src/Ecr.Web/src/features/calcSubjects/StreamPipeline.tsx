@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { Alert, Anchor, Badge, Button, Group, List, Paper, Skeleton, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
-import { queryKeys } from '@/api/queryKeys';
-import type { JobStatus } from '@/api/types';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { PipelineStepCard } from '@/features/pipeline/PipelineStepCard';
 import type { PipelineStepKey } from '@/features/pipeline/pipelineSteps';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { jobRefetchInterval, outcomeOf } from '@/features/workflow/jobFollow';
 import { formatDateTime } from '@/shared/format';
 import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
-import { errorCodeText } from '@/shared/ui/problemText';
+import { showApiError } from '@/shared/ui/notify';
+import { useJobTracker } from './jobTracker';
 import {
   getCalcSubjectPipeline,
   getCalcSubjectSyncState,
@@ -116,7 +111,14 @@ function miniState(step: ChainStep): string {
   return step.available ? step.state : 'unavailable';
 }
 
-const Glyph: Readonly<Record<ChainStep['state'], string>> = { ok: '✓', zero: '0', idle: '–', warn: '!', off: '–', error: '✕' };
+const Glyph: Readonly<Record<ChainStep['state'], string>> = {
+  ok: '✓',
+  zero: '0',
+  idle: '–',
+  warn: '!',
+  off: '–',
+  error: '✕',
+};
 const GlyphColor: Readonly<Record<ChainStep['state'], string>> = {
   ok: 'gray',
   zero: 'statusError',
@@ -196,40 +198,32 @@ function stepBody(key: ChainKey, pipeline: CalcSubjectPipeline, sync: CalcSubjec
  * Дія «Синхронізувати» (AC-4) — задача в черзі зі станом; діапазон звірки береться з періодів проєктів потоку.
  */
 export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProps): JSX.Element {
-  const queryClient = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  const pipeline = useQuery({ queryKey: streamKeys.pipeline(subjectId), queryFn: () => getCalcSubjectPipeline(subjectId) });
-  const syncState = useQuery({ queryKey: streamKeys.syncState(subjectId), queryFn: () => getCalcSubjectSyncState(subjectId) });
+  const pipeline = useQuery({
+    queryKey: streamKeys.pipeline(subjectId),
+    queryFn: () => getCalcSubjectPipeline(subjectId),
+  });
+  const syncState = useQuery({
+    queryKey: streamKeys.syncState(subjectId),
+    queryFn: () => getCalcSubjectSyncState(subjectId),
+  });
 
+  const tracker = useJobTracker();
   const sync = useMutation({
     mutationFn: () => syncCalcSubject(subjectId),
-    onSuccess: (job) => {
-      setJobId(job.jobId);
-      notifications.show({ id: `extcalc-sync-${job.jobId}`, message: t('extcalc.syncQueued'), loading: true });
-    },
+    onSuccess: (job) =>
+      tracker.track(`sync:${String(subjectId)}`, job.jobId, {
+        subjectId,
+        queuedText: t('extcalc.syncQueued'),
+        doneText: t('extcalc.syncDone'),
+        failedText: t('extcalc.syncFailed'),
+      }),
     onError: showApiError,
   });
-  const job = useQuery({
-    queryKey: ['job', jobId],
-    queryFn: () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId ?? '')}`),
-    enabled: jobId !== null,
-    refetchInterval: (query) => jobRefetchInterval(query),
-    retry: false,
-  });
-  const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
-
-  const reported = useRef<string | null>(null);
-  useEffect(() => {
-    if (jobId === null || outcome === null || outcome === 'running' || reported.current === jobId) return;
-    reported.current = jobId;
-    notifications.hide(`extcalc-sync-${jobId}`);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.calcSubjects.subject(subjectId) });
-    if (outcome === 'succeeded') showDone(t('extcalc.syncDone'));
-    else notifications.show({ color: 'statusError', message: errorCodeText(job.data?.errorCode, t('extcalc.syncFailed')), closeButtonProps: notificationCloseButtonProps });
-  }, [jobId, outcome, job.data?.errorCode, queryClient, subjectId]);
+  // «Іде» — зі стану задачі на сервері (див. `jobTracker.tsx`), а не з локального стану вкладки.
+  const running = tracker.isRunning(`sync:${String(subjectId)}`);
 
   const syncLoading = usePendingLoading(sync.isPending);
-  const busy = sync.isPending || outcome === 'running';
+  const busy = sync.isPending || running;
   const reason = !canRun ? t('flaring.noRunRight') : busy ? t('extcalc.syncRunning') : null;
 
   if (pipeline.isPending) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
@@ -243,7 +237,13 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
   if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
 
   const chain = chainOf(pipeline.data, syncState.data);
-  const openTab: Readonly<Record<ChainKey, StreamTab>> = { source: 'settings', receive: 'settings', calc: 'periods', permit: 'settings', datasets: 'chain' };
+  const openTab: Readonly<Record<ChainKey, StreamTab>> = {
+    source: 'settings',
+    receive: 'settings',
+    calc: 'periods',
+    permit: 'settings',
+    datasets: 'chain',
+  };
 
   return (
     <Stack gap="md" data-testid="extcalc-chain">
@@ -252,7 +252,12 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
           {t('extcalc.syncHint')}
         </Text>
         <Tooltip label={reason ?? ''} disabled={reason === null} multiline w={240}>
-          <Button disabled={reason !== null} loading={syncLoading} data-testid="extcalc-sync" onClick={() => !sync.isPending && sync.mutate()}>
+          <Button
+            disabled={reason !== null}
+            loading={syncLoading}
+            data-testid="extcalc-sync"
+            onClick={() => !sync.isPending && sync.mutate()}
+          >
             {t('extcalc.sync')}
           </Button>
         </Tooltip>
@@ -288,7 +293,11 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
         return (
           <div key={key} data-calc-step={key} data-available="true">
             <PipelineStepCard
-              step={{ key: CardKey[key], state: step.state, points: step.points }}
+              step={{
+                key: CardKey[key],
+                state: step.state,
+                points: step.points,
+              }}
               index={i + 1}
               title={Titles[key]()}
               hint={Hints[key]()}
@@ -315,7 +324,13 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
  * Міні-ланцюг у списку потоків: п'ять компактних позначок станів (знак + підказка + `aria-label`; колір не єдиний носій).
  * ⚠ Повні `PipelineStepBadge` п'ять разів у рядку таблиці не вміщаються на 1366 px.
  */
-export function MiniChain({ pipeline, failed = false }: { readonly pipeline: CalcSubjectPipeline | undefined; readonly failed?: boolean }): JSX.Element {
+export function MiniChain({
+  pipeline,
+  failed = false,
+}: {
+  readonly pipeline: CalcSubjectPipeline | undefined;
+  readonly failed?: boolean;
+}): JSX.Element {
   if (failed) {
     return (
       <Text span size="sm" c="dimmed" data-testid="extcalc-minichain-none" title={t('extcalc.notStream.title')}>
@@ -326,7 +341,14 @@ export function MiniChain({ pipeline, failed = false }: { readonly pipeline: Cal
   if (pipeline === undefined) return <Skeleton h={22} w={140} />;
   const chain = chainOf(pipeline);
   return (
-    <Group gap="xs" wrap="nowrap" data-testid="extcalc-minichain" role="group" aria-label={t('extcalc.miniChain')}>
+    <Group
+      gap="xs"
+      wrap="nowrap"
+      data-testid="extcalc-minichain"
+      role="group"
+      tabIndex={0}
+      aria-label={`${t('extcalc.miniChain')}: ${chain.map((s) => `${Titles[s.key]()} ${stepLabel(s)}`).join('; ')}`}
+    >
       {chain.map((s) => {
         const text = `${Titles[s.key]()}: ${stepLabel(s)}`;
         return (
@@ -336,7 +358,6 @@ export function MiniChain({ pipeline, failed = false }: { readonly pipeline: Cal
               circle
               variant="light"
               color={s.available ? GlyphColor[s.state] : 'gray'}
-              tabIndex={0}
               role="img"
               aria-label={text}
               data-mini-step={s.key}

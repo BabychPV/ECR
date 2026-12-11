@@ -7,6 +7,9 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import type { CalcSubjectResults } from './api';
 import { groupResultRows, type RowGroup } from './streamModel';
 
+/** Скільки згрупованих рядків малюється за раз (до 5 000 у періоді; решта — «Показати ще»). */
+export const PageSize = 200;
+
 interface CalcSubjectRowsProps {
   readonly results: CalcSubjectResults | undefined;
   readonly isPending: boolean;
@@ -22,10 +25,23 @@ interface CalcSubjectRowsProps {
  * ключем чи кодом виходу (з debounce — запиту немає, лише перелік у памʼяті), ліниве малювання DataTable, обрізання понад стелю.
  * Колонки «Вхід» і «Дозвіл» читаються з рядків, яких основний контракт ще не віддає: це видно в тексті, а не вигадується.
  */
-export function CalcSubjectRows({ results, isPending, error, onRetry, caption, hasInputAndPermit = false }: CalcSubjectRowsProps): JSX.Element {
+export function CalcSubjectRows({
+  results,
+  isPending,
+  error,
+  onRetry,
+  caption,
+  hasInputAndPermit = false,
+}: CalcSubjectRowsProps): JSX.Element {
   const [text, setText] = useState('');
   const [query] = useDebouncedValue(text.trim().toLowerCase(), 300);
-  const groups = useMemo(() => (results === undefined ? undefined : groupResultRows(results.items)), [results]);
+  // ⛔ Сортування ОДИН раз при отриманні результатів (а не в таблиці на кожен набраний символ); таблиця малює лише порцію.
+  const groups = useMemo(
+    () =>
+      results === undefined ? undefined : [...groupResultRows(results.items)].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
+    [results],
+  );
+  const [limit, setLimit] = useState(PageSize);
   const shown = useMemo(
     () =>
       groups?.filter(
@@ -33,10 +49,17 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, h
       ),
     [groups, query],
   );
+  const visible = useMemo(() => shown?.slice(0, limit), [shown, limit]);
 
   const columns: readonly DataTableColumn<RowGroup>[] = useMemo(
     () => [
-      { key: 'row', label: t('flaring.col.row'), mono: true, sortValue: (g) => g.key, render: (g) => g.key === '' ? '—' : g.key },
+      {
+        key: 'row',
+        label: t('flaring.col.row'),
+        mono: true,
+        sortable: false,
+        render: (g) => (g.key === '' ? '—' : g.key),
+      },
       {
         key: 'input',
         label: t('extcalc.rows.input'),
@@ -87,7 +110,10 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, h
           label={t('extcalc.rows.filter')}
           placeholder={t('extcalc.rows.filterPlaceholder')}
           value={text}
-          onChange={(e) => setText(e.currentTarget.value)}
+          onChange={(e) => {
+            setText(e.currentTarget.value);
+            setLimit(PageSize);
+          }}
           miw={280}
         />
         {!hasInputAndPermit && (
@@ -98,9 +124,11 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, h
       </Group>
       <DataTable<RowGroup>
         columns={columns}
-        rows={shown}
+        rows={visible}
+        total={shown?.length}
+        onShowMore={() => setLimit((n) => n + PageSize)}
+        showMoreLabel={t('extcalc.rows.showMore')}
         rowKey={(g) => g.key}
-        defaultSort={{ key: 'row', direction: 'asc' }}
         isPending={isPending}
         error={error}
         onRetry={onRetry}

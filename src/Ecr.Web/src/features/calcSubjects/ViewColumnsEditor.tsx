@@ -56,13 +56,32 @@ export function ViewColumnsEditor({ stream, onChange, previewColumns }: ViewColu
         onChange={onChange}
         columnHints={previewColumns}
         fields={[
-          { kind: 'select', key: 'kind', label: t('extcalc.vc.kind'), options: VIEW_KINDS.map((k) => ({ value: k, label: kindText(k) })) },
+          {
+            kind: 'select',
+            key: 'kind',
+            label: t('extcalc.vc.kind'),
+            options: VIEW_KINDS.map((k) => ({ value: k, label: kindText(k) })),
+          },
           { kind: 'column', key: 'sourceName', label: t('extcalc.vc.source') },
           { kind: 'text', key: 'columnName', label: t('extcalc.vc.name') },
-          { kind: 'select', key: 'dataType', label: t('extcalc.vc.type'), options: DATA_TYPES.map((d) => ({ value: d, label: dataTypeText(d) })) },
+          {
+            kind: 'select',
+            key: 'dataType',
+            label: t('extcalc.vc.type'),
+            options: DATA_TYPES.map((d) => ({
+              value: d,
+              label: dataTypeText(d),
+            })),
+          },
           { kind: 'bool', key: 'isVisible', label: t('extcalc.vc.visible') },
         ]}
-        newRow={() => ({ columnName: '', dataType: 'Text', isVisible: true, kind: 'Input', sourceName: '' })}
+        newRow={() => ({
+          columnName: '',
+          dataType: 'Text',
+          isVisible: true,
+          kind: 'Input',
+          sourceName: '',
+        })}
         addLabel={t('extcalc.vc.add')}
         emptyLabel={t('extcalc.vc.empty')}
       />

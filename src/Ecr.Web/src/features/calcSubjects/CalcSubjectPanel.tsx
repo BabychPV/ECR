@@ -1,21 +1,17 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { JobStatus } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
-import { jobRefetchInterval, outcomeOf } from '@/features/workflow/jobFollow';
 import { formatDateTime, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
-import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
+import { showApiError, showDone } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
-import { errorCodeText } from '@/shared/ui/problemText';
 import { CalcSubjectRows } from './CalcSubjectRows';
+import { useJobTracker } from './jobTracker';
 import {
   approveCalcSubjectPeriod,
   fetchCalcSubjectExport,
@@ -51,7 +47,6 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
   const [newPeriod, setNewPeriod] = useState<number | null>(() => previousMonthKey());
   const [selected, setSelected] = useState<number | null>(null);
   const [approving, setApproving] = useState<number | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
 
   const periods = useQuery({
     queryKey: queryKeys.calcSubjects.periods(subject.id),
@@ -65,48 +60,32 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
     enabled: shown?.lastRunId !== null && shown?.lastRunId !== undefined,
   });
 
+  const tracker = useJobTracker();
   const run = useMutation({
     mutationFn: (periodKey: number) => runCalcSubjectPeriod(subject.id, periodKey),
     onSuccess: (job, periodKey) => {
-      setJobId(job.jobId);
       setSelected(periodKey);
-      notifications.show({ id: `flaring-run-${job.jobId}`, message: t('flaring.runQueued', { period: formatPeriodKey(periodKey) }), loading: true });
+      tracker.track(`run:${String(subject.id)}:${String(periodKey)}`, job.jobId, {
+        subjectId: subject.id,
+        queuedText: t('flaring.runQueued', {
+          period: formatPeriodKey(periodKey),
+        }),
+        doneText: t('flaring.runDone'),
+        failedText: t('flaring.runFailed'),
+      });
     },
     onError: showApiError,
   });
-
-  const job = useQuery({
-    queryKey: ['job', jobId],
-    queryFn: () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId ?? '')}`),
-    enabled: jobId !== null,
-    refetchInterval: (query) => jobRefetchInterval(query),
-    retry: false,
-  });
-  const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
-
-  // Підсумок — один раз на задачу: перечитати періоди й результати, сказати людині, чим закінчилось.
-  const reported = useRef<string | null>(null);
-  useEffect(() => {
-    if (jobId === null || outcome === null || outcome === 'running' || reported.current === jobId) return;
-    reported.current = jobId;
-    notifications.hide(`flaring-run-${jobId}`);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.calcSubjects.subject(subject.id) });
-    if (outcome === 'succeeded') {
-      showDone(t('flaring.runDone'));
-    } else {
-      notifications.show({
-        color: 'statusError',
-        message: errorCodeText(job.data?.errorCode, t('flaring.runFailed')),
-        closeButtonProps: notificationCloseButtonProps,
-      });
-    }
-  }, [jobId, outcome, job.data?.errorCode, queryClient, subject.id]);
+  // «Іде» — зі стану задачі на сервері (`jobTracker.tsx`): переживає перемикання вкладки й закриття шторки.
+  const running = tracker.isRunning(`run:${String(subject.id)}:`);
 
   const approve = useMutation({
     mutationFn: (periodKey: number) => approveCalcSubjectPeriod(subject.id, periodKey),
     onSuccess: async (period) => {
       setApproving(null);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.calcSubjects.subject(subject.id) });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.calcSubjects.subject(subject.id),
+      });
       showDone(t('flaring.approved', { period: formatPeriodKey(period.periodKey) }));
     },
     onError: showApiError,
@@ -120,11 +99,16 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
 
   const runLoading = usePendingLoading(run.isPending);
   const exportLoading = usePendingLoading(exportFile.isPending);
-  const busy = run.isPending || outcome === 'running';
+  const busy = run.isPending || running;
   const runDisabledReason = !canRun ? t('flaring.noRunRight') : busy ? t('flaring.running') : null;
 
   const periodColumns: readonly DataTableColumn<CalcSubjectPeriod>[] = [
-    { key: 'period', label: t('flaring.col.period'), sortValue: (p) => p.periodKey, render: (p) => formatPeriodKey(p.periodKey) },
+    {
+      key: 'period',
+      label: t('flaring.col.period'),
+      sortValue: (p) => p.periodKey,
+      render: (p) => formatPeriodKey(p.periodKey),
+    },
     {
       key: 'status',
       label: t('flaring.col.status'),
@@ -148,8 +132,20 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
         </Group>
       ),
     },
-    { key: 'sourceRows', label: t('flaring.col.sourceRows'), num: true, sortValue: (p) => p.sourceRows, render: (p) => String(p.sourceRows) },
-    { key: 'resultRows', label: t('flaring.col.results'), num: true, sortValue: (p) => p.resultRows, render: (p) => String(p.resultRows) },
+    {
+      key: 'sourceRows',
+      label: t('flaring.col.sourceRows'),
+      num: true,
+      sortValue: (p) => p.sourceRows,
+      render: (p) => String(p.sourceRows),
+    },
+    {
+      key: 'resultRows',
+      label: t('flaring.col.results'),
+      num: true,
+      sortValue: (p) => p.resultRows,
+      render: (p) => String(p.resultRows),
+    },
     {
       key: 'calculatedAt',
       label: t('flaring.col.calculatedAt'),
@@ -263,7 +259,9 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
         <Stack gap="xs">
           <Group justify="space-between" wrap="nowrap">
             <Title order={3} size="h5">
-              {t('flaring.resultsOf', { period: formatPeriodKey(shown.periodKey) })}
+              {t('flaring.resultsOf', {
+                period: formatPeriodKey(shown.periodKey),
+              })}
             </Title>
             <Button
               variant="default"
@@ -280,7 +278,9 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
           </Group>
           {results.data?.truncated === true && (
             <Text size="sm" c="dimmed" data-testid="flaring-results-truncated">
-              {t('flaring.resultsTruncated', { count: results.data.items.length })}
+              {t('flaring.resultsTruncated', {
+                count: results.data.items.length,
+              })}
             </Text>
           )}
           <CalcSubjectRows
@@ -288,14 +288,19 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
             isPending={shown.lastRunId !== null && results.isPending}
             error={results.error}
             onRetry={() => void results.refetch()}
-            caption={t('flaring.resultsOf', { period: formatPeriodKey(shown.periodKey) })}
+            caption={t('flaring.resultsOf', {
+              period: formatPeriodKey(shown.periodKey),
+            })}
           />
         </Stack>
       )}
 
       <ConfirmModal
         opened={approving !== null}
-        title={t('flaring.approveTitle', { period: approving === null ? '' : formatPeriodKey(approving), name: subject.name })}
+        title={t('flaring.approveTitle', {
+          period: approving === null ? '' : formatPeriodKey(approving),
+          name: subject.name,
+        })}
         verb={t('flaring.approve')}
         isPending={approve.isPending}
         onConfirm={() => {

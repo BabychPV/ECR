@@ -78,12 +78,19 @@ export function UnpackRuleEditor({ stream, onChange, errorOf, columnHints }: Unp
             onChange={(slots) => onChange({ slots })}
             columnHints={columnHints}
             fields={[
-              { kind: 'text', key: 'name', label: t('extcalc.unpack.slotName') },
+              {
+                kind: 'text',
+                key: 'name',
+                label: t('extcalc.unpack.slotName'),
+              },
               {
                 kind: 'select',
                 key: 'dataType',
                 label: t('extcalc.unpack.slotType'),
-                options: DATA_TYPES.map((d) => ({ value: d, label: dataTypeText(d) })),
+                options: DATA_TYPES.map((d) => ({
+                  value: d,
+                  label: dataTypeText(d),
+                })),
               },
             ]}
             newRow={() => ({ name: '', dataType: 'Text' })}

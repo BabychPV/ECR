@@ -38,8 +38,8 @@ export const streamKeys = {
   sources: () => ['calcSubjects', 'editor', 'sources'] as const,
   methodologies: () => ['calcSubjects', 'editor', 'methodologies'] as const,
   projects: () => ['calcSubjects', 'editor', 'projects'] as const,
-  preview: (dataSourceId: number, view: string, rangeColumn: string) =>
-    ['calcSubjects', 'editor', 'preview', dataSourceId, view, rangeColumn] as const,
+  // ⛔ Без `rangeColumn` у ключі: набір колонок вʼюхи від нього не залежить, а набір тексту в полі стирав би перегляд і підказки.
+  preview: (dataSourceId: number, view: string) => ['calcSubjects', 'editor', 'preview', dataSourceId, view] as const,
 };
 
 /** `GET …/{id}/stream` — повна конфігурація потоку для редактора. */
