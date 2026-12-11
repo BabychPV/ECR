@@ -39,11 +39,11 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         Assert.Equal("Inserted", first[Code("EX_EVENTS")].Action);
         Assert.Equal("Updated", first[Code("EX_UNITS")].Action);   // старий суб'єкт із тим самим кодом
         Assert.Contains("Created", first[Code("EX_EVENTS")].Message, StringComparison.Ordinal);
-        Assert.Equal("Skipped", first[Code("EX_LIMITS")].Action);
-        Assert.Contains("CalcSubjectReferenceStreams", first[Code("EX_LIMITS")].Message, StringComparison.Ordinal);
+        Assert.Equal("Inserted", first[Code("EX_LIMITS")].Action);   // довідковий потік (без методології) — після міграції CalcSubjectReferenceStreams
 
         await using (var db = Context())
         {
+            Assert.Null((await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_LIMITS"))).MethodologyId);
             var units = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_UNITS"));
             Assert.Equal("SELECT 1 AS Legacy", units.SourceQuery);   // старий шлях не затерто
             Assert.NotNull(units.SourceEntityId);

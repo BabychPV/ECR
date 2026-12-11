@@ -27,7 +27,8 @@ public sealed class CalcSubjectSyncHandler(
     IEnumerable<IExternalTableSource> tables,
     IEnumerable<IExternalEventIdSource> eventIds,
     IBackgroundJobScheduler jobs,
-    IClock clock)
+    IClock clock,
+    ICalcSubjectRowSource? rules = null)
 {
     /// <summary>Стеля ID подій за інтервал діапазону; більше — видалення пропускаються.</summary>
     public const int MaxEventIds = 1_000_000;
@@ -107,7 +108,7 @@ public sealed class CalcSubjectSyncHandler(
             var idle = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(subject.Id, [], [], [], signature, state?.WatermarkModified, false, 0, 0, 0,
                     "stream is linked to no project: nothing to read", clock.UtcNow), ct).ConfigureAwait(false);
-            var leftovers = await EnqueueDirtyAsync(subject.Id, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
+            var leftovers = await EnqueueDirtyAsync(subject, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
             return new CalcSubjectSyncResult(0, 0, 0, 0, 0, idle.Conflicts, 0, leftovers);
         }
 
@@ -194,7 +195,10 @@ public sealed class CalcSubjectSyncHandler(
                     rowDate,
                     modified,
                     json,
-                    CalcSubjectValues.Hash(json)));
+                    CalcSubjectValues.Hash(json))
+                {
+                    LocalDate = day.Date,
+                });
             }
         }
 
@@ -240,7 +244,7 @@ public sealed class CalcSubjectSyncHandler(
             ct).ConfigureAwait(false);
 
         // 3. Прогін брудних періодів (і цього синку, і не поставлених раніше) — через EcrWorker (злиття «суб'єкт × період»).
-        var enqueued = await EnqueueDirtyAsync(subject.Id, commit.DirtyPeriods, userId, ct).ConfigureAwait(false);
+        var enqueued = await EnqueueDirtyAsync(subject, commit.DirtyPeriods, userId, ct).ConfigureAwait(false);
 
         return new CalcSubjectSyncResult(
             readRows.Count, delta.Upserts.Count, deletes.Count, reconcile.SkippedDeletes, dropped, commit.Conflicts, withoutId, enqueued);
@@ -250,8 +254,16 @@ public sealed class CalcSubjectSyncHandler(
     /// review MED-1: ставить прогін кожного брудного періоду і знімає з брудних лише поставлені — збій постановки лишає період
     /// брудним до наступного синку.
     /// </summary>
-    private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(int subjectId, IReadOnlyList<int> dirty, int? userId, CancellationToken ct)
+    /// <remarks>✎ calc-pi-2b (AC-L): довідковий потік (без методології й правил рядка) не рахується — брудні періоди лише знімаються.</remarks>
+    private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(CalcSubjectInfo subject, IReadOnlyList<int> dirty, int? userId, CancellationToken ct)
     {
+        var subjectId = subject.Id;
+        if (await IsReferenceAsync(subject, ct).ConfigureAwait(false))
+        {
+            await store.ClearDirtyPeriodsAsync(subjectId, dirty, CancellationToken.None).ConfigureAwait(false);
+            return [];
+        }
+
         var enqueued = new List<int>();
         try
         {
@@ -271,6 +283,11 @@ public sealed class CalcSubjectSyncHandler(
 
         return enqueued;
     }
+
+    /// <summary>✎ calc-pi-2b (AC-L): довідковий потік — методології немає ні в потоку, ні в правилах рядка.</summary>
+    private async Task<bool> IsReferenceAsync(CalcSubjectInfo subject, CancellationToken ct)
+        => subject.MethodologyId is null
+           && (rules is null || (await rules.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false)).Count == 0);
 
     private static object? Required(Dictionary<string, object?> values, string column, string code)
         => values.TryGetValue(column, out var value)

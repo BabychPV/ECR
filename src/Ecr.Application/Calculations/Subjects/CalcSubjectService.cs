@@ -201,12 +201,12 @@ public sealed record CalcSubjectListDto(IReadOnlyList<CalcSubjectDto> Items, boo
 /// <param name="Code">Код.</param>
 /// <param name="Name">Назва.</param>
 /// <param name="DataSourceCode">Джерело.</param>
-/// <param name="MethodologyId">Методологія.</param>
-/// <param name="MethodologyCode">Код методології.</param>
+/// <param name="MethodologyId">Методологія; ✎ calc-pi-2b <c>null</c> — довідковий потік (без розрахунку).</param>
+/// <param name="MethodologyCode">Код методології; порожньо — немає.</param>
 /// <param name="Grain">Зернистість: Event, Day, Month.</param>
 /// <param name="IsActive">Активний.</param>
 public sealed record CalcSubjectDto(
-    int Id, string Code, string Name, string DataSourceCode, int MethodologyId, string MethodologyCode, string Grain, bool IsActive);
+    int Id, string Code, string Name, string DataSourceCode, int? MethodologyId, string MethodologyCode, string Grain, bool IsActive);
 
 /// <summary>Стан суб'єкта за період.</summary>
 /// <param name="PeriodKey">Період РРРРММ.</param>

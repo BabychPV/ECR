@@ -305,7 +305,10 @@ public sealed class CalcSubjectStore(
             .Select(r => r.MethodologyId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        methodologyIds.Add(subject.MethodologyId);
+        if (subject.MethodologyId is { } own)
+        {
+            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
+        }
 
         var versions = await db.MethodologyVersions.AsNoTracking()
             .Where(v => methodologyIds.Contains(v.MethodologyId)
@@ -676,8 +679,9 @@ public sealed class CalcSubjectStore(
         => from s in db.CalcSubjects.AsNoTracking()
            where id == null || s.Id == id
            join d in db.DataSources.AsNoTracking() on s.DataSourceId equals d.Id
-           join m in db.Methodologies.AsNoTracking() on s.MethodologyId equals m.Id
-           select new SubjectRow(s, d.Code, d.Transport, m.Code);
+           join m0 in db.Methodologies.AsNoTracking() on s.MethodologyId equals (int?)m0.Id into ms
+           from m in ms.DefaultIfEmpty()
+           select new SubjectRow(s, d.Code, d.Transport, m != null ? m.Code : string.Empty);
 
     private static CalcSubjectInfo Info(SubjectRow row)
         => new(

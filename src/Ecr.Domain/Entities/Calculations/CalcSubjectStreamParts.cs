@@ -224,6 +224,12 @@ public sealed class CalcSubjectSourceRow
     /// <summary>Коли записано.</summary>
     public DateTime SyncedAt { get; private set; }
 
+    /// <summary>
+    /// ✎ calc-pi-2b (огляд #1112 №4): місцевий день рядка — <see cref="RowDate"/>, а без неї день <see cref="SourceTime"/> у поясі
+    /// проєкту (той, за яким синк обрав період); за ним зіставляється вікно дозволу. <c>null</c> — записано до цієї колонки.
+    /// </summary>
+    public DateTime? LocalDate { get; private set; }
+
     /// <summary>Записує стан рядка.</summary>
     /// <param name="eventId">ID події.</param>
     /// <param name="sourceTime">Час події.</param>
@@ -233,9 +239,10 @@ public sealed class CalcSubjectSourceRow
     /// <param name="valuesJson">Значення.</param>
     /// <param name="valuesHash">Хеш значень.</param>
     /// <param name="utcNow">Момент.</param>
+    /// <param name="localDate">✎ calc-pi-2b: місцевий день рядка (<see cref="LocalDate"/>).</param>
     public void Set(
         string eventId, DateTime sourceTime, int periodKey, DateTime? rowDate, DateTime? modifiedAt, string valuesJson,
-        string valuesHash, DateTime utcNow)
+        string valuesHash, DateTime utcNow, DateTime? localDate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventId);
         ArgumentNullException.ThrowIfNull(valuesJson);
@@ -248,6 +255,7 @@ public sealed class CalcSubjectSourceRow
         ValuesJson = valuesJson;
         ValuesHash = valuesHash;
         SyncedAt = utcNow;
+        LocalDate = localDate?.Date;
     }
 }
 

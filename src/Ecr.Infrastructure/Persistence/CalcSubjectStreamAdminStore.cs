@@ -90,7 +90,8 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             db.CalcSubjectSlots.AddRange(config.Slots.Select(x => new CalcSubjectSlot(sid, n++, x.Name, x.DataType)));
             n = 0;
             db.CalcSubjectMethodologyRules.AddRange(config.RowMethodologies.Select(x => new CalcSubjectMethodologyRule(
-                sid, n++, x.Column!, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value, x.MethodologyId ?? config.MethodologyId)));
+                sid, n++, x.Column!, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value,
+                (x.MethodologyId ?? config.MethodologyId) ?? throw new InvalidOperationException("Правило без методології в потоці без методології."))));
             n = 0;
             db.CalcSubjectPermitRules.AddRange(config.PermitRules.Select(x => new CalcSubjectPermitRule(
                 sid, n++, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value, x.PermitFlagField)));

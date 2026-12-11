@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/CalcSubjectRowViewTests.cs
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
@@ -278,6 +280,124 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         await GenerateAsync(kit.SubjectId);
     }
 
+    /// <summary>
+    /// ✎ огляд #1112 №4: дата зіставлення дозволу — МІСЦЕВИЙ день рядка (<c>LocalDate</c>, пише синк у поясі проєкту), а не
+    /// UTC-дата: подія 31.03 20:00 UTC у поясі UTC+5 — це 01.04, і дозвіл, що діяв до 31.03 включно, її вже не покриває.
+    /// Рядок, записаний до колонки (LocalDate NULL), зіставляється як раніше — за UTC-датою.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-3")]
+    public async Task Дозвіл_зіставляється_за_місцевим_днем_рядка_31_03_20_00_UTC_у_UTC_плюс_5_це_квітень()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        await ExecAsync($"UPDATE dic.RegistryEntry SET ValidTo = '2026-04-01' WHERE Id = {kit.PermitA};");   // PA діє до 31.03 включно
+        var utc = new DateTime(2026, 3, 31, 20, 0, 0, DateTimeKind.Utc);
+        var local = TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.CreateCustomTimeZone("UTC+5", TimeSpan.FromHours(5), "UTC+5", "UTC+5"));
+        Assert.Equal(new DateTime(2026, 4, 1), local.Date);
+        await using (var db = Context())
+        {
+            foreach (var (key, day) in new[] { ("loc", (DateTime?)local), ("utc", null) })
+            {
+                var row = new CalcSubjectSourceRow(kit.SubjectId, key);
+                var json = CalcSubjectValues.ToJson([new("EventId", key), new("Loc", "A-31"), new("Vol", 1m), new("Start", utc)]);
+                row.Set(key, utc, day is null ? 202603 : 202604, null, null, json, CalcSubjectValues.Hash(json), Now, day);
+                db.CalcSubjectSourceRows.Add(row);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var rows = await RowsAsync(kit.SubjectId);
+        Assert.Equal(("Unknown permit", "F_A", true), rows["loc"]);   // 01.04 місцевого — поза PA
+        Assert.NotEqual("Unknown permit", rows["utc"].Item1);          // без LocalDate — UTC-дата 31.03, PA
+
+        await GenerateAsync(kit.SubjectId);
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{kit.ViewName}] WHERE _RowKey = N'loc' AND _PermitId IS NULL"));
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{kit.ViewName}] WHERE _RowKey = N'utc' AND _PermitId = {kit.PermitA}"));
+    }
+
+    /// <summary>
+    /// ✎ AC-L (міграція CalcSubjectReferenceStreams): довідковий потік без методології має рядки, дозвіл і вʼюху <c>rpt.cs_*</c>
+    /// (вихідна колонка порожня — прогонів немає).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-L")]
+    public async Task Довідковий_потік_без_методології_має_вʼюху_з_рядками_і_дозволом()
+    {
+        var kit = await ArrangeAsync(withMethodology: false);
+        await using (var db = Context())
+        {
+            Assert.Null((await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == kit.SubjectId)).MethodologyId);
+        }
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM rpt.[{kit.ViewName}] WHERE Y_out IS NULL"));
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{kit.ViewName}] WHERE _RowKey = N'r1' AND _PermitId = {kit.PermitA}"));
+    }
+
+    /// <summary>
+    /// Контракт PR-2b ↔ PR-3 (#1113) на СПРАВЖНІЙ вʼюсі: набір звітності з джерелом «Зовнішній розрахунок» над згенерованою
+    /// <c>rpt.cs_*</c> (імʼя — <c>rpt.fn_SafeViewName</c>) публікується й будує <c>rpt.ds_*</c>, що читає рядки потоку один в один:
+    /// вхід, вихід поточного прогону, <c>_PeriodStatus</c> текстом → код стану, <c>_PeriodKey</c>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task Набір_звітності_над_справжньою_вʼюхою_потоку_читає_рядки_один_в_один()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        string subjectCode;
+        await using (var db = Context())
+        {
+            subjectCode = (await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == kit.SubjectId)).Code;
+        }
+
+        var code = "CSDS" + _tag;
+        var source = new DatasetSourceSpec(
+            "rows", string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.CalcSubject, null, null, null, null, [],
+            new Dictionary<string, DatasetMapSpec>
+            {
+                ["Loc"] = new(ReportDatasetMapKind.Column, Column: "Location"),
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Volume"),
+                ["Y"] = new(ReportDatasetMapKind.Column, Column: "Y_out"),
+                ["Period"] = new(ReportDatasetMapKind.Service, Service: "periodKey"),
+            },
+            [],
+            subjectCode);
+        var spec = new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, "SSRS",
+            [new("Loc", ReportDatasetColumnKind.Text), new("Vol", ReportDatasetColumnKind.Number), new("Y", ReportDatasetColumnKind.Number),
+             new("Period", ReportDatasetColumnKind.Number)],
+            [source]);
+        int id;
+        await using (var db = Context())
+        {
+            var store = new ReportDatasetStore(db);
+            id = (await store.CreateAsync(spec, Now, default))!.Value;
+            var draft = await store.GetDraftAsync(id, default);
+            Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, 1, "test", Now, default));
+        }
+
+        await using (var db = Context())
+        {
+            var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+            Assert.True(result.IsCurrent, $"{result.Action}: {result.Warning}");
+            Assert.Contains($"FROM rpt.[{kit.ViewName}] AS s", (await db.Database
+                .SqlQuery<string>($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.ds_' + {code}, N'V')) AS Value").ToListAsync()).Single(),
+                StringComparison.Ordinal);
+        }
+
+        Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Vol = 12.5 AND _Status = 0"));
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Loc = N'A-17' AND Y = 4.5 AND _PeriodKey = 202602 AND Period = 202602"));
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Loc = N'Z' AND Y IS NULL"));
+    }
+
     // ── помічники ───────────────────────────────────────────────────────────────────────────────────────────────
 
     private async Task ExecAsync(string text)
@@ -343,7 +463,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         db.SourceEntities.Add(entity);
         await db.SaveChangesAsync();
 
-        var methodologyId = 0;
+        int? methodologyId = null;   // ✎ міграція CalcSubjectReferenceStreams: потік без методології — довідковий
         var versionId = 0;
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         if (withMethodology)

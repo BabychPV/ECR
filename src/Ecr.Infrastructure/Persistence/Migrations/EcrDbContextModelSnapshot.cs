@@ -63,7 +63,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true, "DF_CalcSubject_IsActive");
 
-                    b.Property<int>("MethodologyId")
+                    b.Property<int?>("MethodologyId")
                         .HasColumnType("int");
 
                     b.Property<string>("ModifiedColumn")
@@ -139,6 +139,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("CalcSubject", "calc", t =>
                         {
                             t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_CalcSubject_Methodology", "[MethodologyId] IS NOT NULL OR [SourceEntityId] IS NOT NULL");
 
                             t.HasCheckConstraint("CK_CalcSubject_Stream", "[SourceEntityId] IS NULL OR [EventIdColumn] IS NOT NULL");
 
@@ -350,6 +352,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime?>("LocalDate")
+                        .HasColumnType("date");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime2(3)");
@@ -8070,7 +8075,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("MethodologyId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("FK_CalcSubject_Methodology");
 
                     b.HasOne("Ecr.Domain.Entities.External.SourceEntity", null)

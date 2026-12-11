@@ -571,11 +571,12 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
 
     private async Task<List<DatasetCalcSubject>> ToDatasetSubjectsAsync(List<Domain.Entities.Calculations.CalcSubject> subjects, CancellationToken ct)
     {
-        var methodologyIds = subjects.Select(s => s.MethodologyId).Distinct().ToList();
+        var methodologyIds = subjects.Select(s => s.MethodologyId).OfType<int>().Distinct().ToList();
         var methodologies = await db.Methodologies.AsNoTracking().Where(m => methodologyIds.Contains(m.Id))
             .Select(m => new { m.Id, m.Code }).ToDictionaryAsync(m => m.Id, m => m.Code, ct).ConfigureAwait(false);
         return [.. subjects.Select(s => new DatasetCalcSubject(
-            s.Code, s.Name, s.IsActive, s.PermitTypeCode, s.MethodologyId, methodologies.GetValueOrDefault(s.MethodologyId)))];
+            s.Code, s.Name, s.IsActive, s.PermitTypeCode, s.MethodologyId,
+            s.MethodologyId is { } m ? methodologies.GetValueOrDefault(m) : null))];
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex)

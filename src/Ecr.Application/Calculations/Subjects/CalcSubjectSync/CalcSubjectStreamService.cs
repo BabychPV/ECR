@@ -267,7 +267,10 @@ public sealed class CalcSubjectStreamService(
         var view = await admin.FindViewAsync(config.DataSourceId, config.SourceEntityId, ct).ConfigureAwait(false)
                    ?? throw Invalid($"Сутності {config.SourceEntityId} немає в джерелі {config.DataSourceId}.", "sourceEntityId");
 
-        var methodologies = config.RowMethodologies.Select(r => r.MethodologyId ?? config.MethodologyId).Append(config.MethodologyId).Distinct().ToList();
+        // ✎ calc-pi-2b (AC-L): без методології потоку — правило рядка мусить назвати свою (інакше рядок нічим рахувати).
+        Require(config.MethodologyId is not null || config.RowMethodologies.All(r => r.MethodologyId is not null), "methodologyId");
+        var methodologies = config.RowMethodologies.Select(r => r.MethodologyId ?? config.MethodologyId).Append(config.MethodologyId)
+            .OfType<int>().Distinct().ToList();
         if (await admin.MissingMethodologiesAsync(methodologies, ct).ConfigureAwait(false) is { Count: > 0 } missingM)
         {
             throw Invalid($"Методологій {string.Join(',', missingM)} немає.", "methodologyId");
@@ -379,7 +382,7 @@ public sealed class CalcSubjectStreamService(
 /// <param name="SourceEntityId">Сутність джерела (вʼюха).</param>
 /// <param name="KeyColumns">Колонки ключа рядка.</param>
 /// <param name="DateColumn">Колонка дати рядка.</param>
-/// <param name="MethodologyId">Методологія за замовчуванням.</param>
+/// <param name="MethodologyId">Методологія за замовчуванням; ✎ calc-pi-2b (AC-L) <c>null</c> — довідковий потік (рядки без розрахунку) або методологія лише з правил рядка.</param>
 /// <param name="Grain">Event, Day, Month.</param>
 /// <param name="IsActive">Активний.</param>
 /// <param name="EventIdColumn">Колонка ID події.</param>
@@ -406,7 +409,7 @@ public sealed record CalcSubjectStreamDto(
     int SourceEntityId,
     IReadOnlyList<string> KeyColumns,
     string? DateColumn,
-    int MethodologyId,
+    int? MethodologyId,
     string Grain,
     bool IsActive,
     string EventIdColumn,

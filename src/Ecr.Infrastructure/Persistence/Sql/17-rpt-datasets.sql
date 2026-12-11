@@ -1806,7 +1806,8 @@ GO
 -- Правило: перше за Ordinal, що збіглося; операції — як RuleMatcher застосунку (текст без регістру; Equals — з обрізанням
 -- пробілів; StartsWith — після обрізання зліва; Contains; IsEmpty — NULL чи пробіли; Any). Без збігу, без правил, без
 -- типу дозволу чи поза вікнами — «Unknown permit» (_PermitId NULL, PermitUnknown = 1), рядок НЕ губиться.
--- Дата зіставлення — CAST(COALESCE(RowDate, SourceTime) AS date) (DESIGN §4).
+-- Дата зіставлення — місцевий день рядка LocalDate (дата рядка або день події в поясі проєкту — пише синк: пояс IANA
+-- SQL не перетворить); рядок без LocalDate (записаний до колонки) — CAST(COALESCE(RowDate, SourceTime) AS date) (DESIGN §4).
 -- ⚠ SQL Server 2016: шлях JSON_VALUE лише літералом — значення колонки рядка читаються через OPENJSON без схеми (ключ
 -- без регістру, як у застосунку).
 -- Права: SELECT — роль db_datareader служби й rpt_reader SSRS (схема rpt); EXECUTE на процедуру — ServiceAccountGrants.
@@ -1862,7 +1863,7 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
           FROM (SELECT r.CalcSubjectId, s.Code AS SubjectCode, r.RowKey, r.EventId, r.SourceTime, r.RowDate, r.PeriodKey,
                        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus, r.ValuesJson, s.PermitTypeCode,
                        fv.FormValue AS PermitFormValue, pr.Ordinal AS PermitRuleOrdinal, pr.PermitFlagField,
-                       run.Id AS CalculationRunId, CAST(COALESCE(r.RowDate, r.SourceTime) AS date) AS MatchDate
+                       run.Id AS CalculationRunId, COALESCE(r.LocalDate, CAST(COALESCE(r.RowDate, r.SourceTime) AS date)) AS MatchDate   -- місцевий день (огляд #1112 №4)
                   FROM calc.CalcSubjectSourceRow AS r
                   JOIN calc.CalcSubject AS s ON s.Id = r.CalcSubjectId
                   LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = r.CalcSubjectId AND p.PeriodKey = r.PeriodKey
@@ -2021,7 +2022,7 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
           FROM (SELECT x.CalcSubjectId, s.Code AS SubjectCode, x.RowKey, x.EventId, x.SourceTime, x.RowDate, x.PeriodKey,
                        CASE p.Status WHEN 1 THEN N''Approved'' ELSE N''Open'' END AS PeriodStatus, s.PermitTypeCode,
                        i.[_f] AS PermitFormValue, pr.PermitFlagField, run.Id AS CalculationRunId,
-                       CAST(COALESCE(x.RowDate, x.SourceTime) AS date) AS [_d], i.*
+                       COALESCE(x.LocalDate, CAST(COALESCE(x.RowDate, x.SourceTime) AS date)) AS [_d], i.*
                   FROM calc.CalcSubjectSourceRow AS x
                   JOIN calc.CalcSubject AS s ON s.Id = x.CalcSubjectId
                   LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = x.CalcSubjectId AND p.PeriodKey = x.PeriodKey

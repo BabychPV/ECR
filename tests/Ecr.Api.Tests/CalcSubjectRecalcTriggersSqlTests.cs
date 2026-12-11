@@ -232,8 +232,14 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
             var text = $"rows from FLERT;\nvar lim = STREAMVALUE(\"{stream}\", \"Limit\", period.End);\noutput Y: kg = row.Volume * lim;";
             (subjectId, versionId) = await SubjectAsync(db, tag, text, projectId: null);
             var owner = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == subjectId);
+            var entity = new SourceEntity(owner.DataSourceId, "RREFV_" + tag, RegistrySourceKind.External, SourceEntityKind.TemplateView);
+            db.SourceEntities.Add(entity);
+            await db.SaveChangesAsync();
+
+            // Справжній довідковий потік (міграція CalcSubjectReferenceStreams): без методології, лише рядки джерела.
             db.CalcSubjects.Add(new CalcSubject(
-                stream, "Reference " + tag, owner.DataSourceId, "SELECT 1 AS Legacy", "K", "T", owner.MethodologyId, CalcSubjectGrain.Event, null));
+                stream, "Reference " + tag, owner.DataSourceId, string.Empty, "K", "T", null, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(entity.Id, "K", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null)));
             await db.SaveChangesAsync();
         }
 
@@ -252,6 +258,21 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         Assert.Equal(209703, Assert.Single(queued).PeriodKey);
         await RunAsync(f, 209703, userId: null);
         Assert.Equal(["EF1|40"], await CurrentShapeAsync(f, 209703));
+
+        // Сам довідковий потік не рахується (AC-L): прогін відмовляє ключем 0409.
+        int referenceId;
+        await using (var db = builder.CreateContext())
+        {
+            referenceId = await db.CalcSubjects.Where(s => s.Code == stream).Select(s => s.Id).SingleAsync();
+        }
+
+        await using (var provider = Provider(f, Substitute.For<IBackgroundJobScheduler>()))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => scope.ServiceProvider
+                .GetRequiredService<RunCalcSubjectHandler>().RunAsync(referenceId, 209703, 7, CancellationToken.None));
+            Assert.Equal(RunCalcSubjectHandler.ReferenceKey, refused.Details!["messageKey"]);
+        }
 
         // Рядок червня as-of березня й квітня не видно — нічого не ставиться.
         await ReferenceRowAsync(f, stream, "L3", new DateTime(2097, 6, 2), 9m);
