@@ -137,6 +137,29 @@ function stepBody(key: ChainKey, pipeline: CalcSubjectPipeline, sync: CalcSubjec
           <Counter label={t('extcalc.calc.results')} value={n('results')} />
         </List>
       );
+    case 'permit': {
+      const flag = stepOf(pipeline, 'permitMatched')?.label;
+      return (
+        <List listStyleType="none" spacing={2}>
+          <Counter label={t('extcalc.permit.matched')} value={n('permitMatched')} />
+          <Counter label={t('extcalc.permit.unknown')} value={n('permitUnknown')} />
+          <List.Item>
+            <Text span size="sm" c="dimmed">
+              {t('extcalc.permit.flag')}: {flag === null || flag === undefined ? t('extcalc.permit.noRule') : flag}
+            </Text>
+          </List.Item>
+        </List>
+      );
+    }
+    case 'datasets':
+      return (
+        <Text size="sm">
+          {t('extcalc.datasets.view')}:{' '}
+          <Text span ff="monospace" size="sm" data-testid="extcalc-report-view">
+            {stepOf(pipeline, 'reportView')?.label ?? '—'}
+          </Text>
+        </Text>
+      );
     default:
       return null;
   }

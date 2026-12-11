@@ -176,8 +176,8 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
 
   const saveLoading = usePendingLoading(save.isPending);
   const cron = describeCron(draft.scheduleCron);
-  const valid =
-    draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0 && draft.methodologyId > 0;
+  const valid = draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0;
+  // ✎ calc-pi-2b: методологія потоку необов'язкова (довідковий потік або методологія лише з правил рядка) — решту перевіряє сервер.
   const reason = !valid ? t('extcalc.save.incomplete') : !dirty ? t('extcalc.save.noChanges') : null;
 
   return (
@@ -201,10 +201,11 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
           <Select
             label={t('extcalc.ed.methodology')}
             searchable
+            clearable
             data={methodologyOptions}
-            value={draft.methodologyId > 0 ? String(draft.methodologyId) : null}
+            value={draft.methodologyId !== null && draft.methodologyId > 0 ? String(draft.methodologyId) : null}
             error={errorOf('methodologyId')}
-            onChange={(v) => patch({ methodologyId: v === null ? 0 : Number(v) })}
+            onChange={(v) => patch({ methodologyId: v === null ? null : Number(v) })}
           />
           <Select
             label={t('extcalc.ed.grain')}

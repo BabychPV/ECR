@@ -30,7 +30,7 @@ export function emptyStream(): CalcSubjectStream {
     id: null,
     isActive: true,
     keyColumns: [],
-    methodologyId: 0,
+    methodologyId: null,
     modifiedColumn: null,
     name: '',
     permitFormColumn: null,
@@ -103,8 +103,11 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
   const status = stepOf(pipeline, 'source')?.label ?? syncState?.lastStatus ?? 'Never';
   const stored = count(steps, 'stored');
   const results = count(steps, 'results');
-  const hasPermit = steps.some((s) => s.step === 'permit' || s.step === 'permitMatched' || s.step === 'permitUnknown');
-  const hasDatasets = steps.some((s) => s.step === 'datasets' || s.step === 'reportDatasets');
+  const hasPermit = steps.some((s) => s.step === 'permitMatched' || s.step === 'permitUnknown');
+  const matched = count(steps, 'permitMatched');
+  const unknown = count(steps, 'permitUnknown');
+  // `reportView` — вʼюха `rpt.cs_<Код>`, з якої читають звітні набори потоку (✎ calc-pi-2b).
+  const hasDatasets = steps.some((s) => s.step === 'reportView');
 
   const source: ChainStep = {
     key: 'source',
@@ -129,8 +132,18 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
     source,
     receive,
     calc,
-    { key: 'permit', points: null, state: hasPermit ? 'ok' : 'off', available: hasPermit },
-    { key: 'datasets', points: null, state: hasDatasets ? 'ok' : 'off', available: hasDatasets },
+    {
+      key: 'permit',
+      points: hasPermit ? matched : null,
+      state: !hasPermit ? 'off' : calc.state === 'idle' || calc.state === 'zero' ? 'idle' : unknown > 0 ? 'warn' : 'ok',
+      available: hasPermit,
+    },
+    {
+      key: 'datasets',
+      points: null,
+      state: !hasDatasets ? 'off' : calc.state === 'ok' || calc.state === 'warn' ? 'ok' : 'idle',
+      available: hasDatasets,
+    },
   ];
 }
 

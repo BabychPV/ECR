@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { loadCatalog } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { PageSize } from '@/features/calcSubjects/CalcSubjectRows';
-import { Empty, json, serve, Subject } from './externalCalculationsFixtures';
+import { Empty, Healthy, json, serve, Subject } from './externalCalculationsFixtures';
 import { testTheme } from '@/test/render';
 import { ExternalCalculationsPage } from '../ExternalCalculationsPage';
 import { FlaringPage } from '../FlaringPage';
@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
-  it('перелік: назва-кнопка, код, міні-ланцюг із п\'яти кроків, «Новий потік»', async () => {
+  it("перелік: назва-кнопка, код, міні-ланцюг із п'яти кроків, «Новий потік»", async () => {
     serve();
     await loadCatalog('en', 'private');
     show();
@@ -60,12 +60,35 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     show('/admin/external-calculations?panel=subject-7');
     const chain = await screen.findByTestId('extcalc-chain');
     await waitFor(() => expect(chain.querySelectorAll('[data-calc-step]').length).toBe(5));
-    expect(within(chain.querySelector('[data-calc-step="receive"]') as HTMLElement).getAllByText('Rows stored', { exact: false }).length).toBeGreaterThan(1);
+    expect(
+      within(chain.querySelector('[data-calc-step="receive"]') as HTMLElement).getAllByText('Rows stored', { exact: false }).length,
+    ).toBeGreaterThan(1);
     for (const key of ['permit', 'datasets']) {
       const card = chain.querySelector(`[data-calc-step="${key}"]`) as HTMLElement;
       expect(card.getAttribute('data-available')).toBe('false');
       expect(within(card).getByText(Catalog['extcalc.notAvailable']!)).toBeTruthy();
     }
+  });
+
+  it('«Дозвіл» і «Звітні набори» оживають, коли сервер віддає permitMatched / permitUnknown / reportView', async () => {
+    serve({
+      pipeline: {
+        ...Healthy,
+        steps: [
+          ...Healthy.steps,
+          { step: 'permitMatched', count: 9, label: 'HasPermit', message: null },
+          { step: 'permitUnknown', count: 3, label: null, message: null },
+          { step: 'reportView', count: 0, label: 'cs_TEST', message: null },
+        ],
+      },
+    });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const chain = await screen.findByTestId('extcalc-chain');
+    await waitFor(() => expect(chain.querySelector('[data-calc-step="permit"]')?.getAttribute('data-available')).toBe('true'));
+    expect(within(chain.querySelector('[data-calc-step="permit"]') as HTMLElement).getByText('HasPermit', { exact: false })).toBeTruthy();
+    expect(within(chain).getByTestId('extcalc-report-view').textContent).toBe('cs_TEST');
+    expect(chain.querySelector('[data-calc-step="datasets"]')?.getAttribute('data-available')).toBe('true');
   });
 
   it('крок без рядків: zero з причиною, наступний — idle', async () => {
@@ -99,7 +122,9 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     fireEvent.change(value, { target: { value: 'ABC' } });
     fireEvent.click(screen.getByTestId('extcalc-save'));
     await waitFor(() => {
-      const put = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT');
+      const put = fetchMock.mock.calls.find(
+        ([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT',
+      );
       expect(put).toBeTruthy();
       expect(JSON.parse(String((put![1] as RequestInit).body)).projects[0].filter).toEqual([{ column: '', op: 'Equals', value: 'ABC' }]);
     });
@@ -110,7 +135,13 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     await loadCatalog('en', 'private');
     show('/admin/external-calculations?panel=subject-7');
     fireEvent.click(await screen.findByTestId('extcalc-sync'));
-    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/calc-subjects/7/sync') && (i as RequestInit | undefined)?.method === 'POST')).toBe(true));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, i]) => String(u).endsWith('/calc-subjects/7/sync') && (i as RequestInit | undefined)?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
     // Стан задачі опитується: екран не забуває про неї після 202.
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/v1/jobs/job-sync'))).toBe(true));
   });
@@ -141,7 +172,9 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(screen.getByTestId('extcalc-cron-text').textContent).toBe('Every day at 04:30');
     fireEvent.click(screen.getByTestId('extcalc-save'));
     await waitFor(() => {
-      const put = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT');
+      const put = fetchMock.mock.calls.find(
+        ([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT',
+      );
       expect(put).toBeTruthy();
       expect(JSON.parse(String((put![1] as RequestInit).body)).scheduleCron).toBe('30 4 * * *');
     });
