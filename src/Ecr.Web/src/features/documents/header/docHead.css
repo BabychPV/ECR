@@ -389,16 +389,17 @@
    * стискається (трикрапка; повний підсумок - у розгорнутій шапці).
    * Ряд не має переносити блок кнопок на власний рядок, щойно відкрито панель (Discussion 400 px на 1366 - сітка стрибала б,
    * e2e doc-header-1366-3/4): база рішення й блоку - 0 (у перенос рахується лише мінімум блоку: кнопки + «▸»), а місце
-   * роздається спершу рішенню до його повної ширини (`max-width: max-content`, ріст 1), решта - блоку («Document header» до
-   * 14rem; ріст 0.01). Перенос лишається запобіжником, коли не влазить навіть мінімум (≤ ~420 px ряду).
+   * роздається спершу рішенню до його повної ширини (`max-width: max-content`, ріст 100), решта - блоку («Document header» до
+   * 14rem; ріст 1 - НЕ дробовий: за сумою ростів < 1 flex роздає лише цю частку місця, і «Document header» лишався «▸ Doc»).
+   * Перенос лишається запобіжником, коли не влазить навіть мінімум (≤ ~420 px ряду).
    */
   .ecr-next-step {
-    flex: 1 1 0;
+    flex: 100 1 0;
     max-width: max-content;
   }
 
   .ecr-head-tools {
-    flex: 0.01 1 0;
+    flex: 1 1 0;
     flex-wrap: nowrap;
     min-width: calc(24.5rem * var(--ecr-fs, 1) + var(--mantine-spacing-sm));
     max-width: max-content;
@@ -407,6 +408,20 @@
   .ecr-head-tools-header {
     flex: 0 1 auto;
     min-width: calc(2.5rem * var(--ecr-fs, 1));
+  }
+
+  /* Тісно (1366): спершу зникає підсумок «· Area …», потім «Document header» - трикрапкою, а не обрізаним «Doc». */
+  .ecr-head-tools-header [data-testid='document-header-toggle'] > span:nth-child(2) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ecr-head-tools-header [data-testid='document-header-summary'] {
+    flex: 0 1000 auto;
+    min-width: 0;
   }
 
   .ecr-head-tools-inspector {

@@ -560,8 +560,8 @@ for (const role of ['approver', 'owner'] as const) {
  * рішення, легенда і «Document header» не перетинаються; «Document header», кнопки інспектора й легенда стоять в ОДНОМУ рядку з
  * рішенням; від низу шапки до верху картки сітки ≤ 16 px.
  */
-async function decisionRowProblems(page: Page): Promise<{ problems: string[]; gap: number }> {
-  return page.evaluate(() => {
+async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problems: string[]; gap: number }> {
+  return page.evaluate((wide) => {
     const problems: string[] = [];
     const box = (selector: string): DOMRect | null => {
       const element = document.querySelector(selector);
@@ -597,12 +597,17 @@ async function decisionRowProblems(page: Page): Promise<{ problems: string[]; ga
         problems.push(`«${name}» не в рядку рішення (середина ${middle.toFixed(0)}, рядок ${decision.top.toFixed(0)}–${decision.bottom.toFixed(0)})`);
       }
     }
+    // Від 1600: слово «Document header» видно цілком (не «▸ Doc» - e2e 48782647920 після першого фіксу).
+    const title = document.querySelector<HTMLElement>('[data-testid="document-header-toggle"] > span:nth-child(2)');
+    if (wide && title !== null && (title.clientWidth === 0 || title.scrollWidth > title.clientWidth + 1)) {
+      problems.push(`«Document header» обрізано (${String(title.scrollWidth)} > ${String(title.clientWidth)})`);
+    }
     const head = box('[data-testid="document-head"]');
     const card = box('.ecr-doc-split');
     const gap = head === null || card === null ? Number.NaN : card.top - head.bottom;
 
     return { problems, gap };
-  });
+  }, wide);
 }
 
 test('docHeadGeometry: approver on a Submitted month — decision, legend and Document header in one row, no overlap, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
@@ -616,7 +621,7 @@ test('docHeadGeometry: approver on a Submitted month — decision, legend and Do
       await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision', { timeout: 30_000 });
       await expect(page.getByTestId('document-header-toggle')).toBeVisible();
       await page.waitForTimeout(600);
-      const { problems, gap } = await decisionRowProblems(page);
+      const { problems, gap } = await decisionRowProblems(page, width >= 1600);
       console.log(`[docHead] b63 approver ${String(width)}: header→grid ${gap.toFixed(1)} px; ${problems.join('; ') || 'ok'}`);
       await shots(page, `band-approver-${String(width)}`);
       expect.soft(problems, `${String(width)} px`).toEqual([]);
