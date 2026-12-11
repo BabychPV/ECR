@@ -560,8 +560,8 @@ for (const role of ['approver', 'owner'] as const) {
  * рішення, легенда і «Document header» не перетинаються; «Document header», кнопки інспектора й легенда стоять в ОДНОМУ рядку з
  * рішенням; від низу шапки до верху картки сітки ≤ 16 px.
  */
-async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problems: string[]; gap: number }> {
-  return page.evaluate((wide) => {
+async function decisionRowProblems(page: Page): Promise<{ problems: string[]; gap: number }> {
+  return page.evaluate(() => {
     const problems: string[] = [];
     const box = (selector: string): DOMRect | null => {
       const element = document.querySelector(selector);
@@ -574,12 +574,20 @@ async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problem
     if (decision === null) return { problems: ['рядка рішення немає'], gap: Number.NaN };
     const parts: [string, DOMRect | null][] = [
       ['decision text', box('[data-testid="document-next-step"] .ecr-next-step-text')],
-      ['legend', box('[data-testid="document-month-legend"]')],
       ['Document header toggle', box('[data-testid="document-header-toggle"]')],
       ['inspector buttons', box('[data-testid="document-next-row"] [data-inspector-triggers]')],
     ];
-    if (parts[2]?.[1] === null) problems.push('згорнутої «Document header» немає в ряду рішення');
-    if (parts[3]?.[1] === null) problems.push('кнопок інспектора немає в ряду рішення');
+    if (parts[1]?.[1] === null) problems.push('згорнутої «Document header» немає');
+    if (parts[2]?.[1] === null) problems.push('кнопок інспектора немає в ряду рішення');
+    // ✎ fx-dochead-legend-popup: легенди в рядку немає; «Document header» — ОКРЕМИЙ рядок під рядом рішення, від лівого краю.
+    if (document.querySelector('[data-testid="document-next-row"] [data-testid="document-month-legend"]') !== null) problems.push('постійна легенда статусів лишилась у ряду рішення');
+    const row = box('[data-testid="document-next-row"]');
+    const headerToggle = parts[1]?.[1] ?? null;
+    if (row !== null && headerToggle !== null) {
+      if (headerToggle.top < row.bottom - 1) problems.push('«Document header» не під рядом рішення');
+      if (Math.abs(headerToggle.left - decision.left) > 4) problems.push(`«Document header» не від лівого краю (${headerToggle.left.toFixed(0)} проти ${decision.left.toFixed(0)})`);
+    }
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) problems.push('горизонтальний скрол сторінки');
     const shown = parts.filter((entry): entry is [string, DOMRect] => entry[1] !== null);
     for (let i = 0; i < shown.length; i += 1) {
       for (let j = i + 1; j < shown.length; j += 1) {
@@ -592,6 +600,7 @@ async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problem
     }
     // Один рядок: середина кожної частини — у висоті рядка рішення (не окремий напівпорожній рядок під/над ним).
     for (const [name, rect] of shown) {
+      if (name === 'Document header toggle') continue;
       const middle = (rect.top + rect.bottom) / 2;
       if (middle < decision.top - 1 || middle > decision.bottom + 1) {
         problems.push(`«${name}» не в рядку рішення (середина ${middle.toFixed(0)}, рядок ${decision.top.toFixed(0)}–${decision.bottom.toFixed(0)})`);
@@ -600,7 +609,7 @@ async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problem
     // Від 1600: слово «Document header» видно цілком (не «▸ Doc» / «Document head…» - e2e 48782647920, 48787997937). Ширина
     // тексту - за Range (дробова; scrollWidth цілий і пропускав нестачу < 1 px, яку вже видно трикрапкою).
     const title = document.querySelector<HTMLElement>('[data-testid="document-header-toggle"] > span:nth-child(2)');
-    if (wide && title !== null) {
+    if (title !== null) {
       const range = document.createRange();
       range.selectNodeContents(title);
       const text = range.getBoundingClientRect().width;
@@ -614,21 +623,21 @@ async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problem
     const gap = head === null || card === null ? Number.NaN : card.top - head.bottom;
 
     return { problems, gap };
-  }, wide);
+  });
 }
 
 test('docHeadGeometry: approver on a Submitted month — decision, legend and Document header in one row, no overlap, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
     const page = await context.newPage();
-    for (const width of [1366, 1600, 1885]) {
+    for (const width of [1024, 1366, 1600, 1885]) {
       await page.setViewportSize({ width, height: 900 });
       await openDocument(page, arranged);
       await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(arranged.year * 100 + 2)}"]`).click();
       await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision', { timeout: 30_000 });
       await expect(page.getByTestId('document-header-toggle')).toBeVisible();
       await page.waitForTimeout(600);
-      const { problems, gap } = await decisionRowProblems(page, width >= 1600);
+      const { problems, gap } = await decisionRowProblems(page);
       console.log(`[docHead] b63 approver ${String(width)}: header→grid ${gap.toFixed(1)} px; ${problems.join('; ') || 'ok'}`);
       await shots(page, `band-approver-${String(width)}`);
       expect.soft(problems, `${String(width)} px`).toEqual([]);
@@ -810,3 +819,33 @@ for (const language of ['ru', 'kz'] as const) {
     }
   });
 }
+
+
+test('docHeadGeometry: month legend is a popup on each month (hover, focus, Esc), highlights its status, stays inside the viewport at 1024, 1366, 1600, 1885 (fx-dochead-legend-popup)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const width of [1024, 1366, 1600, 1885]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openDocument(page, arranged);
+      const strip = page.getByTestId('document-month-strip');
+      await expect(page.getByTestId('document-month-legend')).toHaveCount(0);
+      const december = strip.locator('[data-action-month]').last();
+      await december.hover();
+      const popup = page.getByRole('tooltip');
+      await expect(popup).toBeVisible();
+      await expect(popup.locator('[data-legend-state]')).toHaveCount(4);
+      await expect(popup.locator('[data-active="true"]')).toHaveCount(1);
+      const box = await popup.boundingBox();
+      expect(box !== null && box.x >= 0 && box.x + box.width <= width, `popup у вікні ${String(width)}`).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(popup).toHaveCount(0);
+      await page.mouse.move(5, 5);
+      await strip.locator('[data-action-month]').first().focus();
+      await expect(page.getByRole('tooltip')).toBeVisible();
+      await shots(page, `legend-popup-${String(width)}`);
+    }
+  } finally {
+    await context.close();
+  }
+});

@@ -89,7 +89,7 @@ describe('DocumentPage: шапка документа в одному рядку
 
     const tools = await screen.findByTestId('document-head-tools', {}, { timeout: SlowEnvTimeout });
     // Кнопки інспектора — лінивий чанк: спершу на своєму місці, щойно є місце в шапці — порталом у нього.
-    const triggerGroup = await waitFor(
+    await waitFor(
       () => {
         const found = tools.querySelector<HTMLElement>('[data-inspector-triggers]');
         expect(found).not.toBeNull();
@@ -97,11 +97,13 @@ describe('DocumentPage: шапка документа в одному рядку
       },
       { timeout: SlowEnvTimeout },
     );
-    expect(tools.contains(screen.getByTestId('document-header-toggle'))).toBe(true);
+    // ✎ fx-dochead-legend-popup: «Document header» — окремий рядок під рядом «Next step», не в блоці кнопок.
+    const headerRow = screen.getByTestId('document-head-header-row');
+    expect(headerRow.contains(screen.getByTestId('document-header-toggle'))).toBe(true);
+    expect(tools.contains(screen.getByTestId('document-header-toggle'))).toBe(false);
+    expect(screen.getByTestId('document-next-row').compareDocumentPosition(headerRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('document-next-row').contains(tools)).toBe(true);
     // Тіло шапки — у рядку під шапкою документа; згорнуте — рядок без видимого вмісту.
     expect((panel.parentElement as HTMLElement).hasAttribute('data-doc-headrow')).toBe(true);
-    // Шапка ліворуч (раніше в DOM), кнопки праворуч.
-    expect(screen.getByTestId('document-header-toggle').compareDocumentPosition(triggerGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, SlowEnvTimeout);
 });

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Anchor, Text, UnstyledButton } from '@mantine/core';
+import { Anchor, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
@@ -51,8 +51,16 @@ export function MonthStrip({
   return (
     <div className="ecr-month-strip" role="group" aria-label={t('document.strip.label', { year })} data-testid="document-month-strip">
       {months.map((month) => (
-        <UnstyledButton
+        <Tooltip
           key={month.periodKey}
+          label={<StatusLegend active={monthCellOf(month.status)} />}
+          events={{ hover: true, focus: true, touch: true }}
+          position="bottom"
+          withinPortal
+          openDelay={150}
+          classNames={{ tooltip: 'ecr-month-legend-popup' }}
+        >
+        <UnstyledButton
           className="ecr-month-strip-btn"
           data-cell={monthCellOf(month.status)}
           data-action-month={month.periodKey}
@@ -63,17 +71,18 @@ export function MonthStrip({
         >
           {formatMonthName(month.periodKey % 100).slice(0, 3)}
         </UnstyledButton>
+        </Tooltip>
       ))}
     </div>
   );
 }
 
 /** Легенда кольорів: Draft / Submitted / Returned / Approved — та сама палітра, що в чипі й смужці. */
-export function StatusLegend(): JSX.Element {
+export function StatusLegend({ active }: { readonly active?: string } = {}): JSX.Element {
   return (
     <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid="document-month-legend">
       {LegendStates.map((state) => (
-        <span key={state} className="ecr-month-legend-item" data-legend-state={state}>
+        <span key={state} className="ecr-month-legend-item" data-legend-state={state} data-active={active === monthCellOf(state) ? 'true' : undefined}>
           <span className="ecr-month-swatch" data-cell={monthCellOf(state)} aria-hidden="true" />
           {stateWord(state)}
         </span>
