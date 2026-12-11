@@ -985,3 +985,19 @@ public enum SourceColumnRole : byte
     /// <summary>Текст (зберігається, у розрахунок не йде).</summary>
     Text = 7,
 }
+
+/// <summary>
+/// Як сутність збору читає джерело (integ-pi-source-wizard, lane 2). <c>null</c> у сутності — наявні рядки, поведінка
+/// без змін.
+/// </summary>
+public enum SourceReadMethod : byte
+{
+    /// <summary>Вʼюха <c>[Master].[Category].[…]</c> (RTQP).</summary>
+    View = 1,
+
+    /// <summary>Шаблон подій чи елементів AF (наявний запит за шаблоном).</summary>
+    Template = 2,
+
+    /// <summary>Власний запит <c>SELECT</c> (лише читання, <c>D-44</c>).</summary>
+    Sql = 3,
+}

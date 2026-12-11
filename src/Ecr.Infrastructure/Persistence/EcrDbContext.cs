@@ -413,7 +413,10 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
         // діє soft delete (ФВ-7.6), бо на кожен запис хтось посилається —
         // комірки, аудит, формули. Каскад тут означав би тихе зникнення
         // історії разом із довідником.
-        foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
+        // ✎ integ-pi-source-wizard lane 2: крім FK власності (OwnsMany — єдиний: колонки сутності збору). Власний рядок не
+        // має історії поза власником, а знімок моделі EF перечитує FK власності як Cascade — Restrict тут давав би вічну
+        // «нову міграцію» (PendingModelChangesWarning).
+        foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Where(fk => !fk.IsOwnership))
         {
             fk.DeleteBehavior = DeleteBehavior.Restrict;
         }

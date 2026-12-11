@@ -189,6 +189,184 @@ public sealed class SourceEntity : Entity<int>
         ValidToInclusive = validToInclusive;
     }
 
+    /// <summary>Стеля імені колонки джерела — ширина <c>ext.SourceEntityColumn.ColumnName</c>.</summary>
+    public const int MaxColumnNameLength = 256;
+
+    /// <summary>Стеля назви колонки в ECR.</summary>
+    public const int MaxEcrNameLength = 128;
+
+    /// <summary>Стеля імені типу з метаданих.</summary>
+    public const int MaxDataTypeLength = 64;
+
+    /// <summary>Стеля тексту власного запиту.</summary>
+    public const int MaxSourceSqlLength = 20000;
+
+    /// <summary>Стеля кількості обраних колонок.</summary>
+    public const int MaxColumns = 200;
+
+    /// <summary>Колонка ідентифікатора рядка/події джерела: як ключ означає <see cref="KeyAttribute"/> = <c>null</c>.</summary>
+    public const string RowIdColumn = "ID";
+
+    /// <summary>Символи, недопустимі в імені колонки джерела: вона йде в текст запиту читання (lane 3) у квадратних дужках.</summary>
+    private static readonly char[] ColumnNameForbidden = [']', '[', ';', '\'', '"'];
+
+    /// <summary>
+    /// Ключ повідомлення відмови набору колонок за причиною (<c>Key</c>, <c>Start</c>…). Кожен ключ — повним літералом:
+    /// сторож <c>ErrorTitleCatalogTests</c> звіряє з сідом саме літерали.
+    /// </summary>
+    /// <param name="reason">Причина відмови.</param>
+    public static string ColumnsInvalidKey(string reason) => reason switch
+    {
+        "Method" => "err.ECR-REQ-0422.sourceColumnsMethod",
+        "Sql" => "err.ECR-REQ-0422.sourceColumnsSql",
+        "Count" => "err.ECR-REQ-0422.sourceColumnsCount",
+        "Column" => "err.ECR-REQ-0422.sourceColumnsColumn",
+        "Duplicate" => "err.ECR-REQ-0422.sourceColumnsDuplicate",
+        "ChangedAtType" => "err.ECR-REQ-0422.sourceColumnsChangedAtType",
+        "Key" => "err.ECR-REQ-0422.sourceColumnsKey",
+        "SingleRole" => "err.ECR-REQ-0422.sourceColumnsSingleRole",
+        "Start" => "err.ECR-REQ-0422.sourceColumnsStart",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Невідома причина відмови набору колонок."),
+    };
+
+    private readonly List<SourceEntityColumn> _columns = [];
+
+    /// <summary>Як сутність читає джерело; <c>null</c> — наявні рядки, поведінка без змін.</summary>
+    public SourceReadMethod? ReadMethod { get; private set; }
+
+    /// <summary>Власний запит (лише для <see cref="SourceReadMethod.Sql"/>).</summary>
+    public string? SourceSql { get; private set; }
+
+    /// <summary>Обрані колонки з ролями (порядок — <see cref="SourceEntityColumn.Ordinal"/>).</summary>
+    public IReadOnlyList<SourceEntityColumn> Columns => _columns;
+
+    /// <summary>
+    /// Замінює спосіб читання й набір обраних колонок цілком (integ-pi-source-wizard lane 2). Роль <c>Key</c> пише й
+    /// <see cref="KeyAttribute"/> — наявний синк зіставляє за ним, як і раніше.
+    /// </summary>
+    /// <remarks>
+    /// Інваріанти: спосіб відповідає виду сутності (вʼюха — <see cref="SourceEntityKind.TemplateView"/>, шаблон — шаблон подій
+    /// чи елементів, запит — не атрибут); запит є рівно для <see cref="SourceReadMethod.Sql"/>; колонок 1…<see cref="MaxColumns"/>,
+    /// імена й назви ECR непорожні, без керівних символів, унікальні без регістру; рівно один <c>Key</c>; не більше одного
+    /// <c>Start</c>/<c>End</c>/<c>ChangedAt</c>; події (вʼюха, запит, шаблон подій) потребують <c>Start</c>; <c>ChangedAt</c>
+    /// відомого типу — дата/час. Перевірку «лише SELECT» робить застосунок до виклику (правило <c>D-44</c> живе там).
+    /// </remarks>
+    /// <param name="method">Спосіб читання.</param>
+    /// <param name="sourceSql">Запит для <see cref="SourceReadMethod.Sql"/>; інакше <c>null</c>.</param>
+    /// <param name="columns">Обрані колонки в порядку показу.</param>
+    /// <exception cref="DomainException"><c>ECR-REQ-0422</c> <see cref="ColumnsInvalidKey"/>.</exception>
+    public void ConfigureColumns(
+        SourceReadMethod method,
+        string? sourceSql,
+        IReadOnlyList<(string ColumnName, SourceColumnRole Role, string EcrName, string? DataType)> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+
+        if (!Enum.IsDefined(method) || !MethodFits(method, Kind))
+        {
+            throw ColumnsInvalid("Method", null, $"Спосіб читання {method} не підходить сутності виду {Kind}.");
+        }
+
+        var sql = sourceSql?.Trim();
+        if (method == SourceReadMethod.Sql
+                ? string.IsNullOrEmpty(sql) || sql.Length > MaxSourceSqlLength
+                : sourceSql is not null)
+        {
+            throw ColumnsInvalid("Sql", null, $"Запит — лише для способу Sql, від 1 до {MaxSourceSqlLength} символів.");
+        }
+
+        if (columns.Count == 0 || columns.Count > MaxColumns)
+        {
+            throw ColumnsInvalid("Count", null, $"Колонок — від 1 до {MaxColumns}.");
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ecrNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<SourceEntityColumn>(columns.Count);
+        foreach (var (columnName, role, ecrName, dataType) in columns)
+        {
+            var name = columnName?.Trim();
+            var ecr = ecrName?.Trim();
+            var type = string.IsNullOrWhiteSpace(dataType) ? null : dataType.Trim();
+            if (!IsName(name, MaxColumnNameLength) || name!.IndexOfAny(ColumnNameForbidden) >= 0 || !IsName(ecr, MaxEcrNameLength)
+                || (type is not null && type.Length > MaxDataTypeLength) || !Enum.IsDefined(role))
+            {
+                throw ColumnsInvalid("Column", name, $"Колонка «{name}»: ім'я 1…{MaxColumnNameLength} без ] [ ; ' \", назва 1…{MaxEcrNameLength} символів, роль відома.");
+            }
+
+            if (!names.Add(name!) || !ecrNames.Add(ecr!))
+            {
+                throw ColumnsInvalid("Duplicate", name, $"Колонка «{name}» чи назва «{ecr}» повторюється.");
+            }
+
+            if (role == SourceColumnRole.ChangedAt && type is not null && !IsDateTime(type))
+            {
+                throw ColumnsInvalid("ChangedAtType", name, $"Колонка зміни «{name}» має тип {type}, а не дата/час.");
+            }
+
+            result.Add(new SourceEntityColumn(name!, role, ecr!, type, result.Count + 1));
+        }
+
+        if (result.Count(c => c.Role == SourceColumnRole.Key) != 1)
+        {
+            throw ColumnsInvalid("Key", null, "Потрібна рівно одна ключова колонка.");
+        }
+
+        if (result.GroupBy(c => c.Role).Any(g => g.Key is SourceColumnRole.Start or SourceColumnRole.End or SourceColumnRole.ChangedAt
+                                                 && g.Count() > 1))
+        {
+            throw ColumnsInvalid("SingleRole", null, "Початок, кінець і час зміни — не більше ніж по одній колонці.");
+        }
+
+        if (NeedsStart(method, Kind) && result.All(c => c.Role != SourceColumnRole.Start))
+        {
+            throw ColumnsInvalid("Start", null, "Подіям потрібна колонка початку: за нею визначається місяць.");
+        }
+
+        var key = result.Single(c => c.Role == SourceColumnRole.Key).ColumnName;
+        if (key.Length > MaxKeyAttributeLength)
+        {
+            throw ColumnsInvalid("Key", key, $"Ключова колонка довша за {MaxKeyAttributeLength} символів.");
+        }
+
+        ReadMethod = method;
+        SourceSql = method == SourceReadMethod.Sql ? sql : null;
+        _columns.Clear();
+        _columns.AddRange(result);
+        // ⛔ Ключ «ID» — це сам row.Id / ідентифікатор події, а не атрибут: KeyAttribute = null, як і без ключа (SourceRowKeys
+        // шукає непорожній KeyAttribute у Values/атрибутах події; «ID» там немає — синк загубив би всі рядки й події).
+        KeyAttribute = string.Equals(key, RowIdColumn, StringComparison.OrdinalIgnoreCase) ? null : key;
+    }
+
+    private static bool MethodFits(SourceReadMethod method, SourceEntityKind kind) => method switch
+    {
+        SourceReadMethod.View => kind == SourceEntityKind.TemplateView,
+        SourceReadMethod.Template => kind is SourceEntityKind.EventTemplate or SourceEntityKind.ElementTemplate,
+        SourceReadMethod.Sql => kind is not (SourceEntityKind.Attribute or SourceEntityKind.TemplateAttribute),
+        _ => false,
+    };
+
+    private static bool NeedsStart(SourceReadMethod method, SourceEntityKind kind)
+        => method is SourceReadMethod.View or SourceReadMethod.Sql || kind == SourceEntityKind.EventTemplate;
+
+    private static bool IsDateTime(string type)
+        => type.Contains("date", StringComparison.OrdinalIgnoreCase) || type.Contains("time", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsName(string? name, int max)
+        => !string.IsNullOrEmpty(name) && name.Length <= max && !name.Any(char.IsControl);
+
+    private static DomainException ColumnsInvalid(string reason, string? column, string message)
+        => new(
+            ErrorCodes.RequestInvalid,
+            message,
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = ColumnsInvalidKey(reason),
+                ["reason"] = reason,
+                ["column"] = column ?? string.Empty,
+                ["max"] = MaxColumns,
+            });
+
     private static bool IsValidAttribute(string? name)
         => name is null || (!string.IsNullOrWhiteSpace(name) && name.Trim().Length <= MaxValidityAttributeLength);
 }

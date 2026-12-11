@@ -56,6 +56,22 @@ export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | n
   });
 }
 
+/** Спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard). */
+export type SetSourceEntityColumnsBody = components['schemas']['SetSourceEntityColumnsRequest'];
+
+/**
+ * Замінює спосіб читання й обрані колонки сутності збору цілком. Не обрані колонки не зберігаються.
+ *
+ * ⚠ Рівно одна `Key` (вона ж — атрибут ключа), не більше однієї `Start`/`End`/`ChangedAt`, подіям потрібен `Start` —
+ * інакше `422 ECR-REQ-0422` (`sourceColumns*`); запит — лише SELECT (`querySelectOnly`). Споживач — майстер PI (lane 6).
+ */
+export function setSourceEntityColumns(id: number, body: SetSourceEntityColumnsBody): Promise<SourceEntity> {
+  return apiFetch<SourceEntity>(`/api/v1/sources/${id}/columns`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
 /** Звіт перекласифікації наявних сутностей з'єднання (`D-597`, AC-R). */
 export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
 

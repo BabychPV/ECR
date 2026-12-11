@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const apiFetch = vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>();
 vi.mock('@/api/client', () => ({ apiFetch: (path: string, init?: RequestInit) => apiFetch(path, init) }));
 
-import { bindSourceEntityRegistry, createSourceEntity } from '../sourceEntityApi';
+import { bindSourceEntityRegistry, createSourceEntity, setSourceEntityColumns } from '../sourceEntityApi';
 
 describe('features/integration/sourceEntityApi', () => {
   beforeEach(() => {
@@ -35,5 +35,21 @@ describe('features/integration/sourceEntityApi', () => {
       { registryDefId: 70 },
       { registryDefId: null },
     ]);
+  });
+  it('integ-pi-source-wizard: колонки з ролями — PUT /api/v1/sources/{id}/columns, набір цілком у тілі', async () => {
+    const body = {
+      readMethod: 'View' as const,
+      sql: null,
+      columns: [
+        { columnName: 'ID', role: 'Key' as const, ecrName: 'Подія', dataType: 'Guid' },
+        { columnName: 'StartTime', role: 'Start' as const, ecrName: 'Початок', dataType: 'DateTime' },
+      ],
+    };
+
+    await setSourceEntityColumns(42, body);
+
+    const [path, init] = apiFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(`${init.method} ${path}`).toBe('PUT /api/v1/sources/42/columns');
+    expect(JSON.parse(String(init.body))).toEqual(body);
   });
 });
