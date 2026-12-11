@@ -534,15 +534,18 @@ export const routes = {
     },
     showInNav: true,
   },
-  /** Факели — розрахунки без документа (✎ integ-flert-ui, DESIGN-pi-composition-methodology §5 L3): суб'єкт × період. */
-  adminFlaring: {
-    id: 'admin-flaring',
-    path: '/admin/flaring',
+  /**
+   * Зовнішні розрахунки (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7): потоки з зовнішнього джерела — налаштування,
+   * ланцюг стану, періоди. Колишній маршрут `/admin/flaring` — лише редирект сюди (`FlaringPage`).
+   */
+  adminExternalCalculations: {
+    id: 'admin-external-calculations',
+    path: '/admin/external-calculations',
     handle: {
-      labelKey: 'nav.flaring',
+      labelKey: 'nav.externalCalculations',
       permission: 'Calculation.View',
       icon: 'flaring',
-      descriptionKey: 'nav.flaring.description',
+      descriptionKey: 'nav.externalCalculations.description',
       skeletonShape: 'table',
     },
     showInNav: true,
@@ -861,8 +864,8 @@ export const navGroups: readonly NavGroup[] = [
       routes.adminUnits,
       routes.adminGasComposition,
       routes.adminDependencyGraph,
-      // ✎ integ-flert-ui: «Факели» в макеті немає — у кінці групи.
-      routes.adminFlaring,
+      // ✎ integ-calc-pi-4: «Зовнішні розрахунки» (раніше «Факели») — у кінці групи.
+      routes.adminExternalCalculations,
     ],
   },
   // ✎ людина 08.12: «Data pipeline, PI data і подібне це інтерфейси»; Report datasets — окрема група звітів.

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Екран «Факели» (✎ integ-flert-ui, L3 DESIGN-pi-composition-methodology §5) на живому стенді: пункт бічного меню, перелік
+ * Екран «Факели» — з ✎ integ-calc-pi-4 це вкладка «Періоди й рядки» екрана «Зовнішні розрахунки» (старий адрес — редирект) (✎ integ-flert-ui, L3 DESIGN-pi-composition-methodology §5) на живому стенді: пункт бічного меню, перелік
  * суб'єктів, шторка з періодами, погоджений період незмінний (дії вимкнені, позначка «склад змінено після погодження»),
  * результати відкритого періоду, «Погодити» з підтвердженням і вивантаження «Flaring» у Excel. Знімки — 1366 і 1600 px.
  *
@@ -55,15 +55,16 @@ test('Факели: перелік, погоджений період незмі
   await signIn(page);
 
   // Пункт бічного меню (група Configure) веде на екран.
-  await page.getByRole('link', { name: 'Flaring' }).first().click();
-  await expect(page).toHaveURL(/\/admin\/flaring/);
-  await expect(page.getByRole('heading', { name: 'Flaring', level: 1 })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('link', { name: 'External calculations' }).first().click();
+  await expect(page).toHaveURL(/\/admin\/external-calculations/);
+  await expect(page.getByRole('heading', { name: 'External calculations', level: 1 })).toBeVisible({ timeout: 30_000 });
 
   // Пошук — параметр адреси `q` (FilterBar): той самий фільтр, що й поле пошуку.
   await page.goto(`/admin/flaring?q=${tag}`);
   const open = page.locator(`[data-subject-open="${code}"]`);
   await expect(open).toBeVisible({ timeout: 15_000 });
   await open.click();
+  await page.getByRole('tab', { name: 'Periods and rows' }).click();
 
   // Погоджений період: дії вимкнені, позначка «склад змінено після погодження».
   await expect(page.getByTestId('flaring-recalc-202609')).toBeDisabled({ timeout: 15_000 });
@@ -77,7 +78,7 @@ test('Факели: перелік, погоджений період незмі
   await page.getByRole('row', { name: /October 2026/ }).click();
   await expect(page.getByRole('heading', { name: 'Results for October 2026' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'F-1', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'kg', exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('extcalc-rows').locator('[data-output]').first()).toContainText('kg');
 
   await page.screenshot({ path: test.info().outputPath('flaring-1366.png'), fullPage: true });
   await page.setViewportSize({ width: 1600, height: 900 });

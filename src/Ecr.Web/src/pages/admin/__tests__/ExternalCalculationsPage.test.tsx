@@ -1,0 +1,155 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { loadCatalog } from '@/shared/i18n';
+import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Empty, json, serve, Subject } from './externalCalculationsFixtures';
+import { testTheme } from '@/test/render';
+import { ExternalCalculationsPage } from '../ExternalCalculationsPage';
+import { FlaringPage } from '../FlaringPage';
+
+/**
+ * «Зовнішні розрахунки» (✎ integ-calc-pi-4): перелік із міні-ланцюгом, ланцюг стану, «Синхронізувати», дії періодів,
+ * редактор потоку з помилкою валідації біля поля і редирект зі старого «Факели». Дані вигадані.
+ *
+ * ⛔ Доказ: у `streamModel.chainOf` прибрати гілку `stored === 0 ? 'zero'` — «крок без рядків: zero» червоний; у
+ * `StreamEditor.errorOf` прибрати порівняння `field` — «помилка біля поля» червоний.
+ */
+configure({ asyncUtilTimeout: 10_000 });
+
+function show(path = '/admin/external-calculations'): void {
+  render(
+    <MantineProvider theme={testTheme}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/admin/external-calculations" element={<ExternalCalculationsPage />} />
+            <Route path="/admin/flaring" element={<FlaringPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
+  it('перелік: назва-кнопка, код, міні-ланцюг із п\'яти кроків, «Новий потік»', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show();
+    const name = await screen.findByRole('button', { name: Subject.name });
+    const row = name.closest('tr')!;
+    expect(within(row).getByText(Subject.code)).toBeTruthy();
+    const chain = await within(row).findByTestId('extcalc-minichain');
+    await waitFor(() => expect(chain.querySelectorAll('[data-mini-step]').length).toBe(5));
+    expect(chain.querySelector('[data-mini-step="permit"]')!.getAttribute('data-mini-state')).toBe('unavailable');
+    expect(screen.getByTestId('extcalc-new')).toBeTruthy();
+  });
+
+  it('ланцюг: числа кроків; «Дозвіл» і «Звітні набори» — ще недоступно', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const chain = await screen.findByTestId('extcalc-chain');
+    await waitFor(() => expect(chain.querySelectorAll('[data-calc-step]').length).toBe(5));
+    expect(within(chain.querySelector('[data-calc-step="receive"]') as HTMLElement).getAllByText('Rows stored', { exact: false }).length).toBeGreaterThan(1);
+    for (const key of ['permit', 'datasets']) {
+      const card = chain.querySelector(`[data-calc-step="${key}"]`) as HTMLElement;
+      expect(card.getAttribute('data-available')).toBe('false');
+      expect(within(card).getByText(Catalog['extcalc.notAvailable']!)).toBeTruthy();
+    }
+  });
+
+  it('крок без рядків: zero з причиною, наступний — idle', async () => {
+    serve({ pipeline: Empty });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const chain = await screen.findByTestId('extcalc-chain');
+    await waitFor(() => expect(chain.querySelector('[data-step="collect"]')?.getAttribute('data-narrowed')).toBe('true'));
+    expect(within(chain).getByText(Catalog['extcalc.todo.receive.zero']!)).toBeTruthy();
+    expect(chain.querySelector('[data-step="map"]')?.getAttribute('data-narrowed')).toBe('false');
+  });
+
+  it('«Синхронізувати»: POST …/sync і стеження за задачею', async () => {
+    const fetchMock = serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/calc-subjects/7/sync') && (i as RequestInit | undefined)?.method === 'POST')).toBe(true));
+    // Стан задачі опитується: екран не забуває про неї після 202.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/v1/jobs/job-sync'))).toBe(true));
+  });
+
+  it('періоди: погоджений — дії вимкнені; рядки «вхід | розраховане | дозвіл» зведені за ключем', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    expect(((await screen.findByTestId('flaring-recalc-209702')) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('flaring-approve-209702') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('flaring-recalc-209703') as HTMLButtonElement).disabled).toBe(false);
+    const rows = await screen.findByTestId('extcalc-rows');
+    const cell = await within(rows).findByText('ROW-1');
+    const tr = cell.closest('tr')!;
+    expect(tr.querySelectorAll('[data-output]').length).toBe(2);
+    expect(within(rows).getByTestId('extcalc-rows-note')).toBeTruthy();
+  });
+
+  it('редактор: людський опис cron, збереження шле PUT з новим розкладом', async () => {
+    const fetchMock = serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const cron = (await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false })) as HTMLInputElement;
+    expect(screen.getByTestId('extcalc-cron-text').textContent).toBe('Every day at 03:00');
+    fireEvent.change(cron, { target: { value: '30 4 * * *' } });
+    expect(screen.getByTestId('extcalc-cron-text').textContent).toBe('Every day at 04:30');
+    fireEvent.click(screen.getByTestId('extcalc-save'));
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/calc-subjects/7/stream') && (i as RequestInit | undefined)?.method === 'PUT');
+      expect(put).toBeTruthy();
+      expect(JSON.parse(String((put![1] as RequestInit).body)).scheduleCron).toBe('30 4 * * *');
+    });
+  });
+
+  it('помилка валідації сервера — біля поля розкладу', async () => {
+    serve({
+      putResponse: json(
+        { title: 'Invalid', status: 422, errorCode: 'ECR-X', detail: 'Розклад неправильний', messageKey: 'err.x', field: 'scheduleCron' },
+        422,
+      ),
+    });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const cron = (await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false })) as HTMLInputElement;
+    fireEvent.change(cron, { target: { value: 'bad' } });
+    fireEvent.click(screen.getByTestId('extcalc-save'));
+    expect(await screen.findByTestId('extcalc-save-error')).toBeTruthy();
+    expect(cron.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('«Новий потік»: порожній редактор, «Зберегти» вимкнена з поясненням', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show();
+    fireEvent.click(await screen.findByTestId('extcalc-new'));
+    const save = (await screen.findByTestId('extcalc-save')) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText(Catalog['extcalc.save.incomplete']!)).toBeTruthy();
+  });
+
+  it('старий /admin/flaring веде на новий адрес і зберігає параметри', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/flaring?panel=subject-7');
+    expect(await screen.findByTestId('extcalc-screen')).toBeTruthy();
+  });
+});

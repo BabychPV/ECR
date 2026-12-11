@@ -8,13 +8,14 @@ import type { JobStatus } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/features/piData/saveBlob';
 import { jobRefetchInterval, outcomeOf } from '@/features/workflow/jobFollow';
-import { formatDateTime, formatDecimal, formatPeriodKey } from '@/shared/format';
+import { formatDateTime, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { errorCodeText } from '@/shared/ui/problemText';
+import { CalcSubjectRows } from './CalcSubjectRows';
 import {
   approveCalcSubjectPeriod,
   fetchCalcSubjectExport,
@@ -24,7 +25,6 @@ import {
   runCalcSubjectPeriod,
   type CalcSubject,
   type CalcSubjectPeriod,
-  type CalcSubjectResult,
 } from './api';
 
 interface CalcSubjectPanelProps {
@@ -211,13 +211,6 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
     },
   ];
 
-  const resultColumns: readonly DataTableColumn<CalcSubjectResult>[] = [
-    { key: 'row', label: t('flaring.col.row'), mono: true, sortValue: (r) => r.sourceRowKey ?? '', render: (r) => r.sourceRowKey ?? '—' },
-    { key: 'output', label: t('flaring.col.output'), mono: true, sortValue: (r) => r.outputCode, render: (r) => r.outputCode },
-    { key: 'value', label: t('flaring.col.value'), num: true, sortValue: (r) => Number(r.value), render: (r) => formatDecimal(r.value) ?? '—' },
-    { key: 'unit', label: t('flaring.col.unit'), sortValue: (r) => r.unitCode ?? '', render: (r) => r.unitCode ?? '' },
-  ];
-
   return (
     <Stack gap="lg">
       <Stack gap="xs">
@@ -290,18 +283,12 @@ export function CalcSubjectPanel({ subject, canRun, canApprove }: CalcSubjectPan
               {t('flaring.resultsTruncated', { count: results.data.items.length })}
             </Text>
           )}
-          <DataTable<CalcSubjectResult>
-            columns={resultColumns}
-            rows={shown.lastRunId === null ? [] : results.data?.items}
-            rowKey={(r) => `${r.sourceRowKey ?? ''}|${r.outputCode}`}
-            defaultSort={{ key: 'row', direction: 'asc' }}
+          <CalcSubjectRows
+            results={shown.lastRunId === null ? { items: [], truncated: false } : results.data}
             isPending={shown.lastRunId !== null && results.isPending}
             error={results.error}
             onRetry={() => void results.refetch()}
-            emptyTitle={t('flaring.noResults')}
-            height={420}
             caption={t('flaring.resultsOf', { period: formatPeriodKey(shown.periodKey) })}
-            captionHidden
           />
         </Stack>
       )}
