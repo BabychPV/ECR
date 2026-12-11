@@ -2742,8 +2742,7 @@
           "rowMethodologies",
           "permitRules",
           "viewColumns",
-          "projects",
-          "query"
+          "projects"
         ],
         "type": "object"
       },
