@@ -214,6 +214,20 @@
           "Blocked"
         ]
       },
+      "AddCalcSubjectInputRequest": {
+        "description": "«Add input from PI»: сутність збору стає входом наявного потоку.",
+        "properties": {
+          "sourceEntityId": {
+            "description": "Сутність збору з ролями колонок.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceEntityId"
+        ],
+        "type": "object"
+      },
       "AddHeaderPermitRequest": {
         "description": "jh1: add a permit to a header field, in force from DateOnly AddHeaderPermitRequest.ValidFrom.",
         "properties": {
@@ -35422,6 +35436,202 @@
           "Unreadable"
         ]
       },
+      "SourceDryRunDimension": {
+        "description": "Словник для колонки ролі Dimension: значення зіставляються з кодом, потім з назвою позиції.",
+        "properties": {
+          "columnName": {
+            "description": "Колонка джерела.",
+            "type": "string"
+          },
+          "registryDefId": {
+            "description": "Словник.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "columnName",
+          "registryDefId"
+        ],
+        "type": "object"
+      },
+      "SourceDryRunDto": {
+        "description": "Результат пробного читання.",
+        "properties": {
+          "elapsedMs": {
+            "description": "Скільки тривало читання, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxEventsPerMonth": {
+            "description": "Стеля подій одного місяця: понад неї — `Truncated`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "description": "Місяці по порядку.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDryRunMonthDto"
+            },
+            "type": "array"
+          },
+          "sourceEntityId": {
+            "description": "Сутність.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "timeZoneId": {
+            "description": "Пояс (IANA), у якому взято межі місяців.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceEntityId",
+          "timeZoneId",
+          "maxEventsPerMonth",
+          "months",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
+      "SourceDryRunMonthDto": {
+        "description": "Місяць пробного читання (місяць події — за роллю Start, у поясі майданчика).",
+        "properties": {
+          "events": {
+            "description": "Подій.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "month": {
+            "description": "`yyyy-MM`.",
+            "type": "string"
+          },
+          "sums": {
+            "description": "Суми колонок ролі Value.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDryRunSumDto"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Подій більше за стелю — показано неповно.",
+            "type": "boolean"
+          },
+          "unmatched": {
+            "description": "Незіставлені значення колонок ролі Dimension (лише для колонок зі словником у запиті).",
+            "items": {
+              "$ref": "#/components/schemas/SourceDryRunUnmatchedDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "events",
+          "truncated",
+          "sums",
+          "unmatched"
+        ],
+        "type": "object"
+      },
+      "SourceDryRunRequest": {
+        "description": "Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4).",
+        "properties": {
+          "dimensions": {
+            "description": "Словники для колонок ролі Dimension — незіставлені значення рахуються лише для названих.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDryRunDimension"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "fromMonth": {
+            "description": "Перший місяць `yyyy-MM`.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт, чий пояс задає межі місяців; `null` — пояс проєкту мапінгу сутності, інакше типовий.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "toMonth": {
+            "description": "Останній місяць `yyyy-MM` (включно); не більше int SourceDryRunHandler.MaxMonths місяців.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fromMonth",
+          "toMonth"
+        ],
+        "type": "object"
+      },
+      "SourceDryRunSumDto": {
+        "description": "Сума колонки ролі Value за місяць.",
+        "properties": {
+          "columnName": {
+            "description": "Колонка джерела.",
+            "type": "string"
+          },
+          "count": {
+            "description": "Скільки подій мали число.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ecrName": {
+            "description": "Назва в ECR.",
+            "type": "string"
+          },
+          "sum": {
+            "description": "Сума числових значень.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columnName",
+          "ecrName",
+          "sum",
+          "count"
+        ],
+        "type": "object"
+      },
+      "SourceDryRunUnmatchedDto": {
+        "description": "Незіставлені значення колонки ролі Dimension за місяць.",
+        "properties": {
+          "columnName": {
+            "description": "Колонка джерела.",
+            "type": "string"
+          },
+          "ecrName": {
+            "description": "Назва в ECR.",
+            "type": "string"
+          },
+          "events": {
+            "description": "Подій із незіставленим значенням.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "values": {
+            "description": "Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "columnName",
+          "ecrName",
+          "events",
+          "values"
+        ],
+        "type": "object"
+      },
       "SourceEntityColumnDto": {
         "description": "Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).",
         "properties": {
@@ -37187,6 +37397,79 @@
           "Sql",
           null
         ]
+      },
+      "SourceStreamFromRolesDto": {
+        "description": "Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI).",
+        "properties": {
+          "dataSourceId": {
+            "description": "Джерело.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "dateColumn": {
+            "description": "Колонка ролі Start (дата рядка — версія методології).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventIdColumn": {
+            "description": "Колонка ролі Key.",
+            "type": "string"
+          },
+          "keyColumns": {
+            "description": "Ключ рядка — колонка Key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modifiedColumn": {
+            "description": "Колонка ролі ChangedAt (водяний знак); `null` — немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "query": {
+            "description": "Власний запит сутності (спосіб Sql); `null` — типовий запит вʼюхи.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rangeColumn": {
+            "description": "Колонка ролі Start (фільтр діапазону, місяць події).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceEntityId": {
+            "description": "Сутність збору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewColumns": {
+            "description": "Колонки вигляду `Input`: решта обраних колонок під назвами ECR.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectViewColumnDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataSourceId",
+          "sourceEntityId",
+          "eventIdColumn",
+          "keyColumns",
+          "rangeColumn",
+          "dateColumn",
+          "modifiedColumn",
+          "query",
+          "viewColumns"
+        ],
+        "type": "object"
       },
       "SplitMonthDto": {
         "description": "A month of a row that must be split between permits (j2).",
@@ -46778,6 +47061,130 @@
           }
         },
         "summary": "✎ integ-calc-pi-1: створює потік (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4); колонки перевіряються на перших рядках вʼюхи.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/inputs": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCalcSubjectInputRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCalcSubjectInputRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCalcSubjectInputRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectStreamDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,\nID події, ключ, діапазон, дата, водяний знак і колонки вигляду `Input` — з ролей; решта конфігурації без змін).\nПраво `Integration.Manage`; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.",
         "tags": [
           "CalcSubjects"
         ]
@@ -85305,6 +85712,134 @@
         ]
       }
     },
+    "/api/v1/sources/{id}/dry-run": {
+      "post": {
+        "description": "⚠ Місяць події — за роллю Start у поясі майданчика. PI читається по одному місяцю, зі стелею подій на місяць\n(`truncated`) і межею очікування (`503 ECR-INT-0503`). Без ролей — `422` (`dryRunNoColumns`);\nнеправильні місяці чи словники — `422` (`dryRunInvalid`).",
+        "parameters": [
+          {
+            "description": "Сутність збору з ролями колонок.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDryRunRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDryRunRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDryRunRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDryRunDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDryRunDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDryRunDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі\nValue, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право `Integration.Manage`.",
+        "tags": [
+          "Sources"
+        ]
+      }
+    },
     "/api/v1/sources/{id}/key-attribute": {
       "put": {
         "description": "⚠ Порожній чи довший за 128 символів атрибут — `422 ECR-REQ-0422` (`keyAttributeInvalid`).\nЗміна пишеться в журнал структурних змін; повтор того самого значення — без запису.",
@@ -87152,6 +87687,109 @@
         "summary": "«Отримати з PI зараз»: ставить синхронізацію подій сутності в чергу. Право `Integration.Manage`.",
         "tags": [
           "SourceEvents"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/stream-config": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Сутність збору.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceStreamFromRolesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceStreamFromRolesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceStreamFromRolesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Поля потоку розрахунку з ролей колонок сутності (призначення A майстра PI; integ-pi-source-wizard lane 5): ID події,\nключ, діапазон, дата, водяний знак, запит, колонки вигляду. Без запису. Право `Integration.Manage`.",
+        "tags": [
+          "Sources"
         ]
       }
     },

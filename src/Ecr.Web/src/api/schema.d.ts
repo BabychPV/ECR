@@ -1919,6 +1919,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
+         *     ID події, ключ, діапазон, дата, водяний знак і колонки вигляду `Input` — з ролей; решта конфігурації без змін).
+         *     Право `Integration.Manage`; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["AddCalcSubjectInputRequest"];
+                    "application/json": components["schemas"]["AddCalcSubjectInputRequest"];
+                    "text/json": components["schemas"]["AddCalcSubjectInputRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/plain": components["schemas"]["CalcSubjectStreamDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods": {
         parameters: {
             query?: never;
@@ -29326,6 +29411,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі
+         *     Value, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право `Integration.Manage`.
+         * @description ⚠ Місяць події — за роллю Start у поясі майданчика. PI читається по одному місяцю, зі стелею подій на місяць
+         *     (`truncated`) і межею очікування (`503 ECR-INT-0503`). Без ролей — `422` (`dryRunNoColumns`);
+         *     неправильні місяці чи словники — `422` (`dryRunInvalid`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору з ролями колонок. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SourceDryRunRequest"];
+                    "application/json": components["schemas"]["SourceDryRunRequest"];
+                    "text/json": components["schemas"]["SourceDryRunRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDryRunDto"];
+                        "text/json": components["schemas"]["SourceDryRunDto"];
+                        "text/plain": components["schemas"]["SourceDryRunDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/key-attribute": {
         parameters: {
             query?: never;
@@ -30537,6 +30716,83 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{id}/stream-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Поля потоку розрахунку з ролей колонок сутності (призначення A майстра PI; integ-pi-source-wizard lane 5): ID події,
+         *     ключ, діапазон, дата, водяний знак, запит, колонки вигляду. Без запису. Право `Integration.Manage`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceStreamFromRolesDto"];
+                        "text/json": components["schemas"]["SourceStreamFromRolesDto"];
+                        "text/plain": components["schemas"]["SourceStreamFromRolesDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -36517,6 +36773,14 @@ export interface components {
          * @enum {unknown}
          */
         AccessMatrixState: "Editable" | "Partial" | "Blocked";
+        /** @description «Add input from PI»: сутність збору стає входом наявного потоку. */
+        AddCalcSubjectInputRequest: {
+            /**
+             * Format: int32
+             * @description Сутність збору з ролями колонок.
+             */
+            sourceEntityId: number;
+        };
         /** @description jh1: add a permit to a header field, in force from DateOnly AddHeaderPermitRequest.ValidFrom. */
         AddHeaderPermitRequest: {
             /** @description Header field code. */
@@ -53169,6 +53433,99 @@ export interface components {
          * @enum {unknown}
          */
         SourceCredentialsState: "Ok" | "Rejected" | "Unreadable";
+        /** @description Словник для колонки ролі Dimension: значення зіставляються з кодом, потім з назвою позиції. */
+        SourceDryRunDimension: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /**
+             * Format: int32
+             * @description Словник.
+             */
+            registryDefId: number;
+        };
+        /** @description Результат пробного читання. */
+        SourceDryRunDto: {
+            /**
+             * Format: int64
+             * @description Скільки тривало читання, мс.
+             */
+            elapsedMs: number;
+            /**
+             * Format: int32
+             * @description Стеля подій одного місяця: понад неї — `Truncated`.
+             */
+            maxEventsPerMonth: number;
+            /** @description Місяці по порядку. */
+            months: components["schemas"]["SourceDryRunMonthDto"][];
+            /**
+             * Format: int32
+             * @description Сутність.
+             */
+            sourceEntityId: number;
+            /** @description Пояс (IANA), у якому взято межі місяців. */
+            timeZoneId: string;
+        };
+        /** @description Місяць пробного читання (місяць події — за роллю Start, у поясі майданчика). */
+        SourceDryRunMonthDto: {
+            /**
+             * Format: int32
+             * @description Подій.
+             */
+            events: number;
+            /** @description `yyyy-MM`. */
+            month: string;
+            /** @description Суми колонок ролі Value. */
+            sums: components["schemas"]["SourceDryRunSumDto"][];
+            /** @description Подій більше за стелю — показано неповно. */
+            truncated: boolean;
+            /** @description Незіставлені значення колонок ролі Dimension (лише для колонок зі словником у запиті). */
+            unmatched: components["schemas"]["SourceDryRunUnmatchedDto"][];
+        };
+        /** @description Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4). */
+        SourceDryRunRequest: {
+            /** @description Словники для колонок ролі Dimension — незіставлені значення рахуються лише для названих. */
+            dimensions?: null | components["schemas"]["SourceDryRunDimension"][];
+            /** @description Перший місяць `yyyy-MM`. */
+            fromMonth: string;
+            /**
+             * Format: int32
+             * @description Проєкт, чий пояс задає межі місяців; `null` — пояс проєкту мапінгу сутності, інакше типовий.
+             */
+            projectId?: null | number;
+            /** @description Останній місяць `yyyy-MM` (включно); не більше int SourceDryRunHandler.MaxMonths місяців. */
+            toMonth: string;
+        };
+        /** @description Сума колонки ролі Value за місяць. */
+        SourceDryRunSumDto: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /**
+             * Format: int32
+             * @description Скільки подій мали число.
+             */
+            count: number;
+            /** @description Назва в ECR. */
+            ecrName: string;
+            /**
+             * Format: decimal
+             * @description Сума числових значень.
+             */
+            sum: string;
+        };
+        /** @description Незіставлені значення колонки ролі Dimension за місяць. */
+        SourceDryRunUnmatchedDto: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /** @description Назва в ECR. */
+            ecrName: string;
+            /**
+             * Format: int32
+             * @description Подій із незіставленим значенням.
+             */
+            events: number;
+            /** @description Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues). */
+            values: string[];
+        };
         /** @description Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2). */
         SourceEntityColumnDto: {
             /** @description Ім'я колонки в джерелі. */
@@ -53982,6 +54339,33 @@ export interface components {
         };
         /** @enum {unknown} */
         SourceReadMethod: "View" | "Template" | "Sql" | null;
+        /** @description Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI). */
+        SourceStreamFromRolesDto: {
+            /**
+             * Format: int32
+             * @description Джерело.
+             */
+            dataSourceId: number;
+            /** @description Колонка ролі Start (дата рядка — версія методології). */
+            dateColumn: null | string;
+            /** @description Колонка ролі Key. */
+            eventIdColumn: string;
+            /** @description Ключ рядка — колонка Key. */
+            keyColumns: string[];
+            /** @description Колонка ролі ChangedAt (водяний знак); `null` — немає. */
+            modifiedColumn: null | string;
+            /** @description Власний запит сутності (спосіб Sql); `null` — типовий запит вʼюхи. */
+            query: null | string;
+            /** @description Колонка ролі Start (фільтр діапазону, місяць події). */
+            rangeColumn: null | string;
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            sourceEntityId: number;
+            /** @description Колонки вигляду `Input`: решта обраних колонок під назвами ECR. */
+            viewColumns: components["schemas"]["CalcSubjectViewColumnDto"][];
+        };
         /** @description A month of a row that must be split between permits (j2). */
         SplitMonthDto: {
             /** @description The month cells of the row: current total and the entered parts (pre-fill of the split dialog). */

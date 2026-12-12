@@ -10,6 +10,7 @@ import { t } from '@/shared/i18n';
  * (бюджет `D-132`, 250 КБ gzip), а список потоків не потребує ні ланцюга, ні редактора.
  */
 const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
+const StreamInputs = lazy(async () => ({ default: (await import('@/features/integration/piWizard/StreamInputs')).StreamInputs }));
 const CalcSubjectPanel = lazy(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
 
 function Fallback(): JSX.Element {
@@ -47,30 +48,36 @@ export function StreamScreen({
   // ⛔ Із вкладки «Налаштування» з незбереженими змінами виходять лише після підтвердження.
   const go = (next: StreamTab): void => (tab === 'settings' && next !== 'settings' ? drafts.guard(key, () => setTab(next)) : setTab(next));
   return (
-    <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
-      <Tabs.List mb="md">
-        <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
-        <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
-        <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="chain">
-        <StreamPipeline subjectId={subject.id} canSync={canWrite} onOpen={go} />
-      </Tabs.Panel>
-      <Tabs.Panel value="periods">
-        <Suspense fallback={<Fallback />}>
-          <CalcSubjectPanel
-            subject={subject}
-            canRun={canRun}
-            canApprove={canApprove}
-            reportDatasetsPath={routes.adminReportDatasets.path}
-          />
-        </Suspense>
-      </Tabs.Panel>
-      <Tabs.Panel value="settings">
-        <Suspense fallback={<Fallback />}>
-          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} canSave={canWrite} />
-        </Suspense>
-      </Tabs.Panel>
-    </Tabs>
+    <>
+      {/* ✎ integ-pi-wizard-6 (макет 11.12, екран 7): входи потоку з PI і «+ Add input from PI». */}
+      <Suspense fallback={null}>
+        <StreamInputs subject={subject} />
+      </Suspense>
+      <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
+        <Tabs.List mb="md">
+          <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
+          <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
+          <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="chain">
+          <StreamPipeline subjectId={subject.id} canSync={canWrite} onOpen={go} />
+        </Tabs.Panel>
+        <Tabs.Panel value="periods">
+          <Suspense fallback={<Fallback />}>
+            <CalcSubjectPanel
+              subject={subject}
+              canRun={canRun}
+              canApprove={canApprove}
+              reportDatasetsPath={routes.adminReportDatasets.path}
+            />
+          </Suspense>
+        </Tabs.Panel>
+        <Tabs.Panel value="settings">
+          <Suspense fallback={<Fallback />}>
+            <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} canSave={canWrite} />
+          </Suspense>
+        </Tabs.Panel>
+      </Tabs>
+    </>
   );
 }

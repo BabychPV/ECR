@@ -395,6 +395,7 @@ describe("З'єднання: створення", () => {
     'dataSourceEndpointSqlLinkLocal',
     'dataSourceEndpointSqlForbiddenOption',
     'dataSourceEndpointNotConnectionString',
+    'dataSourceEndpointDriverNotAllowed',
   ])('422 %s — причина БІЛЯ поля адреси, без загального алерта', async (key) => {
     respond({
       change: () =>

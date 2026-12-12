@@ -157,7 +157,8 @@ describe('SourcesPage лише з Integration.Manage', () => {
     serve(['Integration.Manage']);
     show();
 
-    await screen.findByText('Main PI server');
+    // ✎ integ-pi-wizard-6: назву з'єднання видно двічі — картка з його сутностями і перелік з'єднань.
+    await screen.findAllByText('Main PI server');
     await screen.findByText('Field weather feed');
 
     await waitFor(() => expect(document.querySelector('[data-new-connection]')).not.toBeNull());

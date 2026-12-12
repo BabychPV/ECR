@@ -4343,6 +4343,20 @@ public interface ISourceObjectCatalog
 }
 ```
 
+#### `ISourceDryRunStore`
+
+✎ integ-pi-source-wizard (lane 4): дані ECR для пробного читання сутності — пояс майданчика (проєкту або першого активного
+мапінгу подій сутності) і коди та назви позицій словника для зіставлення колонок ролі Dimension; лише читання, реалізація —
+`SourceDryRunStore`. Споживач — `POST /api/v1/sources/{id}/dry-run`.
+
+```csharp
+public interface ISourceDryRunStore
+{
+    public Task<string?> ProjectTimeZoneAsync(int projectId, CancellationToken ct);
+    public Task<string?> EntityTimeZoneAsync(int sourceEntityId, CancellationToken ct);
+    public Task<IReadOnlyList<string>> RegistryKeysAsync(int registryDefId, CancellationToken ct);
+}
+```
 #### `ISourceCatalogReader`
 
 Каталог імен джерела для мапінгу (ФВ-13.13); реалізація — `PiAfCatalogReader`,
@@ -5574,6 +5588,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/sources/{id}/dry-run` | `Integration.Manage` (integ-pi-source-wizard lane 4: пробне читання по місяцях `yyyy-MM`, ≤ 12, місяць за Start у поясі майданчика; по одному місяцю, стеля 5000 подій на місяць; подій, суми Value, незіставлені Dimension; нічого не зберігає) | 7 |
+| `GET` | `/api/v1/sources/{id}/stream-config` | `Integration.Manage` (integ-pi-source-wizard lane 5: поля потоку розрахунку з ролей колонок; без запису) | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/sources/{id}/mapping/preview` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-NEW: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
@@ -5588,6 +5604,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
 | `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
 | `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |

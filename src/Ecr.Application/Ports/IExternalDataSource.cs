@@ -228,6 +228,9 @@ public sealed record SourceEventAttributeRef(string Name, SourceEventAttributeSc
 /// PI-FLOW-C2: вид сутності — <see cref="SourceEntityKind.TemplateView"/> читається з вʼюхи <paramref name="Template"/>,
 /// <see cref="SourceEntityKind.EventTemplate"/> без налаштованого запиту подій — запитом за шаблоном; <c>null</c> — як до C2.
 /// </param>
+/// <param name="Roles">
+/// ✎ integ-pi-source-wizard lane 3: читання за ролями колонок (вʼюха / запит / шаблон); <c>null</c> — як раніше.
+/// </param>
 public sealed record SourceEventQuery(
     int DataSourceId,
     int SourceEntityId,
@@ -236,10 +239,61 @@ public sealed record SourceEventQuery(
     DateTime ToUtc,
     IReadOnlyList<SourceEventAttributeRef> Attributes,
     int MaxEvents = SourceEventQuery.DefaultMaxEvents,
-    SourceEntityKind? EntityKind = null)
+    SourceEntityKind? EntityKind = null,
+    SourceRoleRead? Roles = null)
 {
     /// <summary>Типова стеля подій на запит (§4.7.2).</summary>
     public const int DefaultMaxEvents = 2_000;
+}
+
+/// <summary>
+/// ✎ integ-pi-source-wizard lane 3: обрана колонка з роллю для читання за ролями (<see cref="SourceEventQuery.Roles"/>).
+/// </summary>
+/// <param name="ColumnName">Ім'я колонки в джерелі.</param>
+/// <param name="Role">Роль.</param>
+public sealed record SourceRoleColumn(string ColumnName, SourceColumnRole Role);
+
+/// <summary>
+/// ✎ integ-pi-source-wizard lane 3: читання подій за ролями колонок сутності — вʼюха, власний запит чи шаблон. Подія:
+/// <c>Key</c> → ID, <c>Start</c>/<c>End</c>/<c>ChangedAt</c> → часи, решта ролей → атрибути з іменем колонки.
+/// </summary>
+/// <param name="Method">Спосіб читання.</param>
+/// <param name="Sql">Власний запит (лише <see cref="SourceReadMethod.Sql"/>): один SELECT з <c>@PeriodStart</c>/<c>@PeriodEnd</c>.</param>
+/// <param name="Columns">Обрані колонки з ролями.</param>
+/// <param name="ChangedSinceUtc">
+/// Дельта: лише рядки з <c>ChangedAt &gt;=</c> цієї межі (параметр <c>@Modified</c> власного запиту); <c>null</c> — повне
+/// читання вікна. Дельта не доводить відсутності — зниклих за нею не визначають.
+/// </param>
+public sealed record SourceRoleRead(
+    SourceReadMethod Method,
+    string? Sql,
+    IReadOnlyList<SourceRoleColumn> Columns,
+    DateTime? ChangedSinceUtc = null)
+{
+    /// <summary>Колонка ролі <paramref name="role"/>; <c>null</c> — немає.</summary>
+    /// <param name="role">Роль.</param>
+    public string? ColumnOf(SourceColumnRole role)
+        => Columns.FirstOrDefault(c => c.Role == role)?.ColumnName;
+
+    /// <summary>Чи читається дельтою: є межа і колонка часу зміни.</summary>
+    public bool IsDelta => ChangedSinceUtc is not null && ColumnOf(SourceColumnRole.ChangedAt) is not null;
+
+    /// <summary>
+    /// Читання за ролями сутності; <c>null</c> — сутність без способу чи колонок (наявні рядки, поведінка без змін).
+    /// </summary>
+    /// <param name="entity">Сутність збору.</param>
+    /// <param name="changedSinceUtc">Межа дельти; <c>null</c> — повне читання.</param>
+    public static SourceRoleRead? Of(Domain.Entities.External.SourceEntity entity, DateTime? changedSinceUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return entity.ReadMethod is { } method && entity.Columns.Count > 0
+            ? new SourceRoleRead(
+                method,
+                entity.SourceSql,
+                [.. entity.Columns.OrderBy(c => c.Ordinal).Select(c => new SourceRoleColumn(c.ColumnName, c.Role))],
+                changedSinceUtc)
+            : null;
+    }
 }
 
 /// <summary>Значення атрибута події: число <b>або</b> текст, ніколи обидва.</summary>

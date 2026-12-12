@@ -267,6 +267,26 @@ public sealed class SourceObjectCatalogHandler(
             translateFailures: true,
             ct);
 
+    /// <summary>
+    /// Те саме обмежене читання для інших читань майстра (✎ lane 4: пробне читання) — спільна стеля
+    /// <see cref="SourceReadGate.Shared"/> (процес і користувач), ті самі <c>503</c> ключами каталогу.
+    /// </summary>
+    internal static Task<T> BoundedReadAsync<T>(
+        TimeProvider time, DataSource source, TimeSpan timeout, int? userId, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+        => SourceReadGate.Shared.RunAsync(
+            userId,
+            timeout,
+            time,
+            read,
+            refusal => refusal switch
+            {
+                SourceReadRefusal.Busy => Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "зайняте попередніми читаннями"),
+                SourceReadRefusal.TimedOut => Unavailable(source, timeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно"),
+                _ => Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "недоступне"),
+            },
+            translateFailures: true,
+            ct);
+
     private static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
         => new(
             ErrorCodes.SourceUnavailable,

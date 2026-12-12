@@ -693,6 +693,12 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(query.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {query.DataSourceId} не існує або вимкнене.", query.DataSourceId);
 
+        // ✎ integ-pi-source-wizard lane 3: сутність з ролями колонок читається за ролями (вʼюха / запит / шаблон).
+        if (query.Roles is { } roles)
+        {
+            return await ReadRoleEventsAsync(source, query, roles, from, to, ct).ConfigureAwait(false);
+        }
+
         // PI-FLOW-C2: вʼюха — завжди з вʼюхи; шаблон подій без налаштованого запиту подій — запитом за шаблоном.
         if (ReadsEventRows(query, source.Code))
         {
