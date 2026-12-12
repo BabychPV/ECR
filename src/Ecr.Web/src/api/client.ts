@@ -1,12 +1,4 @@
-import type { paths } from './schema';
 import { announceIdleExpired } from '../shared/session/idleChannel';
-
-/**
- * Шляхи OpenAPI — основа типізованого клієнта.
- * Заповнюються `npm run api:types` із живого бекенда; до першої генерації
- * `schema.d.ts` є заглушкою (Q-017).
- */
-export type ApiPaths = paths;
 
 /**
  * Помилка API у форматі EcrProblemDetails.

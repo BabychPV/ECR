@@ -47,7 +47,7 @@ export function hintText(hint: HintKey): string {
  * вигадується — лишається сигнатура: сервер може додати функцію раніше, ніж
  * з'явиться її текст, і `⟦…⟧` у підказці було б гіршим за мовчання.
  */
-export function functionDescription(fn: ExpressionFunctionDto): string | undefined {
+function functionDescription(fn: ExpressionFunctionDto): string | undefined {
   const key = `expressions.fn.${fn.name.toLowerCase()}`;
   return hasText(key) ? t(key) : undefined;
 }

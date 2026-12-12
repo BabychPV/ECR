@@ -138,18 +138,6 @@ export function splitUnitLabel(month: Pick<SplitMonth, 'month' | 'monthTo'>): st
   return to.year === from.year && to.month === from.month ? fromLabel : `${fromLabel} – ${formatMonthYear(to.year, to.month)}`;
 }
 
-/** One line of the permit cell's history: the permit and the dates it holds for this row. */
-export interface HistoryLine {
-  readonly permit: string;
-  readonly from: string | null;
-  readonly until: string | null;
-}
-
-/** The history lines in date order (base permit first), as the server gives them. */
-export function historyLinesOf(row: RowPermitHistory): readonly HistoryLine[] {
-  return row.permits.map((item) => ({ permit: item.permit, from: item.from, until: item.until }));
-}
-
 /**
  * A decimal from the wire (string or number) as canonical text; `null` — empty or not a number.
  *
