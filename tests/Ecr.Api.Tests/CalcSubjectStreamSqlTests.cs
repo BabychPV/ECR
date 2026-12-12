@@ -104,6 +104,102 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         Assert.Contains(SyncPlan.SourceEmptyReason, state.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query (D-32): два «інстанси» (окремі контейнери зі СВОЄЮ чергою процесу) на одній базі. Поки перший
+    /// читає джерело, другий отримує «джерело зайняте» (задача синку відкладається) і стан потоку не чіпає; після завершення
+    /// першого — проходить.
+    /// </summary>
+    /// <remarks>Мутація: лок джерела не береться — другий синк проходить одночасно з першим (винятку немає).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-7")]
+    public async Task Другий_інстанс_отримує_зайнято_поки_перший_синхронізує_джерело()
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.View.BeforeRead = async () =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+
+        var first = Task.Run(() => SyncAsync(f, ownGate: true));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        try
+        {
+            var busy = await Assert.ThrowsAsync<CalcSubjectSourceBusyException>(() => SyncAsync(f, ownGate: true));
+            Assert.Equal(await DataSourceIdAsync(f), busy.DataSourceId);
+            await using var db = f.Builder.CreateContext();
+            Assert.False(await db.CalcSubjectSyncStates.AnyAsync(s => s.CalcSubjectId == f.SubjectId && s.LastStatus == "Failed"));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(1, (await first.WaitAsync(TimeSpan.FromSeconds(60))).RowsUpserted);
+        f.View.BeforeRead = null;
+        Assert.Equal(0, (await SyncAsync(f, ownGate: true)).RowsUpserted);
+    }
+
+    /// <summary>Лок джерела звільняється і після збою синку, і після скасування: наступний «інстанс» синхронізує одразу.</summary>
+    /// <remarks>Мутація: лок не звільняється на винятку — наступний синк отримує «зайнято».</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-7")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Лок_джерела_звільнено_після_збою_і_після_скасування(bool cancelled)
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
+        f.View.Failure = cancelled ? new OperationCanceledException("cancelled (test)") : new InvalidOperationException("view read failed");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => SyncAsync(f, ownGate: true));
+
+        // Лок вільний: його бере стороння сесія без очікування.
+        await using (var probe = await Ecr.Infrastructure.Jobs.SqlDistributedLock.TryAcquireAsync(
+            sql.ConnectionString, Ecr.Infrastructure.Jobs.CalcSubjectSourceLock.Resource(await DataSourceIdAsync(f)), CancellationToken.None))
+        {
+            Assert.NotNull(probe);
+        }
+
+        f.View.Failure = null;
+        Assert.Equal(1, (await SyncAsync(f, ownGate: true)).RowsUpserted);
+    }
+
+    /// <summary>Задача синку: «джерело зайняте» — відкладення (не збій і не ретрай) з іменем лока джерела.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-7")]
+    public async Task Задача_синку_відкладається_коли_джерело_тримає_інший_інстанс()
+    {
+        var f = await ArrangeAsync();
+        var resource = Ecr.Infrastructure.Jobs.CalcSubjectSourceLock.Resource(await DataSourceIdAsync(f));
+        await using var other = await Ecr.Infrastructure.Jobs.SqlDistributedLock.TryAcquireAsync(sql.ConnectionString, resource, CancellationToken.None);
+        Assert.NotNull(other);
+        await using var provider = Provider(f.View, ownGate: true);
+        await using var scope = provider.CreateAsyncScope();
+        var job = scope.ServiceProvider.GetRequiredService<Ecr.Application.Calculations.Subjects.ICalcSubjectSyncJob>();
+
+        var deferred = await Assert.ThrowsAsync<Ecr.Infrastructure.Jobs.JobDeferredException>(
+            () => job.ExecuteAsync(new CalcSubjectSyncRequest(f.SubjectId, 7), Substitute.For<IJobProgress>(), CancellationToken.None));
+
+        Assert.Equal(resource, deferred.Resource);
+        Assert.Equal(Ecr.Infrastructure.Jobs.CalcSubjectSyncJob.BusyDelay, deferred.Delay);
+    }
+
+    private static async Task<int> DataSourceIdAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        return await db.CalcSubjects.AsNoTracking().Where(s => s.Id == f.SubjectId).Select(s => s.DataSourceId).SingleAsync();
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -420,9 +516,9 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     private static object?[] Row(string id, DateTime start, string field, decimal volume, DateTime? modified = null)
         => [id, start, modified ?? start.AddHours(1), field, volume];
 
-    private async Task<CalcSubjectSyncResult> SyncAsync(Fixture f, IBackgroundJobScheduler? jobs = null)
+    private async Task<CalcSubjectSyncResult> SyncAsync(Fixture f, IBackgroundJobScheduler? jobs = null, bool ownGate = false)
     {
-        await using var provider = Provider(f.View, jobs);
+        await using var provider = Provider(f.View, jobs, ownGate);
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<CalcSubjectSyncHandler>().SyncAsync(f.SubjectId, 7, CancellationToken.None);
     }
@@ -446,7 +542,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             r => ProjectScope.ProjectsOf(r.RowDate, r.SourceTime, RowUnpacker.Lookup(CalcSubjectValues.FromJson(r.ValuesJson)), links));
     }
 
-    private ServiceProvider Provider(FakeView view, IBackgroundJobScheduler? jobs = null)
+    private ServiceProvider Provider(FakeView view, IBackgroundJobScheduler? jobs = null, bool ownGate = false)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -462,6 +558,11 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         services.AddScoped(_ => jobs ?? Substitute.For<IBackgroundJobScheduler>());
         services.AddSingleton<IExternalTableSource>(view);
         services.AddSingleton<IExternalEventIdSource>(view);
+        if (ownGate)
+        {
+            services.AddSingleton(new CalcSubjectSyncGate()); // окремий «інстанс»: своя черга процесу, спільна лише база
+        }
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
@@ -474,6 +575,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 
         public Exception? Failure { get; set; }
 
+        public Func<Task>? BeforeRead { get; set; }
+
         public ExternalTransport Transport => ExternalTransport.Sql;
 
         public string DefaultRangeColumn => "StartTime";
@@ -481,9 +584,19 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<ExternalTable> ReadTableAsync(
+        public async Task<ExternalTable> ReadTableAsync(
             int dataSourceId, string queryKey, string? fallbackQuery, IReadOnlyDictionary<string, object?> parameters, int maxRows,
             CancellationToken ct)
+        {
+            if (BeforeRead is { } hook)
+            {
+                await hook();
+            }
+
+            return await ReadAsync(parameters);
+        }
+
+        private Task<ExternalTable> ReadAsync(IReadOnlyDictionary<string, object?> parameters)
             => Failure is not null
                 ? throw Failure
                 : Task.FromResult(new ExternalTable(
