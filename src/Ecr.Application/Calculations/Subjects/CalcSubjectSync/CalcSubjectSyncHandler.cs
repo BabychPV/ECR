@@ -7,12 +7,13 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 
 /// <summary>
 /// ✎ integ-calc-pi-1 (AC-3, DESIGN calc-universal-pi §3): синк потоку — ID-звірка → дельта за водяним знаком → розпакування →
-/// upsert рядків → постановка прогону змінених відкритих періодів через EcrWorker.
+/// upsert рядків → постановка прогону змінених відкритих періодів задачею лейна recalc (<see cref="ICalcSubjectStreamRunJob"/>).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -24,13 +25,14 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// <item>Права тут не перевіряються: їх перевіряє служба перед постановкою задачі (розклад — системний).</item>
 /// </list>
 /// </remarks>
-public sealed class CalcSubjectSyncHandler(
+public sealed partial class CalcSubjectSyncHandler(
     ICalcSubjectSyncStore store,
     IEnumerable<IExternalTableSource> tables,
     IEnumerable<IExternalEventIdSource> eventIds,
     IBackgroundJobScheduler jobs,
     IClock clock,
-    ICalcSubjectRowSource? rules = null)
+    ICalcSubjectRowSource? rules = null,
+    ILogger<CalcSubjectSyncHandler>? logger = null)
 {
     /// <summary>
     /// Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається. Для ID-звірки — та сама стеля:
@@ -115,11 +117,25 @@ public sealed class CalcSubjectSyncHandler(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var message = ex.Message.Length <= CalcSubjectSyncState.MaxMessageLength ? ex.Message : ex.Message[..CalcSubjectSyncState.MaxMessageLength];
+            // ✎ SRC-3 (аудит calc-perf): стан синку читає екран потоку — сирий текст довільного винятку (драйвер ODBC/PI з іменем
+            // сервера, рядок підключення, фрагмент SQL) туди не йде. Власні винятки продукту (стеля дельти, немає колонки, немає
+            // адаптера) — їхній текст як є; решта — код і кореляція, а повний виняток (очищений від секретів) — у журнал сервера
+            // під тією самою кореляцією.
+            var correlationId = SafeErrorText.NewCorrelationId();
+            if (!SafeErrorText.IsOwn(ex) && logger is not null)
+            {
+                LogSyncFailed(logger, subjectId, correlationId, SafeLogException.Of(ex, null));
+            }
+
+            var text = SafeErrorText.For(ex, correlationId, "the stream sync");
+            var message = text.Length <= CalcSubjectSyncState.MaxMessageLength ? text : text[..CalcSubjectSyncState.MaxMessageLength];
             await store.RecordSyncFailureAsync(subjectId, message, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Синк потоку {CalcSubjectId} невдалий (кореляція {CorrelationId}): {Error}.")]
+    private static partial void LogSyncFailed(ILogger logger, int calcSubjectId, string correlationId, SafeLogException error);
 
     private async Task<CalcSubjectSyncResult> SyncCoreAsync(CalcSubjectStreamConfig config, int? userId, CancellationToken ct)
     {
@@ -171,30 +187,70 @@ public sealed class CalcSubjectSyncHandler(
         // ✎ fx-calc-streams-live-ready (AC-2): тим самим запитом, що й читання (ті самі вʼюхи, фільтри й псевдоніми), без
         // водяного знаку, і за колонкою ID потоку з його результату: сира вʼюха сутності не знає псевдонімів (ID AS EFID) і
         // не бачить рядків інших вʼюх запиту (UNION ручних/добових), які інакше вважались би зниклими.
+        // ⛔ Вимога власника: звірка читає ID за ВЕСЬ період кожного проєкту на КОЖНОМУ синку (події в джерелі видаляють) — її
+        // можна лише здешевити, не рідше й не частково.
+        var useModified = watermark is not null && stream.ModifiedColumn is not null;
         var fullQuery = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, null);
+
+        // ✎ PERF-3 (аудит calc-perf): з водяним знаком повні рядки потрібні лише з дельти — звірка типового запиту читає ЛИШЕ
+        // колонку ID (адаптер, що вміє, — IdQuery; той самий фільтр меж). Раніше кожен синк тягнув з PI усі атрибути всіх подій
+        // періоду (RTQP рахує кожен атрибут) і тримав таблиці всіх проєктів у пам'яті до кінця синку. Власний запит потоку не
+        // проєктується: колонку ID дає лише його результат (псевдоніми, UNION).
+        var idQuery = useModified && ownQuery is null ? idSource.IdQuery(config.ViewName, rangeColumn, stream.EventIdColumn) : null;
+
+        // ✎ PERF-3: типовий запит (межі — та сама колонка часу, «>= початок AND < кінець») ділиться на місяці без втрат: кожна
+        // подія потрапляє рівно в один шматок. Власний запит і перевизначення сервера — ні: умова на кшталт
+        // «StartTime >= @PeriodStart AND EndTime < @PeriodEnd» загубила б події на межі шматків, і звірка видалила б їх.
+        var splittable = idQuery is not null
+                         && !await idSource.HasQueryOverrideAsync(subject.DataSourceId, queryKey, ct).ConfigureAwait(false);
         var fullReads = new Dictionary<SyncInterval, ExternalTable>();
         var idReads = new List<IntervalIds>();
         foreach (var interval in config.Projects.Select(SyncRange.Of).Distinct().OrderBy(i => i.FromUtc).ThenBy(i => i.ToUtc))
         {
             var all = await table
-                .ReadTableAsync(subject.DataSourceId, queryKey, fullQuery, QueryParameters(interval.FromUtc, interval.ToUtc, NoWatermark), MaxDeltaRows, ct)
+                .ReadTableAsync(subject.DataSourceId, queryKey, idQuery ?? fullQuery, QueryParameters(interval.FromUtc, interval.ToUtc, NoWatermark), MaxDeltaRows, ct)
                 .ConfigureAwait(false);
-            fullReads[interval] = all;
-            idReads.Add(new IntervalIds(interval, EventIds(all, stream.EventIdColumn, subject.Code), all.Truncated));
+            var ids = EventIds(all, stream.EventIdColumn, subject.Code);
+            var truncated = all.Truncated;
+            if (truncated && splittable)
+            {
+                // ✎ PERF-3: перелік обрізано стелею — перечитати помісячно, стеля діє на кожен шматок. Хоч один шматок обрізаний —
+                // інтервал лишається «обрізаним», і його видалення пропускаються (SyncPlan.ReconcileIntervals): неповний перелік
+                // ID ніколи не стає видаленнями.
+                ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                truncated = false;
+                foreach (var month in SyncRange.Months(interval))
+                {
+                    var part = await table
+                        .ReadTableAsync(subject.DataSourceId, queryKey, idQuery!, QueryParameters(month.FromUtc, month.ToUtc, NoWatermark), MaxDeltaRows, ct)
+                        .ConfigureAwait(false);
+                    ids.UnionWith(EventIds(part, stream.EventIdColumn, subject.Code));
+                    truncated |= part.Truncated;
+                }
+            }
+
+            // ✎ PERF-3: повне читання тримається лише тоді, коли дельта його використає (без водяного знаку і той самий інтервал,
+            // що інтервал діапазону); решта — лише ID, таблиця звільняється одразу.
+            if (idQuery is null && !useModified && intervals.Contains(interval))
+            {
+                fullReads[interval] = all;
+            }
+
+            idReads.Add(new IntervalIds(interval, ids, truncated));
         }
 
         var reconcile = SyncPlan.ReconcileIntervals(idReads, inRange, approved);
+        idReads.Clear();
 
         // 2. Дельта: змінені після водяного знаку (без знаку — усе в діапазоні; тоді повне читання звірки того ж інтервалу
         // використовується ще раз, без другого запиту до джерела).
-        var useModified = watermark is not null && stream.ModifiedColumn is not null;
         var query = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
         var readRows = new List<CalcSubjectRowWrite>();
         var dropped = 0;
         var withoutId = 0;
         foreach (var interval in intervals)
         {
-            var result = !useModified && fullReads.TryGetValue(interval, out var cached)
+            var result = !useModified && fullReads.Remove(interval, out var cached)
                 ? cached
                 : await table
                     .ReadTableAsync(
@@ -309,7 +365,9 @@ public sealed class CalcSubjectSyncHandler(
                 reconcile.SkippedDeletes, dropped, message, clock.UtcNow, changed, reopened),
             ct).ConfigureAwait(false);
 
-        // 3. Прогін брудних періодів (і цього синку, і не поставлених раніше) — через EcrWorker (злиття «суб'єкт × період»).
+        // 3. Прогін брудних періодів (і цього синку, і не поставлених раніше) — задачею лейна recalc (ICalcSubjectStreamRunJob,
+        // злиття «суб'єкт × період»): за Executor = Worker її виконує EcrWorker, за InProcess — Api, в обох — під стелею D-564c.
+        // ✎ PERF-1: сам синк лишається в лейні default Api — читає PI адаптером, якого в процесах воркера немає.
         var enqueued = await EnqueueDirtyAsync(subject, commit.DirtyPeriods, userId, ct).ConfigureAwait(false);
 
         return new CalcSubjectSyncResult(
@@ -335,10 +393,7 @@ public sealed class CalcSubjectSyncHandler(
         {
             foreach (var period in dirty)
             {
-                await jobs
-                    .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
-                        CalcSubjectService.TargetKey(subjectId, period), new CalcSubjectRunRequest(subjectId, period, userId), ct, userId)
-                    .ConfigureAwait(false);
+                await CalcSubjectRuns.EnqueueAsync(jobs, subjectId, isStream: true, period, userId, ct).ConfigureAwait(false);
                 enqueued.Add(period);
             }
         }

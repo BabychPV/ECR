@@ -225,6 +225,12 @@ public sealed class CalcSubjectSourceRow
     public DateTime SyncedAt { get; private set; }
 
     /// <summary>
+    /// ✎ PERF-2 (аудит calc-perf): час рядка для «станом на» — <c>COALESCE(RowDate, SourceTime)</c>, обчислювана колонка БД
+    /// (не зберігається, індекс <c>IX_CalcSubjectSourceRow_AsOf</c>). Застосунок її не пише; у новому рядку до збереження — 0.
+    /// </summary>
+    public DateTime AsOfTime { get; private set; }
+
+    /// <summary>
     /// ✎ calc-pi-2b (огляд #1112 №4): місцевий день рядка — <see cref="RowDate"/>, а без неї день <see cref="SourceTime"/> у поясі
     /// проєкту (той, за яким синк обрав період); за ним зіставляється вікно дозволу. <c>null</c> — записано до цієї колонки.
     /// </summary>

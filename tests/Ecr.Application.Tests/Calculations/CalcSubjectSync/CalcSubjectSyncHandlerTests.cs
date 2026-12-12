@@ -29,18 +29,40 @@ public sealed class CalcSubjectSyncHandlerTests
     private static readonly CalcSubjectProjectLink Project2026 = new(
         1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
 
+    /// <summary>
+    /// Збій читання — водяний знак не рухається, стан <c>Failed</c>. ✎ SRC-3 (аудит calc-perf): сирий текст драйвера (тут — з
+    /// іменем сервера) у стан синку, який читає екран потоку, не йде: лише безпечний текст з кодом і кореляцією. До правки
+    /// в стан писався <c>ex.Message</c> як є — тест червоний.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Збій_читання_не_рухає_водяний_знак_і_пише_Failed()
     {
         var (handler, store, source, jobs) = Create();
-        source.Failure = new InvalidOperationException("RTQP timeout");
+        source.Failure = new InvalidOperationException("RTQP timeout on pi-host-01.internal");
+        string? recorded = null;
+        await store.RecordSyncFailureAsync(SubjectId, Arg.Do<string>(m => recorded = m), Now, Arg.Any<CancellationToken>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.SyncAsync(SubjectId, null, default));
 
         await store.DidNotReceiveWithAnyArgs().CommitSyncAsync(default!, default);
-        await store.Received(1).RecordSyncFailureAsync(SubjectId, "RTQP timeout", Now, Arg.Any<CancellationToken>());
-        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+        Assert.NotNull(recorded);
+        Assert.DoesNotContain("pi-host-01", recorded, StringComparison.Ordinal);
+        Assert.Contains("correlation", recorded, StringComparison.Ordinal);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default);
+    }
+
+    /// <summary>✎ SRC-3: власний виняток продукту (стеля дельти, немає колонки) — його текст пишеться в стан як є.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Збій_власним_винятком_пише_його_текст()
+    {
+        var (handler, store, source, _) = Create();
+        source.Failure = new Ecr.Application.Errors.BusinessRuleException(Ecr.Domain.Errors.ErrorCodes.MethodologyInvalid, "Потік STREAM_A: немає колонки.");
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, "Потік STREAM_A: немає колонки.", Now, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -66,9 +88,9 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc), written.Watermark);
         Assert.Equal(SyncRange.Signature(SyncRange.Union([Project2026])), written.RangeSignature);
         Assert.Equal([202603, 202604], result.EnqueuedPeriods);
-        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202603), Arg.Any<CalcSubjectRunRequest>(), Arg.Any<CancellationToken>(), 7);
-        await jobs.DidNotReceive().EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+        await jobs.DidNotReceive().EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202602), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
         Assert.Equal(new SyncInterval(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
             new SyncInterval((DateTime)source.LastParameters!["PeriodStart"]!, (DateTime)source.LastParameters["PeriodEnd"]!));
@@ -122,7 +144,7 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.True(written.Reconciled);
         Assert.Equal(2, written.SourceRows);
         Assert.Equal([202603, 202605], result.EnqueuedPeriods); // березень — змінений хеш E1/E2, травень — видалений E9
-        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202605), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
 
@@ -390,7 +412,7 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Empty(result.EnqueuedPeriods);
         await store.Received(1).CommitSyncAsync(Arg.Is<CalcSubjectSyncWrite>(w => w.Upserts.Count == 1), Arg.Any<CancellationToken>());
         await store.Received(1).ClearDirtyPeriodsAsync(SubjectId, Arg.Is<IReadOnlyList<int>>(p => p.Count == 1 && p[0] == 202603), Arg.Any<CancellationToken>());
-        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default);
     }
 
     /// <summary>
@@ -469,6 +491,155 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(["SELECT * FROM View_A", "SELECT * FROM View_A WHERE Modified"], source.Calls.Select(c => c.Fallback));
     }
 
+    /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf) + вимога власника: з водяним знаком звірка все одно читає ID за ВЕСЬ період проєкту (межі
+    /// інтервалу проєкту, без водяного знаку), але лише колонку ID; повні рядки — лише дельтою. Зникла подія видаляється, як
+    /// і раніше. До правки першим читанням був повний запит вʼюхи (<c>SELECT *</c>) — тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task З_водяним_знаком_звірка_читає_лише_ID_за_весь_період_проєкту()
+    {
+        var (handler, store, source, _) = Create();
+        source.IdQueryText = "SELECT EventId FROM View_A";
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([Project2026])), new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc), null, null,
+            "Succeeded", 0, 0, 0, 0, 0, null));
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), 1m],
+            ["E2", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 11, 0, 0, 0, DateTimeKind.Utc), 2m],
+        ];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x"),
+        ]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var interval = SyncRange.Of(Project2026);
+        Assert.Equal(["SELECT EventId FROM View_A", "SELECT * FROM View_A WHERE Modified"], source.Calls.Select(c => c.Fallback));
+        var ids = source.Calls[0].Parameters;
+        Assert.Equal((interval.FromUtc, interval.ToUtc, CalcSubjectSyncHandler.NoWatermark), ((DateTime)ids["PeriodStart"]!, (DateTime)ids["PeriodEnd"]!, (DateTime)ids["Modified"]!));
+        Assert.Equal(["E9"], written!.DeleteKeys);
+        Assert.True(written.Reconciled);
+        Assert.Equal(["E2"], written.Upserts.Select(u => u.EventId));
+    }
+
+    /// <summary>
+    /// ✎ PERF-3: перелік ID обрізано стелею — типовий запит перечитується помісячно (шматки разом дають рівно інтервал
+    /// проєкту), і звірка повна. До правки обрізаний інтервал лише пропускав видалення — тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Обрізаний_перелік_ID_перечитується_помісячно_і_звірка_повна()
+    {
+        var (handler, store, source, _) = Create();
+        source.IdQueryText = "SELECT EventId FROM View_A";
+        var interval = SyncRange.Of(Project2026);
+        source.TruncatedFor = (query, from, to) => query == source.IdQueryText && from == interval.FromUtc && to == interval.ToUtc;
+        source.RowsFor = (from, to) => from <= new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc) && new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc) < to
+            ? [["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), 1m]]
+            : [];
+        WithWatermark(store);
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x"),
+        ]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var months = source.Calls.Skip(1).Where(c => c.Fallback == source.IdQueryText)
+            .Select(c => ((DateTime)c.Parameters["PeriodStart"]!, (DateTime)c.Parameters["PeriodEnd"]!))
+            .ToList();
+        Assert.Equal(SyncRange.Months(interval).Select(m => (m.FromUtc, m.ToUtc)), months);
+        Assert.Equal(interval.FromUtc, months[0].Item1);
+        Assert.Equal(interval.ToUtc, months[^1].Item2);
+        Assert.Equal(["E9"], written!.DeleteKeys);
+        Assert.True(written.Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ PERF-3: ⛔ обрізаний шматок — неповний перелік ID НІКОЛИ не стає видаленнями: інтервал «обрізаний», видалення
+    /// пропущені й пораховані.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Обрізаний_шматок_ID_не_видаляє_нічого()
+    {
+        var (handler, store, source, _) = Create();
+        source.IdQueryText = "SELECT EventId FROM View_A";
+        source.TruncatedFor = (query, from, _) => query == source.IdQueryText && from.Month <= 5;
+        source.Rows = [["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), 1m]];
+        WithWatermark(store);
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x"),
+        ]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Empty(written!.DeleteKeys);
+        Assert.False(written.Reconciled);
+        Assert.Equal(1, written.SkippedDeletes);
+    }
+
+    /// <summary>✎ PERF-3: ⛔ збій читання шматка ID — синк невдалий, нічого не записано (і не видалено).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Збій_читання_шматка_ID_нічого_не_записує()
+    {
+        var (handler, store, source, _) = Create();
+        source.IdQueryText = "SELECT EventId FROM View_A";
+        source.TruncatedFor = (query, _, _) => query == source.IdQueryText;
+        var calls = 0;
+        source.RowsFor = (_, _) => ++calls == 3 ? throw new TimeoutException("RTQP") : [];
+        WithWatermark(store);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        await store.DidNotReceiveWithAnyArgs().CommitSyncAsync(default!, default);
+    }
+
+    /// <summary>
+    /// ✎ PERF-3: перевизначений сервером запит (чи власний запит потоку) помісячно не ділиться — його умова меж невідома
+    /// (події на межі шматків загубились би й були б видалені): обрізаний перелік — лише пропуск видалень, як до правки.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Перевизначений_запит_не_ділиться_помісячно()
+    {
+        var (handler, store, source, _) = Create();
+        source.IdQueryText = "SELECT EventId FROM View_A";
+        source.Overridden = true;
+        source.TruncatedFor = (_, _, _) => true;
+        WithWatermark(store);
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x")]);
+        CalcSubjectSyncWrite? written = null;
+        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        // Один запит ID (без помісячних), далі дельта — обрізана, синк невдалий, нічого не записано.
+        Assert.Equal(["SELECT EventId FROM View_A", "SELECT * FROM View_A WHERE Modified"], source.Calls.Select(c => c.Fallback));
+        Assert.Null(written);
+    }
+
+    private static void WithWatermark(ICalcSubjectSyncStore store)
+        => store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([Project2026])), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), null, null,
+            "Succeeded", 0, 0, 0, 0, 0, null));
+
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
         IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null)
     {
@@ -531,10 +702,33 @@ public sealed class CalcSubjectSyncHandlerTests
                 rows = [.. rows.Where(r => r[modified] is DateTime t && t > m)];
             }
 
-            return Task.FromResult(new ExternalTable([.. Columns], [.. rows], false));
+            var from = (DateTime)parameters["PeriodStart"]!;
+            var to = (DateTime)parameters["PeriodEnd"]!;
+            var truncated = TruncatedFor?.Invoke(fallbackQuery, from, to) ?? false;
+            if (IdQueryText is not null && string.Equals(fallbackQuery, IdQueryText, StringComparison.Ordinal))
+            {
+                // ✎ PERF-3: проєкція — лише колонка ID (як SELECT [id] у PI).
+                var id = Columns.ToList().FindIndex(c => string.Equals(c, "EventId", StringComparison.OrdinalIgnoreCase));
+                return Task.FromResult(new ExternalTable(["EventId"], [.. rows.Select(r => (IReadOnlyList<object?>)[r[id]])], truncated));
+            }
+
+            return Task.FromResult(new ExternalTable([.. Columns], [.. rows], truncated));
         }
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn)
             => "SELECT * FROM " + view + (modifiedColumn is null ? string.Empty : " WHERE " + modifiedColumn);
+
+        /// <summary>✎ PERF-3: текст запиту лише ID; <c>null</c> — адаптер проєкції не вміє (типово, як до правки).</summary>
+        public string? IdQueryText { get; set; }
+
+        /// <summary>✎ PERF-3: які читання повертаються «обрізаними стелею» (запит, від, до).</summary>
+        public Func<string?, DateTime, DateTime, bool>? TruncatedFor { get; set; }
+
+        /// <summary>✎ PERF-3: запит перевизначено ключем налаштувань сервера.</summary>
+        public bool Overridden { get; set; }
+
+        public string? IdQuery(string view, string rangeColumn, string idColumn) => IdQueryText;
+
+        public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(Overridden);
     }
 }

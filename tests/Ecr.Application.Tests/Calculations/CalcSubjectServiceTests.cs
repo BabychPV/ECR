@@ -121,6 +121,26 @@ public sealed class CalcSubjectServiceTests
             "calc-subject:1:209803", new CalcSubjectRunRequest(1, 209803, UserId), Arg.Any<CancellationToken>(), UserId);
     }
 
+    /// <summary>
+    /// ✎ PERF-1 (аудит calc-perf): прогін ПОТОКУ — маркером лейна recalc (<see cref="ICalcSubjectStreamRunJob"/>), з тією самою
+    /// ціллю злиття; суб'єкт без потоку — як доти (<see cref="ICalcSubjectRunJob"/>, тест вище).
+    /// </summary>
+    /// <remarks>Мутація: потік ставиться ICalcSubjectRunJob — червоне (і прогін ішов би в спільні місця default Api).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Прогін_потоку_ставиться_маркером_лейна_recalc()
+    {
+        var (service, store, jobs) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { SourceEntityId = 9 });
+        jobs.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default).ReturnsForAnyArgs("job-s");
+
+        Assert.Equal("job-s", await service.StartRunAsync(1, 209803, default));
+
+        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
+            "calc-subject:1:209803", new CalcSubjectRunRequest(1, 209803, UserId), Arg.Any<CancellationToken>(), UserId);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default);
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [InlineData(2098)]
@@ -137,7 +157,9 @@ public sealed class CalcSubjectServiceTests
 
     /// <summary>
     /// ✎ огляд #1100 №3: відкритий період зі зміненим складом (у черзі на перерахунок) не погоджується — інакше його числа
-    /// замерзли б на старому складі. ⛔ Доказ: прибрати перевірку <c>IsStale</c> в <c>ApproveAsync</c> — червоне.
+    /// замерзли б на старому складі. ✎ AZ-9 (аудит calc-perf): вердикт дає сховище в транзакції погодження
+    /// (<see cref="CalcSubjectApproveOutcome.CompositionStale"/>; SQL-доказ — <c>CalcSubjectCompositionSqlTests</c>), служба лише
+    /// перекладає його в 409 з ключем повідомлення і нічого не погоджує сама.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -146,16 +168,14 @@ public sealed class CalcSubjectServiceTests
     {
         var (service, store, _) = Create(Everything());
         store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject);
-        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, string> { [209803] = S3('b') });
-        store.FindPeriodAsync(1, 209803, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectPeriodInfo(209803, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, S3('a')));
+        store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(CalcSubjectApproveOutcome.CompositionStale);
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
 
         Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
         Assert.Equal(CalcSubjectService.CompositionStaleKey, refused.Details!["messageKey"]);
-        await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
+        await store.DidNotReceiveWithAnyArgs().FindPeriodAsync(default, default, default);
     }
 
     /// <summary>
@@ -225,6 +245,9 @@ public sealed class CalcSubjectServiceTests
         Assert.True(periods.Single(p => p.PeriodKey == 209803).CompositionChanged);
         Assert.False(periods.Single(p => p.PeriodKey == 209804).CompositionChanged);
 
+        // ✎ AZ-9: при погодженні той самий вердикт (CalcSubjectInputStamp.Compare) дає сховище в транзакції погодження.
+        store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(CalcSubjectApproveOutcome.CompositionStale);
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
         Assert.Equal(CalcSubjectService.CompositionStaleKey, refused.Details!["messageKey"]);
     }
