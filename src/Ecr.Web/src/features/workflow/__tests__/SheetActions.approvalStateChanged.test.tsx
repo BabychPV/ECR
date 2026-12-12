@@ -156,6 +156,36 @@ describe('SheetActions: approval bound to the state the approver saw (audit BL-1
     expect(posts).toHaveLength(1);
   });
 
+  /*
+   * ✎ fx-livestatus-409 (e2e liveStatus:227): a REJECT refused with 409 approvalStateChanged must not vanish silently — the
+   * message is shown, the state is re-read and the new revision becomes seen. Mutation: drop the `changedSinceOpened` branch → red.
+   */
+  it('b2) Reject refused with 409 approvalStateChanged — a warning is shown, the sheet is re-read', async () => {
+    const spy = vi.spyOn(notifications, 'show');
+    acknowledgeApprovalRevision(DocumentId, SheetDefId, PeriodKey, null, '00000000000007d1');
+    const client = show(true);
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    fireEvent.click(await screen.findByRole('button', { name: /workflow\.reject\W?$/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, { target: { value: 'wrong numbers' } });
+    const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.reject\W?$/i.test(b.textContent ?? ''));
+    fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.['approved']).toBe(false);
+    expect(posts[0]?.['expectedStatusRevision']).toBe('00000000000007d1');
+    await waitFor(() => {
+      const messages = spy.mock.calls.map((call) => String((call[0] as { message: unknown }).message));
+      expect(messages.some((message) => /workflow\.approvalStateChanged/.test(message))).toBe(true);
+    });
+    await waitFor(() => {
+      const keys = invalidate.mock.calls.map((call) => JSON.stringify((call[0] as { queryKey?: unknown }).queryKey));
+      expect(keys).toContain(JSON.stringify(['submission-target', DocumentId, SheetDefId]));
+    });
+    await waitFor(() => expect(seenApprovalRevision(DocumentId, SheetDefId, PeriodKey, null)).toBe('00000000000007d2'));
+  });
+
   it('the texts are in the en catalog', () => {
     const catalog = readSeedEnCatalog();
     expect(catalog).toContain("N'workflow.approvalStateChanged', N'en', N'");

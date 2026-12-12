@@ -7,6 +7,7 @@ import type { DocumentTableDto } from '@/api/types';
 import { useStatusStale } from '@/features/workflow/statusStale';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+import { seenApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
@@ -313,5 +314,52 @@ describe('Live status (LIVE-STATUS)', () => {
     const shown = line?.querySelector('[data-testid="notice-live-status"]');
     expect(shown?.getAttribute('data-live-status')).toBe('Submitted');
     expect(document.querySelector('[data-testid="document-notice-more"]')).not.toBeNull();
+  });
+
+  /*
+   * ✎ fx-livestatus-409 (e2e liveStatus:227, run 49022860603): the transition arrives together with a foreign data change
+   * (A's PATCH right before Submit). The revision of the state the screen now shows must still be recorded, otherwise B's
+   * Reject carries the baseline one and gets 409 approvalStateChanged. Mutation: drop `|| answer.statusChanged === true` → red.
+   */
+  it('a transition that comes with foreign data still records its revision for the approver', async () => {
+    answers = [{ revision: 'r1', state: 'Draft' }, { revision: 'r2', state: 'Submitted', statusChanged: true, dataChanged: true }];
+    mount();
+    await tick(10);
+    expect(seenApprovalRevision(7, 5, Period, null)).toBe('r1');
+
+    sheetState = 'Submitted';
+    await tick(30_100);
+
+    expect(seenApprovalRevision(7, 5, Period, null)).toBe('r2');
+    forgetApprovalRevision(7, 5, Period, null);
+  });
+
+  /*
+   * ✎ fx-livestatus-409: Submitted and then Rejected within one beat — the re-read for the first already brought
+   * "Rejected" into the summary, so `shown === state` and the second notice was lost. Mutation: `before = shown` → red.
+   */
+  it('a fast follow-up transition (the summary already shows it) still gets its own notice', async () => {
+    answers = [
+      { revision: 'r1', state: 'Draft' },
+      { revision: 'r2', state: 'Submitted', statusChanged: true },
+      { revision: 'r3', state: 'Rejected', statusChanged: true },
+    ];
+    mount();
+    await tick(10);
+
+    sheetState = 'Rejected';
+    await tick(30_100);
+    await act(async () => {
+      releaseSummary?.();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(statusBanner()?.getAttribute('data-live-status')).toBe('Submitted');
+
+    await tick(30_100);
+    await act(async () => {
+      releaseSummary?.();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(statusBanner()?.getAttribute('data-live-status')).toBe('Rejected');
   });
 });
