@@ -1,0 +1,158 @@
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { components } from '@/api/schema';
+import type { PiColumnRole } from '../piObjectsApi';
+import { examplesOf, type PickedObject } from './wizardModel';
+import {
+  eventTemplatesQuery,
+  latestEventsQuery,
+  previewQuery,
+  sqlPreviewRequest,
+  templateNodeQuery,
+  viewColumnsQuery,
+  viewPreviewRequest,
+} from './wizardQueries';
+
+type SourceEvent = components['schemas']['SourceEvent'];
+
+/** Колонка джерела до вибору: ім'я, тип, підказана роль. */
+export interface SourceColumn {
+  readonly name: string;
+  readonly dataType: string | null;
+  readonly suggestedRole: PiColumnRole;
+}
+
+/** Що крок 2 бере з PI: колонки, приклади й рядки перегляду (значення за іменем колонки). */
+export interface ColumnSource {
+  readonly columns: readonly SourceColumn[];
+  readonly examples: ReadonlyMap<string, string | null>;
+  readonly rows: readonly ReadonlyMap<string, unknown>[];
+}
+
+/** Поля події, які шаблон подій має завжди (ключ, межі, ім'я) — роль підказано так само, як для вʼюхи. */
+const EventFields: readonly SourceColumn[] = [
+  { name: 'ID', dataType: 'guid', suggestedRole: 'Key' },
+  { name: 'StartTime', dataType: 'datetime', suggestedRole: 'Start' },
+  { name: 'EndTime', dataType: 'datetime', suggestedRole: 'End' },
+  { name: 'Name', dataType: 'string', suggestedRole: null },
+];
+
+function eventValue(event: SourceEvent, name: string): unknown {
+  switch (name) {
+    case 'ID':
+      return event.eventId;
+    case 'StartTime':
+      return event.startUtc;
+    case 'EndTime':
+      return event.endUtc;
+    case 'Name':
+      return event.name;
+    default: {
+      const attribute = event.attributes.find((candidate) => candidate.name === name);
+
+      return attribute === undefined ? null : (attribute.valueNumeric ?? attribute.valueString);
+    }
+  }
+}
+
+function rowsByName(names: readonly string[], rows: readonly (readonly unknown[])[]): ReadonlyMap<string, unknown>[] {
+  return rows.map((row) => new Map(names.map((name, index) => [name, row[index]])));
+}
+
+/**
+ * Джерело колонок кроку 2 за способом: вʼюха — метадані ODBC + перегляд; запит — колонки перегляду; шаблон подій —
+ * поля події + атрибути шаблону + 5 подій; шаблон елементів — ім'я елемента + атрибути з вузла каталогу.
+ */
+export function useColumnSource(
+  dataSourceId: number,
+  picked: PickedObject,
+): { readonly data: ColumnSource | null; readonly error: unknown; readonly refetch: () => void } {
+  const view = picked.kind === 'TemplateView' && picked.method === 'View';
+  const sql = picked.method === 'Sql';
+  const events = picked.kind === 'EventTemplate';
+  const elements = picked.kind === 'ElementTemplate';
+
+  const viewColumns = useQuery({ ...viewColumnsQuery(dataSourceId, picked.code), enabled: view });
+  const preview = useQuery({
+    ...previewQuery(dataSourceId, sql ? sqlPreviewRequest(picked.sql ?? '') : viewPreviewRequest(picked.code)),
+    enabled: view || sql,
+  });
+  const templates = useQuery({ ...eventTemplatesQuery(dataSourceId), enabled: events });
+  const latest = useQuery({ ...latestEventsQuery(dataSourceId, picked.code), enabled: events });
+  const node = useQuery({ ...templateNodeQuery(dataSourceId, picked.code), enabled: elements });
+
+  const data = useMemo((): ColumnSource | null => {
+    if (view) {
+      if (viewColumns.data === undefined) return null;
+      const columns = viewColumns.data.filter((column) => !column.isParameter);
+      const names = preview.data?.columns.map((column) => column.name) ?? [];
+      const rows = preview.data?.rows ?? [];
+
+      return { columns, examples: examplesOf(names.map((name) => ({ name })), rows), rows: rowsByName(names, rows) };
+    }
+    if (sql) {
+      if (preview.data === undefined) return null;
+      const names = preview.data.columns.map((column) => column.name);
+
+      return {
+        columns: preview.data.columns,
+        examples: examplesOf(preview.data.columns, preview.data.rows),
+        rows: rowsByName(names, preview.data.rows),
+      };
+    }
+    if (events) {
+      if (templates.data === undefined) return null;
+      const template = templates.data.find((candidate) => candidate.templateName === picked.code);
+      const columns: SourceColumn[] = [
+        ...EventFields,
+        ...(template?.attributes ?? [])
+          .filter((attribute) => !EventFields.some((field) => field.name === attribute.name))
+          .map((attribute) => ({
+            name: attribute.name,
+            dataType: attribute.sourceUnitSymbol !== null && attribute.dataType !== null
+              ? `${attribute.dataType} · ${attribute.sourceUnitSymbol}`
+              : attribute.dataType,
+            suggestedRole: null,
+          })),
+      ];
+      const sample = latest.data?.events ?? [];
+      const rows = sample.map((event) => new Map(columns.map((column) => [column.name, eventValue(event, column.name)])));
+      const examples = new Map(
+        columns.map((column) => {
+          const row = rows.find((candidate) => candidate.get(column.name) !== null && candidate.get(column.name) !== undefined);
+
+          return [column.name, row === undefined ? null : String(row.get(column.name))] as const;
+        }),
+      );
+
+      return { columns, examples, rows };
+    }
+    if (node.data === undefined) return null;
+    const attributes = [
+      ...new Set(
+        node.data.items
+          .filter((item) => item.kind === 'TemplateAttribute' || item.kind === 'Attribute')
+          .map((item) => item.code.slice(item.code.lastIndexOf('|') + 1)),
+      ),
+    ];
+
+    return {
+      columns: [
+        { name: 'Name', dataType: 'string', suggestedRole: 'Key' },
+        ...attributes.filter((name) => name !== 'Name').map((name) => ({ name, dataType: null, suggestedRole: null })),
+      ],
+      examples: new Map(),
+      rows: [],
+    };
+  }, [view, sql, events, picked.code, viewColumns.data, preview.data, templates.data, latest.data, node.data]);
+
+  const failed = [viewColumns, preview, templates, node].find((query) => query.isError);
+  // ⚠ Перегляд вʼюхи не обов'язковий для колонок (метадані окремо): його відмова не блокує крок, лише прибирає приклади.
+  const blocking = failed === preview && view ? undefined : failed;
+
+  return {
+    data,
+    error: blocking?.error ?? null,
+    refetch: () => void blocking?.refetch(),
+  };
+}

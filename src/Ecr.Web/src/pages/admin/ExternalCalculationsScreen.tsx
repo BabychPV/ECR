@@ -3,6 +3,7 @@ import { Skeleton, Tabs } from '@mantine/core';
 import { routes } from '@/app/routes';
 import type { CalcSubject, CalcSubjectStream } from '@/features/calcSubjects/api';
 import { StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
+import { StreamInputs } from '@/features/integration/piWizard/StreamInputs';
 import { t } from '@/shared/i18n';
 
 /**
@@ -44,30 +45,34 @@ export function StreamScreen({
   // ⛔ Із вкладки «Налаштування» з незбереженими змінами виходять лише після підтвердження.
   const go = (next: StreamTab): void => (tab === 'settings' && next !== 'settings' ? drafts.guard(key, () => setTab(next)) : setTab(next));
   return (
-    <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
-      <Tabs.List mb="md">
-        <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
-        <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
-        <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="chain">
-        <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
-      </Tabs.Panel>
-      <Tabs.Panel value="periods">
-        <Suspense fallback={<Fallback />}>
-          <CalcSubjectPanel
-            subject={subject}
-            canRun={canRun}
-            canApprove={canApprove}
-            reportDatasetsPath={routes.adminReportDatasets.path}
-          />
-        </Suspense>
-      </Tabs.Panel>
-      <Tabs.Panel value="settings">
-        <Suspense fallback={<Fallback />}>
-          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
-        </Suspense>
-      </Tabs.Panel>
-    </Tabs>
+    <>
+      {/* ✎ integ-pi-wizard-6 (макет 11.12, екран 7): входи потоку з PI і «+ Add input from PI». */}
+      <StreamInputs subject={subject} />
+      <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
+        <Tabs.List mb="md">
+          <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
+          <Tabs.Tab value="periods">{t('extcalc.tab.periods')}</Tabs.Tab>
+          <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="chain">
+          <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
+        </Tabs.Panel>
+        <Tabs.Panel value="periods">
+          <Suspense fallback={<Fallback />}>
+            <CalcSubjectPanel
+              subject={subject}
+              canRun={canRun}
+              canApprove={canApprove}
+              reportDatasetsPath={routes.adminReportDatasets.path}
+            />
+          </Suspense>
+        </Tabs.Panel>
+        <Tabs.Panel value="settings">
+          <Suspense fallback={<Fallback />}>
+            <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
+          </Suspense>
+        </Tabs.Panel>
+      </Tabs>
+    </>
   );
 }
