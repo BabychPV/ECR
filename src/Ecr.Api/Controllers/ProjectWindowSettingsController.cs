@@ -22,8 +22,8 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), і ті, чинне число яких стане
-    /// власним (рік завершився).
+    /// Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), ті, чинне число яких стане
+    /// власним (рік завершився), і шаблони, що блокують зміну (ширші за нове вікно свого проєкту).
     /// </summary>
     /// <param name="request">Нові значення.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -33,12 +33,16 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
     public async Task<IActionResult> Preview([FromBody] ProjectWindowSettingsInput request, CancellationToken ct)
         => Ok(await handlers.PreviewAsync(request, ct).ConfigureAwait(false));
 
-    /// <summary>Зберігає; проєкти «як у системі» із завершеним роком отримують чинне число як власне.</summary>
-    /// <param name="request">Нові значення.</param>
+    /// <summary>
+    /// Зберігає з причиною; проєкти «як у системі» із завершеним роком отримують чинне число як власне. Шаблон, ширший
+    /// за нове вікно свого проєкту, — 409 з переліком. Станів періодів не веде — це робить задача станів.
+    /// </summary>
+    /// <param name="request">Нові значення й причина.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPut]
     [ProducesResponseType<ProjectWindowSettingsPreview>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Put([FromBody] ProjectWindowSettingsInput request, CancellationToken ct)
+    public async Task<IActionResult> Put([FromBody] SaveProjectWindowSettingsRequest request, CancellationToken ct)
         => Ok(await handlers.SaveAsync(request, ct).ConfigureAwait(false));
 }

@@ -5245,7 +5245,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/security/session-settings` | `Security.ManageUsers` | 7 |
 | `GET` | `/api/v1/settings/project-window` | `Security.ManageUsers` (✎ project-window: системне типове зміщення вікна проєктів і перемикач автоповернення) | 8 |
 | `POST` | `/api/v1/settings/project-window/preview` | `Security.ManageUsers` (нічого не змінює) | 8 |
-| `PUT` | `/api/v1/settings/project-window` | `Security.ManageUsers` | 8 |
+| `PUT` | `/api/v1/settings/project-window` | `Security.ManageUsers` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
@@ -7762,8 +7762,9 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Порти: `IProjectWindowResolver` (єдине місце арифметики вікна; прямий `YearGraceWindow.For` поза ним забороняє
   `ProjectWindowResolverOnlyTests`) і `IProjectWindowDefaults` (системне типове з кешем вузла).
 - Контракт API не змінено: `projectYearGraceOffsetDays` календаря періодів — чинне зміщення проєкту (своє або системне).
-- ✎ Етап 2 (дії): порт `IProjectWindowStore` — журнал `doc.ProjectWindowChange`, проєкти «як у системі», системні
-  налаштування вікна (`Projects.WindowOffsetDays`, `Projects.YearEndAutoReopen` у `sys_ecr.SystemSetting`), факти вікна
+- ✎ Етап 2 (дії): порт `IProjectWindowStore` — журнал `doc.ProjectWindowChange`, проєкти «як у системі», шаблони з
+  власним зміщенням у неархівованих проєктах «як у системі» (`ListInheritingTemplateOffsetsAsync` — для відмови зміни
+  системного типового), системні налаштування вікна (`Projects.WindowOffsetDays`, `Projects.YearEndAutoReopen` у `sys_ecr.SystemSetting`), факти вікна
   проєкту без періодів, ім'я власника. Перемикач `Projects.YearEndAutoReopen` (типово 1 — поведінка як була): 0 — задача
   станів не відкриває системно закриті місяці після кінця року і не тримає їх у Grace вікном року; уже системно відкриті
   (`ReopenReason` з префіксом `YearGraceWindow.ReopenReasonPrefix`) закриває на наступному проході з записом журналу
@@ -7799,12 +7800,25 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   створенні й клонуванні проєкту ставить сервер (той, хто створює чи клонує); наявним проєктам його заповнила міграція
   `PW01ProjectWindow`.
 - `GET /settings/project-window` → `{ offsetDays, yearEndAutoReopen, minOffsetDays, maxOffsetDays }`.
-  `POST /settings/project-window/preview` і `PUT /settings/project-window` — тіло `{ offsetDays, yearEndAutoReopen? }`
-  (`yearEndAutoReopen` не передано — не змінюється) → `{ current, moving[], frozen[] }`: `moving` — проєкти «як у
-  системі», рік яких не завершився (вікно зсунеться), `frozen` — проєкти «як у системі» із завершеним роком: збереження
-  тією ж транзакцією записує їм чинне (старе) число як власне і рядок `doc.ProjectWindowChange`, тож їхнє вікно не
-  рухається. Журнал — `aud.SecurityEvent` `ProjectWindowSettingsUpdated`. Кеш типових на вузлі, що зберіг, скидається
-  одразу; інші вузли бачать нове значення за строком кешу (60 с).
+  `POST /settings/project-window/preview` — тіло `{ offsetDays, yearEndAutoReopen? }`; `PUT /settings/project-window` —
+  `{ offsetDays, yearEndAutoReopen?, reason }` (`yearEndAutoReopen` не передано — не змінюється; `reason` обов'язкова,
+  до 300 символів, інакше 422 `err.ECR-REQ-0422.windowReasonRequired`). Обидва →
+  `{ current, moving[], frozen[], blocking[] }`:
+  - `moving` — проєкти «як у системі», рік яких не завершився (вікно зсунеться);
+  - `frozen` — проєкти «як у системі» із завершеним роком: збереження тією ж транзакцією записує їм чинне (старе) число
+    як власне, рядок `doc.ProjectWindowChange` і запис `aud.StructureChange` (`Project` / `ChangeWindow`) на кожен — з
+    причиною `System window default changed: ended year keeps its window. <причина адміністратора>`; їхнє вікно не
+    рухається;
+  - `blocking` — `{ projectId, projectCode, projectTemplateId, templateId, templateCode, windowOffsetDays }`: шаблони з
+    власним зміщенням, ширшим за нове вікно свого (неархівованого) проєкту «як у системі», що рухається. Поки перелік не
+    порожній, `PUT` відмовляє 409 `err.ECR-PRD-0409.templateWindowWider` (той самий ключ і правило, що в зміні вікна
+    одного проєкту; у подробицях — `widerTemplates`) і нічого не змінює.
+
+  Станів періодів запит не веде: рухаються лише проєкти, рік яких не завершився, а вікно діє на стани тільки після кінця
+  року; переходи від годинника лишаються задачі станів `PeriodStateJob`.
+  Якщо `offsetDays` дорівнює чинному (міняється лише перемикач), нічого не фіксується й не блокується. Журнал —
+  `aud.SecurityEvent` `ProjectWindowSettingsUpdated` (старі й нові значення, причина, зафіксовані проєкти). Кеш типових на вузлі, що зберіг, скидається одразу;
+  інші вузли бачать нове значення за строком кешу (60 с).
 - Адитивні поля читання: `ProjectSummary` (`GET /projects`) — `ownerUserId`, `ownerDisplayName`, `windowOffsetDays`,
   `windowOffsetSource`, `effectiveWindowOffsetDays`, `windowEndsAtUtc`; `PeriodCalendarDto` (`GET /projects/{id}/periods`) —
   `windowOffsetDays`, `windowOffsetSource`, `effectiveWindowOffsetDays`, `windowEndsAtUtc`; `ProjectTemplateDto`

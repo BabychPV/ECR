@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/ProjectWindowStore.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -16,6 +17,19 @@ public sealed class ProjectWindowStore(EcrDbContext db) : IProjectWindowStore
         => await db.Projects
             .Where(p => p.WindowOffsetDays == null)
             .OrderBy(p => p.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectTemplateWindowRow>> ListInheritingTemplateOffsetsAsync(CancellationToken ct)
+        => await (
+                from pt in db.ProjectTemplates.AsNoTracking()
+                where pt.WindowOffsetDays != null
+                join p in db.Projects.AsNoTracking() on pt.ProjectId equals p.Id
+                where p.WindowOffsetDays == null && p.Status != ProjectStatus.Archived
+                join t in db.Templates.AsNoTracking() on pt.TemplateId equals t.Id
+                orderby pt.ProjectId, pt.Id
+                select new ProjectTemplateWindowRow(pt.ProjectId, pt.Id, pt.TemplateId, t.Code, pt.WindowOffsetDays!.Value))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

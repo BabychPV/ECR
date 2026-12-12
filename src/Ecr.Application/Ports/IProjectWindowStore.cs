@@ -20,6 +20,13 @@ public interface IProjectWindowStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<Project>> ListInheritingProjectsAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Шаблони з ВЛАСНИМ зміщенням вікна в неархівованих проєктах без власного зміщення: зміна системного типового
+    /// відмовляє, якщо такий шаблон став би ширшим за нове вікно свого проєкту.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<ProjectTemplateWindowRow>> ListInheritingTemplateOffsetsAsync(CancellationToken ct);
+
     /// <summary>Сире значення системного налаштування; <c>null</c> — рядка немає.</summary>
     /// <param name="key">Ключ.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -44,3 +51,11 @@ public interface IProjectWindowStore
     /// <param name="ct">Токен скасування.</param>
     public Task<string?> FindUserDisplayNameAsync(int userId, CancellationToken ct);
 }
+
+/// <summary>Шаблон у проєкті з власним зміщенням вікна.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectTemplateId">Рядок шаблону в проєкті.</param>
+/// <param name="TemplateId">Шаблон.</param>
+/// <param name="TemplateCode">Код шаблону.</param>
+/// <param name="WindowOffsetDays">Власне зміщення шаблону, днів.</param>
+public sealed record ProjectTemplateWindowRow(int ProjectId, int ProjectTemplateId, int TemplateId, string TemplateCode, int WindowOffsetDays);
