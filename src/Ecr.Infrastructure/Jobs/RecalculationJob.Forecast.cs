@@ -13,9 +13,6 @@ internal enum CascadePlanReason
     /// <summary>Пізніший місяць, чиї формули читають обчислені числа ранішого місяця плану (<c>[Period:-k]</c>, <c>[Period:#k]</c>, місячна колонка).</summary>
     CrossMonth,
 
-    /// <summary>Закритий якір річної розкладки — лише не-місячні цілі (річні значення).</summary>
-    AnnualAnchor,
-
     /// <summary>Прохід читача: скрипт методології періоду читає результати/формули місяця плану (<c>D-568</c>).</summary>
     ReaderPass,
 }
@@ -34,7 +31,7 @@ internal interface ISourceCascadePlanner
 {
     /// <summary>
     /// Що порахує задача каскаду <c>doc{id}-y{рік}-dependents</c> з періодами <paramref name="cascade"/>: план першого кроку
-    /// (<c>PlanChainAsync</c> → <c>CascadeMonthsAsync</c>: періоди каскаду, у які можна писати, закриті якорі й транзитивно
+    /// (<c>PlanChainAsync</c> → <c>CascadeMonthsAsync</c>: періоди каскаду, у які можна писати, і транзитивно
     /// пізніші читачі) і проходи читачів результатів поза планом (<c>EnqueueOwnerPeriodReadersAsync</c>).
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
@@ -82,7 +79,6 @@ public sealed partial class RecalculationJob : ISourceCascadePlanner
             CascadePeriods = [.. cascade.Where(p => p / 100 == year).Distinct().Order()],
         };
 
-        var annualOnly = new Dictionary<int, IReadOnlyList<int>>();
         IReadOnlySet<int> refused;
         try
         {
@@ -100,7 +96,7 @@ public sealed partial class RecalculationJob : ISourceCascadePlanner
             return [];
         }
 
-        var plan = Planned(open, await PlanChainAsync(request, open, annualOnly, ct).ConfigureAwait(false));
+        var plan = Planned(open, await PlanChainAsync(request, open, ct).ConfigureAwait(false));
         var reads = await CrossReadsAsync(documentId, ct).ConfigureAwait(false);
         var result = new List<CascadePlannedPeriod>();
         foreach (var period in plan)
@@ -108,10 +104,6 @@ public sealed partial class RecalculationJob : ISourceCascadePlanner
             if (request.CascadePeriods.Contains(period))
             {
                 result.Add(new CascadePlannedPeriod(period, CascadePlanReason.Target, null));
-            }
-            else if (annualOnly.ContainsKey(period))
-            {
-                result.Add(new CascadePlannedPeriod(period, CascadePlanReason.AnnualAnchor, null));
             }
             else
             {

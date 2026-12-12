@@ -367,7 +367,6 @@ public sealed partial class RecalculationJob
             await probe(child).ConfigureAwait(false);
         }
 
-        var annualOnly = new Dictionary<int, IReadOnlyList<int>>();
         IReadOnlySet<int> refused;
         try
         {
@@ -392,7 +391,7 @@ public sealed partial class RecalculationJob
             return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Forced);
         }
 
-        var measured = periods.Where(p => !annualOnly.ContainsKey(p)).ToList();
+        var measured = periods.ToList();
         if (measured.Count == 0)
         {
             return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline);

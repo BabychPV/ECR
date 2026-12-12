@@ -7781,6 +7781,11 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   (`INightlyRecalculationRegistrar`, той самий cron і payload); активація пише подію безпеки `ProjectActivated`.
 - **Запис PI в чужий місяць-власник** (`IntegrationCellPatcher`): «закритий» — за чинним станом місяця для документа
   (`IPeriodStore.FindPeriodStatesAsync`: правило шаблону, вікно, виняток документа), а не за `doc.Period.State`.
+- **Оцінка впливу джерела** (`GET /documents/{id}/source-impact`, перевірка в транзакції Approve/Reopen): каже те саме,
+  що зробить задача, — залежний місяць, закритий для вводу, у вікні проєкту має `willRecalculate = true`;
+  `skipReason = "closed"` тепер означає «закритий, а вікно проєкту закінчилось чи проєкт в архіві» (текст
+  `sourceImpact.status.closed` змінено). Причини `reason = "annualAnchor"` більше немає (ключ
+  `sourceImpact.why.annualAnchor` прибрано); прибрано й невживаний `calcStatus.lockedMonths`.
 
 ## ✎ 2026-12-12 Вікно проєкту (project-window, етап 2, основа; DESIGN-PROJECT-WINDOW-2026-12-12 §2, §5)
 

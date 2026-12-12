@@ -531,18 +531,15 @@ public sealed partial class RecalculationJob(
                 // Обробник документа перевіряє те саме ще й до черги, але це
                 // швидка відмова заради людини (422 замість «jobId, який
                 // нічого не зробить»), а не другий гейт.
-                // ✎ recalc-window (план §6 п. 5): виняток «закритий якір — лише не-місячні цілі» (B24) прибрано, словник тепер
-                // завжди порожній; наскрізний параметр лишився до окремого прибирання (борг, без зміни поведінки).
-                var annualOnly = new Dictionary<int, IReadOnlyList<int>>();
                 var awaitingOpen = new HashSet<int>();
                 var refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
 
-                // Названий період, створений наперед (вище), — закритий якір: прогону методологій за ним не буде, а
-                // завершити його означало б зробити порожній прогін актуальним і сховати результати закритого місяця.
+                // Названий період, створений наперед (вище), — ще не відкритий місяць: прогону методологій за ним не буде, а
+                // завершити його означало б зробити порожній прогін актуальним і сховати результати цього місяця.
                 // Свіжий прогін без жодного результату прибирається (кілька документів — він міг бути вже спільним).
                 // ✎ D-575: так само не відкритий місяць — стан періоду спільний для всіх документів проєкту, тож і за кількох.
                 if (request.PeriodKey is { } namedAnchor
-                    && ((documentIds.Count == 1 && annualOnly.ContainsKey(namedAnchor)) || awaitingOpen.Contains(namedAnchor))
+                    && awaitingOpen.Contains(namedAnchor)
                     && periodRuns.TryGetValue(namedAnchor, out var unusedRun))
                 {
                     periodRuns.Remove(namedAnchor);
@@ -596,14 +593,14 @@ public sealed partial class RecalculationJob(
                 if (chain && periods.Count > 0)
                 {
                     openPeriods = periods;
-                    chainDecision ??= await PlanChainAsync(docRequest, periods, annualOnly, ct).ConfigureAwait(false);
+                    chainDecision ??= await PlanChainAsync(docRequest, periods, ct).ConfigureAwait(false);
                     periods = Planned(periods, chainDecision);
                 }
                 else if (!chain && periods.Count > 0 && request.CascadePeriods is not null && !request.ForceFull)
                 {
                     // ✎ PERF-06 (D-566): каскад без ланцюжка (немає оренди черги в базі) — той самий план: періоди каскаду й
                     // пізніші читачі їхніх обчислених чисел, за зростанням однією задачею.
-                    periods = Planned(periods, await PlanChainAsync(docRequest, periods, annualOnly, ct).ConfigureAwait(false));
+                    periods = Planned(periods, await PlanChainAsync(docRequest, periods, ct).ConfigureAwait(false));
                 }
 
                 // ✎ PSS-04/06: крок ланцюжка — лише ПЕРШИЙ період решти скоупу. Задачі, що чекають на нього, паркуються
@@ -634,10 +631,7 @@ public sealed partial class RecalculationJob(
                     }
                 }
 
-                // ✎ LAND-YEAR B24: методології закритого якоря не рахуються (результати — місяця, а він закритий).
-                IReadOnlyList<int> methodologyScope = annualOnly.Count == 0
-                    ? periods
-                    : [.. periods.Where(p => !annualOnly.ContainsKey(p))];
+                IReadOnlyList<int> methodologyScope = periods;
 
                 // ⛔ RC15 (P2-A): перерахунок УСЬОГО документа пропускає ЗАТВЕРДЖЕНІ аркуші: ні їхні комірки
                 // (їх не пише `RecalculationService`), ні результати методологій (прив'язки пропускаються нижче;
@@ -675,7 +669,7 @@ public sealed partial class RecalculationJob(
                 }
 
                 var methodologyPeriods = request.PeriodKey is { } namedPeriod
-                    ? (annualOnly.ContainsKey(namedPeriod) || awaitingOpen.Contains(namedPeriod) ? [] : (IReadOnlyList<int>)[namedPeriod])
+                    ? (awaitingOpen.Contains(namedPeriod) ? [] : (IReadOnlyList<int>)[namedPeriod])
                     : methodologyScope;
                 foreach (var period in methodologyPeriods)
                 {
@@ -687,7 +681,7 @@ public sealed partial class RecalculationJob(
 
                 var stepChanged = chain ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
                 var cells = await FormulasAsync(
-                        docRequest, periods, submittedChanges, ct, annualOnly, stepChanged, WakesLaterReaders(docRequest, chain))
+                        docRequest, periods, submittedChanges, ct, stepChanged, WakesLaterReaders(docRequest, chain))
                     .ConfigureAwait(false);
 
                 // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
@@ -2545,12 +2539,11 @@ public sealed partial class RecalculationJob(
     /// <param name="periods">Періоди в скоупі запису, за зростанням.</param>
     /// <param name="submittedChanges">✎ B79: куди скласти подані аркуші, де записано змінену комірку формули.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="annualOnly">✎ LAND-YEAR B24: закриті якорі річної розкладки → місяці їхнього року (лише не-місячні цілі).</param>
     /// <param name="changedOut">✎ PERF-01: куди скласти змінені колонки за періодом (дописування читачів у план ланцюжка).</param>
     /// <param name="wakeLaterReaders">✎ PERF-06b: будити й пізніших читачів (<see cref="WakesLaterReaders"/>).</param>
     private async Task<int> FormulasAsync(
         RecalculationRequest request, IReadOnlyList<int> periods, SubmittedSheetChanges submittedChanges,
-        CancellationToken ct, IReadOnlyDictionary<int, IReadOnlyList<int>>? annualOnly = null,
+        CancellationToken ct,
         Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>? changedOut = null,
         bool wakeLaterReaders = false)
     {
@@ -2579,7 +2572,6 @@ public sealed partial class RecalculationJob(
                         request.DocumentId, new PeriodKey(period), ct, request.SheetDefId, changed,
                         writeSubmitted: true,
                         writeApproved: request.IncludeApproved,
-                        annualPeriods: annualOnly?.GetValueOrDefault(period),
                         submittedWritten: submittedWritten,
                         submittedYearWritten: submittedYearWritten)
                     .ConfigureAwait(false);

@@ -31,3 +31,38 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- RECALC:window ── кінець секції ──
+
+-- RECALC:window ── змінений текст наявного ключа (нове значення стоїть і в джерелі MERGE, B80-source-impact.sql): діалог «що буде
+-- перераховано» називає закритий період пропущеним лише ПОЗА вікном проєкту — у вікні він перераховується (рішення людини 12.12) ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'sourceImpact.status.closed', N'en',
+     N'will NOT be recalculated — the period is closed; approved data in it becomes stale',
+     N'will NOT be recalculated — the period is closed and the project window has ended (or the project is archived); data in it becomes stale'),
+    (N'sourceImpact.status.closed', N'ru',
+     N'НЕ будет пересчитан — период закрыт; утверждённые данные в нём устареют',
+     N'НЕ будет пересчитан — период закрыт, а окно проекта закончилось (или проект в архиве); данные в нём устареют'),
+    (N'sourceImpact.status.closed', N'kz',
+     N'қайта есептелмейді — кезең жабық; ондағы бекітілген деректер ескіреді',
+     N'қайта есептелмейді — кезең жабық, ал жоба терезесі аяқталды (немесе жоба мұрағатта); ондағы деректер ескіреді')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- RECALC:window ── кінець секції ──
+
+-- RECALC:window ── прибрані ключі (рішення людини 12.12, план §1.2): «закриті — не перераховуються» замінено на
+-- calcStatus.windowClosedMonths; причини «закритий якір року — лише річні значення» (B24) більше немає ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'calcStatus.lockedMonths', N'en', N'{months}: closed — not recalculated'),
+    (N'calcStatus.lockedMonths', N'ru', N'{months}: закрыты — не пересчитываются'),
+    (N'calcStatus.lockedMonths', N'kz', N'{months}: жабық — қайта есептелмейді'),
+    (N'sourceImpact.why.annualAnchor', N'en', N'closed first month of the year: only annual values are recalculated'),
+    (N'sourceImpact.why.annualAnchor', N'ru', N'закрытый первый месяц года: пересчитываются только годовые значения'),
+    (N'sourceImpact.why.annualAnchor', N'kz', N'жылдың жабық бірінші айы: тек жылдық мәндер қайта есептеледі')
+       ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO
+-- RECALC:window ── кінець секції ──
