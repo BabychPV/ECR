@@ -761,6 +761,73 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(0, writes.Sum(w => w.SkippedDeletes));
     }
 
+    /// <summary>
+    /// ✎ огляд fb14c5c18 MED: відома подія переїхала з березня в січень наступного року — за межу «зараз + доба», а її час зміни
+    /// раніший за водяний знак. Старий березневий слот видаляється (ID події є в джерелі, але не в березні), а коли січень настає —
+    /// рядок приходить, хоч подія «відома» (у січні нашого рядка немає).
+    /// </summary>
+    /// <remarks>Мутації: «відома» — за всіма нашими рядками, а не рядками шматка — січневий рядок не приходить; без видалення
+    /// переїзду — березневий слот лишається привидом.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Відома_подія_що_переїхала_за_межу_зараз_приходить_коли_її_місяць_настає_а_старий_слот_зникає()
+    {
+        var years = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31), "UTC", 0, 0, 0, []);
+        var clockNow = Now;
+        var (handler, store, source, _) = Create(links: [years], subject: Subject with { KeyColumns = ["EventId", "StartTime"] }, now: () => clockNow);
+        source.Rows = [["E1", Utc(2026, 3, 5, 0), Utc(2026, 3, 6, 0), 1m]];
+        var writes = Capture(store);
+        await handler.SyncAsync(SubjectId, null, default);
+        var old = Assert.Single(writes.SelectMany(w => w.Upserts));
+        IReadOnlyList<CalcSubjectRowHead> heads = [new CalcSubjectRowHead(old.RowKey, old.EventId, old.SourceTime, old.PeriodKey, "x")];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(_ => heads);
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([years])), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        source.Rows = [["E1", Utc(2027, 1, 10, 0), Utc(2026, 11, 1, 0), 2m]]; // переїхала; зміна — раніше за знак
+
+        writes.Clear();
+        await handler.SyncAsync(SubjectId, null, default);
+        var deleted = writes.SelectMany(w => w.DeleteKeys).ToList();
+        heads = [.. heads.Where(h => !deleted.Contains(h.RowKey))];
+        clockNow = Utc(2027, 1, 11, 0);
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Contains(old.RowKey, writes.SelectMany(w => w.DeleteKeys));
+        var moved = Assert.Single(writes.SelectMany(w => w.Upserts));
+        Assert.Equal(("E1", 202701), (moved.EventId, moved.PeriodKey));
+    }
+
+    /// <summary>
+    /// ✎ огляд fb14c5c18 MED: відома подія (наш березневий рядок лишається) отримала НОВИЙ рядок у січні наступного року зі
+    /// зміною, ранішою за водяний знак. Коли січень настає, рядок приходить: подія «відома» лише в березні, у січні нашого
+    /// рядка немає — січень читається без знаку.
+    /// </summary>
+    /// <remarks>Мутація: «відома» — за всіма нашими рядками — січневий рядок пропущено фільтром знаку.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Новий_майбутній_рядок_відомої_події_приходить_коли_його_місяць_настає()
+    {
+        var years = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(
+            links: [years], subject: Subject with { KeyColumns = ["EventId", "StartTime"] }, now: () => Utc(2027, 1, 11, 0));
+        source.Rows = [["EV", Utc(2026, 3, 5, 0), Utc(2026, 3, 6, 0), 1m]];
+        var writes = Capture(store);
+        await handler.SyncAsync(SubjectId, null, default);
+        var march = Assert.Single(writes.SelectMany(w => w.Upserts));
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([new CalcSubjectRowHead(march.RowKey, march.EventId, march.SourceTime, march.PeriodKey, march.ValuesHash)]);
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            SyncRange.Signature(SyncRange.Union([years])), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        source.Rows = [["EV", Utc(2026, 3, 5, 0), Utc(2026, 3, 6, 0), 1m], ["EV", Utc(2027, 1, 10, 0), Utc(2026, 11, 1, 0), 2m]];
+
+        writes.Clear();
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var january = Assert.Single(writes.SelectMany(w => w.Upserts));
+        Assert.Equal(("EV", 202701), (january.EventId, january.PeriodKey));
+        Assert.Empty(writes.SelectMany(w => w.DeleteKeys));
+    }
+
     private static DateTime Utc(int year, int month, int day, int hour) => new(year, month, day, hour, 0, 0, DateTimeKind.Utc);
 
     private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
@@ -926,7 +993,8 @@ public sealed class CalcSubjectSyncHandlerTests
             "Succeeded", 0, 0, 0, 0, 0, null));
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
-        IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null, CalcSubjectSyncOptions? options = null)
+        IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null, CalcSubjectSyncOptions? options = null,
+        Func<DateTime>? now = null)
     {
         var store = Substitute.For<ICalcSubjectSyncStore>();
         store.FindStreamAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -951,7 +1019,7 @@ public sealed class CalcSubjectSyncHandlerTests
             .Do(ci => dirty.ExceptWith(ci.ArgAt<IReadOnlyList<int>>(1)));
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        clock.UtcNow.Returns(_ => now?.Invoke() ?? Now);
         var source = new FakeView { IdQueryText = IdText };
         var handler = new CalcSubjectSyncHandler(
             store, [source], [source], jobs, clock, null, null, options ?? new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero),

@@ -233,7 +233,7 @@ public sealed partial class CalcSubjectSyncHandler(
         // його видалення пропускаються (SyncPlan.ReconcileIntervals): неповний перелік ID ніколи не стає видаленнями.
         var fullReads = new Dictionary<SyncInterval, ExternalTable>();
         var idReads = new List<IntervalIds>();
-        var monthIds = new List<(SyncInterval Month, HashSet<string> Ids)>();
+        var monthIds = new List<(SyncInterval Month, HashSet<string> Ids, bool Truncated)>();
         var reads = 0;
         foreach (var (interval, zone) in ProjectIntervals(config.Projects))
         {
@@ -249,7 +249,9 @@ public sealed partial class CalcSubjectSyncHandler(
                     var part = await ReadChunkAsync(table, subject, queryKey, idQuery ?? fullQuery, month, NoWatermark, ct).ConfigureAwait(false);
                     var partIds = EventIds(part, stream.EventIdColumn, subject.Code);
                     ids.UnionWith(partIds);
-                    monthIds.Add((month, partIds));
+                    // ✎ огляд fb14c5c18 LOW: ID у тій самій формі, що в нас (обрізаний до довжини колонки), — інакше задовгий ID
+                    // ніколи не «наш» і щосинку тягнув би повне читання свого місяця.
+                    monthIds.Add((month, [.. partIds.Select(id => Trim(id, CalcSubjectSourceRow.MaxEventIdLength))], part.Truncated));
                     truncated |= part.Truncated;
                 }
             }
@@ -284,7 +286,8 @@ public sealed partial class CalcSubjectSyncHandler(
                 .ToList()
             : [.. intervals];
         var deltaQuery = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
-        var knownEvents = heads.Select(h => h.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sourceIds = monthIds.SelectMany(m => m.Ids).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var movedOut = new List<CalcSubjectRowHead>();
         var byKey = heads.ToDictionary(h => h.RowKey, StringComparer.Ordinal);
         var keysAfter = inRange.Select(h => h.RowKey).ToHashSet(StringComparer.Ordinal);
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -307,8 +310,22 @@ public sealed partial class CalcSubjectSyncHandler(
                     // знаку — хоч би яким старим був її час зміни. Читання обрізане до «зараз + доба», а водяний знак рухається за
                     // прочитаним: подія з майбутнім часом (10.01) і раннім часом зміни (01.12) стає видимою пізніше, коли знак уже
                     // пройшов її зміну, — і загубилась би.
-                    newOnly = useModified && monthIds.Any(m => m.Month.FromUtc < chunk.ToUtc && chunk.FromUtc < m.Month.ToUtc
-                                                              && m.Ids.Any(id => !knownEvents.Contains(id)));
+                    // ✎ огляд fb14c5c18 MED: «наша» — подія з нашим рядком САМЕ в цьому шматку: відома подія, що переїхала сюди з
+                    // іншого місяця (зокрема з-за межі «зараз + доба»), теж читається без знаку.
+                    var months = monthIds.Where(m => m.Month.FromUtc < chunk.ToUtc && chunk.FromUtc < m.Month.ToUtc).ToList();
+                    var chunkIds = months.SelectMany(m => m.Ids).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var here = heads.Where(h => chunk.Contains(h.SourceTime)).ToList();
+                    var hereEvents = here.Select(h => h.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    newOnly = useModified && chunkIds.Any(id => !hereEvents.Contains(id));
+
+                    // ✎ огляд fb14c5c18 MED: наш рядок, чия подія є в джерелі, але вже НЕ в цьому місяці, — переїхав: старий слот
+                    // видаляється з останнім шматком (якщо його ключ не прочитано знову). Зникла звідусіль подія — справа звірки
+                    // (з її запобіжниками); обрізаний перелік ID місяця — нічого не видаляє.
+                    if (months.Count > 0 && !months.Any(m => m.Truncated))
+                    {
+                        movedOut.AddRange(here.Where(h => !chunkIds.Contains(h.EventId) && sourceIds.Contains(h.EventId)));
+                    }
+
                     await PauseAsync(reads++, ct).ConfigureAwait(false);
                     result = await ReadChunkAsync(
                         table, subject, queryKey, newOnly ? fullQuery : deltaQuery, chunk, useModified && !newOnly ? deltaMark : NoWatermark, ct)
@@ -359,13 +376,16 @@ public sealed partial class CalcSubjectSyncHandler(
                     .ToList();
 
             // Видалення ID-звірки — з останнім шматком: рядок, що переїхав в інший місяць, не видаляється (його прочитано).
-            var deletes = (last ? reconcile.DeleteKeys : [])
+            var deletes = (last ? reconcile.DeleteKeys.Concat(movedOut.Where(h => !approved.Contains(h.PeriodKey)).Select(h => h.RowKey)) : [])
                 .Concat(stale.Where(h => !approved.Contains(h.PeriodKey)).Select(h => h.RowKey))
                 .Where(k => !seenKeys.Contains(k) && !gone.Contains(k))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             gone.UnionWith(deletes);
-            var conflicts = (last ? reconcile.Conflicts : [])
+            var conflicts = (last
+                    ? reconcile.Conflicts.Concat(movedOut.Where(h => approved.Contains(h.PeriodKey) && !seenKeys.Contains(h.RowKey))
+                        .Select(h => new CalcSubjectSyncConflict(h.RowKey, h.PeriodKey, SyncPlan.MissingAfterApprovalReason)))
+                    : [])
                 .Concat(delta.Conflicts)
                 .Concat(stale.Where(h => approved.Contains(h.PeriodKey))
                     .Select(h => new CalcSubjectSyncConflict(h.RowKey, h.PeriodKey, SyncPlan.MissingAfterApprovalReason)))
