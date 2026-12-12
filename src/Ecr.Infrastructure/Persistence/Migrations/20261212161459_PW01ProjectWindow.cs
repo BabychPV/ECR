@@ -252,14 +252,21 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 .Annotation("Relational:DefaultConstraintName", "DF_Project_YearGrace");
 
             // Назад — чинне число: своє, інакше системне типове (те, що проєкт успадковував), інакше 45.
+            // ⚠ sys_ecr.SystemSetting створюють Sql-скрипти, не EF: у базі лише з міграцій (тести міграцій) таблиці немає —
+            // тоді системного числа теж немає, і береться 45.
             migrationBuilder.Sql(
                 """
-                EXEC(N'UPDATE doc.Project
-                          SET YearGraceOffsetDays = COALESCE(
-                                  WindowOffsetDays,
-                                  (SELECT TRY_CONVERT(int, s.Value) FROM sys_ecr.SystemSetting AS s
-                                    WHERE s.[Key] = N''Projects.WindowOffsetDays''),
-                                  45);');
+                DECLARE @systemOffset int = NULL;
+                IF OBJECT_ID(N'sys_ecr.SystemSetting', N'U') IS NOT NULL
+                    EXEC sp_executesql
+                        N'SELECT @value = TRY_CONVERT(int, s.Value) FROM sys_ecr.SystemSetting AS s
+                           WHERE s.[Key] = N''Projects.WindowOffsetDays'';',
+                        N'@value int OUTPUT',
+                        @value = @systemOffset OUTPUT;
+                EXEC sp_executesql
+                    N'UPDATE doc.Project SET YearGraceOffsetDays = COALESCE(WindowOffsetDays, @systemOffset, 45);',
+                    N'@systemOffset int',
+                    @systemOffset = @systemOffset;
                 """);
 
             migrationBuilder.DropColumn(
