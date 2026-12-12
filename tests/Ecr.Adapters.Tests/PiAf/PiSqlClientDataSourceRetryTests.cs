@@ -118,7 +118,10 @@ public sealed class PiSqlClientDataSourceRetryTests
         store.FindDataSourceAsync(1, Arg.Any<CancellationToken>()).Returns(dataSource);
         secrets.Find("Q251.Secret").Returns((string?)null);
 
-        var sut = new PiSqlClientDataSource(store, secrets);
+        // SRC-1: неіснуючий драйвер дозволено білим списком конфігурації — інакше адаптер відмовив би ДО ODBC, і тест не
+        // бачив би справжньої відмови менеджера драйверів.
+        var sut = new PiSqlClientDataSource(
+            store, secrets, options: new PiSqlClientOptions(null) { AllowedDrivers = ["Ecr-Q251-Неіснуючий-Драйвер"] });
 
         var stopwatch = Stopwatch.StartNew();
 

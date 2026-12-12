@@ -277,6 +277,7 @@ public sealed class DataSourceEndpointPolicyTests
     public void CheckSqlServerAddress_FileDsnUnc_Відмова(string address)
         => Assert.Equal(EndpointVerdict.Malformed, DataSourceEndpointPolicy.CheckSqlServerAddress(address));
 
+    // ⚠ Лише правила хоста й файлових ключів; білий список драйвера/DSN (SRC-1) — CheckPiSqlClientConnectionString.
     [Theory]
     [InlineData("Driver={PI SQL Client};Server=af.corp.local;Integrated Security=SSPI")]
     [InlineData("DSN=PiSqlEcr")]

@@ -39,6 +39,32 @@ public sealed class PiSqlClientAddressPolicyTests
         Assert.DoesNotContain("169.254", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// SRC-1: рядок, збережений ДО білого списку драйверів, адаптер не передає менеджеру драйверів ODBC — інакше
+    /// <c>Driver={SQL Server};…;Trusted_Connection=Yes</c> читав би базу ECR службовим обліковим записом. Відмова — до
+    /// з'єднання, окремим ключем, що каже адміністратору виправити поле Endpoint.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Без фіксу неіснуючий драйвер і DSN доходять до <c>OdbcConnection.OpenAsync</c> (IM002) і падають іншим кодом.
+    /// </remarks>
+    [Theory]
+    [InlineData("Driver={ECR-SRC1-Немає-Драйвера};Server=ecr-sql.invalid;Database=ECR;Trusted_Connection=Yes")]
+    [InlineData("DSN=EcrSrc1NoSuchDsn")]
+    [InlineData("Driver={SQL Server};Server=ecr-sql.invalid;Database=ECR;Trusted_Connection=Yes")]
+    [InlineData("Driver={PI SQL Client};Server=af.invalid;Dri ver={SQL Server}")]
+    public async Task Чужий_драйвер_чи_DSN_збереженого_джерела_відмова_до_з_єднання(string endpoint)
+    {
+        var adapter = new PiSqlClientDataSource(StoreWith(endpoint), Substitute.For<ISecretProvider>());
+
+        var error = await Assert.ThrowsAsync<SourceNotConfiguredException>(
+            () => adapter.DiscoverAsync(1, CancellationToken.None));
+
+        Assert.Equal("ECR-INT-0503", error.ErrorCode);
+        Assert.Equal("err.ECR-INT-0503.endpointDriverNotAllowed", error.Details!["messageKey"]);
+        Assert.Equal("PIAF", error.Details["dataSource"]);
+        Assert.DoesNotContain("ecr-sql", error.Message, StringComparison.Ordinal);
+    }
+
     private static ICollectionStore StoreWith(string endpoint)
     {
         var store = Substitute.For<ICollectionStore>();

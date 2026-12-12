@@ -77,7 +77,14 @@ builder.Services.AddPiAfAdapters(
         Enum.TryParse<Ecr.Adapters.PiAf.PiSqlClientTimestampZone>(
             builder.Configuration[Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey], ignoreCase: true, out var piSqlZone)
             ? piSqlZone
-            : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal));
+            : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal)
+    {
+        // SRC-1: білий список драйвера/DSN ODBC — той самий розбір, що й при збереженні джерела (EndpointNetwork).
+        AllowedDrivers = Ecr.Infrastructure.Integration.EndpointNetwork.List(
+            builder.Configuration, Ecr.Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDriversKey),
+        AllowedDsns = Ecr.Infrastructure.Integration.EndpointNetwork.List(
+            builder.Configuration, Ecr.Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDsnsKey),
+    });
 // ⚠ Окремим викликом, а не всередині AddPiAfAdapters: SQL-джерело (FLERT,
 // ФВ-11.8) — не PI, і зібрати їх в одну реєстрацію означало б повторити в
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало

@@ -35,6 +35,15 @@ public sealed record PiSqlClientOptions(
     /// </summary>
     public TimeZoneInfo? ClientZone { get; init; }
 
+    /// <summary>
+    /// SRC-1: <c>PiSqlClient:AllowedDrivers</c> — імена драйверів ODBC, дозволені ПОНАД <c>PI SQL Client</c>; за
+    /// замовчуванням порожньо. Той самий перелік читає збереження джерела (<c>IEndpointNetwork</c>).
+    /// </summary>
+    public IReadOnlyList<string> AllowedDrivers { get; init; } = [];
+
+    /// <summary>SRC-1: <c>PiSqlClient:AllowedDsns</c> — дозволені системні DSN; за замовчуванням порожньо (<c>DSN=</c> заборонено).</summary>
+    public IReadOnlyList<string> AllowedDsns { get; init; } = [];
+
     /// <summary>Ключ конфігурації тайм-ауту команди.</summary>
     public const string CommandTimeoutSecondsKey = "PiSqlClient:CommandTimeoutSeconds";
 

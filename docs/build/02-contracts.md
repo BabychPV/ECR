@@ -5616,8 +5616,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/collection-runs/{id}` | `Integration.View` | 7 |
 | `GET` | `/api/v1/collection-runs/coverage-events` | `Integration.View` | 7 |
 | `GET` | `/api/v1/data-sources` | `Integration.View` | 7 |
-| `POST` | `/api/v1/data-sources` | `Integration.Manage` | 7 |
-| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/data-sources` | `Integration.Manage` (✎ SRC-1, 12.2026: адреса PiSqlClient — рівно одна ціль ODBC: `Driver={PI SQL Client}` або ім'я з `PiSqlClient:AllowedDrivers`, `DSN=` — лише з `PiSqlClient:AllowedDsns`; заборонені ключі SqlClient і `DBQ`/`DefaultDir` → `422 dataSourceEndpointSqlForbiddenOption`; інший драйвер/DSN → `422 err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed`; те саме при з'єднанні — `503 err.ECR-INT-0503.endpointDriverNotAllowed`) | 7 |
+| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` (правила адреси — як `POST`) | 7 |
 | `DELETE` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
