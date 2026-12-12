@@ -317,11 +317,11 @@ describe('Live status (LIVE-STATUS)', () => {
   });
 
   /*
-   * ✎ fx-livestatus-409 (e2e liveStatus:227, run 49022860603): the transition arrives together with a foreign data change
-   * (A's PATCH right before Submit). The revision of the state the screen now shows must still be recorded, otherwise B's
-   * Reject carries the baseline one and gets 409 approvalStateChanged. Mutation: drop `|| answer.statusChanged === true` → red.
+   * ✎ fx-livestatus-409: BL-1 guard. A transition that arrives together with foreign data is NOT what the approver saw —
+   * the revision stays unacknowledged until the sheet is refreshed (then it is). Mutation: acknowledge on `statusChanged`
+   * while `behind` → red.
    */
-  it('a transition that comes with foreign data still records its revision for the approver', async () => {
+  it('BL-1: a transition that comes with foreign data is not acknowledged until the sheet is refreshed', async () => {
     answers = [{ revision: 'r1', state: 'Draft' }, { revision: 'r2', state: 'Submitted', statusChanged: true, dataChanged: true }];
     mount();
     await tick(10);
@@ -330,7 +330,7 @@ describe('Live status (LIVE-STATUS)', () => {
     sheetState = 'Submitted';
     await tick(30_100);
 
-    expect(seenApprovalRevision(7, 5, Period, null)).toBe('r2');
+    expect(seenApprovalRevision(7, 5, Period, null)).toBe('r1');
     forgetApprovalRevision(7, 5, Period, null);
   });
 
