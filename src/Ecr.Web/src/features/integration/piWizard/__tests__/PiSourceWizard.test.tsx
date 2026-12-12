@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { SourceEntityStatus } from '@/api/types';
 import { renderWithQuery } from '@/test/render';
 import { PiSourceWizard } from '../PiSourceWizard';
 
@@ -39,7 +41,10 @@ const Registries = [
     id: 5,
     code: 'Flares',
     nameL10n: { en: 'Flares' },
-    fields: [{ id: 51, code: 'Volume', dataType: 'Decimal', nameL10n: { en: 'Volume' }, isRequired: false, isScopeField: false, lookupRegistryDefId: null, unitId: null }],
+    fields: [
+      { id: 51, code: 'Volume', dataType: 'Decimal', nameL10n: { en: 'Volume' }, isRequired: false, isScopeField: false, lookupRegistryDefId: null, unitId: null },
+      { id: 52, code: 'Started', dataType: 'DateTime', nameL10n: { en: 'Started' }, isRequired: false, isScopeField: false, lookupRegistryDefId: null, unitId: null },
+    ],
     isHierarchical: false,
     isTemporal: false,
     sourceKind: 'External',
@@ -118,6 +123,41 @@ async function found(selector: string): Promise<HTMLElement> {
 
 function next(): HTMLElement {
   return document.querySelector<HTMLElement>('[data-wizard-next]') as HTMLElement;
+}
+
+/** Підмінити окремі відповіді поверх `stub()`: `null` — віддати базовій заглушці. */
+function override(handler: (path: string, method: string) => Response | null): void {
+  const base = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = init?.method ?? 'GET';
+      const answer = handler(url.pathname, method);
+      if (answer === null) return base(input, init);
+      calls.push({ method, path: url.pathname, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
+      return answer;
+    }),
+  );
+}
+
+/** Кроки 1–3 до розкладу; `destination` — що зробити на кроці 3. */
+async function toSchedule(destination: () => Promise<void>): Promise<void> {
+  fireEvent.click(await found('[data-wizard-item="FlareEventFull_Manual_V"]'));
+  await waitFor(() => expect(next()).toHaveProperty('disabled', false));
+  fireEvent.click(next());
+  await waitFor(() => expect(document.querySelector('[data-wizard-chosen-count="4"]')).not.toBeNull());
+  fireEvent.click(next());
+  await destination();
+  await waitFor(() => expect(next()).toHaveProperty('disabled', false));
+  fireEvent.click(next());
+  await found('[data-wizard-schedule]');
+}
+
+function writesOf(): string[] {
+  return calls
+    .filter((call) => call.method !== 'GET' && !call.path.endsWith('/objects/preview'))
+    .map((call) => `${call.method} ${call.path}`);
 }
 
 describe('PI wizard — AC-0 людини', () => {
@@ -293,5 +333,125 @@ describe('PI wizard — AC-0 людини', () => {
     await found('[data-wizard-destination="Registry"]');
     expect(document.querySelector('[data-wizard-dest-card="Calc"]')).toHaveProperty('disabled', true);
     expect(document.querySelector('[data-wizard-dest-no-right]')).not.toBeNull();
+  });
+
+  it('довідник: відмова другого мапінгу — повтор доробляє лише його, прив\'язку й перший мапінг не повторює', async () => {
+    stub();
+    let failSecond = true;
+    let maps = 0;
+    override((path, method) => {
+      if (path !== '/api/v1/entity-field-maps' || method !== 'POST') return null;
+      maps += 1;
+      if (maps === 2 && failSecond) {
+        failSecond = false;
+        return json({ status: 500, errorCode: 'ECR-SYS-0500', title: 'boom' }, 500);
+      }
+      return json({ id: maps }, 201);
+    });
+    const onCreated = vi.fn();
+    renderWithQuery(
+      <PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} onClose={() => undefined} onCreated={onCreated} />,
+    );
+    await toSchedule(async () => {
+      fireEvent.click(await found('[data-wizard-dest-card="Registry"]'));
+      await pickOption(/piWizard\.registry(?![A-Za-z])/, 'Flares');
+      await pickOption(/piWizard\.fieldFor \(column=StartTime\)/, /^Started/);
+      await pickOption(/piWizard\.fieldFor \(column=EndTime\)/, /^Volume/);
+    });
+
+    fireEvent.click(next());
+    await waitFor(() => expect(maps).toBe(2));
+    await waitFor(() => expect(next().hasAttribute('data-loading')).toBe(false));
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.click(next());
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(77));
+    expect(writesOf()).toEqual([
+      'POST /api/v1/sources',
+      'PUT /api/v1/sources/77/columns',
+      'PUT /api/v1/sources/77/registry',
+      'POST /api/v1/entity-field-maps',
+      'POST /api/v1/entity-field-maps',
+      'POST /api/v1/entity-field-maps',
+      'POST /api/v1/collection-schedules',
+    ]);
+    const mapped = calls.filter((call) => call.path === '/api/v1/entity-field-maps').map((call) => (call.body as { sourceField: string }).sourceField);
+    expect(mapped).toEqual(['StartTime', 'EndTime', 'EndTime']);
+  });
+
+  it('пробне читання і «Create» не йдуть разом: поки читання триває, «Create» вимкнено, сутність — одна', async () => {
+    stub();
+    let release: (() => void) | null = null;
+    const base = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://localhost');
+        if (url.pathname === '/api/v1/sources/77/dry-run') {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return base(input, init);
+      }),
+    );
+    renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} presetStream={9} onClose={() => undefined} />);
+    await toSchedule(async () => {
+      await found('[data-wizard-destination="Calc"]');
+    });
+
+    fireEvent.click(await found('[data-wizard-test-read-run]'));
+    await waitFor(() => expect(release).not.toBeNull());
+    await waitFor(() => expect(next()).toHaveProperty('disabled', true));
+    fireEvent.click(next());
+    expect(calls.filter((call) => call.method === 'POST' && call.path === '/api/v1/sources')).toHaveLength(1);
+
+    (release as unknown as () => void)();
+    await found('[data-wizard-test-read-month="2026-11"]');
+    await waitFor(() => expect(next()).toHaveProperty('disabled', false));
+    fireEvent.click(next());
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/collection-schedules')).toBe(true));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === '/api/v1/sources')).toHaveLength(1);
+  });
+
+  it('сутність уже є (409 sourceEntityDuplicate): зрозуміле пояснення й посилання на неї', async () => {
+    stub();
+    override((path, method) =>
+      path === '/api/v1/sources' && method === 'POST'
+        ? json({ status: 409, errorCode: 'ECR-INT-0409', messageKey: 'err.ECR-INT-0409.sourceEntityDuplicate' }, 409)
+        : null,
+    );
+    const existing = [{ id: 41, code: 'FlareEventFull_Manual_V', dataSourceId: 3 }] as unknown as SourceEntityStatus[];
+    renderWithQuery(
+      <MemoryRouter>
+        <PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={existing} presetStream={9} onClose={() => undefined} />
+      </MemoryRouter>,
+    );
+    await toSchedule(async () => {
+      await found('[data-wizard-destination="Calc"]');
+    });
+    fireEvent.click(next());
+
+    const link = await found('[data-wizard-entity-exists-link]');
+    expect(link.getAttribute('href')).toBe('/admin/sources?entity=41');
+    expect(document.querySelector('[data-wizard-entity-exists]')?.textContent).toContain('piWizard.entityExistsHint');
+  });
+
+  it('закриття після заведеної сутності: питає й каже, що сутність лишається', async () => {
+    stub();
+    const onClose = vi.fn();
+    renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} presetStream={9} onClose={onClose} />);
+    await toSchedule(async () => {
+      await found('[data-wizard-destination="Calc"]');
+    });
+    fireEvent.click(await found('[data-wizard-test-read-run]'));
+    await found('[data-wizard-test-read-month="2026-11"]');
+
+    fireEvent.keyDown(document.querySelector('[data-pi-wizard]') as HTMLElement, { key: 'Escape' });
+    const confirm = await found('[data-wizard-close-leave]');
+    expect(screen.getByText(/piWizard\.closeEntityStays/)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

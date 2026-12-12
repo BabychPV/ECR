@@ -70,7 +70,19 @@ export function lookbackDaysFrom(fromIso: string | null, now: Date = new Date())
   if (Number.isNaN(from.getTime())) return null;
   const days = Math.ceil((now.getTime() - from.getTime()) / 86_400_000);
 
-  return Math.min(366, Math.max(1, days));
+  return Math.min(MaxLookbackDays, Math.max(1, days));
+}
+
+/** Стеля глибини розкладу на сервері (`lookbackDays` 1–366). */
+export const MaxLookbackDays = 366;
+
+/** «Історія з» глибша за стелю розкладу: розклад читатиме лише останні 366 днів — це показується, не мовчки. */
+export function lookbackCapped(fromIso: string | null, now: Date = new Date()): boolean {
+  if (fromIso === null || fromIso.length === 0) return false;
+  const from = new Date(`${fromIso}T00:00:00Z`);
+  if (Number.isNaN(from.getTime())) return false;
+
+  return Math.ceil((now.getTime() - from.getTime()) / 86_400_000) > MaxLookbackDays;
 }
 
 /** Вид сутності для обраної позиції каталогу. */

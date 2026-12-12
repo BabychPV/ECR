@@ -135,7 +135,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.inputsFrom', N'en', N'From', 1),
     (N'piWizard.inputsTemplate', N'en', N'PI template', 1),
     (N'piWizard.addInput', N'en', N'+ Add input from PI', 1),
-    (N'piWizard.addInputHint', N'en', N'opens the same wizard, step 3 preset to this stream', 1),
+    (N'piWizard.addInputHint', N'en', N'opens the same wizard, step 3 preset to this stream; the new input replaces the stream''s current input', 1),
     (N'sources.cards.edit', N'en', N'Edit connection', 1),
     (N'sources.cards.empty', N'en', N'Nothing is read from this connection yet.', 1),
     (N'sources.cards.emptyPi', N'en', N'Nothing is read from this connection yet. Press "+ Add PI data" to choose a view or template.', 1),
@@ -171,7 +171,15 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.testReadMeta', N'en', N'read in {ms} ms · months by site time zone {zone}', 1),
     (N'piWizard.sourceLocked', N'en', N'The test read already created the entity for this PI object. To pick another object, close the wizard and start again.', 1),
     (N'piWizard.sourceBusy', N'en', N'Source busy, try again in a moment', 1),
-    (N'piWizard.noStreamRight', N'en', N'Linking to an external calculation stream needs the Integration.Manage and Calculation.ManageSourceBinding rights.', 1)
+    (N'piWizard.noStreamRight', N'en', N'Linking to an external calculation stream needs the Integration.Manage and Calculation.ManageSourceBinding rights.', 1),
+    (N'piWizard.entityExists', N'en', N'This PI object is already collected in this connection', 1),
+    (N'piWizard.entityExistsHint', N'en', N'A collection entity {name} already exists here (perhaps left from an earlier wizard run). Open it to finish its setup instead of creating a second one.', 1),
+    (N'piWizard.entityExistsOpen', N'en', N'Open the existing entity', 1),
+    (N'piWizard.closeTitle', N'en', N'Close the wizard?', 1),
+    (N'piWizard.closeEntityStays', N'en', N'The collection entity {name} has already been created and stays in the connection. You can finish its setup later from the Sources page.', 1),
+    (N'piWizard.closeStay', N'en', N'Keep editing', 1),
+    (N'piWizard.closeLeave', N'en', N'Close', 1),
+    (N'piWizard.lookbackCapped', N'en', N'The schedule reads at most the last {days} days; earlier months are not read by the schedule.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -445,8 +453,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piWizard.inputsTemplate', N'kz', N'PI үлгісі'),
     (N'piWizard.addInput', N'ru', N'+ Добавить вход из PI'),
     (N'piWizard.addInput', N'kz', N'+ PI-дан кіріс қосу'),
-    (N'piWizard.addInputHint', N'ru', N'открывает тот же мастер, шаг 3 — уже на этом потоке'),
-    (N'piWizard.addInputHint', N'kz', N'сол шеберді ашады, 3-қадам осы ағынға алдын ала бапталған'),
+    (N'piWizard.addInputHint', N'ru', N'открывает тот же мастер, шаг 3 — уже на этом потоке; новый вход заменяет текущий вход потока'),
+    (N'piWizard.addInputHint', N'kz', N'сол шеберді ашады, 3-қадам осы ағынға алдын ала бапталған; жаңа кіріс ағынның ағымдағы кірісін ауыстырады'),
     (N'sources.cards.edit', N'ru', N'Изменить соединение'),
     (N'sources.cards.edit', N'kz', N'Қосылымды өзгерту'),
     (N'sources.cards.empty', N'ru', N'Из этого соединения пока ничего не читается.'),
@@ -518,7 +526,23 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piWizard.sourceBusy', N'ru', N'Источник занят, повторите через минуту'),
     (N'piWizard.sourceBusy', N'kz', N'Дереккөз бос емес, сәлден кейін қайталаңыз'),
     (N'piWizard.noStreamRight', N'ru', N'Привязка к потоку внешнего расчёта требует прав Integration.Manage и Calculation.ManageSourceBinding.'),
-    (N'piWizard.noStreamRight', N'kz', N'Сыртқы есеп ағынына байлау үшін Integration.Manage және Calculation.ManageSourceBinding құқықтары қажет.')
+    (N'piWizard.noStreamRight', N'kz', N'Сыртқы есеп ағынына байлау үшін Integration.Manage және Calculation.ManageSourceBinding құқықтары қажет.'),
+    (N'piWizard.entityExists', N'ru', N'Этот объект PI уже собирается в этом подключении'),
+    (N'piWizard.entityExists', N'kz', N'Бұл PI нысаны осы қосылымда жиналып жатыр'),
+    (N'piWizard.entityExistsHint', N'ru', N'Сущность сбора {name} здесь уже есть (возможно, осталась от прошлого запуска мастера). Откройте её и завершите настройку вместо создания второй.'),
+    (N'piWizard.entityExistsHint', N'kz', N'{name} жинау нысаны мұнда бар (бұрынғы шебер іске қосылуынан қалуы мүмкін). Екіншісін жасаудың орнына оны ашып, баптауды аяқтаңыз.'),
+    (N'piWizard.entityExistsOpen', N'ru', N'Открыть существующую сущность'),
+    (N'piWizard.entityExistsOpen', N'kz', N'Бар нысанды ашу'),
+    (N'piWizard.closeTitle', N'ru', N'Закрыть мастер?'),
+    (N'piWizard.closeTitle', N'kz', N'Шеберді жабу керек пе?'),
+    (N'piWizard.closeEntityStays', N'ru', N'Сущность сбора {name} уже создана и останется в подключении. Завершить настройку можно позже на странице «Источники».'),
+    (N'piWizard.closeEntityStays', N'kz', N'{name} жинау нысаны жасалды және қосылымда қалады. Баптауды кейін «Көздер» бетінде аяқтауға болады.'),
+    (N'piWizard.closeStay', N'ru', N'Продолжить'),
+    (N'piWizard.closeStay', N'kz', N'Жалғастыру'),
+    (N'piWizard.closeLeave', N'ru', N'Закрыть'),
+    (N'piWizard.closeLeave', N'kz', N'Жабу'),
+    (N'piWizard.lookbackCapped', N'ru', N'Расписание читает не более последних {days} дней; более ранние месяцы расписание не читает.'),
+    (N'piWizard.lookbackCapped', N'kz', N'Кесте соңғы {days} күннен артық оқымайды; ертерек айларды кесте оқымайды.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

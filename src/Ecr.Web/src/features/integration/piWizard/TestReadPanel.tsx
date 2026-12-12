@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -6,7 +6,7 @@ import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { SourceReadError } from './SourceReadError';
 import { dryRunPiSource, type PiDryRun } from '../piWizardApi';
-import { prepareEntity, type EntityInput, type SaveProgress } from './wizardSave';
+import { prepareEntity, type CreateEntity, type EntityInput, type SaveProgress } from './wizardSave';
 
 /** Найбільше місяців за одне пробне читання (стеля сервера — 12). */
 const MaxMonths = 12;
@@ -39,22 +39,34 @@ export function TestReadPanel({
   historyFrom,
   progress,
   onProgress,
+  createEntity,
+  blocked,
+  onPendingChange,
 }: {
   readonly input: EntityInput;
   readonly historyFrom: string | null;
   readonly progress: SaveProgress;
   readonly onProgress: (progress: SaveProgress) => void;
+  /** Спільне з «Create» заведення сутності (одна обіцянка на майстер). */
+  readonly createEntity: CreateEntity;
+  /** «Create» іде — читання чекає: обидва заводять ту саму сутність. */
+  readonly blocked: boolean;
+  readonly onPendingChange: (pending: boolean) => void;
 }): JSX.Element {
   const range = dryRunMonths(historyFrom);
   const read = useMutation({
     meta: { handled: true },
     mutationFn: async (): Promise<PiDryRun> => {
-      const entityId = await prepareEntity(input, progress, onProgress);
+      const entityId = await prepareEntity(input, progress, onProgress, createEntity);
 
       return dryRunPiSource(entityId, range);
     },
   });
   const loading = usePendingLoading(read.isPending);
+  useEffect(() => {
+    onPendingChange(read.isPending);
+  }, [read.isPending, onPendingChange]);
+  useEffect(() => () => onPendingChange(false), [onPendingChange]);
 
   return (
     <Stack gap="xs" data-wizard-test-read-panel="">
@@ -63,8 +75,9 @@ export function TestReadPanel({
           size="xs"
           variant="default"
           loading={loading}
+          disabled={blocked}
           onClick={() => {
-            if (!read.isPending) read.mutate();
+            if (!read.isPending && !blocked) read.mutate();
           }}
           data-wizard-test-read-run=""
         >

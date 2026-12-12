@@ -3,7 +3,7 @@ import { Paper, Select, SimpleGrid, Stack, Table, Text, Title } from '@mantine/c
 import { DateInput } from '@/shared/dates/DateInputWithStyles';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
-import type { ReadEvery } from './wizardModel';
+import { lookbackCapped, MaxLookbackDays, type ReadEvery } from './wizardModel';
 
 /** Вибір кроку 4. */
 export interface ScheduleState {
@@ -77,6 +77,11 @@ export function StepSchedule({
                     onChange={(next) => onState({ ...state, historyFrom: formatDateOnly(next) ?? state.historyFrom })}
                     data-wizard-history-from=""
                   />
+                  {state.every !== 'Manual' && lookbackCapped(state.historyFrom) && (
+                    <Text size="xs" c="statusWarning" mt="xs" data-wizard-lookback-capped="">
+                      {t('piWizard.lookbackCapped', { days: String(MaxLookbackDays) })}
+                    </Text>
+                  )}
                 </Table.Td>
               </Table.Tr>
               <Table.Tr>

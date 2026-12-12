@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState, type JSX } from 'react';
-import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Alert, Anchor, Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { EcrApiError } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
+import { streamKeys } from '@/features/calcSubjects/api';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -16,7 +19,14 @@ import { defaultSchedule, StepSchedule, type ScheduleState } from './StepSchedul
 import { StepSource } from './StepSource';
 import { TestReadPanel } from './TestReadPanel';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
-import { NoProgress, saveWizard, type SaveProgress } from './wizardSave';
+import { createWizardEntity, NoProgress, saveWizard, type SaveProgress } from './wizardSave';
+
+/** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
+const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
+
+function isEntityDuplicate(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === EntityDuplicateKey;
+}
 
 /** Кроки майстра (макет 11.12: екрани 2–5). */
 const StepCount = 4;
@@ -79,17 +89,38 @@ export function PiSourceWizard({
     });
   }, []);
 
+  // ОДНЕ заведення сутності на майстер: «Create» і «Read months» беруть ту саму обіцянку — другого `POST /sources` (і
+  // `409 sourceEntityDuplicate`) не буде, навіть якщо обидві дії стартували разом. Відмова звільняє місце для повтору.
+  const entityPromise = useRef<Promise<number> | null>(null);
+  const createEntity = useCallback((): Promise<number> => {
+    if (picked === null) return Promise.reject(new Error('wizard incomplete'));
+    entityPromise.current ??= createWizardEntity({ dataSourceId, picked }).catch((error: unknown) => {
+      entityPromise.current = null;
+      throw error;
+    });
+
+    return entityPromise.current;
+  }, [dataSourceId, picked]);
+  const [readPending, setReadPending] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+
   const save = useMutation({
     meta: { handled: true },
     mutationFn: () => {
       if (picked === null || columns === null) throw new Error('wizard incomplete');
 
-      return saveWizard({ dataSourceId, picked, columns, destination, schedule }, progress, setProgress);
+      return saveWizard({ dataSourceId, picked, columns, destination, schedule }, progress, setProgress, createEntity);
     },
     onSuccess: (entityId) => {
       void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
       void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
       void queryClient.invalidateQueries({ queryKey: ['collection-schedules'] });
+      void queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
+      if (destination.kind === 'Calc' && destination.calcSubjectId !== null) {
+        // Екран 7 показує входи потоку з `pipeline`/`stream` — без цього там до 5 хв висів би попередній вхід.
+        void queryClient.invalidateQueries({ queryKey: streamKeys.pipeline(destination.calcSubjectId) });
+        void queryClient.invalidateQueries({ queryKey: streamKeys.stream(destination.calcSubjectId) });
+      }
       notifications.show({
         title: t('piWizard.created'),
         message: t('piWizard.createdNext', { name: picked?.code ?? '' }),
@@ -100,6 +131,12 @@ export function PiSourceWizard({
     },
   });
   const saveLoading = usePendingLoading(save.isPending);
+  // Сутність уже заведена (пробним читанням чи невдалим «Create»), а майстер не завершено: закриття її не прибирає.
+  const requestClose = (): void => {
+    if (progress.entityId !== null && !save.isSuccess) setConfirmClose(true);
+    else onClose();
+  };
+  const duplicate = isEntityDuplicate(save.error) ? existing.find((entity) => entity.code === picked?.code) : undefined;
 
   const sourceLocked = step === 1 && progress.entityId !== null;
   const problems = picked === null || columns === null ? [] : columnProblems(picked, columns);
@@ -118,7 +155,7 @@ export function PiSourceWizard({
   return (
     <Modal
       opened
-      onClose={onClose}
+      onClose={requestClose}
       title={<Text fw={500} size="lg">{title}</Text>}
       size="min(1280px, 96vw)"
       closeOnClickOutside={false}
@@ -152,17 +189,37 @@ export function PiSourceWizard({
                   historyFrom={schedule.historyFrom}
                   progress={progress}
                   onProgress={setProgress}
+                  createEntity={createEntity}
+                  blocked={save.isPending}
+                  onPendingChange={setReadPending}
                 />
               }
             />
           )}
         </Box>
 
-        {save.error !== null && <ErrorAlert error={save.error} />}
+        {save.error !== null &&
+          (isEntityDuplicate(save.error) ? (
+            <Alert color="statusWarning" variant="light" title={t('piWizard.entityExists')} data-wizard-entity-exists="">
+              <Stack gap="xs">
+                <Text size="sm">{t('piWizard.entityExistsHint', { name: picked?.code ?? '' })}</Text>
+                <Anchor
+                  component={Link}
+                  to={duplicate === undefined ? '/admin/sources' : `/admin/sources?entity=${String(duplicate.id)}`}
+                  size="sm"
+                  data-wizard-entity-exists-link=""
+                >
+                  {t('piWizard.entityExistsOpen')}
+                </Anchor>
+              </Stack>
+            </Alert>
+          ) : (
+            <ErrorAlert error={save.error} />
+          ))}
 
         <Group justify="flex-end" gap="xs">
           {step === 0 ? (
-            <Button variant="default" onClick={onClose} data-wizard-cancel="">
+            <Button variant="default" onClick={requestClose} data-wizard-cancel="">
               {t('common.cancel')}
             </Button>
           ) : (
@@ -179,7 +236,8 @@ export function PiSourceWizard({
             </Hint>
           )}
           <Button
-            disabled={!canNext}
+            // Пробне читання ще йде — «Create» чекає: обидва заводять ту саму сутність.
+            disabled={!canNext || (step === StepCount - 1 && readPending)}
             loading={saveLoading}
             onClick={() => {
               if (step < StepCount - 1) {
@@ -194,6 +252,25 @@ export function PiSourceWizard({
           </Button>
         </Group>
       </Stack>
+      <Modal
+        opened={confirmClose}
+        onClose={() => setConfirmClose(false)}
+        title={t('piWizard.closeTitle')}
+        size="sm"
+        data-wizard-close-confirm=""
+      >
+        <Stack gap="md">
+          <Text size="sm">{t('piWizard.closeEntityStays', { name: picked?.code ?? '' })}</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={() => setConfirmClose(false)} data-wizard-close-stay="">
+              {t('piWizard.closeStay')}
+            </Button>
+            <Button onClick={onClose} data-wizard-close-leave="">
+              {t('piWizard.closeLeave')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Modal>
   );
 }
