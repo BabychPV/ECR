@@ -3927,7 +3927,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'integrationAudit.scheduleDependencyCleared', N'en', N'Dependency of collection schedule {id} cleared: schedule {deleted} of entity "{entity}" was deleted.', 1),
     -- COLL:p3-audit-key ── кінець секції ──
     -- COLL:stale-ui ── банер "результати застаріли" у картці документа; ru/kz — порцією COLL:stale-ui нижче ──
-    (N'document.staleResults.title', N'en', N'Calculation results are out of date', 1),
     (N'document.staleResults.hint', N'en', N'Input data was changed after the last calculation. Recalculate to refresh the results.', 1),
     (N'document.staleResults.hintSince', N'en', N'Input data was changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),

@@ -1,4 +1,4 @@
-import type { ValidationRuleDto, ValidationSeverity } from '@/api/types';
+import type { ValidationSeverity } from '@/api/types';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
@@ -41,20 +41,6 @@ export function emptyValidationRuleDraft(): ValidationRuleDraft {
     columnDefId: null,
     isActive: true,
     isNew: true,
-  };
-}
-
-/** Чернетка з наявного правила — для правки. */
-export function validationRuleDraftOf(rule: ValidationRuleDto): ValidationRuleDraft {
-  return {
-    code: rule.code,
-    severity: rule.severity,
-    scope: rule.scope,
-    expression: rule.expression,
-    messageL10n: { ...(rule.messageL10n.values ?? {}) },
-    columnDefId: rule.columnDefId,
-    isActive: rule.isActive,
-    isNew: false,
   };
 }
 

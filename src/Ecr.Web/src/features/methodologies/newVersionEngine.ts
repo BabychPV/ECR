@@ -23,11 +23,6 @@ export function scriptVersions<T extends VersionFacts>(versions: readonly T[]): 
   return versions.filter((version) => opensScriptEditor(version));
 }
 
-/** Версії формульного рушія (поле `engine` відсутнє у версій до MS — це теж формули). */
-export function formulaVersions<T extends VersionFacts>(versions: readonly T[]): T[] {
-  return versions.filter((version) => !opensScriptEditor(version));
-}
-
 /** Сьогоднішня дата `YYYY-MM-DD` за місцевим часом — у тій самій формі, що `effectiveFrom` контракту. */
 export function todayIso(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');

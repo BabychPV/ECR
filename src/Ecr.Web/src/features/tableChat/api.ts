@@ -57,9 +57,6 @@ export const MaxBodyLength = 4000;
 /** Shortest mention query (server: `q` ≥ 2). */
 export const MinMentionQuery = 2;
 
-/** Candidates the server returns at most. */
-export const MaxMentionCandidates = 20;
-
 export interface MessagesQuery {
   readonly before?: number;
   readonly after?: number;
