@@ -301,10 +301,14 @@ public sealed class DocumentSheetCopyHandler(
             : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
         var sheetOfVersion = new Dictionary<int, SheetDef?> { [versionId] = own };
         var periodsOfSheet = new Dictionary<int, (SheetDef Sheet, List<PeriodKey> Periods)>();
+
+        // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць у вікні проєкту перераховується; стан вікна —
+        // чинний, через сховище періодів (той самий, що в кнопки й у задачі).
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
         foreach (var period in project.Periods.OrderBy(p => p.PeriodKeyValue))
         {
             if (period.State == PeriodState.Scheduled
-                || Calculations.RecalculationWritePolicy.Check(period.State, hasSubmittedSheets: false)
+                || Calculations.RecalculationWritePolicy.Check(window, period.State, hasSubmittedSheets: false)
                 != Calculations.RecalculationWriteDenial.None)
             {
                 continue;

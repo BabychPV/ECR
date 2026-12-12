@@ -72,6 +72,12 @@ public static class RecalculationSkips
     /// <summary>Операція журналу: поданий аркуш перераховано після подання (позначка для погоджувача).</summary>
     public const string AuditRecalculatedAfterSubmission = "RecalculatedAfterSubmission";
 
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): операція журналу — чернетку перераховано в
+    /// місяці, закритому для вводу (числа змінилися без правки людини); позначка картки документа.
+    /// </summary>
+    public const string AuditRecalculatedAfterInputClosed = "RecalculatedAfterInputClosed";
+
     /// <summary>Кореляція запису журналу: аркуш документа за період — за нею читається позначка.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>

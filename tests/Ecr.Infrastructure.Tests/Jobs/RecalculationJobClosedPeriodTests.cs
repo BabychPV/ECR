@@ -88,7 +88,7 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
 
         var error = Assert.IsType<BusinessRuleException>(thrown);
         Assert.Equal("ECR-CALC-4221", error.ErrorCode);
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
 
         Assert.Empty(AppliedOrEmpty());
         var error = Assert.IsType<BusinessRuleException>(thrown);
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
     }
 
     /// <remarks>

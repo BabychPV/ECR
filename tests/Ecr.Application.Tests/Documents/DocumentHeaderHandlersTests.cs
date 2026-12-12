@@ -903,6 +903,10 @@ public sealed class DocumentHeaderHandlersTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task PATCH_ставить_повний_перерахунок_на_кожен_відкритий_період_і_лише_на_них()
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        _periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(Ecr.Application.Calculations.RecalculationWindowState.Ended);
+
         // L1-17: витіснення (Exclusive) — лише для власника Calculation.Recalculate.
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = 9 }
@@ -1060,6 +1064,10 @@ public sealed class DocumentHeaderHandlersTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task B35_PATCH_повертає_задачі_лише_відкритих_періодів_і_для_Exclusive()
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        _periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(Ecr.Application.Calculations.RecalculationWindowState.Ended);
+
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = 9 }
                 .Permission("Document.View").Permission("Registry.View")
@@ -1084,6 +1092,32 @@ public sealed class DocumentHeaderHandlersTests
         Assert.Equal(
             [new HeaderRecalculationJobDto("IRecalculationJob#41", 202602),new HeaderRecalculationJobDto("IRecalculationJob#42", 202603)],
             result.RecalculationJobs);
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 2): у відкритому вікні проєкту зміна шапки
+    /// ставить перерахунок і на місяць, ЗАКРИТИЙ для вводу; запланований — ні.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>RecalculationWritePolicy.Check</c> відмовляє за самим <c>Closed</c> — 202601 зникає, червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task PATCH_у_вікні_проєкту_ставить_перерахунок_і_на_закритий_для_вводу_місяць()
+    {
+        AddPeriod(202601, PeriodState.Closed);
+        AddPeriod(202603, PeriodState.Open);
+        AddPeriod(202604, PeriodState.Scheduled);
+
+        var version = await VersionOfAsync([]);
+        Values([], new() { [_area.Id] = new() { ValueString = "Tengiz" } });
+        _jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("IRecalculationJob#51", "IRecalculationJob#52");
+
+        var result = await Patch().HandleAsync(
+            DocumentId, Request(version, new PatchHeaderField("Area", "Tengiz", false)), CancellationToken.None);
+
+        Assert.Equal([202601, 202603], result.RecalculationJobs!.Select(j => j.PeriodKey));
     }
 
     /// <summary>

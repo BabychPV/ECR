@@ -96,8 +96,9 @@ public interface ICalculationTrigger
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, інваріант): автоперерахунок після правки в період, у який людина справді ЗАПИСАЛА.
     /// Правка закомічена ⇒ її дозволено ⇒ перерахунок аркушів правки за цей період дозволено
-    /// (<c>RecalculationWritePolicy.PermitsAfterEdit</c>): відкритий — як <see cref="RequestAfterEditAsync(long, PeriodKey, IReadOnlyCollection{int}?, CancellationToken)"/>;
-    /// закритий — лише аркуші <paramref name="editedSheetDefIds"/> (по задачі на аркуш), інші закриті місяці не чіпаються.
+    /// (<c>RecalculationWritePolicy.Check</c>; ✎ recalc-window: місяць у вікні проєкту, зокрема закритий для вводу, — увесь
+    /// документ за період): відкритий — як <see cref="RequestAfterEditAsync(long, PeriodKey, IReadOnlyCollection{int}?, CancellationToken)"/>;
+    /// закритий поза вікном — лише аркуші <paramref name="editedSheetDefIds"/> (по задачі на аркуш), інші закриті місяці не чіпаються.
     /// </summary>
     /// <param name="documentId">Документ правки.</param>
     /// <param name="periodKey">Період правки (насіння).</param>

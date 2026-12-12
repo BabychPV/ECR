@@ -354,7 +354,7 @@ public sealed partial class RecalculationJob
         IReadOnlySet<int> refused;
         try
         {
-            refused = await RefusedPeriodsAsync(child, ct, annualOnly).ConfigureAwait(false);
+            refused = await RefusedPeriodsAsync(child, ct).ConfigureAwait(false);
         }
         catch (Ecr.Application.Errors.BusinessRuleException archived)
             when (archived.Details is { } details

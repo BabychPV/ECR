@@ -531,11 +531,11 @@ public sealed partial class RecalculationJob(
                 // Обробник документа перевіряє те саме ще й до черги, але це
                 // швидка відмова заради людини (422 замість «jobId, який
                 // нічого не зробить»), а не другий гейт.
-                // ✎ LAND-YEAR B24 (D-NEW-3): закритий якір річної розкладки у відкритому році — НЕ відмова, а прогін лише
-                // не-місячних цілей під агрегатом року (ключ — якір, значення — місяці року); методологій за ним немає.
+                // ✎ recalc-window (план §6 п. 5): виняток «закритий якір — лише не-місячні цілі» (B24) прибрано, словник тепер
+                // завжди порожній; наскрізний параметр лишився до окремого прибирання (борг, без зміни поведінки).
                 var annualOnly = new Dictionary<int, IReadOnlyList<int>>();
                 var awaitingOpen = new HashSet<int>();
-                var refused = await RefusedPeriodsAsync(docRequest, ct, annualOnly, awaitingOpen).ConfigureAwait(false);
+                var refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
 
                 // Названий період, створений наперед (вище), — закритий якір: прогону методологій за ним не буде, а
                 // завершити його означало б зробити порожній прогін актуальним і сховати результати закритого місяця.
@@ -614,9 +614,8 @@ public sealed partial class RecalculationJob(
                     var step = periods[0];
                     if (await ParkCoveredAsync(request, step, ct).ConfigureAwait(false) > 0)
                     {
-                        annualOnly.Clear();
                         awaitingOpen.Clear();
-                        refused = await RefusedPeriodsAsync(docRequest, ct, annualOnly, awaitingOpen).ConfigureAwait(false);
+                        refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
                         periods = await ScopePeriodsAsync(docRequest, refused, ct).ConfigureAwait(false);
                         openPeriods = periods;
                         periods = Planned(periods, chainDecision!);
@@ -959,7 +958,8 @@ public sealed partial class RecalculationJob(
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
                                     var attemptChanges = new SubmittedSheetChanges();
-                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, token).ConfigureAwait(false);
+                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
+                                        .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
                                 },
                                 purgeLater: supersededRuns)
@@ -1706,8 +1706,8 @@ public sealed partial class RecalculationJob(
         }
         catch (Ecr.Application.Errors.BusinessRuleException)
         {
-            // Закритий період (D-468) тощо: прохід лише відмовив би; закритий місяць перераховується лише після Reopen.
-            return RecalculationWriteDenial.PeriodClosed;
+            // Закритий період поза вікном проєкту тощо: прохід лише відмовив би.
+            return RecalculationWriteDenial.WindowClosed;
         }
     }
 
@@ -2223,6 +2223,82 @@ public sealed partial class RecalculationJob(
         return text.Length <= 400 ? text : text[..400];
     }
 
+    /// <summary>Стеля скоупів (аркуш × копія) одного документа за місяць — межа вибірки для позначки закритого вводу.</summary>
+    private const int MaxSheetScopes = 2000;
+
+    /// <summary>
+    /// ✎ recalc-window (план §6 п. 4): аркуші (з копіями) таблиць, у яких фаза формул змінила збережені числа місяця,
+    /// закритого для вводу, — у набір позначок прогону.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Змінені колонки шлях запису віддає за таблицею, без копії аркуша: позначку отримує аркуш таблиці й кожна його
+    /// копія, що має цю таблицю в місяці. Один запит на місяць — і лише для місяця, закритого для вводу.
+    /// </remarks>
+    private async Task NoteInputClosedFormulaChangesAsync(
+        long documentId, int period, HashSet<(int TableDefId, int ColumnDefId)> changed, SubmittedSheetChanges marks,
+        CancellationToken ct)
+    {
+        var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
+        var scopes = await db.TableInstances
+            .AsNoTracking()
+            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period && tableIds.Contains(i.TableDefId))
+            .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
+            .Distinct()
+            .Take(MaxSheetScopes)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var scope in scopes)
+        {
+            marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (план §6 п. 4): записи журналу «перераховано після закриття вводу» — чернеткам (і поверненим на
+    /// доопрацювання), чиї числа прогін змінив у місяці, закритому для вводу. Поданий аркуш має власну позначку (B79),
+    /// затверджений не перераховується — обидва тут відсіюються за станом на момент запису.
+    /// </summary>
+    /// <param name="request">Завдання.</param>
+    /// <param name="changes">Набір позначок прогону.</param>
+    /// <param name="source">Хто записав: <c>run</c> — журнал аркушів прогону; <c>interruptedRun</c> — перерваний прогін.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки записів зроблено.</returns>
+    private async Task<int> InputClosedLogAsync(RecalculationRequest request, SubmittedSheetChanges changes, string source, CancellationToken ct)
+    {
+        if (audit is null || changes.InputClosedCount == 0)
+        {
+            return 0;
+        }
+
+        var written = 0;
+        foreach (var group in changes.InputClosedItems.GroupBy(c => (c.DocumentId, c.PeriodKey)))
+        {
+            var (documentId, periodKey) = group.Key;
+            var decided = (await db.ApprovalStates
+                    .AsNoTracking()
+                    .ExceptWorkflowNone(db)
+                    .Where(a => a.DocumentId == documentId && a.PeriodKey == periodKey
+                                && (a.Status == Domain.Enums.DocumentStatus.Approved
+                                    || a.Status == Domain.Enums.DocumentStatus.Submitted))
+                    .Select(a => new { a.SheetDefId, a.SheetCopyId })
+                    .Take(MaxSheetScopes)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Select(a => (a.SheetDefId, a.SheetCopyId))
+                .ToHashSet();
+
+            written += await SubmittedSheetRecalcLog
+                .WriteAsync(
+                    db, audit, clock, documentId, periodKey,
+                    [.. group.Select(c => (c.SheetDefId, c.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
+                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true)
+                .ConfigureAwait(false);
+        }
+
+        return written;
+    }
+
     /// <summary>✎ Огляд L-4: стеля запису позначок перерваної задачі (<see cref="FlushSubmittedMarksAsync"/>).</summary>
     private static readonly TimeSpan FlushMarksTimeout = TimeSpan.FromSeconds(15);
 
@@ -2251,7 +2327,7 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task FlushSubmittedMarksAsync(RecalculationRequest request, SubmittedSheetChanges changes)
     {
-        if (changes.Count == 0 || audit is null)
+        if ((changes.Count == 0 && changes.InputClosedCount == 0) || audit is null)
         {
             return;
         }
@@ -2259,6 +2335,9 @@ public sealed partial class RecalculationJob(
         using var bounded = new CancellationTokenSource(FlushMarksTimeout);
         try
         {
+            // ✎ recalc-window: і позначки «перераховано після закриття вводу» (чернетки закритого для вводу місяця).
+            await InputClosedLogAsync(request, changes, "interruptedRun", bounded.Token).ConfigureAwait(false);
+
             foreach (var group in changes.Items.GroupBy(c => (c.DocumentId, c.PeriodKey)))
             {
                 await SubmittedSheetRecalcLog
@@ -2411,6 +2490,9 @@ public sealed partial class RecalculationJob(
             }
         }
 
+        // ✎ recalc-window (план §6 п. 4): чернетки, чиї числа прогін змінив у місяці, закритому для вводу.
+        await InputClosedLogAsync(request, changes, "run", ct).ConfigureAwait(false);
+
         if (audit is not null && entries.Count > 0)
         {
             await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
@@ -2507,6 +2589,14 @@ public sealed partial class RecalculationJob(
                 {
                     submittedChanges.Add(request.DocumentId, month, sheetDefId, sheetCopyId: null);
                 }
+            }
+
+            // ✎ recalc-window (план §6 п. 4): місяць закритий для вводу, а формули змінили збережені числа — аркуші змінених
+            // таблиць ідуть у позначку «перераховано після закриття вводу» (подані й затверджені відсіє журнал аркушів).
+            if (changed.Count > 0 && submittedChanges.IsInputClosed(request.DocumentId, period))
+            {
+                await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, changed, submittedChanges, ct)
+                    .ConfigureAwait(false);
             }
         }
 
@@ -3131,15 +3221,18 @@ public sealed partial class RecalculationJob(
         // ⛔ X6-01: стан — ЕФЕКТИВНИЙ (F-08), а не збережений: прогін, що завершується між
         // `ComputedCloseAt` і найближчою годинною задачею станів, інакше перемикав актуальність
         // у вже закритому періоді без погодження S1.
-        var state = (await EffectiveStatesAsync(
+        // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць перемикається, доки відкрите вікно проєкту.
+        var stateRow = (await EffectiveStatesAsync(
                     db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == period), ct)
                 .ConfigureAwait(false))
-            .Select(p => (Domain.Enums.PeriodState?)p.State)
             .FirstOrDefault();
+        var state = stateRow?.State;
+        var window = stateRow?.Window ?? RecalculationWindowState.Open;
 
-        // ⛔ Приймальна 08.11 (i7): закритий місяць перемикається, лише коли ВСІ документи прогону мають діючий виняток
-        // за нього (у скоуп їх допустив `RefusedPeriodsAsync`); документ без винятку — та сама відмова, що й доти.
-        if (state == Domain.Enums.PeriodState.Closed && guards.Count > 0)
+        // ⛔ Приймальна 08.11 (i7): закритий місяць ПОЗА вікном перемикається, лише коли ВСІ документи прогону мають діючий
+        // виняток за нього (у скоуп їх допустив `RefusedPeriodsAsync`); документ без винятку — та сама відмова, що й доти.
+        // У вікні винятки не потрібні — і запиту за ними немає.
+        if (state == Domain.Enums.PeriodState.Closed && window == RecalculationWindowState.Ended && guards.Count > 0)
         {
             var reopened = await ReopenedPeriodsAsync([.. guards.Select(g => g.DocumentId)], period, ct).ConfigureAwait(false);
             state = Domain.Services.DocumentPeriodReopenRule.Apply(
@@ -3148,7 +3241,7 @@ public sealed partial class RecalculationJob(
         }
 
         if (state is { } current
-            && RecalculationWritePolicy.Check(current, false) != RecalculationWriteDenial.None)
+            && RecalculationWritePolicy.Check(window, current, false) != RecalculationWriteDenial.None)
         {
             throw StateChanged(guards.Count > 0 ? guards[0].DocumentId : 0, period, sheetDefId: null);
         }
@@ -3197,6 +3290,7 @@ public sealed partial class RecalculationJob(
     /// <param name="period">Період прогону.</param>
     /// <param name="guards">Аркуші, які прогін перерахував методологіями, за документами.</param>
     /// <param name="changes">Куди скласти змінені подані аркуші.</param>
+    /// <param name="inputClosedFacts">✎ recalc-window: набір прогону з місяцями, закритими для вводу (<see cref="RefusedPeriodsAsync"/>).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <para>
@@ -3218,7 +3312,8 @@ public sealed partial class RecalculationJob(
     /// </para>
     /// </remarks>
     private async Task ResultChangesAsync(
-        long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes, CancellationToken ct)
+        long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes,
+        SubmittedSheetChanges inputClosedFacts, CancellationToken ct)
     {
         var recalculated = guards.Where(g => g.Bindings.Count > 0).ToList();
         if (recalculated.Count == 0)
@@ -3227,22 +3322,34 @@ public sealed partial class RecalculationJob(
         }
 
         var documentIds = recalculated.Select(g => g.DocumentId).Distinct().ToList();
-        var submitted = (await db.ApprovalStates
-                .AsNoTracking()
-                .ExceptWorkflowNone(db) // ✎ B138: версія без погодження «поданих» не має — як у SheetLogAsync
-                .Where(a => documentIds.Contains(a.DocumentId) && a.PeriodKey == period
-                            && a.Status == Domain.Enums.DocumentStatus.Submitted)
-                .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
+
+        // ✎ recalc-window (план §6 п. 4): документи, для яких місяць закритий для вводу (факт зібрав гейт прогону), —
+        // зміна результатів методологій їхніх чернеток дає позначку «перераховано після закриття вводу». Той самий запит
+        // станів, лише з затвердженими (їх позначка не стосується).
+        var inputClosedDocuments = documentIds.Where(d => inputClosedFacts.IsInputClosed(d, period)).ToHashSet();
+        var states = await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db) // ✎ B138: версія без погодження «поданих» не має — як у SheetLogAsync
+            .Where(a => documentIds.Contains(a.DocumentId) && a.PeriodKey == period
+                        && (a.Status == Domain.Enums.DocumentStatus.Submitted
+                            || (inputClosedDocuments.Count > 0 && a.Status == Domain.Enums.DocumentStatus.Approved)))
+            .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var submitted = states
+            .Where(a => a.Status == Domain.Enums.DocumentStatus.Submitted)
             .Select(a => (a.DocumentId, a.SheetDefId, CopyKey: a.SheetCopyId ?? 0L))
             .ToHashSet();
-        if (submitted.Count == 0)
+        var approved = states
+            .Where(a => a.Status == Domain.Enums.DocumentStatus.Approved)
+            .Select(a => (a.DocumentId, a.SheetDefId, CopyKey: a.SheetCopyId ?? 0L))
+            .ToHashSet();
+        if (submitted.Count == 0 && inputClosedDocuments.Count == 0)
         {
             return;
         }
 
-        var submittedDocuments = submitted.Select(s => s.DocumentId).Distinct().ToList();
+        var submittedDocuments = submitted.Select(s => s.DocumentId).Union(inputClosedDocuments).Distinct().ToList();
         var sheetOfInstance = (await db.TableInstances
                 .AsNoTracking()
                 .Where(i => submittedDocuments.Contains(i.DocumentId) && i.PeriodKeyValue == period)
@@ -3265,10 +3372,19 @@ public sealed partial class RecalculationJob(
 
                 foreach (var tableInstanceId in tables)
                 {
-                    if (sheetOfInstance.TryGetValue(tableInstanceId, out var sheet)
-                        && submitted.Contains((guard.DocumentId, sheet.SheetDefId, sheet.SheetCopyId ?? 0L)))
+                    if (!sheetOfInstance.TryGetValue(tableInstanceId, out var sheet))
+                    {
+                        continue;
+                    }
+
+                    var scopeKey = (guard.DocumentId, sheet.SheetDefId, sheet.SheetCopyId ?? 0L);
+                    if (submitted.Contains(scopeKey))
                     {
                         changes.Add(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
+                    }
+                    else if (inputClosedDocuments.Contains(guard.DocumentId) && !approved.Contains(scopeKey))
+                    {
+                        changes.AddInputClosed(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
                     }
                 }
             }
@@ -3328,19 +3444,19 @@ public sealed partial class RecalculationJob(
     /// документа того ж проєкту було б ширше за правило (ФВ-9.17 — про зріз,
     /// а зріз належить аркушу документа).
     /// </remarks>
-    /// <param name="annualOnly">
-    /// ✎ LAND-YEAR B24 (D-NEW-3): куди скласти закриті якорі річної розкладки у відкритому році (якір → місяці року) —
-    /// вони НЕ відмовляють і не вилучаються, а рахуються лише не-місячними цілями під агрегатом року
-    /// (<see cref="AnnualOnlyAnchorsAsync"/>); <c>null</c> — не збирати (рішення те саме).
-    /// </param>
     /// <param name="awaitingOpen">
     /// ✎ D-575: куди скласти періоди, які ще не відкрито (<c>Scheduled</c> активного проєкту), — вони вилучаються зі скоупу
     /// (ні формул, ні прогону методологій, ні <c>calc.CalculationRun</c>/<c>CalculationResult</c>), і названий такий період
     /// теж не відмовляє, а просто нічого не рахує; <c>null</c> — не збирати (рішення те саме).
     /// </param>
+    /// <param name="marks">
+    /// ✎ recalc-window (план §6 п. 4): куди записати місяці скоупу, ЗАКРИТІ ДЛЯ ВВОДУ (ефективний стан <c>Closed</c> без
+    /// винятку «відкрито для документа»), які прогін усе ж рахує, — чернетки, чиї числа він там змінить, отримають
+    /// позначку «перераховано після закриття вводу»; <c>null</c> — не збирати (рішення те саме).
+    /// </param>
     private async Task<IReadOnlySet<int>> RefusedPeriodsAsync(
-        RecalculationRequest request, CancellationToken ct, Dictionary<int, IReadOnlyList<int>>? annualOnly = null,
-        HashSet<int>? awaitingOpen = null)
+        RecalculationRequest request, CancellationToken ct, HashSet<int>? awaitingOpen = null,
+        SubmittedSheetChanges? marks = null)
     {
         // ⛔ B69: архівований (чи той, що архівується) проєкт — відмова цілим прогоном, і роком, і названим періодом. Нижче
         // виняток «місяць відкрито для документа» піднімає закритий місяць до Grace; виняток, що пережив архівацію,
@@ -3374,9 +3490,15 @@ public sealed partial class RecalculationJob(
         // ⛔ Приймальна 08.11 (i7): місяць, відкритий лише для ЦЬОГО документа, у скоупі його перерахунку (як Grace);
         // решта документів того самого місяця винятку не мають і пропускають його, як і раніше.
         // Запит — лише коли є закритий місяць: інакше піднімати нічого.
+        var inputClosed = new HashSet<int>();
         if (states.Exists(s => s.State == Domain.Enums.PeriodState.Closed))
         {
             var reopened = await ReopenedPeriodsAsync([request.DocumentId], request.PeriodKey, ct).ConfigureAwait(false);
+
+            // ✎ recalc-window: «закрито для вводу» — до обходу адміністратора (AC-45 вводу людям не відкриває).
+            inputClosed = [.. states
+                .Where(s => s.State == Domain.Enums.PeriodState.Closed && !reopened.Contains((request.DocumentId, s.PeriodKeyValue)))
+                .Select(s => s.PeriodKeyValue)];
             states = [.. states.Select(s => s with
             {
                 State = Domain.Services.DocumentPeriodReopenRule.Apply(
@@ -3423,10 +3545,10 @@ public sealed partial class RecalculationJob(
 
         var refused = new HashSet<int>();
 
-        // ✎ LAND-YEAR B24: лише коли серед станів є закритий місяць (інакше — жодного нового запиту).
-        var anchors = states.Exists(s => s.State == Domain.Enums.PeriodState.Closed)
-            ? await AnnualOnlyAnchorsAsync(request, states, ct).ConfigureAwait(false)
-            : new Dictionary<int, IReadOnlyList<int>>();
+        // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1 і 5): закритий для вводу місяць
+        // рахується ЦІЛИМ, доки відкрите вікно проєкту; відмова (вилучення) — лише закритому місяцю поза вікном. Виняток
+        // «закритий якір річної розкладки у відкритому році — лише не-місячні цілі» (B24, D-NEW-3) разом із цим прибрано:
+        // його вигадали для перерахунку закритого місяця.
 
         foreach (var period in states)
         {
@@ -3440,17 +3562,16 @@ public sealed partial class RecalculationJob(
                 continue;
             }
 
-            if (anchors.TryGetValue(period.PeriodKeyValue, out var yearKeys))
-            {
-                annualOnly?.TryAdd(period.PeriodKeyValue, yearKeys);
-                continue;
-            }
-
             var denial = RecalculationWritePolicy.Check(
-                period.State, submittedKeys.Contains(period.PeriodKeyValue));
+                period.Window, period.State, submittedKeys.Contains(period.PeriodKeyValue));
 
             if (denial == RecalculationWriteDenial.None)
             {
+                if (inputClosed.Contains(period.PeriodKeyValue))
+                {
+                    marks?.NoteInputClosed(request.DocumentId, period.PeriodKeyValue);
+                }
+
                 continue;
             }
 
@@ -3468,104 +3589,6 @@ public sealed partial class RecalculationJob(
         // `ECR-PRD-0404`), і підміняти його чужим кодом означало б сховати
         // справжню причину за правдоподібною.
         return refused;
-    }
-
-    /// <summary>
-    /// ✎ LAND-YEAR B24 (L1b, D-NEW-3 «так»): закриті місяці документа, які є ЯКОРЕМ року річної розкладки
-    /// (<c>YearWithMonthColumns</c>) у ще не закритому році (<see cref="Ecr.Application.Security.AnnualPeriodRule.AnchorWritesAnnualTargets"/>), —
-    /// якір → ключі всіх місяців календаря року (для агрегатного стану аркуша під час запису).
-    /// </summary>
-    /// <param name="request">Завдання (документ).</param>
-    /// <param name="states">Ефективні стани періодів скоупу (з винятком документа).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// <para>
-    /// Не-місячні колонки маршрутизованих таблиць належать якорю, але їхній «річний контекст» — агрегат місяців
-    /// (<see cref="Ecr.Application.Security.AnnualPeriodRule"/>, те саме правило, що в PATCH і доступі). Доти закритий січень відмовляв увесь
-    /// перерахунок якоря, і річні підсумки (не-місячні формули над C_Mm) лишались застарілими до кінця року.
-    /// </para>
-    /// <para>
-    /// ⛔ Лише річна розкладка: версії <c>PerMonthCopies</c> (зокрема Land 1.0.16.0) — відмова закритим місяцем, як доти.
-    /// Запити — лише коли серед станів є закритий місяць: 1 (проєкт документа) + на рік: календар, розкладка версії
-    /// якоря (лише коли якір закритий) і ≤ 1 винятки документа.
-    /// </para>
-    /// </remarks>
-    private async Task<Dictionary<int, IReadOnlyList<int>>> AnnualOnlyAnchorsAsync(
-        RecalculationRequest request, List<PeriodStateRow> states, CancellationToken ct)
-    {
-        var result = new Dictionary<int, IReadOnlyList<int>>();
-        var closed = states
-            .Where(s => s.State == Domain.Enums.PeriodState.Closed)
-            .Select(s => s.PeriodKeyValue)
-            .ToHashSet();
-        if (closed.Count == 0)
-        {
-            return result;
-        }
-
-        var document = await (
-                from d in db.Documents.AsNoTracking()
-                where d.Id == request.DocumentId
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new { ProjectId = p.Id, p.PeriodKind, d.TemplateId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (document is null || document.PeriodKind != Domain.Enums.PeriodKind.Monthly)
-        {
-            return result;
-        }
-
-        HashSet<(long DocumentId, int PeriodKey)>? reopened = null;
-        foreach (var year in closed.Select(k => k / 100).Distinct().Order())
-        {
-            var yearStates = await EffectiveStatesAsync(PeriodCalendar.YearPeriods(db, document.ProjectId, year), ct)
-                .ConfigureAwait(false);
-            if (PeriodCalendar.AnchorOf(yearStates.Select(s => s.PeriodKeyValue)) is not { } anchor
-                || !closed.Contains(anchor))
-            {
-                continue;
-            }
-
-            // Розкладка версії ПЕРІОДУ-якоря (шкала версій проєкту, doc.fn_VersionOf), а не «чинної» версії проєкту.
-            // ✎ B74 P3 (D-576): шкала шаблону ДОКУМЕНТА (пара проєкт × шаблон); без шаблону — основний, як доти. Гілка — у
-            // C#, а не тернарником у виразі: захоплене `TemplateId.Value` EF обчислював би й для документа без шаблону.
-            var projectOfDocument = document.ProjectId;
-            var anchorVersions = document.TemplateId is { } documentTemplate
-                ? db.TemplateVersions.AsNoTracking()
-                    .Where(v => v.Id == EcrDbContext.TemplateVersionOf(projectOfDocument, documentTemplate, anchor))
-                : db.TemplateVersions.AsNoTracking()
-                    .Where(v => v.Id == EcrDbContext.VersionOf(projectOfDocument, anchor));
-            var layout = await anchorVersions
-                .Select(v => (Domain.Enums.TemplateLayout?)v.Layout)
-                .FirstOrDefaultAsync(ct)
-                .ConfigureAwait(false);
-            if (layout != Domain.Enums.TemplateLayout.YearWithMonthColumns)
-            {
-                continue;
-            }
-
-            reopened ??= await ReopenedPeriodsAsync([request.DocumentId], null, ct).ConfigureAwait(false);
-            var effective = yearStates
-                .Select(s => Domain.Services.DocumentPeriodReopenRule.Apply(
-                    s.State, reopened.Contains((request.DocumentId, s.PeriodKeyValue))))
-                .ToList();
-
-            // ✎ b14 (D-579, огляд H-2): шаблон із «вікном року» — той самий стан вікна, що й правка (YearEditWindowFacts):
-            // правку в Grace прийнято — перерахунок якоря її не відхиляє; вікно закрите — відмова, хоч би місяць був відкритий.
-            var yearWindow = await Security.YearEditWindowFacts.StateAsync(
-                    db, request.DocumentId, year, clock.UtcNow,
-                    await Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false),
-                    ct)
-                .ConfigureAwait(false);
-            if (yearWindow is { } windowState
-                    ? windowState is Domain.Enums.PeriodState.Open or Domain.Enums.PeriodState.Grace
-                    : Ecr.Application.Security.AnnualPeriodRule.AnchorWritesAnnualTargets(Domain.Enums.PeriodState.Closed, effective))
-            {
-                result[anchor] = [.. yearStates.Select(s => s.PeriodKeyValue).Order()];
-            }
-        }
-
-        return result;
     }
 
     /// <summary>
@@ -4046,7 +4069,10 @@ public sealed partial class RecalculationJob(
     /// <param name="PeriodKeyValue">Період.</param>
     /// <param name="State">Ефективний стан.</param>
     /// <param name="AwaitingOpen">✎ D-575: <c>Scheduled</c> АКТИВНОГО проєкту — ще не відкрито (у чернетці — ні).</param>
-    private sealed record PeriodStateRow(int PeriodKeyValue, Domain.Enums.PeriodState State, bool AwaitingOpen = false);
+    /// <param name="Window">✎ recalc-window: чинний стан вікна проєкту (<see cref="RecalculationWritePolicy.WindowOf"/>).</param>
+    private sealed record PeriodStateRow(
+        int PeriodKeyValue, Domain.Enums.PeriodState State, bool AwaitingOpen = false,
+        RecalculationWindowState Window = RecalculationWindowState.Open);
 
     /// <summary>
     /// Стеля вибірки періодів для гейту стану: проєкт — один рік, тобто щонайбільше 12 періодів
@@ -4097,16 +4123,18 @@ public sealed partial class RecalculationJob(
         return [.. rows.Select(r =>
         {
             var active = r.Status == Domain.Enums.ProjectStatus.Active;
-            var state = active
-                ? PeriodStates.Effective(
-                    r.Period,
-                    now,
-                    resolver.Resolve(
-                        new ProjectWindowFacts(r.PeriodStart, r.PeriodEnd, r.WindowOffsetDays, r.TimeZoneId), systemDefault).Grace)
-                : r.Period.State;
+
+            // ✎ recalc-window: вікно ПРОЄКТУ — одне на рядок і для стану періоду, і для гейту перерахунку (чернетка й архів
+            // вікна не мають: закритий період для них відмовляє, як доти).
+            ProjectWindow? window = active
+                ? resolver.Resolve(new ProjectWindowFacts(r.PeriodStart, r.PeriodEnd, r.WindowOffsetDays, r.TimeZoneId), systemDefault)
+                : null;
+            var state = window is { } own ? PeriodStates.Effective(r.Period, now, own.Grace) : r.Period.State;
 
             // ✎ D-575: те саме правило, що PeriodStore.FindEvaluationStateAsync (формули) — тут для методологій.
-            return new PeriodStateRow(r.Period.PeriodKeyValue, state, active && state == Domain.Enums.PeriodState.Scheduled);
+            return new PeriodStateRow(
+                r.Period.PeriodKeyValue, state, active && state == Domain.Enums.PeriodState.Scheduled,
+                window is { } known ? RecalculationWritePolicy.WindowOf(r.Status, known, now) : RecalculationWindowState.Ended);
         })];
     }
 

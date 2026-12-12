@@ -661,6 +661,208 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         return methodology.Id;
     }
 
+    // ───────────────────────────────────────────────────────────────
+    // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6): перерахунок у місяці, закритому для вводу.
+    // Справжній RecalculationJob над SQL; годинник — Now (20.03.2026), проєкт 2026 активний (вікно до 14.02.2027).
+    // ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Місяць, ЗАКРИТИЙ для вводу, у відкритому вікні проєкту: прогін рахує формулу чернетки й лишає позначку
+    /// «перераховано після закриття вводу» (запис журналу + поле картки); повторний прогін без зміни чисел нового
+    /// запису не додає.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Червоне без зміни: закритий період відмовляв 4221 (<c>RecalculationWritePolicy.Check</c> за самим <c>Closed</c>) —
+    /// виняток замість числа. Мутація (локально): прибрати <c>NoteInputClosedFormulaChangesAsync</c> — запису й позначки немає.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_місяць_закритий_для_вводу_перераховується_і_чернетка_отримує_позначку()
+    {
+        var world = await ArrangeAsync();
+        await ActivateAndCloseAsync(world.Doc);
+        var request = new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId);
+        Assert.False(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+
+        await world.RunRecalculationJobAsync(request);
+
+        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        var correlation = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value);
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, correlation));
+        Assert.True(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+
+        // Позначка — лише за зміною чисел: той самий прогін удруге нічого не змінює.
+        await world.RunRecalculationJobAsync(request);
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, correlation));
+
+        // Подання аркуша знімає позначку чернетки (у поданого — власна, «після подання»).
+        await SubmitOriginalAsync(world.Doc, Now.AddMinutes(5));
+        Assert.False(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+    }
+
+    /// <summary>Контроль: місяць, ВІДКРИТИЙ для вводу, перераховується без позначки «після закриття вводу».</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_відкритий_для_вводу_місяць_позначки_закритого_вводу_не_отримує()
+    {
+        var world = await ArrangeAsync();
+        await ActivateAndCloseAsync(world.Doc, close: false);
+
+        await world.RunRecalculationJobAsync(new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+
+        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Equal(0, await AuditCountAsync(
+            RecalculationSkips.AuditRecalculatedAfterInputClosed,
+            RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value)));
+        Assert.False(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+    }
+
+    /// <summary>Той самий закритий місяць ПОЗА вікном проєкту (вікно закінчилось до Now): відмова, число не пишеться.</summary>
+    /// <remarks>⛔ Мутація: <c>RecalculationWritePolicy.Check</c> для <c>Ended</c> повертає <c>None</c> — число записано, червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_закритий_місяць_поза_вікном_проєкту_відмовляє_і_нічого_не_пише()
+    {
+        var world = await ArrangeAsync();
+        await ActivateAndCloseAsync(world.Doc, windowEnded: true);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(
+            () => world.RunRecalculationJobAsync(new RecalculationRequest(
+                world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId)));
+
+        Assert.Equal("ECR-CALC-4221", error.ErrorCode);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
+        Assert.Null(await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.False(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+    }
+
+    /// <summary>
+    /// Закритий для вводу місяць у вікні: ЗАТВЕРДЖЕНИЙ оригінал пропущено (число не змінено, запис <c>SkippedApproved</c>,
+    /// позначки немає), чернетка-копія порахована з позначкою «після закриття вводу».
+    /// </summary>
+    /// <remarks>⛔ Червоне без зміни: закритий період відмовляв 4221 цілком — копія лишалась без числа.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_затверджений_аркуш_закритого_місяця_пропущено_а_чернетка_копія_порахована_з_позначкою()
+    {
+        var world = await ArrangeAsync();
+        var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
+        var copyRow = await AddCopyInstanceAsync(world.Doc, copy.SheetCopyId);
+        await ApproveOriginalAsync(world.Doc);
+        await ActivateAndCloseAsync(world.Doc);
+
+        await world.RunRecalculationJobAsync(new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+
+        Assert.Null(await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
+
+        var original = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value);
+        var copyKey = RecalculationSkips.AuditCorrelation(
+            world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value, copy.SheetCopyId);
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditSkippedApproved, original));
+        Assert.Equal(0, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, original));
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, copyKey));
+        Assert.False(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+        Assert.True(await InputClosedMarkedAsync(world.Doc, SheetCopyNaming.StateKey(world.Doc.SheetCode, copy.SheetCopyId)));
+    }
+
+    /// <summary>
+    /// Закритий для вводу місяць у вікні: ПОДАНА копія перераховується з наявною позначкою «після подання» (не «після
+    /// закриття вводу»); чернетка-оригінал — з позначкою закритого вводу.
+    /// </summary>
+    /// <remarks>⛔ Червоне без зміни: закритий період відмовляв 4221 — жодного числа й жодної позначки.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_поданий_аркуш_закритого_місяця_перераховується_з_позначкою_після_подання()
+    {
+        var world = await ArrangeAsync();
+        var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
+        var copyRow = await AddCopyInstanceAsync(world.Doc, copy.SheetCopyId);
+        await SubmitCopyAsync(world.Doc, copy.SheetCopyId);
+        await ActivateAndCloseAsync(world.Doc);
+
+        await world.RunRecalculationJobAsync(new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+
+        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
+        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+
+        var original = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value);
+        var copyKey = RecalculationSkips.AuditCorrelation(
+            world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value, copy.SheetCopyId);
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterSubmission, copyKey));
+        Assert.Equal(0, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, copyKey));
+        Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, original));
+        Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
+        Assert.False(await InputClosedMarkedAsync(world.Doc, SheetCopyNaming.StateKey(world.Doc.SheetCode, copy.SheetCopyId)));
+        Assert.True(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
+    }
+
+    /// <summary>
+    /// Активує проєкт документа й (за <paramref name="close"/>) закриває його період для вводу. <paramref name="windowEnded"/> —
+    /// проєкт 2025 року без зміщення: вікно закінчилось 01.01.2026, до <see cref="Now"/>.
+    /// </summary>
+    private async Task ActivateAndCloseAsync(TestDocument doc, bool close = true, bool windowEnded = false)
+    {
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var project = await db.Projects.Include(p => p.Periods).SingleAsync(p => p.Id == doc.ProjectId);
+        project.Activate(Now.AddDays(-1));
+        if (close)
+        {
+            foreach (var period in project.Periods)
+            {
+                period.AdvanceTo(PeriodState.Closed, Now.AddHours(-1));
+            }
+        }
+
+        await db.SaveChangesAsync();
+        if (windowEnded)
+        {
+            await db.Projects.Where(p => p.Id == doc.ProjectId).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.PeriodStart, new DateOnly(2025, 1, 1))
+                .SetProperty(p => p.PeriodEnd, new DateOnly(2025, 12, 31))
+                .SetProperty(p => p.WindowOffsetDays, (int?)0));
+        }
+    }
+
+    /// <summary>Скільки записів журналу аркушів (<c>SheetRecalc</c>) з такою операцією й кореляцією.</summary>
+    private async Task<int> AuditCountAsync(string operation, string correlation)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = @t AND Operation = @o AND CorrelationId = @c";
+        command.Parameters.AddWithValue("@t", RecalculationSkips.AuditEntityType);
+        command.Parameters.AddWithValue("@o", operation);
+        command.Parameters.AddWithValue("@c", correlation);
+        return (int)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>Позначка «перераховано після закриття вводу» стану аркуша на картці документа за ключем стану.</summary>
+    private async Task<bool> InputClosedMarkedAsync(TestDocument doc, string stateKey)
+    {
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var summary = await new DocumentStore(db).FindAsync(
+            doc.DocumentId, new PeriodKeyFilter(doc.PeriodKey.Value), CancellationToken.None);
+        return Assert.Single(summary!.Sheets!, s => s.Code == stateKey).RecalculatedAfterInputClosed;
+    }
+
     private async Task<List<long>> CopyInstanceIdsAsync(TestDocument doc, long sheetCopyId)
     {
         await using var db = new EcrDbContext(
@@ -692,12 +894,12 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task SubmitOriginalAsync(TestDocument doc)
+    private async Task SubmitOriginalAsync(TestDocument doc, DateTime? at = null)
     {
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
-        state.Submit(UserId, Now.AddMinutes(-5));
+        state.Submit(UserId, at ?? Now.AddMinutes(-5));
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }

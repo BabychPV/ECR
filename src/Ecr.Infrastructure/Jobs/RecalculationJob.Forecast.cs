@@ -86,7 +86,7 @@ public sealed partial class RecalculationJob : ISourceCascadePlanner
         IReadOnlySet<int> refused;
         try
         {
-            refused = await RefusedPeriodsAsync(request, ct, annualOnly, []).ConfigureAwait(false);
+            refused = await RefusedPeriodsAsync(request, ct, []).ConfigureAwait(false);
         }
         catch (BusinessRuleException)
         {
