@@ -34,7 +34,8 @@ public sealed partial class CalcSubjectSyncHandler(
     ICalcSubjectRowSource? rules = null,
     ILogger<CalcSubjectSyncHandler>? logger = null,
     CalcSubjectSyncOptions? options = null,
-    CalcSubjectSyncGate? gate = null)
+    CalcSubjectSyncGate? gate = null,
+    ICalcSubjectSourceLock? sourceLock = null)
 {
     private readonly CalcSubjectSyncOptions settings = options ?? CalcSubjectSyncOptions.Default;
 
@@ -129,6 +130,14 @@ public sealed partial class CalcSubjectSyncHandler(
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
         using var turn = await (gate ?? CalcSubjectSyncGate.Shared).EnterAsync(subject.DataSourceId, ct).ConfigureAwait(false);
+
+        // ✎ integ-pi-sync-own-query (D-32, ≥2 інстанси): черга вище — лише в межах процесу. Між інстансами — лок бази на джерело;
+        // зайнято іншим інстансом — задача відкладається (CalcSubjectSourceBusyException → виконавець повертає її в чергу), потік
+        // не чекає. Береться ПІСЛЯ черги процесу й до блоку try: «зайнято» — не збій синку, стан потоку не чіпається.
+        await using var held = sourceLock is null
+            ? null
+            : await sourceLock.TryEnterAsync(subject.DataSourceId, ct).ConfigureAwait(false)
+              ?? throw new CalcSubjectSourceBusyException(subject.DataSourceId);
         try
         {
             return await SyncCoreAsync(config, userId, ct).ConfigureAwait(false);

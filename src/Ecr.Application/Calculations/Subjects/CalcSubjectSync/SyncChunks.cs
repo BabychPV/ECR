@@ -193,3 +193,29 @@ public sealed class CalcSubjectSyncGate
         }
     }
 }
+
+/// <summary>
+/// ✎ integ-pi-sync-own-query: джерело синхронізує ІНШИЙ інстанс застосунку (лок бази <see cref="ICalcSubjectSourceLock"/>
+/// зайнятий). Не збій: задача синку відкладається й повторюється, стан потоку не змінюється.
+/// </summary>
+/// <param name="dataSourceId">Джерело.</param>
+public sealed class CalcSubjectSourceBusyException(int dataSourceId)
+    : Exception(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Джерело {dataSourceId} синхронізує інший інстанс; синк відкладено."))
+{
+    /// <summary>Джерело.</summary>
+    public int DataSourceId { get; } = dataSourceId;
+}
+
+/// <summary>
+/// ✎ integ-pi-sync-own-query (D-32): взаємне виключення синків потоків ОДНОГО джерела між інстансами застосунку. У межах процесу
+/// це робить черга <see cref="CalcSubjectSyncGate"/>; цей лок — для другого інстансу (ручний синк на одному, розклад на іншому).
+/// Реалізація — applock бази (Infrastructure).
+/// </summary>
+public interface ICalcSubjectSourceLock
+{
+    /// <summary>Пробує взяти лок джерела без очікування.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Лок (звільнення — <see cref="IAsyncDisposable.DisposeAsync"/>); <c>null</c> — джерело синхронізує інший інстанс.</returns>
+    public Task<IAsyncDisposable?> TryEnterAsync(int dataSourceId, CancellationToken ct);
+}
