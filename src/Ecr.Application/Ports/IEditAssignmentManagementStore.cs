@@ -27,6 +27,13 @@ public interface IEditAssignmentManagementStore
     public Task<Document?> FindDocumentForOwnerChangeAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ BL-3: скільки аркушів документа (за будь-який період, копії включно) зараз ПОДАНО (<c>Submitted</c>). Викликається
+    /// ВСЕРЕДИНІ транзакції передачі власника: стани документа читаються під <c>UPDLOCK, HOLDLOCK</c> до коміту, тож
+    /// подання, що прийде одночасно з передачею, чекатиме її коміту й не проскочить між перевіркою і зміною власника.
+    /// </summary>
+    public Task<int> CountSubmittedSheetsForOwnerChangeAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
     /// Блокує рядок документа (<c>UPDLOCK</c>) до коміту транзакції; <c>false</c> — документа вже немає.
     /// Створення/зміна передачі йде під цим блокуванням: видалення документа (воно бере те саме)
     /// не може проскочити між перевіркою і вставкою (аудит P2).
