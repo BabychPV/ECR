@@ -16,6 +16,7 @@ import {
   axisFraction,
   currentIndex,
   isFrozen,
+  lockedSegments,
   laneSummary,
   monthSegments,
   ownYearGraceDiffers,
@@ -215,12 +216,20 @@ function PeriodRow({
   // ⛔ Заблокований місяць нові зсуви не відкривають (`PeriodStateCatchUp`): смуга — суцільно «заблоковано» від його
   // початку, а не відрізки чернетки, які обіцяли б «вчасно» там, де сервер лишить Closed.
   const lockedForGood = period.state === 'Closed';
-  const segments: Segment[] = lockedForGood
-    ? [{ phase: 'locked', from: period.periodStart < axis.start ? axis.start : period.periodStart, to: axis.end }]
-    : monthSegments(period, offsets, yearHoldOf(basis, offsets), axis);
+  // UAT 12.12: смуга заблокованого — за ФАКТИЧНИМИ межами сервера (коли був вчасно, пізно і з якого дня заблоковано).
+  const segments: Segment[] = lockedForGood ? lockedSegments(period, axis) : monthSegments(period, offsets, yearHoldOf(basis, offsets), axis);
 
   let aria: string;
-  if (lockedForGood) aria = t('periods.policyCalendar.bar.locked', { period: label });
+  const actual = period.actual ?? null;
+  if (lockedForGood && actual !== null) {
+    aria = t('periods.policyCalendar.bar.month', {
+      period: label,
+      opens: fullDate(actual.opensOn),
+      late: fullDate(actual.lateFrom),
+      locks: fullDate(actual.locksOn),
+      state: now,
+    });
+  } else if (lockedForGood) aria = t('periods.policyCalendar.bar.locked', { period: label });
   else if (period.reopened && isFrozen(basis, period)) aria = t('periods.policyCalendar.bar.reopened', { period: label, state: now });
   else {
     aria = t('periods.policyCalendar.bar.month', {

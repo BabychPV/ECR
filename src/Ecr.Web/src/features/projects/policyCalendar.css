@@ -62,6 +62,10 @@
   padding-inline-start: 2px;
   color: var(--mantine-color-dimmed);
   white-space: nowrap;
+  /* UAT 12.12: пунктир «сьогодні» не перекреслює назву місяця — підпис лежить над лінією на тлі вікна. */
+  z-index: 3;
+  background: var(--mantine-color-body);
+  padding-inline-end: 2px;
 }
 
 /* «Сьогодні»: пунктир через усі смуги; підпис — лише на осі. */

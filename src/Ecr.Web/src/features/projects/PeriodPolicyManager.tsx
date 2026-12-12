@@ -200,6 +200,16 @@ export function PeriodPolicyManager({
     return all.find((policy) => policy.id === id);
   };
 
+  const closeButton = (
+    <Button variant="default" onClick={() => setOpened(false)}>
+      {t('common.close')}
+    </Button>
+  );
+
+  /** Чи на екрані є редактор (нової чи наявної політики) — тоді «Close» стоїть у його рядку кнопок. */
+  const hasEditor =
+    selection === 'new' || (opened && !policies.error && policies.data !== undefined && selectedOf(policies.data) !== undefined);
+
   /** Редактор наявної політики: календар проєкту — лише для його ВЛАСНОЇ політики; інша — на зразковому році. */
   const existingEditor = (policy: PeriodPolicyDto): JSX.Element => {
     const ofProject = policy.id === projectPolicyId && ownBasis !== null;
@@ -239,17 +249,20 @@ export function PeriodPolicyManager({
         lanes={fromTemplates ? templateLanes(templates.data, basis) : genericLanes(basis)}
         projectCode={ofProject ? projectCode : undefined}
         footer={
-          <Button
-            loading={busy && updateLoading}
-            onClick={() => {
-              // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
-              // одному запиту на політику (`loading` настає лише з наступним рендером).
-              if (!opened || busy) return;
-              update.mutate({ id: policy.id, body: draftOffsets(draft) });
-            }}
-          >
-            {t('common.save')}
-          </Button>
+          <Group gap="xs" wrap="nowrap">
+            <Button
+              loading={busy && updateLoading}
+              onClick={() => {
+                // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
+                // одному запиту на політику (`loading` настає лише з наступним рендером).
+                if (!opened || busy) return;
+                update.mutate({ id: policy.id, body: draftOffsets(draft) });
+              }}
+            >
+              {t('common.save')}
+            </Button>
+            {closeButton}
+          </Group>
         }
       />
     );
@@ -379,17 +392,20 @@ export function PeriodPolicyManager({
               footer={
                 // ⛔ Заблоковано і на невдалому запиті переліку теж: без нього адмін бачив би порожній перелік і міг
                 // завести ДРУГУ політику з кодом, що вже зайнятий, — просто тому, що перша не завантажилася (`Q-254`).
-                <Button
-                  disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
-                  loading={createLoading}
-                  onClick={() => {
-                    // ⛔ B149 (KIT §6.9): див. «Save» вище.
-                    if (!opened || create.isPending) return;
-                    create.mutate();
-                  }}
-                >
-                  {t('periods.policyCreate')}
-                </Button>
+                <Group gap="xs" wrap="nowrap">
+                  <Button
+                    disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
+                    loading={createLoading}
+                    onClick={() => {
+                      // ⛔ B149 (KIT §6.9): див. «Save» вище.
+                      if (!opened || create.isPending) return;
+                      create.mutate();
+                    }}
+                  >
+                    {t('periods.policyCreate')}
+                  </Button>
+                  {closeButton}
+                </Group>
               }
             />
           </Stack>
@@ -398,11 +414,13 @@ export function PeriodPolicyManager({
         {/* ⛔ `X-29`: «Close», а не «Cancel». Кожна політика зберігається своєю
             кнопкою одразу, тож «Cancel» обіцяв скасування того, що вже
             записано, — а робив лише закриття вікна. */}
-        <Group justify="flex-end" mt="md">
-          <Button variant="default" onClick={() => setOpened(false)}>
-            {t('common.close')}
-          </Button>
-        </Group>
+        {/* UAT 12.12: «Close» — в одному рядку з «Save»/«Create» редактора; окремим рядком лише коли редактора на
+            екрані немає (перелік порожній, вантажиться або не завантажився). */}
+        {!hasEditor && (
+          <Group justify="flex-end" mt="md">
+            {closeButton}
+          </Group>
+        )}
       </Modal>
     </>
   );

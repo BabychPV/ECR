@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PeriodCalendarDto } from '@/api/types';
 import {
   axisFor,
+  lockedSegments,
   calendarPeriods,
   currentIndex,
   derivedPhase,
@@ -301,5 +302,33 @@ describe('вікно року', () => {
     expect(ownYearGraceDiffers(basis, Std, Std)).toBe(false);
     expect(ownYearGraceDiffers(basis, Std, { ...Std, yearGraceOffsetDays: 50 })).toBe(true);
     expect(ownYearGraceDiffers(sampleBasis('2026-12-12'), Std, { ...Std, yearGraceOffsetDays: 50 })).toBe(false);
+  });
+});
+
+describe('заблокований місяць — фактичні межі сервера (UAT 12.12)', () => {
+  it('смуга: вчасно до graceEndsAt, пізно до endsAt, далі заблоковано — незалежно від чернетки', () => {
+    const calendar = monthly(December);
+    const march = calendar.periods[2]!;
+    (march as { graceEndsAt: string | null }).graceEndsAt = '2026-04-06T00:00:00+05:00';
+    (march as { endsAt: string }).endsAt = '2026-04-11T00:00:00+05:00';
+    const basis = basisOf(calendar, '2026-12-12');
+    const axis = axisFor(basis, Std);
+
+    const segments = lockedSegments(basis.periods[2]!, axis).filter((segment) => segment.from < segment.to);
+
+    expect(segments.map((segment) => [segment.phase, segment.from, segment.to])).toEqual([
+      ['notOpen', axis.start, '2026-03-01'],
+      ['onTime', '2026-03-01', '2026-04-06'],
+      ['late', '2026-04-06', '2026-04-11'],
+      ['locked', '2026-04-11', axis.end],
+    ]);
+  });
+
+  it('без збережених меж (зразок) — суцільно заблоковано від початку місяця', () => {
+    const basis = basisOf(monthly(December), '2026-12-12');
+    const axis = axisFor(basis, Std);
+    const bare = { ...basis.periods[2]!, actual: null };
+
+    expect(lockedSegments(bare, axis)).toEqual([{ phase: 'locked', from: '2026-03-01', to: axis.end }]);
   });
 });

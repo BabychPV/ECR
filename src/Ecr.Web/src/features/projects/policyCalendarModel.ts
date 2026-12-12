@@ -93,6 +93,11 @@ export interface LanePeriod extends PreviewPeriod {
   readonly state: PeriodState | null;
   readonly reopened: boolean;
   readonly isCurrent: boolean;
+  /**
+   * UAT 12.12: ФАКТИЧНІ межі місяця, збережені сервером (`startsAt`, `graceEndsAt`, `endsAt` календаря) — за ними
+   * малюється смуга заблокованого місяця: його межі зсуви чернетки вже не рухають. Зразок — `null`.
+   */
+  readonly actual?: PreviewDates | null;
 }
 
 /** Основа календаря: періоди проєкту або зразковий рік. */
@@ -156,6 +161,19 @@ export function siteToday(timeZoneId: string, now: Date = new Date()): string | 
  * ⚠ `PeriodDto` не має `PeriodStart` — той самий вивід, що в `previewPeriods`: періоди суміжні, початок — день після кінця
  * попереднього; початок ПЕРШОГО — `startsAt` мінус зсув відкриття чинної політики проєкту.
  */
+/** Збережені сервером межі періоду в датах майданчика; нечитана дата — `null` (смуга лишиться суцільною). */
+function actualDates(
+  period: { readonly periodKey: number; readonly startsAt: string; readonly graceEndsAt: string | null; readonly endsAt: string },
+  timeZoneId: string,
+): PreviewDates | null {
+  const opensOn = siteDateOf(period.startsAt, timeZoneId);
+  const locksOn = siteDateOf(period.endsAt, timeZoneId);
+  if (opensOn === null || locksOn === null) return null;
+
+  const lateFrom = period.graceEndsAt === null ? locksOn : (siteDateOf(period.graceEndsAt, timeZoneId) ?? locksOn);
+  return { periodKey: period.periodKey, opensOn, lateFrom, locksOn };
+}
+
 export function calendarPeriods(calendar: PeriodCalendarDto): LanePeriod[] {
   const sorted = [...calendar.periods].sort((a, b) => a.periodKey - b.periodKey);
   const result: LanePeriod[] = [];
@@ -178,6 +196,7 @@ export function calendarPeriods(calendar: PeriodCalendarDto): LanePeriod[] {
       state: period.state,
       reopened: period.reopenedUntil !== null,
       isCurrent: period.isCurrent,
+      actual: actualDates(period, calendar.timeZoneId),
     });
   });
 
@@ -364,6 +383,17 @@ function monthPoints(dates: PreviewDates, hold: YearHold | null): string[] {
 export function monthSegments(period: PreviewPeriod, offsets: PolicyOffsets, hold: YearHold | null, axis: Axis): Segment[] {
   const dates = policyDates(period, offsets);
   return segmentsFrom(monthPoints(dates, hold), axis, (day) => derivedPhase(dates, day, hold, period.periodEnd), axis.start);
+}
+
+/** Відрізки ЗАБЛОКОВАНОГО місяця за фактичними межами: вчасно → пізно → заблоковано, без утримання року. */
+export function lockedSegments(period: LanePeriod, axis: Axis): Segment[] {
+  const dates = period.actual ?? null;
+  if (dates === null) {
+    return [{ phase: 'locked', from: period.periodStart < axis.start ? axis.start : period.periodStart, to: axis.end }];
+  }
+
+  const points = [dates.opensOn, dates.lateFrom, dates.locksOn];
+  return segmentsFrom(points, axis, (day) => derivedPhase(dates, day, null, period.periodEnd), axis.start);
 }
 
 /**
