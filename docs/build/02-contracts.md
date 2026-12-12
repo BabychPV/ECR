@@ -4874,8 +4874,8 @@ public sealed class NotFoundException(string errorCode, string message)
 |---|---|---|
 | `ECR-AUTH-0401` | 401 | немає автентифікації |
 | `ECR-AUTH-0403` | 403 | немає функціонального права |
-| `ECR-AUTH-0423` | 423 | обліковий запис заблоковано |
-| `ECR-AUTH-0429` | 429 | вичерпано хвилинну межу спроб входу з АДРЕСИ (`S-10`); у відповіді `Retry-After`. Обліковка при цьому не заблокована — це `ECR-AUTH-0423`, інший суб'єкт і інша дія користувача |
+| `ECR-AUTH-0423` | 423 | обліковий запис заблоковано. ✎ WEB-1 (аудит 2026-12): на `POST /login/local` — лише коли названо ПРАВИЛЬНИЙ пароль (і в межах стелі звірок під час блокування); на хибний пароль заблокований запис відповідає як невідоме ім'я — `401 ECR-AUTH-0401`. Поріг блокування запису — `MaxFailedAttempts × 3` невдалих спроб (з будь-яких адрес) |
+| `ECR-AUTH-0429` | 429 | вичерпано хвилинну межу спроб входу з АДРЕСИ (`S-10`; ✎ WEB-3, аудит 2026-12: «адреса» IPv6 — мережа `/64`, IPv4 — сама адреса) або (✎ WEB-1, аудит 2026-12) 5 невдалих входів пари «ім'я + адреса» за 15 хв — однаково для існуючого й неіснуючого імені, до перевірки пароля; у відповіді `Retry-After`. Обліковка при цьому не заблокована — це `ECR-AUTH-0423`, інший суб'єкт і інша дія користувача |
 | `ECR-ACCS-0403` | 403 | відмова `IAccessDecisionService`; у `Extensions2.reason` — `EditDenyReason` |
 | `ECR-SEC-0404` | 404 | користувача або ролі не існує (або роль вимкнена) |
 | `ECR-SEC-0409` | 409 | конфлікт зі станом безпеки: роль із таким кодом уже існує (`UQ_Role`), роль вбудована чи зайнята; дія над власним записом або над останнім адміністратором (BE-12); виправлення SID доменного запису, який уже входив (`windowsSidConfirmed`, X5-01); гонка двох збережень ролей користувача на `UQ_RoleAssignment_User` (`roleAssignmentConflict`, P1 08.11 — повторне призначення сплилої ролі оновлює наявний рядок, а не вставляє другий); права власної ролі (D-470): вбудована роль (`roleBuiltInPermissions`), набір змінено після перегляду (`permissionsStale`, `If-Match`), додане небезпечне право без `confirmDangerous` (`dangerousPermissionsNeedConfirmation`), зняття `Security.ManageUsers` в останнього носія (`roleKeepsLastAdministrator`); без `If-Match` — `422 ECR-REQ-0422` (`rolePermissionsIfMatch`) |
@@ -5406,8 +5406,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
 | `POST` | `/api/v1/documents/{id}/owner` | — (власник документа ∨ `Manage` проєкту; обробник; D-443: передача власника, подія `DocumentOwnerTransferred`; ✎ аудит BL-3: поки хоч один аркуш×період документа `Submitted` — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.documentOwnerTransferSubmitted` з `count`, перевірка під `UPDLOCK, HOLDLOCK` у транзакції передачі) | 8 |
-| `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
+| `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableCode}/mention-candidates` | `Document.Discuss` (TC: лише користувачі, які бачать таблицю (і період `periodKey`); імена решти не повертаються; межа частоти — політика `search`, 30 за 10 с на користувача, понад — 429) | 8 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.Discuss` (TC: будь-який стан документа; простий текст ≤ 4000; згадки без доступу відкидаються; роль, звужена періодами, пише лише у видимі періоди, інакше 403 `discussionPeriodForbidden`; бачить лише повідомлення видимих періодів; межа 20/хв на користувача (`discussion-post`), понад — 429 `tooManyChatMessages` із `Retry-After`; повтор з тим самим `clientMessageId` теж рахується) | 8 |
 | `PATCH` | `/api/v1/documents/{id}/tables/{tableCode}/messages/{messageId}` | `Document.Discuss` (TC: лише автор, впродовж 15 хв) | 8 |
@@ -6673,8 +6673,10 @@ public sealed record RowDto(
 `CorrelationId`, `UserId`, `DocumentId`/`TemplateVersionId` де доречно.
 **Секрети і паролі не логуються ніколи** (ФВ-6.11) — це перевіряється тестом.
 
-**`CorrelationId`** — заголовок `X-Correlation-Id`; якщо клієнт не передав,
-генерується. Повертається у відповіді і в тілі помилки.
+**`CorrelationId`** — ✎ WEB-6 (аудит 2026-12): генерує СЕРВЕР для кожного запиту (32 hex), значення клієнта
+ідентифікатором НЕ стає. Повертається у відповіді (`X-Correlation-Id`) і в тілі помилки; саме він іде в
+`aud.SecurityEvent`, задачі черги й лог. Заголовок `X-Correlation-Id` клієнта (лише `A-Za-z0-9-_`, до 64 символів)
+пишеться тільки в лог окремим полем `ClientCorrelationId` (у scope запиту).
 
 **Метрики** (`System.Diagnostics.Metrics`, лічильники з префіксом `ecr.`):
 

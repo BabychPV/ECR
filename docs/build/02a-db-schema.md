@@ -2078,6 +2078,42 @@ CREATE TABLE calc.SubmissionSnapshot
 GO
 ```
 
+#### `calc.CalcSubjectSourceRow` — збережені рядки потоку розрахунку (integ-calc-pi-1; PERF-2 аудиту calc-perf)
+
+⚠ Решта таблиць потоків (`calc.CalcSubject*`: суб'єкт, періоди, правила, стан синку, колонки вʼюхи) у цьому документі
+ще не описана — джерело істини для них — модель EF (`CalcSubjectConfiguration.cs`) і міграції. Нижче — лише таблиця рядків,
+змінена міграцією `CSP01CalcSubjectPerf`.
+
+```sql
+CREATE TABLE calc.CalcSubjectSourceRow
+(
+    CalcSubjectId int            NOT NULL,   -- FK_CalcSubjectSourceRow_Subject → calc.CalcSubject (Id)
+    RowKey        nvarchar(400)  NOT NULL,   -- ключ рядка (подія або подія + слот)
+    EventId       nvarchar(128)  NOT NULL,   -- ID події джерела (ID-звірка синку)
+    SourceTime    datetime2(3)   NOT NULL,   -- час події (колонка діапазону), UTC
+    PeriodKey     int            NOT NULL,   -- РРРРММ
+    RowDate       datetime2(3)   NULL,       -- дата рядка (версія методології)
+    ModifiedAt    datetime2(3)   NULL,       -- час зміни в джерелі (водяний знак)
+    ValuesJson    nvarchar(max)  NOT NULL,
+    ValuesHash    varchar(64)    NOT NULL,
+    SyncedAt      datetime2(3)   NOT NULL,
+    LocalDate     date           NULL,       -- місцевий день рядка (зіставлення дозволу)
+    -- PERF-2: час «станом на» для STREAMVALUE і штампа входів; обчислювана, НЕ збережена (додавання — лише метадані).
+    AsOfTime      AS COALESCE([RowDate], [SourceTime]),
+    CONSTRAINT PK_CalcSubjectSourceRow PRIMARY KEY (CalcSubjectId, RowKey)
+);
+CREATE INDEX IX_CalcSubjectSourceRow_Period ON calc.CalcSubjectSourceRow (CalcSubjectId, PeriodKey);
+CREATE INDEX IX_CalcSubjectSourceRow_Range  ON calc.CalcSubjectSourceRow (CalcSubjectId, SourceTime);
+-- PERF-2: умова «AsOfTime < межа» шукається індексом, а штамп входів (хеш, час синку) береться з індексу без ValuesJson.
+-- Міграція створює його ONLINE, де редакція дозволяє (EngineEdition 3, 5, 8).
+CREATE INDEX IX_CalcSubjectSourceRow_AsOf   ON calc.CalcSubjectSourceRow (CalcSubjectId, AsOfTime)
+    INCLUDE (SourceTime, RowDate, ValuesHash, SyncedAt);
+```
+
+Запис — синк потоку (`CalcSubjectSyncStore.CommitSyncAsync`, PERF-4: короткі транзакції пакетами по 1000 рядків, водяний
+знак — останньою); видалення — лише з повної ID-звірки періоду проєкту (обрізаний чи невдалий перелік ID видалень не дає).
+⚠ Індекс на обчислюваній колонці: сеанс, що пише в таблицю, має `QUOTED_IDENTIFIER ON`, `ANSI_NULLS ON` (SqlClient — типово).
+
 ---
 
 <a id="rpt"></a>

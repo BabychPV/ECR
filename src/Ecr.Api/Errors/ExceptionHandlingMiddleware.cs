@@ -159,7 +159,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             Status = status,
             Title = await LocalizedTitleAsync(strings, code, details).ConfigureAwait(false),
             Detail = await LocalizedDetailAsync(strings, code, message, details).ConfigureAwait(false),
-            Type = $"https://ecr.ncoc.kz/errors/{code}",
+            Type = $"https://ecr.example.com/errors/{code}",
             Instance = context.Request.Path,
             ErrorCode = code,
             CorrelationId = correlationId,

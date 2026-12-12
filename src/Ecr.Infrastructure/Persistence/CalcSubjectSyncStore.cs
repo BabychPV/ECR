@@ -9,9 +9,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): сховище синку потоку й збережених рядків.
 /// </summary>
 /// <remarks>
-/// ⛔ <see cref="CommitSyncAsync"/> — одна транзакція під стратегією повторів EF: рядки (upsert/видалення), проблеми B69 і стан
-/// синку з водяним знаком, брудними й відкладеними періодами. Невдалий запис — водяний знак попередній, наступний синк перечитає
-/// ту саму дельту. Погоджені періоди читаються в тій самій транзакції (review LOW-2).
+/// ⛔ <see cref="CommitSyncAsync"/> — ✎ PERF-4: короткі транзакції під стратегією повторів EF (намір «брудні» → пакети рядків →
+/// фінал з проблемами B69, станом і водяним знаком). Невдалий запис — водяний знак попередній, наступний синк перечитає ту саму
+/// дельту й зійдеться до того самого стану. Погоджені періоди читаються в кожній транзакції (review LOW-2).
 /// </remarks>
 public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subjects) : ICalcSubjectSyncStore, ICalcSubjectRowSource
 {
@@ -110,98 +110,176 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .ConfigureAwait(false)).ToHashSet();
 
     /// <inheritdoc />
-    public Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct)
+    /// <remarks>
+    /// ✎ PERF-4 (аудит calc-perf): запис — КІЛЬКА коротких транзакцій замість однієї на всю дельту: (1) намір — змінені періоди
+    /// стають брудними ДО рядків; (2) пакети видалень і upsert по <see cref="Chunk"/> рядків — кожен у своїй транзакції; (3) фінал —
+    /// проблеми B69, стан, брудні/відкладені і водяний знак. Одна транзакція тримала X-блокування на всіх змінених рядках потоку
+    /// (до 200 тис.) і весь журнал до кінця: прогони, сторінки й звіти того самого потоку чекали весь запис, а великий журнал —
+    /// відкат на хвилини.
+    /// <para>
+    /// ⛔ Чому перерваний запис безпечний. Водяний знак і підпис діапазону рухаються лише фіналом: наступний синк перечитає ту саму
+    /// дельту, уже записані рядки мають той самий хеш (<see cref="SyncPlan.Delta"/> — «без змін»), видалені вже не серед голів —
+    /// стан сходиться до того самого. Брудні періоди записано наміром ДО рядків: інакше період, чиї рядки встигли записатись, на
+    /// повторному синку виглядав би незмінним, і прогону йому ніхто б не поставив. Зайвий брудний період (збій до запису) коштує
+    /// лише зайвого прогону. Видалення приходять лише з повної ID-звірки (<see cref="SyncPlan.ReconcileIntervals"/>) — обрізаний чи
+    /// невдалий перелік ID сюди видалень не дає.
+    /// </para>
+    /// <para>
+    /// ⚠ Між пакетами інші читачі бачать частково записану дельту (прогін, що стартував посеред синку, порахує суміш) — період уже
+    /// брудний, і після фіналу його прогін ставиться знову (новіший прогін заміщує старіший, <c>CompleteRunAsync</c>). Погоджені
+    /// періоди перечитуються в КОЖНІЙ транзакції (review LOW-2): період, погоджений посеред синку, далі отримує лише проблеми.
+    /// </para>
+    /// </remarks>
+    public async Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(write);
-        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+
+        // 1. Намір: брудні — до рядків (див. remarks).
+        if (write.ChangedPeriods is { Count: > 0 } changed)
+        {
+            await InTransactionAsync(
+                async () =>
+                {
+                    var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+                    var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
+                    state.SetPeriods(state.Dirty().Concat(changed).Where(p => !approved.Contains(p)), state.Deferred());
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    return 0;
+                },
+                ct).ConfigureAwait(false);
+        }
+
+        // 2. Пакети — кожен у своїй транзакції; повтор стратегії EF повторює лише свій пакет (запис за ключем — ідемпотентний).
+        var conflicts = write.Conflicts.ToList();
+        var deleted = 0;
+        foreach (var keys in write.DeleteKeys.Chunk(Chunk))
+        {
+            var (count, missing) = await InTransactionAsync(() => DeleteBatchAsync(write.SubjectId, keys, ct), ct).ConfigureAwait(false);
+            deleted += count;
+            conflicts.AddRange(missing);
+        }
+
+        foreach (var batch in write.Upserts.Chunk(Chunk))
+        {
+            conflicts.AddRange(await InTransactionAsync(() => UpsertBatchAsync(write, batch, ct), ct).ConfigureAwait(false));
+        }
+
+        // 3. Фінал: проблеми, стан і водяний знак — разом.
+        conflicts = [.. conflicts.GroupBy(c => c.RowKey, StringComparer.Ordinal).Select(g => g.First())];
+        return await InTransactionAsync(
+            async () =>
+            {
+                var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+                var withoutRun = await AddConflictsAsync(write, conflicts, ct).ConfigureAwait(false);
+                var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
+
+                // review MED-1: брудні — у тій самій транзакції, що стан; знімаються лише після постановки прогону.
+                var dirty = state.Dirty().Concat(write.ChangedPeriods ?? []).Where(p => !approved.Contains(p)).Distinct().Order().ToList();
+
+                // review MED-4: відкладені — погоджені періоди зі змінами джерела; знімаються, лише коли синк перечитав їх відкритими.
+                var resolved = (write.ResolvedDeferred ?? []).ToHashSet();
+                var deferred = state.Deferred().Where(p => !resolved.Contains(p))
+                    .Concat(conflicts.Select(c => c.PeriodKey))
+                    .Distinct()
+                    .Order()
+                    .ToList();
+                state.SetPeriods(dirty, deferred);
+
+                state.Succeeded(
+                    write.RangeSignature, write.Watermark, write.Reconciled, write.SourceRows, deleted, write.SkippedDeletes,
+                    write.DroppedSlots, conflicts.Count, Message(write.Message, deferred, withoutRun), write.UtcNow);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return new CalcSubjectSyncCommit(dirty, conflicts.Count, deferred);
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Дія в ОДНІЙ транзакції під стратегією повторів EF (повтор — уся дія наново, з чистим трекером).</summary>
+    private Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-            // ⛔ review LOW-2: погоджені — у ЦІЙ транзакції (план зроблено раніше; період міг стати погодженим між ними).
-            var approved = (await db.CalcSubjectPeriods
-                .Where(p => p.CalcSubjectId == write.SubjectId && p.Status == CalcSubjectPeriodStatus.Approved)
-                .Select(p => p.PeriodKey)
-                .ToListAsync(ct)
-                .ConfigureAwait(false)).ToHashSet();
-            var conflicts = write.Conflicts.ToList();
-
-            var deleted = 0;
-            foreach (var keys in write.DeleteKeys.Chunk(Chunk))
-            {
-                var periods = await db.CalcSubjectSourceRows.AsNoTracking()
-                    .Where(r => r.CalcSubjectId == write.SubjectId && keys.Contains(r.RowKey))
-                    .Select(r => new { r.RowKey, r.PeriodKey })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
-                conflicts.AddRange(periods.Where(r => approved.Contains(r.PeriodKey))
-                    .Select(r => new CalcSubjectSyncConflict(r.RowKey, r.PeriodKey, SyncPlan.MissingAfterApprovalReason)));
-                var open = periods.Where(r => !approved.Contains(r.PeriodKey)).Select(r => r.RowKey).ToList();
-                deleted += await db.CalcSubjectSourceRows
-                    .Where(r => r.CalcSubjectId == write.SubjectId && open.Contains(r.RowKey))
-                    .ExecuteDeleteAsync(ct)
-                    .ConfigureAwait(false);
-            }
-
-            foreach (var batch in write.Upserts.Chunk(Chunk))
-            {
-                var keys = batch.Select(b => b.RowKey).ToList();
-                var existing = await db.CalcSubjectSourceRows
-                    .Where(r => r.CalcSubjectId == write.SubjectId && keys.Contains(r.RowKey))
-                    .ToDictionaryAsync(r => r.RowKey, StringComparer.Ordinal, ct)
-                    .ConfigureAwait(false);
-                foreach (var row in batch)
-                {
-                    existing.TryGetValue(row.RowKey, out var entity);
-                    if (approved.Contains(row.PeriodKey) || (entity is not null && approved.Contains(entity.PeriodKey)))
-                    {
-                        conflicts.Add(new CalcSubjectSyncConflict(row.RowKey, entity?.PeriodKey ?? row.PeriodKey, SyncPlan.ChangedAfterApprovalReason));
-                        continue;
-                    }
-
-                    if (entity is null)
-                    {
-                        entity = new CalcSubjectSourceRow(write.SubjectId, row.RowKey);
-                        db.CalcSubjectSourceRows.Add(entity);
-                        existing[row.RowKey] = entity;
-                    }
-
-                    entity.Set(row.EventId, row.SourceTime, row.PeriodKey, row.RowDate, row.ModifiedAt, row.ValuesJson, row.ValuesHash, write.UtcNow, row.LocalDate);
-                }
-
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                db.ChangeTracker.Clear();
-            }
-
-            conflicts = [.. conflicts.GroupBy(c => c.RowKey, StringComparer.Ordinal).Select(g => g.First())];
-            var withoutRun = await AddConflictsAsync(write, conflicts, ct).ConfigureAwait(false);
-
-            var state = await db.CalcSubjectSyncStates.FirstOrDefaultAsync(s => s.CalcSubjectId == write.SubjectId, ct).ConfigureAwait(false);
-            if (state is null)
-            {
-                state = new CalcSubjectSyncState(write.SubjectId);
-                db.CalcSubjectSyncStates.Add(state);
-            }
-
-            // review MED-1: брудні — у тій самій транзакції; знімаються лише після постановки прогону.
-            var dirty = state.Dirty().Concat(write.ChangedPeriods ?? []).Where(p => !approved.Contains(p)).Distinct().Order().ToList();
-
-            // review MED-4: відкладені — погоджені періоди зі змінами джерела; знімаються, лише коли синк перечитав їх відкритими.
-            var resolved = (write.ResolvedDeferred ?? []).ToHashSet();
-            var deferred = state.Deferred().Where(p => !resolved.Contains(p))
-                .Concat(conflicts.Select(c => c.PeriodKey))
-                .Distinct()
-                .Order()
-                .ToList();
-            state.SetPeriods(dirty, deferred);
-
-            state.Succeeded(
-                write.RangeSignature, write.Watermark, write.Reconciled, write.SourceRows, deleted, write.SkippedDeletes,
-                write.DroppedSlots, conflicts.Count, Message(write.Message, deferred, withoutRun), write.UtcNow);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            var result = await action().ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            return new CalcSubjectSyncCommit(dirty, conflicts.Count, deferred);
+            db.ChangeTracker.Clear();
+            return result;
         });
+
+    /// <summary>⛔ review LOW-2: погоджені — у поточній транзакції (план зроблено раніше; період міг стати погодженим між ними).</summary>
+    private async Task<HashSet<int>> ApprovedInTransactionAsync(int subjectId, CancellationToken ct)
+        => (await db.CalcSubjectPeriods
+            .Where(p => p.CalcSubjectId == subjectId && p.Status == CalcSubjectPeriodStatus.Approved)
+            .Select(p => p.PeriodKey)
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).ToHashSet();
+
+    /// <summary>Стан синку потоку (новий — доданий у трекер).</summary>
+    private async Task<CalcSubjectSyncState> StateAsync(int subjectId, CancellationToken ct)
+    {
+        var state = await db.CalcSubjectSyncStates.FirstOrDefaultAsync(s => s.CalcSubjectId == subjectId, ct).ConfigureAwait(false);
+        if (state is null)
+        {
+            state = new CalcSubjectSyncState(subjectId);
+            db.CalcSubjectSyncStates.Add(state);
+        }
+
+        return state;
+    }
+
+    /// <summary>Пакет видалень: рядки погоджених періодів не видаляються — лише проблема (B69).</summary>
+    private async Task<(int Deleted, List<CalcSubjectSyncConflict> Conflicts)> DeleteBatchAsync(int subjectId, string[] keys, CancellationToken ct)
+    {
+        var approved = await ApprovedInTransactionAsync(subjectId, ct).ConfigureAwait(false);
+        var periods = await db.CalcSubjectSourceRows.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && keys.Contains(r.RowKey))
+            .Select(r => new { r.RowKey, r.PeriodKey })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var conflicts = periods.Where(r => approved.Contains(r.PeriodKey))
+            .Select(r => new CalcSubjectSyncConflict(r.RowKey, r.PeriodKey, SyncPlan.MissingAfterApprovalReason))
+            .ToList();
+        var open = periods.Where(r => !approved.Contains(r.PeriodKey)).Select(r => r.RowKey).ToList();
+        var deleted = open.Count == 0
+            ? 0
+            : await db.CalcSubjectSourceRows
+                .Where(r => r.CalcSubjectId == subjectId && open.Contains(r.RowKey))
+                .ExecuteDeleteAsync(ct)
+                .ConfigureAwait(false);
+        return (deleted, conflicts);
+    }
+
+    /// <summary>Пакет upsert: рядок погодженого періоду (новий чи старий період) не змінюється — лише проблема (B69).</summary>
+    private async Task<List<CalcSubjectSyncConflict>> UpsertBatchAsync(CalcSubjectSyncWrite write, CalcSubjectRowWrite[] batch, CancellationToken ct)
+    {
+        var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+        var conflicts = new List<CalcSubjectSyncConflict>();
+        var keys = batch.Select(b => b.RowKey).ToList();
+        var existing = await db.CalcSubjectSourceRows
+            .Where(r => r.CalcSubjectId == write.SubjectId && keys.Contains(r.RowKey))
+            .ToDictionaryAsync(r => r.RowKey, StringComparer.Ordinal, ct)
+            .ConfigureAwait(false);
+        foreach (var row in batch)
+        {
+            existing.TryGetValue(row.RowKey, out var entity);
+            if (approved.Contains(row.PeriodKey) || (entity is not null && approved.Contains(entity.PeriodKey)))
+            {
+                conflicts.Add(new CalcSubjectSyncConflict(row.RowKey, entity?.PeriodKey ?? row.PeriodKey, SyncPlan.ChangedAfterApprovalReason));
+                continue;
+            }
+
+            if (entity is null)
+            {
+                entity = new CalcSubjectSourceRow(write.SubjectId, row.RowKey);
+                db.CalcSubjectSourceRows.Add(entity);
+                existing[row.RowKey] = entity;
+            }
+
+            entity.Set(row.EventId, row.SourceTime, row.PeriodKey, row.RowDate, row.ModifiedAt, row.ValuesJson, row.ValuesHash, write.UtcNow, row.LocalDate);
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return conflicts;
     }
 
     /// <inheritdoc />

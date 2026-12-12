@@ -15,8 +15,8 @@ import {
 /*
  * ✎ W-3 (рішення PO 11.11): журнали аудиту — нескінченною прокруткою. Окремий модуль, а не `api.ts`: `api.ts` статично
  * в графі `DocumentPage` (`DocumentInspector` → `useCellChanges`), і `useInfiniteQuery` важив би на бюджеті D-132
- * сторінки, якій журналу не треба (прийом `fileName.ts`, `api.ts:8-10`).
- * ⛔ Адреса — літералом поруч із `apiFetch` (сторож `EndpointCoverageTests`, `api.ts:12-17`).
+ * сторінки, якій журналу не треба (той самий прийом, що винесений `shared/download/fileName.ts`).
+ * ⛔ Адреса — літералом поруч із `apiFetch` (сторож `EndpointCoverageTests`, `api.ts:8-13`).
  * ⚠ Ключі — `[…, 'pages', запит]`: `DocumentInspector` читає `['audit-cells', запит]` звичайним `useQuery`, і спільний
  * ключ дав би запис кешу двох форм.
  * ⚠ `refetchOnWindowFocus: false`: журнал — історія; повернення у вкладку перечитувало б ВСІ довантажені сторінки підряд.

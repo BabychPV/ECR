@@ -1859,7 +1859,10 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
        CAST(CASE WHEN z.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
        z.CalculationRunId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM (SELECT b.*, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo, w.PermitLabel,
-               ROW_NUMBER() OVER (PARTITION BY b.CalcSubjectId, b.RowKey ORDER BY w.ValidFrom DESC) AS n
+               -- ✎ PERF-6 (аудит calc-perf): PeriodKey у PARTITION BY — фільтр звіту за періодом (WHERE PeriodKey = …) проходить
+               -- крізь ROW_NUMBER до calc.CalcSubjectSourceRow, а не після нумерації всіх рядків потоку. Розбиття те саме: ключ
+               -- (CalcSubjectId, RowKey) — первинний, у рядка рівно один PeriodKey.
+               ROW_NUMBER() OVER (PARTITION BY b.CalcSubjectId, b.PeriodKey, b.RowKey ORDER BY w.ValidFrom DESC) AS n
           FROM (SELECT r.CalcSubjectId, s.Code AS SubjectCode, r.RowKey, r.EventId, r.SourceTime, r.RowDate, r.PeriodKey,
                        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus, r.ValuesJson, s.PermitTypeCode,
                        fv.FormValue AS PermitFormValue, pr.Ordinal AS PermitRuleOrdinal, pr.PermitFlagField,
@@ -2009,6 +2012,11 @@ BEGIN
 
         -- Колонка форми — у тому ж розборі JSON, що й входи (один OPENJSON на рядок); правило — rpt.fn_CalcSubjectPermitRule,
         -- вікна — rpt.v_CalcSubjectPermitWindow за діапазоном дат (як rpt.v_CalcSubjectRow).
+        -- ✎ PERF-6 (аудит calc-perf): PeriodKey у PARTITION BY (фільтр звіту за періодом проходить крізь ROW_NUMBER; розбиття
+        -- те саме — RowKey унікальний у потоці, і в нього один PeriodKey) і cr.PeriodKey = r.PeriodKey у виходах: таблиця
+        -- calc.CalculationResult партиційована за PeriodKey, а IX_CalculationResult_Subject починається з PeriodKey — без нього
+        -- кожен рядок шукав свої виходи в усіх партиціях. Результат той самий: прогін і його результати мають PeriodKey
+        -- періоду, а run — прогін саме періоду рядка (q.PeriodKey = x.PeriodKey).
         DECLARE @form nvarchar(256) = (SELECT PermitFormColumn FROM calc.CalcSubject WHERE Id = @id);
         SET @inputs = @inputs + N', ' + CASE WHEN @form IS NULL THEN N'CAST(NULL AS nvarchar(4000))'
                                              ELSE N'CAST(MAX(CASE WHEN UPPER(j.[key] COLLATE DATABASE_DEFAULT) = UPPER(N''' + REPLACE(@form, N'''', N'''''')
@@ -2022,7 +2030,7 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
                COALESCE(w.PermitLabel, N''Unknown permit'') AS PermitLabel,
                CAST(CASE WHEN w.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
                CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
-               ROW_NUMBER() OVER (PARTITION BY b.RowKey ORDER BY w.ValidFrom DESC) AS [_n]
+               ROW_NUMBER() OVER (PARTITION BY b.PeriodKey, b.RowKey ORDER BY w.ValidFrom DESC) AS [_n]
           FROM (SELECT x.CalcSubjectId, s.Code AS SubjectCode, x.RowKey, x.EventId, x.SourceTime, x.RowDate, x.PeriodKey,
                        CASE p.Status WHEN 1 THEN N''Approved'' ELSE N''Open'' END AS PeriodStatus, s.PermitTypeCode,
                        i.[_f] AS PermitFormValue, pr.PermitFlagField, run.Id AS CalculationRunId,
@@ -2043,7 +2051,7 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
             + CASE WHEN @outputs <> N'' THEN N'
  OUTER APPLY (SELECT ' + STUFF(@outputs, 1, 2, N'') + N'
                 FROM calc.CalculationResult AS cr
-               WHERE cr.CalculationRunId = r.CalculationRunId AND cr.CalcSubjectId = r.CalcSubjectId
+               WHERE cr.PeriodKey = r.PeriodKey AND cr.CalculationRunId = r.CalculationRunId AND cr.CalcSubjectId = r.CalcSubjectId
                  AND cr.SourceRowKey = r.RowKey AND cr.Kind = 0 AND cr.SubstanceEntryId IS NULL) AS o' ELSE N'' END + N'
  WHERE r.[_n] = 1;';
 

@@ -131,6 +131,44 @@ public sealed class ChildCompositionTests
         Assert.False(sp.GetRequiredService<EditPathWarmupOptions>().WarmQuartz);
     }
 
+    /// <summary>
+    /// ✎ PERF-1 (аудит calc-perf): прогін ПОТОКУ розрахунку — у лейні recalc (стеля D-564c, пул воркера), і дочірній процес
+    /// резолвить увесь його граф: обробник, оцінювач скрипта, сховища рядків і довідкових потоків. Прогін суб'єкта без потоку
+    /// й синк читають джерело адаптером, якого тут немає, — лишаються в default Api.
+    /// </summary>
+    /// <remarks>
+    /// Мутації: прибрати ICalcSubjectStreamRunJob з JobLaneMap — червоне Assert лейна; зняти реєстрацію маркера — червоне
+    /// резолвлення (воркер записав би «Задача не зареєстрована» і прогін ніколи б не пройшов).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public async Task Прогін_потоку_у_лейні_recalc_і_його_граф_резолвиться_у_дочірньому()
+    {
+        Assert.Equal(JobLanes.Recalc, JobLaneMap.Of<Ecr.Application.Calculations.Subjects.ICalcSubjectStreamRunJob>());
+        Assert.Equal(JobLanes.Recalc, JobLaneMap.Of<CalcSubjectStreamRunJob>());
+        Assert.Equal(JobLanes.Default, JobLaneMap.Of<Ecr.Application.Calculations.Subjects.ICalcSubjectRunJob>());
+        Assert.Equal(JobLanes.Default, JobLaneMap.Of<CalcSubjectRunJob>());
+        Assert.Equal(JobLanes.Default, JobLaneMap.Of<Ecr.Application.Calculations.Subjects.ICalcSubjectSyncJob>());
+
+        var services = Compose("Database", "Worker");
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = false });
+        await using var scope = provider.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+
+        // Воркер резолвить задачу за маркером (JobCode = повне ім'я маркера, QuartzJobAdapter.Resolve).
+        Assert.IsType<CalcSubjectStreamRunJob>(sp.GetService(typeof(Ecr.Application.Calculations.Subjects.ICalcSubjectStreamRunJob)));
+        Assert.NotNull(sp.GetRequiredService<Ecr.Application.Calculations.Subjects.RunCalcSubjectHandler>());
+        Assert.NotNull(sp.GetRequiredService<ICalcSubjectEvaluator>());
+        Assert.NotNull(sp.GetRequiredService<ICalcSubjectRowSource>());
+        Assert.NotNull(sp.GetRequiredService<ICalcSubjectReferenceRows>());
+        Assert.NotNull(sp.GetRequiredService<ICalcSubjectStore>());
+
+        // Передумова «суб'єкт без потоку — не сюди»: адаптерів джерел у дочірньому справді немає.
+        Assert.Empty(sp.GetServices<IExternalTableSource>());
+        Assert.True(typeof(Ecr.Application.Calculations.Subjects.ICalcSubjectStreamRunJob).FullName!.Length <= 64);
+    }
+
     /// <summary>Граф, захоплений первинним конструктором (поле <c>&lt;dependencyGraph&gt;P</c>).</summary>
     private static IDependencyGraphProvider? CapturedGraph(object instance)
         => (IDependencyGraphProvider?)(instance.GetType()

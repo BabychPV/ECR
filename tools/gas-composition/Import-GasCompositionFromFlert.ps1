@@ -20,10 +20,10 @@
   Повторний запуск безпечний: у непорожню базу імпорт відмовляє.
 
 .EXAMPLE
-  powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi -FlertServer NCATSQLV42_PI
+  powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi -FlertServer PISQL01_PI
 .EXAMPLE
   $cred = Get-Credential; powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi `
-    -FlertServer NCATSQLV42_PI -Apply -BaseUrl https://ecr.local -Credential $cred
+    -FlertServer PISQL01_PI -Apply -BaseUrl https://ecr.local -Credential $cred
 #>
 [CmdletBinding()]
 param(

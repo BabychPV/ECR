@@ -10,7 +10,6 @@ import { saveSheet } from '../sheetApi';
 
 /**
  * Прапорець «Can be copied in the document» у редакторі аркуша шаблону (`SheetDto.isCopyable`).
- * TODO(contract): `isCopyable` ще не в згенерованих типах — планове поле (`sheetCopyTypes.ts`).
  */
 function show(draft: SheetDraft, disabled = false) {
   const onChange = vi.fn<(next: SheetDraft) => void>();

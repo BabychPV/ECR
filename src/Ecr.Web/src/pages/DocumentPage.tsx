@@ -77,6 +77,7 @@ import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
+import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -1709,19 +1710,6 @@ function DocumentPageBody(): JSX.Element {
  */
 function isNotValidatedYet(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
-}
-
-/**
- * Поточний період як `Year*100 + Sequence` (R-A6).
- *
- * ⚠ Це лише **початкове значення поля**, а не бізнес-правило: справжній
- * поточний період задає календар проєкту, і в квартальному проєкті номер
- * місяця йому не дорівнює. Користувач бачить число і може його змінити.
- */
-function currentPeriodKey(): number {
-  const now = new Date();
-
-  return now.getUTCFullYear() * 100 + (now.getUTCMonth() + 1);
 }
 
 /**

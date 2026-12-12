@@ -56,7 +56,7 @@ function show(refuse: boolean): QueryClient {
         if (refuse) {
           return json(
             {
-              type: 'https://ecr.ncoc.kz/errors/ECR-DOC-0409',
+              type: 'https://ecr.example.com/errors/ECR-DOC-0409',
               title: 'Conflict',
               status: 409,
               detail: 'The sheet state changed.',

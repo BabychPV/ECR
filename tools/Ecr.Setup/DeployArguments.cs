@@ -76,6 +76,13 @@ internal static class DeployArguments
             {
                 result.Add(new("BootstrapPassword", state.BootstrapPassword));
             }
+
+            // ⛔ OPS-5: власник завдань SQL Agent без sysadmin; без нього скрипт завдань не створює.
+            // -AllowSysadminAgentJobOwner майстер не передає ніколи — це свідомий виняток DBA з командного рядка.
+            if (!string.IsNullOrWhiteSpace(state.AgentJobOwner))
+            {
+                result.Add(new("AgentJobOwner", state.AgentJobOwner.Trim()));
+            }
         }
 
         if (state.SkipSchema)

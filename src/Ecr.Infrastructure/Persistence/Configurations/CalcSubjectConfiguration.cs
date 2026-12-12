@@ -159,6 +159,15 @@ public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.ValuesHash).HasMaxLength(64).IsUnicode(false).IsRequired();
         builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectSourceRow_Period");
         builder.HasIndex(x => new { x.CalcSubjectId, x.SourceTime }).HasDatabaseName("IX_CalcSubjectSourceRow_Range");
+
+        // ✎ PERF-2 (аудит calc-perf): «станом на» довідкових потоків — умова COALESCE(RowDate, SourceTime) < межа. Як вираз вона
+        // не шукається індексом, і кожне читання рядків довідкового потоку (прогін, прохід штампів кожні 10 хв) читало всі рядки
+        // потоку разом із ValuesJson. Обчислювана колонка (НЕ збережена: додавання — лише метадані) + індекс: умова шукається,
+        // а штамп (хеш, час синку) береться з самого індексу, без сторінок ValuesJson. Вираз той самий, що EF давав для
+        // «RowDate ?? SourceTime», — результати й штампи не змінюються. Індекс створює міграція CSP01CalcSubjectPerf (ONLINE, де є).
+        builder.Property(x => x.AsOfTime).HasColumnType("datetime2(3)").HasComputedColumnSql("COALESCE([RowDate], [SourceTime])", stored: false);
+        builder.HasIndex(x => new { x.CalcSubjectId, x.AsOfTime }).HasDatabaseName("IX_CalcSubjectSourceRow_AsOf")
+               .IncludeProperties(x => new { x.SourceTime, x.RowDate, x.ValuesHash, x.SyncedAt });
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSourceRow_Subject");
     }
