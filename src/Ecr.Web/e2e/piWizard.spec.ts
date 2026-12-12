@@ -201,7 +201,8 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
       await expect(dialog.locator('[data-wizard-dest-card]')).toHaveCount(3);
       await shot(page, `wizard-destination-${String(viewport.width)}`);
 
-      await dialog.locator('[data-wizard-cancel]').click();
+      // Скасувати є лише на першому кроці; далі майстер закривається Escape (нічого не збережено).
+      await page.keyboard.press('Escape');
       await expect(page.locator('[data-wizard-steps]')).toHaveCount(0);
       expect(writes).toEqual([]);
     });

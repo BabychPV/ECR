@@ -1,6 +1,7 @@
 import { createEntityFieldMap } from '@/features/mapping/api';
 import { setRegistrySyncPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { collectionPath } from '../AddSourceEntityModal';
+import { addPiInputToStream } from '../piWizardApi';
 import { createCollectionSchedule } from '../scheduleApi';
 import { bindSourceEntityRegistry, createSourceEntity, setSourceEntityColumns } from '../sourceEntityApi';
 import { valueColumns, type DestinationState } from './StepDestination';
@@ -26,9 +27,10 @@ export interface WizardInput {
   readonly columns: readonly WizardColumn[];
   readonly destination: DestinationState;
   readonly schedule: ScheduleState;
-  /** Прив'язка сутності до потоку (варіант A) — контракт ланки 5; `null` — ще не доступна. */
-  readonly attachToStream: ((calcSubjectId: number, sourceEntityId: number) => Promise<unknown>) | null;
 }
+
+/** Сутність і колонки — те, що потрібне і «Create», і пробному читанню (`dry-run` читає вже заведену сутність). */
+export type EntityInput = Pick<WizardInput, 'dataSourceId' | 'picked' | 'columns'>;
 
 /**
  * Заводить сутність збору з майстра: сутність → колонки з ролями → куди писати → розклад. Кожен крок фіксується в
@@ -45,25 +47,8 @@ export async function saveWizard(
     onProgress(progress);
   };
 
-  let entityId = progress.entityId;
-  if (entityId === null) {
-    const entity = await createSourceEntity({
-      dataSourceId: input.dataSourceId,
-      code: input.picked.code,
-      displayName: input.picked.displayName,
-      entityPath: collectionPath(input.picked.path),
-      kind: input.picked.kind,
-      sourceKind: 'External',
-      keyAttribute: null,
-    });
-    entityId = entity.id;
-    advance({ entityId });
-  }
-
-  if (!progress.columns) {
-    await setSourceEntityColumns(entityId, columnsBody(input.picked, input.columns));
-    advance({ columns: true });
-  }
+  const entityId = await ensureEntity(input, progress, advance);
+  progress = { ...progress, entityId, columns: true };
 
   if (!progress.destination) {
     await writeDestination(entityId, input);
@@ -84,14 +69,59 @@ export async function saveWizard(
   return entityId;
 }
 
+/**
+ * Пробне читання (крок 4) читає сутність на сервері, тож спершу її заводить разом із колонками — тим самим шляхом, що й
+ * «Create», і з тим самим обліком: «Create» потім продовжує з місця, де зупинилось пробне читання.
+ */
+export async function prepareEntity(
+  input: EntityInput,
+  start: SaveProgress,
+  onProgress: (progress: SaveProgress) => void,
+): Promise<number> {
+  let progress = start;
+
+  return ensureEntity(input, progress, (patch) => {
+    progress = { ...progress, ...patch };
+    onProgress(progress);
+  });
+}
+
+async function ensureEntity(
+  input: EntityInput,
+  progress: SaveProgress,
+  advance: (patch: Partial<SaveProgress>) => void,
+): Promise<number> {
+  let entityId = progress.entityId;
+  if (entityId === null) {
+    const entity = await createSourceEntity({
+      dataSourceId: input.dataSourceId,
+      code: input.picked.code,
+      displayName: input.picked.displayName,
+      entityPath: collectionPath(input.picked.path),
+      kind: input.picked.kind,
+      sourceKind: 'External',
+      keyAttribute: null,
+    });
+    entityId = entity.id;
+    advance({ entityId });
+  }
+
+  if (!progress.columns) {
+    await setSourceEntityColumns(entityId, columnsBody(input.picked, input.columns));
+    advance({ columns: true });
+  }
+
+  return entityId;
+}
+
 async function writeDestination(entityId: number, input: WizardInput): Promise<void> {
   const destination = input.destination;
   const chosen = input.columns.filter((column) => column.selected);
 
   switch (destination.kind) {
     case 'Calc': {
-      if (destination.calcSubjectId === null || input.attachToStream === null) return;
-      await input.attachToStream(destination.calcSubjectId, entityId);
+      if (destination.calcSubjectId === null) return;
+      await addPiInputToStream(destination.calcSubjectId, entityId);
 
       return;
     }

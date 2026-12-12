@@ -14,7 +14,6 @@ import { destinationReady, EmptyDestination, StepDestination, type DestinationSt
 import { defaultSchedule, StepSchedule, type ScheduleState } from './StepSchedule';
 import { StepSource } from './StepSource';
 import { TestReadPanel } from './TestReadPanel';
-import { attachToStream } from './streamLink';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
 import { NoProgress, saveWizard, type SaveProgress } from './wizardSave';
 
@@ -54,6 +53,11 @@ export function PiSourceWizard({
   );
   const [schedule, setSchedule] = useState<ScheduleState>(() => defaultSchedule());
   const [progress, setProgress] = useState<SaveProgress>(NoProgress);
+  // Колонки змінили після пробного читання — «Create» (чи наступне пробне читання) запише їх знову.
+  const onColumns = useCallback((next: WizardColumn[] | null) => {
+    setColumns(next);
+    setProgress((current) => (current.columns ? { ...current, columns: false } : current));
+  }, []);
 
   const setPicked = useCallback((next: PickedObject | null) => {
     setPickedState((previous) => {
@@ -69,7 +73,7 @@ export function PiSourceWizard({
     mutationFn: () => {
       if (picked === null || columns === null) throw new Error('wizard incomplete');
 
-      return saveWizard({ dataSourceId, picked, columns, destination, schedule, attachToStream }, progress, setProgress);
+      return saveWizard({ dataSourceId, picked, columns, destination, schedule }, progress, setProgress);
     },
     onSuccess: (entityId) => {
       void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
@@ -86,8 +90,8 @@ export function PiSourceWizard({
   });
   const saveLoading = usePendingLoading(save.isPending);
 
+  const sourceLocked = step === 1 && progress.entityId !== null;
   const problems = picked === null || columns === null ? [] : columnProblems(picked, columns);
-  const calcBlocked = destination.kind === 'Calc' && attachToStream === null;
   const canNext =
     step === 0
       ? picked !== null
@@ -95,7 +99,7 @@ export function PiSourceWizard({
         ? columns !== null && problems.length === 0
         : step === 2
           ? columns !== null && destinationReady(destination, columns)
-          : !calcBlocked;
+          : true;
 
   const title = t('piWizard.title', { name: step === 0 || picked === null ? dataSourceCode : picked.code });
   const nextLabels = [t('piWizard.nextAttributes'), t('piWizard.nextWhere'), t('piWizard.nextSchedule'), t('piWizard.create')];
@@ -115,7 +119,7 @@ export function PiSourceWizard({
         <Box mih={420}>
           {step === 0 && <StepSource dataSourceId={dataSourceId} existing={existing} picked={picked} onPick={setPicked} />}
           {step === 1 && picked !== null && (
-            <StepColumns dataSourceId={dataSourceId} picked={picked} columns={columns} onColumns={setColumns} />
+            <StepColumns dataSourceId={dataSourceId} picked={picked} columns={columns} onColumns={onColumns} />
           )}
           {step === 2 && columns !== null && (
             <StepDestination
@@ -130,7 +134,14 @@ export function PiSourceWizard({
             <StepSchedule
               state={schedule}
               onState={setSchedule}
-              testRead={<TestReadPanel dataSourceId={dataSourceId} picked={picked} columns={columns} />}
+              testRead={
+                <TestReadPanel
+                  input={{ dataSourceId, picked, columns }}
+                  historyFrom={schedule.historyFrom}
+                  progress={progress}
+                  onProgress={setProgress}
+                />
+              }
             />
           )}
         </Box>
@@ -143,26 +154,32 @@ export function PiSourceWizard({
               {t('common.cancel')}
             </Button>
           ) : (
-            <Button variant="default" onClick={() => setStep(step - 1)} disabled={save.isPending} data-wizard-back="">
-              {t('piWizard.back')}
-            </Button>
+            // Сутність уже заведена пробним читанням — інший об'єкт PI означав би другу сутність: назад до вибору не можна.
+            <Hint label={sourceLocked ? t('piWizard.sourceLocked') : ''} disabled={!sourceLocked}>
+              <Button
+                variant="default"
+                onClick={() => setStep(step - 1)}
+                disabled={save.isPending || sourceLocked}
+                data-wizard-back=""
+              >
+                {t('piWizard.back')}
+              </Button>
+            </Hint>
           )}
-          <Hint label={calcBlocked && step === StepCount - 1 ? t('piWizard.streamLinkPending') : ''} disabled={!(calcBlocked && step === StepCount - 1)}>
-            <Button
-              disabled={!canNext}
-              loading={saveLoading}
-              onClick={() => {
-                if (step < StepCount - 1) {
-                  setStep(step + 1);
-                } else if (!save.isPending) {
-                  save.mutate();
-                }
-              }}
-              data-wizard-next={step}
-            >
-              {nextLabels[step]}
-            </Button>
-          </Hint>
+          <Button
+            disabled={!canNext}
+            loading={saveLoading}
+            onClick={() => {
+              if (step < StepCount - 1) {
+                setStep(step + 1);
+              } else if (!save.isPending) {
+                save.mutate();
+              }
+            }}
+            data-wizard-next={step}
+          >
+            {nextLabels[step]}
+          </Button>
         </Group>
       </Stack>
     </Modal>

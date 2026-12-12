@@ -46,6 +46,16 @@ const Registries = [
   },
 ];
 
+const DryRun = {
+  sourceEntityId: 77,
+  elapsedMs: 512,
+  maxEventsPerMonth: 5000,
+  timeZoneId: 'Asia/Almaty',
+  months: [
+    { month: '2026-11', events: 14, truncated: false, sums: [{ columnName: 'Volume', ecrName: 'Volume', count: 14, sum: '182.4' }], unmatched: [] },
+  ],
+};
+
 interface Call {
   readonly method: string;
   readonly path: string;
@@ -73,6 +83,7 @@ function stub(): void {
       if (p === '/api/v1/calc-subjects') return json({ canApprove: true, canRun: true, items: [] });
       if (p === '/api/v1/registries') return json(Registries);
       if (p === '/api/v1/sources' && method === 'POST') return json({ id: 77, code: 'FlareEventFull_Manual_V' }, 201);
+      if (p === '/api/v1/sources/77/dry-run') return json(DryRun);
       return json({});
     }),
   );
@@ -223,7 +234,7 @@ describe('PI wizard — AC-0 людини', () => {
     expect(calls.filter((call) => call.method === 'POST' && call.path === '/api/v1/sources')).toHaveLength(1);
   });
 
-  it('варіант A без контракту ланки 5 — «Create» вимкнено з поясненням (сутність не лишається без потоку)', async () => {
+  it('зі сторінки потоку (варіант A): пробне читання заводить сутність, «Create» лише додає вхід потоку і розклад', async () => {
     stub();
     renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} presetStream={9} onClose={() => undefined} />);
     fireEvent.click(
@@ -238,6 +249,29 @@ describe('PI wizard — AC-0 людини', () => {
     await waitFor(() => expect(next()).toHaveProperty('disabled', false));
     fireEvent.click(next());
     await waitFor(() => expect(document.querySelector('[data-wizard-schedule]')).not.toBeNull());
-    expect(next()).toHaveProperty('disabled', true);
+
+    // Пробне читання: сутність і колонки — один раз; далі `dry-run` за місяцями.
+    fireEvent.click(await found('[data-wizard-test-read-run]'));
+    await found('[data-wizard-test-read-month="2026-11"]');
+    const dryRun = calls.find((call) => call.path === '/api/v1/sources/77/dry-run');
+    expect(dryRun?.method).toBe('POST');
+    expect(dryRun?.body).toMatchObject({ toMonth: expect.stringMatching(/^\d{4}-\d{2}$/) as unknown });
+
+    // «Create» не заводить сутність удруге: вхід потоку 9 і розклад.
+    expect(next()).toHaveProperty('disabled', false);
+    fireEvent.click(next());
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/collection-schedules')).toBe(true));
+    // Попередній перегляд — теж POST, але це читання PI, не запис.
+    const writes = calls
+      .filter((call) => call.method !== 'GET' && !call.path.endsWith('/objects/preview'))
+      .map((call) => `${call.method} ${call.path}`);
+    expect(writes).toEqual([
+      'POST /api/v1/sources',
+      'PUT /api/v1/sources/77/columns',
+      'POST /api/v1/sources/77/dry-run',
+      'POST /api/v1/calc-subjects/9/inputs',
+      'POST /api/v1/collection-schedules',
+    ]);
+    expect(calls.find((call) => call.path === '/api/v1/calc-subjects/9/inputs')?.body).toEqual({ sourceEntityId: 77 });
   });
 });
