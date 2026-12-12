@@ -4508,7 +4508,7 @@ public interface IScriptPreviewRunner
 | `GET …/script` | `Calculation.View` | → `MethodologyScriptDto` | `404` |
 | `PUT …/script` | `Calculation.EditFormula` | `{ text, expectedHash? }` → `MethodologyScriptDto` | `404`; `409 ECR-CALC-0409` (`scriptNotEditable`, `scriptChanged`); `422 ECR-CALC-0422` (`scriptEmpty`, `scriptTooLarge`) |
 | `POST …/script/validate` | `Calculation.View` | `{ text }` → `ScriptValidationDto { diagnostics[], outline }` | `404`; `422 scriptTooLarge` |
-| `POST …/script/preview` | `Calculation.View` + доступ до документа | `{ text?, documentId, periodKey, tableInstanceId?, maxRows? }` → `ScriptPreviewDto { tables[], diagnostics[] }` | `403 ECR-AUTH-0403` (`scriptPreviewRestricted`); `404` (версія чи документ); `422 ECR-CALC-0422` (`simulatePeriodInvalid`, `scriptEmpty`, `scriptTooLarge`, `scriptPreviewUnavailable`, `scriptPreviewModuleLevel` — версія рівня Module) |
+| `POST …/script/preview` | `Calculation.View` + доступ до документа; прогін `text`, що відрізняється від збереженого, — ще `Calculation.EditFormula` (AZ-1) | `{ text?, documentId, periodKey, tableInstanceId?, maxRows? }` → `ScriptPreviewDto { tables[], diagnostics[] }` | `403 ECR-AUTH-0403` (`scriptPreviewRestricted`; `permission` — власний текст без `Calculation.EditFormula`; `scriptPreviewRegistryDenied`, `scriptPreviewSourceDocumentDenied`, `scriptPreviewStreamDenied` — текст читає довідник під забороною, недоступний документ-джерело `DOCVALUE` чи довідкові потоки без глобального `Calculation.View`, AZ-1); `404` (версія чи документ); `422 ECR-CALC-0422` (`simulatePeriodInvalid`, `scriptEmpty`, `scriptTooLarge`, `scriptPreviewUnavailable`, `scriptPreviewModuleLevel` — версія рівня Module) |
 | `POST …/script/format-const` | `Calculation.View` | `{ text }` (літерал константи) → `FormatConstDto { text?, kind?, diagnostics[] }` | `404`; `422 scriptTooLarge` |
 
 - `MethodologyScriptDto`: `engine` (`Script`/`Formulas`), `text` (порожній, якщо тексту ще немає), `hash` (SHA-256
@@ -5501,7 +5501,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/script` | `Calculation.View` | 7 |
 | `PUT` | `/api/v1/methodologies/{id}/versions/{vid}/script` | `Calculation.EditFormula` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/validate` | `Calculation.View` | 7 |
-| `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/preview` | `Calculation.View` (+ доступ до документа) | 7 |
+| `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/preview` | `Calculation.View` (+ доступ до документа; власний текст — ще `Calculation.EditFormula`) | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/format-const` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/methodologies/script/tables?codes=T1,Шаблон.T2` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/parity` | `Calculation.Publish` (+ доступ до документа) | 7 |

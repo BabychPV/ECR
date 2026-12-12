@@ -217,6 +217,27 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
         Assert.All(shapes, t => Assert.NotEmpty(t.Tables));
     }
 
+    /// <summary>
+    /// ✎ AZ-1: документи, з яких DOCVALUE може взяти значення, — для перевірки доступу читача перегляду скрипта ДО читання:
+    /// лише документи шаблону свого проєкту за рік (вибраний читанням — серед них), чужий проєкт і інший рік — ні.
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>where doc.ProjectId == projectId</c> — проєкт A бачить і документ B, червоне.</remarks>
+    [Fact]
+    [Trait("Finding", "AZ-1")]
+    public async Task Документи_джерела_для_перевірки_доступу__свій_проєкт_і_рік()
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var reader = Reader(db);
+
+        var ofA = await reader.SourceDocumentIdsAsync(s.ProjectA, s.TemplateCode, Year, CancellationToken.None);
+        Assert.Equal([s.DocumentA], ofA!);
+        var ofB = await reader.SourceDocumentIdsAsync(s.ProjectB, s.TemplateCode, Year, CancellationToken.None);
+        Assert.NotEqual(s.DocumentA, Assert.Single(ofB!));
+        Assert.Empty((await reader.SourceDocumentIdsAsync(s.ProjectA, s.TemplateCode, Year + 1, CancellationToken.None))!);
+        Assert.Empty((await reader.SourceDocumentIdsAsync(s.ProjectWithout, s.TemplateCode, Year, CancellationToken.None))!);
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record Scene(
