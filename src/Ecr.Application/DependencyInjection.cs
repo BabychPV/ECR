@@ -625,6 +625,7 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
         services.AddScoped<Integration.BrowseSourceCatalogHandler>();
+        services.AddSingleton(Integration.SourceReadGate.Shared); // ✎ SRC-6: одна стеля читань майстра й перегляду потоку
         services.AddScoped<Integration.SourceObjectCatalogHandler>(); // integ-pi-source-wizard: колонки вʼюх RTQP і перегляд
 
         // ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне

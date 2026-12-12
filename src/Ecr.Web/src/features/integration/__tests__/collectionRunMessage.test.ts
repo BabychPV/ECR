@@ -161,6 +161,7 @@ describe('collectionRunErrorText', () => {
     ],
     // L3-05: адаптер Sql відмовив політикою адреси до з'єднання.
     ['err.ECR-INT-0503.endpointForbidden', { dataSource: 'FLERT' }, 'dataSource=FLERT'],
+    ['err.ECR-INT-0503.endpointDriverNotAllowed', { dataSource: 'FLERT' }, 'dataSource=FLERT'],
   ])('подія покриття від задачі `%s` резолвиться через каталог, а не лишається JSON', (k, p, shown) => {
     // Без гілки в `render` ключ дав би `null` і в таблиці лишився б сирий JSON.
     const raw = JSON.stringify(p === undefined ? { k } : { k, p });

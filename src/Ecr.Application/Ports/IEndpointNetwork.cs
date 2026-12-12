@@ -32,6 +32,15 @@ public interface IEndpointNetwork
     /// </summary>
     public bool AllowInsecureHttp => false;
 
+    /// <summary>
+    /// <c>PiSqlClient:AllowedDrivers</c> (SRC-1): імена драйверів ODBC, дозволені PiSqlClient ПОНАД
+    /// <c>PI SQL Client</c>; за замовчуванням порожньо.
+    /// </summary>
+    public IReadOnlyList<string> PiSqlClientAllowedDrivers => [];
+
+    /// <summary><c>PiSqlClient:AllowedDsns</c> (SRC-1): системні DSN, дозволені PiSqlClient; за замовчуванням порожньо — <c>DSN=</c> заборонено.</summary>
+    public IReadOnlyList<string> PiSqlClientAllowedDsns => [];
+
     /// <summary>Усі A/AAAA-адреси імені; порожній список — не розв'язалось.</summary>
     public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct);
 }
