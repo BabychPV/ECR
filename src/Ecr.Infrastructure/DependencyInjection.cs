@@ -150,13 +150,19 @@ public static class DependencyInjection
         services.AddSingleton(new Application.Integration.SourceCatalogPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Integration:CatalogTimeoutSeconds", Application.Integration.SourceCatalogPolicy.DefaultTimeoutSeconds),
             1, 60))));
+        // source-test-hang: дедлайн перевірки з'єднання поверх драйвера, 1–90 с (стеля — клієнт чекає 90 + 15 с).
+        services.AddSingleton(new Application.Integration.SourceTestPolicy(TimeSpan.FromSeconds(Math.Clamp(
+            ReadInt(configuration, Application.Integration.SourceTestPolicy.TimeoutSecondsKey, Application.Integration.SourceTestPolicy.DefaultTimeoutSeconds),
+            1, Application.Integration.SourceTestPolicy.MaxTimeoutSeconds))));
         services.AddScoped<ITemplateVersionStore, TemplateVersionStore>();
         services.AddScoped<TemplatePackageReader>(); // пакет шаблону (експорт і стан для імпорту)
         services.AddScoped<ITemplatePackageReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplateImportStateReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplatePackageDraftWriter, TemplatePackageDraftWriter>(); // пакет шаблону (запис чернетки)
         services.AddScoped<IReportDatasetStore, ReportDatasetStore>(); // звітні набори: описи
-        services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>(); // звітні набори: вʼюхи rpt.ds_*
+        services.AddScoped<IDataLineageReader, DataLineageReader>(); // PI-FLOW-B (D-600): збір у графі й ланцюг колонки
+        services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>();
+        services.AddScoped<ICalcSubjectViewGenerator, Reporting.CalcSubjectViewGenerator>(); // ✎ calc-pi-2b: вʼюхи потоків rpt.cs_* // звітні набори: вʼюхи rpt.ds_*
         services.AddSingleton<ITemplateImportFaultProbe, NoTemplateImportFault>(); // шов тесту атомарності імпорту
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
@@ -249,6 +255,13 @@ public static class DependencyInjection
         services.AddScoped<IConstantStore, ConstantStore>();
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
+        services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
+        services.AddSingleton<CalcSubjectRegistryFactsCache>(); // ✎ огляд #1111 №2: записи довідників для штампів — раз на зміну
+        services.AddScoped<CalcSubjectSyncStore>(); // ✎ integ-calc-pi-1: синк потоку й збережені рядки
+        services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
+        services.AddScoped<ICalcSubjectRowSource>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
+        services.AddScoped<ICalcSubjectStreamAdminStore, CalcSubjectStreamAdminStore>();
+        services.AddScoped<ICalcSubjectReferenceRows, CalcSubjectReferenceRowStore>(); // ✎ calc-pi-2b: STREAMVALUE
         services.AddScoped<IScriptRuntimeStore, ScriptRuntimeStore>();
         services.AddScoped<IScriptMigrationStore, ScriptMigrationStore>();
         services.AddScoped<IVersionSourceReader, VersionSourceReader>();
@@ -502,6 +515,9 @@ public static class DependencyInjection
         {
             services.AddScoped<IBackgroundJobScheduler>(sp => sp.GetRequiredService<Jobs.QuartzJobScheduler>());
 
+            // ✎ perf-phase2: «N попереду» і в режимі Quartz — з черги чекаючих глобальної стелі перерахунків (у процесі).
+            services.AddScoped<IJobQueuePosition>(sp => new Jobs.QuartzJobQueuePosition(sp.GetService<Jobs.QuartzJobTypeLimiter>()));
+
             // ⛔ L2-04: дренаж залишків черги після перемикання Database → Quartz
             // (runbook §10.1, deploy-ecr.ps1 -DisableWorker). Нові задачі йдуть у Quartz,
             // а рядки з Lane, що на мить перемикання стояли Queued (інкрементні формули,
@@ -570,6 +586,7 @@ public static class DependencyInjection
 
         // D-476 / D-NEW: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
         services.AddScoped<Jobs.FlertRegistryProvisioner>();
+        services.AddSingleton(_ => new Jobs.FlaringRegistrySeedSource()); // fx-flert-stream-ids: рядки факелів — локальний файл поза git
         services.AddScoped<Jobs.FlaringRegistryProvisioner>(); // SGF-flaring §5.7: FLARE_LOCATION, LP_SOUR_SPLIT, TOX_GAS_STREAM
         services.AddScoped<Jobs.FlertCompositionSyncJob>();
         services.AddScoped<IGasCompositionProvisioning, Jobs.GasCompositionProvisioning>();
@@ -654,6 +671,11 @@ public static class DependencyInjection
 
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
+        // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
+        services.AddScoped<Jobs.CalcSubjectCompositionJob>();
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених

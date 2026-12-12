@@ -226,6 +226,7 @@ public sealed record StructureChangeView(
 /// гілки. <c>null</c> або порожньо — умова періоду дослівно як була. Перелік складає обробник ПІСЛЯ меж читання (логічна
 /// адреса + межа D-214 періоду-власника), порт його не розширює.
 /// </param>
+/// <param name="AuthorKey">Ключ автора з адреси екрана (<c>AuditAuthorView.Key</c>, <c>system</c>, <c>anonymous</c>); обробник підставляє з нього <c>ChangedByUserId</c>.</param>
 /// <param name="OtherPeriodKeys">
 /// ✎ LAND-YEAR L6 (річний журнал аркуша): інші періоди (місяці року), зміни яких беруться разом з
 /// <paramref name="PeriodKey"/> — лише ті, де читач бачить УСІ колонки <paramref name="VisibleColumnIds"/> (обробник
@@ -248,7 +249,8 @@ public sealed record CellChangeFilter(
     AuditSort Sort = AuditSort.ChangedAtDesc,
     IReadOnlyList<int>? ColumnLineage = null,
     IReadOnlyList<CellChangeOwnerColumns>? OwnerPeriodColumns = null,
-    IReadOnlyList<int>? OtherPeriodKeys = null)
+    IReadOnlyList<int>? OtherPeriodKeys = null,
+    string? AuthorKey = null)
 {
     /// <summary>Фільтр адресує РІВНО ОДНУ комірку — документ, рядок і колонку.</summary>
     /// <remarks>

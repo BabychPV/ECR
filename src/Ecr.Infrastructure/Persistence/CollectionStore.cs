@@ -8,6 +8,7 @@ using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,6 +26,40 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct)
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive, ct);
+
+    /// <inheritdoc />
+    public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var entity = await db.SourceEntities.AsNoTracking()
+            .Where(e => e.Id == sourceEntityId)
+            .Select(e => new { e.DataSourceId, e.RegistryDefId })
+            .SingleOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return false;
+        }
+
+        if (entity.RegistryDefId is { } registryDefId
+            && await (
+                    from key in db.RegistryExternalKeys.AsNoTracking()
+                    join entry in db.RegistryEntries.AsNoTracking() on key.RegistryEntryId equals entry.Id
+                    where key.DataSourceId == entity.DataSourceId && entry.RegistryDefId == registryDefId
+                    select key.Id)
+                .AnyAsync(ct)
+                .ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return await (
+                from link in db.SourceEventLinks.AsNoTracking()
+                join map in db.SourceEventMaps.AsNoTracking() on link.SourceEventMapId equals map.Id
+                where map.SourceEntityId == sourceEntityId
+                select link.Id)
+            .AnyAsync(ct)
+            .ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct)
@@ -780,6 +815,9 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 e.ValidFromAttribute,
                 e.ValidToAttribute,
                 e.ValidToInclusive,
+                e.Kind,
+                e.OwnerEntityId,
+                e.KeyAttribute,
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -880,13 +918,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.ValidFromAttribute,
                 entity.ValidToAttribute,
                 entity.ValidToInclusive,
-                entity.RegistryDefId);
+                entity.RegistryDefId,
+                entity.Kind,
+                entity.OwnerEntityId,
+                entity.KeyAttribute);
         });
     }
 
     /// <inheritdoc />
-    public Task<bool> SourceEntityCodeExistsAsync(int dataSourceId, string code, CancellationToken ct)
-        => db.SourceEntities.AsNoTracking().AnyAsync(e => e.DataSourceId == dataSourceId && e.Code == code, ct);
+    public Task<int?> FindSourceEntityIdAsync(int dataSourceId, SourceEntityKind kind, string code, CancellationToken ct)
+        => db.SourceEntities.AsNoTracking()
+            .Where(e => e.DataSourceId == dataSourceId && e.Kind == kind && e.Code == code)
+            .Select(e => (int?)e.Id)
+            .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
     public async Task<SourceEntity> AddSourceEntityAsync(SourceEntity entity, CancellationToken ct)
@@ -1005,4 +1049,21 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Where(x => x.Unit is not null)
             .ToDictionary(x => x.Symbol, x => (int?)x.Unit!.Id, StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEntity>> ListSourceEntitiesForReclassifyAsync(int dataSourceId, CancellationToken ct)
+        => await db.SourceEntities
+            .Where(e => e.DataSourceId == dataSourceId)
+            .OrderBy(e => e.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct)
+        => await db.SourceEventMaps.AsNoTracking()
+            .Where(m => db.SourceEntities.Any(e => e.Id == m.SourceEntityId && e.DataSourceId == dataSourceId))
+            .Select(m => m.SourceEntityId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 }

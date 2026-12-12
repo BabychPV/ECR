@@ -86,7 +86,8 @@ let server: ServerRow;
 /** Скільки разів відмовити `C1` значенням `422` (тимчасова відмова). */
 let refuseC1: number;
 
-/** Ключ і підпис рядка зрізу (за замовчуванням 1 / «Row one»). */
+/** Ключ і підпис рядка зрізу (за замовчуванням 
+1 / «Row one»). */
 let rowId = 'r1';
 let rowLabel: string | null = 'Row one';
 
@@ -307,6 +308,9 @@ describe('B-09: справжній конфлікт — моє проти чин
 
     // …а після «Discard mine» правки немає, тож і банер відмови («The server rejected / NOT SAVED») зникає.
     expect(screen.queryByText('⟦grid.saveError⟧')).toBeNull();
+    // fx-discard-chip: і чип «Not saved» над сіткою гасне — незбережених комірок не лишилось.
+    expect(screen.queryByText('⟦grid.saveFailedMark⟧')).toBeNull();
+    expect(document.querySelector('[data-save-status="error"]')).toBeNull();
     expect(patches).toHaveLength(1);
     expect(pendingSlice(Table, Period).size).toBe(0);
     expect(screen.getByTestId('shown-C1').textContent).toBe('99');

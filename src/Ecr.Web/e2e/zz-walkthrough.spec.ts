@@ -493,7 +493,7 @@ test.describe('WALK: прохід системою від А до Я', () => {
       const state = (await activeTab.textContent()) ?? '';
       if (!/Submitted|Approved/.test(state)) return;
 
-      const reopen = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+      const reopen = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
       await expect(reopen, 'у шапці немає кнопки повернення в роботу').toBeVisible({
         timeout: 10_000,
       });
@@ -506,7 +506,7 @@ test.describe('WALK: прохід системою від А до Я', () => {
       await dialog
         .getByRole('textbox', { name: /Reason|Причина/i })
         .fill('e2e: повернення базової лінії стенда');
-      await dialog.getByRole('button', { name: /Return for edits|Повернути/i }).click();
+      await dialog.getByRole('button', { name: /Reopen for edits|Повернути/i }).click();
 
       await expect(activeTab, 'аркуш не повернувся в Draft').toContainText('Draft', {
         timeout: 15_000,
@@ -1036,7 +1036,6 @@ test.describe('WALK: прохід системою від А до Я', () => {
       ['/admin/templates', 'admin-templates'],
       ['/admin/registries', 'admin-registries'],
       ['/admin/methodologies', 'admin-methodologies'],
-      ['/admin/expressions', 'admin-expressions'],
       ['/admin/units', 'admin-units'],
       ['/admin/security', 'admin-security'],
       ['/projects', 'projects'],

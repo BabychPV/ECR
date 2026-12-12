@@ -28,7 +28,7 @@ public sealed record FormulaDef(
 /// <summary>
 /// Константа методології: визначення <c>Methodologies\…\Constants\&lt;Ім'я&gt;</c> (<see cref="HasValue"/> = false)
 /// або значення <c>…\Constants\&lt;Ім'я&gt;\&lt;Категорія&gt;\&lt;Версія&gt;</c> з <c>CInfo_Value</c>
-/// (Категорія — це Location/набір: Common, «A Island - HP Flare», EU_AfterMR_A …).
+/// (Категорія — це Location/набір: Common, «Isle West - HP Flare», EU_AfterMR_A …).
 /// </summary>
 public sealed record ConstantDef(
     string Methodology,

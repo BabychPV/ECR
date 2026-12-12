@@ -33,10 +33,17 @@ public static class ServiceAccountGrants
         "rpt.usp_GenerateDatasetViews", "rpt.usp_DescribeDatasetSource", "rpt.usp_PreviewDataset", "rpt.usp_DatasetViewState",
         "rpt.usp_DatasetOutOfRangeRows", "rpt.usp_GenerateRegistryViews", "rpt.usp_GenerateHeaderViews",
         "rpt.usp_DescribeDatasetJoin", "rpt.usp_CheckDatasetJoin", "rpt.usp_ArchiveDataset",
+        "rpt.usp_GenerateCalcSubjectViews", // ✎ calc-pi-2b: вʼюхи потоків rpt.cs_<Code>
     ];
 
     /// <summary>Скалярні функції, які застосунок викликає у власних запитах (не через вʼюху) — право <c>EXECUTE</c>.</summary>
     public static readonly IReadOnlyList<string> Functions = ["doc.fn_VersionOf", "doc.fn_TemplateVersionOf"];
+
+    /// <summary>
+    /// Табличні функції (inline TVF) для звітів і вʼюх — право <c>SELECT</c> (<c>EXECUTE</c> на TVF не видається, а
+    /// <c>db_datareader</c> покриває лише таблиці й вʼюхи). CALC-PI PR-2a: <c>rpt.fn_PermitWindows</c> — вікна дії дозволів.
+    /// </summary>
+    public static readonly IReadOnlyList<string> TableFunctions = ["rpt.fn_PermitWindows"];
 
     /// <summary>
     /// R-5: схеми, запис у які службі ЗАБОРОНЕНО поверх <c>db_datawriter</c>: архів пишуть лише процедури
@@ -71,6 +78,11 @@ public static class ServiceAccountGrants
         foreach (var procedure in Procedures.Concat(Functions).Where(p => p != except))
         {
             sql.Append("GRANT EXECUTE ON OBJECT::").Append(procedure).Append(" TO ").Append(who).AppendLine(";");
+        }
+
+        foreach (var function in TableFunctions.Where(f => f != except))
+        {
+            sql.Append("GRANT SELECT ON OBJECT::").Append(function).Append(" TO ").Append(who).AppendLine(";");
         }
 
         foreach (var schema in DeniedWriteSchemas)

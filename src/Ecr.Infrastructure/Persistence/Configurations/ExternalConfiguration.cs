@@ -70,11 +70,25 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.Property(x => x.OnMissingInSource).HasColumnType("tinyint");
         builder.Property(x => x.ValidFromAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
         builder.Property(x => x.ValidToAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
+        // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа, nullable — наявні рядки зіставляються за ID, як раніше.
+        builder.Property(x => x.KeyAttribute).HasMaxLength(SourceEntity.MaxKeyAttributeLength);
         builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
             "CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)"));
 
-        builder.HasIndex(x => new { x.DataSourceId, x.Code })
+        // D-597: вид сутності. ⚠ Типове значення 0 (Element) = CLR-умовчання: EF кладе DEFAULT у AddColumn сам, наявні
+        // рядки стають Element і читаються як раніше (перенесення — командою зі звітом, DESIGN-PI-FLOW §1).
+        builder.Property(x => x.Kind).HasColumnType("tinyint");
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_Kind", "[Kind] BETWEEN 0 AND 7"));
+
+        // Унікальність — у межах виду: шаблон і вʼюха можуть мати однакове ім'я (напр. `Constant_El_V`).
+        builder.HasIndex(x => new { x.DataSourceId, x.Kind, x.Code })
                .IsUnique().HasDatabaseName("UQ_SourceEntity");
+
+        // Власник — та сама таблиця; поведінка видалення — Restrict для всіх ключів (EcrDbContext, DeleteBehaviorTests).
+        builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.OwnerEntityId)
+               .HasConstraintName("FK_SE_Owner");
+        builder.HasIndex(x => x.OwnerEntityId, "IX_SourceEntity_OwnerEntityId");
 
         // AN-34 L4-01: один довідник - одна сутність у з'єднанні. Зв'язки синку
         // (dic.RegistryExternalKey) беруться за (DataSourceId, RegistryDefId) без
@@ -90,6 +104,30 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
                .HasConstraintName("FK_SE_DataSource");
         builder.HasOne<RegistryDef>().WithMany().HasForeignKey(x => x.RegistryDefId)
                .HasConstraintName("FK_SE_Registry");
+
+        // integ-pi-source-wizard lane 2: спосіб читання й обрані колонки з ролями. NULL — наявні рядки, поведінка без змін.
+        builder.Property(x => x.ReadMethod).HasColumnType("tinyint");
+        builder.Property(x => x.SourceSql).HasMaxLength(SourceEntity.MaxSourceSqlLength);
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_ReadMethod", "[ReadMethod] IS NULL OR [ReadMethod] BETWEEN 1 AND 3"));
+
+        // ⚠ Власна колекція: EF завантажує колонки разом із сутністю й замінює набір цілком (ConfigureColumns).
+        // FK власності — каскад (рядки колонок не живуть без сутності); цикл Restrict у EcrDbContext його не чіпає.
+        builder.OwnsMany(x => x.Columns, column =>
+        {
+            column.ToTable("SourceEntityColumn", "ext", t => t.HasCheckConstraint(
+                "CK_SEC_Role", "[Role] BETWEEN 1 AND 7"));
+            column.WithOwner().HasForeignKey("SourceEntityId").HasConstraintName("FK_SEC_SourceEntity");
+            column.Property<int>("Id").ValueGeneratedOnAdd();
+            column.HasKey("Id");
+            column.Property(x => x.ColumnName).HasMaxLength(SourceEntity.MaxColumnNameLength).IsRequired();
+            column.Property(x => x.Role).HasColumnType("tinyint");
+            column.Property(x => x.EcrName).HasMaxLength(SourceEntity.MaxEcrNameLength).IsRequired();
+            column.Property(x => x.DataType).HasMaxLength(SourceEntity.MaxDataTypeLength);
+            column.HasIndex("SourceEntityId", nameof(SourceEntityColumn.ColumnName)).IsUnique().HasDatabaseName("UQ_SEC_Column");
+            column.HasIndex("SourceEntityId", nameof(SourceEntityColumn.EcrName)).IsUnique().HasDatabaseName("UQ_SEC_EcrName");
+        });
+        builder.Navigation(x => x.Columns).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 

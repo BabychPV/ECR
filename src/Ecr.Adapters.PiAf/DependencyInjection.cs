@@ -71,6 +71,12 @@ public static class DependencyInjection
 
         // P-1126-SRCCRED: перевірка з тіла форми (§13.1) і скидання пулу ODBC після заміни облікових даних (R-20).
         services.AddScoped<IExternalConnectionProbe, PiSqlClientDataSource>();
+
+        // ✎ integ-calc-pi-1: потоки розрахунку читають вʼюхи PI SQL Client таблицею (параметри → позиційні `?`) і ID подій для звірки.
+        services.AddScoped<IExternalTableSource, PiSqlClientDataSource>();
+        services.AddScoped<IExternalEventIdSource, PiSqlClientDataSource>();
+        // ✎ integ-pi-source-wizard: колонки вʼюх/табличних функцій RTQP і попередній перегляд для майстра «Add PI data».
+        services.AddScoped<ISourceObjectCatalog, PiSqlClientDataSource>();
         services.AddSingleton<IConnectionPoolReset, OdbcPoolReset>();
 
         services.AddScoped<SourceUnitConverter>();

@@ -146,10 +146,10 @@ public sealed class SourceEntityHandlersTests
     {
         // ⚠ Мутаційно НЕ доведено (класифікатор / рішення людини 2026-09-28).
         // Очікування, не перевірене прогоном: без перевірки
-        // `SourceEntityCodeExistsAsync` у `CreateSourceEntityHandler` запис
+        // `FindSourceEntityIdAsync` у `CreateSourceEntityHandler` запис
         // дійшов би до сховища, і в базі відмову дав би UQ_SourceEntity як збій, а не 409.
-        _sources.SourceEntityCodeExistsAsync(Arg.Any<int>(), "Flare_01", Arg.Any<CancellationToken>())
-            .Returns(true);
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), SourceEntityKind.Element, "Flare_01", Arg.Any<CancellationToken>())
+            .Returns(7);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Create().HandleAsync(Command(), CancellationToken.None));
@@ -457,5 +457,128 @@ public sealed class SourceEntityHandlersTests
         var builder = new AccessBuilder { UserId = 9 }.Permission("Integration.Manage");
         configure(builder);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(builder.Build());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task D597_вид_за_кодом_атрибут_елемента_з_власником_якщо_елемент_заведено()
+    {
+        // Мутація: InferKind завжди Element → вид Element і власник null — тест червоний.
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), SourceEntityKind.Element, "0001", Arg.Any<CancellationToken>())
+            .Returns(41);
+
+        var dto = await Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "0001|Name_En", "0001 › Name_En", null, null), CancellationToken.None);
+
+        Assert.Equal(SourceEntityKind.Attribute, dto.Kind);
+        Assert.Equal(41, dto.OwnerEntityId);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task D597_атрибут_шаблону_без_заведеного_шаблону_422_і_не_пише()
+    {
+        // Мутація: required = false → сутність записано без власника — тест червоний.
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "Flare|Volume", null, null, null, SourceEntityKind.TemplateAttribute),
+            CancellationToken.None));
+
+        Assert.Equal(ErrorCodes.RequestInvalid, ex.ErrorCode);
+        Assert.Equal("err.ECR-REQ-0422.sourceEntityOwnerMissing", ex.Details!["messageKey"]);
+        Assert.Equal("Flare", ex.Details!["owner"]);
+        await _sources.DidNotReceive().AddSourceEntityAsync(Arg.Any<SourceEntity>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task D597_атрибут_шаблону_отримує_власника_шаблон_і_той_самий_код_іншого_виду_не_конфлікт()
+    {
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), SourceEntityKind.ElementTemplate, "Flare", Arg.Any<CancellationToken>())
+            .Returns(12);
+        // Той самий код уже є як атрибут елемента — інший вид, тож не дубль (UQ_SourceEntity = DataSourceId, Kind, Code).
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), SourceEntityKind.Attribute, "Flare|Volume", Arg.Any<CancellationToken>())
+            .Returns(99);
+
+        var dto = await Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "Flare|Volume", null, null, null, SourceEntityKind.TemplateAttribute),
+            CancellationToken.None);
+
+        Assert.Equal(SourceEntityKind.TemplateAttribute, dto.Kind);
+        Assert.Equal(12, dto.OwnerEntityId);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData(SourceEntityKind.Element, null)]
+    [InlineData(SourceEntityKind.Attribute, null)]
+    [InlineData(SourceEntityKind.Element, SourceEntityKind.Attribute)]
+    [InlineData(SourceEntityKind.Attribute, SourceEntityKind.Attribute)]
+    [InlineData(SourceEntityKind.Attribute, SourceEntityKind.Element)]
+    public async Task L1092_код_точки_зайнятий_іншим_видом_Element_чи_Attribute_дає_409_і_не_пише(
+        SourceEntityKind existing, SourceEntityKind? requested)
+    {
+        // L-рев'ю #1092: старий рядок Element «0001|Name_En» + створення через API без виду (InferKind → Attribute)
+        // давали другий рядок і подвійний збір тієї самої точки.
+        // Мутація: DuplicateKindsOf повертає лише [kind] → рядки з різними видами проходять, тест червоний.
+        _sources.FindSourceEntityIdAsync(Arg.Any<int>(), existing, "0001|Name_En", Arg.Any<CancellationToken>())
+            .Returns(41);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "0001|Name_En", null, null, null, requested),
+            CancellationToken.None));
+
+        Assert.Equal("err.ECR-INT-0409.sourceEntityDuplicate", ex.Details!["messageKey"]);
+        await _sources.DidNotReceive().AddSourceEntityAsync(Arg.Any<SourceEntity>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData("?element=abc")]
+    [InlineData("  ?template=Flare ")]
+    public async Task L1092_токен_навігації_каталогу_замість_шляху_зберігається_як_null(string token)
+    {
+        // Мутація: NormalizePath без гілки «?» → EntityPath = токен, тест червоний.
+        var dto = await Create().HandleAsync(Command(path: token), CancellationToken.None);
+
+        Assert.Null(dto.EntityPath);
+        await _sources.Received(1).AddSourceEntityAsync(
+            Arg.Is<SourceEntity>(e => e.EntityPath == null), Arg.Any<CancellationToken>());
+    }
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_атрибут_ключа_вʼюхи_зберігається_і_повертається()
+    {
+        // PI-FLOW-C2 (AC-8). Мутація: прибрати SetKeyAttribute з обробника → KeyAttribute null, тест червоний.
+        var dto = await Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "PermitMetaDataArea_V", null, null, null, SourceEntityKind.TemplateView, " IssueId "),
+            CancellationToken.None);
+
+        Assert.Equal("IssueId", dto.KeyAttribute);
+        await _sources.Received(1).AddSourceEntityAsync(
+            Arg.Is<SourceEntity>(e => e.KeyAttribute == "IssueId" && e.Kind == SourceEntityKind.TemplateView),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData("   ")]
+    [InlineData("x129")]
+    public async Task C2_порожній_чи_задовгий_атрибут_ключа_422_і_не_пише(string keyAttribute)
+    {
+        var name = keyAttribute == "x129" ? new string('x', SourceEntity.MaxKeyAttributeLength + 1) : keyAttribute;
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Create().HandleAsync(
+            new CreateSourceEntityCommand(DataSourceId, "PermitMetaDataArea_V", null, null, null, SourceEntityKind.TemplateView, name),
+            CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.keyAttributeInvalid", error.Details!["messageKey"]);
+        await _sources.DidNotReceiveWithAnyArgs().AddSourceEntityAsync(default!, default);
     }
 }

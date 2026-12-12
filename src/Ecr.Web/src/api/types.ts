@@ -64,6 +64,8 @@ export type RowDto = Schemas['RowDto'];
  * більше за той самий зріз із даними.
  */
 export type TableSliceDto = Schemas['TableSliceDto'];
+/** ✎ perf-doc93: компактний зріз (`GET …/tables/{id}/compact`); розгортає `features/grid/sliceFetch.ts`. */
+export type CompactTableSliceDto = Schemas['CompactTableSliceDto'];
 
 /**
  * Зміна однієї комірки. Три різні операції (R-B4): значення — записати;
@@ -435,6 +437,11 @@ export type PagedProjects = Schemas['PagedResultOfProjectSummary'];
 
 /** Результат перевірки документа. */
 export type ValidationResultResponse = Schemas['ValidationResultResponse'];
+/** ✎ perf phase 2: кінець задачі правки, дочеканий сервером, разом зі станом розрахунку (`GET …/jobs/{jobId}/settle`). */
+export type JobSettleResponse = Schemas['JobSettleResponse'];
+/** ✎ perf phase 2: тиха перевірка після збереження одним запитом (`POST …/revalidate`). */
+export type RevalidateRequest = Schemas['RevalidateRequest'];
+export type RevalidateResponse = Schemas['RevalidateResponse'];
 
 /** Зміна отримання алертів. */
 export type SetAlertsRequest = Schemas['SetAlertsRequest'];

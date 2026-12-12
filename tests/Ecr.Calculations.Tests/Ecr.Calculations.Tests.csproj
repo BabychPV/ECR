@@ -20,4 +20,9 @@
     <PackageReference Include="coverlet.collector" />
   </ItemGroup>
 
+  <!-- Вигаданий каталог FLERT (tools/flert/example, НЕ дані замовника): тести каталогу, провізії й паритету в CI. Реальний — поза git. -->
+  <ItemGroup>
+    <None Include="../../tools/flert/example/**/*" LinkBase="FlertExample" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

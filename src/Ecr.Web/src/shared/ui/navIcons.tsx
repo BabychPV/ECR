@@ -109,16 +109,6 @@ function MethodologiesIcon(): JSX.Element {
   );
 }
 
-/** Expressions — код-вираз (кутові дужки). */
-function ExpressionsIcon(): JSX.Element {
-  return (
-    <Icon>
-      <path d="M9.5 7.5 4.5 12l5 4.5" />
-      <path d="M14.5 7.5l5 4.5-5 4.5" />
-    </Icon>
-  );
-}
-
 /** Units — вимірювальна лінійка з поділками. */
 function UnitsIcon(): JSX.Element {
   return (
@@ -136,6 +126,16 @@ function GasCompositionIcon(): JSX.Element {
       <path d="M9.5 3h5M10.5 3v5.5L5.2 18.2A1.9 1.9 0 0 0 6.9 21h10.2a1.9 1.9 0 0 0 1.7-2.8L13.5 8.5V3" />
       <path d="M7.6 14h8.8" />
       <circle cx="11" cy="17.5" r="0.9" />
+    </Icon>
+  );
+}
+
+/** Flaring — полум'я факела над стволом. */
+function FlaringIcon(): JSX.Element {
+  return (
+    <Icon>
+      <path d="M12 3c1.8 2.2 3 3.8 3 5.6A3 3 0 0 1 9 8.6C9 6.8 10.2 5.2 12 3Z" />
+      <path d="M12 12v9M9 21h6" />
     </Icon>
   );
 }
@@ -319,9 +319,9 @@ const navIcons: Record<string, () => JSX.Element> = {
   registries: RegistriesIcon,
   permits: PermitsIcon,
   methodologies: MethodologiesIcon,
-  expressions: ExpressionsIcon,
   units: UnitsIcon,
   gasComposition: GasCompositionIcon,
+  flaring: FlaringIcon,
   security: SecurityIcon,
   periods: PeriodsIcon,
   sources: SourcesIcon,

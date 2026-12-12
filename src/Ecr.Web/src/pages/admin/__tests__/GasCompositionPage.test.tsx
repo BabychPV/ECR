@@ -22,7 +22,7 @@ const json = (body: unknown, status = 200): Response =>
 
 const Stream = {
   id: 11,
-  streamId: 317,
+  streamId: 9130,
   number: '416',
   name: 'Units 331-332 flare',
   isOnshore: true,
@@ -39,7 +39,7 @@ const Stream = {
 
 const Detail = {
   id: 11,
-  streamId: 317,
+  streamId: 9130,
   number: '416',
   name: 'Units 331-332 flare',
   isOnshore: true,
@@ -51,7 +51,7 @@ const Detail = {
   canEdit: true,
   cases: [
     {
-      name: 'Units 331-332 - SOR Rev D04',
+      name: 'Units 900-901 - SOR Rev A',
       versions: [
         {
           id: 101,
@@ -224,7 +224,7 @@ describe('D-NEW: сторінка «Склад газу»', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: Stream.name }));
     const detail = await screen.findByTestId('gas-stream-detail');
-    expect(within(detail).getByText('Units 331-332 - SOR Rev D04')).toBeTruthy();
+    expect(within(detail).getByText('Units 900-901 - SOR Rev A')).toBeTruthy();
     const row = within(detail).getByTestId('gas-version-row');
     // Місяць дії мовою інтерфейсу, а не ISO-дата.
     expect(within(row).getByText(/January 2022/)).toBeTruthy();

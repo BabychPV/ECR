@@ -153,6 +153,15 @@ public static class DialectCatalog
         // ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT): значення документа-джерела свого проєкту —
         // DOCVALUE("HSE400", таблиця, рядок); рік/місяць — з періоду прогону (`period.Year`/`period.Month` скрипта).
         new(Ecr.Expressions.Evaluation.SourceDocumentForms.Name, 3, 3, false, ExpressionValueType.Number),
+
+        // ✎ calc-pi-2b: значення довідкового потоку розрахунку станом на момент за ключами —
+        // STREAMVALUE("потік", "колонка", asOf [, "ключ1", значення1, …]); число, текст чи дата — як у рядку потоку.
+        new(
+            Ecr.Expressions.Evaluation.ReferenceStreamForms.Name,
+            Ecr.Expressions.Evaluation.ReferenceStreamForms.MinArgs,
+            Ecr.Expressions.Evaluation.ReferenceStreamForms.MaxArgs,
+            false,
+            ExpressionValueType.Null),
     ];
 
     /// <summary>
@@ -338,5 +347,8 @@ public static class DialectCatalog
         // ✎ hse400-direct-ref P1: DOCVALUE заміняє REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', …)) у тих самих Legacy-версіях;
         // число читається в C#, як поле довідника.
         Ecr.Expressions.Evaluation.SourceDocumentForms.Name,
+
+        // ✎ calc-pi-2b: STREAMVALUE — значення збереженого рядка потоку, читається в C#, як поле довідника.
+        Ecr.Expressions.Evaluation.ReferenceStreamForms.Name,
     };
 }

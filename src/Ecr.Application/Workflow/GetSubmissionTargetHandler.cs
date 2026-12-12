@@ -54,6 +54,17 @@ public sealed record SubmissionTargetDto(
     int? AnchorUnapprovedSourcePeriodKey = null,
     IReadOnlyList<MonthColumnRefDto>? MonthColumnCodes = null);
 
+/// <summary>✎ perf-live-doc96: аркуш пакетного запиту цілей подання.</summary>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="SheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
+public sealed record SubmissionSheetRef(int SheetDefId, long? SheetCopyId);
+
+/// <summary>✎ perf-live-doc96: ціль подання одного аркуша в пакетній відповіді.</summary>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="SheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+/// <param name="Target">Те саме, що відповідь <c>GET …/submission-target</c>; <c>null</c> — одиночний запит дав би відмову (запитай окремо).</param>
+public sealed record SubmissionTargetItemDto(int SheetDefId, long? SheetCopyId, SubmissionTargetDto? Target);
+
 /// <summary>✎ W15z M4: місячна колонка таблиці аркуша — код і місяць (без стану).</summary>
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="ColumnCode">Код колонки.</param>
@@ -102,14 +113,132 @@ public sealed class GetSubmissionTargetHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
 
-        if (!await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false))
+        return await ForSheetAsync(profile, userId, documentId, sheetDefId, key, sheetCopyId, new SharedReads(), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Найбільше аркушів в одному пакетному запиті (<see cref="HandleManyAsync"/>).</summary>
+    public const int MaxSheetsPerBatch = 200;
+
+    /// <summary>
+    /// ✎ perf-live-doc96: ціль подання КІЛЬКОХ аркушів документа за один запит — те саме, що <see cref="HandleAsync"/> для
+    /// кожного (ті самі права, видимість і відповідь), але профіль, видимість документа, версія періоду, знімок метаданих і
+    /// межі читання — один раз на пакет.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період, відкритий на екрані.</param>
+    /// <param name="sheets">Аркуші (<c>SheetCopyId</c> — копія; <c>null</c> — оригінал).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>
+    /// Елемент на кожен запитаний аркуш у тому самому порядку. Аркуш, для якого одиночний запит дав би <c>404</c>/<c>403</c>
+    /// (немає в складі, схований, документ не знайдено, немає права), — елемент без <c>Target</c>: клієнт питає його окремо й дістає
+    /// ту саму відмову, що й раніше.
+    /// </returns>
+    /// <remarks>
+    /// ⚠ Причина: річний документ на 20 аркушів на відкритті слав 20 окремих <c>GET …/submission-target</c> через фонову
+    /// чергу (≤ 2 одночасно): на live це ~2,8 с хвоста мережі після показу сітки (тестер b59c, doc 96).
+    /// ⛔ Документ невидимий — <c>404</c> на весь пакет, як і одиночний запит.
+    /// </remarks>
+    public async Task<IReadOnlyList<SubmissionTargetItemDto>> HandleManyAsync(
+        long documentId, int periodKey, IReadOnlyList<SubmissionSheetRef> sheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+
+        var key = PeriodKey.Parse(periodKey);
+        var userId = EditAssignmentAccess.RequireUser(currentUser);
+
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+
+        // ✎ perf-doc93: склад документа і проблеми джерела — раз на пакет, не на аркуш (doc 96, 20 аркушів: ~0,8–1,1 с на
+        // ~150 звернень; склад і проблеми джерела від аркуша не залежать).
+        var shared = new SharedReads
+        {
+            IncludedSheets = sheets.Count > 1
+                ? [.. await documents.GetIncludedSheetIdsAsync(documentId, ct).ConfigureAwait(false)]
+                : null,
+            SourceIssues = sourceIssues is null ? null : new PeriodMemoSourceIssueReader(sourceIssues, key.Year),
+        };
+        var items = new List<SubmissionTargetItemDto>(sheets.Count);
+
+        // Пакет лише читає: однакове для всіх аркушів (токен стану документа-джерела) — один раз на пакет.
+        using var memo = Ports.ReadBatchMemo.Begin();
+        foreach (var sheet in sheets)
+        {
+            // Понад межу пакета — без цілі: клієнт питає такі аркуші окремо (як для 404), без нового коду помилки.
+            if (items.Count >= MaxSheetsPerBatch)
+            {
+                items.Add(new SubmissionTargetItemDto(sheet.SheetDefId, sheet.SheetCopyId, null));
+                continue;
+            }
+
+            try
+            {
+                var target = await ForSheetAsync(profile, userId, documentId, sheet.SheetDefId, key, sheet.SheetCopyId, shared, ct)
+                    .ConfigureAwait(false);
+                items.Add(new SubmissionTargetItemDto(sheet.SheetDefId, sheet.SheetCopyId, target));
+            }
+            catch (Exception ex) when (ex is Errors.NotFoundException or Errors.AccessDeniedException)
+            {
+                // Відмова одного аркуша не валить пакет: клієнт спитає його окремо й покаже ту саму відмову.
+                items.Add(new SubmissionTargetItemDto(sheet.SheetDefId, sheet.SheetCopyId, null));
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>Спільні для всіх аркушів пакета читання (версія періоду, знімок, межі читання).</summary>
+    private sealed class SharedReads
+    {
+        public Ecr.Domain.Entities.Configuration.TemplateVersionSnapshot? Snapshot { get; set; }
+
+        public Func<int, bool>? CanReadTable { get; set; }
+
+        /// <summary>Склад документа (<c>GetIncludedSheetIdsAsync</c>); <c>null</c> — питати аркуш окремо.</summary>
+        public HashSet<int>? IncludedSheets { get; init; }
+
+        /// <summary>Проблеми джерела з пам'яттю на пакет; <c>null</c> — без пам'яті (одиночний запит).</summary>
+        public ISourceIssueReader? SourceIssues { get; init; }
+
+        /// <summary>Чи вже прочитано <see cref="CanReadSheet"/>.</summary>
+        public bool SheetFilterRead { get; set; }
+
+        /// <summary>Видимість аркуша (<c>DocumentVisibility.SheetReadFilterAsync</c>); <c>null</c> — видно всі.</summary>
+        public Func<int, bool>? CanReadSheet { get; set; }
+    }
+
+    private async Task<SubmissionTargetDto> ForSheetAsync(
+        AccessProfile profile, int userId, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId,
+        SharedReads shared, CancellationToken ct)
+    {
+        // Аркуш у складі за id — те саме «так», що дав би HasSheetAsync; інакше (збіг за кодом після переносу версії) — він.
+        if (shared.IncludedSheets?.Contains(sheetDefId) != true
+            && !await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false))
         {
             throw DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
         }
 
-        await DocumentVisibility
-            .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, key, ct)
-            .ConfigureAwait(false);
+        if (shared.IncludedSheets is null)
+        {
+            await DocumentVisibility
+                .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, key, ct)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            // ✎ perf-doc93: пакет — те саме правило, межі читання раз на пакет (склад перевірено вище).
+            if (!shared.SheetFilterRead)
+            {
+                shared.CanReadSheet = await DocumentVisibility
+                    .SheetReadFilterAsync(access, profile, documentId, key, ct).ConfigureAwait(false);
+                shared.SheetFilterRead = true;
+            }
+
+            if (shared.CanReadSheet is { } canReadSheet && !canReadSheet(sheetDefId))
+            {
+                throw DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
+            }
+        }
 
         var calendar = await workflow
                            .GetSubmissionCalendarAsync(documentId, sheetDefId, clock.UtcNow, ct, sheetCopyId)
@@ -118,8 +247,13 @@ public sealed class GetSubmissionTargetHandler(
 
         var choice = SubmissionPeriodSelector.Choose(calendar, includeClosed: profile.AdministersAll);
 
-        var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
-        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        if (shared.Snapshot is null)
+        {
+            var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
+            shared.Snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        }
+
+        var snapshot = shared.Snapshot;
         var sheet = snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId);
 
         IReadOnlyList<MonthColumnStatusDto> months = [];
@@ -127,12 +261,17 @@ public sealed class GetSubmissionTargetHandler(
         if (sheet is not null)
         {
             // S6: межі читання — лише для читача з обмеженнями нижче проєкту (решта не платить запитом).
-            Func<int, bool> canReadTable = _ => true;
-            if (DocumentSheetVisibility.HasRestrictions(profile))
+            if (shared.CanReadTable is null)
             {
-                var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
-                canReadTable = readable.CanReadTable;
+                shared.CanReadTable = _ => true;
+                if (DocumentSheetVisibility.HasRestrictions(profile))
+                {
+                    var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
+                    shared.CanReadTable = readable.CanReadTable;
+                }
             }
+
+            var canReadTable = shared.CanReadTable;
 
             months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, key.Year, canReadTable);
             codes = SubmissionPeriodSelector.MonthColumnCodes(sheet, canReadTable);
@@ -150,7 +289,7 @@ public sealed class GetSubmissionTargetHandler(
             ? key.Value
             : (int?)null;
         var gated = await SubmissionSourceGate
-            .ApplyAsync(sourceIssues, documentId, choice.Periods, months, anchorSubmitted, ct)
+            .ApplyAsync(shared.SourceIssues ?? sourceIssues, documentId, choice.Periods, months, anchorSubmitted, ct)
             .ConfigureAwait(false);
 
         return new SubmissionTargetDto(
@@ -242,3 +381,63 @@ public sealed record SourceGateResult(
     IReadOnlyList<SubmissionPeriodDto> Periods,
     IReadOnlyList<MonthColumnStatusDto> Months,
     int? AnchorUnapprovedSourcePeriodKey);
+
+/// <summary>
+/// ✎ perf-doc93: проблеми джерела з пам'яттю на один пакет цілей подання. Рядки — за періодом документа-споживача, від
+/// аркуша не залежать; перше звернення бере одразу всі місяці року сторінки (і запитані періоди), наступні — з пам'яті,
+/// бракує періоду — дочитує лише його.
+/// </summary>
+/// <remarks>Лише читання в межах одного запиту; не потокобезпечний (пакет іде послідовно).</remarks>
+internal sealed class PeriodMemoSourceIssueReader(ISourceIssueReader inner, int year) : ISourceIssueReader
+{
+    private readonly Dictionary<long, Dictionary<int, List<SourceIssueRow>>> byDocument = [];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceIssueRow>> ListSourceIssuesAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        if (!byDocument.TryGetValue(documentId, out var known))
+        {
+            byDocument[documentId] = known = [];
+        }
+
+        var missing = periodKeys.Where(k => !known.ContainsKey(k)).ToHashSet();
+        if (missing.Count > 0)
+        {
+            if (known.Count == 0)
+            {
+                for (var month = 1; month <= 12; month++)
+                {
+                    missing.Add((year * 100) + month);
+                }
+            }
+
+            foreach (var k in missing)
+            {
+                known[k] = [];
+            }
+
+            var rows = await inner.ListSourceIssuesAsync(documentId, [.. missing.Order()], ct).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                if (known.TryGetValue(row.PeriodKey, out var list))
+                {
+                    list.Add(row);
+                }
+            }
+        }
+
+        return [.. periodKeys.Distinct().Order().SelectMany(k => known.TryGetValue(k, out var list) ? list : [])];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+        IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct)
+        => inner.ListSourceChangedPeriodsAsync(approved, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => inner.ListEmptyMonthsAsync(documentId, periodKeys, ct);
+}

@@ -19,17 +19,17 @@ export async function chooseSubmitPeriod(
   options: { readonly keyboard?: boolean } = {},
 ): Promise<Locator> {
   const submit = page.getByTestId('document-submit');
-  // ✎ P-1204-ACTION-BAR-A: річний документ — місяць вибирають ОДИН раз зверху (меню місяців), а не ▾ біля «Подати»;
-  // кнопка подання є лише для вибраного місяця, тож спершу дочекатися або її, або меню місяців.
-  const monthPicker = page.getByTestId('document-month-picker');
-  await expect(submit.or(monthPicker).first(), 'у шапці немає кнопки подання').toBeVisible({ timeout: 30_000 });
+  // ✎ P-1204-ACTION-BAR-A: річний документ — місяць вибирають ОДИН раз зверху, а не ▾ біля «Подати»; ✎ doc-header-redesign:
+  // смужкою місяців шапки (доти — меню «Month: …»). Кнопка подання є лише для вибраного місяця, тож спершу дочекатися або
+  // її, або смужки.
+  const monthStrip = page.getByTestId('document-month-strip');
+  await expect(submit.or(monthStrip).first(), 'у шапці немає кнопки подання').toBeVisible({ timeout: 30_000 });
 
   const wanted = String(periodKey);
   if ((await submit.count()) > 0 && (await submit.getAttribute('data-period-key')) === wanted) return submit;
 
-  if ((await monthPicker.count()) > 0) {
-    await monthPicker.click();
-    await page.locator(`[data-action-month="${wanted}"]`).click();
+  if ((await monthStrip.count()) > 0) {
+    await monthStrip.locator(`[data-action-month="${wanted}"]`).click();
     await expect(submit, `місяць ${wanted} не серед доступних для подання`).toHaveAttribute('data-period-key', wanted, { timeout: 10_000 });
 
     return submit;

@@ -525,8 +525,10 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];
+GRANT SELECT ON OBJECT::rpt.fn_PermitWindows TO [<SERVICE_ACCOUNT>];
 DENY INSERT, UPDATE, DELETE ON SCHEMA::arc TO [<SERVICE_ACCOUNT>];
 ```
 <!-- /generated:grants -->
@@ -855,6 +857,21 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 він заводить сам, якщо його немає; текст запиту — `Flert:Sync:CompositionQuery` з appsettings
 (`EXEC dbo.usp_GetAllStreamDataFlattened;`), змінна `ECR_Secrets__Sql__FLERT__CompositionQuery` його перекриває. Щоденного
 синку немає; статуси прогону — `operations-runbook.md` п. 4.3.
+
+**Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`).** Суб'єкти розрахунку факелів читають події факелів старої
+системи через те саме джерело `FLERT` — таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша —
+`Ecr.MethodologyScriptMigration flert-provision … --legacy-db <база>`). Логіну джерела потрібен `SELECT` саме на ці три
+таблиці (лише читання, нічого іншого):
+
+```sql
+USE [ECR];   -- база старої системи з AF_Flarings*
+CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+```
+
+Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
 
 ### 2.10 Налаштування SQL Server: рекомендації DBA (MAXDOP, Resource Governor) {#2-10-sql-інстанс}
 

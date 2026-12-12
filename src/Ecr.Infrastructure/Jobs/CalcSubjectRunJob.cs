@@ -1,0 +1,57 @@
+using System.Text.Json;
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Ports;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>✎ integ-calc-subject: задача прогону суб'єкта розрахунку за період (кнопка «Перерахувати», L3 — авто).</summary>
+/// <remarks>Хто запустив — у завданні (<see cref="CalcSubjectRunRequest.UserId"/>); права перевірено при постановці.</remarks>
+public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubjectRunJob
+{
+    private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
+
+    /// <inheritdoc />
+    public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+
+        var request = Parse(payload);
+        await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
+        var result = await handler
+            .RunAsync(request.SubjectId, request.PeriodKey, request.UserId, ct)
+            .ConfigureAwait(false);
+        await progress.ReportAsync(100, ProgressMessage(result), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>
+    public const int MaxProgressMessageLength = 400;
+
+    /// <summary>
+    /// Підсумок прогону для журналу задачі: лічильники й до 5 відхилених рядків (ключ, причина), обрізано до
+    /// <see cref="MaxProgressMessageLength"/>. Повний перелік — у підсумку прогону (<c>CalculationRun.ModulesProfileJson</c>).
+    /// </summary>
+    /// <param name="result">Результат прогону.</param>
+    public static string ProgressMessage(CalcSubjectRunResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var message = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"run {result.RunId}: {result.SourceRows} rows, {result.ResultRows} results, "
+                + $"{result.RowsWithoutVersion} without version, {result.RowsWithErrors} with errors, {result.RowsRejected} rejected")
+            + (result.Warning is { } warning ? "; WARNING " + warning : string.Empty)
+            + string.Concat(result.Rejections.Take(5).Select(r => $"; rejected {r.RowKey}: {r.Reason}"));
+        return message.Length <= MaxProgressMessageLength ? message : message[..(MaxProgressMessageLength - 1)] + "…";
+    }
+
+    private static CalcSubjectRunRequest Parse(object? payload)
+    {
+        if (payload is CalcSubjectRunRequest typed)
+        {
+            return typed;
+        }
+
+        var json = payload as string ?? JsonSerializer.Serialize(payload);
+        return JsonSerializer.Deserialize<CalcSubjectRunRequest>(json, PayloadOptions)
+               ?? throw new InvalidOperationException("Завдання прогону розрахунку не розбирається: невідома форма payload.");
+    }
+}

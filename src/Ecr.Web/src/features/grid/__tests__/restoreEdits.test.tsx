@@ -128,7 +128,7 @@ function stubServer(meUserId: number, signedIn = false): void {
       if (url.includes('/tables/status')) return json([]);
 
       // Зріз таблиці: саме за ним звіряються версії рядків.
-      if (/\/tables\/\d+$/u.test(url)) {
+      if (/\/tables\/\d+(\/compact)?$/u.test(url)) {
         return json({
           columns: [],
           rows: [

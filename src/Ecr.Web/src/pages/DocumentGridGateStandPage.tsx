@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import type { PatchCellStylesRequest } from '@/api/types';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
+import { compactSlice as compactOf } from '@/features/grid/sliceFetch';
 
 /**
  * Стенд швидкого вводу у СПРАВЖНЬОМУ `DocumentGrid` (T5-01) для
@@ -49,6 +50,7 @@ const calcTotals = new Map<string, number>();
 const CalcLagMs = 1_500;
 let calcJobSeq = 0;
 let calcJobDoneAt = 0;
+let calcJobPending = false;
 
 // L3: `?calc=periods` - задача формул документа повідомляє записані періоди (період правки серед них);
 // `?calc=other` - записано лише в ІНШИЙ період (202610): зріз періоду правки перечитувати не треба.
@@ -82,6 +84,22 @@ function finishCalcJob(): void {
   }
 }
 
+/**
+ * ✎ e2e-gridrecalc-flake: чи завершилась задача — ЄДИНЕ рішення для стану задачі (`settle`, `GET jobs/{id}`) і для зрізу.
+ * Раніше результат писав окремий `setTimeout(finishCalcJob, CalcLagMs)`, а стан «Succeeded» віддавався за `Date.now()`:
+ * на завантаженому раннері таймер `settle` спрацьовував ДО таймера результату — сітка бачила «Succeeded», один раз
+ * перечитувала зріз без TOTAL і більше не перечитувала (gridRecalcRefetchLive :36/:52 червоні з першого разу). Як на
+ * справжньому сервері, результат записано ДО того, як задачу видно завершеною.
+ */
+function calcJobDone(): boolean {
+  if (Date.now() < calcJobDoneAt) return false;
+  if (calcJobPending) {
+    calcJobPending = false;
+    finishCalcJob();
+  }
+  return true;
+}
+
 function column(code: string, ordinal: number, dataType: string, isReadOnly: boolean, unitSymbol: string | null = null): Record<string, unknown> {
   return {
     code,
@@ -113,6 +131,7 @@ function headerStyle(): Record<string, unknown> | undefined {
 }
 
 function slice(): Record<string, unknown> {
+  calcJobDone(); // зріз після завершення задачі — уже з її результатом, хоч би який таймер спрацював першим
   return {
     headerStyle: headerStyle(),
     cellConfirmations: {},
@@ -176,8 +195,9 @@ function installStandServer(): void {
       if (calcEnabled()) {
         calcJobSeq += 1;
         calcJobDoneAt = Date.now() + CalcLagMs;
+        calcJobPending = true;
         const jobId = `StandRecalcJob#${String(calcJobSeq)}`;
-        window.setTimeout(finishCalcJob, CalcLagMs);
+        window.setTimeout(calcJobDone, CalcLagMs);
 
         return json({ appliedCells: rows.length, rowVersions: {}, validation: [], recalculationJobId: jobId });
       }
@@ -216,11 +236,37 @@ function installStandServer(): void {
 
       return json({ appliedCells: items.length, resetCells: 0 });
     }
+    // ✎ perf phase 2 (CI e2e 48184407608): сітка після правки чекає задачу через `GET …/jobs/{id}/settle` — стенд моделює і його,
+    // як сервер: тримає запит до кінця задачі (не довше `waitMs`) і віддає стан задачі разом зі станом розрахунку. Без цього
+    // запит ішов на справжній API e2e-стенду, той відповідав 401 (сесії немає), і сторінка йшла на /login.
+    if (/\/StandRecalcJob(%23|#)\d+\/settle$/.test(path)) {
+      const waitMs = Number(new URL(url, window.location.origin).searchParams.get('waitMs') ?? '0');
+      const left = Math.min(Math.max(calcJobDoneAt - Date.now(), 0), Number.isFinite(waitMs) ? waitMs : 0);
+      if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+      const jobId = decodeURIComponent(path.split('/').at(-2) ?? '');
+      return json({
+        job: { jobId, percent: 100, ...(calcJobDone() ? finishedJobStatus() : { state: 'Running' }) },
+        calcStatus: {
+          documentId: StandDocumentId,
+          periodKey: StandPeriodKey,
+          year: null,
+          calculatedAt: null,
+          lastFailure: null,
+          resultsStale: false,
+          resultsStaleSince: null,
+          resultsStaleUndetermined: null,
+          activeJobs: [],
+          staleMonths: [],
+        },
+      });
+    }
     // ⚠ Без літерала адреси: сторож `EndpointCoverageTests` звіряє кожен шлях клієнта з сервером.
     if (/\/StandRecalcJob(%23|#)\d+$/.test(path)) {
-      return json(Date.now() >= calcJobDoneAt ? finishedJobStatus() : { state: 'Running' });
+      return json(calcJobDone() ? finishedJobStatus() : { state: 'Running' });
     }
     if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}`) return json(slice());
+    // ✎ perf-doc93: сітка читає компактну форму — стенд віддає її так само, як сервер (`CompactTableSliceDto.From`).
+    if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}/compact`) return json(compactOf(slice() as unknown as Parameters<typeof compactOf>[0]));
     // ⛔ `/me/preferences` теж свій: у e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 →
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);

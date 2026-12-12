@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type JSX } from 'react';
-import { Button, Combobox, Group, Modal, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Combobox, Group, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { AffectedRolesResponse, RoleScopeDto, RoleView, UserView } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { FormModal } from '@/shared/ui/FormModal';
 import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
 import { logSuppressedDetail, problemText } from '@/shared/ui/problemText';
 import { t } from '@/shared/i18n';
@@ -246,7 +247,7 @@ export function UserAccessEditor({
   });
 
   return (
-    <Modal
+    <FormModal
       opened={user !== null}
       onClose={onClose}
       title={`${t('security.access')} · ${user?.userName ?? ''}`}
@@ -322,7 +323,7 @@ export function UserAccessEditor({
                 mt="md"
                 label={t('security.roles')}
                 description={t('security.rolesHint')}
-                data={roles.map((r) => r.code)}
+                data={roles.map((r) => ({ value: r.code, label: roleLabel(r) || r.code }))}
                 value={selected}
                 error={rolesError}
                 onChange={(value) => {
@@ -469,7 +470,7 @@ export function UserAccessEditor({
         </Button>
       </Group>
       </div>
-    </Modal>
+    </FormModal>
   );
 }
 

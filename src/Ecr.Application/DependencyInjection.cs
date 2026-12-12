@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<ReportDatasets.ReportDatasetChecker>(); // звітні набори (вʼюхи rpt.ds_*)
         services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
         services.AddScoped<ReportDatasets.ReportDatasetQueries>();
+        services.AddScoped<ReportDatasets.ReportDatasetColumnChainHandler>(); // PI-FLOW-B (D-600): «Показати ланцюг»
         services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
@@ -590,6 +591,13 @@ public static class DependencyInjection
         services.AddScoped<Reporting.GetCampaignSummaryHandler>();
         services.AddScoped<Integration.ListSourceEntitiesHandler>();
         services.AddScoped<Integration.CollectFromSourceHandler>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа
+        services.AddScoped<Calculations.Subjects.RunCalcSubjectHandler>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncHandler>(); // ✎ integ-calc-pi-1
+        services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService>();
+        services.AddScoped<Calculations.Subjects.CalcSubjectViewRefresh>(); // ✎ calc-pi-2b: rpt.cs_<Code>
+        services.AddScoped<Calculations.Subjects.CalcSubjectCompositionSweep>(); // ✎ integ-flert-ui (AC-4)
+        services.AddScoped<Calculations.Subjects.ExportCalcSubjectResultsHandler>(); // ✎ integ-flert-ui: вивантаження «Flaring»
         services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)
         services.AddScoped<Registries.FlaringRegistryLock>(); // DESIGN-sg-flaring §5.7 (C4): замкнені місяці довідників факелів
         services.AddScoped<Integration.GetJobStatusHandler>();
@@ -617,6 +625,7 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
         services.AddScoped<Integration.BrowseSourceCatalogHandler>();
+        services.AddScoped<Integration.SourceObjectCatalogHandler>(); // integ-pi-source-wizard: колонки вʼюх RTQP і перегляд
 
         // ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне
         // читання одного значення тим самим адаптером, що збір.
@@ -640,8 +649,11 @@ public static class DependencyInjection
 
         // ФВ-13.11: сутність збору заводиться з вебу; прив'язка до довідника (ФВ-8.11).
         services.AddScoped<Sources.CreateSourceEntityHandler>();
+        services.AddScoped<Sources.ReclassifySourceEntitiesHandler>(); // AC-R: перенесення наявних на види D-597.
         services.AddScoped<Sources.BindSourceEntityRegistryHandler>();
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
+        services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
+        services.AddScoped<Sources.SetSourceEntityColumnsHandler>(); // integ-pi-source-wizard lane 2: колонки з ролями
 
         // BE-27: дії над наявним мапінгом — пауза/відновлення, приймання зміни
         // одиниці джерела (ФВ-16.9), видалення з перевіркою наслідків.

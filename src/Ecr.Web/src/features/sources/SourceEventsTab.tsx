@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { sourceEntityKind, sourceEntityLabel } from '@/features/integration/sourceEntityKind';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { problemText } from '@/shared/ui/problemText';
@@ -15,6 +16,9 @@ import { fetchDocuments, isEventsNotConfigured, SourceEventsKeys } from './sourc
 import { SourceEventFrequency } from './SourceEventFrequency';
 import { SourceEventMapsPanel } from './SourceEventMapsPanel';
 import { SourceEventsTable } from './SourceEventsTable';
+
+/** Атрибут шаблоном подій не буває (ні атрибут елемента, ні шаблону, ні шаблону подій). */
+const AttributeKinds: ReadonlySet<string | null> = new Set(['Attribute', 'TemplateAttribute', 'EventTemplateAttribute']);
 
 /**
  * Форма мапінгу — за `import()`: сітка «колонка ↔ атрибут», редактор відповідностей і проба потрібні лише тому,
@@ -67,8 +71,13 @@ export function SourceEventsTab({
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
   });
 
+  // ✎ PI-FLOW-A (`D-597`): шаблоном подій може бути лише сутність, яка не є атрибутом — колега людини 09.12 бачив тут
+  // `Name_En` («Event template» = атрибут елемента). Атрибут шаблоном подій не буває ніколи.
   const own = useMemo(
-    () => (entities.data ?? []).filter((entity) => entity.dataSourceId === source.id),
+    () =>
+      (entities.data ?? []).filter(
+        (entity) => entity.dataSourceId === source.id && !AttributeKinds.has(sourceEntityKind(entity)),
+      ),
     [entities.data, source.id],
   );
 
@@ -110,7 +119,7 @@ export function SourceEventsTab({
       <Select
         label={t('sourceEvents.entity')}
         description={t('sourceEvents.entityHint')}
-        data={own.map((item) => ({ value: String(item.id), label: item.displayName ?? item.code }))}
+        data={own.map((item) => ({ value: String(item.id), label: sourceEntityLabel(item) }))}
         value={String(entity.id)}
         allowDeselect={false}
         onChange={(value) => setChosen(value === null ? null : Number(value))}

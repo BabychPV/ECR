@@ -34,6 +34,7 @@ export function DocumentToolbar({
   more,
   primary,
   pending = false,
+  fixedActions = false,
 }: {
   /** Стан документа й аркуша ліворуч (чип, прогрес, збереження). */
   readonly status?: ReactNode;
@@ -48,6 +49,11 @@ export function DocumentToolbar({
    * Див. `ActionsPlaceholder`.
    */
   readonly pending?: boolean;
+  /**
+   * ✎ doc-header-redesign (макет v5): блок дій СТАЛОЇ ширини (≥1181 px, `docHead.css`) — кнопки міняються всередині нього, а
+   * сам блок при перемиканні місяців не рухається.
+   */
+  readonly fixedActions?: boolean;
 }): JSX.Element {
   const items = more.filter((item): item is JSX.Element => item !== null);
 
@@ -64,7 +70,7 @@ export function DocumentToolbar({
       </Group>
 
       {/* ⚠ Контейнер дій — той самий вузол і в скелеті, і в остаточній формі: замінюється лише вміст. */}
-      <Group gap="xs" wrap="nowrap" data-testid="document-actions" ml="auto" className="ecr-doc-actions">
+      <Group gap="xs" wrap="nowrap" data-testid="document-actions" ml="auto" className={fixedActions ? 'ecr-doc-actions ecr-doc-actions--fixed' : 'ecr-doc-actions'}>
         {pending ? <ActionsPlaceholder /> : <ActionsContent items={items} primary={primary}>{children}</ActionsContent>}
       </Group>
     </Group>

@@ -70,6 +70,8 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         // Конфлікт псевдонімів — зауваження в підсумку, у копії — коротка назва.
         Assert.Contains(first.Issues, i => i.Kind == FlertCompositionMapping.AliasConflict && i.Subject == "C10_20220101.CO");
         Assert.Contains(first.Issues, i => i.Kind == FlertCompositionMapping.NoComposition && i.Subject == "C12_20220101");
+        // fx-flert-stream-ids: без локального файла рядків факелів склад імпортується, а провізія факелів — зауваження.
+        Assert.Contains(first.Issues, i => i.Kind == "flaringRegistry" && i.Subject == FlaringRegistrySeed.FileName);
 
         await using (var db = Context())
         {
@@ -509,6 +511,8 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddEcrApplication();
         services.AddEcrInfrastructure(configuration);
+        // fx-flert-stream-ids: файла рядків факелів немає (як на CI) — однаково на будь-якій машині, реальні дані не читаються.
+        services.AddSingleton(new FlaringRegistrySeedSource(Path.Combine(Path.GetTempPath(), "ecr-no-flaring-seed")));
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(
             new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));

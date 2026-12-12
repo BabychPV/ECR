@@ -15,7 +15,7 @@ namespace Ecr.Adapters.PiAf;
 /// не буде (<c>D-44</c>, ФВ-11.2: «адаптер не створює артефактів у базі джерела»).
 /// </remarks>
 public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, ICollectionStore store)
-    : ISourceCatalogReader
+    : ISearchableSourceCatalogReader
 {
     /// <summary>Скільки вузлів одного рівня має сенс показати.</summary>
     /// <remarks>
@@ -36,19 +36,83 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
     /// конфігураторі означав би хвилини очікування на дереві, у якому
     /// користувач відкриє два вузли.
     /// </remarks>
-    public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
+    public Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, CancellationToken ct)
+        => BrowseAsync(dataSourceId, parentPath, null, ct);
+
+    /// <summary>Дерево елементів бази AF з пошуком, який адаптер може виконати в самому запиті.</summary>
+    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
+    /// <param name="parentPath">Вузол; <c>null</c> — корінь.</param>
+    /// <param name="search">Рядок пошуку; <c>null</c> — без пошуку.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⛔ Рівень понад <see cref="MaxNodesPerLevel"/> (чи обрізаний самим адаптером) закінчується однією позицією
+    /// <see cref="SourceCatalogKinds.Truncated"/> — «список обрізано, уточніть пошук», а не мовчки зрізаним списком.
+    /// </remarks>
+    public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
+        int dataSourceId, string? parentPath, string? search, CancellationToken ct)
     {
         var adapter = await AdapterAsync(dataSourceId, ct).ConfigureAwait(false);
-        var descriptors = adapter is IHierarchicalCatalogSource lazy
-            ? await lazy.BrowseAsync(dataSourceId, parentPath, ct).ConfigureAwait(false)
-            : await adapter.DiscoverAsync(dataSourceId, ct).ConfigureAwait(false);
+        var descriptors = adapter switch
+        {
+            ISearchableCatalogSource searchable
+                => await searchable.BrowseAsync(dataSourceId, parentPath, search, ct).ConfigureAwait(false),
+            IHierarchicalCatalogSource lazy => await lazy.BrowseAsync(dataSourceId, parentPath, ct).ConfigureAwait(false),
+            _ => await adapter.DiscoverAsync(dataSourceId, ct).ConfigureAwait(false),
+        };
 
-        return descriptors
-            .Where(d => adapter is IHierarchicalCatalogSource || IsChildOf(d.EntityPath, parentPath))
-            .OrderBy(d => d.Code, StringComparer.Ordinal)
-            .Take(MaxNodesPerLevel)
-            .ToList();
+        return Level(
+            descriptors.Where(d => adapter is IHierarchicalCatalogSource || IsChildOf(d.EntityPath, parentPath)),
+
+            // PI-FLOW-A: спершу шаблони, далі вʼюхи, шаблони подій, елементи — а не впереміш за абеткою.
+            items => items
+                .OrderBy(d => SourceCatalogKinds.Rank(d.Kind ?? (d.DataType is "Element" ? SourceCatalogKinds.Element : null)))
+                .ThenBy(d => d.Code, StringComparer.Ordinal));
+    }
+
+    /// <summary>Позначка «рівень обрізано» (<see cref="SourceCatalogKinds.Truncated"/>): підпис — скільки показано.</summary>
+    /// <param name="shown">Скільки позицій рівня показано.</param>
+    public static SourceEntityDescriptor TruncatedMarker(int shown)
+        => new(
+            SourceCatalogKinds.TruncatedCode,
+            shown.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            null,
+            null,
+            null,
+            null,
+            SourceCatalogKinds.Truncated);
+
+    /// <summary>
+    /// Рівень каталогу: впорядковані позиції, не більше <see cref="MaxNodesPerLevel"/>, і ОДНА позначка обрізання
+    /// останньою — якщо обрізав адаптер або стеля тут.
+    /// </summary>
+    private static List<SourceEntityDescriptor> Level(
+        IEnumerable<SourceEntityDescriptor> descriptors,
+        Func<IEnumerable<SourceEntityDescriptor>, IEnumerable<SourceEntityDescriptor>> order)
+    {
+        var truncated = false;
+        var items = new List<SourceEntityDescriptor>();
+
+        foreach (var descriptor in descriptors)
+        {
+            if (descriptor.Kind == SourceCatalogKinds.Truncated)
+            {
+                truncated = true;
+            }
+            else
+            {
+                items.Add(descriptor);
+            }
+        }
+
+        var shown = order(items).Take(MaxNodesPerLevel).ToList();
+
+        if (truncated || items.Count > MaxNodesPerLevel)
+        {
+            shown.Add(TruncatedMarker(shown.Count));
+        }
+
+        return shown;
     }
 
     /// <summary>Атрибути елемента разом із їхнім UOM.</summary>
@@ -65,27 +129,43 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
     /// виглядала б як свідоме рішення того, хто налаштовував.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
+    public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, CancellationToken ct)
+        => AttributesAsync(dataSourceId, elementPath, null, ct);
+
+    /// <summary>Атрибути елемента з пошуком, який адаптер може виконати в самому запиті.</summary>
+    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
+    /// <param name="elementPath">Елемент, чиї атрибути потрібні.</param>
+    /// <param name="search">Рядок пошуку; <c>null</c> — без пошуку.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
+        int dataSourceId, string elementPath, string? search, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(elementPath);
 
         var adapter = await AdapterAsync(dataSourceId, ct).ConfigureAwait(false);
 
+        if (adapter is ISearchableCatalogSource searchable)
+        {
+            return Level(
+                await searchable.AttributesAsync(dataSourceId, elementPath, search, ct).ConfigureAwait(false),
+                items => items.OrderBy(d => d.Code, StringComparer.Ordinal));
+        }
+
         if (adapter is IHierarchicalCatalogSource lazy)
         {
-            var attributes = await lazy.AttributesAsync(dataSourceId, elementPath, ct).ConfigureAwait(false);
-            return attributes.OrderBy(d => d.Code, StringComparer.Ordinal).Take(MaxNodesPerLevel).ToList();
+            return Level(
+                await lazy.AttributesAsync(dataSourceId, elementPath, ct).ConfigureAwait(false),
+                items => items.OrderBy(d => d.Code, StringComparer.Ordinal));
         }
 
         var descriptors = await adapter.DiscoverAsync(dataSourceId, ct).ConfigureAwait(false);
 
-        return descriptors
-            .Where(d => d.DataType is not "Element")
-            .Where(d => string.Equals(d.EntityPath, elementPath, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(d => d.Code, StringComparer.Ordinal)
-            .Take(MaxNodesPerLevel)
-            .ToList();
+        return Level(
+            descriptors
+                .Where(d => d.DataType is not "Element")
+                .Where(d => string.Equals(d.EntityPath, elementPath, StringComparison.OrdinalIgnoreCase)),
+            items => items.OrderBy(d => d.Code, StringComparer.Ordinal));
     }
 
     /// <summary>Адаптер, обраний за транспортом джерела.</summary>
@@ -139,4 +219,19 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
                && path.Length > prefix.Length
                && path.IndexOf('\\', prefix.Length) < 0;
     }
+}
+
+/// <summary>
+/// Ієрархічний каталог, що виконує пошук у самому запиті до джерела (огляд #1089: вузол обрізався стелею ДО
+/// фільтра в пам'яті, і шукане за стелею не знаходилося).
+/// </summary>
+public interface ISearchableCatalogSource : IHierarchicalCatalogSource
+{
+    /// <summary>Прямі дочірні вузла, відфільтровані пошуком; <c>null</c> — корінь.</summary>
+    public Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
+        int dataSourceId, string? parentPath, string? search, CancellationToken ct);
+
+    /// <summary>Атрибути елемента, відфільтровані пошуком.</summary>
+    public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
+        int dataSourceId, string elementPath, string? search, CancellationToken ct);
 }

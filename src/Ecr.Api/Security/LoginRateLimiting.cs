@@ -339,6 +339,7 @@ public static class LoginRateLimiting
         // мусить витрачатися лише прийнятими політикою користувача (див. SmtpTestQuotaMiddleware).
         services.AddSingleton<SmtpTestSystemQuota>();
         services.AddSingleton<DocumentRecalculateQuota>(); // межа перерахунку документа: власний лічильник із поверненням при відмові
+        services.AddSingleton<DocumentValidateBudget>(); // огляд #1078 (2): спільний лічильник validate/revalidate
         services.AddSingleton<ImportPreviewGate>(); // AN-123: межа розборів перегляду імпорту — у дії, після прив'язки тіла
 
         services.AddRateLimiter(options =>

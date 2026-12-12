@@ -213,8 +213,9 @@ public sealed class CollectionJob(
         // наступний тик за cron повторить збір.
         if (schedule is not null && summary?.Degraded != true)
         {
-            // Watermark рухається лише за успішним прогоном і лише вперед.
-            await SaveRunAsync(db, schedule, now, to, ct).ConfigureAwait(false);
+            // Watermark рухається лише за успішним прогоном і лише вперед. Огляд #1092: нічого не прочитано
+            // (сутність без адрес) — прогін фіксується, watermark — ні.
+            await SaveRunAsync(db, schedule, now, summary?.NothingRead == true ? null : to, ct).ConfigureAwait(false);
         }
 
         // ⛔ Аудит I1-01: наздоганяння читає прогалини до 45 діб ДО `from` — їхні точки мусять дійти

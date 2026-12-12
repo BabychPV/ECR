@@ -10,19 +10,13 @@ import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
-import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec, type SourceRef } from './draftModel';
-import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec } from './draftModel';
+import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
 type CreateMode = 'table' | 'empty' | 'file';
 
 /** Найбільший файл опису, який форма читає. */
 const MaxFileBytes = 2 * 1024 * 1024;
-
-function refOf(pick: SourcePick): SourceRef | null {
-  return pick.templateCode !== null && pick.sheetCode !== null && pick.tableCode !== null
-    ? { templateCode: pick.templateCode, sheetCode: pick.sheetCode, tableCode: pick.tableCode, shape: pick.shape }
-    : null;
-}
 
 /**
  * Створення набору (PLAN.md 7.2), три входи: з таблиці шаблону (усі її колонки, змаплені один до одного — основний
@@ -33,8 +27,11 @@ export function CreateDatasetModal({
   opened,
   onClose,
   onCreated,
+  initialCalcSubject,
 }: {
   readonly opened: boolean;
+  /** ✎ integ-calc-pi-4: код потоку розрахунку, обраного джерелом наперед (посилання з «Зовнішніх розрахунків»). */
+  readonly initialCalcSubject?: string | null;
   readonly onClose: () => void;
   readonly onCreated: (datasetId: number) => void;
 }): JSX.Element {
@@ -45,12 +42,16 @@ export function CreateDatasetModal({
   const [consumer, setConsumer] = useState('');
   // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
   useRestoreFocus(opened);
-  const [pick, setPick] = useState<SourcePick>(EmptySourcePick);
+  const [pick, setPick] = useState<SourcePick>(
+    initialCalcSubject !== undefined && initialCalcSubject !== null && initialCalcSubject !== ''
+      ? { ...EmptySourcePick, shape: 'CalcSubject', calcSubjectCode: initialCalcSubject }
+      : EmptySourcePick,
+  );
   const [fileSpec, setFileSpec] = useState<DatasetSpec | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
 
-  const ref = refOf(pick);
+  const ref = pickRef(pick);
   const codeOk = isValidCode(code.trim());
 
   const create = useMutation({
@@ -74,7 +75,7 @@ export function CreateDatasetModal({
           return null;
         }
 
-        spec = specFromTable(code.trim(), name, consumerText, ref, schema);
+        spec = specFromTable(code.trim(), name, consumerText, ref, schema, pick.calcPermitType ?? null);
       } else {
         spec = emptySpec(code.trim(), name, consumerText);
       }
@@ -131,6 +132,9 @@ export function CreateDatasetModal({
     }
 
     if (mode === 'table' && ref === null) {
+      needed.push(t('reportDatasets.create.table'));
+    } else if (mode === 'table' && pickMissing(pick).length > 0) {
+      // Потік вибрано, але тип його дозволу ще не завантажено (див. `pickMissing`): чекаємо, не створюємо без шапки дозволу.
       needed.push(t('reportDatasets.create.table'));
     }
   }
@@ -195,7 +199,9 @@ export function CreateDatasetModal({
 
         {viewMissing !== null && (
           <Alert color="yellow" title={t('reportDatasets.create.viewMissingTitle')}>
-            {t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
+            {pick.shape === 'CalcSubject'
+              ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
+              : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}
 

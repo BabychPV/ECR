@@ -19,7 +19,8 @@ public sealed class ReportDatasetsController(
     SaveReportDatasetHandler save,
     PublishReportDatasetHandler publish,
     PreviewReportDatasetHandler preview,
-    ReportDatasetLifecycleHandler lifecycle) : ControllerBase
+    ReportDatasetLifecycleHandler lifecycle,
+    ReportDatasetColumnChainHandler chain) : ControllerBase
 {
     /// <summary>Список наборів. Архівні (виведені з ужитку) — лише з <paramref name="includeArchived"/>.</summary>
     /// <param name="templateCode">Лише набори, що читають цей шаблон.</param>
@@ -137,6 +138,21 @@ public sealed class ReportDatasetsController(
         return File(file.Content, "application/json");
     }
 
+    /// <summary>
+    /// PI-FLOW-B (<c>D-600</c>): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,
+    /// що її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою
+    /// редакцією. Лише метадані; право <c>ReportDataset.View</c>.
+    /// </summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="column">Код колонки набору.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/column-chain")]
+    [ProducesResponseType<ReportDatasetColumnChainDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportDatasetColumnChainDto>> ColumnChain(int id, [FromQuery] string? column, CancellationToken ct)
+        => Ok(await chain.HandleAsync(id, column, ct).ConfigureAwait(false));
+
     /// <summary>Покриття діючих редакцій при зміні шаблону; з <paramref name="templateVersionId"/> — наперед для версії.</summary>
     /// <param name="datasetId">Один набір; без нього — усі чинні.</param>
     /// <param name="templateVersionId">Версія шаблону-кандидат.</param>
@@ -214,14 +230,29 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] CheckReportDatasetJoinRequest request, CancellationToken ct)
         => Ok(await queries.CheckJoinAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
+    /// <summary>
+    /// Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми <c>CalcSubject</c> — колонки
+    /// вʼюхи потоку розрахунку <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>, коди таблиці не потрібні). Лише метадані.
+    /// </summary>
     [HttpGet("source-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<DatasetSourceSchema>> SourceColumns(
-        [FromQuery] string templateCode,
-        [FromQuery] string sheetCode,
-        [FromQuery] string tableCode,
+        [FromQuery] string? templateCode,
+        [FromQuery] string? sheetCode,
+        [FromQuery] string? tableCode,
         [FromQuery] ReportDatasetSourceShape shape,
+        [FromQuery] string? calcSubjectCode,
         CancellationToken ct)
-        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false));
+        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode).ConfigureAwait(false));
+
+    /// <summary>
+    /// Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,
+    /// методологія. Лише метадані; право <c>ReportDataset.View</c>.
+    /// </summary>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("calc-subjects")]
+    [ProducesResponseType<IReadOnlyList<DatasetCalcSubject>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<DatasetCalcSubject>>> CalcSubjects(CancellationToken ct)
+        => Ok(await queries.ListCalcSubjectsAsync(ct).ConfigureAwait(false));
 }

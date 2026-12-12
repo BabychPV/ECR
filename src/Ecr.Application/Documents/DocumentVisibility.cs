@@ -259,9 +259,33 @@ public static class DocumentVisibility
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(profile);
 
-        if (!DocumentSheetVisibility.HasRestrictions(profile))
+        var canReadSheet = await SheetReadFilterAsync(access, profile, documentId, period, ct).ConfigureAwait(false);
+        if (canReadSheet is null)
         {
             return;
+        }
+
+        if (!await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false) || !canReadSheet(sheetDefId))
+        {
+            throw SheetNotInDocument(documentId, sheetDefId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ perf-doc93: правило «аркуш видно» з <see cref="RequireSheetVisibleAsync"/> без конкретного аркуша — для пакета
+    /// аркушів одного документа й періоду (межі читання рахуються раз, а не на аркуш: Land, 20 аркушів — ~0,8 с).
+    /// </summary>
+    /// <returns><c>null</c> — читач бачить усі аркуші документа; інакше — чи видно аркуш (склад документа перевіряє викликач).</returns>
+    public static async Task<Func<int, bool>?> SheetReadFilterAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, Ecr.Domain.ValueObjects.PeriodKey period,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (!DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return null;
         }
 
         // ✎ b25: режим власника деінде не звужує документ, який читач бачить цілком: поведінка — як без обмежень.
@@ -269,15 +293,10 @@ public static class DocumentVisibility
             && !await DocumentSheetVisibility
                 .IsRestrictedInAsync(access, profile, documentId, period.Value, ct).ConfigureAwait(false))
         {
-            return;
+            return null;
         }
 
-        if (!await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false)
-            || !(await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false))
-                .InPeriod(period).CanReadSheet(sheetDefId))
-        {
-            throw SheetNotInDocument(documentId, sheetDefId);
-        }
+        return (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period).CanReadSheet;
     }
 
     /// <summary>

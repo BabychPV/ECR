@@ -8,7 +8,7 @@ import { VersionEditorModal } from '../VersionEditorModal';
 
 /**
  * Доступність редактора версії складу газу в обох темах (людина 25.11: числові поля — `DecimalInput`, читабельне
- * подання з точним у підказці). Значення — з живої копії (ПК-3 (370-220) зима): 16 знаків, `4.013E-13`.
+ * подання з точним у підказці). Значення — з живої копії (ТК-7 (700-701) зима): 16 знаків, `4.013E-13`.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
@@ -56,7 +56,7 @@ describe('VersionEditorModal — доступність', { timeout: 120_000 }, 
           <QueryClientProvider client={new QueryClient()}>
             <VersionEditorModal
               streamId={1}
-              target={{ kind: 'edit', caseName: 'ПК-3 (370-220) зима', version: Live, previous: undefined, readOnly: false }}
+              target={{ kind: 'edit', caseName: 'ТК-7 (700-701) зима', version: Live, previous: undefined, readOnly: false }}
               components={Components}
               onClose={vi.fn()}
               onSaved={vi.fn()}

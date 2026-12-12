@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { SlicePath } from './sliceWire';
 
 /**
  * Сітки аркуша монтуються за прокруткою, а не всі одразу.
@@ -66,7 +67,7 @@ test.describe('Ліниве монтування таблиць аркуша', (
      */
     const sliceRequests: string[] = [];
     page.on('request', (request) => {
-      if (/\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(request.url()).pathname)) {
+      if (SlicePath.test(new URL(request.url()).pathname)) {
         sliceRequests.push(request.url());
       }
     });

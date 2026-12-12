@@ -2685,6 +2685,85 @@ SELECT e.Id AS PermitId, pt.Code AS TypeCode, e.Code AS EntryCode,
  WHERE pt.Status = 1;   -- Published
 GO
 
+-- ══ CALC-PI PR-2a: вікна дії дозволів за прапорцем (integ-calc-pi-2, DESIGN §4; legacy `Report_Air_Flarings_30X_Period`) ══
+-- `rpt.fn_PermitWindows(@PermitTypeCode, @FlagField)` — ЗАГАЛЬНА для будь-якого Bool-поля шапки опублікованого типу дозволу
+-- (будь-який прапорець звітної форми чи нове поле адміністратора): жодного імені прапорця в тексті функції.
+-- Вікно дозволу з прапорцем = 1: [ValidFrom, COALESCE(Actual_End_Date + 1 день, ValidTo)) — півінтервал, як у застосунку
+-- (`ValidTo` — перший НЕчинний день; NULL — без кінця); обрізається стартом НАСТУПНОГО дозволу з тим самим прапорцем
+-- (порядок: COALESCE(Issue_Date, ValidFrom), ValidFrom — як legacy `LEAD(StartDate) OVER (ORDER BY ISNULL(Issue_Date, …), …)`),
+-- якщо той стартує всередині вікна. Решта часової осі — вікна `IsUnknown = 1`, `PermitLabel = 'Unknown permit'`, тож будь-яка
+-- дата потрапляє рівно в одне вікно (за непересічних після обрізання дозволів).
+-- ⚠ Відмінності від legacy (свідомі): (1) без меж року — вісь [0001-01-01, 9999-12-31), звіт обрізає своїм періодом;
+-- (2) діра шукається за наростаючим МАКСИМУМОМ кінця, а не LAG попереднього (legacy давав хибну діру, коли довге вікно
+-- накриває коротке); (3) лише живі (IsDeleted = 0) і активні (IsActive = 1) записи з відомим ValidFrom (legacy теж
+-- відкидав дозвіл без Start_Date).
+-- Права: SELECT для облікового запису служби (`ServiceAccountGrants.TableFunctions`).
+CREATE OR ALTER FUNCTION rpt.fn_PermitWindows (@PermitTypeCode nvarchar(64), @FlagField nvarchar(128))
+RETURNS TABLE
+AS
+RETURN
+WITH flagged AS (
+    SELECT e.Id AS PermitId,
+           COALESCE(pn.ValueString, e.Code) AS PermitNumber,
+           e.ValidFrom AS StartDate,
+           CASE WHEN ae.ValueDate IS NOT NULL
+                THEN CASE WHEN CAST(ae.ValueDate AS date) < '9999-12-31'
+                          THEN DATEADD(DAY, 1, CAST(ae.ValueDate AS date)) ELSE CAST('9999-12-31' AS date) END
+                ELSE COALESCE(e.ValidTo, CAST('9999-12-31' AS date))
+           END AS EndRaw,
+           COALESCE(CAST(isd.ValueDate AS date), e.ValidFrom) AS OrderDate
+      FROM cfg.PermitTypeDef AS pt
+      JOIN cfg.RegistryFieldDef AS ff
+        ON ff.RegistryDefId = pt.HeaderRegistryDefId AND ff.Code = @FlagField AND ff.DataType = 3   -- Bool
+      JOIN dic.RegistryEntry AS e
+        ON e.RegistryDefId = pt.HeaderRegistryDefId AND e.IsDeleted = 0 AND e.IsActive = 1 AND e.ValidFrom IS NOT NULL
+      JOIN dic.RegistryValue AS fv
+        ON fv.RegistryEntryId = e.Id AND fv.RegistryFieldDefId = ff.Id AND fv.ValueBool = 1
+      OUTER APPLY (SELECT MAX(v.ValueString) AS ValueString
+                     FROM dic.RegistryValue AS v
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Permit_Number'
+                    WHERE v.RegistryEntryId = e.Id) AS pn
+      OUTER APPLY (SELECT MAX(v.ValueDate) AS ValueDate
+                     FROM dic.RegistryValue AS v
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Actual_End_Date'
+                    WHERE v.RegistryEntryId = e.Id) AS ae
+      OUTER APPLY (SELECT MAX(v.ValueDate) AS ValueDate
+                     FROM dic.RegistryValue AS v
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Issue_Date'
+                    WHERE v.RegistryEntryId = e.Id) AS isd
+     WHERE pt.Code = @PermitTypeCode AND pt.Status = 1   -- Published
+),
+ordered AS (
+    SELECT f.PermitId, f.PermitNumber, f.StartDate, f.EndRaw,
+           LEAD(f.StartDate) OVER (ORDER BY f.OrderDate, f.StartDate, f.PermitId) AS NextStart
+      FROM flagged AS f
+),
+windows AS (
+    SELECT o.PermitId, o.PermitNumber, o.StartDate,
+           CASE WHEN o.NextStart > o.StartDate AND o.NextStart < o.EndRaw THEN o.NextStart ELSE o.EndRaw END AS EndDate
+      FROM ordered AS o
+),
+valid AS (
+    SELECT w.PermitId, w.PermitNumber, w.StartDate, w.EndDate,
+           MAX(w.EndDate) OVER (ORDER BY w.StartDate, w.PermitId ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PrevMaxEnd
+      FROM windows AS w
+     WHERE w.StartDate < w.EndDate
+)
+SELECT v.PermitId, v.PermitNumber, v.StartDate AS ValidFrom, v.EndDate AS ValidTo, CAST(0 AS bit) AS IsUnknown,
+       v.PermitNumber AS PermitLabel, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
+  FROM valid AS v
+UNION ALL
+SELECT NULL, NULL, COALESCE(v.PrevMaxEnd, CAST('0001-01-01' AS date)), v.StartDate, CAST(1 AS bit),
+       N'Unknown permit', NULL, NULL
+  FROM valid AS v
+ WHERE COALESCE(v.PrevMaxEnd, CAST('0001-01-01' AS date)) < v.StartDate
+UNION ALL
+SELECT NULL, NULL, COALESCE(MAX(v.EndDate), CAST('0001-01-01' AS date)), CAST('9999-12-31' AS date), CAST(1 AS bit),
+       N'Unknown permit', NULL, NULL
+  FROM valid AS v
+HAVING COALESCE(MAX(v.EndDate), CAST('0001-01-01' AS date)) < CAST('9999-12-31' AS date);
+GO
+
 CREATE OR ALTER VIEW rpt.v_PermitAirSource
 AS
 SELECT r.Id AS SourceId, a.PermitId, a.NaeId, nc.NaeCode,
@@ -3149,6 +3228,31 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
+GO
+-- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
+-- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results
+-- stay in rpt.v_CalculationResult (it joins doc.Document, so subject rows never appear there, and vice versa).
+-- PeriodStatus: Open | Approved (an approved period is immutable, B69). A subject belongs to no project (ProjectId/Code NULL).
+CREATE OR ALTER VIEW rpt.v_FlaringResults
+AS
+SELECT CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
+       cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
+       CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
+       cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
+       mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
+       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt
+  FROM calc.CalculationResult  AS cr
+  JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
+                                     AND run.CalcSubjectId = cr.CalcSubjectId
+  JOIN calc.CalcSubject        AS s   ON s.Id = cr.CalcSubjectId
+  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = cr.CalcSubjectId AND p.PeriodKey = cr.PeriodKey
+  JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
+  JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
+ WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
+   -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
+   -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
+   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI');
 GO
 CREATE OR ALTER VIEW rpt.v_CalculationIssue
 AS

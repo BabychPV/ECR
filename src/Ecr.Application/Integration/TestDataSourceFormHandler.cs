@@ -26,10 +26,10 @@ namespace Ecr.Application.Integration;
 /// <param name="AuthMode">Режим входу.</param>
 /// <param name="UserName">Логін.</param>
 /// <param name="Password">Пароль з форми.</param>
-/// <param name="Reason">Причина для журналу безпеки.</param>
+/// <remarks>✎ source-test-hang (2026-12-09): причини більше немає — перевірка не вводить її і не пише.</remarks>
 public sealed record DataSourceFormTest(
     int? SourceId, ExternalTransport Transport, string? Endpoint, string? SecondaryEndpoint, string? Catalog,
-    SourceAuthMode AuthMode, string? UserName, SecretString? Password, string? Reason);
+    SourceAuthMode AuthMode, string? UserName, SecretString? Password);
 
 /// <summary>
 /// Пауза перевірок цілі після відмов входу поспіль (Q-15: поріг блокування облікового запису AF ~20): після
@@ -83,8 +83,12 @@ public sealed partial class TestDataSourceFormHandler(
     IClock clock,
     ILogger<TestDataSourceFormHandler> logger,
     IDataSourceCredentialResolver? credentials = null,
-    IDataSourceCredentialRejections? rejections = null)
+    IDataSourceCredentialRejections? rejections = null,
+    SourceTestPolicy? policy = null,
+    IEnumerable<IExternalDataSource>? adapters = null)
 {
+    private readonly SourceTestPolicy deadline = policy ?? SourceTestPolicy.Default;
+
     /// <summary>Ключ: з тіла перевіряються лише PiSqlClient і Sql.</summary>
     public const string TransportKey = "err.ECR-REQ-0422.dataSourceTestTransport";
 
@@ -98,13 +102,6 @@ public sealed partial class TestDataSourceFormHandler(
 
         var profile = await PermissionCheck
             .RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct).ConfigureAwait(false);
-
-        var reason = (form.Reason ?? string.Empty).Trim();
-        if (reason.Length is 0 or > TestDataSourceConnectionHandler.MaxReasonLength)
-        {
-            throw ListDataSourcesHandler.Invalid(
-                "err.ECR-REQ-0422.dataSourceTestReason", "Перевірка з'єднання потребує причини: вона йде в журнал безпеки.");
-        }
 
         if (!DataSource.SupportsUserPassword(form.Transport))
         {
@@ -146,22 +143,41 @@ public sealed partial class TestDataSourceFormHandler(
         }
 
         DataSourceTestResult result;
+        bool timedOut;
         try
         {
-            result = outcome is { } failed
-                ? TestDataSourceConnectionHandler.Failed(failed)
-                : await ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, ct).ConfigureAwait(false);
+            // ⛔ source-test-hang: дедлайн поверх проби — замок цілі знімається за ним, а не за драйвером.
+            (result, timedOut) = outcome is { } failed
+                ? (TestDataSourceConnectionHandler.Failed(failed), false)
+                : await TestDataSourceConnectionHandler.WithDeadlineAsync(
+                        deadline,
+                        token => ProbeAsync(form, code, endpoint, spare, resolvedCredentials, target, storedUsed, stored, token),
+                        logger,
+                        code,
+                        gate,
+                        ProbeKey(target),
+                        ct)
+                    .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // ⛔ fx-source-test-orphans AC-2: клієнт перервав запит — слід перевірки в журналі безпеки однаково лишається.
+            await TestDataSourceConnectionHandler.WriteCancelledAsync(
+                    audit, clock, profile.UserId, currentUser.CorrelationId,
+                    new { id = form.SourceId, unsaved = true, ok = false, timedOut = false, cancelled = true })
+                .ConfigureAwait(false);
+            throw;
         }
         finally
         {
             gate.End(gateKey);
         }
 
-        // ⛔ (f): факт, причина й підсумок — без адреси, логіна й пароля.
+        // ⛔ (f): факт і підсумок — без адреси, логіна й пароля.
         await audit.WriteSecurityEventAsync(
             new SecurityEventRecord(
                 clock.UtcNow, TestDataSourceConnectionHandler.EventType, TargetUserId: null, TargetRoleId: null,
-                JsonSerializer.Serialize(new { id = form.SourceId, unsaved = true, reason, ok = result.Ok }),
+                JsonSerializer.Serialize(new { id = form.SourceId, unsaved = true, ok = result.Ok, timedOut }),
                 profile.UserId, currentUser.CorrelationId),
             ct).ConfigureAwait(false);
 
@@ -236,7 +252,7 @@ public sealed partial class TestDataSourceFormHandler(
 
     private async Task<DataSourceTestResult> ProbeAsync(
         DataSourceFormTest form, string code, string endpoint, string? spare, ResolvedCredentials? resolved,
-        string target, DataSource? storedUsed, CancellationToken ct)
+        string target, DataSource? storedUsed, DataSource? stored, CancellationToken ct)
     {
         var probe = probes.FirstOrDefault(p => p.Transport == form.Transport);
         if (probe is null)
@@ -255,7 +271,7 @@ public sealed partial class TestDataSourceFormHandler(
             await probe.ProbeAsync(spec, resolved, ct).ConfigureAwait(false);
             lockout.RecordSuccess(target);
 
-            return new DataSourceTestResult(true, null, 0);
+            return new DataSourceTestResult(true, null, await CatalogSizeAsync(form, endpoint, spare, storedUsed, stored, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -286,6 +302,42 @@ public sealed partial class TestDataSourceFormHandler(
     }
 
     /// <summary>
+    /// ✎ fx-live-b64-meds AC-1: розмір каталогу — тим самим <c>DiscoverAsync</c>, що й «Test connection» збереженого джерела
+    /// (раніше форма завжди казала «0 сутностей»). Каталог читається за id збереженого джерела, тож лише коли форма не
+    /// змінила ціль, каталог, режим входу й пароль; інакше (нове чи змінене джерело) каталог невідомий — 0, як і було.
+    /// </summary>
+    private async Task<int> CatalogSizeAsync(
+        DataSourceFormTest form, string endpoint, string? spare, DataSource? storedUsed, DataSource? stored, CancellationToken ct)
+    {
+        var adapter = adapters?.FirstOrDefault(a => a.Transport == form.Transport);
+        var unchanged = adapter is not null
+                        && stored is not null
+                        && stored.Transport == form.Transport
+                        && stored.AuthMode == form.AuthMode
+                        && (form.AuthMode == SourceAuthMode.Windows || storedUsed is not null)
+                        && string.Equals(
+                            string.IsNullOrWhiteSpace(stored.Catalog) ? null : stored.Catalog.Trim(),
+                            string.IsNullOrWhiteSpace(form.Catalog) ? null : form.Catalog.Trim(),
+                            StringComparison.Ordinal)
+                        && DataSourceAddress.SameTarget(
+                            stored.Transport, stored.Endpoint, stored.SecondaryEndpoint, form.Transport, endpoint, spare);
+        if (!unchanged)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return (await adapter!.DiscoverAsync(stored!.Id, ct).ConfigureAwait(false)).Count;
+        }
+        catch (SourceNotConfiguredException)
+        {
+            // Каталогу в джерела немає (AC-2 збереженого): з'єднання вже перевірено, розмір — 0.
+            return 0;
+        }
+    }
+
+    /// <summary>
     /// Відбиток цілі для паузи й воріт: НОРМАЛІЗОВАНИЙ обліковий запис і хости — без самих значень у пам'яті.
     /// </summary>
     /// <remarks>
@@ -308,6 +360,13 @@ public sealed partial class TestDataSourceFormHandler(
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
+
+    /// <summary>
+    /// Ключ слота проби з форми — відбиток ЦІЛІ (хости + обліковий запис), а не користувача: сирота блокує повторні
+    /// спроби входу в ту саму ціль від будь-кого (fx-source-test-orphans AC-1). ✎ L-рев'ю #1092: той самий ключ бере й
+    /// перевірка збереженого джерела (<see cref="TestDataSourceConnectionHandler.ProbeKey"/>).
+    /// </summary>
+    internal static string ProbeKey(string target) => "target:" + target;
 
     /// <summary>Обліковий запис без регістру, домену (<c>DOMAIN\user</c>) і області (<c>user@realm</c>).</summary>
     internal static string Principal(string? userName)

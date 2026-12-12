@@ -19,7 +19,10 @@ namespace Ecr.Adapters.PiAf;
 /// </remarks>
 public static class GuardedSocketConnect
 {
-    /// <summary>Перевіряє розв'язані адреси: порожній набір чи будь-яка заблокована адреса — відмова.</summary>
+    /// <summary>
+    /// Перевіряє розв'язані адреси: порожній набір чи заборона за <see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/>
+    /// — відмова; повертає лише кандидатів для сокета (без зонованих fe80).
+    /// </summary>
     public static IReadOnlyList<IPAddress> Validate(string host, IReadOnlyList<IPAddress> resolved)
     {
         ArgumentNullException.ThrowIfNull(resolved);
@@ -29,16 +32,15 @@ public static class GuardedSocketConnect
             throw new HttpRequestException($"Хост «{host}» не розв'язався в жодну адресу.");
         }
 
-        foreach (var ip in resolved)
+        // fx-linklocal-resolve: спільне правило імені — зонована fe80 (власний інтерфейс Windows) поруч із
+        // маршрутизованими не відмовляє, але й кандидатом для сокета не стає.
+        if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, ip => DataSourceEndpointPolicy.IsBlocked(ip)))
         {
-            if (DataSourceEndpointPolicy.IsBlocked(ip))
-            {
-                throw new HttpRequestException(
-                    $"Хост «{host}» розв'язався в заборонену адресу ({ip}): loopback/link-local/metadata/unspecified.");
-            }
+            throw new HttpRequestException(
+                $"Хост «{host}» розв'язався в заборонену адресу: loopback/link-local/metadata/unspecified.");
         }
 
-        return resolved;
+        return DataSourceEndpointPolicy.ConnectableAddresses(resolved);
     }
 
     /// <summary>Колбек <see cref="SocketsHttpHandler.ConnectCallback"/> із перевіркою IP.</summary>

@@ -36,7 +36,22 @@ public sealed record SecurityEventView(
 /// акаунти вікон) логіном, а не «#id». Унікальне ім'я або без імені — <c>null</c>: логіни решти людей не віддаються.
 /// Право — те саме, що відкриває перелік (<c>Security.ViewAudit</c>).
 /// </param>
-public sealed record AuditAuthorView(int UserId, string? DisplayName, string? Login = null);
+/// <param name="Key">
+/// ✎ fx-admin-polish-2 (AC-3): стабільний непрозорий ключ автора для адреси екрана (<c>?author=</c>) замість номера
+/// <c>UserId</c>; сервер приймає його як <c>authorKey</c>. Це НЕ логін: логін унікальним іменам не віддається (AC-7).
+/// </param>
+public sealed record AuditAuthorView(int UserId, string? DisplayName, string? Login = null, string? Key = null)
+{
+    /// <summary>Ключ автора за логіном: <c>a-</c> + 12 hex SHA-256 від логіна без урахування регістру.</summary>
+    /// <param name="userName">Логін (<c>sec.User.UserName</c>).</param>
+    public static string KeyOf(string userName)
+    {
+        ArgumentNullException.ThrowIfNull(userName);
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(userName.Trim().ToUpperInvariant()));
+        return "a-" + Convert.ToHexStringLower(hash.AsSpan(0, 6));
+    }
+}
 
 /// <summary>Фільтр журналу подій безпеки.</summary>
 /// <remarks>

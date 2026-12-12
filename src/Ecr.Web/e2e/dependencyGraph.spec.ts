@@ -8,6 +8,9 @@ import { expect, test, type Page } from '@playwright/test';
  * пункт меню є в групі «Configure»; шаблон-джерело HSE400 (якщо його заведено на стенді) має перемикачі джерела, а
  * відхилення підтвердження нічого не змінює.
  *
+ * ✎ P-1208-DEPGRAPH-A (макет A): шаблони — вузли схеми за рівнями або плашки групи «Без зв'язків»; перемикачі — у
+ * правій шторці, що відкривається кліком чи Enter по вузлу джерела; стрілка відкриває подробиці зв'язку.
+ *
  * ⛔ Перемикачі в e2e НЕ натискаються до кінця: підтвердження скасовується. Справжня зміна ставить перерахунок залежних
  * документів стенда і пише в журнал безпеки — це доводять `DependencyGraphEndpointTests` (HTTP, реальний SQL).
  *
@@ -56,7 +59,7 @@ test.describe('Граф залежностей: рівні, докази, пер
     };
     expect(body.revision.length).toBeGreaterThan(0);
 
-    // Заголовок екрана — h1; кожен рівень — h2 (порядок заголовків без пропусків).
+    // Заголовок екрана — h1.
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
     if (body.levels.length === 0) {
       // Порожній граф — пояснення, а не порожнеча.
@@ -65,19 +68,35 @@ test.describe('Граф залежностей: рівні, докази, пер
       return;
     }
 
-    await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
-    expect(await page.getByRole('heading', { level: 2 }).count()).toBeGreaterThanOrEqual(body.levels.length);
-
-    // Перемикачі джерела є рівно тоді, коли сервер віддав хоч одне джерело прямого посилання.
-    const switches = page.getByRole('switch');
-    if (sources.length === 0) {
-      await expect(switches).toHaveCount(0);
-
-      return;
+    // ✎ P-1208-DEPGRAPH-A (макет A): кожен шаблон сервера — вузол схеми або плашка групи «Без зв'язків».
+    const templateIds = body.levels.flatMap((l) => l.templateIds);
+    for (const id of templateIds) {
+      await expect(page.locator(`[data-template-id="${String(id)}"]`), `шаблон ${String(id)} на екрані`).toHaveCount(1);
     }
 
-    await expect(switches.first()).toBeVisible();
-    const before = await switches.first().isChecked();
+    // Стрілка (якщо є зв'язки): клік — шторка подробиць зв'язку з «Чим доведено».
+    const edges = page.locator('[data-testid^="dg-link-"] .ecr-dg-edge-hit');
+    if ((await edges.count()) > 0) {
+      await edges.first().dispatchEvent('click');
+      await expect(page.locator('[data-testid^="link-"]')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-testid^="link-"]')).toBeHidden();
+    }
+
+    // Перемикачі джерела — лише в шторці джерела прямого посилання; на самій схемі їх немає.
+    const recalc = /recalculate dependent|Пересчитывать зависимые|Тәуелді құжаттарды|перераховувати залежні/i;
+    await expect(page.getByRole('switch', { name: recalc })).toHaveCount(0);
+    if (sources.length === 0) return;
+
+    // Вузол джерела: Tab-фокус і Enter відкривають подробиці (клавіатура, AC-3).
+    const node = page.locator(`[data-template-id="${String(sources[0]?.templateId)}"]`);
+    await node.focus();
+    await page.keyboard.press('Enter');
+    const drawer = page.locator(`[data-testid^="template-"]`);
+    await expect(drawer).toBeVisible();
+    const sw = page.getByRole('switch', { name: recalc });
+    await expect(sw).toBeVisible();
+    const before = await sw.isChecked();
 
     // Клік → діалог підтвердження з наслідком; «Скасувати» → стан не змінився, жодного PUT.
     const puts: string[] = [];
@@ -86,14 +105,17 @@ test.describe('Граф залежностей: рівні, докази, пер
         puts.push(request.url());
       }
     });
-    await switches.first().click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button').last()).toBeVisible();
-    await dialog.getByRole('button', { name: /Cancel|Скасувати|Отмена|Бас тарту/ }).click();
-    await expect(dialog).toBeHidden();
-    await expect(switches.first()).toBeChecked({ checked: before });
+    await sw.click();
+    const cancel = page.getByRole('button', { name: /Cancel|Скасувати|Отмена|Бас тарту/ });
+    await expect(cancel).toBeVisible();
+    await cancel.click();
+    await expect(cancel).toBeHidden();
+    await expect(sw).toBeChecked({ checked: before });
     expect(puts, 'скасування підтвердження не має надсилати PUT').toHaveLength(0);
+
+    // Esc закриває шторку.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
   });
 
   test('меню «Configure» має пункт «Граф залежностей», що веде на екран', async ({ page }) => {

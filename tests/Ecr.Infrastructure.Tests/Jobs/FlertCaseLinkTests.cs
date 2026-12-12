@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// кінця періоду. Синтетична таблиця комірок — без справжнього шаблону факелів (Q1 відкрите).
 /// </summary>
 /// <remarks>
-/// Дзеркало: потік 1 (1D-2, суша) — «370 Winter», «370 Summer» з 2022; потік 2 (416, суша) — «Units 331-332 - SOR Rev D04»
+/// Дзеркало: потік 1 (1D-2, суша) — «370 Winter», «370 Summer» з 2022; потік 2 (416, суша) — «Units 900-901 - SOR Rev A»
 /// з 01.07.2026; потік 3 (416, суша) — «Train 2 SOR» з 2022; потік 4 (416, море) — «Train 2 SOR» з 2022; потік 5 (416,
 /// суша) — «Train 2 SOR» з 01.07.2026 (дубль номера, як 15 дублів на копії 11.11).
 /// <para>
@@ -98,7 +98,7 @@ public sealed class FlertCaseLinkTests(SqlServerFixture sql)
     public async Task Версія_ще_не_чинна_на_кінець_періоду_не_видна_а_з_наступного_видна()
     {
         await ArrangeAsync();
-        const string sor = "Units 331-332 - SOR Rev D04";
+        const string sor = "Units 900-901 - SOR Rev A";
 
         Assert.Equal(ExpressionErrors.NotAvailable, (await EvalAsync(Link, 2, sor, June30)).ErrorCode);
 
@@ -175,7 +175,7 @@ public sealed class FlertCaseLinkTests(SqlServerFixture sql)
         {
             Row(1, "1D-2", true, 10, "370 Winter", Since2022, new() { ["Methane"] = 95m, ["H2S"] = 5m }),
             Row(1, "1D-2", true, 11, "370 Summer", Since2022, new() { ["Methane"] = 90m, ["Ethane"] = 10m }),
-            Row(2, "416", true, 20, "Units 331-332 - SOR Rev D04", FromJuly, new() { ["Methane"] = 100m }),
+            Row(2, "416", true, 20, "Units 900-901 - SOR Rev A", FromJuly, new() { ["Methane"] = 100m }),
             Row(3, "416", true, 30, "Train 2 SOR", Since2022, new() { ["Methane"] = 100m }),
             Row(4, "416", false, 40, "Train 2 SOR", Since2022, new() { ["Methane"] = 100m }),
             Row(5, "416", true, 50, "Train 2 SOR", FromJuly, new() { ["Methane"] = 100m }),
@@ -255,6 +255,8 @@ public sealed class FlertCaseLinkTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddEcrApplication();
         services.AddEcrInfrastructure(configuration);
+        // fx-flert-stream-ids: файла рядків факелів немає (як на CI) — однаково на будь-якій машині, реальні дані не читаються.
+        services.AddSingleton(new FlaringRegistrySeedSource(Path.Combine(Path.GetTempPath(), "ecr-no-flaring-seed")));
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());

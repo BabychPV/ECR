@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/CollectionStoreLastRunTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -111,7 +113,109 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<int> ArrangeEntityAsync(EcrDbContext db)
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_перелік_несе_атрибут_ключа_сутності()
+    {
+        // PI-FLOW-C2 (AC-8): вкладка Entities показує й редагує ключ — значення приходить у переліку.
+        // Мутація (після міграції C2): прибрати `entity.KeyAttribute` з `new SourceEntityStatus(` → null, тест червоний.
+        await using var db = sql.CreateContext();
+        var keyed = await ArrangeEntityAsync(db, "IssueId");
+        var plain = await ArrangeEntityAsync(db);
+
+        var statuses = await new CollectionStore(db, new TestClock(Now)).ListSourceEntitiesAsync(CancellationToken.None);
+
+        Assert.Equal("IssueId", Assert.Single(statuses, s => s.Id == keyed).KeyAttribute);
+        Assert.Null(Assert.Single(statuses, s => s.Id == plain).KeyAttribute);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task C2_синхронізовані_ключі_довідника_блокують_зміну_ключа()
+    {
+        // Самоогляд C2: записи довідника, зіставлені в з'єднанні сутності, — «є синхронізовані ключі»; чужий довідник —
+        // ні. Мутація: у `HasSyncedKeysAsync` прибрати умову `entry.RegistryDefId == registryDefId` → червоне.
+        await using var db = sql.CreateContext();
+        var bound = await ArrangeEntityAsync(db, "IssueId");
+        var entity = await db.SourceEntities.SingleAsync(e => e.Id == bound);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var own = new RegistryDef(EcrCode.Create($"KAO{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "own" }), isTemporal: false);
+        var foreign = new RegistryDef(EcrCode.Create($"KAF{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "foreign" }), isTemporal: false);
+        db.RegistryDefs.AddRange(own, foreign);
+        await db.SaveChangesAsync(CancellationToken.None);
+        entity.BindRegistry(own.Id);
+        var foreignEntry = new RegistryEntry(foreign.Id, EcrCode.Create($"E{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "e" }));
+        db.RegistryEntries.Add(foreignEntry);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryExternalKeys.Add(new RegistryExternalKey(foreignEntry.Id, entity.DataSourceId, $"X{tag}"));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var store = new CollectionStore(db, new TestClock(Now));
+
+        Assert.False(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
+
+        var ownEntry = new RegistryEntry(own.Id, EcrCode.Create($"O{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "o" }));
+        db.RegistryEntries.Add(ownEntry);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryExternalKeys.Add(new RegistryExternalKey(ownEntry.Id, entity.DataSourceId, $"Y{tag}"));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        Assert.True(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task C2_зв_язок_події_мапінгу_сутності_блокує_зміну_ключа_а_чужого_ні()
+    {
+        // Огляд #1104 (MED-2): гілка зв'язків подій — зв'язок мапінгу ЦІЄЇ сутності → «є синхронізовані ключі», зв'язок
+        // мапінгу іншої сутності — ні. Мутація: у `HasSyncedKeysAsync` прибрати `map.SourceEntityId == sourceEntityId`
+        // → червоне (перше твердження).
+        await using var db = sql.CreateContext();
+        var keyed = await ArrangeEntityAsync(db, "IssueId");
+        var other = await ArrangeEntityAsync(db);
+        var chain = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(rowCount: 0, rowMode: TableRowMode.Dynamic, ct: CancellationToken.None);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+        var start = new ColumnDef(chain.TableDefId, EcrCode.Create($"KST{tag}"), Text("Start"), 10, CellDataType.Date);
+        var end = new ColumnDef(chain.TableDefId, EcrCode.Create($"KEN{tag}"), Text("End"), 11, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == chain.TableDefId);
+        SourceEventMap MapOf(int entityId) => SourceEventMap.Create(
+            entityId,
+            chain.DocumentId,
+            table,
+            [new(start, SourceEventMap.StartAttribute), new(end, SourceEventMap.EndAttribute)],
+            SourceEventVolumeMode.None);
+        var ownMap = MapOf(keyed);
+        var otherMap = MapOf(other);
+        db.SourceEventMaps.AddRange(ownMap, otherMap);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        SourceEventLink LinkOf(int mapId) => SourceEventLink.FirstSeenUnwritten(
+            mapId,
+            new SourceEventObservation($"ef-{mapId}", "F", Now, Now.AddMinutes(15), null, null),
+            SourceEventLinkStatus.RowLimit,
+            Now);
+        db.SourceEventLinks.Add(LinkOf(otherMap.Id));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var store = new CollectionStore(db, new TestClock(Now));
+
+        Assert.False(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
+
+        db.SourceEventLinks.Add(LinkOf(ownMap.Id));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        Assert.True(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private static async Task<int> ArrangeEntityAsync(EcrDbContext db, string? keyAttribute = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
 
@@ -128,6 +232,7 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         // спільній базі.
         var entity = new SourceEntity(dataSource.Id, $"0AN56{tag}", RegistrySourceKind.External);
         entity.Deactivate();
+        entity.SetKeyAttribute(keyAttribute);
         db.SourceEntities.Add(entity);
         await db.SaveChangesAsync(CancellationToken.None);
 

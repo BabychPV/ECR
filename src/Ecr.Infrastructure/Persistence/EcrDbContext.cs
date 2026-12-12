@@ -253,6 +253,36 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ R3 F2 (AC-8, AC-9): what each run did with each row per methodology (counted / excluded and why).</summary>
     public DbSet<CalculationRowStatus> CalculationRowStatuses => Set<CalculationRowStatus>();
 
+    /// <summary>✎ integ-calc-subject: суб'єкти розрахунку без документа (DESIGN-pi-composition-methodology §4).</summary>
+    public DbSet<CalcSubject> CalcSubjects => Set<CalcSubject>();
+
+    /// <summary>✎ integ-calc-subject: стан суб'єкта за період (Open/Approved, останній прогін).</summary>
+    public DbSet<CalcSubjectPeriod> CalcSubjectPeriods => Set<CalcSubjectPeriod>();
+
+    /// <summary>✎ integ-calc-pi-1: слоти розпакування потоку.</summary>
+    public DbSet<CalcSubjectSlot> CalcSubjectSlots => Set<CalcSubjectSlot>();
+
+    /// <summary>✎ integ-calc-pi-1: правила методології рядка.</summary>
+    public DbSet<CalcSubjectMethodologyRule> CalcSubjectMethodologyRules => Set<CalcSubjectMethodologyRule>();
+
+    /// <summary>✎ integ-calc-pi-1: правила дозволу.</summary>
+    public DbSet<CalcSubjectPermitRule> CalcSubjectPermitRules => Set<CalcSubjectPermitRule>();
+
+    /// <summary>✎ integ-calc-pi-1: колонки широкого вигляду потоку.</summary>
+    public DbSet<CalcSubjectViewColumn> CalcSubjectViewColumns => Set<CalcSubjectViewColumn>();
+
+    /// <summary>✎ integ-calc-pi-1: вхідні рядки потоку.</summary>
+    public DbSet<CalcSubjectSourceRow> CalcSubjectSourceRows => Set<CalcSubjectSourceRow>();
+
+    /// <summary>✎ integ-calc-pi-1: стан синку потоку.</summary>
+    public DbSet<CalcSubjectSyncState> CalcSubjectSyncStates => Set<CalcSubjectSyncState>();
+
+    /// <summary>✎ integ-calc-pi-1 (людина 10.12): звʼязки потоку з проєктами.</summary>
+    public DbSet<CalcSubjectProject> CalcSubjectProjects => Set<CalcSubjectProject>();
+
+    /// <summary>✎ integ-calc-pi-1: фільтри обʼєкта звʼязків потоку з проєктами.</summary>
+    public DbSet<CalcSubjectProjectFilter> CalcSubjectProjectFilters => Set<CalcSubjectProjectFilter>();
+
     /// <summary>✎ C-1: поточний стан помилок формул.</summary>
     public DbSet<FormulaError> FormulaErrors => Set<FormulaError>();
 
@@ -386,7 +416,10 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
         // діє soft delete (ФВ-7.6), бо на кожен запис хтось посилається —
         // комірки, аудит, формули. Каскад тут означав би тихе зникнення
         // історії разом із довідником.
-        foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
+        // ✎ integ-pi-source-wizard lane 2: крім FK власності (OwnsMany — єдиний: колонки сутності збору). Власний рядок не
+        // має історії поза власником, а знімок моделі EF перечитує FK власності як Cascade — Restrict тут давав би вічну
+        // «нову міграцію» (PendingModelChangesWarning).
+        foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Where(fk => !fk.IsOwnership))
         {
             fk.DeleteBehavior = DeleteBehavior.Restrict;
         }

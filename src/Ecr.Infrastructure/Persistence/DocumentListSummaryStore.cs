@@ -30,8 +30,10 @@ public sealed class DocumentListSummaryStore(
     private static FormattableString WithSheetRule(FormattableString query)
     {
         var format = query.Format
-            .Replace("@@PSS_STATE_MONTH@@", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@pssPeriod"), StringComparison.Ordinal)
-            .Replace("@@PSS_STATE_YEAR@@", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
+            .Replace("@@PSS_VER_MONTH@@", PeriodSheetScope.SqlMonthVersionTable("@pssPeriod"), StringComparison.Ordinal)
+            .Replace("@@PSS_VER_YEAR@@", PeriodSheetScope.SqlYearVersionTable("@pssFrom", "@pssTo"), StringComparison.Ordinal)
+            .Replace("@@PSS_STATE_MONTH@@", PeriodSheetScope.SqlStateSheetDefIdMonthTable("s", "d"), StringComparison.Ordinal)
+            .Replace("@@PSS_STATE_YEAR@@", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
         return FormattableStringFactory.Create(format, query.GetArguments());
     }
 
@@ -100,6 +102,8 @@ public sealed class DocumentListSummaryStore(
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
                 DECLARE @pssPeriod int = {periodKey};   -- B2 L1: період для правила аркуша версії періоду (PeriodSheetScope)
+                -- perf-live-doc96: версія періоду — раз на пару (проєкт, шаблон), а не функцією на кожну пару «рядок складу × аркуш».
+                @@PSS_VER_MONTH@@
                 DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
                 INSERT INTO @hidden (p, t, c)
                 SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
@@ -412,6 +416,10 @@ public sealed class DocumentListSummaryStore(
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
+                -- perf-live-doc96: версія КОЖНОГО періоду року — раз на пару (проєкт, шаблон), а не функцією на кожну клітинку.
+                DECLARE @pssFrom int = {from};
+                DECLARE @pssTo int = {to};
+                @@PSS_VER_YEAR@@
                 DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
                 INSERT INTO @hidden (p, t, c)
                 SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT

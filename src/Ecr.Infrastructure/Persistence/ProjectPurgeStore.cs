@@ -80,10 +80,10 @@ public sealed class ProjectPurgeStore(
         var counts = new ProjectPurgeCounts(
             Cells: documentRows.Sum(d => d.Cells),
             CalculationResults: await db.CalculationResults.AsNoTracking()
-                .LongCountAsync(r => docIds.Contains(r.DocumentId) || runIds.Contains(r.CalculationRunId), ct).ConfigureAwait(false),
+                .LongCountAsync(r => (r.DocumentId != null && docIds.Contains(r.DocumentId.Value)) || runIds.Contains(r.CalculationRunId), ct).ConfigureAwait(false),
             CalculationRuns: runIds.Count,
             CalculationIssues: await db.CalculationIssues.AsNoTracking()
-                .LongCountAsync(i => docIds.Contains(i.DocumentId) || runIds.Contains(i.CalculationRunId), ct).ConfigureAwait(false),
+                .LongCountAsync(i => (i.DocumentId != null && docIds.Contains(i.DocumentId.Value)) || runIds.Contains(i.CalculationRunId), ct).ConfigureAwait(false),
             ApprovalEvents: await db.ApprovalEvents.AsNoTracking()
                 .LongCountAsync(e => docIds.Contains(e.DocumentId), ct).ConfigureAwait(false),
             ApprovalStates: await db.ApprovalStates.AsNoTracking()
@@ -124,6 +124,15 @@ public sealed class ProjectPurgeStore(
         // ✎ R3 C2-g: проєкт золотих тестів HSE400 — попередження (інструменти tools/hse400), не блок: вирішує людина.
         var warnings = ProjectPurgeWarnings.For(row.Code);
 
+        // ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту, — звʼязки підуть разом із ним.
+        var streams = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.ProjectId == projectId
+                join s in db.CalcSubjects.AsNoTracking() on l.CalcSubjectId equals s.Id
+                orderby s.Code
+                select s.Code)
+            .ToListAsync(ct).ConfigureAwait(false);
+
         return new ProjectPurgeFacts(
             row.Code,
             (Domain.Enums.ProjectStatus)row.Status,
@@ -138,7 +147,8 @@ public sealed class ProjectPurgeStore(
             eventMaps,
             approvedMonths,
             warnings,
-            ProjectPurgeProgress.Parse(row.SettingsJson));
+            ProjectPurgeProgress.Parse(row.SettingsJson),
+            streams);
     }
 
     /// <inheritdoc />
@@ -280,10 +290,13 @@ public sealed class ProjectPurgeStore(
             await db.CalculationRuns.Where(r => runIds.Contains(r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }
 
-        // Похідні рядки проєкту: погодження перерахунку, історія архівацій (даних в архіві немає — B69 відмова раніше),
+        // Похідні рядки проєкту: погодження перерахунку, звʼязки потоків розрахунку (integ-calc-pi-1, MED-3: потік і рядки
+        // лишаються), історія архівацій (даних в архіві немає — B69 відмова раніше),
         // пари перейменувань проєкту (B127), скоупи стабільних вʼюх (B129, перебудовує rpt.usp_GenerateStableViews).
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM calc.RecalculationApproval WHERE ProjectId = {projectId};
+            DELETE FROM calc.CalcSubjectProjectFilter WHERE ProjectId = {projectId};
+            DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
             DELETE FROM itg.ArchiveRun WHERE ProjectId = {projectId};
             DELETE FROM cfg.ColumnRenameProject WHERE ProjectId = {projectId};
             IF OBJECT_ID(N'rpt.ViewProjectScope', N'U') IS NOT NULL

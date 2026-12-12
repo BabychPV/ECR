@@ -41,7 +41,6 @@ const Ledger: Readonly<Record<string, number>> = {
   'features/documents/ProjectRecalculateAction.tsx': 1,
   'features/integration/AddSourceEntityModal.tsx': 1,
   'features/integration/DataSourceFormModal.tsx': 1,
-  'features/integration/TestDataSourceModal.tsx': 1,
   'features/jobs/JobFacts.tsx': 1,
   'features/mapping/CreateMappingModal.tsx': 1,
   'features/mapping/PauseResumeAction.tsx': 1,

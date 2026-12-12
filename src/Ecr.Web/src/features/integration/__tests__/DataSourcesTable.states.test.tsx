@@ -101,7 +101,7 @@ describe('DataSourcesTable — стани', () => {
 
     // ⛔ Перелік є (хай і порожній) — таблиця вже тягне чанк шухляди (`void loadDataSourceDrawer()`). Без цього
     // очікування файл міг завершитись раніше за той `import()`: «Vite module runner has been closed»
-    // (`TestDataSourceModal.tsx`) — необроблена відмова, що червонить job `shuffle` (seed 23107).
+    // (`sourceTest.tsx`) — необроблена відмова, що червонить job `shuffle` (seed 23107).
     await import('@/features/integration/DataSourceDrawer');
   });
 

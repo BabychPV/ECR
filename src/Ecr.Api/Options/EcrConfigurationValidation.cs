@@ -110,6 +110,7 @@ public static partial class EcrConfigurationValidation
         ("Registries:ExportMaxRows", 1),
         ("Campaign:AtRiskDays", 0),
         ("Integration:CatalogTimeoutSeconds", 1),
+        (Ecr.Application.Integration.SourceTestPolicy.TimeoutSecondsKey, 1), // Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang).
         ("Integration:RawDataExportMaxRows", 1), // D-463: нуль — кожен експорт «Даних з PI» відмовою, а не «без стелі».
 
         // D-462: 0 — без нарізки (інтервал цілком); від'ємне — помилка. Тайм-аут команди ODBC — від секунди.
@@ -241,6 +242,9 @@ public static partial class EcrConfigurationValidation
 
         // D-464: «Month» — помісячне читання вікна подій; «Mnth» інакше мовчки лишав би одне читання на рік.
         (Ecr.Infrastructure.Jobs.SourceEventSyncOptions.EventQueryChunkKey, Enum.GetNames<Ecr.Infrastructure.Jobs.SourceEventQueryChunk>()),
+
+        // ✎ pi-sql-local-time: «Utс» з кириличною «с» інакше мовчки лишав би місцевий час клієнта.
+        (Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey, Enum.GetNames<Ecr.Adapters.PiAf.PiSqlClientTimestampZone>()),
     ];
 
     /// <summary>Ключ додаткових портів SMTP (ent6 S4).</summary>
@@ -380,6 +384,17 @@ public static partial class EcrConfigurationValidation
             && flertPercentValue > 100)
         {
             problems.Add(Describe(flertPercentKey, flertPercent, "очікується ціле число від 0 до 100 (відсотків)"));
+        }
+
+        // source-test-hang: дедлайн перевірки з'єднання понад 90 с клієнт не дочекається (він перериває запит за 90 + 15 с).
+        var sourceTestKey = Ecr.Application.Integration.SourceTestPolicy.TimeoutSecondsKey;
+        if (Value(configuration, sourceTestKey) is { } sourceTest
+            && int.TryParse(sourceTest, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sourceTestValue)
+            && sourceTestValue > Ecr.Application.Integration.SourceTestPolicy.MaxTimeoutSeconds)
+        {
+            problems.Add(Describe(
+                sourceTestKey, sourceTest,
+                string.Create(CultureInfo.InvariantCulture, $"очікується ціле число від 1 до {Ecr.Application.Integration.SourceTestPolicy.MaxTimeoutSeconds} (секунд)")));
         }
 
         // ✎ integ-rds-max-columns: межа колонок набору — 1..4000.

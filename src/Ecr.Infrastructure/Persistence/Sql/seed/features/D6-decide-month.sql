@@ -45,14 +45,14 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'workflow.approvePeriod', N'en', N'Approve: {period}', 1),
-    (N'workflow.rejectPeriod', N'en', N'Reject: {period}', 1),
-    (N'workflow.reopenPeriod', N'en', N'Return for edits: {period}', 1),
+    (N'workflow.rejectPeriod', N'en', N'Return for edits: {period}', 1),
+    (N'workflow.reopenPeriod', N'en', N'Reopen for edits: {period}', 1),
     (N'workflow.recallPeriod', N'en', N'Recall: {period}', 1),
     (N'workflow.pickApprovePeriod', N'en', N'Choose the period to approve', 1),
     (N'workflow.pickReopenPeriod', N'en', N'Choose the period to return for edits', 1),
     (N'workflow.approvePeriodTitle', N'en', N'Approve {period}?', 1),
-    (N'workflow.rejectPeriodTitle', N'en', N'Reject {period}', 1),
-    (N'workflow.reopenPeriodTitle', N'en', N'Return {period} for edits', 1),
+    (N'workflow.rejectPeriodTitle', N'en', N'Return {period} for edits', 1),
+    (N'workflow.reopenPeriodTitle', N'en', N'Reopen {period} for edits', 1),
     (N'workflow.recallPeriodTitle', N'en', N'Recall the submission for {period}', 1),
     (N'grid.monthMakeDecision', N'en', N'{status} — make {period} the decision month', 1),
     (N'grid.monthMakeReturn', N'en', N'{status} — make {period} the month to return for edits', 1),

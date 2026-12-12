@@ -26,7 +26,17 @@ namespace Ecr.Calculations;
 public sealed record ScriptPrepareOptions(
     string? TextOverride = null,
     bool AllowShadowLibraries = false,
-    Func<DateOnly, CancellationToken, Task<IReadOnlyList<MethodologyLibrary>>>? ImportResolver = null);
+    Func<DateOnly, CancellationToken, Task<IReadOnlyList<MethodologyLibrary>>>? ImportResolver = null)
+{
+    /// <summary>
+    /// ✎ integ-calc-subject: межі періоду (перший і останній день, включно) для прогону БЕЗ документа (суб'єкт розрахунку,
+    /// DESIGN-pi-composition-methodology §4.4); <c>null</c> — межі з періоду документа прив'язки, як і раніше.
+    /// </summary>
+    public PeriodBounds? PeriodBounds { get; init; }
+
+    /// <summary>✎ integ-calc-subject: проєкт документів-джерел <c>DOCVALUE</c> прогону без документа; <c>null</c> — проєкт документа.</summary>
+    public int? SourceProjectId { get; init; }
+}
 
 /// <summary>
 /// Модуль розрахунку версій методологій на рушії <see cref="MethodologyEngine.Script"/> (MS, план §4.4).
@@ -59,7 +69,8 @@ public sealed class ScriptCalculationModule(
     IScriptRuntimeStore? scriptStore = null,
     CalculationLimits? limits = null,
     IMonthColumnRouter? monthRouter = null,
-    ISourceDocumentValues? sourceDocuments = null) : ICalculationModule
+    ISourceDocumentValues? sourceDocuments = null,
+    ICalcSubjectReferenceRows? referenceRows = null) : ICalculationModule
 {
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
@@ -131,10 +142,14 @@ public sealed class ScriptCalculationModule(
         // ✎ DESIGN-calc-speedup P4: незмінне для опублікованої версії (склад, програма з бібліотеками на дату, межі періоду
         // документа) — у задачі перерахунку раз на задачу (JobCachedAsync), а не на кожну прив'язку × період.
         var versionId = methodology.MethodologyVersionId;
-        var period = await JobCachedAsync(
-                Key("period", documentId, periodKey.Value, methodology.CalendarMode),
-                () => CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct))
-            .ConfigureAwait(false);
+        // ✎ integ-calc-subject: прогін без документа несе межі періоду сам — документа, з якого їх читати, немає.
+        var period = options?.PeriodBounds is { } bounds
+            ? calendar.Build(
+                bounds.PeriodStart, bounds.PeriodEnd, methodology.CalendarMode, periodKey.Value / 100, (byte)(periodKey.Value % 100))
+            : await JobCachedAsync(
+                    Key("period", documentId, periodKey.Value, methodology.CalendarMode),
+                    () => CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct))
+                .ConfigureAwait(false);
         var program = await LoadProgramAsync(methodology, period.End, options, ct).ConfigureAwait(false);
         var script = program.Main;
 
@@ -167,13 +182,19 @@ public sealed class ScriptCalculationModule(
 
         // ✎ hse400-direct-ref P1: DOCVALUE — документ-джерело ПРОЄКТУ документа прив'язки за рік періоду (явний документ
         // прогону; тест-кейс без документа — «немає проєкту», AC-10). Скрипт без DOCVALUE — нуль звернень.
-        var sourceValues = await Application.Recalculation.SourceDocumentLookups.ForDocumentAsync(
-                sourceDocuments,
-                documentId,
-                [.. ScriptRuntime.AllScripts(program).SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)],
-                period.Year,
-                ct)
-            .ConfigureAwait(false);
+        IReadOnlyCollection<string> sourceTemplates =
+            [.. ScriptRuntime.AllScripts(program).SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)];
+        var sourceValues = options?.SourceProjectId is { } sourceProject
+            ? await Application.Recalculation.SourceDocumentLookups.ForProjectAsync(
+                    sourceDocuments, sourceProject, sourceTemplates, period.Year, ct)
+                .ConfigureAwait(false)
+            : await Application.Recalculation.SourceDocumentLookups.ForDocumentAsync(
+                    sourceDocuments, documentId, sourceTemplates, period.Year, ct)
+                .ConfigureAwait(false);
+
+        // ✎ calc-pi-2b: STREAMVALUE — рядки довідкових потоків із літералів скрипта й бібліотек до кінця періоду (останній
+        // день включно). Скрипт без STREAMVALUE чи без сховища потоків — нуль звернень (STREAMVALUE дає null).
+        var referenceStreams = await ReferenceStreamsAsync(program, period, ct).ConfigureAwait(false);
 
         var runtime = new ScriptRuntime(
             program,
@@ -207,7 +228,34 @@ public sealed class ScriptCalculationModule(
             script,
             substanceIds,
             runtime,
-            SourceDocuments: sourceValues);
+            SourceDocuments: sourceValues)
+        {
+            ReferenceStreams = referenceStreams,
+        };
+    }
+
+    /// <summary>
+    /// ✎ calc-pi-2b: довідкові потоки прив'язки — коди з <c>CompiledScript.ReferenceStreams</c> скрипта й бібліотек, рядки з
+    /// часом до кінця періоду. ✎ P4: у задачі перерахунку — раз на (потоки, кінець періоду).
+    /// </summary>
+    private async Task<IReferenceStreamLookup?> ReferenceStreamsAsync(
+        LoadedProgram program, Ecr.Expressions.PeriodContext period, CancellationToken ct)
+    {
+        string[] codes = [.. ScriptRuntime.AllScripts(program)
+            .SelectMany(s => s.ReferenceStreams)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
+        if (codes.Length == 0 || referenceRows is null)
+        {
+            return null;
+        }
+
+        var until = period.End.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        return await JobCachedAsync<IReferenceStreamLookup>(
+                Key("referenceStreams", string.Join(',', codes).ToUpperInvariant(), until.ToString("O", CultureInfo.InvariantCulture)),
+                async () => PreparedReferenceStreams.Build(
+                    codes, await referenceRows.ReadAsync(codes, until, ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

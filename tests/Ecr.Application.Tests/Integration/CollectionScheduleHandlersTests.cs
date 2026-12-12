@@ -578,6 +578,52 @@ public sealed class CollectionScheduleHandlersTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task D597_розклад_для_атрибута_шаблону_подій_не_створюється_бо_його_не_обслуговує_жоден_тригер()
+    {
+        // Мутація: прибрати RequireCollectableKind зі створення → розклад записано, тест червоний.
+        // ✎ PI-FLOW-C2: вʼюху розклад тепер читає (синк довідника / подій) — відмова лишилась атрибуту шаблону подій.
+        _store.Entities[78] = ("HSE_401_Air|Flow", null);
+        _store.EntityKinds[78] = SourceEntityKind.EventTemplateAttribute;
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Create().HandleAsync(78, Nightly, true, lookbackDays: null, CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.sourceEntityNotCollectable", refused.Details!["messageKey"]);
+        Assert.Empty(_store.Rows);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-13.13")]
+    [InlineData(SourceEntityKind.EventTemplate)]
+    [InlineData(SourceEntityKind.ElementTemplate)]
+    [InlineData(SourceEntityKind.TemplateView)]
+    public async Task D597_шаблон_подій_і_шаблон_довідника_розклад_створюється_і_вмикається_знову(SourceEntityKind kind)
+    {
+        // L-рев'ю #1092: розклад — єдиний тригер синку подій (EventTemplate) і синку довідника (ElementTemplate).
+        // Мутація: повернути EventTemplate/ElementTemplate в умову RequireCollectableKind → 422, тест червоний.
+        _store.Entities[79] = ("HSE_401_Air", null);
+        _store.EntityKinds[79] = kind;
+
+        var created = await Create().HandleAsync(79, Nightly, true, lookbackDays: null, CancellationToken.None);
+
+        Assert.True(created.IsEnabled);
+        Assert.Single(_store.Rows);
+
+        // Повторне ввімкнення наявного розкладу шаблону теж проходить (не 422).
+        var schedule = Add(Hourly);
+        _store.Rows[^1] = _store.Rows[^1] with { EntityKind = kind };
+        schedule.Disable();
+
+        var enabled = await Save().HandleAsync(
+            schedule.Id, Nightly, isEnabled: true, lookbackDays: null, Version(schedule), CancellationToken.None);
+
+        Assert.True(enabled.IsEnabled);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ФВ-12.8")]
     public async Task ФВ_12_8_розклад_для_власної_форми_не_створюється_навіть_вимкненим()
     {
@@ -842,6 +888,9 @@ public sealed class CollectionScheduleHandlersTests
         /// <summary>Сутності-власні форми (ФВ-12.8); решта — <see cref="RegistrySourceKind.External"/>.</summary>
         public HashSet<int> LocalEntities { get; } = [];
 
+        /// <summary>Вид сутності (D-597) за ідентифікатором; немає — Element.</summary>
+        public Dictionary<int, SourceEntityKind> EntityKinds { get; } = [];
+
         public RegistrySourceKind KindOf(int sourceEntityId)
             => LocalEntities.Contains(sourceEntityId) ? RegistrySourceKind.Local : RegistrySourceKind.External;
 
@@ -860,7 +909,8 @@ public sealed class CollectionScheduleHandlersTests
                         Rows.Find(r => r.Schedule.SourceEntityId == sourceEntityId)?.Schedule.Id,
                         3,
                         "SRC-3",
-                        KindOf(sourceEntityId))
+                        KindOf(sourceEntityId),
+                        EntityKinds.GetValueOrDefault(sourceEntityId, SourceEntityKind.Element))
                     : null);
 
         /// <summary>Узяті замки залежностей: з'єднання і чи було це всередині транзакції.</summary>

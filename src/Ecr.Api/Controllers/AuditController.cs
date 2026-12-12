@@ -53,7 +53,8 @@ public sealed class AuditController(
     /// <param name="documentId">Документ; без нього — наскрізний журнал.</param>
     /// <param name="rowKey">Ключ рядка; лише разом із <paramref name="documentId"/>.</param>
     /// <param name="columnDefId">Колонка; лише разом із <paramref name="documentId"/>.</param>
-    /// <param name="author">Автор зміни — <c>UserId</c>, не SID.</param>
+    /// <param name="author">Автор зміни — <c>UserId</c>, не SID (лишено для зворотної сумісності).</param>
+    /// <param name="authorKey">Автор зміни за ключем з <c>GET /audit/authors</c> (<c>key</c>), а також <c>system</c>/<c>anonymous</c>; має перевагу над <c>author</c>.</param>
     /// <param name="origin">Походження: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
     /// <param name="lateOnly">Лише пізні правки (<c>Grace</c>/після <c>Reopen</c>).</param>
     /// <param name="limit">Розмір сторінки; <c>0</c> — 50.</param>
@@ -79,7 +80,7 @@ public sealed class AuditController(
     public async Task<IActionResult> Cells(
         [FromQuery] DateTime from, [FromQuery] DateTime to,
         [FromQuery] long? documentId, [FromQuery] string? rowKey, [FromQuery] int? columnDefId,
-        [FromQuery] int? author, [FromQuery] string? origin, [FromQuery] bool lateOnly,
+        [FromQuery] int? author, [FromQuery] string? authorKey, [FromQuery] string? origin, [FromQuery] bool lateOnly,
         [FromQuery] int limit, [FromQuery] string? cursor, [FromQuery] string? q,
         [FromQuery] int? periodKey, [FromQuery] Ecr.Application.Ports.AuditSort sort,
         CancellationToken ct)
@@ -99,7 +100,8 @@ public sealed class AuditController(
             lateOnly,
             string.IsNullOrWhiteSpace(q) ? null : q,
             PeriodKey: periodKey,
-            Sort: sort);
+            Sort: sort,
+            AuthorKey: string.IsNullOrWhiteSpace(authorKey) ? null : authorKey);
 
         // Вікно, його ширина, розмір сторінки й обидва рівні доступу
         // перевіряються в обробнику: правило «без вікна запит іде по всіх
@@ -349,7 +351,7 @@ public sealed class AuditController(
     public async Task<IActionResult> ExportCells(
         [FromQuery] DateTime from, [FromQuery] DateTime to,
         [FromQuery] long? documentId, [FromQuery] string? rowKey, [FromQuery] int? columnDefId,
-        [FromQuery] int? author, [FromQuery] string? origin, [FromQuery] bool lateOnly,
+        [FromQuery] int? author, [FromQuery] string? authorKey, [FromQuery] string? origin, [FromQuery] bool lateOnly,
         [FromQuery] string? q, [FromQuery] int? periodKey, [FromQuery] Ecr.Application.Ports.AuditSort sort,
         CancellationToken ct)
     {
@@ -362,7 +364,8 @@ public sealed class AuditController(
             lateOnly,
             string.IsNullOrWhiteSpace(q) ? null : q,
             PeriodKey: periodKey,
-            Sort: sort);
+            Sort: sort,
+            AuthorKey: string.IsNullOrWhiteSpace(authorKey) ? null : authorKey);
 
         var export = await exportCells.PrepareAsync(filter, MaxRows(), ct).ConfigureAwait(false);
 

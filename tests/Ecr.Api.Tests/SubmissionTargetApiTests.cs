@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -135,7 +136,115 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
 
         Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{(int)response.StatusCode}\n{body}");
         Assert.DoesNotContain("targetPeriodKey", body, StringComparison.Ordinal);
+
+        // ✎ perf-live-doc96: пакетний маршрут — та сама відмова для невидимого документа.
+        using var batch = await client.GetAsync(BatchUri(s.Doc, Feb, s.Doc.SheetDefId)).ConfigureAwait(true);
+        var batchBody = await batch.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(batch.StatusCode == HttpStatusCode.NotFound, $"{(int)batch.StatusCode}\n{batchBody}");
+        Assert.DoesNotContain("targetPeriodKey", batchBody, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// ✎ perf-live-doc96: <c>GET …/submission-targets/compact</c> (✎ perf-doc93: компактна форма, відновлена) — ціль кожного аркуша ТА САМА, що й окремим
+    /// <c>GET …/submission-target</c> (до і після подання); аркуш, якого в документі немає, — <c>target: null</c>
+    /// (клієнт спитає його окремо й покаже точну відмову), а не збій усього пакета.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-441")]
+    public async Task Пакетний_маршрут_дає_ту_саму_ціль_що_й_окремий_а_чужий_аркуш_null()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var submitter = await NewUserAsync(s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, submitter).ConfigureAwait(true);
+        const int missingSheet = int.MaxValue;
+
+        foreach (var submit in new[] { false, true })
+        {
+            if (submit)
+            {
+                using var submitted = await SubmitAsync(client, s.Doc, Jan).ConfigureAwait(true);
+                Assert.Equal(HttpStatusCode.NoContent, submitted.StatusCode);
+            }
+
+            var single = await TargetAsync(app, client, s.Doc, Feb).ConfigureAwait(true);
+            var batch = await GetJsonAsync(app, client, BatchUri(s.Doc, Feb, s.Doc.SheetDefId, missingSheet).OriginalString)
+                .ConfigureAwait(true);
+
+            var items = batch.EnumerateArray().ToList();
+            Assert.Equal(2, items.Count);
+            Assert.Equal(s.Doc.SheetDefId, items[0].GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(
+                Canonical(JsonSerializer.Deserialize<SubmissionTargetDto>(single.GetRawText(), TargetJson)!),
+                Canonical(JsonSerializer.Deserialize<CompactSubmissionTargetDto>(items[0].GetProperty("target").GetRawText(), TargetJson)!.Expand()));
+            Assert.Equal(missingSheet, items[1].GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(JsonValueKind.Null, items[1].GetProperty("target").ValueKind);
+        }
+    }
+
+    /// <summary>
+    /// ✎ perf-phase2 (огляд #1077, LOW-1): аркуш, СХОВАНИЙ роллю (deny на аркуш), у пакеті — <c>target: null</c>, як окремий
+    /// запит дає 404; видимий аркуш того самого пакета — своя ціль. Мутація: винести <c>RequireSheetVisibleAsync</c> з
+    /// <c>ForSheetAsync</c> — схований аркуш отримає ціль, тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-441")]
+    public async Task Пакет_аркуш_схований_роллю_null_як_окремий_404()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        int hiddenSheet;
+        await using (var db = Context())
+        {
+            var templateVersionId = await db.SheetDefs.Where(x => x.Id == s.Doc.SheetDefId).Select(x => x.TemplateVersionId)
+                .SingleAsync().ConfigureAwait(true);
+            var sheet = new SheetDef(templateVersionId, EcrCode.Create($"HID{Guid.NewGuid():N}"[..12]), Name("Hidden sheet"), 2);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.TableDefs.Add(new TableDef(
+                sheet.Id, EcrCode.Create($"TH{Guid.NewGuid():N}"[..12]), Name("Hidden table"), 1,
+                TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed));
+            db.DocumentSheets.Add(new DocumentSheet(s.Doc.DocumentId, sheet.Id));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            hiddenSheet = sheet.Id;
+        }
+
+        var reader = await NewUserAsync(s.Doc, GrantLevel.Submit, deniedSheetId: hiddenSheet).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, reader).ConfigureAwait(true);
+
+        using (var single = await client.GetAsync(
+                   new Uri($"/api/v1/documents/{s.Doc.DocumentId}/submission-target?sheetDefId={hiddenSheet}&periodKey={Feb}", UriKind.Relative))
+                   .ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, single.StatusCode);
+        }
+
+        var batch = await GetJsonAsync(app, client, BatchUri(s.Doc, Feb, s.Doc.SheetDefId, hiddenSheet).OriginalString).ConfigureAwait(true);
+        var items = batch.EnumerateArray().ToList();
+        Assert.Equal(2, items.Count);
+        Assert.Equal(JsonValueKind.Object, items[0].GetProperty("target").ValueKind);
+        Assert.Equal(hiddenSheet, items[1].GetProperty("sheetDefId").GetInt32());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("target").ValueKind);
+    }
+
+    private static readonly JsonSerializerOptions TargetJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    /// <summary>Ціль у порівнюваному вигляді: та сама серіалізація для окремої відповіді й відновленої з компактної.</summary>
+    private static string Canonical(SubmissionTargetDto target) => JsonSerializer.Serialize(target, TargetJson);
+
+    private static Uri BatchUri(TestDocument doc, int periodKey, params int[] sheetDefIds)
+        => new(
+            $"/api/v1/documents/{doc.DocumentId}/submission-targets/compact?periodKey={periodKey}"
+                + string.Concat(sheetDefIds.Select(id => $"&sheetDefId={id}")),
+            UriKind.Relative);
 
     /// <summary>
     /// D-6 (D-559): права над місяцями річного аркуша — свої в кожного місяця. Маршрут «роль A → роль B»; подано січень і
@@ -373,7 +482,7 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Користувач з роллю: грант на проєкт документа заданого рівня (<c>null</c> — без гранта) і Document.View.</summary>
-    private async Task<string> NewUserAsync(TestDocument doc, GrantLevel? level)
+    private async Task<string> NewUserAsync(TestDocument doc, GrantLevel? level, int? deniedSheetId = null)
     {
         var name = $"d441_{Guid.NewGuid():N}"[..20];
 
@@ -391,6 +500,11 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
         if (level is { } granted)
         {
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, granted));
+        }
+
+        if (deniedSheetId is { } denied)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Sheet, denied, GrantLevel.Read, isDeny: true));
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);

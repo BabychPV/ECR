@@ -7,6 +7,8 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
+import { fetchTableSlice, fetchTableSliceHead } from './sliceFetch';
+import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -21,7 +23,8 @@ import { applyFrozenColumns, defaultFrozenCount, frozenProbesOf, resolveFrozenCo
 import { FrozenColumnsSelect } from './FrozenColumnsSelect';
 import { cellAppearanceClassOf, cellAppearanceOf, withExplicitTextColour } from './cellAppearance';
 import { cellFormatOf, withCellFormat } from './conditionalAppearance';
-import { CellColorMenu, type ColourTarget } from './CellColorMenu';
+import type { ColourTarget } from './CellColorMenu';
+import './cellColorMenuBar.css';
 import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
@@ -43,7 +46,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
 import { createLookupCellEditor, lookupCellDisplay, lookupIdOfText } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
@@ -120,6 +123,30 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 // замінює формулу.
 const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
+// ✎ doc-header-1366-4 (бюджет PSS-20, чанк RowLockDialog тягне сітку): палітра кольорів - лінивим модулем; на час завантаження -
+// заглушка тієї ж розмітки й розміру (кнопки неактивні), тож панель не стрибає. Завантаження стартує при монтуванні сітки.
+const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+const loadCellColorMenu = () => import('./CellColorMenu');
+const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
+
+function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element {
+  return (
+    <div className="ecr-cell-color-menu" aria-hidden="true">
+      <select className="ecr-cell-color-scope" disabled value={scope} onChange={() => undefined}>
+        <option value="selection">{t('grid.cellColor.scope.selection')}</option>
+        <option value="row">{t('grid.cellColor.scope.row')}</option>
+        <option value="column">{t('grid.cellColor.scope.column')}</option>
+        <option value="table">{t('grid.cellColor.scope.table')}</option>
+      </select>
+      <Button variant="default" data-disabled>
+        {t('grid.cellColor.fill')}
+      </Button>
+      <Button variant="default" data-disabled>
+        {t('grid.cellColor.text')}
+      </Button>
+    </div>
+  );
+}
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
@@ -147,9 +174,8 @@ import { saveInParts, type PartResult } from './patchParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
 import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
-import { installTruncationTooltip } from './truncationTooltip';
 import { mergePatchNotices, PatchNoticesAlert, type PatchNotice } from './patchNotices';
-import { dedupeRequiredInputs, RequiredInputsBlockedAlert } from './requiredInputsAlert';
+import { dedupeRequiredInputs } from './requiredInputsDedupe';
 import {
   needsInputByColumn,
   needsInputCells,
@@ -250,9 +276,30 @@ import './gridToolbar.css';
 
 /** ✎ AC-5 п.4: з цієї ширини вікна «Delete row» і «Lock rows» — у меню «⋯». */
 export const NarrowToolbarQuery = '(max-width: 1100px)';
+export const PanelNarrowQuery = '(min-width: 1181px) and (max-width: 1800px)';
+
+/** Відкритий інспектор або Discussion: позначки `data-inspector-open` / `data-discussion-open` на `<body>`. */
+function useSidePanelOpen(): boolean {
+  const read = (): boolean => document.body.hasAttribute('data-inspector-open') || document.body.hasAttribute('data-discussion-open');
+  const [open, setOpen] = useState(read);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setOpen(read()));
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-inspector-open', 'data-discussion-open'] });
+    setOpen(read());
+
+    return () => observer.disconnect();
+  }, []);
+
+  return open;
+}
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
-import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
+import {
+  documentLookupTargetsQuery,
+  isPermitTarget,
+  lookupTargetsQuery,
+  useLookupTargetsSource,
+} from '@/features/registries/lookupTargets';
 import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
 import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
@@ -492,7 +539,19 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // припускав, що період можна задати, а інший період мовчки дав би ті
     // самі дані (`A7-48`). Ловить це сторож параметрів запиту.
     queryFn: () =>
-      apiFetch<TableSliceDto>(`/api/v1/documents/${documentId}/tables/${tableInstanceId}`),
+      fetchTableSlice(documentId, tableInstanceId),
+  });
+
+  // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком) — паралельно
+  // зі зрізом, лише поки його ще немає в кеші. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
+  // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
+  const head = useQuery({
+    queryKey: ['table-slice-head', tableInstanceId, periodKey],
+    queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
+    enabled: allowsDynamicRows && !hidden && slice.data === undefined,
+    structuralSharing: false,
+    staleTime: Infinity,
+    gcTime: 0,
   });
 
   // ✎ D-461: «Лише рядки з ручними значеннями». Індекс ручних комірок — раз на зріз (не на кожен рендер і не на
@@ -1076,6 +1135,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ключ `tableDefId`, а не `tableInstanceId`, інакше ширини губилися б на
   // кожному новому періоді. Хук сам скидає стан при зміні таблиці.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
+  useEffect(() => {
+    void loadCellColorMenu();
+  }, []);
   // ✎ Закріплені ключові колонки: вибір користувача на таблицю (`frozenColumnsSync.ts`); `undefined` - типове правило.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);
 
@@ -1205,19 +1267,44 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // її ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`). Записи читає той самий
   // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
   const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
+
+  // ✎ perf-doc93: перелік цілей Lookup не чекає зрізу цілком — його запит іде з першим екраном, паралельно зі зрізом
+  // (HSE401, 6 430 рядків: перелік чекав зріз, і його прихід ще раз перебудовував усю сітку перед першою коміркою).
+  // `prefetchQuery` помилки не кидає й банера не дає: банер і далі лише в `registriesList`, коли Lookup-колонки є.
+  // ✎ огляд #1079: лише коли в таблиці Є Lookup-колонки — відомі з першого екрана (динамічні таблиці, ~0,6 с) раніше за
+  // зріз цілком; таблиця без Lookup переліку не питає взагалі.
+  const hasLookupColumns = (head.data?.slice.columns ?? data?.columns ?? []).some(
+    (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null,
+  );
+  useEffect(() => {
+    if (!hasLookupColumns) {
+      return;
+    }
+
+    const source = accessDocumentId === null ? lookupTargetsQuery() : documentLookupTargetsQuery(accessDocumentId);
+    void queryClient.prefetchQuery({ ...source, staleTime: LookupEntriesStaleTimeMs });
+  }, [queryClient, accessDocumentId, hasLookupColumns]);
   const registriesList = useQuery({
     ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
+    // ✎ perf-doc93: та сама свіжість, що в попереднього запиту, — інакше сітка питала б перелік удруге одразу по ньому.
+    staleTime: LookupEntriesStaleTimeMs,
 
     // ⚠ Перелік довідників міняється рідко (адміністративна дія, не робота
     // оператора) — довший `staleTime`, ніж дефолтний `App.tsx` (30 с), тут
     // не потрібен: дефолт і так рідко перезапитується в межах одного сеансу
     // роботи з документом.
   });
+  // ✎ perf-doc93: кеш переліку наповнює й попередній запит (вище) — до того, як відомо, чи є Lookup-колонки; читаємо його
+  // лише як масив (відповідь не-масивом — порожньо, а не збій сітки).
+  const registryTargets = useMemo(
+    () => (Array.isArray(registriesList.data) ? registriesList.data : []),
+    [registriesList.data],
+  );
 
   const lookupRegistryCodes = useMemo(() => {
     const byId = new Map(
-      (registriesList.data ?? []).map((registry) => [registry.id, registry] as const),
+      registryTargets.map((registry) => [registry.id, registry] as const),
     );
     return lookupRegistryDefIds
       .map((id) => {
@@ -1228,7 +1315,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         (entry): entry is { id: number; code: string; isTemporal: boolean } =>
           entry.code !== undefined,
       );
-  }, [lookupRegistryDefIds, registriesList.data]);
+  }, [lookupRegistryDefIds, registryTargets]);
 
   /*
    * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО, і
@@ -1376,7 +1463,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const rowLookupProblems = useMemo(() => {
     if (fullSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
-      (registriesList.data ?? []).filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
+      registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
     );
 
     return rowLookupProblemsOf(
@@ -1392,7 +1479,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       },
       (registryId) => permitRegistries.has(registryId),
     );
-  }, [fullSlice, registriesList.data, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
+  }, [fullSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
 
   // ✎ UAT 08.11 (Water Report): рядки з утраченим посиланням і закриті місяці — у спільне сховище, з якого
   // читають Issues (пункт і пояснення) і рядок стану збереження. Зріз той самий, що в сітці (`rowAttention.ts`).
@@ -1741,13 +1828,13 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // cell of a row with history and the month cells shared by two permits (`withPermitMarks`).
   const hasPermitColumn = useMemo(() => {
     const permitRegistries = new Set(
-      (registriesList.data ?? []).filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
+      registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
     );
 
     return (data?.columns ?? []).some(
       (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null && permitRegistries.has(column.lookupRegistryDefId),
     );
-  }, [data?.columns, registriesList.data]);
+  }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
   const permitMarks = useMemo(
     () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
@@ -2982,7 +3069,19 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         // Групові заголовки: мітка групи центрується над видимою частиною клітинки при прокрутці.
         attachStickyGroupLabels(node),
         // Повний текст обрізаного заголовка, групи чи комірки: делеговані слухачі на корені, одна підказка.
-        installTruncationTooltip(node),
+        // ✎ doc-header-1366-4 (бюджет PSS-20): підказка потрібна лише при наведенні - модуль вантажиться окремо одразу після монтування.
+        (() => {
+          let uninstall: (() => void) | undefined;
+          let disposed = false;
+          void import('./truncationTooltip').then((module) => {
+            if (!disposed) uninstall = module.installTruncationTooltip(node);
+          });
+
+          return () => {
+            disposed = true;
+            uninstall?.();
+          };
+        })(),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
@@ -3137,7 +3236,12 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const addRowLoading = usePendingLoading(addRow.isPending);
   // ✎ D9: грант не дозволяє правити жодну вхідну комірку — «Add row» вимкнена з причиною.
   // ✎ AC-5 п.4: вузьке вікно — рідкісні дії з рядками в «⋯» (порядок кнопок не змінюється).
-  const narrowToolbar = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
+  // ✎ fx-grid-toolbar-gap: з відкритим інспектором/Discussion (1181–1800 px) робоча область ~560 px — дії з рядками теж у «⋯»,
+  // і панель лишається ОДНИМ рядком (раніше резервували висоту двох рядків: порожня смуга ~32 px над підказкою).
+  const narrowMedia = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
+  const midWidth = useMediaQuery(PanelNarrowQuery, false, { getInitialValueInEffect: false }) === true;
+  const sidePanelOpen = useSidePanelOpen();
+  const narrowToolbar = narrowMedia || (midWidth && sidePanelOpen);
   const [moreOpened, setMoreOpened] = useState(false);
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
@@ -3319,6 +3423,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         },
   );
 
+  // ✎ perf-doc93: зрізу ще немає, перший екран є і він — не вся таблиця: показ перших рядків (лише читання).
+  if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
+    return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
+  }
+
   return (
     /*
      * ⛔ Чотири стани і тут (`ФВ-14.21`). Раніше зріз мав два: «вантажиться» і
@@ -3375,6 +3484,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         >
           {t('grid.redo')}
         </Button>
+        <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
         <CellColorMenu
           onApply={applyColour}
           disabled={!canColour}
@@ -3384,6 +3494,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           onScopeChange={setStyleScope}
           pending={cellStyles.isPending}
         />
+        </Suspense>
         {/* ✎ AC-5 п.3: рідкісні дії й фільтри (закріплення колонок, «лише ручні значення», скинути ширини) — у меню
             «View ▾»: панель коротка, і їхня поява/зникнення не зсуває кнопок. */}
         <Popover position="bottom-start" shadow="md" withinPortal>
@@ -3577,7 +3688,43 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       </Group>
       </div>
 
-      {/* ✎ AC-5: рядок стану — постійна висота; зміна тексту не зсуває кнопок панелі вище. */}
+
+      {!saveErrorHosted && saveErrorBlock}
+
+      {!roundedHosted && roundedBlock}
+
+      {!conflictHosted && conflictBlock}
+
+      {/* ⛔ Директива «обов'язкові вхідні колонки методології»: Block — батч ВІДХИЛЕНО (ECR-CALC-0437),
+          комірки лишаються dirty, перелік розгорнуто. Warn (запис ПРОЙШОВ) — кнопкою в рядку інструментів вище
+          (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
+      {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
+      {!blockedHosted && (
+        <Suspense fallback={null}>
+          <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
+        </Suspense>
+      )}
+
+      {!patchHosted && patchBlock}
+
+      {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
+          де око шукає «що в комірці, на якій я стою». Під сіткою його
+          закривав би закріплений рядок підсумків. */}
+      {data !== undefined && (
+        <GridFormulaBar
+          tableInstanceId={tableInstanceId}
+          periodKey={periodKey}
+          slice={data}
+          columns={columns}
+          rows={rows}
+          labelProp={RowLabelProp}
+          pending={pending}
+          columnMonths={columnMonths}
+          displayOf={displayOf}
+        />
+      )}
+
+      {/* ✎ fx-grid-toolbar-gap: рядок стану — ПІД підказкою «Select a cell…» (постійна висота, кнопки й сітка не рухаються), а не між панеллю й підказкою: там він лишав порожню смугу ~60 px. */}
       <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
          * ⚠ Видимий індикатор (`B-35`, `#38`): оператор має бачити, чи
@@ -3628,7 +3775,8 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
          * єдиний постійний слід відмови (банер може бути прокручений), а з
          * ним і `role="alert"`, на якому стоїть `DocumentGrid.a11y-status`.
          */}
-        {(((saveStatus === 'error' || (failedSave && pending.size > 0)) && !busyWaiting) || rejections.size > 0) && (
+        {/* ✎ fx-discard-chip: чип — лише поки є незбережені комірки; після «Discard mine» `saveStatus` лишається `error`, а правок уже немає. */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
           <Badge color="statusError" variant="light" role="alert" data-save-status="error">
             {t('grid.saveFailedMark')}
           </Badge>
@@ -3669,39 +3817,6 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
 
       </Group>
 
-      {!saveErrorHosted && saveErrorBlock}
-
-      {!roundedHosted && roundedBlock}
-
-      {!conflictHosted && conflictBlock}
-
-      {/* ⛔ Директива «обов'язкові вхідні колонки методології»: Block — батч ВІДХИЛЕНО (ECR-CALC-0437),
-          комірки лишаються dirty, перелік розгорнуто. Warn (запис ПРОЙШОВ) — кнопкою в рядку інструментів вище
-          (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
-      {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
-      {!blockedHosted && (
-        <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
-      )}
-
-      {!patchHosted && patchBlock}
-
-      {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
-          де око шукає «що в комірці, на якій я стою». Під сіткою його
-          закривав би закріплений рядок підсумків. */}
-      {data !== undefined && (
-        <GridFormulaBar
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          slice={data}
-          columns={columns}
-          rows={rows}
-          labelProp={RowLabelProp}
-          pending={pending}
-          columnMonths={columnMonths}
-          displayOf={displayOf}
-        />
-      )}
-
       {/* ✎ integ-sheet-open-table AC-4: таблиця без жодного рядка каже це словами (а не порожнім полем) і дає «Add row». */}
       {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
         <Group gap="xs" className="ecr-grid-no-rows" data-grid-no-rows="">
@@ -3736,6 +3851,32 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       <div
         ref={gridContainerRef}
         className={sheetLockClass(sheetState)}
+        onKeyDownCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (data === undefined || !hasRowLabels(data) || target.closest?.('[data-rowlabel-grip]') == null) return;
+          const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+          if (direction === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const grid = event.currentTarget.querySelector('revo-grid');
+          saveColumnWidths({ [RowLabelProp]: stepRowLabelWidth(widths[RowLabelProp] ?? RowLabelColumnWidth, direction, grid?.clientWidth ?? 0) });
+        }}
+        onDoubleClickCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (data === undefined || !hasRowLabels(data)) return;
+          // Подвійний клік по межі першої колонки (власна межа RevoGrid або захоплювач) - під найдовшу назву.
+          const onEdge = target.closest?.('[data-rowlabel-grip]') != null || (target.classList?.contains('resizable') && target.closest('.rgHeaderCell')?.getAttribute('aria-colindex') === '1');
+          if (!onEdge) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const sample = event.currentTarget.querySelector('.ecr-row-label');
+          const context = document.createElement('canvas').getContext('2d');
+          if (context === null) return;
+          context.font = sample === null ? '13px sans-serif' : getComputedStyle(sample).font;
+          let longest = 0;
+          for (const model of sourceRows) longest = Math.max(longest, context.measureText(String((model as Record<string, unknown>)[RowLabelProp] ?? '')).width);
+          saveColumnWidths({ [RowLabelProp]: fitRowLabelWidth(longest, event.currentTarget.querySelector('revo-grid')?.clientWidth ?? 0) });
+        }}
         // ✎ AC-A12b: RevoGrid гасить mousedown, тож фокус лишався на кнопці поза сіткою (лічильник «required cells» після
         // Escape), і Enter після кліку по комірці відкривав перелік замість редактора. Клік по сітці знімає фокус з елемента поза нею.
         onPointerDownCapture={(event) => {
@@ -4101,7 +4242,7 @@ export function gridColumns(
             columnTemplate: (h) =>
               h('span', { class: 'ecr-header-two-line' }, [
                 monthState === null
-                  ? h('span', { class: 'ecr-header-name' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
+                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
                   : h('span', { class: 'ecr-header-name' }, [
                       h('span', {}, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
                       h('span', { class: 'ecr-header-sr' }, ', '),
@@ -4505,6 +4646,22 @@ export function gridColumns(
           name: t('grid.rowLabelHeader'),
           readonly: true,
           size: widths[RowLabelProp] ?? RowLabelColumnWidth,
+          // ✎ doc-header-1366-4 (AC-4): фокусований «захоплювач» межі колонки: ←/→ ±16 px, подвійний клік - під найдовшу назву
+          // (обробники - на контейнері сітки, `rowLabelResizeHandlers`); миша - власна межа RevoGrid праворуч.
+          columnTemplate: (createElement) =>
+            createElement('span', { class: 'ecr-rowlabel-head' }, [
+              createElement('span', {}, t('grid.rowLabelHeader')),
+              createElement('span', {
+                class: 'ecr-rowlabel-grip',
+                role: 'separator',
+                tabindex: '0',
+                'aria-orientation': 'vertical',
+                'aria-label': t('grid.rowLabelHeader'),
+                'aria-valuenow': String(widths[RowLabelProp] ?? RowLabelColumnWidth),
+                'aria-valuemin': '30',
+                'data-rowlabel-grip': '',
+              }),
+            ]),
 
           // ⚠ Порожньої клітинки тут не буває: `rowLabelOf` завжди дає або
           // підпис, або технічний ключ. `title` — щоб довгий підпис можна було

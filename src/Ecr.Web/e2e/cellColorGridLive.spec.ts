@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page, type Response } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
+import { SlicePath, sliceBody } from './sliceWire';
 
 /**
  * CELL-STYLE L4 (UI): колір РЯДКА / КОЛОНКИ / ТАБЛИЦІ з тулбара сітки на РЕАЛЬНОМУ стенді
@@ -377,14 +378,14 @@ async function makeSheetEditable(page: Page): Promise<void> {
   const state = (await activeTab.textContent()) ?? '';
   if (!/Submitted|Approved/.test(state)) return;
 
-  const reopen = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+  const reopen = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
   await expect(reopen, 'у шапці немає кнопки повернення в роботу').toBeVisible({ timeout: 10_000 });
   await reopen.click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog, 'діалог причини не відкрився').toBeVisible({ timeout: 10_000 });
   await dialog.getByRole('textbox', { name: /Reason|Причина/i }).fill('e2e: cellColor, повернення базової лінії');
-  await dialog.getByRole('button', { name: /Return for edits|Повернути/i }).click();
+  await dialog.getByRole('button', { name: /Reopen for edits|Повернути/i }).click();
 
   await expect(activeTab, 'аркуш не повернувся в Draft').toContainText('Draft', { timeout: 15_000 });
 }
@@ -460,14 +461,14 @@ function listenSlice(page: Page): Promise<SliceBody | null> {
         (response) =>
           response.request().method() === 'GET' &&
           (response.status() === 200 || response.status() === 304) &&
-          /^\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(response.url()).pathname),
+          SlicePath.test(new URL(response.url()).pathname),
         { timeout: 45_000 },
       )
       // Тіло читається ОДРАЗУ, в тому ж ланцюжку: пізніше `response.json()` падає «No resource with given identifier found».
       .then(async (response): Promise<SliceBody> => {
-        if (response.status() === 200) return (await response.json()) as SliceBody;
+        if (response.status() === 200) return sliceBody<SliceBody>(await response.json());
 
-        return (await (await page.request.get(response.url())).json()) as SliceBody;
+        return sliceBody<SliceBody>(await (await page.request.get(response.url())).json());
       })
       .catch(() => null)
   );

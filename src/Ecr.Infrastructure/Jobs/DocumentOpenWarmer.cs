@@ -62,18 +62,30 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         var total = Stopwatch.StartNew();
         var done = new List<string>();
         var failed = new List<string>();
+
+        // ✎ perf-doc93: початок і кожен крок — у журнал (live b61: прогін ішов 43 с, а в журналі був лише підсумок, і тестер
+        // вирішив, що прогріву не було; без часу кроків не видно, який із них конкурує з першими користувачами).
+        LogStarted(logger, Steps.Count);
         foreach (var (name, run) in Steps)
         {
             ct.ThrowIfCancellationRequested();
+            var step = Stopwatch.StartNew();
             try
             {
                 var scope = scopes.CreateAsyncScope();
                 await using (scope.ConfigureAwait(false))
                 {
+                    // ✎ perf-doc93: крок прогріву не стартує, поки виконуються запити користувачів (≤ UserYieldMax).
+                    if (scope.ServiceProvider.GetService<UserRequestActivity>() is { } activity)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, ct).ConfigureAwait(false);
+                    }
+
                     await run(scope.ServiceProvider, ct).ConfigureAwait(false);
                 }
 
                 done.Add(name);
+                LogStep(logger, name, step.ElapsedMilliseconds);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -114,6 +126,9 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
 
     /// <summary>Скількох перших активних користувачів перебрати в пошуках того, хто має право <c>Document.View</c>.</summary>
     internal const int MaxActorCandidates = 20;
+
+    /// <summary>Скільки таблиць першого аркуша гарячого документа гріти справжнім зрізом.</summary>
+    internal const int MaxWarmSlices = 3;
 
     /// <summary>
     /// ✎ b31: справжній перший виклик панелі проблем на справжніх даних — документ і період із НАЙБІЛЬШИМ числом
@@ -165,34 +180,157 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
             sp,
             async (scope, documentId, periodKey, token) =>
             {
-                var db = scope.GetRequiredService<EcrDbContext>();
-                var sheetDefId = await db.DocumentSheets.AsNoTracking()
-                    .Where(x => x.DocumentId == documentId && x.CopyOfId == null)
-                    .OrderBy(x => x.Id)
-                    .Select(x => (int?)x.SheetDefId)
-                    .FirstOrDefaultAsync(token).ConfigureAwait(false);
-                var key = Ecr.Domain.ValueObjects.PeriodKey.Parse(periodKey);
-
-                await Guarded(() => scope.GetRequiredService<GetDocumentHandler>().HandleAsync(documentId, periodKey, includeStepApprovers: true, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetDocumentTablesHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetTableStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetDocumentHeaderHandler>().HandleAsync(documentId, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetCalculationRunStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadAsync(documentId, key, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadYearAsync(documentId, key, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token, null, year: true)).ConfigureAwait(false);
-                if (scope.GetService<GetDocumentCalcStatusHandler>() is { } calcStatus)
+                var plan = await HotOpenPlanAsync(scope, documentId, periodKey, token).ConfigureAwait(false);
+                var log = scope.GetService<ILogger<DocumentOpenWarmer>>();
+                var activity = scope.GetService<UserRequestActivity>();
+                foreach (var (name, call) in HotOpenCalls(scope, documentId, periodKey, plan, token))
                 {
-                    await Guarded(() => calcStatus.HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
-                }
+                    // ✎ perf-doc93: користувач першим — виклик прогріву чекає, доки його запити виконуються (≤ UserYieldMax).
+                    if (activity is not null)
+                    {
+                        await activity.WaitQuietAsync(UserYieldMax, token).ConfigureAwait(false);
+                    }
 
-                if (sheetDefId is { } sheet && scope.GetService<GetSubmissionTargetHandler>() is { } target)
-                {
-                    await Guarded(() => target.HandleAsync(documentId, sheet, periodKey, token)).ConfigureAwait(false);
+                    var watch = Stopwatch.StartNew();
+                    await Guarded(call).ConfigureAwait(false);
+                    if (log is not null && watch.ElapsedMilliseconds >= SlowCallMs)
+                    {
+                        LogSlowCall(log, name, documentId, watch.ElapsedMilliseconds);
+                    }
                 }
             },
             ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Що гріти в гарячому документі: оригінальні аркуші, таблиці першого аркуша за місяцем, проєкт, читач.</summary>
+    internal sealed record HotOpenPlan(IReadOnlyList<int> SheetDefIds, IReadOnlyList<long> FirstSheetInstanceIds, int? ProjectId, int? UserId);
+
+    private static async Task<HotOpenPlan> HotOpenPlanAsync(IServiceProvider scope, long documentId, int periodKey, CancellationToken token)
+    {
+        var db = scope.GetRequiredService<EcrDbContext>();
+        var sheetDefIds = await db.DocumentSheets.AsNoTracking()
+            .Where(x => x.DocumentId == documentId && x.CopyOfId == null)
+            .OrderBy(x => x.Id)
+            .Select(x => x.SheetDefId)
+            .Take(GetSubmissionTargetHandler.MaxSheetsPerBatch)
+            .ToListAsync(token).ConfigureAwait(false);
+        IReadOnlyList<long> instanceIds = [];
+        if (sheetDefIds.Count > 0)
+        {
+            var firstSheet = sheetDefIds[0];
+            instanceIds = await db.TableInstances.AsNoTracking()
+                .Where(t => t.DocumentId == documentId && t.SheetCopyId == null && t.PeriodKeyValue == periodKey)
+                .Join(db.TableDefs.AsNoTracking().Where(d => d.SheetDefId == firstSheet), t => t.TableDefId, d => d.Id, (t, d) => new { t.Id, d.Ordinal })
+                .OrderBy(x => x.Ordinal)
+                .Select(x => x.Id)
+                .Take(MaxWarmSlices)
+                .ToListAsync(token).ConfigureAwait(false);
+        }
+
+        var projectId = await db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => (int?)d.ProjectId)
+            .FirstOrDefaultAsync(token).ConfigureAwait(false);
+        return new HotOpenPlan(sheetDefIds, instanceIds, projectId, scope.GetService<ICurrentUser>()?.UserId);
+    }
+
+    /// <summary>
+    /// Іменовані читання відкриття гарячого документа в тому порядку, у якому їх кличе сторінка документа. Кожне — окремий виклик
+    /// обробника; відповіді відкидаються. ✎ perf phase 2: додано пакет цілей подання по всіх аркушах (<c>submissionTargets</c>),
+    /// зрізи зі СПРАВЖНІМИ рядками таблиць першого аркуша (<c>slice:&lt;id&gt;</c>, не порожній NoId-зріз FirstEditWarmer) і
+    /// зведення переліку документів за місяцем (<c>summary.project</c>, <c>summary.all</c>) — інакше першим їх платить користувач
+    /// (JIT, плани SQL, буферний пул). Обробника в scope немає — його виклики пропускаються.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, Func<Task> Call)> HotOpenCalls(
+        IServiceProvider scope, long documentId, int periodKey, HotOpenPlan plan, CancellationToken token)
+    {
+        var key = Ecr.Domain.ValueObjects.PeriodKey.Parse(periodKey);
+        var calls = new List<(string, Func<Task>)>();
+        if (scope.GetService<GetDocumentHandler>() is { } document)
+        {
+            calls.Add(("document", () => document.HandleAsync(documentId, periodKey, includeStepApprovers: true, token)));
+        }
+
+        if (scope.GetService<GetDocumentTablesHandler>() is { } tables)
+        {
+            calls.Add(("tables", () => tables.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetTableStatusHandler>() is { } status)
+        {
+            calls.Add(("tableStatus", () => status.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetDocumentHeaderHandler>() is { } header)
+        {
+            calls.Add(("header", () => header.HandleAsync(documentId, token)));
+        }
+
+        if (scope.GetService<GetCalculationRunStatusHandler>() is { } runStatus)
+        {
+            calls.Add(("runStatus", () => runStatus.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (scope.GetService<GetValidationResultHandler>() is { } validation)
+        {
+            calls.Add(("validation", () => validation.ReadAsync(documentId, key, token)));
+            calls.Add(("validation.year", () => validation.ReadYearAsync(documentId, key, token)));
+        }
+
+        if (scope.GetService<GetWorkflowHistoryHandler>() is { } history)
+        {
+            calls.Add(("history", () => history.HandleAsync(documentId, periodKey, token)));
+            calls.Add(("history.year", () => history.HandleAsync(documentId, periodKey, token, null, year: true)));
+        }
+
+        if (scope.GetService<GetDocumentCalcStatusHandler>() is { } calcStatus)
+        {
+            calls.Add(("calcStatus", () => calcStatus.HandleAsync(documentId, periodKey, token)));
+        }
+
+        if (plan.SheetDefIds.Count > 0 && scope.GetService<GetSubmissionTargetHandler>() is { } target)
+        {
+            var first = plan.SheetDefIds[0];
+            calls.Add(("submissionTarget", () => target.HandleAsync(documentId, first, periodKey, token)));
+            var refs = plan.SheetDefIds.Select(id => new SubmissionSheetRef(id, null)).ToList();
+            calls.Add(("submissionTargets", () => target.HandleManyAsync(documentId, periodKey, refs, token)));
+        }
+
+        if (plan.UserId is { } userId && scope.GetService<GetTableSliceHandler>() is { } slice)
+        {
+            var access = scope.GetRequiredService<IAccessDecisionService>();
+            Task<AccessProfile>? profile = null;
+            foreach (var instanceId in plan.FirstSheetInstanceIds)
+            {
+                calls.Add(($"slice:{instanceId}", async () =>
+                {
+                    profile ??= access.BuildProfileAsync(userId, token);
+                    _ = await slice.HandleAsync(documentId, instanceId, await profile.ConfigureAwait(false), "en", token).ConfigureAwait(false);
+                }));
+            }
+        }
+
+        if (scope.GetService<GetDocumentListSummaryHandler>() is { } summary)
+        {
+            if (plan.ProjectId is { } projectId)
+            {
+                calls.Add(("summary.project", () => summary.HandleAsync(projectId, periodKey, null, token)));
+            }
+
+            calls.Add(("summary.all", () => summary.HandleAsync(null, periodKey, null, token)));
+
+            // ✎ perf-doc93: стартова сторінка — перелік документів за РІК (`?year=`), зі своїм зведенням; місячне зведення вище
+            // його запитів не гріє (copy b61: перший перелік 1,9 с + зведення 1,2 с проти 0,16 + 0,56 с теплих).
+            calls.Add(("summary.year", () => summary.HandleAsync(null, null, key.Year, token)));
+        }
+
+        if (scope.GetService<ListDocumentsHandler>() is { } list)
+        {
+            calls.Add(("list.year", () => list.HandleAsync(
+                null, null, null, false, null, null, null, null, null, null, null, key.Year, null, null, new Ecr.Application.Common.CursorRequest(), token)));
+        }
+
+        return calls;
     }
 
     /// <summary>Виклик, чия відмова доступу чи «не знайдено» (<see cref="Ecr.Application.Errors.EcrException"/>) — не збій прогріву.</summary>
@@ -225,7 +363,8 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
 
         var db = sp.GetRequiredService<EcrDbContext>();
         var hot = await db.CalculationIssues.AsNoTracking()
-            .GroupBy(i => new { i.DocumentId, i.PeriodKey })
+            .Where(i => i.DocumentId != null)
+            .GroupBy(i => new { DocumentId = i.DocumentId!.Value, i.PeriodKey })
             .Select(g => new { g.Key.DocumentId, g.Key.PeriodKey, Rows = g.Count() })
             .OrderByDescending(x => x.Rows)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -281,6 +420,21 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         _ = await store.CalculatedAtAsync(NoId, NoId, [NoPeriod], ct).ConfigureAwait(false);
         _ = await store.LastFailureAsync(NoId, DateTime.UnixEpoch, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Виклик гарячого відкриття, довший за цей поріг, пишеться в журнал окремим рядком.</summary>
+    internal const long SlowCallMs = 1000;
+
+    /// <summary>✎ perf-doc93: найдовше очікування тиші перед кроком чи викликом прогріву (далі прогрів іде однаково).</summary>
+    internal static readonly TimeSpan UserYieldMax = TimeSpan.FromSeconds(2);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: виклик {Call} документа {DocumentId} — {ElapsedMs} мс.")]
+    private static partial void LogSlowCall(ILogger logger, string call, long documentId, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: старт, кроків {Steps}.")]
+    private static partial void LogStarted(ILogger logger, int steps);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: крок {Step} — {ElapsedMs} мс.")]
+    private static partial void LogStep(ILogger logger, string step, long elapsedMs);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: кроків {Done}, збоїв {Failed}, усього {ElapsedMs} мс.")]
     private static partial void LogWarmed(ILogger logger, int done, int failed, long elapsedMs);

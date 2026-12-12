@@ -72,7 +72,7 @@ public sealed class ReportDatasetColumnConfiguration : IEntityTypeConfiguration<
 
         builder.ToTable("ReportDatasetColumn", "cfg", t =>
         {
-            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 4");
+            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 5");
             t.HasCheckConstraint("CK_ReportDatasetColumn_Code", "[Code] NOT LIKE '%[^A-Za-z0-9_]%' AND LEN([Code]) > 0");
             t.HasTrigger("TR_ReportDatasetColumn_Immutable");
         });
@@ -97,7 +97,14 @@ public sealed class ReportDatasetSourceConfiguration : IEntityTypeConfiguration<
 
         builder.ToTable("ReportDatasetSource", "cfg", t =>
         {
-            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2)");
+            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3)");
+
+            // integ-calc-pi-3: «зовнішній розрахунок» (3) — лише код потоку, без таблиці шаблону; решта форм — навпаки.
+            t.HasCheckConstraint(
+                "CK_ReportDatasetSource_CalcSubject",
+                "([Shape] = 3 AND [CalcSubjectCode] IS NOT NULL AND LEN([CalcSubjectCode]) > 0"
+                + " AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'')"
+                + " OR ([Shape] <> 3 AND [CalcSubjectCode] IS NULL)");
             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
             // yyyymm: місяць 1–12; межа «від» не пізніша за «до».
@@ -113,6 +120,7 @@ public sealed class ReportDatasetSourceConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.TemplateCode).HasMaxLength(100).IsRequired();
         builder.Property(x => x.SheetCode).HasMaxLength(100).IsRequired();
         builder.Property(x => x.TableCode).HasMaxLength(100).IsRequired();
+        builder.Property(x => x.CalcSubjectCode).HasMaxLength(ReportDatasetSource.MaxCalcSubjectCodeLength);
         builder.Property(x => x.TemplateVersionsJson).HasMaxLength(400);
         builder.HasIndex(x => new { x.RevisionId, x.Ordinal }).IsUnique().HasDatabaseName("UQ_ReportDatasetSource_Ordinal");
 

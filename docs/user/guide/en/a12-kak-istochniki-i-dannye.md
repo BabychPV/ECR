@@ -1,7 +1,7 @@
 <!-- audience: admin -->
 # A12. How to: sources and data
 
-Step-by-step recipes for the “Configure” group: connections to PI and databases, collection entities and schedules, mapping, the pipeline, the dependency graph and report datasets. The screens are described in section [A4](a04-istochniki-i-dannye.md).
+Step-by-step recipes for the “Interfaces”, “Reports” and “Configure” groups: connections to PI and databases, collection entities and schedules, mapping, the pipeline, the dependency graph and report datasets. The screens are described in section [A4](a04-istochniki-i-dannye.md).
 
 ## A12.1. How to add a source connection
 
@@ -9,7 +9,7 @@ Goal: connect a PI System or an SQL database from which values will be collected
 
 **Who can:** the “System administrator” role or a role with the “Manage integration” permission (Integration.Manage).
 
-1. Open “Sources” in the “Configure” group.
+1. Open “Sources” in the “Interfaces” group.
 2. Click “New connection”.
 3. In the dialog, fill in:
    - “Code” — a short unique code (Latin letters, digits and underscores; the first character is a letter; up to 64 characters). It cannot be changed after saving, for example `PI_MAIN`.
@@ -89,7 +89,7 @@ Goal: check which values of the source will go into which cells of a document.
 
 **Who can:** the “System administrator” role.
 
-1. In the “Configure” group, open “Mapping preview”.
+1. In the “Interfaces” group, open “Mapping preview”.
 2. If no sources are set up, click “Set up sources” and complete A12.1–A12.3.
 3. When the sources are set up, choose an entity and check the preview of values that will go into the cells.
 
@@ -140,8 +140,9 @@ Goal: see which documents depend on each other before you change one of them.
 **Who can:** the “System administrator” role or a role with the permission to view methodologies.
 
 1. Open “Dependency graph” in the “Configure” group.
-2. Look at the documents by levels: “Level 1”, “Level 2” and further.
-3. For the links in more detail, see section [A8](a08-detali-i-svyazi.md).
+2. Look at the diagram: the columns are the levels “Level 1”, “Level 2” and further, the arrows go from a source to the documents that read it. Point at a box to highlight its path.
+3. To find a template, type its name or code in “Find a template”.
+4. Click a box or an arrow to see the details and “What proves it” on the right. For the links in more detail, see section [A8](a08-detali-i-svyazi.md).
 
 ![The document dependency graph with the levels “Level 1” and “Level 2”](img/admin-howto/a12-dependency-graph.webp)
 
@@ -156,7 +157,7 @@ Goal: expose the data of a template table to an SSRS report through a `rpt.ds_�
 
 **Who can:** the “System administrator” role.
 
-1. Open “Report datasets” in the “Configure” group.
+1. Open “Report datasets” in the “Reports” group.
 2. Click “Create dataset”.
 3. Choose the way: “From a template table”, “Empty” or “From a file”.
 4. Fill in the fields:

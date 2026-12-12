@@ -115,7 +115,8 @@ describe('DocumentPage: роль зі scope на один аркуш (P1 при�
       // null-лічильники і неперевірений документ: ні «0», ні «зауважень немає».
       expect(within(toolbar).queryByText('⟦document.noIssues⟧')).toBeNull();
       expect(within(toolbar).queryByTestId('document-issues-link')).toBeNull();
-      expect(toolbar.textContent).not.toMatch(/Submitted/);
+      // ✎ doc-header-redesign: «Not submitted yet» (`document.idle.notSubmitted`) — не стан «Submitted».
+      expect(toolbar.textContent).not.toMatch(/status\.sheet\.Submitted|Submitted:/);
 
       // ✎ D-441 CLS: рядок дій спершу — скелет, доки не відповіла `submission-target`.
       fireEvent.click(

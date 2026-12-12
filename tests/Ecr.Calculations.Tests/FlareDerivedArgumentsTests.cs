@@ -55,7 +55,7 @@ public sealed class FlareDerivedArgumentsTests
             "@Total / @Duration",
             ("Pr_Type", Text("HP")),
             ("PurgePilot_Type", Text("Pilot")),
-            ("FlareName", Text("D Island - HP Flare")),
+            ("FlareName", Text("Isle East - HP Flare")),
             ("Value", Number(864000m)));
 
         // 864000 / 86400 = 10.

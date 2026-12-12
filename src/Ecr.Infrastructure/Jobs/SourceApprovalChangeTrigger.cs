@@ -47,8 +47,8 @@ public sealed partial class SourceApprovalChangeTrigger(
     {
         try
         {
-            var bindings = await ActiveBindingsAsync(ct).ConfigureAwait(false);
-            if (bindings.Count == 0)
+            var all = await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false);
+            if (all.Count == 0)
             {
                 return;
             }
@@ -60,6 +60,16 @@ public sealed partial class SourceApprovalChangeTrigger(
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                     select new { v.TemplateId })
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+            // ✎ fx-calc-subject-approve-trigger (AC-2): затвердження/повернення документа-джерела — у штампі періодів
+            // розрахунків-суб'єктів за БУДЬ-ЯКОГО стану й біта перерахунку (не лише ApprovedOnly), тож прохід штампів ставиться
+            // одразу; які періоди застаріли, вирішує штамп (погоджені — лише позначка, повтор без змін — нічого).
+            if (sheet is not null && all.Any(l => l.SourceTemplateId == sheet.TemplateId))
+            {
+                await EnqueueSubjectSweepAsync(documentId, ct).ConfigureAwait(false);
+            }
+
+            var bindings = all.Where(l => l.State == DocumentSourceState.ApprovedOnly && l.RecalculateDependents).ToList();
             var matching = bindings.Where(b => b.SourceTemplateId == sheet?.TemplateId).ToList();
             if (sheet is null || matching.Count == 0)
             {
@@ -228,6 +238,29 @@ public sealed partial class SourceApprovalChangeTrigger(
             binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride),
             ct,
             createdByUserId: userId);
+
+    /// <summary>
+    /// ✎ fx-calc-subject-approve-trigger: злита задача проходу штампів розрахунків-суб'єктів (та сама ціль, що в розкладу й у
+    /// задачі впливу джерела). Збій — лише журнал: розклад підбере зміну, а перерахунок документів-споживачів нижче однаково йде.
+    /// </summary>
+    private async Task EnqueueSubjectSweepAsync(long documentId, CancellationToken ct)
+    {
+        try
+        {
+            await jobs.EnqueueCoalescedAsync<Application.Calculations.Subjects.ICalcSubjectCompositionJob>(
+                    Application.Calculations.Subjects.CalcSubjectCompositionSweep.Target, null, ct, createdByUserId: null)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogSubjectSweepFailed(_logger, documentId, ex);
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Документ-джерело {DocumentId} затверджено чи повернуто, але прохід розрахунків-суб'єктів не поставлено; його підбере розклад.")]
+    private static partial void LogSubjectSweepFailed(ILogger logger, long documentId, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Error,

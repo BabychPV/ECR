@@ -402,23 +402,3 @@ test('SHEETNAME: debt-1109b — перерахунок проєкту назив
   await shot(page, '06-debt-b-skipped-approved-copy');
 });
 
-test('SHEETNAME: редактор виразів пропонує функцію в автодоповненні', async ({ page }) => {
-  test.slow();
-  await signIn(page);
-  await page.goto('/admin/expressions');
-
-  const editor = page.locator('.monaco-editor').first();
-  await expect(editor).toBeVisible({ timeout: 60_000 });
-  await editor.click();
-  await page.keyboard.type('SHEE', { delay: 20 });
-  await page.keyboard.press('Control+Space');
-
-  const suggestions = page.locator('.suggest-widget .monaco-list-row');
-  await expect(suggestions.filter({ hasText: 'SHEETNAME' }).first()).toBeVisible({ timeout: 30_000 });
-  await shot(page, '03-editor-autocomplete-sheetname');
-
-  // Підстановка: «SHEETNAME()» з курсором після дужок — вираз одразу валідний і текстовий.
-  await page.keyboard.press('Enter');
-  await expect(page.getByText(/No findings/i)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/Result type: Text/i)).toBeVisible();
-});

@@ -23,6 +23,10 @@ import {
   catalogValueOf,
   fetchSourceCatalog,
   isAttribute,
+  catalogKind,
+  catalogKindLabel,
+  isNavigable,
+  isTruncatedMarker,
   isSourceOutage,
   type SourceCatalogItem,
 } from './piafCatalogApi';
@@ -271,7 +275,14 @@ function CatalogLevel({
 
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
-      {items.map((item) => (
+      {/* PI-FLOW-A: атрибут шаблону, вʼюха й шаблон подій полем мапінгу не бувають — лише шаблон (розгорнути),
+          елемент (розгорнути) і атрибут (обрати). */}
+      {items.filter(isTruncatedMarker).map((marker) => (
+        <Text key="truncated" size="xs" c="dimmed" data-catalog-truncated="">
+          {t('piflow.truncated', { count: marker.displayName ?? '' })}
+        </Text>
+      ))}
+      {items.filter(isMappable).map((item) => (
         <CatalogRow
           key={`${item.kind}:${item.path ?? item.code}`}
           dataSourceId={dataSourceId}
@@ -354,7 +365,7 @@ function CatalogRow({
    * розгорнутий вузол показав би сам себе разом із сусідами — і це виглядало б
    * не як дефект клієнта, а як дивна ієрархія в джерелі.
    */
-  const canExpand = item.path !== null && item.path.length > 0;
+  const canExpand = isNavigable(item);
 
   return (
     <Stack gap="xs">
@@ -372,7 +383,7 @@ function CatalogRow({
         <Text size="sm">{label}</Text>
 
         <Badge variant="light" color="gray">
-          {t('mapping.catalogElement')}
+          {catalogKind(item) === 'ElementTemplate' ? catalogKindLabel('ElementTemplate') : t('mapping.catalogElement')}
         </Badge>
       </Group>
 
@@ -389,4 +400,12 @@ function CatalogRow({
       )}
     </Stack>
   );
+}
+
+/** Чи може позиція бути на шляху до поля мапінгу (PI-FLOW-A, `D-597`). */
+function isMappable(item: SourceCatalogItem): boolean {
+  if (isTruncatedMarker(item)) return false;
+  const kind = catalogKind(item);
+
+  return kind === 'Attribute' || kind === 'Element' || kind === 'ElementTemplate';
 }

@@ -78,33 +78,91 @@ div.ecr-doc-actions {
 }
 
 /*
- * ✎ doc-header-1366 (A-10): відкритий інспектор звужує робочу область (1366 px -> ~760 px), і стан у базі 20rem втискався в
- * 3 рядки поруч із групою дій. Тоді стан займає рядок цілком (чип, прогрес і збереження - в один рядок), а дії - під ним; два
- * рядки замість трьох. Резерв під довшу фразу збою збереження - один рядок: у повній ширині вона рядка не додає.
+ * ✎ doc-header-1366-4 (AC-3, live b59c): стан і дії (Validate · More · Submit) - ОДИН рядок на ≥1181 px завжди: з Issues / History
+ * (320 px), Discussion (400 px) і без панелі. Раніше стан займав рядок цілком, дії - другий (і зміст стану на 1600 з Discussion
+ * переносився: сітка 369 -> 393). Тепер стан бере решту рядка й не переноситься: першими до нуля стискаються прогрес і перелік місяців
+ * (повні - в підказці/розгорнутій шапці), далі підсумок аркуша з трикрапкою; збереження й бейдж розрахунку не стискаються.
+ * Висота рядка стала (одна кнопка xs), тож сітка не стрибає між «закрито / Issues / Discussion».
  */
 @media (min-width: 1181px) {
-  body[data-inspector-open] div.ecr-doc-status {
-    flex-basis: 100%;
-    min-height: var(--button-height-xs, 1.875rem);
+  div[data-testid='document-toolbar'] {
+    flex-wrap: nowrap;
+    margin-bottom: 0.625rem;
   }
-}
 
-/*
- * ✎ doc-header-1366-3 (P-1208-HEADER-RESERVE, live b57c 08.12): шапка резервується ЗАВЖДИ, а не лише з інспектором. На 1181-1500 px
- * стан - власний рядок, дії (Validate · More · Submit) - другий, і з Issues / History (320 px), і з Discussion (400 px; вона
- * ставить `data-discussion-open`, а не `data-inspector-open`), і без панелі: рядок дій і сітка не стрибають (було +34 / +64 px).
- */
-@media (min-width: 1181px) and (max-width: 1500px) {
   body div.ecr-doc-status {
-    flex-basis: 100%;
-    min-height: var(--button-height-xs, 1.875rem);
+    flex: 1 1 0;
+    min-width: 0;
+    /* Стала висота (чип прогресу 34 px вищий за збереження/бейдж): рядок однаковий і з прогресом, і без нього. */
+    height: 2.125rem;
+    min-height: 0;
+    align-items: center;
+    align-content: center;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    container-type: inline-size;
+    container-name: doc-status;
   }
-}
 
-@media (min-width: 1181px) {
-  body[data-discussion-open] div.ecr-doc-status {
-    flex-basis: 100%;
-    min-height: var(--button-height-xs, 1.875rem);
+  /* Прогрес і перелік місяців - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */
+  /* ✎ ux-typing-1366 (live b60, 1366 px): поріг 800 -> 900 px - на 1366 стан був ~810 px, і «Tables wit…», «Submitted: Jan…» стояли
+     обрізаними впритул до чипів; відсутність краща за уламок, повні підсумки - у шапці й інспекторі. */
+  @container doc-status (max-width: 900px) {
+    div.ecr-doc-status > [data-testid='document-progress'] {
+      display: none;
+    }
+  }
+
+  body div.ecr-doc-actions {
+    flex: 0 0 auto;
+  }
+
+  div.ecr-doc-status > * {
+    flex-shrink: 0;
+  }
+
+  div.ecr-doc-status > [data-testid='document-progress'] {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  div.ecr-doc-status > [data-testid='document-progress'] {
+    flex-wrap: nowrap;
+  }
+
+  div.ecr-doc-status > [data-testid='document-progress'] > * {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  div.ecr-doc-status > [data-testid='document-sheet-banner'] {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  div.ecr-doc-status > [data-testid='document-sheet-banner'] * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  div.ecr-doc-status [data-testid='sheet-fill-summary'] {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  div.ecr-doc-status [data-testid='sheet-fill-summary'] > * {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -118,60 +176,6 @@ div.ecr-doc-actions {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/*
- * ✎ doc-header-1366-2 (A-10): підказки подання («An earlier period…») стоять поза потоком під кнопкою подання; з відкритим
- * інспектором (стан і дії - два рядки) вони налізали на рядок Issues/Discussion (-4 px). Проміжок під шапкою - сталий (і з
- * інспектором, і без), тож сітка від нього не стрибає.
- */
-@media (min-width: 1181px) and (max-width: 1500px) {
-  [data-testid='document-toolbar'] {
-    margin-bottom: 0.625rem;
-  }
-}
-
-/*
- * ✎ doc-header-1366-3 (реальні дані, doc 96, рік): рядок стану (прогрес, збереження, розрахунок, місяці) на 1181-1500 px з відкритою
- * панеллю довший за ширину й переносився на другий рядок (+24 px, сітка й рядок дій стрибали). Тут стан - ОДИН рядок завжди:
- * прогрес стискається, довгий підсумок обрізається трикрапкою (повний текст - у підказці), решта не переноситься.
- */
-@media (min-width: 1181px) and (max-width: 1500px) {
-  div.ecr-doc-status {
-    flex-wrap: nowrap;
-  }
-
-  div.ecr-doc-status > * {
-    flex-shrink: 0;
-  }
-
-  div.ecr-doc-status > [data-testid='document-progress'] {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  div.ecr-doc-status > [data-testid='document-progress'] > * {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
-@media (min-width: 1181px) and (max-width: 1500px) {
-  div.ecr-doc-status [data-testid='sheet-fill-summary'] {
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-
-  div.ecr-doc-status [data-testid='sheet-fill-summary'] > * {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 }
 
 /*

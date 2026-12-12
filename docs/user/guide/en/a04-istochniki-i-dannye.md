@@ -1,7 +1,7 @@
 <!-- audience: admin -->
 # A4. Data sources, mapping, PI data, pipeline, dependency graph, report datasets
 
-This section describes the screens that are connected with automatic data collection and with preparing data for external reports. All of them are in the “Configure” group and are visible only to the administrator.
+This section describes the screens that are connected with automatic data collection and with preparing data for external reports. The screens “Sources”, “Mapping”, “Data pipeline” and “PI data” are in the “Interfaces” group, “Report datasets” is in the “Reports” group, and “Dependency graph” is in the “Configure” group; all of them are visible only to the administrator.
 
 Setting the source admission (“Any data” / “Approved only”) and the automatic recalculation switch on the “Dependency graph” screen is described in section A8.1, and what these settings mean for the user is in section 9.
 
@@ -19,6 +19,17 @@ The blocks of the screen from top to bottom:
 2. “Connections” — the “New connection” button and a table: “Connection” (name and code), “Transport” (for example, “SQL”), “State” (“ACTIVE”), “Entities”, “Schedules”. The screenshot has one connection, “FLERT (gas composition, read-only)”.
 3. “Collection runs” — a log of runs with the filters “Connection”, “Entity”, “State”, “From” and “To”. If there are no runs, it says: “No collection runs”.
 4. “Collected but not applied” — values that were collected but did not reach the cells: the period was closed, a manually entered value was kept, or the field has too many points. The “Reason” filter. If there are none: “No skipped or conflicting values”.
+
+Connection test. On the connection card, “Test connection” starts the test at once, with no dialog and no reason. The test shows its progress in a notification at the top of the screen, “Test connection: <name>”: first “Waiting for the source to answer…” with a “Cancel” button, then the result — “The source answered” with the number of entities (this notification closes by itself), the reason for the failure, or “The source did not answer within N s. Check the network and try again.” (these notifications close with the cross). While the test runs, the button of this connection is busy and a repeated click sends no new request; you can leave the card — the result still appears. “Cancel” stops the test (“The test was stopped”). The test waits for an answer for no more than 90 seconds (setting `Sources:TestTimeoutSeconds`), even if the link to the PI server broke in the middle of the test, and you can repeat it right after that. Each test is written to the security journal: who, when, which connection, success, and whether the wait ran out. The test button in the form for creating and changing a connection works the same way, without a “Reason” field.
+
+Adding a collection entity (“Add collection entity”, the “Entities” tab of a connection). For PI SQL Client the catalog is a tree: at the root are element templates, views (if configured) and event templates. “Open” on a template shows its elements and the template attributes; “Open” on an element shows its attributes. Every attribute is shown with its owner — “template › element › attribute” — so identical names such as Name_En are no longer confused. What each part of the window does:
+
+- “Chosen” at the top of the window: what will be added — kind, full name with the owner and the path in PI AF. It stays visible while you browse; you do not need to scroll.
+- “Up one level”, the path line (“Catalog root › template › element”; any level is clickable) and “Search in this level” (filters the rows of the open level by name).
+- The kind badge on each row (hover or focus it for an explanation): element template, template attribute, view, event template, element, attribute. “Choose” is offered for an element (feeds a registry), an attribute of an element (collected into a document column) and an event template (read on the “Events from PI” tab). A template attribute and a view are marked “reference only”: collection by template and from views is configured separately (decision D-597).
+- “Who is the master of the data”: External, Hybrid or Local — for a registry fed from the entity (who keeps the entries; see the hint ⓘ).
+- After “Add collection entity” a notification says what is next: Schedule (when to collect), Mapping (which column it fills), Registry (if it feeds a registry). An added entity collects nothing until it has a schedule.
+- On the “Entities” tab the columns are “What in PI” (kind, name with the owner, path), “Registry it writes to” (one registry per entity in a connection; without it registry fields cannot be mapped), “State” (the last run) and “If the element disappears in PI” (“Set up” — what to do with the entry and which attributes give the validity dates; available after binding a registry). Each column header has a hint ⓘ. The “Events from PI” tab offers only entities that are not attributes.
 
 What to know about schedules:
 
@@ -66,10 +77,15 @@ Until collection sources are set up, the screen shows only the heading and the �
 
 The screen shows which documents read data from which source documents, in what order they are calculated and what proves it. In the screenshot: “Templates in the graph: 4; “source → consumer” links: 1”.
 
-- “Level 1” — templates that do not read data from other documents and are calculated first.
-- “Level 2” — calculated after the documents of the previous levels.
-- In the card of a source template (“Source of direct references”, “Consumers”) there is a switch “Any data” / “Approved only” and the switch “Recalculate dependent documents automatically”. The label of the switch: “Emergency switch: editing a source stops queueing recalculation of consumers”.
-- The card of a consumer says what data it reads and has marks for the way of reading (“Whole year”, “Via template formulas”, “Via methodologies”). The expandable block “What proves it” explains the basis of the link.
+The links are drawn as a diagram. Each column is a calculation level, each box is a template, each arrow goes from the source to the document that reads it.
+
+- “Level 1 · calculated first” — templates that do not read data from other documents.
+- “Level 2 · after level 1” and further — calculated after the documents of the previous levels.
+- A source box has the mark “Source”, its admission (“Any data” or “Approved only”) and “Auto-recalculation” or “No auto-recalculation”.
+- A consumer box shows how it reads the source: “whole year” or “same month”, “formulas” (template formulas), “methodologies”. A solid arrow means template formulas, a dashed one means methodologies only.
+- Point at a box to highlight its whole path: all its sources and all documents that depend on it.
+- Click a box or an arrow (or press Tab to reach a box and Enter) to open the details on the right: “Source of direct references” with its consumers, “Reads source data”, the expandable block “What proves it”, and for a source the switches “Any data” / “Approved only” and “Recalculate dependent documents automatically” (A8.1). Esc closes the details.
+- “Find a template” highlights boxes by name or code. Templates that read nothing and are read by nobody are listed compactly in the “Without links” group; the “Only with links” switch hides it.
 
 
 ## A4.6. Report datasets

@@ -96,7 +96,7 @@ describe('UserAccessEditor: очищення всіх ролей не ховає
 
     // Дочекатися завантаження призначених ролей.
     await waitFor(() => {
-      expect(selectedRoles()).toEqual(['DataEntry']);
+      expect(selectedRoles()).toEqual(['Data entry']);
     });
 
     // Адмін знімає останню роль — саме та дія з репро аудиту, зроблена тим
@@ -116,6 +116,6 @@ describe('UserAccessEditor: очищення всіх ролей не ховає
     // Контроль лишається інтерактивним — клік розкриває список ролей, тобто
     // роль СПРАВДІ можна додати назад, а не лише «поле ще в DOM».
     fireEvent.click(rolesField);
-    expect(screen.getByRole('option', { name: 'DataEntry' })).toBeDefined();
+    expect(screen.getByRole('option', { name: 'Data entry' })).toBeDefined();
   });
 });

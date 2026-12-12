@@ -79,6 +79,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _instance = instance;
         _registries = binding.Registries;
         _sourceDocuments = binding.SourceDocuments;
+        _referenceStreams = binding.ReferenceStreams;
         Period = binding.Period;
 
         // ⛔ Правило плану §3.5: Strict, або скрипт читає довідники (знімок є) — Id запису; Legacy-числовий текст — лише Legacy.
@@ -108,6 +109,12 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     public ISourceDocumentLookup? SourceDocuments => _sourceDocuments;
 
     private readonly ISourceDocumentLookup? _sourceDocuments;
+
+    /// <inheritdoc />
+    /// <remarks>✎ calc-pi-2b: довідкові потоки прив'язки для <c>STREAMVALUE</c>.</remarks>
+    public IReferenceStreamLookup? ReferenceStreams => _referenceStreams;
+
+    private readonly IReferenceStreamLookup? _referenceStreams;
 
     /// <summary>
     /// ✎ DESIGN-sg-flaring §5.2a (E5): знімок довідників на дату рядка з <c>registry as of</c> — для ВСІХ читань довідників

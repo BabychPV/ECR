@@ -436,7 +436,9 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
-                "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync",
+                "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
+                "jobs.kind.calcSubjectComposition",
+                "jobs.kind.calcSubjectSync",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
                 "jobs.kind.reportViews",
@@ -585,9 +587,6 @@ public sealed partial class EndpointCoverageTests
         new("features/notifications/RulesMatrixPanel.tsx", "`notifications.event.${eventKind}`", 1,
             "features/notifications/RulesMatrixPanel.tsx", NotificationEventKeys,
             "NotificationEventKind сервера."),
-        new("pages/admin/ExpressionsPage.tsx", "`expressions.check.${check}`", 1, "pages/admin/ExpressionsPage.tsx",
-            ["expressions.check.Cycle", "expressions.check.References", "expressions.check.Types", "expressions.check.Units"],
-            "SkippedChecks перевірки виразу."),
         new("features/registries/DeleteEntryDialog.tsx", "`registries.referenceKind.${kind}`", 1,
             "features/registries/DeleteEntryDialog.tsx",
             [
@@ -604,8 +603,6 @@ public sealed partial class EndpointCoverageTests
              .. StatusKeys("collectionRun"), .. StatusKeys("coverage"),
              .. StatusKeys("notificationDelivery")],
             "Бейдж статусу: уся таблиця statusTable."),
-        new("pages/admin/ExpressionsPage.tsx", "statusKey('version', v.status)", 1, "shared/ui/StatusBadge.tsx",
-            StatusKeys("version"), "Статус версії виразу."),
         new("features/methodologyScript/ScriptCompareModal.tsx", "statusKey('version', version.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("version"), "MS: статус версії в списку «з чим порівняти»."),
         new("features/methodologyScript/ScriptTestsPanel.tsx", "`methodologyScript.tests.issue.${issue}`", 1, null,
@@ -739,7 +736,7 @@ public sealed partial class EndpointCoverageTests
             "X5-02 catalogDetailOf: messageKey відмови без подробиці (сервер не прочитав каталог); лише через hasText."),
         new("features/notifications/probeResult.ts", "key", 1, null, [],
             "messageKey проби каналу й SMTP (категорія відмови транспорту) — спільний showProbeResult."),
-        new("features/integration/TestDataSourceModal.tsx", "key", 1, null, [], "messageKey проби джерела."),
+        new("features/integration/sourceTest.tsx", "key", 1, null, [], "messageKey проби джерела (source-test-hang: сповіщення перевірки з'єднання)."),
         new("features/jobs/JobFacts.tsx", "errorKey(errorCode)", 1, null, [], "errorCode провалу фонової задачі — код каталогу помилок сервера."),
         new("shared/ui/problemText.ts", "key", 1, null, [],
             "errorCodeText (X-04): errorCode провалу задачі — код каталогу помилок сервера; без рядка — запасний текст викликача."),
@@ -785,19 +782,19 @@ public sealed partial class EndpointCoverageTests
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",
         "nav.registries", "registries.constructor", "nav.methodologies", "methodologies.versionsTitle",
-        "nav.expressions", "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
+        "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
         "nav.jobs", "nav.campaign", "nav.audit", "nav.consistency", "nav.uiStrings",
         "nav.notifications", "nav.health", "nav.myGroups", "documents.title", "nav.dependencyGraph",
         "registries.data.title",
         "nav.permits", "permits.types.title", "permits.typeEditor.title", "permits.lists.title",
         "permits.bindings.title", "permits.binding.title", "permits.detail.title",
-        "nav.piData", "nav.gasComposition",
+        "nav.piData", "nav.gasComposition", "nav.externalCalculations",
         "projects.tab.periods", "projects.tab.templates", "projects.tab.lifecycle", "projects.tab.general",
     ];
 
     /// <summary>Підписи груп бічного меню (UI-12, <c>navGroups</c> у <c>routes.ts</c>).</summary>
     private static string[] NavGroupLabelKeys =>
-        ["nav.group.work", "nav.group.configure", "nav.group.access", "nav.group.operate"];
+        ["nav.group.work", "nav.group.configure", "nav.group.interfaces", "nav.group.reports", "nav.group.access", "nav.group.operate"];
 
     /// <summary>Пояснення екранів під заголовком (UI-11, <c>handle.descriptionKey</c> у <c>routes.ts</c>).</summary>
     private static string[] RouteDescriptionKeys =>
@@ -808,7 +805,7 @@ public sealed partial class EndpointCoverageTests
         "nav.jobs.description", "nav.audit.description",
         "nav.consistency.description", "nav.uiStrings.description", "nav.health.description", "nav.dependencyGraph.description",
         "nav.permits.description", "permits.types.description", "permits.lists.description",
-        "permits.bindings.description", "nav.piData.description", "nav.gasComposition.description",
+        "permits.bindings.description", "nav.piData.description", "nav.gasComposition.description", "nav.externalCalculations.description",
     ];
 
     /// <summary>Назви прав <c>permission.&lt;Code&gt;</c> — 45 прав каталогу <c>sec.Permission</c>.</summary>
@@ -1514,6 +1511,16 @@ public sealed partial class EndpointCoverageTests
         // ✎ Card + wizard (lane/integ-ui-permit-card) consume all but `provision`, which stays until the "prepare the type" action
         // has a screen (admin action on the permit types page; not part of N3/N5 UI).
         "POST /api/v1/air-limits/provision",
+
+        // integ-calc-pi-1 (DESIGN calc-universal-pi): сервер і контракт потоків PI першими; споживач — екран потоку й
+        // ланцюга картки integ-calc-pi-4-ui. ⚠ TEMPORARY: прибрати кожен рядок у коміті, що додає виклик у клієнті.
+        "GET /api/v1/calc-subjects/{p}/stream",
+        "POST /api/v1/calc-subjects/streams",
+        "PUT /api/v1/calc-subjects/{p}/stream",
+        "POST /api/v1/calc-subjects/{p}/sync",
+        "GET /api/v1/calc-subjects/{p}/sync-state",
+        "GET /api/v1/calc-subjects/{p}/pipeline",
+        "GET /api/v1/sources/{p}/views/{p}/preview",
 
         // ⚠ Тут стояла ще й `POST /api/v1/units/convert` з поясненням
         // «числа конвертуються там, де їх вводять». Пояснення було

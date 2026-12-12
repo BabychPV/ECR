@@ -101,13 +101,15 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>15 статичних вʼюх (імена колонок - публічний контракт D-53): <c>ProjectId</c>/<c>ProjectCode</c>.</summary>
+    /// <summary>Статичні вʼюхи (імена колонок - публічний контракт D-53): <c>ProjectId</c>/<c>ProjectCode</c>.</summary>
     private static readonly string[] StaticViews =
     [
         "v_DocumentCells", "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_DocumentCellsByPermit",
         "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
         "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue", "v_CalculationRowStatus",
+        "v_FlaringResults",  // ✎ integ-flert-ui: calc subjects (no project: ProjectId/Code NULL)
         "v_DatasetColumn",   // звітні набори (17-rpt-datasets.sql): довідник колонок, спільний для проєктів
+        "v_CalcSubjectRow", "v_CalcSubjectPermitWindow",   // ✎ calc-pi-2b: рядки потоків (поза проєктом: ProjectId/Code NULL)
     ];
 
     /// <summary>
@@ -149,14 +151,15 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
             """;
         var wrong = new List<string>();
         var generated = 0;
-        var total = 0;
+        var staticFound = 0;
         await using (var reader = await command.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
             {
-                total++;
                 var name = reader.GetString(0);
-                var isStatic = StaticViews.Contains(name, StringComparer.Ordinal);
+                staticFound += StaticViews.Contains(name, StringComparer.Ordinal) ? 1 : 0;
+                // ✎ calc-pi-2b: rpt.cs_<Code> — вʼюха потоку за схемою v_CalcSubjectRow (ProjectId/ProjectCode без «_»).
+                var isStatic = StaticViews.Contains(name, StringComparer.Ordinal) || name.StartsWith("cs_", StringComparison.Ordinal);
                 generated += isStatic ? 0 : 1;
                 var prefix = isStatic ? string.Empty : "_";
                 var expectedId = $"{prefix}ProjectId:int:4";
@@ -170,7 +173,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
             }
         }
 
-        Assert.Equal(StaticViews.Length, total - generated);   // усі статичні на місці
+        Assert.Equal(StaticViews.Length, staticFound);   // усі статичні на місці
         Assert.True(generated > 0, "Немає жодної згенерованої вʼюхи - перевірка не мала б сили.");
         Assert.Empty(wrong);
     }

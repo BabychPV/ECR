@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { submissionTargetKey, type SubmissionTarget } from './submissionTargetKey';
 
 /** Подія журналу переходів стану аркуша (`BE-11b`); тип — зі згенерованої схеми. */
 export type WorkflowEvent = components['schemas']['WorkflowEventDto'];
@@ -173,38 +174,170 @@ export function useApproverEditAvailability(
 }
 
 /** Що подасть «Подати» на аркуші (D-441); тип — зі згенерованої схеми. */
-export type SubmissionTarget = components['schemas']['SubmissionTargetDto'];
+export { submissionTargetKey, type SubmissionTarget };
 
 /** Стан аркуша за період місячної колонки — `Submitted`/`Approved` позначаються в заголовку. */
 export type MonthColumnStatus = components['schemas']['MonthColumnStatusDto'];
 
-/**
- * Ключ відповіді `GET …/submission-target` для аркуша й відкритого на екрані періоду.
- *
- * ⚠ Окремий префікс, а не `['document', id, period]`: подання іде в ІНШИЙ період, ніж відкритий (D-441),
- * і скидання ключа відкритого періоду цю відповідь не оновило б. `SheetActions` скидає
- * `['submission-target', id]` після кожної дії робочого процесу.
- */
-export function submissionTargetKey(
+/** Ціль подання одного аркуша окремим запитом (точна відмова сервера, якщо вона є). */
+function fetchOneSubmissionTarget(
   documentId: number,
   sheetDefId: number,
   periodKey: number,
-  sheetCopyId: number | null = null,
-): readonly unknown[] {
-  return sheetCopyId === null
-    ? ['submission-target', documentId, sheetDefId, periodKey]
-    : ['submission-target', documentId, sheetDefId, periodKey, sheetCopyId];
+  sheetCopyId: number | null,
+): Promise<SubmissionTarget> {
+  return apiFetch<SubmissionTarget>(
+    `/api/v1/documents/${String(documentId)}/submission-target?sheetDefId=${String(sheetDefId)}&periodKey=${String(periodKey)}${copyParam(sheetCopyId)}`,
+  );
 }
 
+/** Елемент компактної пакетної відповіді `GET …/submission-targets/compact`. */
+type CompactTargetItem = components['schemas']['CompactSubmissionTargetItemDto'];
+type CompactTarget = components['schemas']['CompactSubmissionTargetDto'];
+
+/**
+ * ✎ perf-doc93: повна ціль (та сама, що `GET …/submission-target`) з компактної: стан місяця сервер віддає раз на місяць
+ * (`monthStates`), а колонки місяців — у `monthColumnCodes`; `monthColumns` — колонки таблиць `monthTables` зі станом свого
+ * місяця, у порядку `monthColumnCodes` (так само, як збирає сервер, `CompactSubmissionTargetDto.Expand`).
+ */
+export function expandCompactTarget(compact: CompactTarget): SubmissionTarget {
+  const byMonth = new Map(compact.monthStates.map((state) => [state.periodKey % 100, state]));
+  const tables = new Set(compact.monthTables);
+  const monthColumns = (compact.monthColumnCodes ?? []).flatMap((code) => {
+    const state = tables.has(code.tableDefId) ? byMonth.get(code.monthNumber) : undefined;
+    return state === undefined
+      ? []
+      : [
+          {
+            tableDefId: code.tableDefId,
+            columnCode: code.columnCode,
+            monthNumber: code.monthNumber,
+            periodKey: state.periodKey,
+            sheetStatus: state.sheetStatus,
+            canDecide: state.canDecide,
+            canRecall: state.canRecall,
+            canReturn: state.canReturn,
+            unapprovedSourcePeriodKey: state.unapprovedSourcePeriodKey ?? null,
+          },
+        ];
+  });
+
+  return {
+    targetPeriodKey: compact.targetPeriodKey ?? null,
+    nextPeriodKey: compact.nextPeriodKey ?? null,
+    periods: compact.periods,
+    monthColumns,
+    anchorUnapprovedSourcePeriodKey: compact.anchorUnapprovedSourcePeriodKey ?? null,
+    monthColumnCodes: compact.monthColumnCodes ?? null,
+  } as SubmissionTarget;
+}
+
+interface PendingTarget {
+  readonly sheetDefId: number;
+  readonly sheetCopyId: number | null;
+  readonly resolve: (value: SubmissionTarget) => void;
+  readonly reject: (reason: unknown) => void;
+}
+
+const pendingTargets = new Map<string, { documentId: number; periodKey: number; items: PendingTarget[] }>();
+
+/**
+ * ✎ perf-live-doc96: ціль подання аркуша — запити, зроблені в одному такті (вкладки, сітка, Issues річного документа
+ * питають ВСІ аркуші разом), ідуть ОДНИМ `GET …/submission-targets/compact`, а не по запиту на аркуш. Ключі кешу, відповіді й
+ * відмови для кожного аркуша — ті самі, що й раніше: аркуш без цілі в пакеті (сервер відмовив би) і будь-який збій
+ * пакета питаються окремо, тож людина бачить ту саму помилку. Один аркуш — одразу окремий запит.
+ *
+ * ⚠ Причина: Land (20 аркушів) на відкритті слав 20 запитів через фонову чергу (≤ 2 одночасно) — ~2,8 с хвоста мережі на
+ * live (тестер b59c).
+ */
 export function fetchSubmissionTarget(
   documentId: number,
   sheetDefId: number,
   periodKey: number,
   sheetCopyId: number | null = null,
 ): Promise<SubmissionTarget> {
-  return apiFetch<SubmissionTarget>(
-    `/api/v1/documents/${String(documentId)}/submission-target?sheetDefId=${String(sheetDefId)}&periodKey=${String(periodKey)}${copyParam(sheetCopyId)}`,
-  );
+  return new Promise<SubmissionTarget>((resolve, reject) => {
+    const batchKey = `${String(documentId)}|${String(periodKey)}`;
+    let batch = pendingTargets.get(batchKey);
+    if (batch === undefined) {
+      batch = { documentId, periodKey, items: [] };
+      pendingTargets.set(batchKey, batch);
+      // Мікрозадача, а не таймер: збирає запити того самого такту рендера й не залежить від фальшивих таймерів тестів.
+      void Promise.resolve().then(() => flushSubmissionTargets(batchKey));
+    }
+    batch.items.push({ sheetDefId, sheetCopyId, resolve, reject });
+  });
+}
+
+function sheetRefKey(sheetDefId: number, sheetCopyId: number | null): string {
+  return `${String(sheetDefId)}|${String(sheetCopyId ?? 0)}`;
+}
+
+function settleAlone(documentId: number, periodKey: number, item: PendingTarget): void {
+  fetchOneSubmissionTarget(documentId, item.sheetDefId, periodKey, item.sheetCopyId).then(item.resolve, item.reject);
+}
+
+async function flushSubmissionTargets(batchKey: string): Promise<void> {
+  const batch = pendingTargets.get(batchKey);
+  pendingTargets.delete(batchKey);
+  if (batch === undefined) return;
+  const { documentId, periodKey, items } = batch;
+
+  const unique = new Map<string, { sheetDefId: number; sheetCopyId: number | null }>();
+  for (const item of items) unique.set(sheetRefKey(item.sheetDefId, item.sheetCopyId), item);
+  if (unique.size <= 1) {
+    for (const item of items) settleAlone(documentId, periodKey, item);
+    return;
+  }
+
+  // ✎ perf-phase2 (огляд #1077): частинами по `SubmissionTargetsChunk` аркушів — сотня аркушів у рядку запиту не впирається
+  // в межу довжини URL і не падає мовчки в N окремих запитів. Частини йдуть паралельно; збій частини — лише її аркуші окремо.
+  const refs = [...unique.values()];
+  const chunks: (typeof refs)[] = [];
+  for (let start = 0; start < refs.length; start += SubmissionTargetsChunk) chunks.push(refs.slice(start, start + SubmissionTargetsChunk));
+  const replies = await Promise.all(chunks.map((chunk) => fetchTargetsChunk(documentId, periodKey, chunk)));
+  const byKey = new Map<string, SubmissionTarget>();
+  for (const reply of replies) for (const [key, target] of reply) byKey.set(key, target);
+
+  for (const item of items) {
+    const target = byKey.get(sheetRefKey(item.sheetDefId, item.sheetCopyId));
+    if (target === undefined) settleAlone(documentId, periodKey, item);
+    else item.resolve(target);
+  }
+}
+
+/** Найбільше аркушів в одному `GET …/submission-targets/compact` (сервер приймає ≤ 200; рядок запиту лишається коротким). */
+export const SubmissionTargetsChunk = 50;
+
+/** Одна частина пакета; збій чи не-масив — порожньо (ці аркуші питаються окремо). */
+async function fetchTargetsChunk(
+  documentId: number,
+  periodKey: number,
+  refs: readonly { sheetDefId: number; sheetCopyId: number | null }[],
+): Promise<Map<string, SubmissionTarget>> {
+  const params = new URLSearchParams({ periodKey: String(periodKey) });
+  for (const ref of refs) params.append('sheetDefId', String(ref.sheetDefId));
+  if (refs.some((ref) => ref.sheetCopyId !== null)) {
+    for (const ref of refs) params.append('sheetCopyId', String(ref.sheetCopyId ?? 0));
+  }
+
+  const byKey = new Map<string, SubmissionTarget>();
+  try {
+    // ✎ perf-doc93: компактна форма (Land, 20 аркушів: 3,0 МБ → 0,9 МБ), розгорнута в ту саму ціль.
+    const reply = await apiFetch<CompactTargetItem[]>(
+      `/api/v1/documents/${String(documentId)}/submission-targets/compact?${params.toString()}`,
+    );
+    if (Array.isArray(reply)) {
+      for (const entry of reply) {
+        const target = entry.target != null ? expandCompactTarget(entry.target) : entry.full ?? null;
+        if (target !== null) byKey.set(sheetRefKey(entry.sheetDefId, entry.sheetCopyId ?? null), target);
+      }
+    }
+  } catch {
+    // будь-який збій частини — її аркуші окремо (та сама відмова, що й раніше)
+  }
+
+  return byKey;
 }
 
 /**

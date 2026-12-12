@@ -128,6 +128,7 @@
 # (один клас `DocumentVersionMigrationTests` — 1203 с). Префікси ТІ САМІ, що й до правки (жоден не доданий і не прибраний),
 # змінено лише їх розкладку по шардах: кожен шард — окремий процес зі своєю базою, найдовший шард частини ≈ 280–710 с
 # (частина 2 — 1215 с: клас не ділиться префіксом класу). `Seconds` — суми за префіксами з того ж журналу.
+# ✎ 2026-12-10 (integ-ci-api-shards-rebalance; прогони lane/integ-pi-data-flow 48368258261, lane/integ-calc-subject 48371458293, lane/integ-pi-data-flow-2 48426185105): job-и після розкладки 07.12: api-2 18.7 / 15.8 / 16.0 хв, решта api-N 7–15 хв. Частина 2 = шард 4 (один клас DocumentVersionMigrationTests, 669 с суми, крок 15.3 хв) + шарди 5/6 по ~4 хв, що тримали 3 процеси на раннері одночасно. Шарди 5 і 6 винесено в легкі частини 3 і 4 (api-3/api-4 ішли 7–8 хв), частина 2 лишилась з одним шардом без конкуренції за CPU. Префікси не змінено — кожен клас і далі рівно в одному шарді.
 @{
     Measured = '2026-12-07'
     Shards   = @(
@@ -135,8 +136,8 @@
         @{ Id = 2; Part = 1; Seconds = 334; Prefixes = @('I', 'St', 'Security.L', 'Rep', 'RejectedSheetHttpFlowTests', 'Security.MiddlewareOrderTests') }
         @{ Id = 3; Part = 1; Seconds = 332; Prefixes = @('O', 'Security.P', 'Ret', 'W', 'Ad') }
         @{ Id = 4; Part = 2; Seconds = 1215; Prefixes = @('DocumentVersionMigrationTests', 'DocumentsControllerTests', 'B') }
-        @{ Id = 5; Part = 2; Seconds = 332; Prefixes = @('Security.R', 'Security.HiddenSheetRouteMatrixTests', 'H', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
-        @{ Id = 6; Part = 2; Seconds = 332; Prefixes = @('Security.S', 'U', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests') }
+        @{ Id = 5; Part = 3; Seconds = 332; Prefixes = @('Security.R', 'Security.HiddenSheetRouteMatrixTests', 'H', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
+        @{ Id = 6; Part = 4; Seconds = 332; Prefixes = @('Security.S', 'U', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests') }
         @{ Id = 7; Part = 3; Seconds = 515; Prefixes = @('Reg') }
         @{ Id = 8; Part = 3; Seconds = 339; Prefixes = @('DocumentP', 'F', 'Security.U', 'DocumentKeyChangeTests') }
         @{ Id = 9; Part = 3; Seconds = 333; Prefixes = @('Security.C', 'Sh', 'Security.E', 'DocumentDeleteTests', 'DuplicateRequestHttpTests') }

@@ -234,7 +234,7 @@ afterEach(() => {
 
 /**
  * ✎ P-1204-ACTION-BAR-A: кнопки дій НЕ називають місяць («Approve», не «Approve: April 2026») — місяць вибрано зверху
- * (`document-month-picker`); на який саме місяць діє кнопка, каже `data-period-key`.
+ * (✎ doc-header-redesign: смужкою місяців `document-month-strip` замість меню); на який місяць діє кнопка, каже `data-period-key`.
  */
 const MonthKeys: Record<string, number> = {
   'January 2026': Jan,
@@ -258,11 +258,11 @@ const approveButton = (month: string): Promise<HTMLElement> => actionButton('doc
 const rejectButton = (month: string): Promise<HTMLElement> => actionButton('document-reject', month);
 const reopenButton = (month: string): Promise<HTMLElement> => actionButton('document-reopen', month);
 
-/** Вибір місяця в меню місяців панелі дій. */
+/** Вибір місяця у смужці місяців шапки (✎ doc-header-redesign; доти — меню «Month: …»). */
 async function chooseMonth(month: string): Promise<void> {
-  fireEvent.click(await screen.findByTestId('document-month-picker'));
+  const strip = await screen.findByTestId('document-month-strip');
   fireEvent.click(await waitFor(() => {
-    const item = document.querySelector<HTMLElement>(`[data-action-month="${String(MonthKeys[month])}"]`);
+    const item = strip.querySelector<HTMLElement>(`[data-action-month="${String(MonthKeys[month])}"]`);
     expect(item).not.toBeNull();
 
     return item as HTMLElement;
@@ -270,7 +270,8 @@ async function chooseMonth(month: string): Promise<void> {
 }
 
 /** Місяць, який зараз вибрано в панелі дій. */
-const selectedMonth = (): string | null => screen.queryByTestId('document-month-picker')?.getAttribute('data-period-key') ?? null;
+const selectedMonth = (): string | null =>
+  screen.queryByTestId('document-month-strip')?.querySelector('[aria-pressed="true"]')?.getAttribute('data-action-month') ?? null;
 
 const approvePosts = (): Post[] => posts.filter((p) => p.url.endsWith('/approve'));
 const targetGets = (): number => gets.filter((u) => u.includes('/submission-target')).length;
@@ -841,9 +842,7 @@ describe('панель дій: спершу місяць, потім його д
     submit: { targetPeriodKey: Jun, periods: [{ periodKey: Jun, state: 'Open', sheetStatus: 'Draft', submittable: true, unapprovedSourcePeriodKey: null }] },
   };
   const actionTexts = (): string[] =>
-    [...screen.getByTestId('document-actions').querySelectorAll('button')]
-      .filter((button) => button.getAttribute('data-testid') !== 'document-month-picker')
-      .map((button) => button.textContent ?? '');
+    [...screen.getByTestId('document-actions').querySelectorAll('button')].map((button) => button.textContent ?? '');
   const primaries = (): number =>
     screen.getByTestId('document-actions').querySelectorAll('button[data-variant="filled"]').length;
 
@@ -856,7 +855,7 @@ describe('панель дій: спершу місяць, потім його д
     await rejectButton('March 2026');
     expect(screen.queryByTestId('document-submit')).toBeNull();
     expect(screen.queryByTestId('document-reopen')).toBeNull();
-    expect(screen.getAllByTestId('document-month-picker')).toHaveLength(1);
+    expect(screen.getAllByTestId('document-month-strip')).toHaveLength(1);
 
     // Жодна кнопка дії не називає місяць; ні ▾-вибірників подання/рішення.
     expect(actionTexts().some((text) => text.includes('period='))).toBe(false);
@@ -887,11 +886,10 @@ describe('панель дій: спершу місяць, потім його д
     expect(primaries()).toBe(0);
   });
 
-  it('AC-2: кожен місяць у меню зі СТАНОМ текстом', async () => {
+  it('AC-2: кожен місяць у смужці зі СТАНОМ текстом (aria-label)', async () => {
     show(humanCase, humanOptions);
     await approveButton('March 2026');
 
-    fireEvent.click(screen.getByTestId('document-month-picker'));
     const expected: Record<string, string> = {
       [String(Jan)]: 'Approved',
       [String(Feb)]: 'Approved',
@@ -907,7 +905,7 @@ describe('панель дій: спершу місяць, потім його д
 
         return found as HTMLElement;
       });
-      expect(item.textContent).toContain(`status.sheet.${status}`);
+      expect(item.getAttribute('aria-label')).toContain(`status.sheet.${status}`);
     }
   });
 });
@@ -1123,5 +1121,125 @@ describe('заголовок місячної колонки (D-6)', () => {
     await waitFor(() => expect(mayChip.getAttribute('aria-pressed')).toBe('true'));
     expect(col('MAY').className).toContain('ecr-header-return-target');
     expect(col('MAR').className).not.toContain('ecr-header-return-target');
+  });
+});
+
+/**
+ * ✎ doc-header-redesign (макет v5, людина 09.12): шапка — «<Month YYYY>» + чип стану, смужка 12 місяців замість меню
+ * «Month: …», блок дій сталої ширини, рядок «Next step» сталої висоти; дії — ті самі, що дає модель (без нових).
+ */
+describe('шапка документа за макетом v5 (doc-header-redesign)', () => {
+  const Jun = 202606;
+  const Owner = { ...CurrentUser, grants: { 'Project:7': 'Write' }, permissions: ['Document.View'], userName: 'owner' };
+  const draftOpen = (keys: readonly number[]) => ({
+    targetPeriodKey: keys[0] ?? null,
+    periods: keys.map((periodKey) => ({ periodKey, state: 'Open', sheetStatus: 'Draft', submittable: true, unapprovedSourcePeriodKey: null })),
+  });
+  const head = () => ({
+    month: screen.getByTestId('document-head-month').textContent,
+    chip: screen.getByTestId('document-head-status').getAttribute('data-status'),
+    next: screen.getByTestId('document-next-step').getAttribute('data-next-text'),
+    idle: screen.queryByTestId('document-idle-note')?.getAttribute('data-idle-note') ?? null,
+  });
+  const allMonths: Months = { 1: 'Approved', 2: 'Submitted', 3: 'Rejected', 4: 'Draft', 5: 'Draft', 6: 'Draft' };
+
+  it('AC-1: меню «Month: …» немає — смужка місяців, без постійної легенди; чип і клітинка вибраного місяця — одна палітра', async () => {
+    show(allMonths, { submit: draftOpen([Mar, Apr, May, Jun]) });
+    await approveButton('February 2026');
+
+    expect(screen.queryByTestId('document-month-picker')).toBeNull();
+    expect(screen.queryByTestId('document-month-legend')).toBeNull(); // легенда — popup на місяці, не постійний рядок
+    const pressed = screen.getByTestId('document-month-strip').querySelector('[aria-pressed="true"]');
+    expect(pressed?.getAttribute('data-action-month')).toBe(String(Feb));
+    expect(screen.getByTestId('document-head-status').getAttribute('data-cell')).toBe(pressed?.getAttribute('data-cell'));
+    expect(head()).toMatchObject({ month: 'February 2026', chip: 'Submitted' });
+    // Блок дій — сталої ширини (`docHead.css`), той самий вузол при перемиканні місяців.
+    const block = screen.getByTestId('document-actions');
+    expect(block.className).toContain('ecr-doc-actions--fixed');
+    const nextRow = screen.getByTestId('document-next-step');
+    await chooseMonth('June 2026');
+    await actionButton('document-submit', 'June 2026');
+    expect(screen.getByTestId('document-actions')).toBe(block);
+    expect(screen.getByTestId('document-next-step')).toBe(nextRow);
+  });
+
+  it('AC-2: погоджувач — Submitted: Approve + «Return for edits»; Approved: «Reopen for edits»; Draft/Returned без подання: напис', async () => {
+    // Погоджувач без права подання: ціль подання порожня.
+    show(allMonths, { submit: { targetPeriodKey: null, periods: [] } });
+
+    await approveButton('February 2026');
+    expect((await rejectButton('February 2026')).textContent).toBe('⟦workflow.reject⟧');
+    expect(head()).toMatchObject({ chip: 'Submitted', next: 'decide', idle: null });
+    expect(screen.getByTestId('document-next-step').getAttribute('data-next-kind')).toBe('decision');
+
+    await chooseMonth('January 2026');
+    expect((await reopenButton('January 2026')).textContent).toBe('⟦workflow.reopen⟧');
+    expect(head()).toMatchObject({ chip: 'Approved', next: 'approvedReopen', idle: null });
+    expect(screen.queryByTestId('document-approve')).toBeNull();
+
+    await chooseMonth('April 2026');
+    await waitFor(() => expect(head()).toMatchObject({ chip: 'Draft', next: 'waitOwnerDraft', idle: 'notSubmitted' }));
+    expect(screen.queryByTestId('document-submit')).toBeNull();
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
+
+    await chooseMonth('March 2026');
+    await waitFor(() => expect(head()).toMatchObject({ chip: 'Rejected', next: 'waitOwnerReturned', idle: 'waitingOwner' }));
+  });
+
+  it('AC-2: власник — Draft/Returned: Submit і «Next step»; Submitted: чекає погоджувача; Approved: нічого', async () => {
+    const ownerMonths: Months = {
+      1: { status: 'Approved' },
+      2: { status: 'Submitted' },
+      3: { status: 'Rejected' },
+      4: { status: 'Draft' },
+      5: { status: 'Draft' },
+      6: { status: 'Draft' },
+    };
+    show(ownerMonths, { user: Owner, submit: draftOpen([Mar, Apr, May, Jun]) });
+
+    // За замовчуванням — найстаріший, що чекає дії: березень (повернуто).
+    const submit = await actionButton('document-submit', 'March 2026');
+    expect(submit.textContent).toBe('⟦document.submit⟧');
+    expect(head()).toMatchObject({ chip: 'Rejected', next: 'resubmit', idle: null });
+    expect(screen.getByTestId('document-next-step').getAttribute('data-next-kind')).toBe('next');
+
+    await chooseMonth('April 2026');
+    await actionButton('document-submit', 'April 2026');
+    expect(head()).toMatchObject({ chip: 'Draft', next: 'submit' });
+
+    await chooseMonth('February 2026');
+    await waitFor(() => expect(head()).toMatchObject({ chip: 'Submitted', next: 'waitApprover', idle: 'waitingApprover' }));
+    expect(screen.queryByTestId('document-approve')).toBeNull();
+    expect(screen.queryByTestId('document-reject')).toBeNull();
+
+    await chooseMonth('January 2026');
+    await waitFor(() => expect(head()).toMatchObject({ chip: 'Approved', next: 'approved', idle: null }));
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
+  });
+
+  it('AC-3: «Submitted … by …» — лише з журналу переходів вибраного місяця; журналу немає — без імені й дати', async () => {
+    show(allMonths, {
+      submit: { targetPeriodKey: null, periods: [] },
+      history: {
+        [Feb]: [
+          { sheetCode: 'S1', sheetCopyId: null, action: 'Submit', fromState: 'Draft', toState: 'Submitted', at: '2026-03-02T10:00:00Z', byDisplayName: 'Ivan P.', reason: null },
+        ],
+      },
+    });
+    await approveButton('February 2026');
+    const facts = screen.getByTestId('document-facts');
+    await waitFor(() => expect(facts.textContent).toContain('name=Ivan P.'));
+    expect(facts.textContent).toContain('document.banner.submittedBy');
+    expect(facts.textContent).toContain('document.facts.changes');
+
+    // Чернетка — подання не було: факту «Submitted» немає, а не вигаданий.
+    await chooseMonth('April 2026');
+    await waitFor(() => expect(facts.textContent).not.toContain('document.banner.submitted'));
+    expect(facts.textContent).not.toContain('Ivan P.');
+
+    // Затверджений січень без журналу — «Approved» без «хто/коли».
+    await chooseMonth('January 2026');
+    await waitFor(() => expect(facts.textContent).toContain('⟦document.banner.approved⟧'));
+    expect(facts.textContent).not.toContain('approvedBy');
   });
 });

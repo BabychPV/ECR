@@ -104,10 +104,10 @@ public sealed class MethodologyReferenceFormsTests
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     public void Голе_ім_я_приймає_ЛИШЕ_імпортер()
     {
-        // Формула профільного модуля дослівно з корпусу: `FlareUnitMode` і
+        // Формула профільного модуля за зразком корпусу (назва місця вигадана): `FlareUnitMode` і
         // `Duration` без `@`, `@Category` і `@Total` — з ним.
         const string formula =
-            "if (FlareUnitMode = 1 && @Category = 'D Island - HP Flare', 0, "
+            "if (FlareUnitMode = 1 && @Category = 'Isle East - HP Flare', 0, "
             + "@Total * @Density / Duration)";
 
         var imported = Expr.Parse(formula, ExpressionDialect.Methodology, ExpressionParseMode.Import);

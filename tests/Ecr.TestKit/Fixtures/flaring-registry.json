@@ -1,0 +1,34 @@
+{
+  "_comment": "Fictional stream ids and AF names; column codes are the system ones (SgFlaringBinding). Fictional rows for the flaring registries (fx-flert-stream-ids). Real FLERT stream ids and AF names live outside git: ECR_FLERT_LEGACY_DIR/flaring-registry.json.",
+  "locations": [
+    { "code": "ONSHORE_HP", "afName": "North - HP Flare", "onshore": true, "typeReport": 300, "unit": "HP" },
+    { "code": "ONSHORE_LP", "afName": "North - LP Flare", "onshore": true, "typeReport": 300, "unit": "LP" },
+    { "code": "A_ISLAND_HP", "afName": "Isle West - HP Flare", "onshore": false, "typeReport": 301, "unit": "HP" },
+    { "code": "D_ISLAND_HP", "afName": "Isle East - HP Flare", "onshore": false, "typeReport": 302, "unit": "HP" },
+    { "code": "D_ISLAND_LP", "afName": "Isle East - LP Flare", "onshore": false, "typeReport": 302, "unit": "LP" }
+  ],
+  "caseSummer": "900 Summer",
+  "caseWinter": "900 Winter",
+  "slots": [
+    { "slot": 1, "streamId": 9001, "coef2024": 0.4285714, "coef2025": 0.4 },
+    { "slot": 2, "streamId": 9002, "coef2024": 0.4285714, "coef2025": 0.4 },
+    { "slot": 3, "streamId": 9003, "coef2024": 0.1428571, "coef2025": 0.2 }
+  ],
+  "pins": [
+    { "column": "14", "train": "Train 1", "streamId": 9110 },
+    { "column": "14", "train": "Train 2", "streamId": 9110 },
+    { "column": "412", "train": "Train 1", "streamId": 9111 },
+    { "column": "412", "train": "Train 2", "streamId": 9111 },
+    { "column": "415", "train": "Train 1", "streamId": 9112 },
+    { "column": "415", "train": "Train 2", "streamId": 9112 },
+    { "column": "416", "train": "Train 1", "streamId": 9113 },
+    { "column": "416", "train": "Train 2", "streamId": 9113 },
+    { "column": "417", "train": "Train 1", "streamId": 9120 },
+    { "column": "417", "train": "Train 2", "streamId": 9120 },
+    { "column": "453", "train": "Train 1", "streamId": 9114 },
+    { "column": "453", "train": "Train 2", "streamId": 9114 },
+    { "column": "481", "train": "Train 1", "streamId": 9121 },
+    { "column": "481", "train": "Train 2", "streamId": 9122 },
+    { "column": "CONT_ONSHORE", "train": "ALL", "streamId": 9130 }
+  ]
+}

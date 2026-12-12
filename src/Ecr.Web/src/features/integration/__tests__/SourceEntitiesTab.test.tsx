@@ -267,7 +267,10 @@ describe("Шухляда з'єднання: вкладка Entities", () => {
           code: 'Flare_01',
           displayName: 'Flare 01',
           entityPath: '\\\\AF\\ECR\\Plant\\Flare_01',
-          sourceKind: null,
+          kind: 'Element',
+          // PI-FLOW-A: «хто master» обирається у вікні; типово — External (як і серверне `null`).
+          sourceKind: 'External',
+          keyAttribute: null, // PI-FLOW-C2: ключ — лише для вʼюхи й шаблонів
         },
       },
     ]);

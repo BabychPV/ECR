@@ -97,11 +97,6 @@ const MethodologyScriptPageLoader = async () => ({
 });
 export const MethodologyScriptPage = lazy(MethodologyScriptPageLoader);
 
-const ExpressionsPageLoader = async () => ({
-  default: (await import('@/pages/admin/ExpressionsPage')).ExpressionsPage,
-});
-export const ExpressionsPage = lazy(ExpressionsPageLoader);
-
 const SecurityPageLoader = async () => ({ default: (await import('@/pages/admin/SecurityPage')).SecurityPage });
 export const SecurityPage = lazy(SecurityPageLoader);
 
@@ -164,6 +159,17 @@ const GasCompositionPageLoader = async () => ({
 });
 export const GasCompositionPage = lazy(GasCompositionPageLoader);
 
+const ExternalCalculationsPageLoader = async () => ({
+  default: (await import('@/pages/admin/ExternalCalculationsPage')).ExternalCalculationsPage,
+});
+export const ExternalCalculationsPage = lazy(ExternalCalculationsPageLoader);
+
+// ✎ integ-calc-pi-4: старий адрес — лише редирект; чанк мізерний, окремого prefetch не потребує.
+const FlaringRedirectLoader = async () => ({
+  default: (await import('@/pages/admin/FlaringPage')).FlaringPage,
+});
+export const FlaringPage = lazy(FlaringRedirectLoader);
+
 const ConsistencyIssuesPageLoader = async () => ({
   default: (await import('@/pages/admin/ConsistencyIssuesPage')).ConsistencyIssuesPage,
 });
@@ -213,7 +219,6 @@ const routeChunkLoaders: Partial<Record<string, () => Promise<unknown>>> = {
   [routes.adminMethodologies.id]: MethodologiesPageLoader,
   [routes.adminMethodologyVersions.id]: MethodologyVersionsPageLoader,
   [routes.adminMethodologyScript.id]: MethodologyScriptPageLoader,
-  [routes.adminExpressions.id]: ExpressionsPageLoader,
   [routes.adminSecurity.id]: SecurityPageLoader,
   [routes.projects.id]: ProjectsPageLoader,
   [routes.adminSources.id]: SourcesPageLoader,
@@ -227,6 +232,7 @@ const routeChunkLoaders: Partial<Record<string, () => Promise<unknown>>> = {
   [routes.adminReportDatasets.id]: ReportDatasetsPageLoader,
   [routes.adminReportDataset.id]: ReportDatasetEditorPageLoader,
   [routes.adminGasComposition.id]: GasCompositionPageLoader,
+  [routes.adminExternalCalculations.id]: ExternalCalculationsPageLoader,
   [routes.adminConsistency.id]: ConsistencyIssuesPageLoader,
   [routes.adminUiStrings.id]: UiStringsPageLoader,
   [routes.adminHealth.id]: HealthPageLoader,
@@ -278,19 +284,6 @@ const routeDataPrefetchers: Partial<Record<string, (queryClient: QueryClient) =>
     });
   },
   [routes.adminMethodologies.id]: (queryClient) => {
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.methodologies.list(),
-      queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),
-    });
-  },
-  // ⚠ `ExpressionsPage` сама вмикає лише ОДИН із двох запитів одразу
-  // (`enabled: dialect === 'Template' | 'Methodology'`) — але обидва ключі
-  // вже фабричні (`templates.list()`/`methodologies.list()`, ті самі, що й
-  // прогріті для `adminTemplates`/`adminMethodologies` вище), і прогріти
-  // обидва тут дешевше й безпечніше, ніж читати внутрішній стан сторінки
-  // (`dialect`) ззовні, аби вгадати, який саме буде активний.
-  [routes.adminExpressions.id]: (queryClient) => {
-    prefetchTemplatesList(queryClient);
     void queryClient.prefetchQuery({
       queryKey: queryKeys.methodologies.list(),
       queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),

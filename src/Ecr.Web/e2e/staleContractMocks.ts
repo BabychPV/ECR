@@ -73,11 +73,9 @@ export async function mockDocumentCard(page: Page, state: { stale: boolean }): P
  * закриває сторінку.
  */
 export async function mockCalcStatus(page: Page, stale: () => boolean): Promise<void> {
-  await page.route(new RegExp(`/api/v1/documents/${DocumentId}/calc-status\\?`), async (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    const periodKey = Number(new URL(route.request().url()).searchParams.get('periodKey') ?? PeriodKey);
+  const body = (periodKey: number): Record<string, unknown> => {
     const now = stale();
-    return fulfillJson(route, {
+    return {
       documentId: Number(DocumentId),
       periodKey,
       year: null,
@@ -88,6 +86,24 @@ export async function mockCalcStatus(page: Page, stale: () => boolean): Promise<
       activeJobs: [],
       calculatedAt: now ? null : '2026-10-08T09:00:00Z',
       lastFailure: null,
-    });
+    };
+  };
+  await page.route(new RegExp(`/api/v1/documents/${DocumentId}/calc-status\\?`), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const periodKey = Number(new URL(route.request().url()).searchParams.get('periodKey') ?? PeriodKey);
+    return fulfillJson(route, body(periodKey));
+  });
+  /*
+   * ✎ fx-e2e-b63 (ux-b48-rest #1110, AC-1): після збереження комірки окремого `GET calc-status` більше немає — стан чипа кладе
+   * відповідь `GET …/jobs/{id}/settle` (поле `calcStatus`). Тут та сама підмінена «правда», що й вище: інакше справжній сервер
+   * стенда (автоперерахунок уже відпрацював) затирав підмінене «застаріло», і банер не з'являвся (e2e 48753526676). Задача й решта
+   * відповіді — справжні; не-2xx (вигадана задача) — як є.
+   */
+  await page.route(new RegExp(`/api/v1/documents/${DocumentId}/jobs/[^/?]+/settle\\?`), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const settled = await realJson(route);
+    if (settled === null) return;
+    const periodKey = Number(new URL(route.request().url()).searchParams.get('periodKey') ?? PeriodKey);
+    return fulfillJson(route, { ...settled, calcStatus: body(periodKey) });
   });
 }

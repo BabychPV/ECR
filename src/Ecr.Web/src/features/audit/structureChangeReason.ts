@@ -92,6 +92,9 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('integrationAudit.sourceEventRemovalConfirmed', params);
     case 'integrationAudit.registryPolicyChanged':
       return t('integrationAudit.registryPolicyChanged', params);
+    // PI-FLOW-C2: атрибут бізнес-ключа сутності збору (`SetSourceEntityKeyAttributeHandler`).
+    case 'integrationAudit.keyAttributeChanged':
+      return t('integrationAudit.keyAttributeChanged', params);
     case 'integrationAudit.dataSourceCreated':
       return t('integrationAudit.dataSourceCreated', params);
     case 'integrationAudit.dataSourceChanged':

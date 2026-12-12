@@ -169,7 +169,15 @@ internal sealed class CalculationConsistencyChecks(
                 from result in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
                 where run.Status == CalculationRun.CurrentStatus
-                group result by new { result.CalculationRunId, run.ProjectId, result.DocumentId, result.PeriodKey, result.MethodologyVersionId }
+                      && result.DocumentId != null && run.ProjectId != null // ✎ integ-calc-subject: результати суб'єктів — не документні
+                group result by new
+                {
+                    result.CalculationRunId,
+                    ProjectId = run.ProjectId!.Value,
+                    DocumentId = result.DocumentId!.Value,
+                    result.PeriodKey,
+                    result.MethodologyVersionId,
+                }
                 into g
                 orderby g.Key.CalculationRunId, g.Key.MethodologyVersionId, g.Key.DocumentId
                 select new
@@ -348,7 +356,7 @@ internal sealed class CalculationConsistencyChecks(
                 ConsistencyCheckJob.FindingText(
                     IssueWithoutRunRule,
                     ("runId", o.RunId),
-                    ("documentId", o.DocumentId),
+                    ("documentId", (object?)o.DocumentId ?? "-"),
                     ("period", o.PeriodKey),
                     ("issues", o.Count)),
                 o.PeriodKey))
@@ -1001,10 +1009,10 @@ internal sealed class CalculationConsistencyChecks(
         var runs = await (
                 from r in db.CalculationRuns.AsNoTracking()
                 from p in db.Periods.AsNoTracking()
-                where r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null
+                where r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null && r.ProjectId != null
                       && p.ProjectId == r.ProjectId && p.PeriodKeyValue == r.PeriodKey
                 orderby r.Id
-                select new RunRow(r.Id, r.ProjectId, r.DocumentId, p.PeriodKeyValue, p.PeriodEnd))
+                select new RunRow(r.Id, r.ProjectId!.Value, r.DocumentId, p.PeriodKeyValue, p.PeriodEnd))
             .Take(MaxConfigRows)
             .ToListAsync(ct)
             .ConfigureAwait(false);

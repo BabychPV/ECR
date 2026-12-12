@@ -27,6 +27,7 @@ import {
   moveColumns,
   removeColumns,
   setMap,
+  sourceRefOf,
   unmappedCells,
   updateColumn,
   type CellRef,
@@ -37,7 +38,6 @@ import {
 } from '@/features/reportDatasets/draftModel';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
 import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
-import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
 
@@ -59,6 +59,12 @@ const PublishDatasetDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
 }));
 const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
+// Панель джерел (таймлайн, діалоги з'єднань) — окремим чанком: бюджет маршруту D-132.
+const SourcesPanel = lazy(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
+// PI-FLOW-B (D-600): «Показати ланцюг» — діалог за кліком, окремим чанком.
+const ColumnChainModal = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/ColumnChainModal')).ColumnChainModal,
+}));
 
 function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEditor; readonly onReload: () => void }): JSX.Element {
   const session = useSession();
@@ -71,6 +77,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const queryClient = useQueryClient();
   const [publishing, setPublishing] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
+  const [chainColumn, setChainColumn] = useState<string | null>(null);
   const publishedSpec = initial.publishedSpec ?? null;
   const publishedRevision = initial.publishedRevision ?? null;
   const { spec, change } = editor;
@@ -172,14 +179,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const moveMatrixColumn = useCallback((code: string, toIndex: number) => changeNow((current) => moveColumn(current, code, toIndex)), [changeNow]);
 
   const schemas = useQueries({
-    queries: spec.sources.map((source) =>
-      sourceColumnsQuery({
-        templateCode: source.templateCode,
-        sheetCode: source.sheetCode,
-        tableCode: source.tableCode,
-        shape: source.shape,
-      }),
-    ),
+    queries: spec.sources.map((source) => sourceColumnsQuery(sourceRefOf(source))),
   });
 
   const selectedColumn = editorCell === null ? undefined : spec.columns.find((column) => column.code === editorCell.column);
@@ -316,6 +316,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Title order={2} size="h4">
             {t('reportDatasets.editor.sources')}
           </Title>
+          <Suspense fallback={null}>
           <SourcesPanel
             datasetId={initial.datasetId}
             spec={spec}
@@ -334,6 +335,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               changeNow(() => next);
             }}
           />
+          </Suspense>
         </Stack>
       </Card>
 
@@ -392,6 +394,15 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}
+                    <Button
+                      size="xs"
+                      variant="default"
+                      title={t('piflow.chainButtonHint')}
+                      data-show-chain=""
+                      onClick={() => setChainColumn(selectedColumn.code)}
+                    >
+                      {t('piflow.chainButton')}
+                    </Button>
                   </Stack>
                 ) : (
                   <Text size="sm" c="dimmed">
@@ -406,6 +417,16 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
 
       <Suspense fallback={null}>
         {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
+      </Suspense>
+      <Suspense fallback={null}>
+        {chainColumn !== null && (
+          <ColumnChainModal
+            datasetId={initial.datasetId}
+            column={chainColumn}
+            dirty={editor.dirty}
+            onClose={() => setChainColumn(null)}
+          />
+        )}
       </Suspense>
 
       <Suspense fallback={null}>

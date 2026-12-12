@@ -2,6 +2,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/api/queryKeys';
 import { RecalculationPollMs, followRecalculation, isFollowedJob, settleRecalculation } from '../useCellPatch';
+import { calcStatusPollMs, jobSeenAfterSaveOf, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { lastSavedAtOf, noteSavedCells } from '@/features/documents/issues/savedEdits';
+import type { DocumentCalcStatus } from '@/features/documents/calcStatus/calcStatusModel';
 
 /**
  * N-1 (RC15): після правки на одному аркуші зрізи ІНШИХ таблиць документа (Rollup на «Contract») не
@@ -331,5 +334,137 @@ describe('P2-07: settledJobs обмежено', () => {
     // ⛔ Мутація: прибрати обрізання — `cap#0` досі в карті, повтор дає `false`.
     expect(settleRecalculation(client, 'cap#0', 77, 202609, 3)).toBe(true);
     expect(settleRecalculation(client, 'cap#299', 77, 202609, 3)).toBe(false);
+  });
+});
+
+describe('✎ perf phase 2: слідкувач правки чекає задачу на сервері (…/settle)', () => {
+  it('один запит …/settle замість опитування /jobs і окремого calc-status: стан розрахунку з відповіді — у кеші, без перезапиту', async () => {
+    const urls: string[] = [];
+    const calcStatus = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [{ jobId: 'm#1', state: 'Queued' }], staleMonths: [] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ job: { jobId: 'cell#1', state: 'Succeeded', writtenCount: 2, writtenPeriods: [202609] }, calcStatus }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const client = clientWithSlices();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    followRecalculation(client, 'cell#1', 31, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(stale(client, other)).toBe(true));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/api/v1/documents/31/jobs/cell%231/settle?periodKey=202609&waitMs=');
+    expect(client.getQueryData(['document', 31, 202609, 'calc-status'])).toEqual(calcStatus);
+    expect(invalidatedKeys(invalidate)).not.toContainEqual(['document', 31, 202609, 'calc-status']);
+  });
+
+  // ⛔ Мутаційний доказ: прибери виклик `markRecalcSeenAfterSave` у `settleJob` — чип ще 20 с опитує calc-status кожні 3 с.
+  it('після …/settle чип не чекає задачу правки: вікно «після збереження» закрито, calc-status не опитується', async () => {
+    const quiet = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [], staleMonths: [] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ job: { jobId: 'seen#1', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609] }, calcStatus: quiet }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    noteSavedCells(33, 900, 202609, [{ rowKey: 'r1', cells: [{ columnCode: 'C1' }] }]);
+    const savedAt = lastSavedAtOf(33);
+    const client = clientWithSlices();
+
+    followRecalculation(client, 'seen#1', 33, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(jobSeenAfterSaveOf(33)).toBe(savedAt));
+    expect(calcStatusPollMs(quiet as unknown as DocumentCalcStatus, false, savedAt, Date.now(), jobSeenAfterSaveOf(33))).toBe(false);
+  });
+
+  it('без settle — як раніше: GET /jobs/{id} і перечитати calc-status після кінця', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ state: 'Succeeded', writtenCount: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const client = clientWithSlices();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    followRecalculation(client, 'row#1', 32, 202609);
+
+    await vi.waitFor(() => expect(invalidatedKeys(invalidate)).toEqual(calcStatusOnly(32, 202609)));
+    expect(urls[0]).toContain('/api/v1/jobs/row%231');
+  });
+});
+
+describe('✎ огляд #1078: settle — відкладання в черзі, позначка лише свого збереження, порядок знімків', () => {
+  // ⛔ Мутація: повернути `if (settle && Date.now() - askedAt >= 1_000) continue;` (без `!lastQueued`) — другий запит одразу.
+  it('задача в черзі: наступний …/settle не раніше ніж за ~2 с, навіть якщо сервер чекав', async () => {
+    const realNow = Date.now.bind(Date);
+    let shift = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift);
+    const urls: string[] = [];
+    const calcStatus = { calculatedAt: null, resultsStale: false, activeJobs: [], staleMonths: [] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        shift += 1_500; // сервер «чекав» 1,5 с
+        return new Response(JSON.stringify({ job: { jobId: 'q#1', state: 'Queued', percent: 0 }, calcStatus }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    followRecalculation(clientWithSlices(), 'q#1', 35, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(urls).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(urls).toHaveLength(1);
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  // ⛔ Мутація: у `markRecalcSeenAfterSave` позначати `lastSavedAtOf(documentId)` без звірки — червоний.
+  it('задача СТАРШОГО збереження дочекалась — новіше збереження далі чекає свою задачу', async () => {
+    let release: (value: Response) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    noteSavedCells(36, 900, 202609, [{ rowKey: 'r1', cells: [{ columnCode: 'C1' }] }]);
+    followRecalculation(clientWithSlices(), 'old#1', 36, 202609, { settle: true });
+    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    noteSavedCells(36, 900, 202609, [{ rowKey: 'r2', cells: [{ columnCode: 'C1' }] }]);
+    const newer = lastSavedAtOf(36);
+    release(new Response(JSON.stringify({
+      job: { jobId: 'old#1', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609] },
+      calcStatus: { calculatedAt: null, resultsStale: false, activeJobs: [], staleMonths: [] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(jobSeenAfterSaveOf(36)).not.toBe(newer);
+  });
+
+  // ⛔ Мутація: прибрати `if (updatedAt > askedAt) return false;` — старіший знімок перезаписує новіший.
+  it('стан розрахунку з відповіді не перезаписує знімок, оновлений після старту запиту', () => {
+    const client = new QueryClient();
+    const older = { calculatedAt: null, resultsStale: true, activeJobs: [], staleMonths: [] } as unknown as DocumentCalcStatus;
+    const newer = { calculatedAt: '2099-01-01T00:00:00Z', resultsStale: false, activeJobs: [], staleMonths: [] } as unknown as DocumentCalcStatus;
+    const askedAt = Date.now() - 1_000;
+    client.setQueryData(['document', 37, 202609, 'calc-status'], newer);
+
+    expect(setCalcStatusIfNotNewer(client, 37, 202609, older, askedAt)).toBe(false);
+    expect(client.getQueryData(['document', 37, 202609, 'calc-status'])).toBe(newer);
+    expect(setCalcStatusIfNotNewer(client, 37, 202609, older, Date.now() + 1)).toBe(true);
   });
 });

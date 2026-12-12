@@ -13,6 +13,7 @@ import {
   type MethodologyDiffItem,
 } from '@/features/methodologies/versionDiff';
 import { t } from '@/shared/i18n';
+import '@/features/templates/versionDiff.css';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { toneFills, type StatusTone } from '@/shared/ui/StatusBadge';
 
@@ -44,7 +45,7 @@ export function VersionDiffModal({
       opened={target !== null}
       onClose={onClose}
       title={t('methodologies.compareTitle', { version: target?.versionNumber ?? '' })}
-      size="xl"
+      size="min(95vw, 1800px)"
     >
       {/* ⚠ `key`: база за замовчуванням рахується наново для кожної версії. */}
       {target !== null && (
@@ -126,14 +127,14 @@ function DiffResult({ items }: { items: readonly MethodologyDiffItem[] }): JSX.E
   const groups = groupDiff(items);
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" className="ecr-version-diff-scroll" data-testid="version-diff-scroll">
       {DiffKinds.filter((kind) => groups[kind].length > 0).map((kind) => (
         <section key={kind} aria-label={kindLabel(kind)} data-diff-kind={kind}>
           <Text fw={600} mb="xs">
             {kindLabel(kind)}
           </Text>
 
-          <Table striped withTableBorder>
+          <Table striped withTableBorder className="ecr-sticky-head">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('methodologies.code')}</Table.Th>

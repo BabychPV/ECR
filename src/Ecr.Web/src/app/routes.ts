@@ -491,21 +491,6 @@ export const routes = {
       crumb: { ancestorIds: ['admin-methodologies', 'admin-methodology-versions'] },
     },
   },
-  adminExpressions: {
-    id: 'admin-expressions',
-    path: '/admin/expressions',
-    // ⚠ A2: сторінка на старті читає перелік шаблонів і їх структуру
-    // (`ListTemplatesHandler`, право шаблонів), а редактор — склад мови
-    // (`GetExpressionMetadataHandler`, право розрахунків). Ролі `Viewer` і
-    // `Approver` мають лише друге й отримували 403.
-    handle: {
-      labelKey: 'nav.expressions',
-      permission: 'Calculation.View',
-      alsoRequires: ['Template.View'],
-      icon: 'expressions',
-    },
-    showInNav: true,
-  },
   adminUnits: {
     id: 'admin-units',
     path: '/admin/units',
@@ -545,6 +530,22 @@ export const routes = {
       permission: 'GasComposition.View',
       icon: 'gasComposition',
       descriptionKey: 'nav.gasComposition.description',
+      skeletonShape: 'table',
+    },
+    showInNav: true,
+  },
+  /**
+   * Зовнішні розрахунки (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7): потоки з зовнішнього джерела — налаштування,
+   * ланцюг стану, періоди. Колишній маршрут `/admin/flaring` — лише редирект сюди (`FlaringPage`).
+   */
+  adminExternalCalculations: {
+    id: 'admin-external-calculations',
+    path: '/admin/external-calculations',
+    handle: {
+      labelKey: 'nav.externalCalculations',
+      permission: 'Calculation.View',
+      icon: 'flaring',
+      descriptionKey: 'nav.externalCalculations.description',
       skeletonShape: 'table',
     },
     showInNav: true,
@@ -830,7 +831,7 @@ export const navRoutes: RouteEntry[] = routeList.filter((route) => route.showInN
 
 /** Група бічного меню (UI-12): підпис групи — ключ каталогу, пункти — у порядку показу. */
 export interface NavGroup {
-  readonly id: 'work' | 'configure' | 'access' | 'operate';
+  readonly id: 'work' | 'configure' | 'interfaces' | 'reports' | 'access' | 'operate';
   readonly labelKey: string;
   readonly routes: readonly RouteEntry[];
 }
@@ -860,17 +861,20 @@ export const navGroups: readonly NavGroup[] = [
       routes.adminRegistries,
       routes.adminPermits,
       routes.adminMethodologies,
-      routes.adminExpressions,
       routes.adminUnits,
       routes.adminGasComposition,
-      routes.adminSources,
       routes.adminDependencyGraph,
-      routes.adminMapping,
-      routes.adminReportDatasets,
-      routes.adminPipeline,
-      routes.adminPiData,
+      // ✎ integ-calc-pi-4: «Зовнішні розрахунки» (раніше «Факели») — у кінці групи.
+      routes.adminExternalCalculations,
     ],
   },
+  // ✎ людина 08.12: «Data pipeline, PI data і подібне це інтерфейси»; Report datasets — окрема група звітів.
+  {
+    id: 'interfaces',
+    labelKey: 'nav.group.interfaces',
+    routes: [routes.adminSources, routes.adminMapping, routes.adminPipeline, routes.adminPiData],
+  },
+  { id: 'reports', labelKey: 'nav.group.reports', routes: [routes.adminReportDatasets] },
   // ✎ людина 25.11: «my groups перенеси в секюріті бо не логічно» — My groups у Access після Security (маршрут /my-groups без змін).
   { id: 'access', labelKey: 'nav.group.access', routes: [routes.adminSecurity, routes.myGroups] },
   {

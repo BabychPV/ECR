@@ -131,6 +131,47 @@ test.describe('Меню, списки й шапка сторінки (integ-fx-u
       await page.keyboard.press('Escape');
     }
   });
+
+  // ✎ fx-live-fails-1210 (live 10.12): Roles у «Access» користувача — назви, не коди; Esc з введеним питає «Discard».
+  test('Access користувача: Roles — назви, Esc з введеним питає Discard; New methodology так само', async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+
+    for (const width of Widths) {
+      await page.setViewportSize({ width, height: 768 });
+      await page.goto('/admin/security?tab=users');
+      await page.getByRole('button', { name: /^Access · / }).first().click();
+      const dialog = page.getByRole('dialog', { name: /^Access/ });
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      const roles = dialog.getByRole('textbox', { name: /^Roles/ });
+      await expect(roles).toBeVisible({ timeout: 15_000 });
+      await roles.click();
+      await shot(page, 'fx-live-access-roles', width);
+      const options = page.getByRole('option');
+      await expect(options.first()).toBeVisible();
+      const labels = await options.allTextContents();
+      expect.soft(labels.filter((label) => /^[A-Z][a-z]+[A-Z]\w*$/.test(label.trim())), 'у списку ролей лишились коди').toEqual([]);
+      await page.keyboard.press('Escape');
+
+      await dialog.getByRole('textbox', { name: /^Email/ }).fill(`typed${String(width)}@example.test`);
+      await page.keyboard.press('Escape');
+      await expect(dialog.getByText('Discard unsaved changes?')).toBeVisible();
+      await shot(page, 'fx-live-access-discard', width);
+      await dialog.getByRole('button', { name: 'Discard' }).click();
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
+
+      await page.goto('/admin/methodologies');
+      await page.getByRole('button', { name: /^New methodology$/ }).first().click();
+      const create = page.getByRole('dialog', { name: /^New methodology/ });
+      await expect(create).toBeVisible({ timeout: 30_000 });
+      await create.getByRole('textbox', { name: /^Code/ }).fill('ESC_DRAFT');
+      await page.keyboard.press('Escape');
+      await expect(create.getByText('Discard unsaved changes?')).toBeVisible();
+      await shot(page, 'fx-live-methodology-discard', width);
+      await create.getByRole('button', { name: 'Discard' }).click();
+      await expect(create).toBeHidden({ timeout: 10_000 });
+    }
+  });
 });
 
 async function shot(page: Page, name: string, width: number): Promise<void> {

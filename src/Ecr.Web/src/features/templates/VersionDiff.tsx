@@ -9,6 +9,7 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { t } from '@/shared/i18n';
 import { changeClassLabel, diffKindLabel } from './enumLabels';
 import { versionLabel } from './versionLabel';
+import './versionDiff.css';
 
 type VersionSummary = TemplateVersionPage['items'][number];
 
@@ -106,7 +107,7 @@ export function VersionDiffDialog({
   useRestoreFocus(opened);
 
   return (
-    <Modal opened={opened} onClose={onClose} title={t('version.diff')} size="xl" returnFocus={false}>
+    <Modal opened={opened} onClose={onClose} title={t('version.diff')} size="min(95vw, 1800px)" returnFocus={false}>
       <Select
         label={t('version.diffOther')}
         description={t('version.diffOtherHint')}
@@ -153,6 +154,7 @@ export function VersionDiffDialog({
               </Alert>
             )}
 
+            <div className="ecr-version-diff-scroll" data-testid="version-diff-scroll">
             <Table striped withTableBorder mt="md" className="ecr-sticky-head">
               <Table.Thead>
                 <Table.Tr>
@@ -167,11 +169,19 @@ export function VersionDiffDialog({
                 {result.changes.map((change) => (
                   <Table.Tr key={`${change.elementPath}:${change.kind}`}>
                     <Table.Td>
-                      <Text size="xs">{change.elementPath}</Text>
+                      <Text size="xs" title={change.elementPath}>
+                        {change.elementPath}
+                      </Text>
                     </Table.Td>
                     <Table.Td>{diffKindLabel(change.kind)}</Table.Td>
                     <Table.Td>
-                      <Badge size="sm" color={classColor(change.changeClass)} variant="light">
+                      <Badge
+                        size="sm"
+                        miw="fit-content"
+                        color={classColor(change.changeClass)}
+                        variant="light"
+                        title={changeClassLabel(change.changeClass)}
+                      >
                         {changeClassLabel(change.changeClass)}
                       </Badge>
                     </Table.Td>
@@ -181,6 +191,7 @@ export function VersionDiffDialog({
                 ))}
               </Table.Tbody>
             </Table>
+            </div>
           </>
         )}
       </AsyncBoundary>

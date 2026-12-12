@@ -550,6 +550,58 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         return metadata;
     }
 
+    /// <summary>
+    /// ✎ integ-calc-subject (AC-6): прогін розрахунку без документа — старт, запис результатів (послідовність
+    /// <c>calc.CalculationResultSeq</c>, CHECK власника), перемикання актуальності під блокуванням періоду, погодження — під
+    /// службою без жодного нового гранту (нові об'єкти — лише таблиці <c>calc.CalcSubject*</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-6")]
+    public async Task Прогін_розрахунку_без_документа_проходить_під_службою()
+    {
+        int subjectId, versionId, unitId;
+        await using (var admin = database.AdminContext())
+        {
+            var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            unitId = await admin.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            var methodology = new Domain.Entities.Calculations.Methodology(EcrCode.Create("LP_" + tag), Name("lowpriv"));
+            admin.Methodologies.Add(methodology);
+            var source = new Domain.Entities.External.DataSource(
+                EcrCode.Create("LPS_" + tag), Name("src"), ExternalTransport.Sql, "sql://test", "secret-" + tag);
+            admin.DataSources.Add(source);
+            await admin.SaveChangesAsync();
+            var version = new Domain.Entities.Calculations.MethodologyVersion(
+                methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+            admin.MethodologyVersions.Add(version);
+            var subject = new Domain.Entities.Calculations.CalcSubject(
+                "LP_" + tag, "lowpriv", source.Id, "SELECT 1 AS EFID", "EFID", null, methodology.Id,
+                Domain.Entities.Calculations.CalcSubjectGrain.Event);
+            admin.CalcSubjects.Add(subject);
+            await admin.SaveChangesAsync();
+            (subjectId, versionId) = (subject.Id, version.Id);
+        }
+
+        await using (var db = database.LowPrivContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new FixedClock(Now)));
+            var runId = await store.StartRunAsync(subjectId, 202602, UserId, Now, CancellationToken.None);
+            var output = new CalculationOutput(0, "EF1", [new CalculationOutputValue(versionId, null, "Y", 1.5m, unitId)], []);
+            // ✎ fx-calc-subject-followups AC-7: відхилений рядок — рядок calc.CalculationIssue під обмеженим логіном.
+            Assert.Equal(
+                Application.Ports.CalcSubjectCompleteOutcome.Written,
+                await store.CompleteRunAsync(
+                    runId, subjectId, 202602, [output], 1, [new Application.Ports.CalcSubjectRejection("EF2", "row.V < 0", 2)], null, null, Now,
+                    CancellationToken.None));
+            Assert.Equal(1, await db.CalculationIssues.CountAsync(i => i.CalculationRunId == runId && i.CalcSubjectId == subjectId));
+            Assert.Equal(
+                Application.Ports.CalcSubjectApproveOutcome.Approved,
+                await store.ApproveAsync(subjectId, 202602, UserId, Now, CancellationToken.None));
+            Assert.Single(await store.ReadResultsAsync(subjectId, 202602, 10, CancellationToken.None));
+        }
+    }
+
     private static void SetId(object entity, int id) => typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });

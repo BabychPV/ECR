@@ -27,7 +27,7 @@ import {
  *
  * Запуск (стенд — `tools/e2e-stand.ps1`): `-Grep 'B80 N5'`.
  */
-const ReopenButton = /Return for edits|Reopen/i;
+const ReopenButton = /Reopen for edits|Reopen/i;
 
 test.describe('B80 N5: вплив повернення джерела на залежні документи', () => {
   test.skip(

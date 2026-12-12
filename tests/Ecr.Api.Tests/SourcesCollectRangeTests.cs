@@ -163,6 +163,8 @@ public sealed class SourcesCollectRangeTests
             preview: null!,
             create: null!,
             bindRegistry: null!,
-            registryPolicy: null!);
+            registryPolicy: null!,
+            keyAttribute: null!,
+            columns: null!);
     }
 }

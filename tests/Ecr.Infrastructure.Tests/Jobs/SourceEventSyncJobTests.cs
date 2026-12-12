@@ -1949,6 +1949,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
 
         public SourceEventQuery? LastQuery { get; private set; }
 
+        /// <summary>Відмова читання (напр. «вʼюхи немає», AC-9); <c>null</c> — відповідь віддається.</summary>
+        public Exception? Failure { get; set; }
+
         /// <summary>Відповіді за шаблоном; шаблону немає в словнику — <see cref="Result"/>.</summary>
         public Dictionary<string, SourceEventResult> ByTemplate { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1964,6 +1967,11 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
         {
             LastQuery = query;
+            if (Failure is not null)
+            {
+                return Task.FromException<SourceEventResult>(Failure);
+            }
+
             if (FailTemplates.Contains(query.Template))
             {
                 throw new InvalidOperationException($"template {query.Template} unavailable");

@@ -1,0 +1,15 @@
+# FICTIONAL example catalog for CI (not customer data): invented constants in the legacy AF_Constants layout name, category, value, start, end, MInfo separated by a tilde.
+Ex_MolarVolume~All~24.0~2024-01-01~2099-12-31~Flert
+Ex_COFactorHp~All~0.5~2024-01-01~2099-12-31~Flert
+Ex_COFactorLp~All~0.25~2024-01-01~2099-12-31~Flert
+Ex_FgSO2Factor~All~2~2024-01-01~2099-12-31~Flert
+Ex_FgCOPilot~All~0.75~2024-01-01~2099-12-31~Flert
+Ex_FgCO~All~0.5~2024-01-01~2024-12-31~Flert
+Ex_FgCO~All~0.625~2025-01-01~2099-12-31~Flert
+Ex_N2Density~All~1.25~2024-01-01~2099-12-31~Flert
+Ex_SO2Factor~North - HP Flare~1.5~2024-01-01~2024-12-31~Flert
+Ex_SO2Factor~North - HP Flare~1.75~2025-01-01~2099-12-31~Flert
+Ex_SO2Factor~North - LP Flare~1.25~2024-01-01~2024-12-31~Flert
+Ex_SO2Factor~North - LP Flare~1.5~2025-01-01~2099-12-31~Flert
+Ex_SO2Factor~South - LP Flare~2~2024-01-01~2024-12-31~Flert
+Ex_SO2Factor~South - LP Flare~2.25~2025-01-01~2099-12-31~Flert

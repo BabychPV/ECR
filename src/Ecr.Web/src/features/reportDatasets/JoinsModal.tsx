@@ -21,6 +21,7 @@ import {
   type DatasetSpec,
 } from './draftModel';
 import {
+  calcPermitJoinKeys,
   permitJoinKeys,
   permitTableOptions,
   targetCodeOptions,
@@ -115,6 +116,7 @@ function JoinCard({
   canCheck,
   readOnly,
   allowAsOf,
+  calc = false,
   onUpdate,
   onRemove,
 }: {
@@ -132,6 +134,8 @@ function JoinCard({
   readonly readOnly: boolean;
   /** «Факт за дозволом» уже бере дозвіл за датою — режим «на кінець місяця» там зайвий. */
   readonly allowAsOf: boolean;
+  /** Джерело «Зовнішній розрахунок»: немає шапки документа й інших таблиць документа, дозвіл — за `_PermitId` рядка. */
+  readonly calc?: boolean;
   readonly onUpdate: (patch: Partial<DatasetJoinSpec>) => void;
   readonly onRemove: () => void;
 }): JSX.Element {
@@ -183,13 +187,13 @@ function JoinCard({
             label={t('reportDatasets.joins.kind')}
             allowDeselect={false}
             readOnly={readOnly}
-            data={JoinKinds.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
+            data={JoinKinds.filter((kind) => !calc || kind !== 'TemplateTable').map((kind) => ({ value: kind, label: kindLabel(kind) }))}
             value={join.kind}
             onChange={(value) => {
               const kind = JoinKinds.find((item) => item === value) ?? 'PermitHeader';
               // Інша вʼюха — інші колонки: стара ціль і ключі до неї вже ні до чого.
               // Дозвіл одразу отримує ключ за правилом застосунку (рядок, інакше шапка); його можна змінити.
-              onUpdate({ kind, target: {}, keys: permitJoinKeys(kind, permitKeys, HEADER_JOIN_ALIAS) });
+              onUpdate({ kind, target: {}, keys: calc ? calcPermitJoinKeys(kind) : permitJoinKeys(kind, permitKeys, HEADER_JOIN_ALIAS) });
             }}
           />
           <Autocomplete
@@ -399,6 +403,7 @@ export function JoinsModal({
 }): JSX.Element {
   const joins = joinsOf(spec, ordinal);
   const templateCode = spec.sources[ordinal - 1]?.templateCode ?? '';
+  const calc = spec.sources[ordinal - 1]?.shape === 'CalcSubject';
 
   return (
     <Modal opened={opened} onClose={onClose} title={t('reportDatasets.joins.title', { source: sourceTitle(spec, ordinal) })} size="xl">
@@ -419,7 +424,8 @@ export function JoinsModal({
             templateCode={templateCode}
             sourceColumns={sourceColumns}
             permitKeys={permitKeys}
-            allowAsOf={spec.sources[ordinal - 1]?.shape !== 'PermitFact'}
+            allowAsOf={spec.sources[ordinal - 1]?.shape !== 'PermitFact' && !calc}
+            calc={calc}
             canCheck={canCheck}
             readOnly={readOnly}
             onUpdate={(patch) => onChange(updateJoin(spec, ordinal, index, patch))}
@@ -438,7 +444,7 @@ export function JoinsModal({
                     alias: nextJoinAlias(joins),
                     kind: 'PermitHeader',
                     target: {},
-                    keys: permitJoinKeys('PermitHeader', permitKeys, HEADER_JOIN_ALIAS),
+                    keys: calc ? calcPermitJoinKeys('PermitHeader') : permitJoinKeys('PermitHeader', permitKeys, HEADER_JOIN_ALIAS),
                   }),
                 )
               }

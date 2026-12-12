@@ -99,16 +99,32 @@ public sealed class CreateSourceEntityHandler(
 
         // ⚠ Перевірка ДО запису, а не спіймане порушення UQ_SourceEntity:
         // інакше відмова доїхала б як збій бази, а не як «такий код уже є».
-        if (await sources.SourceEntityCodeExistsAsync(dataSource.Id, code, ct).ConfigureAwait(false))
+        var entityKind = command.Kind ?? InferKind(code);
+        if (!Enum.IsDefined(entityKind) || entityKind == SourceEntityKind.Unclassified)
         {
-            throw CodeTaken(dataSource.Code, code);
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                "Невідомий вид сутності збору.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.sourceEntityInvalid", ["maxCode"] = MaxCodeLength, ["maxText"] = MaxTextLength });
         }
 
-        var path = Blank(command.EntityPath);
+        foreach (var taken in DuplicateKindsOf(entityKind))
+        {
+            if (await sources.FindSourceEntityIdAsync(dataSource.Id, taken, code, ct).ConfigureAwait(false) is not null)
+            {
+                throw CodeTaken(dataSource.Code, code);
+            }
+        }
+
+        var owner = await ResolveOwnerAsync(dataSource, entityKind, code, ct).ConfigureAwait(false);
+
+        // ⚠ Спершу нормалізація, потім перевірка бази AF: токен навігації каталогу — не шлях.
+        var path = NormalizePath(command.EntityPath);
         await RequirePathOfSourceAsync(dataSource, path, ct).ConfigureAwait(false);
 
-        var entity = new SourceEntity(dataSource.Id, code, kind);
+        var entity = new SourceEntity(dataSource.Id, code, kind, entityKind, owner);
         entity.Describe(Blank(command.DisplayName), path);
+        entity.SetKeyAttribute(command.KeyAttribute);
 
         // ФВ-12.10: заведення сутності збору лишає слід у журналі структурних змін (в одній транзакції).
         SourceEntity? created = null;
@@ -144,6 +160,87 @@ public sealed class CreateSourceEntityHandler(
             });
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Шлях сутності для запису: порожній — <c>null</c>; той, що починається з <c>?</c>, — теж <c>null</c>
+    /// (L-рев'ю #1092).
+    /// </summary>
+    /// <param name="value">Шлях із позиції каталогу.</param>
+    /// <remarks>
+    /// ⛔ <c>?template=…</c>, <c>?element=…</c> — токени навігації каталогу (позиція шаблону чи атрибута без шляху AF),
+    /// а не шлях: <c>?</c> заборонений в іменах AF, тож справжній шлях із нього не починається. Записаний як
+    /// <c>EntityPath</c>, такий токен збір читав би як адресу точки.
+    /// </remarks>
+    public static string? NormalizePath(string? value)
+    {
+        var path = Blank(value);
+
+        return path is not null && path.StartsWith('?') ? null : path;
+    }
+
+    /// <summary>
+    /// Види, у яких той самий код означає дубль нової сутності: для видів, що збирають точки за кодом
+    /// (<c>Element</c>, <c>Attribute</c>), — обидва, бо старий рядок <c>Element</c> з кодом <c>x|y</c> і новий
+    /// <c>Attribute</c> <c>x|y</c> (вид за кодом, <see cref="InferKind"/>) збирали б ту саму точку двічі
+    /// (L-рев'ю #1092); для решти — лише власний вид (<c>UQ_SourceEntity</c> = DataSourceId, Kind, Code).
+    /// </summary>
+    /// <param name="kind">Вид нової сутності.</param>
+    /// <remarks>
+    /// Атрибут шаблону (<c>TemplateAttribute</c>) лишається з перевіркою власного виду: його код
+    /// <c>шаблон|атрибут</c> розгортається на елементи шаблону й іменує не ту точку, що <c>елемент|атрибут</c>.
+    /// </remarks>
+    public static IReadOnlyList<SourceEntityKind> DuplicateKindsOf(SourceEntityKind kind)
+        => kind is SourceEntityKind.Element or SourceEntityKind.Attribute
+            ? [SourceEntityKind.Element, SourceEntityKind.Attribute]
+            : [kind];
+
+    /// <summary>Вид за кодом, коли клієнт його не передав: <c>елемент|атрибут</c> — атрибут елемента, інакше — елемент.</summary>
+    /// <param name="code">Код сутності.</param>
+    public static SourceEntityKind InferKind(string code)
+        => code.Contains('|', StringComparison.Ordinal) ? SourceEntityKind.Attribute : SourceEntityKind.Element;
+
+    /// <summary>
+    /// Власник нової сутності (DESIGN-PI-FLOW §1, Q2 «атрибут сам собі не належить»): атрибут шаблону — шаблон
+    /// елементів, атрибут шаблону подій — шаблон подій (обидва обов'язкові, інакше <c>422 sourceEntityOwnerMissing</c>);
+    /// атрибут елемента — елемент, якщо його заведено (необов'язково); решта — без власника.
+    /// </summary>
+    private async Task<int?> ResolveOwnerAsync(DataSource dataSource, SourceEntityKind kind, string code, CancellationToken ct)
+    {
+        SourceEntityKind? ownerKind = kind switch
+        {
+            SourceEntityKind.TemplateAttribute => SourceEntityKind.ElementTemplate,
+            SourceEntityKind.EventTemplateAttribute => SourceEntityKind.EventTemplate,
+            SourceEntityKind.Attribute => SourceEntityKind.Element,
+            _ => null,
+        };
+        var required = kind is SourceEntityKind.TemplateAttribute or SourceEntityKind.EventTemplateAttribute;
+
+        if (ownerKind is null)
+        {
+            return null;
+        }
+
+        var bar = code.IndexOf('|', StringComparison.Ordinal);
+        var ownerCode = bar > 0 ? code[..bar] : string.Empty;
+        var ownerId = ownerCode.Length == 0
+            ? null
+            : await sources.FindSourceEntityIdAsync(dataSource.Id, ownerKind.Value, ownerCode, ct).ConfigureAwait(false);
+
+        if (ownerId is null && required)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Спершу заведіть власника «{ownerCode}» ({ownerKind}) у з'єднанні «{dataSource.Code}»: атрибут сам собі не належить.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.sourceEntityOwnerMissing",
+                    ["owner"] = ownerCode,
+                    ["dataSource"] = dataSource.Code,
+                });
+        }
+
+        return ownerId;
+    }
 
     /// <summary>
     /// База AF шляху — <c>\\сервер\база</c>; <c>null</c> — шлях не AF (SQL-джерело, відносний шлях) або коротший
@@ -363,12 +460,16 @@ public sealed class BindSourceEntityRegistryHandler(
 /// <param name="DisplayName">Підпис із каталогу.</param>
 /// <param name="EntityPath">Шлях в ієрархії джерела.</param>
 /// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>, як у схемі.</param>
+/// <param name="Kind">Вид сутності (<c>D-597</c>); <c>null</c> — за кодом (<see cref="CreateSourceEntityHandler.InferKind"/>).</param>
+/// <param name="KeyAttribute">PI-FLOW-C2 (AC-8): атрибут бізнес-ключа; <c>null</c> — зіставлення за <c>ID</c>.</param>
 public sealed record CreateSourceEntityCommand(
     int DataSourceId,
     string? Code,
     string? DisplayName,
     string? EntityPath,
-    RegistrySourceKind? SourceKind);
+    RegistrySourceKind? SourceKind,
+    SourceEntityKind? Kind = null,
+    string? KeyAttribute = null);
 
 /// <summary>Сутність збору у відповіді на заведення чи прив'язку.</summary>
 /// <param name="Id">Ідентифікатор <c>ext.SourceEntity</c>.</param>
@@ -383,6 +484,12 @@ public sealed record CreateSourceEntityCommand(
 /// <param name="ValidFromAttribute">Атрибут початку чинності; <c>null</c> — не синхронізується.</param>
 /// <param name="ValidToAttribute">Атрибут кінця чинності; <c>null</c> — не синхронізується.</param>
 /// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
+/// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
+/// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа (AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
+/// <param name="ReadMethod">Спосіб читання (integ-pi-source-wizard); <c>null</c> — наявні рядки, як раніше.</param>
+/// <param name="SourceSql">Власний запит (лише спосіб <c>Sql</c>).</param>
+/// <param name="Columns">Обрані колонки з ролями; <c>null</c> — набір не задано.</param>
 public sealed record SourceEntityDto(
     int Id,
     int DataSourceId,
@@ -395,7 +502,13 @@ public sealed record SourceEntityDto(
     RegistryMissingPolicy OnMissingInSource,
     string? ValidFromAttribute,
     string? ValidToAttribute,
-    bool ValidToInclusive)
+    bool ValidToInclusive,
+    SourceEntityKind Kind = SourceEntityKind.Element,
+    int? OwnerEntityId = null,
+    string? KeyAttribute = null,
+    SourceReadMethod? ReadMethod = null,
+    string? SourceSql = null,
+    IReadOnlyList<SourceEntityColumnDto>? Columns = null)
 {
     /// <summary>DTO з сутності.</summary>
     /// <param name="entity">Сутність.</param>
@@ -406,6 +519,18 @@ public sealed record SourceEntityDto(
         return new(
             entity.Id, entity.DataSourceId, entity.Code, entity.DisplayName, entity.EntityPath,
             entity.SourceKind, entity.RegistryDefId, entity.IsActive,
-            entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive);
+            entity.OnMissingInSource, entity.ValidFromAttribute, entity.ValidToAttribute, entity.ValidToInclusive,
+            entity.Kind, entity.OwnerEntityId, entity.KeyAttribute,
+            entity.ReadMethod, entity.SourceSql,
+            entity.Columns.Count == 0
+                ? null
+                : [.. entity.Columns.OrderBy(c => c.Ordinal).Select(c => new SourceEntityColumnDto(c.ColumnName, c.Role, c.EcrName, c.DataType))]);
     }
 }
+
+/// <summary>Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).</summary>
+/// <param name="ColumnName">Ім'я колонки в джерелі.</param>
+/// <param name="Role">Роль.</param>
+/// <param name="EcrName">Назва в ECR.</param>
+/// <param name="DataType">Тип із метаданих; <c>null</c> — невідомий.</param>
+public sealed record SourceEntityColumnDto(string ColumnName, SourceColumnRole Role, string EcrName, string? DataType = null);

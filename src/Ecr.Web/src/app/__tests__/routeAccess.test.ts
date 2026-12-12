@@ -77,16 +77,6 @@ describe('canAccessRoute — «… І кожне з alsoRequires» (A2)', () => 
   it('alsoRequires без permission нічого не зачиняє', () => {
     expect(canAccessRoute(meWith([]), { labelKey: 'x', alsoRequires: ['B.View'] })).toBe(true);
   });
-
-  // ⛔ Права ролей — з `09-seed.sql`: `Viewer` і `Approver` мають
-  // `Calculation.View`, але не `Template.View`, а сторінка виразів на старті
-  // читає перелік шаблонів — сервер відповідав їм 403, хоч пункт був у меню.
-  it('реєстр: /admin/expressions — Calculation.View І Template.View', () => {
-    expect(canAccessRoute(meWith(['Calculation.View', 'Document.View']), routes.adminExpressions.handle)).toBe(false);
-    expect(missingRoutePermission(meWith(['Calculation.View']), routes.adminExpressions.handle)).toBe('Template.View');
-    expect(canAccessRoute(meWith(['Calculation.View', 'Template.View']), routes.adminExpressions.handle)).toBe(true);
-    expect(canAccessRoute(meWith(['Template.View']), routes.adminExpressions.handle)).toBe(false);
-  });
 });
 
 describe('canAccessRoute — Permits (PM-06b)', () => {

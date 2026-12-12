@@ -292,7 +292,7 @@ field_path     = string ;          (* 'COMPONENT.MW' — сегменти чер
 стоять в одній формулі — отже в чинній системі `@` необов'язковий:
 
 ```
-if (FlareUnitMode = 1 && @Category = 'D Island - HP Flare', 0,
+if (FlareUnitMode = 1 && @Category = 'Isle East - HP Flare', 0,
     @Total * @Density / Duration)
 ```
 

@@ -102,6 +102,40 @@ public interface IExternalDataSource
                 ["transport"] = Transport.ToString(),
             }));
 
+    /// <summary>
+    /// PI-FLOW-C (DESIGN §1a): атрибут шаблону <c>шаблон|атрибут</c> → адреси збору <c>елемент|атрибут</c> для кожного
+    /// елемента шаблону.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Типова реалізація повертає вхід без змін: транспорт без шаблонів (PI Web API, SQL) читає адресу як є.
+    /// </remarks>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<string>> ExpandTemplateAttributeAsync(
+        int dataSourceId, string templateAttribute, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>([templateAttribute]);
+
+    /// <summary>
+    /// PI-FLOW-C2 (D-597, AC-7): рядки «елемент = рядок, атрибути = колонки» (поточні значення) з вʼюхи
+    /// (<see cref="SourceEntityKind.TemplateView"/>) або із запиту за шаблоном (<see cref="SourceEntityKind.ElementTemplate"/>)
+    /// — для синку довідника замість пари <see cref="DiscoverElementsAsync"/> + <see cref="ReadCurrentAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>null</c> — транспорт рядків для цього виду не дає, і синк іде наявним шляхом (перелік елементів + поточні
+    /// значення). ⚠ Типова реалізація — <c>null</c>: PI Web API і SQL поводяться як до C2.
+    /// </remarks>
+    /// <param name="query">Вид, ім'я вʼюхи чи шаблону, атрибути.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<SourceRowsResult?> ReadEntityRowsAsync(SourceRowsQuery query, CancellationToken ct)
+        => Task.FromResult<SourceRowsResult?>(null);
+
+    /// <summary>
+    /// PI-FLOW-C2 (AC-9): ключ відмови адаптера «вʼюхи немає в джерелі» (параметр <c>view</c>) — шаблон зник з AF
+    /// після переходу (ER-I-02). Синк ловить її, пише подію покриття і завершує задачу відмовою: нічого не видаляє.
+    /// </summary>
+    public const string ViewMissingKey = "err.ECR-INT-0422.sourceViewMissing";
+
     /// <summary>Ім'я виду запиту «перелік елементів» у деталях відмови.</summary>
     public const string ElementListQueryKind = "ElementList";
 
@@ -190,6 +224,10 @@ public sealed record SourceEventAttributeRef(string Name, SourceEventAttributeSc
 /// <param name="ToUtc">Кінець вікна, виключно; UTC.</param>
 /// <param name="Attributes">Які атрибути лишити; порожній список — усі, що повернуло джерело.</param>
 /// <param name="MaxEvents">Стеля подій; є ще подія понад неї — <see cref="SourceEventResult.Truncated"/>.</param>
+/// <param name="EntityKind">
+/// PI-FLOW-C2: вид сутності — <see cref="SourceEntityKind.TemplateView"/> читається з вʼюхи <paramref name="Template"/>,
+/// <see cref="SourceEntityKind.EventTemplate"/> без налаштованого запиту подій — запитом за шаблоном; <c>null</c> — як до C2.
+/// </param>
 public sealed record SourceEventQuery(
     int DataSourceId,
     int SourceEntityId,
@@ -197,7 +235,8 @@ public sealed record SourceEventQuery(
     DateTime FromUtc,
     DateTime ToUtc,
     IReadOnlyList<SourceEventAttributeRef> Attributes,
-    int MaxEvents = SourceEventQuery.DefaultMaxEvents)
+    int MaxEvents = SourceEventQuery.DefaultMaxEvents,
+    SourceEntityKind? EntityKind = null)
 {
     /// <summary>Типова стеля подій на запит (§4.7.2).</summary>
     public const int DefaultMaxEvents = 2_000;
@@ -295,6 +334,29 @@ public sealed record SourceElementsResult(IReadOnlyList<SourceElement> Elements,
 /// <c>null</c> — джерело його не дає. Читає завантаження дерева НАЕ за шаблоном (людина 03.11); синк довідників його не бере.
 /// </param>
 public sealed record SourceElement(string ExternalId, string Name, string? Path, string ReadAddress, string? TemplateName = null);
+
+/// <summary>PI-FLOW-C2: запит рядків вʼюхи чи шаблону елементів (<see cref="IExternalDataSource.ReadEntityRowsAsync"/>).</summary>
+/// <param name="DataSourceId">Джерело.</param>
+/// <param name="Kind">Вид сутності: вʼюха чи шаблон елементів.</param>
+/// <param name="Name">Ім'я вʼюхи чи шаблону (код сутності).</param>
+/// <param name="Attributes">Атрибути (колонки), які потрібні; для запиту за шаблоном — обов'язкові.</param>
+public sealed record SourceRowsQuery(
+    int DataSourceId,
+    SourceEntityKind Kind,
+    string Name,
+    IReadOnlyList<string> Attributes);
+
+/// <summary>Рядок вʼюхи / запиту за шаблоном: елемент і значення його атрибутів.</summary>
+/// <param name="Id"><c>ID</c> елемента AF; порожній — рядок без ключа.</param>
+/// <param name="Name">Ім'я елемента.</param>
+/// <param name="Values">Значення за іменем атрибута (колонки); число — <see cref="decimal"/>, інше — текст.</param>
+public sealed record SourceRow(string? Id, string? Name, IReadOnlyDictionary<string, object?> Values);
+
+/// <summary>Прочитані рядки.</summary>
+/// <param name="Rows">Рядки в порядку джерела.</param>
+/// <param name="IsComplete">Не обрізано стелею і кожен рядок має <c>ID</c> — можна судити про зникнення (D-187).</param>
+/// <param name="Rejections">Рядки відмови (напр. змаплений атрибут, якого немає серед колонок); <c>null</c> — немає.</param>
+public sealed record SourceRowsResult(IReadOnlyList<SourceRow> Rows, bool IsComplete, IReadOnlyList<string>? Rejections = null);
 
 /// <summary>Шлях, поточне значення якого не прочитано.</summary>
 /// <param name="SourcePath">Шлях атрибута.</param>
@@ -419,13 +481,72 @@ public sealed record WindowResult(
 /// Для атрибута — GUID елемента, якому він належить. <c>null</c> — джерело його не дає
 /// (SQL-джерело, перевизначений запит каталогу без колонки <c>ElementId</c>).
 /// </param>
+/// <param name="Kind">
+/// PI-FLOW-A: вид позиції ієрархічного каталогу (<see cref="SourceCatalogKinds"/>); <c>null</c> — старий
+/// плаский каталог, де вид виводиться з <paramref name="DataType"/> (<c>Element</c> чи атрибут).
+/// </param>
 public sealed record SourceEntityDescriptor(
     string Code,
     string? DisplayName,
     string? EntityPath,
     string? SourceUnitSymbol,
     string? DataType,
-    string? ExternalId = null);
+    string? ExternalId = null,
+    string? Kind = null);
+
+/// <summary>
+/// PI-FLOW-A: види позицій каталогу джерела (Q1 людини 09.12: «атрибут — сутність; шаблон — сутність;
+/// вʼюха на основі шаблону — теж сутність; івентфрейм і його шаблон також окремі сутності»).
+/// </summary>
+/// <remarks>
+/// ⚠ Рядки, а не enum: вони йдуть у контракт <c>SourceCatalogItem.Kind</c> як є, і клієнт гілкується саме за ними.
+/// </remarks>
+public static class SourceCatalogKinds
+{
+    /// <summary>Шаблон елементів AF; «Open» → його елементи й атрибути шаблону.</summary>
+    public const string ElementTemplate = "ElementTemplate";
+
+    /// <summary>Атрибут шаблону елементів — «за шаблоном», не ходить сам (Q2): підпис завжди <c>шаблон › атрибут</c>.</summary>
+    public const string TemplateAttribute = "TemplateAttribute";
+
+    /// <summary>Вʼюха PI SQL Client над шаблоном (<c>[Master].[Category].[…]</c>).</summary>
+    public const string TemplateView = "TemplateView";
+
+    /// <summary>Шаблон event frames.</summary>
+    public const string EventTemplate = "EventTemplate";
+
+    /// <summary>
+    /// ✎ integ-pi-source-wizard: таблична функція RTQP схеми <c>[Master].[Category]</c> (з параметрами); листок каталогу.
+    /// </summary>
+    public const string TableFunction = "TableFunction";
+
+    /// <summary>Елемент AF (екземпляр шаблону).</summary>
+    public const string Element = "Element";
+
+    /// <summary>Атрибут конкретного елемента: адреса збору <c>елемент|атрибут</c>.</summary>
+    public const string Attribute = "Attribute";
+
+    /// <summary>
+    /// Позначка «рівень обрізано»: останній рядок рівня, коли рядків більше, ніж каталог показує. Підпис — скільки
+    /// показано; шляху немає (не відкривається й не обирається) — клієнт пише «список обрізано, уточніть пошук».
+    /// </summary>
+    public const string Truncated = "Truncated";
+
+    /// <summary>Код позиції <see cref="Truncated"/>: <c>?</c> заборонений в іменах AF, тож з іменем не збігається.</summary>
+    public const string TruncatedCode = "?truncated";
+
+    /// <summary>Порядок видів на рівні каталогу: спершу шаблони, потім вʼюхи, події, елементи, атрибути.</summary>
+    public static int Rank(string? kind) => kind switch
+    {
+        ElementTemplate => 0,
+        TemplateView => 1,
+        TableFunction => 1,
+        EventTemplate => 2,
+        TemplateAttribute => 3,
+        Element => 4,
+        _ => 5,
+    };
+}
 
 /// <summary>Запит на читання діапазону з джерела.</summary>
 /// <remarks>

@@ -210,7 +210,17 @@ public sealed class RegistrySyncJob(
         var links = await LinksAsync(dataSource.Id, registryDefId, ct).ConfigureAwait(false);
 
         string[] extra = validity is null ? [] : [.. new[] { validity.FromAttribute, validity.ToAttribute }.OfType<string>()];
-        var snapshot = await SnapshotAsync(adapter, dataSource.Id, entity, mappings, extra, links.Count > 0, ct).ConfigureAwait(false);
+        Snapshot snapshot;
+        try
+        {
+            snapshot = await SnapshotAsync(adapter, dataSource.Id, entity, mappings, extra, links.Count > 0, ct).ConfigureAwait(false);
+        }
+        catch (BusinessRuleException failure) when (SourceViewMissingEvent.IsViewMissing(failure, out var view))
+        {
+            // PI-FLOW-C2 (AC-9): вʼюхи немає в PI — подія покриття й відмова задачі; записи довідника не чіпаються.
+            await SourceViewMissingEvent.RecordAsync(db, clock, entity.Id, view, ct).ConfigureAwait(false);
+            throw;
+        }
 
         var entries = await EntriesAsync(links, mappings, ct).ConfigureAwait(false);
 
@@ -891,6 +901,32 @@ public sealed class RegistrySyncJob(
         // шляху адресується своїм кодом.
         var root = entity.EntityPath ?? entity.Code;
 
+        // ⚠ Атрибути дат (D-212 PR-7) читаються тим самим запитом, що й змаплені: неприйнятий шлях
+        // робить знімок неповним так само. PI-FLOW-C2 (AC-8): атрибут ключа — теж.
+        var attributes = mappings
+            .Select(m => m.SourceAttribute)
+            .Concat(validityAttributes)
+            .Concat(entity.KeyAttribute is { } keyAttribute ? new[] { keyAttribute } : Array.Empty<string>())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        // PI-FLOW-C2 (AC-7): вʼюха Element/wide чи запит за шаблоном — рядок = елемент, колонки = атрибути.
+        // null — транспорт рядків для цього виду не дає, далі наявний шлях (перелік + поточні значення).
+        var rows = await adapter
+            .ReadEntityRowsAsync(new SourceRowsQuery(dataSourceId, entity.Kind, entity.Code, attributes), ct)
+            .ConfigureAwait(false);
+        if (rows is not null)
+        {
+            var fromRows = RegistrySyncRows.Snapshot(
+                rows.Rows.Select(r => (r, (string?)null)),
+                rows.IsComplete && (rows.Rows.Count > 0 || !hasLinks),
+                entity.KeyAttribute);
+            return new Snapshot(
+                fromRows.Elements,
+                fromRows.Complete && rows.Rejections is not { Count: > 0 },
+                [.. (rows.Rejections ?? []).Concat(fromRows.Rejections).Select(Truncate)]);
+        }
+
         var listed = await adapter.DiscoverElementsAsync(dataSourceId, root, ct).ConfigureAwait(false);
         var complete = listed.IsComplete && (listed.Elements.Count > 0 || !hasLinks);
 
@@ -920,14 +956,6 @@ public sealed class RegistrySyncJob(
                 complete = false;
             }
         }
-
-        // ⚠ Атрибути дат (D-212 PR-7) читаються тим самим запитом, що й змаплені: неприйнятий шлях
-        // робить знімок неповним так само.
-        var attributes = mappings
-            .Select(m => m.SourceAttribute)
-            .Concat(validityAttributes)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
 
         // Шлях атрибута → (елемент, атрибут).
         var addresses = new Dictionary<string, (string ExternalId, string Attribute)>(StringComparer.OrdinalIgnoreCase);
@@ -994,6 +1022,24 @@ public sealed class RegistrySyncJob(
                 rejections.Add(Truncate(
                     $"element={element}; path={failure.SourcePath}; error={failure.ErrorCode}; messageKey={failure.MessageKey}"));
             }
+        }
+
+        // PI-FLOW-C2 (AC-8): ключ зіставлення — значення атрибута ключа замість GUID.
+        if (entity.KeyAttribute is not null)
+        {
+            var keyed = RegistrySyncRows.Snapshot(
+                elements.Values.Select(e => (
+                    new SourceRow(
+                        e.ExternalId,
+                        e.Name,
+                        values.TryGetValue(e.ExternalId, out var byAttribute)
+                            ? byAttribute
+                            : new Dictionary<string, object?>(StringComparer.Ordinal)),
+                    e.Path)),
+                complete,
+                entity.KeyAttribute);
+            rejections.AddRange(keyed.Rejections.Select(Truncate));
+            return new Snapshot(keyed.Elements, keyed.Complete, rejections);
         }
 
         // ⚠ Ім'я елемента — назва (і в Manual — код) автоствореного запису (D-212 Q4).

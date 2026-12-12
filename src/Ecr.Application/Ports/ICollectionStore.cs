@@ -24,6 +24,12 @@ public interface ICollectionStore
     /// <summary>Сутність джерела; <c>null</c>, якщо її немає або вона вимкнена.</summary>
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
+    /// <summary>
+    /// PI-FLOW-C2 самоогляд: чи вже є записи, зіставлені за ключем цієї сутності, — зовнішні ключі записів
+    /// прив'язаного довідника в її з'єднанні або зв'язки подій її мапінгів подій.
+    /// </summary>
+    public Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct);
+
     /// <summary>Джерело — воно визначає транспорт. Вибір транспорту це налаштування, не гілка коду (ФВ-11.2).</summary>
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct);
 
@@ -241,10 +247,11 @@ public interface ICollectionStore
     public Task<IReadOnlyList<SourceEntityStatus>> ListSourceEntitiesAsync(CancellationToken ct);
 
     /// <summary>
-    /// У з'єднання вже є сутність збору з цим кодом — активна чи вимкнена
-    /// (унікальний індекс <c>UQ_SourceEntity</c> не дивиться на <c>IsActive</c>).
+    /// Сутність збору цього виду з цим кодом у з'єднанні — активна чи вимкнена
+    /// (унікальний індекс <c>UQ_SourceEntity</c> — <c>(DataSourceId, Kind, Code)</c>, без <c>IsActive</c>, D-597).
     /// </summary>
-    public Task<bool> SourceEntityCodeExistsAsync(int dataSourceId, string code, CancellationToken ct);
+    /// <returns>Ідентифікатор; <c>null</c> — такої немає.</returns>
+    public Task<int?> FindSourceEntityIdAsync(int dataSourceId, SourceEntityKind kind, string code, CancellationToken ct);
 
     /// <summary>Заводить сутність збору (<c>ФВ-13.11</c>) і повертає її з присвоєним <c>Id</c>.</summary>
     public Task<SourceEntity> AddSourceEntityAsync(SourceEntity entity, CancellationToken ct);
@@ -275,6 +282,14 @@ public interface ICollectionStore
     /// на поле довідника перевіряє обидва (<c>ФВ-8.11</c>).
     /// </remarks>
     public Task<int?> FindRegistryFieldOwnerAsync(int registryFieldDefId, CancellationToken ct);
+
+    /// <summary>
+    /// Усі сутності збору з'єднання (активні й вимкнені) — ВІДСТЕЖУВАНІ, для перекласифікації (DESIGN-PI-FLOW §1, AC-R).
+    /// </summary>
+    public Task<IReadOnlyList<SourceEntity>> ListSourceEntitiesForReclassifyAsync(int dataSourceId, CancellationToken ct);
+
+    /// <summary>Сутності з'єднання, на які посилається <c>ext.SourceEventMap</c> (шаблони подій, AC-R).</summary>
+    public Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct);
 }
 
 /// <summary>Сутність збору разом зі станом останнього прогону.</summary>
@@ -293,6 +308,9 @@ public interface ICollectionStore
 /// <param name="ValidToAttribute">Атрибут кінця чинності; <c>null</c> — не синхронізується.</param>
 /// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
 /// <param name="RegistryDefId">Довідник, до якого прив'язана сутність; <c>null</c> — не прив'язана.</param>
+/// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
+/// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
+/// <param name="KeyAttribute">Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
 /// <remarks>
 /// ⚠ Чотири поля політики синку — обов'язкові: <c>PUT …/registry/policy</c> —
 /// повна заміна, і форма мусить стартувати з ЧИННОЇ політики, а не з типової
@@ -313,7 +331,10 @@ public sealed record SourceEntityStatus(
     string? ValidFromAttribute,
     string? ValidToAttribute,
     bool ValidToInclusive,
-    int? RegistryDefId = null);
+    int? RegistryDefId = null,
+    SourceEntityKind Kind = SourceEntityKind.Element,
+    int? OwnerEntityId = null,
+    string? KeyAttribute = null);
 
 /// <summary>Що джерело вже віддало за одним полем мапінгу (<c>BE-27</c>).</summary>
 /// <param name="Points">Скільки точок у <c>ext.RawDataPoint</c>.</param>

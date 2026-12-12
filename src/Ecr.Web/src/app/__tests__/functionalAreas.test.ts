@@ -34,7 +34,7 @@ const areas: readonly (readonly [number, string, readonly string[]])[] = [
   [7, "Редактор зв'язків таблиць", ['/admin/templates/1/versions/2/relations']],
   [8, 'Конфігуратор джерел', ['/admin/sources']],
   [9, 'Редактор конвеєра', ['/admin/pipeline']],
-  [10, 'Редактор виразів', ['/admin/expressions']],
+  [10, 'Редактор виразів', ['/admin/templates/1/versions/2']],
   [11, "Правила прив'язки", ['/admin/mapping']],
   [12, 'Періоди і матриця доступу', ['/projects']],
   [13, 'Розклад збору', ['/admin/sources']],

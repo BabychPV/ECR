@@ -198,7 +198,9 @@ Api й воркер на **одному** хості — різні ролі й 
 | `PiSqlClient:EventQueryTimeoutSeconds` | 300 | `D-464`: тайм-аут команди читання подій (Event Frames, `EventQuery`), с; від 1; кожна з трьох спроб (найгірша сторінка — до ~15 хв). Синк подій перечитує ВЕСЬ відкритий (річний) період одним запитом на шаблон, тож 60 с тегів йому замало. З'єднання ODBC — з оренди в усіх читаннях адаптера (одне на задачу; після відмови закривається) |
 | `PiSqlClient:EventQueryChunk` | `None` | `D-464`: `Month` — синк подій читає вікно помісячно (календарні місяці UTC, кожен — свій запит і своя стеля сторінок); події через межу місяця й незакриті зливаються за ідентифікатором; видалення зниклих — лише якщо прочитано повністю ВСІ місяці. Вмикати, коли рік не вміщається в стелю сторінок чи в тайм-аут. `None` — один запит на вікно |
 | `Collection:MaxEventPages` | 10 | `D-464`: скільки сторінок по 2 000 подій дочитувати за одне читання шаблону (за шматок, якщо `EventQueryChunk = Month`); від 1. Понад стелю — подія журналу покриття `coverageEvents.eventsTruncatedCap` (стеля і як її підняти), пізніші події не синхронізуються, видалення зниклих вимкнено — підніміть ключ або ввімкніть `Month`. Вікно синку — від найранішого відкритого періоду, у якому документ мапінгу має таблицю; вікно понад 400 діб — попередження в журналі сервера (закрийте забутий період). Поданий/затверджений аркуш — одна зведена подія на період; після повернення / відкликання / перевідкриття аркуша й відкриття періоду синк подій ставиться одразу. Масове видалення понад ліміт підтверджується у вкладці «Події з PI» («Підтвердити видалення», журнал змін) |
+| `PiSqlClient:TimestampZone` | `ClientLocal` | шкала часу драйвера PI SQL Client. `ClientLocal` — драйвер віддає й приймає час у місцевому поясі **машини, де працює служба** (виміряно на живому AF: добові події 00:00 часу об'єкта UTC+5 приходили 21:00 на клієнті UTC+2 і 22:00 у літній час); адаптер переводить кожну мітку в UTC і кожну межу запиту з UTC у цей пояс, з переходами на літній час. `Utc` — без переведення (лише якщо служба працює в поясі UTC або драйвер налаштовано віддавати UTC). Зміна — без перезбирання, після перезапуску служби |
 | `PiSqlClient:CommandTimeoutSeconds` | 60 | `D-462`: тайм-аут однієї команди ODBC (кожної спроби з трьох), с; від 1. З'єднання ODBC одне на задачу збору. `SecondaryEndpoint` джерела вмикається сам при відмові з'єднання з основною адресою (не при відмові облікових даних) — у журналі сервера попередження «до кінця прогону джерело обслуговує ЗАПАСНА адреса» |
+| `Sources:TestTimeoutSeconds` | 90 | Дедлайн перевірки з'єднання з джерелом (кнопка «Проверить подключение» на картці й у формі), с; від 1 до 90 (клієнт перериває запит через 90 + 15 с). За дедлайном перевірка відповідає «джерело не відповіло за N с» і знімає замок перевірки, навіть якщо драйвер (PI SQL Client на обірваному сокеті) ще висить; повисле з'єднання ODBC закривається, а не повертається в оренду. У журналі безпеки подія `DataSourceConnectionTested` — з `ok` і `timedOut`, без причини (дефект 2026-12-09 source-test-hang) |
 | `Sql:CatalogQuery` / `Sql:ValueQuery` | немає (вбудовані) | те саме для SQL-джерела |
 | `Sql:<код джерела>:CompositionQuery` | немає (діє `Flert:Sync:CompositionQuery`) | `D-476`: перекриття запиту знімка складу газу FLERT для разового імпорту (п. 4.3) змінною `ECR_Secrets__Sql__FLERT__CompositionQuery`. Без неї діє несекретний `Flert:Sync:CompositionQuery` з appsettings (`EXEC dbo.usp_GetAllStreamDataFlattened;`) |
 | `Integration:AfTimeZoneId` | (порожньо = UTC) | ✎ 2026-09-30, D-212 PR-7: пояс, у якому AF віддає дати дії записів довідника без поясу (Windows або IANA, напр. `Asia/Atyrau`). Діє лише для синку темпорального довідника з атрибутами дат у політиці. Невідомий пояс зупиняє старт з ім'ям ключа. ⚠ Пояс серверів AF замовника — відкрите питання PI-адміністратору |
@@ -459,6 +461,7 @@ IF @@ROWCOUNT = 0
 | `PiSqlClient:CommandTimeoutSeconds` | ні | — | Ціле число, не менше 1. |
 | `PiSqlClient:EventQueryChunk` | ні | — | Одне з: None, Month. |
 | `PiSqlClient:EventQueryTimeoutSeconds` | ні | — | Ціле число, не менше 1. |
+| `PiSqlClient:TimestampZone` | ні | — | Одне з: ClientLocal, Utc. |
 | `PiWebApi:AllowedHosts` | ні | `[]` | Значення на старті не перевіряється. |
 | `PiWebApi:AllowInsecureHttp` | ні | `false` | `true` або `false`. |
 | `Registries:ExportMaxRows` | ні | `50000` | Ціле число, не менше 1. |
@@ -502,6 +505,7 @@ IF @@ROWCOUNT = 0
 | `Security:RateLimit:ValidatePermitPerMinute` | ні | `100` | Ціле число, не менше 1. |
 | `Security:RateLimit:WindowsLoginPermitPerMinute` | ні | `600` | Ціле число, не менше 1. PERF-07 |
 | `Smtp:AllowedPorts` | ні | `[]` | Формат перевіряється на старті (див. текст відмови служби). |
+| `Sources:TestTimeoutSeconds` | ні | `90` | Ціле число, не менше 1. Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang). |
 | `Startup:WarmDocumentOpen` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
@@ -1000,6 +1004,21 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 Цього досить: процедура і її шість таблиць (`FlaringStream`, `FlaringStreamType`, `FlaringStreamGasComposition` і три
 `…_History`) належать `dbo`, тож ланцюжок власності дає читання без `SELECT` на таблиці. Після імпорту логін можна
 вимкнути — FLERT більше не читається.
+
+**Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —
+таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша — `flert-provision … --legacy-db <база>`). Логіну джерела
+потрібен `SELECT` саме на ці три таблиці (те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
+тоді логін для них не вимикається:
+
+```sql
+USE [ECR];   -- база старої системи з AF_Flarings*
+CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+```
+
+Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
 
 **Результат** — `itg.MaintenanceRun` з кодом `flert-composition-sync` (останній прогін видно на сторінці), `DetailsJson`:
 `added`/`updated`/`unchanged` по довідниках, `issues` (перші 50):
@@ -3150,7 +3169,7 @@ powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrDev -View
 
 ⚠ Через DENY на стовпці члени `ecr_viewer` отримають відмову на `SELECT * FROM sec.[User]` — перелічуйте стовпці явно (без `PasswordHash`, `SecurityStamp`; висновок із семантики column-DENY SQL Server, тестом не перевірено). Зашифровані секрети каналів сповіщень і пароль SMTP роль читає лише як шифротекст: ключі Data Protection їй закриті.
 
-**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
+**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
 
 <!-- generated:grants -->
 ```sql
@@ -3181,8 +3200,10 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];
+GRANT SELECT ON OBJECT::rpt.fn_PermitWindows TO [<SERVICE_ACCOUNT>];
 DENY INSERT, UPDATE, DELETE ON SCHEMA::arc TO [<SERVICE_ACCOUNT>];
 ```
 <!-- /generated:grants -->

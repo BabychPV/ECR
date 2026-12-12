@@ -178,6 +178,32 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Expressions.ValidateExpressionHandler::HandleAsync",
             ]),
         (
+            "Calculation.View",
+            "integ-calc-subject: розрахунок без документа (факели FLERT) не належить проєкту — суб'єкт і його періоди "
+            + "живуть поза doc.Project; роль з областю перегляду не дає (безпечний бік).",
+            [
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListPeriodsAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ResultsAsync",
+                // ✎ integ-flert-ui: вивантаження «Flaring» (rpt.v_FlaringResults) — той самий суб'єкт поза doc.Project.
+                "Ecr.Application.Calculations.Subjects.ExportCalcSubjectResultsHandler::HandleAsync",
+                // ✎ integ-calc-pi-1: конфігурація потоку PI, стан синку і ланцюг — потік один на багато проєктів
+                // (calc.CalcSubjectProject), сам проєкту не належить.
+                "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::GetAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::PipelineAsync",
+                "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::SyncStateAsync",
+            ]),
+        (
+            "Calculation.Recalculate",
+            "integ-calc-subject: прогін розрахунку без документа — проєкту немає (суб'єкт поза doc.Project); роль з "
+            + "областю права не дає.",
+            ["Ecr.Application.Calculations.Subjects.CalcSubjectService::StartRunAsync"]),
+        (
+            "Document.ApproveAny",
+            "integ-calc-subject: погодження періоду розрахунку без документа — проєкту немає; лише глобальна роль "
+            + "погоджувача (безпечний бік).",
+            ["Ecr.Application.Calculations.Subjects.CalcSubjectService::ApproveAsync"]),
+        (
             "Project.Manage",
             "Створення проєкту (і клон — це створення нового), політики періодів спільні для всіх "
             + "проєктів: дія поза будь-яким наявним проєктом, роль з областю її не дає.",

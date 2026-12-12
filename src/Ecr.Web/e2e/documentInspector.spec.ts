@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { asWire, slicePathOf, sliceBody } from './sliceWire';
 
 /**
  * Перша комірка ДАНИХ сітки: прокручуваний в'юпорт (`rgCol`), не закріплена зона. Закріплена зліва (`colPinStart`) колонка
@@ -144,17 +145,18 @@ const ReadOnlyCell = 'revo-grid [data-cell-state="readOnly"]';
 async function openWithWaterLock(page: Page, { orphan = true }: { orphan?: boolean } = {}): Promise<{ key: string }> {
   let target: number | null = null;
   let firstRowKey = '';
-  await page.route(new RegExp(`/api/v1/documents/${DocumentId}/tables/(\\d+)$`), async (route) => {
+  await page.route(slicePathOf(DocumentId), async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
-    const body = (await response.json()) as {
+    const raw: unknown = await response.json();
+    const body = sliceBody<{
       tableInstanceId: number;
       columns: { code: string }[];
       rows: { rowKey: string; label: string | null; isOrphaned: boolean }[];
       cellPermissions: Record<string, string>;
-    };
+    }>(raw);
     if (target === null && body.rows.length > 0 && body.columns.length > 0) target = body.tableInstanceId;
-    if (body.tableInstanceId !== target) return route.fulfill({ response, json: body });
+    if (body.tableInstanceId !== target) return route.fulfill({ response, json: asWire(raw, body as unknown as Parameters<typeof asWire>[1]) });
 
     const [first, second] = body.rows;
     if (first !== undefined && orphan) {
@@ -167,7 +169,7 @@ async function openWithWaterLock(page: Page, { orphan = true }: { orphan?: boole
       for (const column of body.columns) body.cellPermissions[`${row.rowKey}:${column.code}`] = 'PeriodClosed';
     }
 
-    return route.fulfill({ response, json: body });
+    return route.fulfill({ response, json: asWire(raw, body as unknown as Parameters<typeof asWire>[1]) });
   });
 
   await signIn(page);
@@ -305,6 +307,28 @@ test.describe('Water lock (UAT 08.11)', () => {
     const state = page.getByTestId('document-save-state');
     await expect(state).toHaveAttribute('data-row-attention', /^[1-9]\d*$/);
     await expect(state).toContainText(/\d+ rows? needs? attention/);
+  });
+
+  // ✎ doc-header-1366-4 (AC-4, слово людини 08.12): колонка назв рядків розширюється мишею/клавіатурою й пам'ятає ширину після перезавантаження.
+  test('row-name column: keyboard grip and double-click widen it and the width survives a reload', async ({ page }) => {
+    test.slow();
+    await openWithWaterLock(page);
+    const headerCell = page.locator('revo-grid revogr-header .rgHeaderCell[aria-colindex="1"]').first();
+    const widthOf = async (): Promise<number> => Math.round((await headerCell.boundingBox())?.width ?? 0);
+    const grip = page.locator('[data-rowlabel-grip]').first();
+    await expect(grip).toBeVisible({ timeout: 30_000 });
+    const before = await widthOf();
+    await grip.focus();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowRight');
+    await expect.poll(widthOf, { timeout: 10_000 }).toBeGreaterThanOrEqual(before + 48);
+    const stepped = await widthOf();
+    await grip.dblclick({ force: true });
+    await expect.poll(widthOf, { timeout: 10_000 }).not.toBe(stepped);
+    const fitted = await widthOf();
+    expect(fitted, 'авто-підгонка не менша за типову ширину').toBeGreaterThanOrEqual(before);
+    await page.waitForTimeout(1_000);
+    await openWithWaterLock(page);
+    await expect.poll(widthOf, { timeout: 15_000 }).toBe(fitted);
   });
 });
 

@@ -1,0 +1,263 @@
+// src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs
+using System.Globalization;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Errors;
+
+namespace Ecr.Application.Calculations.Subjects;
+
+/// <summary>
+/// Розрахунки без документа (суб'єкти, DESIGN-pi-composition-methodology §4): перелік, періоди, запуск прогону задачею,
+/// погодження періоду.
+/// </summary>
+/// <remarks>
+/// Права (рішення агента L1, нових прав і сіду прав немає): читання — <see cref="ViewPermission"/>, прогін —
+/// <see cref="RunPermission"/>, погодження — <see cref="ApprovePermission"/>.
+/// </remarks>
+public sealed class CalcSubjectService(
+    ICalcSubjectStore store,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IBackgroundJobScheduler jobs,
+    IClock clock)
+{
+    /// <summary>Право перегляду.</summary>
+    public const string ViewPermission = "Calculation.View";
+
+    /// <summary>Право запуску прогону.</summary>
+    public const string RunPermission = "Calculation.Recalculate";
+
+    /// <summary>Право погодження періоду.</summary>
+    public const string ApprovePermission = "Document.ApproveAny";
+
+    /// <summary>Ключ: період ще не пораховано — погоджувати нічого.</summary>
+    public const string NotCalculatedKey = "err.ECR-CALC-0409.calcSubjectNotCalculated";
+
+    /// <summary>
+    /// ✎ огляд #1100 №3: склад газу змінився після прогону — період уже в черзі на перерахунок; погодити зараз означало б
+    /// заморозити числа на старому складі.
+    /// </summary>
+    public const string CompositionStaleKey = "err.ECR-CALC-0409.calcSubjectCompositionStale";
+
+    /// <summary>✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік <c>X_PI</c> не погоджується — він лише для звірки.</summary>
+    public const string ShadowNotApprovableKey = "err.ECR-CALC-0409.calcSubjectShadowNotApprovable";
+
+    /// <summary>Стеля рядків результатів у відповіді.</summary>
+    public const int MaxResultRows = 5_000;
+
+    /// <summary>Ціль злиття постановок прогону: <c>calc-subject:{id}:{periodKey}</c>.</summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    public static string TargetKey(int subjectId, int periodKey)
+        => string.Create(CultureInfo.InvariantCulture, $"calc-subject:{subjectId}:{periodKey}");
+
+    /// <summary>Перелік суб'єктів.</summary>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectListDto> ListAsync(CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
+        var subjects = await store.ListAsync(ct).ConfigureAwait(false);
+        return new CalcSubjectListDto(
+            [.. subjects.OrderBy(s => s.Code, StringComparer.Ordinal).Select(Dto)],
+            PermissionCheck.IsGranted(profile, RunPermission),
+            PermissionCheck.IsGranted(profile, ApprovePermission));
+    }
+
+    /// <summary>Періоди суб'єкта.</summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<CalcSubjectPeriodDto>> ListPeriodsAsync(int subjectId, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
+        _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        var periods = await store.ListPeriodsAsync(subjectId, ct).ConfigureAwait(false);
+        var stamps = periods.Count == 0
+            ? new Dictionary<int, string>()
+            : await store.CompositionStampsAsync(subjectId, [.. periods.Select(p => p.PeriodKey)], ct).ConfigureAwait(false);
+        return [.. periods.Select(p => Dto(p, stamps.GetValueOrDefault(p.PeriodKey)))];
+    }
+
+    /// <summary>Результати актуального прогону за період (до <see cref="MaxResultRows"/>).</summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectResultsDto> ResultsAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
+        _ = RunCalcSubjectHandler.Bounds(periodKey);
+        _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        var rows = await store.ReadResultsAsync(subjectId, periodKey, MaxResultRows + 1, ct).ConfigureAwait(false);
+        return new CalcSubjectResultsDto(
+            [.. rows.Take(MaxResultRows).Select(r => new CalcSubjectResultDto(r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.MethodologyVersionId) { UnitCode = r.UnitCode })],
+            rows.Count > MaxResultRows);
+    }
+
+    /// <summary>Ставить прогін суб'єкта за період задачею; повертає її Id.</summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="BusinessRuleException">Період погоджено (409) або ключ періоду неправильний (422).</exception>
+    public async Task<string> StartRunAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, RunPermission, ct).ConfigureAwait(false);
+        _ = RunCalcSubjectHandler.Bounds(periodKey);
+        var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Approved })
+        {
+            throw RunCalcSubjectHandler.Approved(subject, periodKey);
+        }
+
+        return await jobs
+            .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+                TargetKey(subjectId, periodKey), new CalcSubjectRunRequest(subjectId, periodKey, profile.UserId), ct, profile.UserId)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Погоджує період: після цього результати незмінні (B69).</summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="BusinessRuleException">Не пораховано або вже погоджено (409).</exception>
+    public async Task<CalcSubjectPeriodDto> ApproveAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ApprovePermission, ct).ConfigureAwait(false);
+        _ = RunCalcSubjectHandler.Bounds(periodKey);
+        var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        if (subject.IsShadow)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Розрахунок {subject.Code} — тіньовий потік PI для звірки паритету: його періоди не погоджуються.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = ShadowNotApprovableKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
+        if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Open } open
+            && IsStale(open, stamp))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Склад газу періоду {periodKey} розрахунку {subject.Code} змінився після прогону: спершу перерахунок, потім погодження.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = CompositionStaleKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var outcome = await store.ApproveAsync(subjectId, periodKey, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
+        switch (outcome)
+        {
+            case CalcSubjectApproveOutcome.AlreadyApproved:
+                throw RunCalcSubjectHandler.Approved(subject, periodKey);
+            case CalcSubjectApproveOutcome.NotCalculated:
+                throw new BusinessRuleException(
+                    ErrorCodes.MethodologyConflict,
+                    $"Період {periodKey} розрахунку {subject.Code} ще не пораховано: погоджувати нічого.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = NotCalculatedKey,
+                        ["code"] = subject.Code,
+                        ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    });
+        }
+
+        var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
+        return Dto(period, stamp);
+    }
+
+    private static CalcSubjectDto Dto(CalcSubjectInfo s)
+        => new(s.Id, s.Code, s.Name, s.DataSourceCode, s.MethodologyId, s.MethodologyCode, s.Grain.ToString(), s.IsActive);
+
+    /// <summary>Стан періоду; <c>CompositionChanged</c> — пораховано на іншому складі, ніж поточний (AC-4).</summary>
+    private static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string? currentStamp)
+        => new(p.PeriodKey, p.Status.ToString(), p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt)
+        {
+            CompositionChanged = IsStale(p, currentStamp),
+        };
+
+    /// <summary>
+    /// Пораховано на іншому складі, ніж поточний. ✎ огляд #1100 №1: штамп <c>NULL</c> (прогін до штампів) — склад невідомий,
+    /// не «змінився»: прохід поставить йому вихідний штамп. ✎ fx-calc-subject-recalc-triggers: так само штамп старого формату.
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-subject-approve-trigger: той самий вердикт, що в проході (<see cref="CalcSubjectInputStamp.Compare"/>): штамп
+    /// попереднього формату з тими самими значеннями — не «змінився»; джерело місяця затвердили після прогону — змінився.
+    /// </remarks>
+    private static bool IsStale(CalcSubjectPeriodInfo p, string? currentStamp)
+        => p.LastRunId is not null && currentStamp is not null
+           && CalcSubjectInputStamp.Compare(p.CompositionStamp, currentStamp) == CalcSubjectStampVerdict.Stale;
+}
+
+/// <summary>Маркер задачі прогону суб'єкта розрахунку.</summary>
+public interface ICalcSubjectRunJob : IBackgroundJob;
+
+/// <summary>Завдання задачі прогону.</summary>
+/// <param name="SubjectId">Суб'єкт.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="UserId">Хто запустив; <c>null</c> — автоматично.</param>
+public sealed record CalcSubjectRunRequest(int SubjectId, int PeriodKey, int? UserId = null);
+
+/// <summary>Перелік суб'єктів і права поточного користувача.</summary>
+/// <param name="Items">Суб'єкти.</param>
+/// <param name="CanRun">Може запускати прогін.</param>
+/// <param name="CanApprove">Може погоджувати період.</param>
+public sealed record CalcSubjectListDto(IReadOnlyList<CalcSubjectDto> Items, bool CanRun, bool CanApprove);
+
+/// <summary>Суб'єкт розрахунку.</summary>
+/// <param name="Id">Id.</param>
+/// <param name="Code">Код.</param>
+/// <param name="Name">Назва.</param>
+/// <param name="DataSourceCode">Джерело.</param>
+/// <param name="MethodologyId">Методологія; ✎ calc-pi-2b <c>null</c> — довідковий потік (без розрахунку).</param>
+/// <param name="MethodologyCode">Код методології; порожньо — немає.</param>
+/// <param name="Grain">Зернистість: Event, Day, Month.</param>
+/// <param name="IsActive">Активний.</param>
+public sealed record CalcSubjectDto(
+    int Id, string Code, string Name, string DataSourceCode, int? MethodologyId, string MethodologyCode, string Grain, bool IsActive);
+
+/// <summary>Стан суб'єкта за період.</summary>
+/// <param name="PeriodKey">Період РРРРММ.</param>
+/// <param name="Status">Open або Approved.</param>
+/// <param name="LastRunId">Останній прогін.</param>
+/// <param name="SourceRows">Рядків джерела.</param>
+/// <param name="ResultRows">Результатів.</param>
+/// <param name="CalculatedAt">Коли пораховано.</param>
+/// <param name="ApprovedAt">Коли погоджено.</param>
+public sealed record CalcSubjectPeriodDto(
+    int PeriodKey, string Status, long? LastRunId, int SourceRows, int ResultRows, DateTime? CalculatedAt, DateTime? ApprovedAt)
+{
+    /// <summary>
+    /// ✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,
+    /// погоджений лишається як є (екран: «склад змінено після погодження»).
+    /// </summary>
+    public bool CompositionChanged { get; init; }
+}
+
+/// <summary>Результати актуального прогону.</summary>
+/// <param name="Items">Рядки.</param>
+/// <param name="Truncated">Є ще рядки понад стелю.</param>
+public sealed record CalcSubjectResultsDto(IReadOnlyList<CalcSubjectResultDto> Items, bool Truncated);
+
+/// <summary>Один результат.</summary>
+/// <param name="SourceRowKey">Ключ рядка джерела.</param>
+/// <param name="OutputCode">Вихід.</param>
+/// <param name="Value">Значення.</param>
+/// <param name="UnitId">Одиниця.</param>
+/// <param name="MethodologyVersionId">Версія методології.</param>
+public sealed record CalcSubjectResultDto(string? SourceRowKey, string OutputCode, decimal Value, int UnitId, int MethodologyVersionId)
+{
+    /// <summary>✎ integ-flert-ui: код одиниці для екрана.</summary>
+    public string UnitCode { get; init; } = string.Empty;
+}

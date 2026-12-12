@@ -416,7 +416,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.dataSourceInvalid',               N'en', N'A data source needs a name in at least one language, a known transport, an address of up to 400 characters and a parallelism ceiling between 1 and 32.', 1),
     (N'err.ECR-REQ-0422.dataSourceCodeTaken',             N'en', N'A data source with code "{code}" already exists.', 1),
     (N'err.ECR-REQ-0422.dataSourceEndpointCarriesSecret', N'en', N'The address of a data source must not carry credentials. Enter the user name and password in the Authentication fields instead (PI SQL Client and Sql).', 1),
-    (N'err.ECR-REQ-0422.dataSourceTestReason',            N'en', N'A reason of up to 400 characters is required to test the connection: the attempt is recorded in the security journal.', 1),
     (N'err.ECR-JOB-0409.dataSourceInUse',                 N'en', N'This data source still carries {sourceEntities} collection entities and {collectionSchedules} schedules: disable it instead of deleting it.', 1),
     (N'err.ECR-JOB-0409.dataSourceTestRunning',           N'en', N'A connection test for data source "{code}" is already running: wait for it to finish.', 1),
     -- ⚠ Версія рядка з'єднання: той самий контракт If-Match, що в розкладах.
@@ -1041,7 +1040,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'nav.templates',                   N'en', N'Templates', 1),
     (N'nav.registries',                  N'en', N'Registries', 1),
     (N'nav.methodologies',               N'en', N'Methodologies', 1),
-    (N'nav.expressions',                 N'en', N'Expressions', 1),
     (N'nav.security',                    N'en', N'Security', 1),
     (N'nav.sources',                     N'en', N'Sources', 1),
     (N'nav.jobs',                        N'en', N'Jobs', 1),
@@ -1301,25 +1299,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.searchPlaceholder',    N'en', N'Filter by code or name', 1),
     (N'registries.searchNoMatches',      N'en', N'No entries match this search.', 1),
     -- Редактор виразів (`ФВ-9.15a`, область 10).
-    (N'expressions.title',               N'en', N'Expression editor', 1),
-    (N'expressions.dialect',             N'en', N'Dialect', 1),
-    (N'expressions.dialectTemplate',     N'en', N'Template formula', 1),
-    (N'expressions.dialectMethodology',  N'en', N'Methodology formula', 1),
-    (N'expressions.templateVersion',     N'en', N'Template version', 1),
-    (N'expressions.methodologyVersion',  N'en', N'Methodology version', 1),
-    (N'expressions.anyVersion',          N'en', N'Syntax only', 1),
-    (N'expressions.editorLabel',         N'en', N'Expression', 1),
 
     -- ⛔ Позначка ярусу `Extension` у переліку автодоповнення (`02b` §8).
     -- Функція, якої чинний рушій не знає: у версії з `NumericMode = Legacy`
     -- вираз із нею не опублікується (`ECR-CALC-0433`), тому позначка стоїть
     -- у переліку, а не в описі під ним — рішення ухвалюють у мить вибору.
     (N'expressions.function.extension',   N'en', N'outside the current engine set', 1),
-    (N'expressions.noFindings',          N'en', N'No findings', 1),
-    (N'expressions.findings',            N'en', N'Findings: {count}', 1),
     (N'expressions.resultType',          N'en', N'Result type: {type}', 1),
-    (N'expressions.startTyping',         N'en', N'Type an expression', 1),
-    (N'expressions.startTypingHint',     N'en', N'It is checked exactly as publishing would check it.', 1),
     -- ⛔ IntelliSense редактора виразів (2026-09-24): пояснення замість порожнього
     -- переліку. Порожнеча після `[` чи `CST.` читалася як «підказок тут немає»,
     -- хоча насправді бракувало обраної версії (`features/expressions/describe.ts`).
@@ -1380,7 +1366,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'expressions.fn.substance',     N'en', N'Property of the substance being calculated, by code.', 1),
     (N'expressions.fn.ifs',           N'en', N'Value of the first pair whose condition is true.', 1),
     (N'expressions.fn.in',            N'en', N'True when the first argument equals any of the others.', 1),
-    (N'expressions.skippedTitle',        N'en', N'Not checked here', 1),
     (N'expressions.runTests',            N'en', N'Run the golden set', 1),
     (N'expressions.testsGreen',          N'en', N'Green', 1),
     (N'expressions.testsRed',            N'en', N'Red', 1),
@@ -1394,10 +1379,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'expressions.noTestCasesHint',     N'en', N'An empty set is not a green one: publishing is refused without tests.', 1),
     (N'expressions.editorFailed',        N'en', N'The editor did not load', 1),
     (N'expressions.editorFailedHint',    N'en', N'Reload the page. Until it loads there is no expression checking, so entering text here would be unchecked.', 1),
-    (N'expressions.check.References',    N'en', N'references to sheets, tables, rows and columns', 1),
-    (N'expressions.check.Types',         N'en', N'type compatibility', 1),
-    (N'expressions.check.Units',         N'en', N'unit compatibility', 1),
-    (N'expressions.check.Cycle',         N'en', N'cycles between formulas — a property of the whole version, not of one expression', 1),
     (N'methodologies.title',             N'en', N'Methodologies', 1),
     (N'methodologies.code',              N'en', N'Code', 1),
     (N'methodologies.versions',          N'en', N'Versions', 1),
@@ -1762,8 +1743,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- імені службового запису, тому причина обов'язкова.
     (N'sources.testConnection',          N'en', N'Test connection', 1),
     (N'sources.testTitle',               N'en', N'Test connection: {name}', 1),
-    (N'sources.testReason',              N'en', N'Reason', 1),
-    (N'sources.testReasonHint',          N'en', N'Required: the test is written to the security log.', 1),
     (N'sources.testOk',                  N'en', N'The source answered', 1),
     (N'sources.testFailed',              N'en', N'The connection test did not pass', 1),
     (N'sources.testRunning',             N'en', N'A test of this connection is already running', 1),
@@ -1933,8 +1912,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- затвердити документ через інтерфейс було неможливо, і робочий процес
     -- обривався на поданні.
     (N'workflow.approve',                N'en', N'Approve', 1),
-    (N'workflow.reject',                 N'en', N'Reject', 1),
-    (N'workflow.reopen',                 N'en', N'Return for edits', 1),
+    (N'workflow.reject',                 N'en', N'Return for edits', 1),
+    (N'workflow.reopen',                 N'en', N'Reopen for edits', 1),
     (N'workflow.recalculate',            N'en', N'Recalculate', 1),
 
     -- Прогалина 2 директиви паритету зі старою системою (Q-327 → Q-331):
@@ -1957,9 +1936,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.recalcDone',             N'en', N'Recalculation finished: the figures are up to date.', 1),
     (N'workflow.recalcFailed',           N'en', N'Recalculation failed. Open Jobs to see why.', 1),
     (N'workflow.reason',                 N'en', N'Reason', 1),
-    (N'workflow.rejectTitle',            N'en', N'Reject the sheet', 1),
+    (N'workflow.rejectTitle',            N'en', N'Return the sheet for edits', 1),
     (N'workflow.rejectHint',             N'en', N'Say what has to be corrected: the author sees this text and nothing else.', 1),
-    (N'workflow.reopenTitle',            N'en', N'Return the sheet for edits', 1),
+    (N'workflow.reopenTitle',            N'en', N'Reopen the sheet for edits', 1),
     (N'workflow.reopenHint',             N'en', N'Submitted figures are about to change. The reason stays in the audit trail for good.', 1),
     (N'workflow.recall',                 N'en', N'Recall', 1),
     (N'workflow.recalled',               N'en', N'The submission has been recalled: the sheet is a draft again.', 1),
@@ -3354,7 +3333,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'status.sheet.Draft',                N'en', N'Draft', 1),
     (N'status.sheet.Submitted',            N'en', N'Submitted', 1),
     (N'status.sheet.Approved',             N'en', N'Approved', 1),
-    (N'status.sheet.Rejected',             N'en', N'Rejected', 1),
+    (N'status.sheet.Rejected',             N'en', N'Returned', 1),
 
     -- `PeriodState` (Enums.cs).
     (N'status.period.Scheduled',           N'en', N'Not open yet', 1),

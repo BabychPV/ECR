@@ -227,7 +227,11 @@ test.describe('Permits list', () => {
     await expect(calendar).toBeHidden({ timeout: 10_000 });
     await expect(dialog).toBeVisible();
 
+    // ✎ fx-live-fails-1210: тип уже обрано — другий Esc питає «Discard unsaved changes?», а не закриває мовчки.
     await page.keyboard.press('Escape');
+    const discard = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+    await expect(discard).toBeVisible({ timeout: 10_000 });
+    await discard.getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
   });
 

@@ -24,6 +24,10 @@ namespace Ecr.Calculations.Tests.Scripting;
 /// </remarks>
 public sealed class SgFlaringBindingEngineTests
 {
+    /// <summary>Рядки довідників факелів — вигадана фікстура (реальні Id потоків поза git, fx-flert-stream-ids).</summary>
+    private static readonly Ecr.Infrastructure.Jobs.FlaringRegistrySeed Seed =
+        Ecr.Infrastructure.Jobs.FlaringRegistrySeed.Load(TestFixtures.Path(Ecr.Infrastructure.Jobs.FlaringRegistrySeed.FileName));
+
     private const string IntBody = """
         output MolecularWeight : one = row.GCV_Methane * 16 + row.GCV_H2S * 34;
         output TotalSulphurContent : one = row.GCV_H2S + row.GCV_COS;
@@ -166,7 +170,7 @@ public sealed class SgFlaringBindingEngineTests
     [Trait("Requirement", "SGF-FLARING-REVIEW-H2")]
     public async Task Острів_D__розподіл_2024_зі_значень_AF_провізії__рядок_рахується()
     {
-        var coefs = Ecr.Infrastructure.Jobs.FlaringRegistryProvisioner.Slots.Select(s => s.Coef2024).ToArray();
+        var coefs = Seed.Slots.Select(s => s.Coef2024).ToArray();
         Assert.NotEqual(1m, coefs.Sum());
 
         var stand = ContStand(coefs: coefs);
@@ -394,17 +398,17 @@ public sealed class SgFlaringBindingEngineTests
         stand.AddTable("INT_SG_EVENTS")
             .Column("EVENT_START", CellDataType.Date).Column("LOCATION", CellDataType.Lookup).Column("GAS_COMPOSITION_ID")
             .Column("STREAM_TYPE", CellDataType.String).Column("TOTAL")
-            .Row("BEFORE", Event(new DateTime(2099, 1, 10, 19, 30, 0), Registries.OnshoreHp, 26, "KE01"))
-            .Row("AFTER", Event(new DateTime(2099, 1, 15), Registries.OnshoreHp, 26, "KE01"))
-            .Row("NO_TC", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 26, "No T"))
+            .Row("BEFORE", Event(new DateTime(2099, 1, 10, 19, 30, 0), Registries.OnshoreHp, 9026, "KE01"))
+            .Row("AFTER", Event(new DateTime(2099, 1, 15), Registries.OnshoreHp, 9026, "KE01"))
+            .Row("NO_TC", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 9026, "No T"))
             .Row("NO_STREAM", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 404, "KE01"))
-            .Row("NO_CASE", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 26, "KE01 typo"))
-            .Row("NO_COMPOSITION", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 26, "No composition"))
-            .Row("EMPTY_SUM", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 26, "Empty"))
+            .Row("NO_CASE", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 9026, "KE01 typo"))
+            .Row("NO_COMPOSITION", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 9026, "No composition"))
+            .Row("EMPTY_SUM", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 9026, "Empty"))
             .Row("NULL_ID", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, null, "KE01"))
-            .Row("NULL_LOCATION", Event(new DateTime(2099, 1, 10), null, 26, "KE01"))
-            .Row("ONSHORE_MISMATCH", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 19, "370 Summer"))
-            .Row("D_ISLAND", Event(new DateTime(2099, 1, 10), Registries.DIslandHp, 19, "370 Summer"));
+            .Row("NULL_LOCATION", Event(new DateTime(2099, 1, 10), null, 9026, "KE01"))
+            .Row("ONSHORE_MISMATCH", Event(new DateTime(2099, 1, 10), Registries.OnshoreHp, 9001, "370 Summer"))
+            .Row("D_ISLAND", Event(new DateTime(2099, 1, 10), Registries.DIslandHp, 9001, "370 Summer"));
         return stand;
     }
 
@@ -498,35 +502,35 @@ public sealed class SgFlaringBindingEngineTests
                 components[code] = Entry(Component, code);
             }
 
-            var s26 = Entry(Stream, "S26", ("LEGACY_ID", 26m), ("IS_ONSHORE", true));
-            var s19 = Entry(Stream, "S19", ("LEGACY_ID", 19m), ("IS_ONSHORE", false));
-            var s574 = Entry(Stream, "S574", ("LEGACY_ID", 574m), ("IS_ONSHORE", true));
-            var s573 = Entry(Stream, "S573", ("LEGACY_ID", 573m), ("IS_ONSHORE", true));
-            var s575 = Entry(Stream, "S575", ("LEGACY_ID", 575m), ("IS_ONSHORE", true));
+            var s9026 = Entry(Stream, "S9026", ("LEGACY_ID", 9026m), ("IS_ONSHORE", true));
+            var s9001 = Entry(Stream, "S9001", ("LEGACY_ID", 9001m), ("IS_ONSHORE", false));
+            var s9121 = Entry(Stream, "S9121", ("LEGACY_ID", 9121m), ("IS_ONSHORE", true));
+            var s9122 = Entry(Stream, "S9122", ("LEGACY_ID", 9122m), ("IS_ONSHORE", true));
+            var s9120 = Entry(Stream, "S9120", ("LEGACY_ID", 9120m), ("IS_ONSHORE", true));
 
             var boundary = new DateOnly(2099, 1, 15);
-            CaseWith(s26, "KE01", null, boundary, 30m, components, ("H2S", 10m), ("Methane", 80m));
-            CaseWith(s26, "KE01", boundary, null, 35m, components, ("H2S", 20m), ("Methane", 70m));
-            CaseWith(s26, "No T", null, null, null, components, ("H2S", 7m));
-            CaseWith(s26, "No composition", null, null, 30m, components, ("H2S", 1m)).NoComposition();
-            CaseWith(s26, "Empty", null, null, 30m, components);
-            CaseWith(s19, "370 Summer", null, null, 30m, components, ("H2S", 6m)).Fcid(996);
-            CaseWith(s19, "370 Winter", null, null, 30m, components, ("H2S", 5m)).Fcid(997);
-            CaseWith(s574, "481A SOR", null, null, null, components, ("H2S", 41m), ("Methane", 50m));
-            CaseWith(s575, "417 SOR", null, null, null, components, ("H2S", 17m), ("Methane", 70m));
-            CaseWith(s575, "417 EOR", null, null, null, components, ("H2S", 18m));
-            CaseWith(s574, "481A EOR", null, null, null, components, ("H2S", 42m), ("Methane", 58m));
-            CaseWith(s573, "481B SOR", null, null, null, components, ("H2S", 31m), ("Methane", 69m));
-            CaseWith(s573, "481B EOR", null, null, null, components, ("H2S", 32m), ("Methane", 68m));
+            CaseWith(s9026, "KE01", null, boundary, 30m, components, ("H2S", 10m), ("Methane", 80m));
+            CaseWith(s9026, "KE01", boundary, null, 35m, components, ("H2S", 20m), ("Methane", 70m));
+            CaseWith(s9026, "No T", null, null, null, components, ("H2S", 7m));
+            CaseWith(s9026, "No composition", null, null, 30m, components, ("H2S", 1m)).NoComposition();
+            CaseWith(s9026, "Empty", null, null, 30m, components);
+            CaseWith(s9001, "370 Summer", null, null, 30m, components, ("H2S", 6m)).Fcid(996);
+            CaseWith(s9001, "370 Winter", null, null, 30m, components, ("H2S", 5m)).Fcid(997);
+            CaseWith(s9121, "481A SOR", null, null, null, components, ("H2S", 41m), ("Methane", 50m));
+            CaseWith(s9120, "417 SOR", null, null, null, components, ("H2S", 17m), ("Methane", 70m));
+            CaseWith(s9120, "417 EOR", null, null, null, components, ("H2S", 18m));
+            CaseWith(s9121, "481A EOR", null, null, null, components, ("H2S", 42m), ("Methane", 58m));
+            CaseWith(s9122, "481B SOR", null, null, null, components, ("H2S", 31m), ("Methane", 69m));
+            CaseWith(s9122, "481B EOR", null, null, null, components, ("H2S", 32m), ("Methane", 68m));
 
-            // Огляд L3: місця й закріплення — з тих самих сталих, що пише провізія (FlaringRegistryProvisioner), без дублювання.
-            foreach (var (code, _, onshore, _, _) in Ecr.Infrastructure.Jobs.FlaringRegistryProvisioner.Locations)
+            // Огляд L3: місця й закріплення — з того самого файла рядків, що читає провізія (вигадана фікстура flaring-registry.json; fx-flert-stream-ids).
+            foreach (var (code, _, onshore, _, _) in Seed.Locations)
             {
                 Entry(Location, code, code switch { "ONSHORE_HP" => OnshoreHp, "D_ISLAND_HP" => DIslandHp, _ => (long?)null }, ("IS_ONSHORE", onshore));
             }
 
-            var pinStreams = new Dictionary<int, (long Entry, string Case)> { [574] = (s574, "481A"), [573] = (s573, "481B"), [575] = (s575, "417") };
-            foreach (var (column, train, streamId) in Ecr.Infrastructure.Jobs.FlaringRegistryProvisioner.Pins)
+            var pinStreams = new Dictionary<int, (long Entry, string Case)> { [9121] = (s9121, "481A"), [9122] = (s9122, "481B"), [9120] = (s9120, "417") };
+            foreach (var (column, train, streamId) in Seed.Pins)
             {
                 if (pinStreams.TryGetValue(streamId, out var pin) && (column != "417" || train == "Train 1"))
                 {
@@ -538,7 +542,7 @@ public sealed class SgFlaringBindingEngineTests
             var coefs = SplitCoefs;
             for (var slot = 1; slot <= SplitSlots; slot++)
             {
-                Entry(Split, $"SLOT{slot}", null, ("SLOT", (decimal)slot), ("STREAM", new Ref(s19)), ("COEF", coefs[slot - 1]),
+                Entry(Split, $"SLOT{slot}", null, ("SLOT", (decimal)slot), ("STREAM", new Ref(s9001)), ("COEF", coefs[slot - 1]),
                     ("CASE_SUMMER", "370 Summer"), ("CASE_WINTER", "370 Winter"));
             }
 

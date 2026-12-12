@@ -1538,6 +1538,68 @@ public sealed record ExternalTable(
     bool Truncated);
 ```
 
+✎ 2026-12-09 (integ-calc-subject, L1; DESIGN-pi-composition-methodology): перевантаження `ReadTableAsync` з параметрами
+запиту — `@PeriodStart` (перший день місяця, включно) і `@PeriodEnd` (перший день наступного, виключно); ключ запиту
+`Sql:CalcSubject:{Code}`, запасний текст — `calc.CalcSubject.SourceQuery`. Метод за замовчуванням у порту (без параметрів —
+старий шлях; з параметрами — лише SQL-адаптер).
+
+✎ 2026-12-10 (integ-calc-pi-1, DESIGN calc-universal-pi §2–3): потоки розрахунку з PI (RTQP-вʼюхи). Порти:
+`IExternalEventIdSource` (ID подій вікна для звірки + `ViewQuery`; адаптер `PiSqlClientDataSource`, лише SELECT,
+`@PeriodStart/@PeriodEnd/@Modified` → позиційні `?`), `ICalcSubjectSyncStore` (конфігурація потоку, привʼязки до
+проєктів, збережені рядки, коміт синку однією транзакцією з водяним знаком), `ICalcSubjectRowSource` (збережені рядки
+і правила методології для `RunCalcSubjectHandler`), `ICalcSubjectStreamAdminStore` (CRUD конфігурації, перевірки
+існування, лічильники ланцюга). Дані потоку зберігаються один раз (`calc.CalcSubjectSourceRow`, ключ — ID події);
+`calc.CalcSubjectProject` + `calc.CalcSubjectProjectFilter` приєднують потік до проєктів; діапазон синку — обʼєднання
+періодів привʼязаних проєктів (+ `YearGraceOffsetDays` і зміщення звʼязку). Зміна рядка в погодженому періоді — лише
+issue `SourceChangedAfterApproval` (B69). Ендпоінти — у таблиці «Етап 5» (`…/stream`, `…/streams`, `…/sync`,
+`…/sync-state`, `…/pipeline`, `GET /api/v1/sources/{id}/views/{name}/preview`). Ключі:
+`err.ECR-INT-0422.querySelectOnly`, `err.ECR-INT-0422.queryParameterMissing`.
+
+✎ 2026-12-11 (calc-pi-2b): довідкові потоки в скрипті методології — `STREAMVALUE(потік, колонка, asOf [, ключ, значення …])`
+(до 8 пар; найпізніший збережений рядок потоку з часом `RowDate ?? SourceTime` ≤ asOf за ключами; немає рядка — `#N/A`;
+потік не літералом — `#REF`; без підготовлених потоків — `null`). Порт `ICalcSubjectReferenceRows` (рядки потоків за кодами
+з часом < межі; адаптер `CalcSubjectReferenceRowStore`, EF без відстеження) — модуль скрипта читає його раз на прив'язку
+для кодів `CompiledScript.ReferenceStreams` до кінця періоду (останній день включно).
+
+✎ 2026-12-11 (calc-pi-2b, AC-3/AC-4): рядки потоків для SSRS — `rpt.v_CalcSubjectRow` (рядок + період + дозвіл за першим
+правилом `calc.CalcSubjectPermitRule` → `rpt.fn_PermitWindows`; без збігу — `Unknown permit`) і `rpt.cs_<Code>` строго за
+`calc.CalcSubjectViewColumn`. Порт `ICalcSubjectViewGenerator` (адаптер `CalcSubjectViewGenerator`: `EXEC
+rpt.usp_GenerateCalcSubjectViews`, наявність вʼюхи, лічильники кроку «Дозвіл» ланцюга) — викликає
+`CalcSubjectViewRefresh` після створення/зміни потоку (`POST /api/v1/calc-subjects/streams`, `PUT
+/api/v1/calc-subjects/{id}/stream`) і `ReportViewsJob` на старті; `GET /api/v1/calc-subjects/{id}/pipeline` додає кроки
+`permitMatched`, `permitUnknown`, `reportView`.
+
+Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
+`ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
+«рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
+погоджений період (`Status = Approved`) не перераховується — `409 ECR-CALC-0409`
+(`err.ECR-CALC-0409.calcSubjectPeriodApproved`). API `api/v1/calc-subjects`: `GET` (перелік, `Calculation.View`),
+`GET {id}/periods`, `GET {id}/periods/{periodKey}/results`, `POST {id}/periods/{periodKey}/run` → `202 JobAcceptedResponse`
+(`Calculation.Recalculate`, злита задача `ICalcSubjectRunJob`, ціль `calc-subject:{id}:{periodKey}`),
+`POST {id}/periods/{periodKey}/approve` (`Document.ApproveAny`). Нових кодів помилок немає.
+
+```csharp
+// src/Ecr.Application/Ports/ICalcSubjectStore.cs
+public interface ICalcSubjectStore
+{
+    public Task<IReadOnlyList<CalcSubjectInfo>> ListAsync(CancellationToken ct);
+    public Task<CalcSubjectInfo?> FindAsync(int id, CancellationToken ct);
+    public Task<IReadOnlyList<CalcSubjectPeriodInfo>> ListPeriodsAsync(int subjectId, CancellationToken ct);
+    public Task<CalcSubjectPeriodInfo?> FindPeriodAsync(int subjectId, int periodKey, CancellationToken ct);
+    public Task<long> StartRunAsync(int subjectId, int periodKey, int? userId, DateTime utcNow, CancellationToken ct);
+    public Task<bool> CompleteRunAsync(long runId, int subjectId, int periodKey,
+        IReadOnlyList<CalculationOutput> outputs, int sourceRows, DateTime utcNow, CancellationToken ct);
+    public Task FailRunAsync(long runId, string error, DateTime utcNow, CancellationToken ct);
+    public Task<CalcSubjectApproveOutcome> ApproveAsync(int subjectId, int periodKey, int userId, DateTime utcNow, CancellationToken ct);
+    public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
+}
+
+public interface ICalcSubjectEvaluator
+{
+    public Task<CalcSubjectEvaluation> EvaluateAsync(CalcSubjectEvaluationRequest request, CancellationToken ct);
+}
+```
+
 ✎ 2026-11-25 (b14 source-test-flert, AC-2/AC-3): перевірка самого з'єднання для джерела без запиту каталогу (FLERT —
 склад газу). Проба `POST /api/v1/data-sources/{id}/test` іде каталогом, а при `SourceNotConfiguredException.CatalogOnly`
 — цим портом (відкриття + `SELECT 1`) і відповідає `{ ok: true, entities: 0, messageKey:
@@ -4266,6 +4328,21 @@ public interface IDataSourceStore
 }
 ```
 
+#### `ISourceObjectCatalog`
+
+✎ integ-pi-source-wizard (lane 1): колонки об'єктів RTQP схеми `[Master].[Category]` з метаданих ODBC і попередній перегляд
+вʼюхи чи власного запиту (один `SELECT`, `RequireSelectOnly`) — лише читання (D-44); реалізація — `PiSqlClientDataSource`.
+Споживач — `GET /api/v1/data-sources/{id}/objects/columns`, `POST /api/v1/data-sources/{id}/objects/preview`.
+
+```csharp
+public interface ISourceObjectCatalog
+{
+    public ExternalTransport Transport { get; }
+    public Task<IReadOnlyList<SourceObjectColumn>> ColumnsAsync(int dataSourceId, string kind, string name, CancellationToken ct);
+    public Task<SourcePreview> PreviewAsync(int dataSourceId, SourcePreviewQuery query, CancellationToken ct);
+}
+```
+
 #### `ISourceCatalogReader`
 
 Каталог імен джерела для мапінгу (ФВ-13.13); реалізація — `PiAfCatalogReader`,
@@ -4915,7 +4992,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-PRJ-4091` | 409 | P-1129-ACCESS: `PUT /projects/{id}/document-access-mode` у `OwnerScoped`, поки в проєкті є подані аркуші, надіслані власникові й не погоджені передачі або діючі передачі від не-власника; деталі `submittedCount`, `filledCount`, `foreignCount` і `items` (лише видимі викликачу документи). Константа — `ErrorCodes.ProjectAccessModeBusy`; `messageKey` `accessModeBusy` |
 | `ECR-SRC-0409` | 409 | B80 N5 (D-554): дія над джерелом чекає підтвердження наслідків для залежних документів — `Warn` без `confirmedImpact.hash` (`impactConfirmationRequired`) або відбиток застарів, вплив змінився (`impactChanged`); тіло несе `impactHash`, `policy`, `approvedDependents`, `dependents` |
 | `ECR-SRC-0422` | 422 | B80 N5 (D-554): політика зв'язки забороняє дію, доки залежні періоди затверджені (`sourceImpactBlocked`, `Block`), або підтвердженню бракує причини (`impactReasonRequired`, `ConfirmWithReason`; `recalculateApprovedReasonRequired` — для «перерахувати також затверджені») |
-| `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft` |
+| `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft`, `column` (✎ D-600: колонки немає в наборі) |
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
 
@@ -5196,6 +5273,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
 | `DELETE` | `/api/v1/report-datasets/{id}` | `ReportDataset.Edit` | 7 |
 | `POST` | `/api/v1/report-datasets/{id}/archive` | `ReportDataset.Edit` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/column-chain` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/calc-subjects` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -5284,6 +5363,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/header` | `Document.View` | 8 |
 | `PATCH` | `/api/v1/documents/{id}/header` | — (через грант Write на проєкт) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}` | `Document.View` | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (1..1000) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |
@@ -5308,6 +5388,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/required-inputs` | `Document.View` (✎ D-577 L6 / D-578: порожні обов'язкові входи методологій у рядках з введеним значенням і наперед заданих; → `RequiredInputsDto { cells: [{ rowKey, columnCode, level: block або warn, methodologies, message, derived }], total, truncated }`; доступ як у зрізу; сховані колонки відсутні) | 8 |
 | `GET` | `/api/v1/documents/{id}/submission-target` | `Document.View` | 3 |
+| `GET` | `/api/v1/documents/{id}/submission-targets/compact` | `Document.View` (✎ perf-live-doc96 / perf-doc93: цілі кількох аркушів одним запитом — `periodKey`, `sheetDefId[]`, `sheetCopyId[]` (0 = оригінал); ціль аркуша — те саме, що окремий `submission-target`, або `null`, якщо окремий запит дав би 404/403 (клієнт питає такий аркуш окремо); ≤ 200 аркушів, решта `null`; невидимий документ — 404; повну пакетну форму `GET …/submission-targets` прибрано — її єдиним споживачем був клієнт; → `CompactSubmissionTargetItemDto[] { sheetDefId, sheetCopyId, target, full }`: `target` — `{ targetPeriodKey, nextPeriodKey, periods, monthStates[{periodKey, sheetStatus, canDecide, canRecall, canReturn, unapprovedSourcePeriodKey}], monthTables[], anchorUnapprovedSourcePeriodKey, monthColumnCodes }` — стан місяця один раз; `monthColumns` клієнт відновлює з `monthColumnCodes` колонок таблиць `monthTables`; `full` — повна ціль, якщо компактна форма втратила б дані) | 8 |
+| `GET` | `/api/v1/documents/{id}/jobs/{jobId}/settle` | `Document.View` + як `GET /jobs/{jobId}` (✎ perf phase 2: `periodKey`, `waitMs` 0..20000 — сервер чекає кінця задачі правки, перечитуючи стан кожні 200 мс; → `JobSettleResponse { job: JobStatus, calcStatus: DocumentCalcStatusDto }`, `calcStatus` прочитано ПІСЛЯ задачі; не дочекався — поточний стан; задачі немає — 404; `Cache-Control: no-store`) | 8 |
+| `POST` | `/api/v1/documents/{id}/revalidate` | `Document.View` (✎ perf phase 2: тиха перевірка після збереження одним запитом; тіло `RevalidateRequest { periodKey, months?, year }`; → `RevalidateResponse { validations: ValidationResultResponse[], yearValidation, tableStatus: TableStatusDto[], calcStatus }` — кожен місяць як `POST …/validate` (≤ 13, послідовно), `yearValidation` лише `year` (як `GET …/validation?year=true`); ліміт той самий, що `validate` (429)) | 8 |
 | `GET` | `/api/v1/documents/{id}/versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/compare` | `Document.View` | 3 |
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
@@ -5489,6 +5572,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/sources` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/sources/{id}/mapping/preview` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-NEW: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
@@ -5502,6 +5587,19 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: значення і/або місяць версії; сусід тягнеться) | 8 |
 | `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
 | `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
+| `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
+| `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік) | 5 |
+| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/sync-state` | `Calculation.View` (стан синку: діапазон з проєктів, водяний знак, лічильники запобіжників) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/pipeline` | `Calculation.View` (ланцюг стану: джерело → рядки → по проєктах → поза проєктами → періоди → результати) | 5 |
+| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |
@@ -5525,7 +5623,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
+| `GET` | `/api/v1/data-sources/{id}/objects/columns` | `Integration.Manage` (integ-pi-source-wizard: колонки вʼюхи `[Master].[Category]` чи табличної функції RTQP — `?kind=` (`TemplateView` або `TableFunction`) і `&name=`; тип, порожність, підказана роль `SourceColumnRole`; вʼюхи немає — `422 sourceViewMissing`; межа `Integration:CatalogTimeoutSeconds`, PI мовчить — `503`) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/pause` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/resume` | `Integration.Manage` | 5 |
@@ -5930,6 +6031,34 @@ public sealed class NotFoundException(string errorCode, string message)
 > (`entityFieldMapRegistryFieldMaterialization`), сутність не прив'язана
 > (`entityFieldMapRegistryNotBound`) або поле з іншого довідника
 > (`entityFieldMapRegistryFieldForeign`).
+
+> ✎ **2026-12-10 — PI-FLOW-C2: дані з вʼюх і запит за шаблоном** (`D-597`, AC-7/8/9).
+> `POST /sources` приймає необов'язкове `keyAttribute` (рядок ≤ 128; порожній — `422
+> ECR-REQ-0422` `keyAttributeInvalid`), `SourceEntityDto` його повертає: атрибут бізнес-ключа
+> (`ext.SourceEntity.KeyAttribute`), за значенням якого рядки вʼюхи / запиту за шаблоном
+> зіставляються з записами довідника (синк довідника) і рядками подій (синк подій) замість
+> `ID` AF; рядок без значення ключа пропускається з подією `RegistryValueRejected`
+> (`sourceRowKeyMissing`) чи прогресом `jobs.sourceRowsKeyMissing`, і прогін про зниклі не судить.
+> Вибір шляху читання — за видом сутності: `TemplateView` → вʼюха (`PiSqlClient:[код:]ViewQuery`
+> для форми Element/wide, `PiSqlClient:[код:]ViewEventQuery` з межами `StartTime` для EF-форм);
+> `ElementTemplate` / `EventTemplate` → запит за шаблоном (`PiSqlClient:[код:]TemplateElementValuesQuery`,
+> `PiSqlClient:[код:]TemplateEventValuesQuery`; плейсхолдери `{template}`, `{columns}`), але лише коли
+> `ElementListQuery` / `EventQuery` джерела не налаштовані — налаштоване працює як раніше. Форми:
+> Element/wide → рядки довідника; EF/wide → довга форма `SourceEventResult` (атрибут на рядок); EF/long
+> (`ParameterName`/`ParameterValue`) — як є. Ім'я вʼюхи — у `[…]` з подвоєнням `]`, шаблон і атрибути —
+> літералом `N'…'`. Вʼюхи немає в PI — відмова `ECR-INT-0422` (`sourceViewMissing`, `{ view, dataSource }`),
+> подія покриття `SourceDataRefused` (`coverageEvents.sourceViewMissing`), задача — `Failed`, нічого не
+> видалено, watermark не рухається. Запит за шаблоном без жодного атрибута — `422`
+> (`templateAttributesRequired`). Розклад для `TemplateView` дозволено (відмова лишилась `EventTemplateAttribute`).
+> `PUT /sources/{id}/key-attribute` (`{ keyAttribute: string|null }`, право `Integration.Manage`) змінює ключ
+> після заведення: `null` — зіставлення за `ID`; `404` сутності, `422` `keyAttributeInvalid`; `422
+> ECR-REQ-0422` `err.ECR-REQ-0422.keyAttributeLocked` (`{ entity }`) — за цим ключем уже є синхронізовані зв'язки
+> (запис довідника цього з'єднання або зв'язок події мапінгу сутності): інший ключ — нова сутність; зміна — у журнал
+> структурних змін (`SetSourceEntityKeyAttribute`, повтор без запису). `GET /sources` (`SourceEntityStatus`) несе `keyAttribute`.
+> Одне значення ключа в кількох рядках / подіях AF (огляд #1104): синк довідника лишає перший рядок і пише відмову
+> `sourceRowKeyDuplicate` (ключ і обидва `ID`); синк подій відкидає ВСІ такі події, пише подію покриття
+> `SourceDataRefused` (`coverageEvents.sourceRowKeyDuplicate`, `{ key, attribute, ids }`). В обох випадках знімок /
+> читання неповне — зниклі в цьому прогоні не визначаються.
 
 > ✎ **2026-09-29 — зовнішні ідентифікатори запису довідника** (`ФВ-8.10`,
 > FEATURE-REGISTRY-SYNC S2; порт `IRegistryExternalKeyStore`). `GET
@@ -7196,6 +7325,15 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   відкочує публікацію; золотий набір відхиляється раніше за відмову циклу.
 - Клієнт: екран `/admin/dependency-graph` (право `Calculation.ManageSourceBinding`), ключі каталогу `dependencyGraph.*`,
   `nav.dependencyGraph`, `nav.dependencyGraph.description` — сід `B179-dependency-graph.sql` (en/ru/kz; kz — на звірку).
+- ✎ **PI-FLOW-B (D-600) — збір у графі.** Лише додаванням; міграції немає. `nodes[]` отримує види `source` (`ext.DataSource`)
+  і `sourceEntity` (активна `ext.SourceEntity`; нові необов'язкові поля вузла `entityKind` — вид сутності D-597 — і
+  `ownerCode` — код сутності-власника; підпис на екрані «вид · власник › код»). Новий вид ребра **`collects`** (дані
+  течуть за стрілкою; ⚠ не `fills`): `source → sourceEntity` (доказ `membership`), `sourceEntity → template` (доказ
+  `entityFieldMap` — мапінг поля в колонку таблиці шаблону, `detail` «таблиця.колонка ← поле»; `sourceEventMap` — мапа
+  подій у таблицю), `sourceEntity → registry` (`entityFieldMap` у поле довідника; `registrySync` — довідник сутності).
+  `scope` ребер збору — `all`; стеля 5000 ребер спільна (`truncated`). Шаблон чи довідник цілі, якого немає серед вузлів,
+  додається вузлом. Знімок графа (рівні, цикли, каскад перерахунку) збору не бачить. Призупинений мапінг у ребрах лишається. Порт читання —
+  `IDataLineageReader` (`DataLineageReader`: `ext.*`, `cfg.*`, `calc.MethodologyReadField`; він же дає «Показати ланцюг»).
 - ✎ B80 N5 (D-554) — вплив затвердження й повернення аркуша-джерела на залежні документи; контракт лише додаванням:
   - **`GET /api/v1/documents/{id}/source-impact?sheetDefId=&periodKey=&action=approve|reopen[&sheetCopyId=]`** →
     `SourceImpactDto` (`action`, `policy` — `None|Warn|ConfirmWithReason|Block`, `required`, `blocked`, `reasonRequired`,
@@ -7530,6 +7668,19 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     чернетки (без неї — діючої редакції): рядків джерела в його межі, рядків без пари (зокрема з порожнім ключем) і
     рядків із кількома парами — такі в наборі розмножаться, суми по них подвояться. ⚠ Читає дані джерела (лише
     лічить), тому під `ReportDataset.Edit` і на вимогу. Приєднання в редакції немає або опис не збирається → `422`.
+- ✎ **«Показати ланцюг» (PI-FLOW-B, D-600).** `GET /api/v1/report-datasets/{id}/column-chain?column=<код колонки набору>` →
+  `ReportDatasetColumnChainDto` (`datasetId`, `columnCode`, `fromDraft` — за чернеткою, як редактор, інакше за діючою
+  редакцією, `branches[]`). Гілка — джерело набору: `sourceOrdinal`, `label`, `templateCode`, `sheetCode`, `tableCode`,
+  `mapKind` (`column`, `firstNonEmpty`, `constant`, `empty`, `service`), `value` (стале чи службове значення),
+  `joinKind` (колонка з довідкового приєднання — `PermitHeader`, `PermitTable`, `Registry`; приєднана таблиця того самого
+  шаблону веде в свою таблицю), `columns[]` — колонки таблиці шаблону: `columnCode`, `found` (є в таблиці хоч однієї
+  версії шаблону), `collectedBy[]` (збір пише напряму: `sourceId`, `sourceCode`, `entityId`, `entityKind`, `ownerCode`,
+  `entityCode`, `sourceField`), `writtenBy[]` (методології з `cfg.CalculationBinding`: `id`, `code`, `outputCode`,
+  `inputs[]` — поля, які читає скрипт опублікованих версій (D-568), кожне з `collectedBy[]`). Колонки зіставляються за
+  кодом у всіх версіях шаблону (перейменування `cfg.ColumnRename` не розгортаються). Лише метадані, даних не читає.
+  Право `ReportDataset.View` (без нього 403 `ECR-AUTH-0403`); набору немає — 404 `ECR-RDS-0404` `dataset`; колонки немає
+  в наборі — 404 `ECR-RDS-0404`, `messageKey` `err.ECR-RDS-0404.column`. Клієнт: кнопка «Показати ланцюг» у редакторі
+  набору, ключі `piflow.chain.*` — сід `PIFLOW-chain.sql` (en/ru/kz; kz — на звірку).
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`, тексти зауважень перевірки й покриття (`rds.check.*`, `rds.coverage.*`) — `RDS-report-dataset-checks.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

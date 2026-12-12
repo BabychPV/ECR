@@ -786,7 +786,7 @@ public enum ParentDeletePolicy : byte
 /// </summary>
 /// <remarks>
 /// ⚠ <see cref="Auto"/> існує тому, що <c>EcrCode</c> приймає лише латиницю, а
-/// природний ключ довідника буває кириличним («ПК-3 (370-220) лето») — код із
+/// природний ключ довідника буває кириличним («ТК-7 (700-701) лето») — код із
 /// нього не зібрати. Тоді код — <c>E</c> + 9 цифр послідовності
 /// <c>dic.RegistryEntryCodeSeq</c>, а запис знаходять за первинним ключем.
 /// </remarks>
@@ -923,4 +923,81 @@ public enum SourceEventLinkStatus : byte
 
     /// <summary>Стеля <c>MaxDynamicRows</c> таблиці — рядок не створено.</summary>
     RowLimit = 7,
+}
+
+/// <summary>Вид сутності збору в джерелі (<c>ext.SourceEntity.Kind</c>, <c>D-597</c>, DESIGN-PI-FLOW §1).</summary>
+/// <remarks>
+/// ⛔ Значення збережені в БД (tinyint) — не перенумеровувати. Типове в БД — <see cref="Element"/>: так наявні рядки
+/// читаються як раніше (корінь збору й синку). <see cref="Unclassified"/> — рядок, який команда перенесення не змогла
+/// віднести до виду (DESIGN §1, AC-R).
+/// </remarks>
+public enum SourceEntityKind : byte
+{
+    /// <summary>Елемент AF (екземпляр шаблону) або тег PI Web API — наявний вид.</summary>
+    Element = 0,
+
+    /// <summary>Атрибут конкретного елемента: код <c>елемент|атрибут</c>, власник — елемент.</summary>
+    Attribute = 1,
+
+    /// <summary>Шаблон елементів: елемент = запис довідника.</summary>
+    ElementTemplate = 2,
+
+    /// <summary>Атрибут шаблону: код <c>шаблон|атрибут</c>; при зборі розгортається на всі елементи шаблону.</summary>
+    TemplateAttribute = 3,
+
+    /// <summary>Вʼюха <c>Category</c> над шаблоном.</summary>
+    TemplateView = 4,
+
+    /// <summary>Шаблон event frames: рядки динамічної таблиці документа.</summary>
+    EventTemplate = 5,
+
+    /// <summary>Атрибут шаблону event frames: колонка таблиці подій.</summary>
+    EventTemplateAttribute = 6,
+
+    /// <summary>Наявний рядок, вид якого не визначено.</summary>
+    Unclassified = 7,
+}
+
+/// <summary>
+/// ✎ integ-pi-source-wizard (AC-2): роль колонки вʼюхи / запиту / атрибута шаблону в сутності збору. Колонка без ролі не
+/// читається («not read»).
+/// </summary>
+public enum SourceColumnRole : byte
+{
+    /// <summary>Ключ події чи елемента — ідентифікує рядок між читаннями.</summary>
+    Key = 1,
+
+    /// <summary>Початок події — визначає місяць (рішення людини 11.12).</summary>
+    Start = 2,
+
+    /// <summary>Кінець події.</summary>
+    End = 3,
+
+    /// <summary>Час зміни в джерелі — водяний знак дельти (читаємо лише змінене).</summary>
+    ChangedAt = 4,
+
+    /// <summary>Значення, яке зіставляється зі словником ECR.</summary>
+    Dimension = 5,
+
+    /// <summary>Числове значення.</summary>
+    Value = 6,
+
+    /// <summary>Текст (зберігається, у розрахунок не йде).</summary>
+    Text = 7,
+}
+
+/// <summary>
+/// Як сутність збору читає джерело (integ-pi-source-wizard, lane 2). <c>null</c> у сутності — наявні рядки, поведінка
+/// без змін.
+/// </summary>
+public enum SourceReadMethod : byte
+{
+    /// <summary>Вʼюха <c>[Master].[Category].[…]</c> (RTQP).</summary>
+    View = 1,
+
+    /// <summary>Шаблон подій чи елементів AF (наявний запит за шаблоном).</summary>
+    Template = 2,
+
+    /// <summary>Власний запит <c>SELECT</c> (лише читання, <c>D-44</c>).</summary>
+    Sql = 3,
 }

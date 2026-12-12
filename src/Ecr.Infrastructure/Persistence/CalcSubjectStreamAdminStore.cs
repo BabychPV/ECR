@@ -1,0 +1,196 @@
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>✎ integ-calc-pi-1 (AC-6): адміністрування конфігурації потоку.</summary>
+/// <remarks>
+/// Запис — одна транзакція: суб'єкт, далі частини (слоти, правила, колонки вигляду, звʼязки з проєктами й фільтри) заміщуються
+/// цілком. Рядки й стан синку не чіпаються: інший діапазон чи правило зміняться на наступному синку (підпис діапазону).
+/// </remarks>
+public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSyncStore sync) : ICalcSubjectStreamAdminStore
+{
+    /// <inheritdoc />
+    public async Task<CalcSubjectStreamDto?> LoadAsync(int subjectId, CancellationToken ct)
+    {
+        var s = await db.CalcSubjects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == subjectId, ct).ConfigureAwait(false);
+        if (s?.Stream() is not { } stream)
+        {
+            return null;
+        }
+
+        var slots = await db.CalcSubjectSlots.AsNoTracking().Where(x => x.CalcSubjectId == subjectId).OrderBy(x => x.Ordinal)
+            .Select(x => new CalcSubjectSlotDto(x.Name, x.DataType)).ToListAsync(ct).ConfigureAwait(false);
+        var rules = await db.CalcSubjectMethodologyRules.AsNoTracking().Where(x => x.CalcSubjectId == subjectId).OrderBy(x => x.Ordinal)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var permits = await db.CalcSubjectPermitRules.AsNoTracking().Where(x => x.CalcSubjectId == subjectId).OrderBy(x => x.Ordinal)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var columns = await db.CalcSubjectViewColumns.AsNoTracking().Where(x => x.CalcSubjectId == subjectId).OrderBy(x => x.Ordinal)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var links = await db.CalcSubjectProjects.AsNoTracking().Where(x => x.CalcSubjectId == subjectId).OrderBy(x => x.ProjectId)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var filters = await db.CalcSubjectProjectFilters.AsNoTracking().Where(x => x.CalcSubjectId == subjectId)
+            .OrderBy(x => x.ProjectId).ThenBy(x => x.Ordinal).ToListAsync(ct).ConfigureAwait(false);
+
+        return new CalcSubjectStreamDto(
+            s.Id, s.Code, s.Name, s.DataSourceId, stream.SourceEntityId, s.KeyColumns(), s.DateColumn, s.MethodologyId, s.Grain.ToString(), s.IsActive,
+            stream.EventIdColumn, stream.ModifiedColumn, stream.RangeColumn, stream.ScheduleCron, stream.PermitFormColumn, stream.PermitTypeCode,
+            stream.UnpackKind.ToString(), stream.UnpackColumnPattern, stream.UnpackSeparator, stream.UnpackDropWithoutSeparator, stream.UnpackKeySlots,
+            slots,
+            [.. rules.Select(r => new CalcSubjectRuleDto(r.Column, r.Op.ToString(), r.Value, r.MethodologyId))],
+            [.. permits.Select(r => new CalcSubjectPermitRuleDto(r.Op.ToString(), r.Value, r.PermitFlagField))],
+            [.. columns.Select(c => new CalcSubjectViewColumnDto(c.Kind.ToString(), c.SourceName, c.ColumnName, c.DataType, c.IsVisible))],
+            [.. links.Select(l => new CalcSubjectProjectLinkDto(
+                l.ProjectId, l.OffsetBeforeDays, l.OffsetAfterDays,
+                [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleDto(f.Column, f.Op.ToString(), f.Value))]))],
+            string.IsNullOrWhiteSpace(s.SourceQuery) ? null : s.SourceQuery);
+    }
+
+    /// <inheritdoc />
+    public Task<int> SaveAsync(int? subjectId, CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var grain = Enum.Parse<CalcSubjectGrain>(config.Grain, true);
+        var stream = new CalcSubjectStreamSettings(
+            config.SourceEntityId, config.EventIdColumn, config.ModifiedColumn, config.RangeColumn, config.ScheduleCron, config.PermitFormColumn,
+            config.PermitTypeCode, Enum.Parse<CalcSubjectUnpackKind>(config.UnpackKind, true), config.UnpackColumnPattern, config.UnpackSeparator,
+            config.UnpackDropWithoutSeparator, config.UnpackKeySlots);
+        var keys = string.Join(';', config.KeyColumns.Select(k => k.Trim()));
+
+        // ✎ fx-calc-streams-live-ready (AC-1): запит потоку — у SourceQuery суб'єкта (для потоку порожньо = типовий запит вʼюхи).
+        var query = string.IsNullOrWhiteSpace(config.Query) ? string.Empty : config.Query.Trim();
+
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            CalcSubject subject;
+            if (subjectId is { } id)
+            {
+                subject = await db.CalcSubjects.FirstAsync(x => x.Id == id, ct).ConfigureAwait(false);
+                subject.SetStream(stream);
+                subject.Update(config.Name, config.DataSourceId, query, keys, config.DateColumn, config.MethodologyId, grain,
+                    subject.SourceProjectId, config.IsActive);
+                await DeletePartsAsync(id, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                subject = new CalcSubject(config.Code.Trim(), config.Name, config.DataSourceId, query, keys, config.DateColumn,
+                    config.MethodologyId, grain, null, stream);
+                if (!config.IsActive)
+                {
+                    subject.Update(config.Name, config.DataSourceId, query, keys, config.DateColumn, config.MethodologyId, grain, null, false);
+                }
+
+                db.CalcSubjects.Add(subject);
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            var sid = subject.Id;
+            short n = 0;
+            db.CalcSubjectSlots.AddRange(config.Slots.Select(x => new CalcSubjectSlot(sid, n++, x.Name, x.DataType)));
+            n = 0;
+            db.CalcSubjectMethodologyRules.AddRange(config.RowMethodologies.Select(x => new CalcSubjectMethodologyRule(
+                sid, n++, x.Column!, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value,
+                (x.MethodologyId ?? config.MethodologyId) ?? throw new InvalidOperationException("Правило без методології в потоці без методології."))));
+            n = 0;
+            db.CalcSubjectPermitRules.AddRange(config.PermitRules.Select(x => new CalcSubjectPermitRule(
+                sid, n++, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value, x.PermitFlagField)));
+            n = 0;
+            db.CalcSubjectViewColumns.AddRange(config.ViewColumns.Select(x => new CalcSubjectViewColumn(
+                sid, n++, Enum.Parse<CalcSubjectViewColumnKind>(x.Kind, true), x.SourceName, x.ColumnName, x.DataType, x.IsVisible)));
+            foreach (var link in config.Projects)
+            {
+                db.CalcSubjectProjects.Add(new CalcSubjectProject(sid, link.ProjectId, link.OffsetBeforeDays, link.OffsetAfterDays));
+                short f = 0;
+                db.CalcSubjectProjectFilters.AddRange(link.Filter.Select(x => new CalcSubjectProjectFilter(
+                    sid, link.ProjectId, f++, x.Column!, Enum.Parse<CalcSubjectRuleOp>(x.Op, true), x.Value)));
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return sid;
+        });
+    }
+
+    private async Task DeletePartsAsync(int id, CancellationToken ct)
+    {
+        await db.CalcSubjectProjectFilters.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.CalcSubjectProjects.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.CalcSubjectSlots.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.CalcSubjectMethodologyRules.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.CalcSubjectPermitRules.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.CalcSubjectViewColumns.Where(x => x.CalcSubjectId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> CodeTakenAsync(string code, int? exceptId, CancellationToken ct)
+        => db.CalcSubjects.AsNoTracking().AnyAsync(x => x.Code == code && (exceptId == null || x.Id != exceptId), ct);
+
+    /// <inheritdoc />
+    public async Task<(ExternalTransport Transport, string ViewName)?> FindViewAsync(int dataSourceId, int sourceEntityId, CancellationToken ct)
+    {
+        var row = await (
+                from e in db.SourceEntities.AsNoTracking()
+                where e.Id == sourceEntityId && e.DataSourceId == dataSourceId
+                join d in db.DataSources.AsNoTracking() on e.DataSourceId equals d.Id
+                select new { d.Transport, e.Code })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return row is null ? null : (row.Transport, row.Code);
+    }
+
+    /// <inheritdoc />
+    public async Task<ExternalTransport?> FindTransportAsync(int dataSourceId, CancellationToken ct)
+        => await db.DataSources.AsNoTracking().Where(d => d.Id == dataSourceId).Select(d => (ExternalTransport?)d.Transport)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> MissingMethodologiesAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        var found = await db.Methodologies.AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct).ConfigureAwait(false);
+        return [.. ids.Except(found)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> MissingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        var found = await db.Projects.AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToListAsync(ct).ConfigureAwait(false);
+        return [.. ids.Except(found)];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct) => sync.ProjectsAsync(subjectId, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredCalcSubjectRow>> ReadAllRowsAsync(int subjectId, CancellationToken ct)
+        => await db.CalcSubjectSourceRows.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => new StoredCalcSubjectRow(r.RowKey, r.SourceTime, r.RowDate, r.ValuesJson))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectPeriodCounts> PeriodCountsAsync(int subjectId, CancellationToken ct)
+    {
+        var rowPeriods = await db.CalcSubjectSourceRows.AsNoTracking().Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => r.PeriodKey).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var periods = await db.CalcSubjectPeriods.AsNoTracking().Where(p => p.CalcSubjectId == subjectId)
+            .Select(p => new { p.PeriodKey, p.Status, p.LastRunId, p.ResultRows }).ToListAsync(ct).ConfigureAwait(false);
+        var approved = periods.Where(p => p.Status == CalcSubjectPeriodStatus.Approved).Select(p => p.PeriodKey).ToHashSet();
+        var currentRuns = periods.Where(p => p.LastRunId != null).Select(p => p.LastRunId!.Value).ToList();
+        var rejected = await db.CalculationIssues.AsNoTracking()
+            .CountAsync(i => i.CalcSubjectId == subjectId && currentRuns.Contains(i.CalculationRunId)
+                             && i.Kind == CalculationIssue.CategoryRuleRejectedKind, ct)
+            .ConfigureAwait(false);
+        return new CalcSubjectPeriodCounts(
+            rowPeriods.Count(p => !approved.Contains(p)),
+            periods.Count(p => p.LastRunId != null),
+            approved.Count,
+            periods.Sum(p => p.ResultRows),
+            rejected);
+    }
+}

@@ -18,6 +18,12 @@ public interface IExternalTableSource
     /// <summary>Транспорт, який реалізує адаптер.</summary>
     public ExternalTransport Transport { get; }
 
+    /// <summary>
+    /// ✎ pi-sql-local-time: пояс, у якому драйвер джерела віддає час (адаптер переводить його в UTC); <c>null</c> — адаптер
+    /// час не переводить. Потрібен синку для форм, записаних до переведення, і для часу текстом.
+    /// </summary>
+    public TimeZoneInfo? DriverZone => null;
+
     /// <summary>Виконує налаштований запит <paramref name="queryKey"/> джерела і повертає всі рядки (до стелі).</summary>
     /// <param name="dataSourceId">Джерело (<c>ext.DataSource</c>).</param>
     /// <param name="queryKey">Ключ запиту в каналі налаштувань, напр. <c>Sql:CompositionQuery</c>.</param>
@@ -29,9 +35,34 @@ public interface IExternalTableSource
     /// </exception>
     public Task<ExternalTable> ReadTableAsync(
         int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-calc-subject: те саме з параметрами запиту (<c>@PeriodStart</c>, <c>@PeriodEnd</c> суб'єкта розрахунку) —
+    /// значення передаються параметрами команди, не підстановкою в текст.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="queryKey">Ключ запиту.</param>
+    /// <param name="fallbackQuery">Текст запиту, коли канал налаштувань ключа не має.</param>
+    /// <param name="parameters">Параметри: ім'я без <c>@</c> → значення.</param>
+    /// <param name="maxRows">Стеля рядків.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="NotSupportedException">Адаптер параметрів не підтримує, а їх передано.</exception>
+    public Task<ExternalTable> ReadTableAsync(
+        int dataSourceId,
+        string queryKey,
+        string? fallbackQuery,
+        IReadOnlyDictionary<string, object?> parameters,
+        int maxRows,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return parameters.Count == 0
+            ? ReadTableAsync(dataSourceId, queryKey, fallbackQuery, maxRows, ct)
+            : throw new NotSupportedException($"Адаптер {Transport} не підтримує параметрів запиту таблиці.");
+    }
 }
 
-/// <summary>Результат <see cref="IExternalTableSource.ReadTableAsync"/>.</summary>
+/// <summary>Результат <see cref="IExternalTableSource.ReadTableAsync(int, string, string, int, CancellationToken)"/>.</summary>
 /// <param name="Columns">Імена колонок результату в порядку запиту.</param>
 /// <param name="Rows">Рядки; значення в порядку <paramref name="Columns"/>, <c>DBNull</c> → <c>null</c>.</param>
 /// <param name="Truncated">За стелею лишився ще хоч один рядок: знімок НЕПОВНИЙ.</param>

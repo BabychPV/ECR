@@ -9,11 +9,12 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourceFormModal, DataSourceScheduleTab, SourceEntitiesTab, SourceEventsTab } from './lazyDataSourceForm';
 import { CredentialsStateBadge, credentialsStateKeyOf } from './CredentialsStateBadge';
-import { TestDataSourceModal } from './TestDataSourceModal';
+import { runSourceTest, useSourceTestRunning } from './sourceTest';
 import { hasDialogAbovePanel } from './nestedDialog';
-import { deleteDataSource, type DataSource } from './dataSourceApi';
+import { deleteDataSource, testDataSource, type DataSource } from './dataSourceApi';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { dataSourceName } from './dataSourceName';
 
@@ -117,7 +118,10 @@ export function DataSourceDrawer({
   readonly onDeleted: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const [testing, setTesting] = useState(false);
+  // ⛔ Перевірка — без діалогу (source-test-hang): стан «йде» у модулі `sourceTest`, а не тут, тож закрита картка
+  // не губить ні запит, ні сповіщення з результатом. Кнопка в стані loading — лише для ЦЬОГО з'єднання.
+  const testing = useSourceTestRunning(source.code);
+  const testLoading = usePendingLoading(testing);
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [, setPanel] = useDetailPanel();
@@ -213,7 +217,19 @@ export function DataSourceDrawer({
                   {t('sources.editConnection')}
                 </Button>
 
-                <Button onClick={() => setTesting(true)} data-test-connection="">
+                <Button
+                  disabled={testing}
+                  loading={testLoading}
+                  onClick={() => {
+                    void runSourceTest({
+                      code: source.code,
+                      name: dataSourceName(source),
+                      request: (signal) => testDataSource(source.id, signal),
+                      onEnterPassword: () => setEditing(true),
+                    });
+                  }}
+                  data-test-connection=""
+                >
                   {t('sources.testConnection')}
                 </Button>
               </Group>
@@ -287,17 +303,6 @@ export function DataSourceDrawer({
 
       {canManage && (
         <>
-          <TestDataSourceModal
-            opened={testing}
-            sourceId={source.id}
-            sourceName={dataSourceName(source)}
-            onClose={() => setTesting(false)}
-            onEnterPassword={() => {
-              setTesting(false);
-              setEditing(true);
-            }}
-          />
-
           {editing && (
             <Suspense fallback={null}>
               <DataSourceFormModal opened source={source} onClose={() => setEditing(false)} />

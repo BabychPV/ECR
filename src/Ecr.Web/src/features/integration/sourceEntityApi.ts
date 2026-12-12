@@ -42,3 +42,66 @@ export function bindSourceEntityRegistry(id: number, registryDefId: number | nul
     body: JSON.stringify({ registryDefId }),
   });
 }
+
+/**
+ * Задає атрибут бізнес-ключа сутності збору; `null` — зіставлення за ID PI (PI-FLOW-C2, AC-8).
+ *
+ * ⚠ Порожній чи довший за 128 символів — `422 ECR-REQ-0422` (`keyAttributeInvalid`).
+ * Споживач — `KeyAttributeModal.tsx` з вкладки Entities.
+ */
+export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | null): Promise<SourceEntity> {
+  return apiFetch<SourceEntity>(`/api/v1/sources/${id}/key-attribute`, {
+    method: 'PUT',
+    body: JSON.stringify({ keyAttribute }),
+  });
+}
+
+/** Спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard). */
+export type SetSourceEntityColumnsBody = components['schemas']['SetSourceEntityColumnsRequest'];
+
+/**
+ * Замінює спосіб читання й обрані колонки сутності збору цілком. Не обрані колонки не зберігаються.
+ *
+ * ⚠ Рівно одна `Key` (вона ж — атрибут ключа), не більше однієї `Start`/`End`/`ChangedAt`, подіям потрібен `Start` —
+ * інакше `422 ECR-REQ-0422` (`sourceColumns*`); запит — лише SELECT (`querySelectOnly`). Споживач — майстер PI (lane 6).
+ */
+export function setSourceEntityColumns(id: number, body: SetSourceEntityColumnsBody): Promise<SourceEntity> {
+  return apiFetch<SourceEntity>(`/api/v1/sources/${id}/columns`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Звіт перекласифікації наявних сутностей з'єднання (`D-597`, AC-R). */
+export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
+
+/**
+ * Перекласифікація наявних сутностей збору на види `D-597`: `apply=false` — лише звіт, `apply=true` — запис;
+ * `revert=true` — зворотна дія (огляд #1092): усі класифіковані сутності з'єднання знову «Елемент».
+ *
+ * ⛔ Усі адреси — повними літералами (сторож споживачів шукає `/api/v1/…` разом з методом).
+ */
+export function reclassifySourceEntities(
+  dataSourceId: number,
+  apply: boolean,
+  revert = false,
+): Promise<SourceEntityReclassifyReport> {
+  if (revert) {
+    return apply
+      ? apiFetch<SourceEntityReclassifyReport>(
+          `/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=true&revert=true`,
+          { method: 'POST' },
+        )
+      : apiFetch<SourceEntityReclassifyReport>(
+          `/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=false&revert=true`,
+          { method: 'POST' },
+        );
+  }
+  return apply
+    ? apiFetch<SourceEntityReclassifyReport>(`/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=true`, {
+        method: 'POST',
+      })
+    : apiFetch<SourceEntityReclassifyReport>(`/api/v1/data-sources/${dataSourceId}/entities/reclassify?apply=false`, {
+        method: 'POST',
+      });
+}

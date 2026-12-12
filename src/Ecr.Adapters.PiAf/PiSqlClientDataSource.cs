@@ -29,6 +29,12 @@ public sealed partial class PiSqlClientDataSource(
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
+    /// <summary>✎ pi-sql-local-time: межа ODBC — час драйвера (пояс клієнта) ⇄ UTC адаптера, в одному місці.</summary>
+    private readonly PiSqlClientClock clock = new(options);
+
+    /// <inheritdoc />
+    public TimeZoneInfo? DriverZone => clock.Zone;
+
     /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
     private readonly int commandTimeoutSeconds = options?.CommandTimeoutSeconds is > 0 and var seconds
         ? seconds
@@ -64,8 +70,10 @@ public sealed partial class PiSqlClientDataSource(
     /// адаптера (scope задачі) і повертається сюди після УСПІШНОГО читання; читання з помилкою своє з'єднання
     /// закриває (зламане ODBC-з'єднання далі не використовується). Одночасні читання не ділять з'єднання:
     /// хто не взяв вільне — відкриває власне, а «зайве» при поверненні закривається.
+    /// ✎ source-test-hang: оренда й повернення — у <see cref="ConnectionSlot{TConnection}"/>; читання, покинуте
+    /// викликачем (скасований токен), своє з'єднання не повертає.
     /// </remarks>
-    private IdleConnection? idle;
+    private readonly ConnectionSlot<OdbcConnection> slot = new(static c => c.State == ConnectionState.Open);
 
     /// <summary>Шаблони елементів, уже знайдені цим екземпляром: (джерело, елемент) → шаблон.</summary>
     /// <remarks>⚠ Лише знайдені однозначно: «немає» і «неоднозначно» перепитуються — їх може виправити людина в AF.</remarks>
@@ -161,7 +169,11 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
 
-        return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct)
+        // ⛔ source-test-hang: каталог — це й перевірка з'єднання: завжди НОВЕ з'єднання, а не вільне з оренди —
+        // перевірка має перевіряти мережу зараз, а не сокет, відкритий до обриву.
+        // ✎ fx-source-test-orphans AC-3: DiscoverAsync PI SQL Client кличе лише перевірка з'єднання; перегляд каталогу
+        // іде BrowseAsync/AttributesAsync (PiAfCatalogReader бере їх для IHierarchicalCatalogSource) з'єднанням з оренди.
+        return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct, fresh: true)
             .ConfigureAwait(false);
     }
 
@@ -177,8 +189,7 @@ public sealed partial class PiSqlClientDataSource(
         // ⚠ Потоково через reader, не ToList() над усім: каталог AF — це
         // десятки тисяч рядків, і матеріалізація його в пам'ять коштує більше,
         // ніж усе читання разом.
-        using var reader = await command
-            .ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct)
+        using var reader = await ExecuteAsync(command, CommandBehavior.SequentialAccess, ct)
             .ConfigureAwait(false);
 
         // ⚠ `ElementId` (GUID елемента, S1) — необов'язкова: запит каталогу
@@ -286,8 +297,8 @@ public sealed partial class PiSqlClientDataSource(
             ? ValueQuery(source.Code, template, attribute)
             : Fill(queryText, template, attribute);
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
-        command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = request.FromUtc });
-        command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = request.ToUtc });
+        command.Parameters.Add(clock.Parameter("from", request.FromUtc));
+        command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
         if (request.Kind == SourceQueryKind.Interpolated)
         {
@@ -302,7 +313,7 @@ public sealed partial class PiSqlClientDataSource(
         // ⛔ Q-251: те саме читання, що йшло без жодного повтору — разовий
         // таймаут RTQP під навантаженням одразу провалював увесь інтервал.
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+            () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -400,11 +411,11 @@ public sealed partial class PiSqlClientDataSource(
         using var command = NewCommand(connection);
         command.CommandText = SummaryQuery(configured, template, attribute, request.Summary);
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
-        command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = request.FromUtc });
-        command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = request.ToUtc });
+        command.Parameters.Add(clock.Parameter("from", request.FromUtc));
+        command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SingleRow, ct),
+            () => ExecuteAsync(command, CommandBehavior.SingleRow, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -603,7 +614,7 @@ public sealed partial class PiSqlClientDataSource(
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
 
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.SingleRow, ct),
+            () => ExecuteAsync(command, CommandBehavior.SingleRow, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -669,6 +680,12 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(query.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {query.DataSourceId} не існує або вимкнене.", query.DataSourceId);
 
+        // PI-FLOW-C2: вʼюха — завжди з вʼюхи; шаблон подій без налаштованого запиту подій — запитом за шаблоном.
+        if (ReadsEventRows(query, source.Code))
+        {
+            return await ReadEventRowsFromViewOrTemplateAsync(source, query, from, to, ct).ConfigureAwait(false);
+        }
+
         var text = EventQueryOrRefuse(EventQueryKey, IExternalDataSource.EventQueryKind, source.Code);
 
         return await WithConnectionAsync(
@@ -679,11 +696,11 @@ public sealed partial class PiSqlClientDataSource(
                     // повна звірка річного періоду — один запит на весь рік, і 60 с сторінки тега для нього замало.
                     using var command = NewCommand(connection, eventQueryTimeoutSeconds);
                     command.CommandText = EventQuery(text, query.Template);
-                    command.Parameters.Add(new OdbcParameter("from", OdbcType.DateTime) { Value = from });
-                    command.Parameters.Add(new OdbcParameter("to", OdbcType.DateTime) { Value = to });
+                    command.Parameters.Add(clock.Parameter("from", from));
+                    command.Parameters.Add(clock.Parameter("to", to));
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -711,7 +728,7 @@ public sealed partial class PiSqlClientDataSource(
                     command.CommandText = text;
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -834,7 +851,7 @@ public sealed partial class PiSqlClientDataSource(
     /// <remarks>
     /// ⚠ Ключ <c>.eventTimestampUnreadable</c>, а не точковий <c>.timestampUnreadable</c>:
     /// текст того говорить про <c>Ts</c> і запит значень, а людина тут читає про подію.
-    /// <see cref="DateTime"/> без поясу вважається UTC — те саме явне припущення.
+    /// <see cref="DateTime"/> без поясу вважається UTC — результат ODBC уже переведено (<see cref="PiSqlClientClock"/>).
     /// </remarks>
     /// <param name="raw">Значення колонки.</param>
     /// <param name="dataSource">Код джерела.</param>
@@ -944,7 +961,7 @@ public sealed partial class PiSqlClientDataSource(
                     command.Parameters.Add(new OdbcParameter("root", OdbcType.NVarChar) { Value = root });
 
                     using var reader = await RetryAsync(
-                        () => command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct),
+                        () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
                         IsTransientOdbcFailure,
                         ct).ConfigureAwait(false);
 
@@ -1587,10 +1604,9 @@ public sealed partial class PiSqlClientDataSource(
     /// <list type="bullet">
     /// <item><see cref="DateTimeOffset"/> — <b>конвертується</b> в UTC: пояс записано в самому значенні.</item>
     /// <item><see cref="DateTime"/> без поясу — <b>вважається UTC</b> (переозначення, не конвертація).
-    /// ⚠ Це ЯВНЕ ПРИПУЩЕННЯ, типове від людини (аудит A7, як <c>SqlDataSource</c>): RTQP
-    /// віддає час PI як UTC, а межі <c>?</c> ідуть у запит теж UTC, тож фільтр і
-    /// мітки живуть в одній шкалі. Якщо текст запиту поверне місцевий час, ряд
-    /// зсунеться на зсув поясу — лікується в самому тексті запиту.</item>
+    /// ✎ pi-sql-local-time: це вже правда — драйвер віддає місцевий час КЛІЄНТА (виміряно на живому AF), і
+    /// результат ODBC переводить його в UTC на межі (<see cref="PiSqlClientClock"/>, <see cref="ExecuteAsync"/>),
+    /// а межі <c>?</c> ідуть у запит місцевим часом клієнта — фільтр і мітки в одній шкалі.</item>
     /// <item>усе інше, зокрема <c>NULL</c>, — відмова <c>ECR-INT-0422</c>
     /// <c>.timestampUnreadable</c>, а не пропуск рядка.</item>
     /// </list>
@@ -1690,7 +1706,7 @@ public sealed partial class PiSqlClientDataSource(
         // всередині щойно виправленого методу.
         // ⚠ Без `SingleRow`: цей режим просить драйвер віддати один рядок, а потрібно побачити другий.
         using var reader = await RetryAsync(
-            () => command.ExecuteReaderAsync(CommandBehavior.Default, ct),
+            () => ExecuteAsync(command, CommandBehavior.Default, ct),
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
@@ -1807,6 +1823,13 @@ public sealed partial class PiSqlClientDataSource(
             : (sourcePath, sourcePath);
     }
 
+    /// <summary>
+    /// ✎ pi-sql-local-time: ЄДИНЕ виконання команди ODBC адаптера — результат віддає час уже в UTC
+    /// (<see cref="PiSqlClientClock.Reader"/>); межі часу йдуть параметрами через <see cref="PiSqlClientClock.Parameter"/>.
+    /// </summary>
+    private async Task<DbDataReader> ExecuteAsync(OdbcCommand command, CommandBehavior behavior, CancellationToken ct)
+        => clock.Reader(await command.ExecuteReaderAsync(behavior, ct).ConfigureAwait(false));
+
     /// <summary>Команда з тайм-аутом із налаштування (D-462), а не типовими 30 с драйвера.</summary>
     private OdbcCommand NewCommand(OdbcConnection connection) => NewCommand(connection, commandTimeoutSeconds);
 
@@ -1829,79 +1852,24 @@ public sealed partial class PiSqlClientDataSource(
     /// (тайм-аут, обрив, відмова даних) закриває своє з'єднання, і наступне читання відкриває нове — тим самим
     /// <see cref="OpenAsync"/>, тобто з тим самим перемиканням на запасну адресу (D-462).
     /// </remarks>
-    private async Task<T> WithConnectionAsync<T>(
-        Domain.Entities.External.DataSource source, Func<OdbcConnection, Task<T>> read, CancellationToken ct)
-    {
-        var connection = await LeaseAsync(source, ct).ConfigureAwait(false);
-        var reusable = false;
+    private Task<T> WithConnectionAsync<T>(
+        Domain.Entities.External.DataSource source, Func<OdbcConnection, Task<T>> read, CancellationToken ct,
+        bool fresh = false)
+        => slot.UseAsync(AddressOf(source), fresh, () => OpenAsync(source, ct), read, ct);
 
-        try
-        {
-            var result = await read(connection).ConfigureAwait(false);
-            reusable = true;
-            return result;
-        }
-        finally
-        {
-            await ReturnAsync(connection, source, reusable).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Вільне з'єднання і джерело, з яким його відкрито.</summary>
-    /// <param name="Connection">Відкрите з'єднання.</param>
-    /// <param name="SourceId">Джерело.</param>
-    /// <param name="Address">Обидві адреси джерела на момент відкриття: змінене джерело — нове з'єднання.</param>
-    private sealed record IdleConnection(OdbcConnection Connection, int SourceId, string Address);
-
-    /// <remarks>✎ R-20: і версія рядка — після заміни облікових даних вільне з'єднання зі старим паролем не береться.</remarks>
+    /// <remarks>
+    /// ✎ R-20: і версія рядка — після заміни облікових даних вільне з'єднання зі старим паролем не береться.
+    /// Джерело — теж частина ключа: змінене джерело чи інше джерело — нове з'єднання.
+    /// </remarks>
     private static string AddressOf(Domain.Entities.External.DataSource source)
-        => source.Endpoint + "\u001f" + source.SecondaryEndpoint + "\u001f" + Convert.ToBase64String(source.RowVersion);
-
-    /// <summary>Бере вільне з'єднання цього джерела або відкриває нове.</summary>
-    private async Task<OdbcConnection> LeaseAsync(Domain.Entities.External.DataSource source, CancellationToken ct)
-    {
-        if (Interlocked.Exchange(ref idle, null) is { } free)
-        {
-            if (free.SourceId == source.Id
-                && string.Equals(free.Address, AddressOf(source), StringComparison.Ordinal)
-                && free.Connection.State == ConnectionState.Open)
-            {
-                return free.Connection;
-            }
-
-            await free.Connection.DisposeAsync().ConfigureAwait(false);
-        }
-
-        return await OpenAsync(source, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Повертає з'єднання на повторне використання або закриває його.</summary>
-    /// <param name="connection">З'єднання з оренди.</param>
-    /// <param name="source">Джерело.</param>
-    /// <param name="reusable"><c>false</c> — читання впало: з'єднання могло зламатися, закриваємо.</param>
-    private async Task ReturnAsync(OdbcConnection connection, Domain.Entities.External.DataSource source, bool reusable)
-    {
-        if (reusable
-            && connection.State == ConnectionState.Open
-            && Interlocked.CompareExchange(ref idle, new IdleConnection(connection, source.Id, AddressOf(source)), null) is null)
-        {
-            return;
-        }
-
-        await connection.DisposeAsync().ConfigureAwait(false);
-    }
+        => source.Id.ToString(CultureInfo.InvariantCulture) + "" + source.Endpoint + ""
+           + source.SecondaryEndpoint + "" + Convert.ToBase64String(source.RowVersion);
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref idle, null) is { } free)
-        {
-            await free.Connection.DisposeAsync().ConfigureAwait(false);
-        }
-    }
+    public ValueTask DisposeAsync() => slot.DisposeAsync();
 
     /// <inheritdoc />
-    public void Dispose() => Interlocked.Exchange(ref idle, null)?.Connection.Dispose();
+    public void Dispose() => slot.Dispose();
 
     private static BusinessRuleException Unavailable(string message, int dataSourceId)
         => new(

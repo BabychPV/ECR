@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
+import { SlicePath, sliceBody } from './sliceWire';
 
 /**
  * CELL-STYLE «область»: фарбування рядка/таблиці ОДНИМ запитом (`PATCH …/cell-styles` із `scope`) проти РЕАЛЬНОГО
@@ -246,7 +247,7 @@ test.describe('cellColorScopeLive: фарбування області одни�
         (r) =>
           r.request().method() === 'GET' &&
           r.ok() &&
-          /^\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(r.url()).pathname),
+          SlicePath.test(new URL(r.url()).pathname),
         { timeout: 60_000 },
       );
       await page.goto(`/documents/${DocumentId}?periodKey=${String(closed)}`);
@@ -255,7 +256,7 @@ test.describe('cellColorScopeLive: фарбування області одни�
         throw new Error(`не доведено: документ не має зрізу таблиці в закритому періоді ${String(closed)}`);
       }
 
-      const slice = (await sliceResponse.json()) as SliceDto;
+      const slice = sliceBody<SliceDto>(await sliceResponse.json());
       const response = await patchScope(page, slice, { allRows: true, allColumns: true, backgroundHex: Yellow });
       expect(response.status, response.text).toBe(403);
       expect(response.text).toMatch(/PeriodClosed/);
@@ -399,11 +400,11 @@ async function readSlice(page: Page): Promise<SliceDto> {
       (response) =>
         response.request().method() === 'GET' &&
         response.ok() &&
-        /^\/api\/v1\/documents\/\d+\/tables\/\d+$/.test(new URL(response.url()).pathname),
+        SlicePath.test(new URL(response.url()).pathname),
       { timeout: 90_000 },
     )
     // Тіло читається ОДРАЗУ: після очікування `response.json()` падає «No resource with given identifier found».
-    .then(async (response) => (await response.json()) as SliceDto)
+    .then(async (response) => sliceBody<SliceDto>(await response.json()))
     .catch(() => null);
 
   await page.goto(DocumentUrl);
@@ -466,14 +467,14 @@ async function makeSheetEditable(page: Page): Promise<void> {
   const state = (await activeTab.textContent()) ?? '';
   if (!/Submitted|Approved/.test(state)) return;
 
-  const reopen = page.getByRole('button', { name: /Return for edits|Повернути/i }).first();
+  const reopen = page.getByRole('button', { name: /Reopen for edits|Повернути/i }).first();
   await expect(reopen, 'у шапці немає кнопки повернення в роботу').toBeVisible({ timeout: 10_000 });
   await reopen.click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog, 'діалог причини не відкрився').toBeVisible({ timeout: 10_000 });
   await dialog.getByRole('textbox', { name: /Reason|Причина/i }).fill('e2e: cellColorScope, повернення базової лінії');
-  await dialog.getByRole('button', { name: /Return for edits|Повернути/i }).click();
+  await dialog.getByRole('button', { name: /Reopen for edits|Повернути/i }).click();
 
   await expect(activeTab, 'аркуш не повернувся в Draft').toContainText('Draft', { timeout: 15_000 });
 }

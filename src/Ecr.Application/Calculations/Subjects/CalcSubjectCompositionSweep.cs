@@ -1,0 +1,168 @@
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+
+namespace Ecr.Application.Calculations.Subjects;
+
+/// <summary>
+/// ✎ integ-flert-ui (AC-4, DESIGN-pi-composition-methodology §4.5): перерахунок розрахунків-суб'єктів за зміною складу газу.
+/// Для кожного активного суб'єкта порівнює поточний штамп входів КОЖНОГО періоду (<see cref="ICalcSubjectStore.CompositionStampsAsync"/>:
+/// довідники, чинні в місяці, і документи-джерела <c>DOCVALUE</c> за місяць) зі штампом, на якому його пораховано, і ставить
+/// прогін кожного ВІДКРИТОГО застарілого періоду. ✎ fx-calc-subject-recalc-triggers: штамп — за періодом, тож правка складу з
+/// травня чи правка документа-джерела за травень не чіпає інших місяців (AC-2, AC-3).
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>⛔ Погоджений період (B69, AC-3) не ставиться ніколи — лише лічиться як «склад змінився після погодження» (екран
+/// показує позначку; правило B79/B80 «усі, крім погоджених»).</item>
+/// <item>Період, ще не порахований жодного разу (<c>LastRunId = null</c>), сюди не потрапляє: його рахує людина кнопкою.</item>
+/// <item>Постановка — <c>EnqueueCoalescedAsync</c> з тією самою ціллю, що й кнопка «Перерахувати»
+/// (<see cref="CalcSubjectService.TargetKey"/>): повторний прохід до виконання не дублює задачу. Хто запустив — система
+/// (<c>UserId = null</c>).</item>
+/// <item>Збій постановки одного періоду не зупиняє решту: лічиться в <see cref="CalcSubjectSweepResult.Failed"/>.</item>
+/// </list>
+/// </remarks>
+public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgroundJobScheduler jobs)
+{
+    /// <summary>
+    /// Ціль злиття постановки проходу (<see cref="ICalcSubjectCompositionJob"/>): правка складу газу, зміна чи затвердження
+    /// документа-джерела, розклад — одна задача, поки перша чекає.
+    /// </summary>
+    public const string Target = "calc-subject-composition";
+
+    /// <summary>Один прохід по всіх активних суб'єктах.</summary>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Скільки поставлено, скільки погоджених зі зміненим складом, скільки збоїв постановки.</returns>
+    public async Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct)
+    {
+        var queued = 0;
+        var approvedChanged = 0;
+        var failed = 0;
+        var backfilled = 0;
+        var failedSameStamp = 0;
+        Exception? firstError = null;
+
+        foreach (var subject in await store.ListAsync(ct).ConfigureAwait(false))
+        {
+            if (!subject.IsActive)
+            {
+                continue;
+            }
+
+            var periods = (await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
+                .Where(p => p.LastRunId is not null)
+                .ToList();
+            if (periods.Count == 0)
+            {
+                continue;
+            }
+
+            var stamps = await store
+                .CompositionStampsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
+
+            // ✎ огляд #1111 №1: штамп старого формату нічого не доводить — питаємо, чи входи змінились ПІСЛЯ прогону.
+            // ✎ fx-calc-subject-approve-trigger: вердикт — за значеннями й монотонним «затверджено більше» (CalcSubjectInputStamp.Compare);
+            // штамп попереднього формату s2 з тими самими значеннями — вихідна точка (викатка не перераховує все).
+            var verdicts = periods
+                .Where(p => stamps.ContainsKey(p.PeriodKey))
+                .ToDictionary(p => p.PeriodKey, p => CalcSubjectInputStamp.Compare(p.CompositionStamp, stamps[p.PeriodKey]));
+            var legacy = verdicts.Where(v => v.Value == CalcSubjectStampVerdict.Legacy).Select(v => v.Key).ToList();
+            var changes = legacy.Count == 0
+                ? new Dictionary<int, DateTime>()
+                : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
+            foreach (var period in periods)
+            {
+                if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
+                {
+                    continue;
+                }
+
+                var stamp = stamps[period.PeriodKey];
+                if (verdict == CalcSubjectStampVerdict.Baseline)
+                {
+                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
+                    {
+                        backfilled++;
+                    }
+
+                    continue;
+                }
+
+                // ✎ огляд #1100 №1: пораховано до штампів — склад невідомий; не «змінився». Поточний штамп стає вихідною
+                // точкою: без примусового перерахунку всіх відкритих і без хибної позначки на погоджених після викатки.
+                // ✎ fx-calc-subject-recalc-triggers: так само штамп старого формату (без префікса): він рахувався з
+                // cfg.RegistryUse, якого для скриптів провізії не було, тож нічого не доводить.
+                // ✎ огляд #1111 №1: але лише коли входи НЕ змінювались після прогону. Змінились (або момент прогону невідомий)
+                // — це саме дефект live (SG пораховано на старому складі): період застарів — далі як звичайна зміна
+                // (погоджений — лише «змінено після погодження», без вихідної точки).
+                if (verdict == CalcSubjectStampVerdict.Legacy
+                    && !(changes.TryGetValue(period.PeriodKey, out var changed)
+                         && (period.CalculatedAt is null || changed > period.CalculatedAt)))
+                {
+                    if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
+                    {
+                        backfilled++;
+                    }
+
+                    continue;
+                }
+
+                if (period.Status == CalcSubjectPeriodStatus.Approved)
+                {
+                    approvedChanged++;
+                    continue;
+                }
+
+                // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
+                // (інший штамп) чи кнопка «Перерахувати» спробують знову.
+                if (string.Equals(
+                        await store.FailedAttemptStampAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false),
+                        stamp,
+                        StringComparison.Ordinal))
+                {
+                    failedSameStamp++;
+                    continue;
+                }
+
+                try
+                {
+                    await jobs
+                        .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
+                            CalcSubjectService.TargetKey(subject.Id, period.PeriodKey),
+                            new CalcSubjectRunRequest(subject.Id, period.PeriodKey),
+                            ct)
+                        .ConfigureAwait(false);
+                    queued++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failed++;
+                    firstError ??= ex;
+                }
+            }
+        }
+
+        return new CalcSubjectSweepResult(queued, approvedChanged, failed, firstError)
+        {
+            Backfilled = backfilled,
+            SkippedFailedSameStamp = failedSameStamp,
+        };
+    }
+}
+
+/// <summary>Підсумок проходу перерахунку за зміною складу.</summary>
+/// <param name="Queued">Поставлено прогонів відкритих періодів.</param>
+/// <param name="ApprovedChanged">Погоджених періодів, чий склад змінився після погодження (не перераховуються).</param>
+/// <param name="Failed">Збоїв постановки.</param>
+/// <param name="FirstError">Перший збій постановки; <c>null</c> — збоїв немає.</param>
+public sealed record CalcSubjectSweepResult(int Queued, int ApprovedChanged, int Failed, Exception? FirstError)
+{
+    /// <summary>✎ огляд #1100 №1: періодів, пораховані до штампів, яким поставлено вихідний штамп (без перерахунку).</summary>
+    public int Backfilled { get; init; }
+
+    /// <summary>✎ огляд #1100 №2: застарілих відкритих періодів, не поставлених знову — останній прогін упав на цьому складі.</summary>
+    public int SkippedFailedSameStamp { get; init; }
+}
+
+/// <summary>✎ integ-flert-ui: маркер задачі «перерахувати розрахунки-суб'єкти, чий склад газу змінився».</summary>
+public interface ICalcSubjectCompositionJob : IBackgroundJob;

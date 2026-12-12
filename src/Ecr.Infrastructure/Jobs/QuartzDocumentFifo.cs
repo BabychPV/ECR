@@ -189,6 +189,32 @@ public static class QuartzDocumentFifo
         }
     }
 
+    /// <summary>
+    /// ✎ perf-phase2 (місце в черзі в режимі Quartz): скільки раніше поставлених задач перерахунку ТОГО САМОГО документа стоять
+    /// перед задачею в індексі (чекають чи виконуються) — у будь-якому планувальнику процесу; <c>null</c> — задачі в індексі немає.
+    /// </summary>
+    /// <param name="jobId">Задача.</param>
+    public static int? EarlierCount(string jobId)
+    {
+        ArgumentNullException.ThrowIfNull(jobId);
+        lock (IndexGate)
+        {
+            foreach (var (key, entry) in ByJob)
+            {
+                if (!string.Equals(key.JobId, jobId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                return Index.TryGetValue((key.Scheduler, entry.Document), out var queue)
+                    ? queue.Keys.Count(sequence => sequence < entry.Sequence)
+                    : 0;
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>Задача більше не чекає й не виконується (успіх, скасування, остаточний провал, зняття).</summary>
     /// <param name="scheduler">Ім'я планувальника.</param>
     /// <param name="jobId">Задача.</param>

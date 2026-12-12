@@ -16,7 +16,8 @@ import {
   DependencyGraphPage,
   DocumentPage,
   DocumentsPage,
-  ExpressionsPage,
+  ExternalCalculationsPage,
+  FlaringPage,
   GasCompositionPage,
   HealthPage,
   JobsPage,
@@ -572,11 +573,6 @@ export const router = createBrowserRouter(withRootErrorElement([
             handle: routes.adminMethodologyScript.handle,
           },
           {
-            path: relativePath(routes.adminExpressions, 'admin'),
-            element: guarded(routes.adminExpressions.handle, <ExpressionsPage />),
-            handle: routes.adminExpressions.handle,
-          },
-          {
             path: relativePath(routes.adminSecurity, 'admin'),
             element: guarded(routes.adminSecurity.handle, <SecurityPage />),
             handle: routes.adminSecurity.handle,
@@ -648,6 +644,13 @@ export const router = createBrowserRouter(withRootErrorElement([
             element: guarded(routes.adminGasComposition.handle, <GasCompositionPage />),
             handle: routes.adminGasComposition.handle,
           },
+          {
+            path: relativePath(routes.adminExternalCalculations, 'admin'),
+            element: guarded(routes.adminExternalCalculations.handle, <ExternalCalculationsPage />),
+            handle: routes.adminExternalCalculations.handle,
+          },
+          // ✎ integ-calc-pi-4: старий адрес «Факели» живе як редирект (закладки, `?panel=`, `?q=`).
+          { path: 'flaring', element: <FlaringPage /> },
           {
             path: relativePath(routes.adminConsistency, 'admin'),
             element: guarded(routes.adminConsistency.handle, <ConsistencyIssuesPage />),

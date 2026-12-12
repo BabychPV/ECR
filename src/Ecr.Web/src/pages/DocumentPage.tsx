@@ -4,12 +4,13 @@ import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import type { SavedCell } from '@/features/documents/issues/savedEdits';
-import { monthsOfSaved, ownerMonthOf, validateMonths } from '@/features/documents/issues/validateMonths';
+import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validateMonths';
 import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
+import { setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
@@ -20,22 +21,12 @@ import type {
   DocumentSummary,
   DocumentTableDto,
   PeriodCalendarDto,
+  RevalidateRequest,
+  RevalidateResponse,
   ValidationResultResponse,
 } from '@/api/types';
-import {
-  hasProjectWriteGrant,
-  useBusinessKeyChangeAction,
-} from '@/features/documents/BusinessKeyChangeAction';
-import {
-  DeleteDocumentPermission,
-  useDeleteDocumentAction,
-} from '@/features/documents/DeleteDocumentAction';
-import { PurgeDocumentPermission, usePurgeDocumentAction } from '@/features/documents/PurgeDocumentAction';
-import { DocumentSaveState } from '@/features/documents/DocumentSaveState';
-import { useDocumentLogActions } from '@/features/documents/DocumentLogActions';
+import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useStaleResultsReminderHost } from '@/features/documents/useStaleResultsReminder';
-import { useVersionMigrationAction } from '@/features/documents/VersionMigrationAction';
-import { useEditAssignmentsAction } from '@/features/editAssignments/EditAssignmentsAction';
 import { documentLockOf, hasLockedSheet, locksDataActions } from '@/features/documents/documentLock';
 import { useDocumentPeriodReopen } from '@/features/documents/periodReopen/useDocumentPeriodReopen';
 import { DocumentProgress } from '@/features/documents/DocumentProgress';
@@ -43,8 +34,7 @@ import { yearStateOfPeriods } from '@/features/documents/documentSheets';
 import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAttentionStore';
 import type { HeldEdit } from '@/features/grid/pendingStore';
 import { isEditable } from '@/features/workflow/sheetEditability';
-import { runInBackground } from '@/api/backgroundQueue';
-import { fetchSubmissionTarget, submissionTargetKey, type SubmissionTarget } from '@/features/workflow/api';
+import { submissionTargetKey, type SubmissionTarget } from '@/features/workflow/submissionTargetKey';
 import {
   hasCalculationIssues,
   hasCalculationProblems,
@@ -110,6 +100,9 @@ import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
  */
 
 /** ✎ копії аркушів: дії «Add copy / Rename / Delete copy» над смугою вкладок — лінивий чанк (`D-132`). */
+/** ✎ perf-live-doc96 (бюджет D-132): запит цілі подання з пакетуванням — лінивий чанк, поза вагою маршруту. */
+const loadWorkflowApi = () => import('@/features/workflow/api');
+
 const SheetCopyBar = lazy(async () => ({
   default: (await import('@/features/documents/sheetCopies/SheetCopyBar')).SheetCopyBar,
 }));
@@ -194,6 +187,9 @@ const periodPickerFallback = <Skeleton h="var(--ecr-ctl-height, 28px)" w={190} /
  * документа, до відповіді якого панелі однаково немає; поки він не прийшов, місце тримає `Skeleton` висоти панелі.
  */
 const loadDocumentActionBar = () => import('@/features/documents/DocumentActionBar');
+const DocumentMenuActionsHost = lazy(async () => ({
+  default: (await import('@/features/documents/DocumentMenuActionsHost')).DocumentMenuActionsHost,
+}));
 void loadDocumentActionBar();
 const DocumentActionBar = lazy(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }));
 
@@ -549,17 +545,30 @@ function DocumentPageBody(): JSX.Element {
               queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, copyId))?.monthColumns)
           : null,
       );
+      // ✎ perf phase 2 (комірка ≤ 3 запити): ОДИН запит — перевірка місяців, стан таблиць, стан розрахунку і (документ «рік»)
+      // річний результат, усе прочитане сервером після перевірки. Доти: POST validate на кожен місяць, далі tables/status,
+      // calc-status і GET validation?year=true.
+      let result: RevalidateResponse;
+      const askedAt = Date.now();
       try {
-        await validateMonths(months.length > 0 ? months : [periodKey], async (month) => {
-          const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
-            method: 'POST',
-            body: JSON.stringify({ periodKey: month } satisfies DocumentPeriodRequest),
-          });
-          if (month === periodKey) setFresh({ scope, result, at: new Date() });
+        result = await apiFetch<RevalidateResponse>(`/api/v1/documents/${documentId}/revalidate`, {
+          method: 'POST',
+          body: JSON.stringify({ periodKey, months: months.length > 0 ? months : [periodKey], year: yearDocument } satisfies RevalidateRequest),
         });
-      } finally {
+      } catch (error) {
         refreshTableStatus(queryClient, documentId);
         if (yearDocument) await lastValidationRef.current.refetch();
+        throw error;
+      }
+      const own = result.validations.find((validation) => validation.periodKey === periodKey);
+      if (own !== undefined) setFresh({ scope, result: own, at: new Date() });
+      // Інші періоди документа — застарілі без перезапиту; період екрана — свіжий з відповіді.
+      void queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId], refetchType: 'none' });
+      queryClient.setQueryData(tableStatusKey(documentId, periodKey), result.tableStatus);
+      // ✎ огляд #1078 (3): новіший знімок (опитування чипа після старту цього запиту) не перезаписується.
+      setCalcStatusIfNotNewer(queryClient, documentId, periodKey, result.calcStatus, askedAt);
+      if (yearDocument && result.yearValidation) {
+        queryClient.setQueryData(['validation', documentId, periodKey, 'year'], result.yearValidation);
       }
     },
     [documentId, periodKey, scope, yearDocument, queryClient, tables.data],
@@ -643,6 +652,7 @@ function DocumentPageBody(): JSX.Element {
    * створює її видимість.
    */
   const sheets = useMemo(() => groupBySheet(tables.data ?? []), [tables.data]);
+  const sheetCodes = useMemo(() => sheets.map((s) => s.code), [sheets]);
   // TC02: a mention link names a copy's table (`?table=КОД#sheetCopyId`) and carries no `?sheet=` (the sheet code of
   // the copy is not in the mention): without an explicit sheet that copy's tab opens.
   const linkedCopyId = sheet === null || sheet === '' ? parseChatKey(tableParam ?? '').sheetCopyId : null;
@@ -935,44 +945,8 @@ function DocumentPageBody(): JSX.Element {
    * `autosave.ts` важив ≈4 КБ gzip і виводив маршрут за межу `D-132`. Хост монтується нижче, перед сіткою.
    */
 
-  // Видалення чернетки: пункт — у меню «More», відмова сервера — банером під рядком дій.
-  const deletion = useDeleteDocumentAction({
-    documentId,
-    document: summary.data,
-    sheetCodes: sheets.map((s) => s.code),
-    // ✎ P-1129-ACCESS (AC-6): право — рішення сервера на картці (власник видаляє власну чернетку без `Document.Delete`).
-    allowed: summary.data?.canDelete ?? can(session.data, DeleteDocumentPermission),
-  });
-  // ✎ 29.11 (document-purge): «Delete document with data…» — адміністратор, документ будь-якого стану.
-  const purgeAction = usePurgeDocumentAction({
-    documentId,
-    businessKey: summary.data?.businessKey,
-    allowed: can(session.data, PurgeDocumentPermission),
-  });
-
-  // Зміна номера справи (бізнес-ключа, ФВ-3.9): пункт — у меню «More», `rekeyStale`
-  // — банером під рядком дій; решта відмов лишається в самому діалозі (форма, яку
-  // можна виправити).
-  const businessKeyChange = useBusinessKeyChangeAction({
-    documentId,
-    document: summary.data,
-    periodKey,
-  });
-
-  // Перенос на нову версію шаблону (ФВ-7.5): пункт — у меню «More», звіт сухого
-  // прогону й відмови — у самому діалозі.
-  const versionMigration = useVersionMigrationAction({ documentId, document: summary.data });
-
-  // «Доступ до редагування» (EA-5a): пункт «More → Edit access» і лінива шторка передачі місяця.
-  const editAssignments = useEditAssignmentsAction({
-    documentId,
-    document: summary.data,
-    sheets,
-  });
-
-  // «History» і «Compare versions» — пункти «More» + лінивий діалог (макет: блоків між шапкою й сіткою немає).
-  // ✎ LAND-YEAR L7b: документ «рік» — журнал переходів усіх місяців року, згрупований за місяцем.
-  const documentLog = useDocumentLogActions({ documentId, periodKey, year: yearLayout });
+  // ✎ perf-live-doc96 (бюджет D-132): дії меню «More» (журнал, номер справи, перенос версії, доступ до редагування, видалення) —
+  // лінивий `DocumentMenuActionsHost` нижче; пункти меню рядок дій бере з `documentMenuItems`.
 
   const staleReminderHost = useStaleResultsReminderHost(documentId);
   // ✎ ui-sheet-bottom (рішення людини 28.10): назва пункту «More» («Recalculate calculations») бере застарілість з
@@ -1027,7 +1001,7 @@ function DocumentPageBody(): JSX.Element {
   const focusIssued = useRef<string | null>(null);
   const focusTarget = useQuery({
     queryKey: submissionTargetKey(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
-    queryFn: () => fetchSubmissionTarget(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
+    queryFn: async () => (await loadWorkflowApi()).fetchSubmissionTarget(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
     enabled: focusPending,
   });
   useEffect(() => {
@@ -1088,12 +1062,9 @@ function DocumentPageBody(): JSX.Element {
   const yearSheetTargets = useQueries({
     queries: (yearTargetsOn ? sheets : []).map((group) => ({
       queryKey: submissionTargetKey(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
-      // ✎ login-docopen-speed: неактивні вкладки — через фонову чергу (≤ 2 запити), щоб 19 запитів не займали всі
-      // з'єднання браузера й не затримували довідники сітки; активний аркуш — одразу.
-      queryFn: () =>
-        group.key === active?.key
-          ? fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId)
-          : runInBackground(() => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId)),
+      // ✎ perf-live-doc96: неактивні вкладки (після першого зрізу) — разом ОДНИМ пакетним запитом (`fetchSubmissionTarget`),
+      // а не 19 окремими через фонову чергу; активний аркуш — одразу.
+      queryFn: async () => (await loadWorkflowApi()).fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
       retry: false,
       // ✎ speed-first-open: активний аркуш — одразу (той самий ключ, що в рядку дій), решта вкладок — після першого зрізу.
       enabled: afterFirstSlice || group.key === active?.key,
@@ -1264,7 +1235,7 @@ function DocumentPageBody(): JSX.Element {
           Діалоги рідкісних дій — поза меню: меню розмонтовує вміст, щойно
           закривається, тобто саме тоді, коли діалог мав би відкритися. */}
       {active !== undefined && (
-        <Suspense fallback={<Skeleton h={36} mb="sm" data-document-action-bar-pending="" />}>
+        <Suspense fallback={<Skeleton h={86} mb="sm" data-document-action-bar-pending="" />}>
           <DocumentActionBar
             documentId={documentId}
             periodKey={periodKey}
@@ -1286,7 +1257,7 @@ function DocumentPageBody(): JSX.Element {
               run: () => validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true }),
             }}
             calculationsStale={calculationsStale}
-            documentItems={[...documentLog.menuItems, businessKeyChange.menuItem, versionMigration.menuItem, editAssignments.menuItem, deletion.menuItem, purgeAction.menuItem]}
+            documentItems={[]}
             resultsStale={document.resultsStale ?? null}
             resultsStaleSince={document.resultsStaleSince ?? null}
             // ✎ DOCUX: проблеми розрахунку в рядку повідомлень — чип розрахунку каже те саме («with issues»).
@@ -1301,6 +1272,7 @@ function DocumentPageBody(): JSX.Element {
             decideMonth={decideParam}
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
+            workflowOff={document.workflowMode === 'None'}
             status={
               <>
                 {/* ✎ UI-15: чип стану аркуша і заповненість одним рядком
@@ -1319,7 +1291,7 @@ function DocumentPageBody(): JSX.Element {
                   stateScope={sheetStateScope}
                   stateOverride={sheetYearState}
                 />
-                <DocumentSaveState readOnly={readOnly} periodKey={periodKey} />
+                {/* ✎ doc-header-redesign: «Changes: …» (стан збереження) — факт другого рядка шапки (`DocumentActionBar`). */}
                 {/* ✎ DOCUX L8 (№9): копія на місяць — «Reopened until …» чипом у рядку стану (рік — `ReopenedMonthsChip` у шапці). */}
                 {yearLayout ? null : periodReopen.banner}
                 {/* PM-11 → ✎ DOCUX L8 (№11): «з дозволу» — чип у рядку стану (одна таблиця — чип і «Refresh»; кілька — перелік
@@ -1377,19 +1349,17 @@ function DocumentPageBody(): JSX.Element {
         </Alert>
       )}
 
-      {businessKeyChange.dialog}
-
-      {versionMigration.dialog}
-
-      {editAssignments.drawer}
-
-      {deletion.dialog}
-
-      {purgeAction.dialog}
-
-      {businessKeyChange.refusal}
-
-      {deletion.refusal}
+      {/* ✎ perf-live-doc96 (бюджет D-132): діалоги, шторка й банери відмов дій меню «More» — лінивим хостом, на тому ж місці. */}
+      <Suspense fallback={null}>
+        <DocumentMenuActionsHost
+          documentId={documentId}
+          periodKey={periodKey}
+          yearLayout={yearLayout}
+          document={summary.data}
+          sheets={sheets}
+          sheetCodes={sheetCodes}
+        />
+      </Suspense>
 
       {/* ⛔ `ФВ-3.6`, `D14-12` крок 3: правки, що загинули з сесією, лежать у
           вкладці (`features/grid/lostEdits.ts`) і чекають ТУТ — раніше їх
@@ -1447,7 +1417,7 @@ function DocumentPageBody(): JSX.Element {
           // AN-39/L8-13: сервер править шапку за `EditRules.CanEdit` документа цілком - не в
           // симуляції, не в архівному проєкті, не за поданого/затвердженого аркуша.
           canEdit={
-            hasProjectWriteGrant(session.data, document.projectId) &&
+            hasProjectGrant(session.data, document.projectId, 'Write') &&
             session.data?.isSimulation !== true &&
             lock !== 'projectArchived' &&
             !hasLockedSheet(document.sheetStates) &&
@@ -1563,8 +1533,6 @@ function DocumentPageBody(): JSX.Element {
         />
       </Suspense>
 
-      {documentLog.dialog}
-
       {/* ✎ b4b: смуга аркушів — ПІД сіткою, як у макеті (`screen-document.js`
           `.statusbar` > `.sheet-tabs`; KIT §1.5), а не вкладками над нею. Список
           стоїть після панелей і липне до низу вікна (`documentSheetStrip.css`).
@@ -1609,10 +1577,10 @@ function DocumentPageBody(): JSX.Element {
             </Tabs.Panel>
           ))}
 
-        {/* ⚠ `pt="md"` і `Stack` відтворюють відступи, які раніше давав
-            зовнішній `Stack` сторінки між вкладками й сіткою. */}
+        {/* ✎ fx-dochead-b63: без `pt` — вкладки аркушів давно ПІД сіткою (`inverted`, b4b), і `pt="md"` над панеллю разом
+            із проміжком `Stack` сторінки давав порожню смугу ~32 px між шапкою документа й карткою сітки (людина 11.12). */}
         {active !== undefined && (
-          <Tabs.Panel value={active.key} pt="md">
+          <Tabs.Panel value={active.key}>
             <Stack>
               {/* ⚠ Три стани чанка сітки замість `<Suspense>`: вантажиться —
                   заглушка ПО ОДНІЙ НА ТАБЛИЦЮ (кількість таблиць відома до
