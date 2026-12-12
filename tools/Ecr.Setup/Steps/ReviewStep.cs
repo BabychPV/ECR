@@ -88,6 +88,7 @@ internal sealed class ReviewStep(ICertificateSource certificates, Func<DateTime>
         if (state.Mode == WizardMode.FirstDeployment)
         {
             AddRow("Bootstrap administrator password", Presence(state.BootstrapPassword is not null));
+            AddRow("SQL Agent job owner", state.AgentJobOwner ?? "not set");
         }
     }
 

@@ -103,35 +103,38 @@ public sealed class AuthenticationTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-6.4a")]
-    public async Task Після_N_невдалих_спроб_обліковий_запис_блокується()
+    public async Task Після_межі_невдалих_спроб_адреса_отримує_429_а_запис_не_блокується()
     {
         var name = await ArrangeLocalUserAsync().ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = app.CreateClient();
 
-        var policy = await PolicyAsync().ConfigureAwait(true);
-        for (var attempt = 0; attempt < policy.MaxFailedAttempts; attempt++)
+        for (var attempt = 0; attempt < Ecr.Api.Security.LoginFailureThrottle.FailuresPerWindow; attempt++)
         {
             var failure = await LoginAsync(client, name, "не-той-пароль").ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.Unauthorized, failure.Status);
         }
 
-        // ⚠ Тепер відповідь відрізняється — і навмисно: законний власник має
-        // дізнатися, що запис заблоковано, інакше він підбиратиме пароль, який
-        // давно правильний (ФВ-6.4a).
-        var locked = await LoginAsync(client, name, Password).ConfigureAwait(true);
-        Assert.Equal(HttpStatusCode.Locked, locked.Status);
-        Assert.Equal("ECR-AUTH-0423", locked.ErrorCode);
+        // ✎ WEB-1 (аудит 2026-12): було — 423 «запис заблоковано» лише для ІСНУЮЧОГО імені (перелічувач імен), і
+        // анонім так блокував чужий запис. Тепер вичерпується межа пари «ім'я + адреса»: 429, однаково для будь-якого
+        // імені, навіть із правильним паролем, — а запис не блокується (поріг запису вищий, див. LoginLockoutAbuseTests).
+        var throttled = await LoginAsync(client, name, Password).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.TooManyRequests, throttled.Status);
+        Assert.Equal("ECR-AUTH-0429", throttled.ErrorCode);
 
-        // Кожна спроба лишила слід — включно з тією, що привела до блокування.
+        // Кожна спроба лишила слід — включно з відбитою межею (причина `Throttled`).
         await using var db = CreateContext();
         var attempts = await db.LoginAttempts
             .Where(a => a.UserName == name)
             .ToListAsync().ConfigureAwait(true);
 
-        Assert.Equal(policy.MaxFailedAttempts + 1, attempts.Count);
+        Assert.Equal(Ecr.Api.Security.LoginFailureThrottle.FailuresPerWindow + 1, attempts.Count);
         Assert.All(attempts, a => Assert.False(a.IsSuccess));
+        Assert.Single(attempts, a => a.FailReason == "Throttled");
+
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.UserName == name).ConfigureAwait(true);
+        Assert.Null(user.LockedUntil);
     }
 
     /// <summary>
@@ -307,14 +310,6 @@ public sealed class AuthenticationTests(SqlServerFixture sql)
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         return name;
-    }
-
-    private async Task<PasswordPolicy> PolicyAsync()
-    {
-        await using var db = CreateContext();
-        return await db.PasswordPolicies
-                   .FirstOrDefaultAsync(p => p.Code == "Default").ConfigureAwait(false)
-               ?? new PasswordPolicy("Default", minLength: 12, maxFailedAttempts: 5);
     }
 
     private static async Task<(HttpStatusCode Status, string? ErrorCode, string? Detail)> LoginAsync(

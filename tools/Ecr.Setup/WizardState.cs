@@ -221,6 +221,44 @@ internal sealed class WizardState
     public string? AllowedHosts { get; set; }
 
     /// <summary>
+    /// ⛔ OPS-5 (аудит 2026-12): логін-власник завдань SQL Agent (<c>deploy-ecr.ps1 -AgentJobOwner</c>), не sysadmin.
+    /// Лише для першого розгортання; обходу sysadmin (<c>-AllowSysadminAgentJobOwner</c>) майстер свідомо не має.
+    /// </summary>
+    public string? AgentJobOwner { get; set; }
+
+    /// <summary>
+    /// Чому логін власника завдань не годиться; <c>null</c> — годиться (або оновлення, де поля немає).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Той самий шаблон, що <c>ValidatePattern</c> параметра в <c>deploy-ecr.ps1</c>: значення йде змінною sqlcmd у
+    /// рядковий літерал T-SQL, тому лапки, дужки, <c>;</c> і переноси заборонені. Обов'язкове на першому розгортанні:
+    /// без нього скрипт завдань не створює, і межі партицій перестали б рухатися без жодного сигналу. Чи логін існує і
+    /// чи не sysadmin, перевіряє сам <c>14-agent-jobs.sql</c> — до змін у <c>msdb</c>.
+    /// </remarks>
+    public static string? AgentJobOwnerProblem(string? owner, WizardMode mode)
+    {
+        if (mode != WizardMode.FirstDeployment)
+        {
+            return null;
+        }
+
+        var value = owner?.Trim() ?? string.Empty;
+        if (value.Length == 0)
+        {
+            return "Enter the SQL Agent job owner: a SQL Server login WITHOUT the sysadmin role "
+                + "(install guide 11-install-guide.md section 2.3).";
+        }
+
+        if (value.Length > 128 || value.IndexOfAny(['\'', '"', '[', ']', ';', '\r', '\n']) >= 0)
+        {
+            return "The SQL Agent job owner must be a login name of at most 128 characters without quotes, "
+                + "brackets or ';'.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Чи годиться вибраний транспорт зараз: для HTTPS — сертифікат у сховищі, із ключем, чинний;
     /// для проксі й HTTP перевіряти нічого.
     /// </summary>
