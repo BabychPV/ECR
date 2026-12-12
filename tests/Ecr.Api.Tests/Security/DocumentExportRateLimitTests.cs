@@ -77,6 +77,12 @@ public sealed class DocumentExportRateLimitTests(SqlServerFixture sql)
             DocumentExportRateLimitPolicy.PolicyName,
             typeof(DocumentsController).GetMethod(nameof(DocumentsController.ExportCalculationResultsYear))!
                 .GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName);
+
+        // ✎ AZ-7: синхронна книга результатів суб'єктів (до 200 000 рядків) — той самий кошик.
+        Assert.Equal(
+            DocumentExportRateLimitPolicy.PolicyName,
+            typeof(CalcSubjectsController).GetMethod(nameof(CalcSubjectsController.Export))!
+                .GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName);
     }
 
     [Fact]
