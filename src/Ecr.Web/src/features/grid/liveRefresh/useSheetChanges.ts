@@ -88,7 +88,10 @@ export function useSheetChanges(
 
       const seen = revision.current;
       revision.current = next;
-      if (sheetDefId !== null && (seen === null || !behind)) {
+      // ✎ fx-livestatus-409: a transition that the poll REPORTS (`statusChanged`) is the state the screen shows now (the
+      // status line and the buttons are re-read for it), so the approver's decision must act on THIS revision even while
+      // foreign data is behind — otherwise the next Reject/Approve carries the stale one and gets `409 approvalStateChanged`.
+      if (sheetDefId !== null && (seen === null || !behind || answer.statusChanged === true)) {
         acknowledgeApprovalRevision(documentId, sheetDefId, periodKey, sheetCopyId, next);
       }
       if ((seen !== null && seen !== next) || answer.statusChanged === true) {
