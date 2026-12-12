@@ -178,19 +178,19 @@ export function columnProblems(picked: Pick<PickedObject, 'method' | 'kind'>, co
       problems.push({ key: 'piWizard.problem.duplicate', column: ecr });
     }
     names.add(ecr.toLowerCase());
-    if (column.role === 'ChangedAt' && column.dataType !== null && !DateType.test(column.dataType)) {
+    if (hasRole(column, 'ChangedAt') && column.dataType !== null && !DateType.test(column.dataType)) {
       problems.push({ key: 'piWizard.problem.changedAtType', column: column.name });
     }
   }
 
-  if (chosen.filter((column) => column.role === 'Key').length !== 1) problems.push({ key: 'piWizard.problem.key', column: null });
+  if (chosen.filter((column) => hasRole(column, 'Key')).length !== 1) problems.push({ key: 'piWizard.problem.key', column: null });
   for (const role of ['Start', 'End', 'ChangedAt'] as const) {
     if (chosen.filter((column) => column.role === role).length > 1) {
       problems.push({ key: 'piWizard.problem.single', column: role });
       break;
     }
   }
-  if (needsStart(picked) && !chosen.some((column) => column.role === 'Start')) {
+  if (needsStart(picked) && !chosen.some((column) => hasRole(column, 'Start'))) {
     problems.push({ key: 'piWizard.problem.start', column: null });
   }
 
@@ -235,6 +235,13 @@ export function columnsBody(picked: PickedObject, columns: readonly WizardColumn
 }
 
 /** Колонка з роллю (перша), або `null`. */
+/**
+ * Роль КОЛОНКИ джерела (Key, Start, Value…) — не роль користувача: рішення про доступ клієнт не приймає (ФВ-14.10).
+ */
+export function hasRole(column: Pick<WizardColumn, 'role'>, role: ColumnRole): boolean {
+  return column.role === role;
+}
+
 export function columnWithRole(columns: readonly WizardColumn[], role: ColumnRole): WizardColumn | null {
   return columns.find((column) => column.selected && column.role === role) ?? null;
 }

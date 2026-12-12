@@ -22,7 +22,7 @@ import { templatesListQuery, templateVersionsQuery } from '@/features/templates/
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { columnWithRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
+import { columnWithRole, hasRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
 
 /** Ціль комірки для однієї Value-колонки (варіант C). */
 export interface CellTarget {
@@ -80,7 +80,7 @@ export function destinationReady(state: DestinationState, columns: readonly Wiza
 
 /** Колонки з роллю Value — вони йдуть у комірки. */
 export function valueColumns(columns: readonly WizardColumn[]): WizardColumn[] {
-  return columns.filter((column) => column.selected && column.role === 'Value');
+  return columns.filter((column) => column.selected && hasRole(column, 'Value'));
 }
 
 /**
@@ -199,7 +199,7 @@ function CalcBlock({
     [list.data, dataSourceCode, state.calcSubjectId],
   );
   const chosen = columns.filter((column) => column.selected);
-  const dimensions = chosen.filter((column) => column.role === 'Dimension');
+  const dimensions = chosen.filter((column) => hasRole(column, 'Dimension'));
 
   return (
     <Stack gap="sm">
@@ -247,7 +247,7 @@ function CalcBlock({
                 </Text>
               </Table.Td>
               <Table.Td>
-                <Text size="sm" c={column.role === 'Text' ? 'dimmed' : 'inherit'}>
+                <Text size="sm" c={hasRole(column, 'Text') ? 'dimmed' : 'inherit'}>
                   {streamInputText(column)}
                 </Text>
               </Table.Td>

@@ -6,7 +6,7 @@ import { createCollectionSchedule } from '../scheduleApi';
 import { bindSourceEntityRegistry, createSourceEntity, setSourceEntityColumns } from '../sourceEntityApi';
 import { valueColumns, type DestinationState } from './StepDestination';
 import type { ScheduleState } from './StepSchedule';
-import { columnsBody, cronOf, lookbackDaysFrom, type PickedObject, type WizardColumn } from './wizardModel';
+import { columnsBody, cronOf, hasRole, lookbackDaysFrom, type PickedObject, type WizardColumn } from './wizardModel';
 
 /**
  * Скільки вже зроблено. «Create» — кілька запитів поспіль; відмова посередині не повторює зроблене: повтор
@@ -166,7 +166,7 @@ async function writeDestination(
       await step('bind', () => bindSourceEntityRegistry(entityId, registryDefId));
       for (const column of chosen) {
         const field = destination.registryFields[column.name];
-        if (field === undefined || field === null || column.role === 'Key') continue;
+        if (field === undefined || field === null || hasRole(column, 'Key')) continue;
         await step(`map:${column.name}`, () =>
           createEntityFieldMap({
             sourceEntityId: entityId,
