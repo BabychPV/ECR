@@ -48,7 +48,7 @@ public sealed class WorkflowStore(
                 ct)
             .ConfigureAwait(false);
 
-        return PeriodStates.Effective(period, utcNow, window.Grace);
+        return PeriodStates.Effective(period, utcNow, window.PeriodGrace);
     }
 
     /// <inheritdoc />
@@ -82,6 +82,7 @@ public sealed class WorkflowStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -633,6 +634,7 @@ public sealed class WorkflowStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -690,12 +692,12 @@ public sealed class WorkflowStore(
 
         // ⚠ Те саме правило, що й `EffectivePeriodStateAsync` вище та `AccessDecisionService.BuildContextAsync`:
         // за датами — лише для АКТИВНОГО проєкту (`A7-25`), інакше збережений стан.
-        Domain.Services.YearGraceWindow? window = project.Status == Domain.Enums.ProjectStatus.Active
-            ? (await windowResolver.ResolveAsync(
+        ProjectWindow? window = project.Status == Domain.Enums.ProjectStatus.Active
+            ? await windowResolver.ResolveAsync(
                     windowDefaults,
                     new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
                     ct)
-                .ConfigureAwait(false)).Grace
+                .ConfigureAwait(false)
             : null;
 
         // ✎ project-window (етап 2): правило шаблону документа — поверх стану проєкту, як у рішенні про подання.
@@ -704,7 +706,7 @@ public sealed class WorkflowStore(
         foreach (var p in periods)
         {
             ruled[p.PeriodKeyValue] = await Security.TemplateRuleFacts.PeriodStateAsync(
-                    window is null ? p.State : PeriodStates.Effective(p, utcNow, window),
+                    window is not { } resolved ? p.State : PeriodStates.Effective(p, utcNow, resolved.PeriodGrace),
                     project.Rule, p, window is not null, facts, windowResolver, windowDefaults, utcNow, ct)
                 .ConfigureAwait(false);
         }

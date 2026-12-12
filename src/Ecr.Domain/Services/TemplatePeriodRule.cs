@@ -63,7 +63,8 @@ public static class TemplatePeriodRule
         var state = rule.Kind switch
         {
             ProjectTemplateRuleKind.WholeWindowAll => YearEditWindowRule.State(nowUtc, window),
-            ProjectTemplateRuleKind.Monthly when rule.Policy is { } policy => Monthly(policy, period, window, siteTimeZone, nowUtc),
+            ProjectTemplateRuleKind.Monthly when rule.Policy is { } policy
+                => Monthly(policy, period, window, siteTimeZone, nowUtc, rule.YearEndHold),
             _ => projectState,
         };
 
@@ -78,7 +79,7 @@ public static class TemplatePeriodRule
 
     /// <summary>Межі періоду з набору зсувів правила, обрізані вікном шаблону.</summary>
     private static PeriodState Monthly(
-        PeriodOffsets policy, TemplateRulePeriod period, YearGraceWindow window, TimeZoneInfo zone, DateTime nowUtc)
+        PeriodOffsets policy, TemplateRulePeriod period, YearGraceWindow window, TimeZoneInfo zone, DateTime nowUtc, bool hold)
     {
         // Та сама арифметика, що Period.RecomputeBoundaries: зсуви від початку/кінця періоду, опівніч у поясі майданчика.
         var opensAt = Midnight(period.Start.AddDays(policy.OpenOffsetDays), zone);
@@ -102,7 +103,7 @@ public static class TemplatePeriodRule
 
         // D-204 (варіант «б»): у вікні року періоди цього року тримаються в Grace — те саме правило, що в стані проєкту
         // (YearGraceWindow.HoldsInGrace); після кінця вікна — Closed.
-        return window.Contains(nowUtc) && period.End <= window.ProjectEnd ? PeriodState.Grace : PeriodState.Closed;
+        return hold && window.Contains(nowUtc) && period.End <= window.ProjectEnd ? PeriodState.Grace : PeriodState.Closed;
     }
 
     private static DateTime Midnight(DateOnly day, TimeZoneInfo zone) => Period.UtcBounds(day, day, zone).StartUtc;
@@ -121,6 +122,12 @@ public readonly record struct PeriodOffsets(int OpenOffsetDays, int GraceOffsetD
 /// <param name="Policy">Набір зсувів (лише <see cref="ProjectTemplateRuleKind.Monthly"/>).</param>
 public readonly record struct TemplateRule(ProjectTemplateRuleKind Kind, PeriodOffsets? Policy = null)
 {
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 6): чи тримає вікно року місяці помісячного правила в <c>Grace</c> після кінця
+    /// року (автоповернення: своє на правилі або системне). Типово — так (як доти).
+    /// </summary>
+    public bool YearEndHold { get; init; } = true;
+
     /// <summary>«Як у проєкті».</summary>
     public static TemplateRule Inherit => new(ProjectTemplateRuleKind.Inherit);
 }

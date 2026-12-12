@@ -161,6 +161,9 @@ public sealed class CloneProjectHandler(
                 // ✎ AC-35: новий проєкт — у режимі власника; режим джерела (Legacy) не копіюється.
                 clone.ChangeDocumentAccessMode(DocumentAccessMode.OwnerScoped);
 
+                // ✎ project-window (етап 2, рішення 24-A): власник клону — той, хто клонує (не власник джерела).
+                clone.AssignOwner(userId);
+
                 // ⚠ Періоди НЕ копіюються: їх будує PeriodCalendar за датами нового
                 // проєкту. Скопійовані, вони принесли б із собою стани і межі старого
                 // року — включно з Closed, який зробив би новий проєкт мертвим.

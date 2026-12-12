@@ -129,7 +129,13 @@ public sealed class GetPeriodCalendarHandler(
 
         return new PeriodCalendarDto(
             project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items,
-            window.OffsetDays);
+            window.OffsetDays)
+        {
+            WindowOffsetDays = project.WindowOffsetDays,
+            WindowOffsetSource = window.Source,
+            EffectiveWindowOffsetDays = window.OffsetDays,
+            WindowEndsAtUtc = window.EndsAtUtc,
+        };
     }
 
     /// <summary>UTC → момент у поясі майданчика зі збереженим зсувом.</summary>

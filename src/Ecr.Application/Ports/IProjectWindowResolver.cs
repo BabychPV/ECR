@@ -74,7 +74,21 @@ public readonly record struct ProjectWindow(
     DateTime EndsAtUtc,
     int OffsetDays,
     ProjectWindowSource Source,
-    YearGraceWindow Grace);
+    YearGraceWindow Grace)
+{
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 6): системний перемикач <see cref="ProjectWindowSettings.YearEndAutoReopenKey"/>
+    /// — чи тримає вікно року закриті місяці в <c>Grace</c> і чи відкриває їх задача станів. Типово — так (як доти).
+    /// </summary>
+    public bool YearEndAutoReopen { get; init; } = true;
+
+    /// <summary>
+    /// Вікно для правил СТАНУ періодів проєкту (<c>PeriodStateCalculator.Calculate/Effective/PlanTransitions</c>):
+    /// <see cref="Grace"/>, коли автоповернення ввімкнене, інакше <c>null</c> — вікно року місяців не тримає й не відкриває.
+    /// Перерахунок, архівація й ручне відкриття беруть <see cref="Grace"/> / <see cref="EndsAtUtc"/> як доти.
+    /// </summary>
+    public YearGraceWindow? PeriodGrace => YearEndAutoReopen ? Grace : null;
+}
 
 /// <summary>
 /// Системне типове зміщення вікна проєкту (<c>sys_ecr.SystemSetting</c>, ключ
@@ -86,6 +100,14 @@ public interface IProjectWindowDefaults
     /// <param name="ct">Токен скасування.</param>
     public ValueTask<int> GetSystemOffsetDaysAsync(CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 2): чинний перемикач автоповернення після кінця року
+    /// (<see cref="ProjectWindowSettings.YearEndAutoReopenKey"/>); рядка немає — увімкнено.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>За замовчуванням — увімкнено (джерела без цього налаштування, тести).</remarks>
+    public ValueTask<bool> GetYearEndAutoReopenAsync(CancellationToken ct) => ValueTask.FromResult(true);
+
     /// <summary>Скидає кеш цього вузла після зміни значення.</summary>
     public void Invalidate();
 }
@@ -95,6 +117,16 @@ public static class ProjectWindowSettings
 {
     /// <summary>Ключ у <c>sys_ecr.SystemSetting</c>.</summary>
     public const string OffsetDaysKey = "Projects.WindowOffsetDays";
+
+    /// <summary>✎ project-window (етап 2): ключ перемикача автоповернення закритих місяців після кінця року.</summary>
+    public const string YearEndAutoReopenKey = "Projects.YearEndAutoReopen";
+
+    /// <summary>
+    /// Сире значення перемикача → чинне: лише <c>0</c>/<c>false</c> вимикає; рядка немає чи інше — увімкнено (як доти).
+    /// </summary>
+    /// <param name="raw">Значення колонки <c>Value</c>; <c>null</c> — рядка немає.</param>
+    public static bool ParseFlag(string? raw)
+        => raw?.Trim() is not ("0" or "false" or "False" or "FALSE");
 
     /// <summary>Типове зміщення — 45 днів (те саме число, що доти стояло DEFAULT-ом колонки проєкту).</summary>
     public const int DefaultOffsetDays = 45;

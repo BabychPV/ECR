@@ -273,6 +273,7 @@ public sealed class PeriodStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -299,7 +300,7 @@ public sealed class PeriodStore(
                         windowDefaults,
                         new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId),
                         ct)
-                    .ConfigureAwait(false)).Grace);
+                    .ConfigureAwait(false)).PeriodGrace);
 
         // ✎ project-window (етап 2): правило шаблону документа поверх стану проєкту (лише за годинником, як і стан).
         if (clock is not null)
@@ -363,6 +364,7 @@ public sealed class PeriodStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -386,20 +388,20 @@ public sealed class PeriodStore(
         }
 
         // ✎ project-window: вікно — одне на проєкт, через резолвер (системне типове — лише якщо проєкт його успадковує).
-        Ecr.Domain.Services.YearGraceWindow? window = clock is null || row.Status != Ecr.Domain.Enums.ProjectStatus.Active
+        ProjectWindow? window = clock is null || row.Status != Ecr.Domain.Enums.ProjectStatus.Active
             ? null
-            : (await windowResolver.ResolveAsync(
+            : await windowResolver.ResolveAsync(
                     windowDefaults,
                     new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId),
                     ct)
-                .ConfigureAwait(false)).Grace;
+                .ConfigureAwait(false);
 
         var facts = new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId);
         foreach (var period in row.Periods)
         {
-            var effective = window is not { } grace
+            var effective = window is not { } resolved
                 ? period.State
-                : PeriodStates.Effective(period, now, grace);
+                : PeriodStates.Effective(period, now, resolved.PeriodGrace);
             effective = window is null
                 ? effective
                 : await Security.TemplateRuleFacts.PeriodStateAsync(

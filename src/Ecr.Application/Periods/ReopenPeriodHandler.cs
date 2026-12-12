@@ -189,7 +189,7 @@ public sealed partial class ReopenPeriodHandler(
                 .ConfigureAwait(false);
             if (period.State != PeriodState.Closed
                 && project.Status == ProjectStatus.Active
-                && EffectiveStates.Effective(period, now, window.Grace) == PeriodState.Closed)
+                && EffectiveStates.Effective(period, now, window.PeriodGrace) == PeriodState.Closed)
             {
                 period.AdvanceTo(PeriodState.Closed, now);
             }

@@ -51,13 +51,13 @@ public sealed class AccessDecisionService(
             : ValueTask.FromResult(Application.Ports.ProjectWindowSettings.DefaultOffsetDays);
 
     /// <summary>✎ project-window: річне вікно проєкту через резолвер (єдине місце арифметики вікна).</summary>
-    private async ValueTask<Domain.Services.YearGraceWindow> GraceAsync(
+    private async ValueTask<Domain.Services.YearGraceWindow?> GraceAsync(
         DateOnly periodStart, DateOnly periodEnd, int? ownOffsetDays, string timeZoneId, CancellationToken ct)
         => (await Application.Projects.ProjectWindowResolution.ResolveAsync(
                 windowResolver,
                 windowDefaults,
                 new Application.Ports.ProjectWindowFacts(periodStart, periodEnd, ownOffsetDays, timeZoneId),
-                ct).ConfigureAwait(false)).Grace;
+                ct).ConfigureAwait(false)).PeriodGrace;
 
     /// <inheritdoc />
     public async Task<AccessProfile> BuildProfileAsync(int userId, CancellationToken ct)
@@ -3032,6 +3032,7 @@ public sealed class AccessDecisionService(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -3069,9 +3070,15 @@ public sealed class AccessDecisionService(
             .ConfigureAwait(false);
 
         var systemDefault = await SystemDefaultForAsync(project.WindowOffsetDays, ct).ConfigureAwait(false);
-        var window = Application.Projects.ProjectWindowResolution.OrDefault(windowResolver).Resolve(
+
+        // ✎ project-window (етап 2): перемикач автоповернення — той самий кеш налаштувань, що й зміщення.
+        var window = (Application.Projects.ProjectWindowResolution.OrDefault(windowResolver).Resolve(
             new Application.Ports.ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
-            systemDefault).Grace;
+            systemDefault) with
+        {
+            YearEndAutoReopen = await Application.Projects.ProjectWindowResolution
+                .YearEndAutoReopenAsync(windowDefaults, ct).ConfigureAwait(false),
+        }).PeriodGrace;
 
         var facts = new Application.Ports.ProjectWindowFacts(
             project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId);
@@ -3953,6 +3960,7 @@ public sealed class AccessDecisionService(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -3981,6 +3989,7 @@ public sealed class AccessDecisionService(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -3999,7 +4008,9 @@ public sealed class AccessDecisionService(
         foreach (var row in rows)
         {
             // Те саме правило, що `BuildContextAsync`: ефективний стан лише для активного проєкту, далі — виняток документа.
-            var periodState = window is null ? row.Period.State : PeriodStates.Effective(row.Period, decisionNow, window);
+            var periodState = document.Status != ProjectStatus.Active
+                ? row.Period.State
+                : PeriodStates.Effective(row.Period, decisionNow, window);
             periodState = await TemplateRuleFacts.PeriodStateAsync(
                     periodState,
                     row.Rule,
@@ -4246,6 +4257,7 @@ public sealed class AccessDecisionService(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,

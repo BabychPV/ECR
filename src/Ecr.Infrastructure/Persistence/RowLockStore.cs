@@ -63,6 +63,7 @@ public sealed class RowLockStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -89,7 +90,7 @@ public sealed class RowLockStore(
                             ? PeriodStates.Effective(
                                 row.Period,
                                 utcNow,
-                                (await windowResolver.ResolveAsync(windowDefaults, facts, ct).ConfigureAwait(false)).Grace)
+                                (await windowResolver.ResolveAsync(windowDefaults, facts, ct).ConfigureAwait(false)).PeriodGrace)
                             : row.Period.State,
                         row.Rule, row.Period, active, facts, windowResolver, windowDefaults, utcNow, ct)
                     .ConfigureAwait(false),
