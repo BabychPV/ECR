@@ -187,6 +187,28 @@ public sealed class CollectionSchedule : Entity<int>
         }
     }
 
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3: просуває межу дельти сутності з роллю «час зміни» — найпізніший час зміни
+    /// повністю прочитаних подій. Лише вперед, як і <see cref="MarkRun"/>; час прогону не чіпає.
+    /// </summary>
+    /// <param name="watermark">Найпізніший прочитаний час зміни, UTC.</param>
+    public void AdvanceWatermark(DateTime watermark)
+    {
+        if (Watermark is null || watermark > Watermark)
+        {
+            Watermark = watermark;
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3: чи може плановий прогін читати дельтою — розклад уже бігав сьогодні (UTC) і має
+    /// межу. Перший прогін доби — повне читання вікна: лише воно доводить відсутність (видалені в джерелі події).
+    /// </summary>
+    /// <param name="utcNow">Поточний момент.</param>
+    /// <returns>Межа дельти або <c>null</c> — читати повністю.</returns>
+    public DateTime? DeltaSince(DateTime utcNow)
+        => Watermark is { } mark && LastRunAt is { } last && last.Date == utcNow.Date ? mark : null;
+
     /// <summary>Змінює cron розкладу.</summary>
     /// <param name="cronExpression">Новий вираз.</param>
     /// <remarks>

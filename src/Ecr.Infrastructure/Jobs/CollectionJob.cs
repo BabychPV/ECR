@@ -132,11 +132,16 @@ public sealed class CollectionJob(
                 .AnyAsync(m => m.SourceEntityId == request.SourceEntityId, ct)
                 .ConfigureAwait(false))
         {
-            await EnqueueEventSyncAsync(request, ct).ConfigureAwait(false);
+            // ✎ integ-pi-source-wizard lane 3: плановий прогін сутності з роллю «час зміни» — дельтою від межі, але
+            // перший прогін доби — повне читання (`CollectionSchedule.DeltaSince`, до `SaveRunAsync`, що рухає LastRunAt).
+            var delta = request is { Manual: not true, FromUtc: null, ToUtc: null } && schedule is not null
+                ? schedule.DeltaSince(now)
+                : null;
+            await EnqueueEventSyncAsync(request, ct, delta).ConfigureAwait(false);
 
             if (schedule is not null)
             {
-                // Прогін фіксується, watermark — ні: «зібраного до» моменту в синку подій немає.
+                // Прогін фіксується, watermark — ні: «зібраного до» моменту в синку подій немає; межу дельти рухає сам синк.
                 await SaveRunAsync(db, schedule, now, watermark: null, ct).ConfigureAwait(false);
             }
 
@@ -302,10 +307,11 @@ public sealed class CollectionJob(
     /// </summary>
     /// <param name="request">Завдання збору: вікно, якщо його задано, іде в синк без змін.</param>
     /// <param name="ct">Токен скасування.</param>
-    private Task<string> EnqueueEventSyncAsync(CollectionJobRequest request, CancellationToken ct)
+    /// <param name="changedSinceUtc">✎ integ-pi-source-wizard lane 3: межа дельти; <c>null</c> — повне читання.</param>
+    private Task<string> EnqueueEventSyncAsync(CollectionJobRequest request, CancellationToken ct, DateTime? changedSinceUtc = null)
         => jobs.EnqueueCoalescedAsync<ISourceEventSyncJob>(
             SourceEventSyncTarget.Of(request.SourceEntityId),
-            new SourceEventSyncRequest(request.SourceEntityId, request.FromUtc, request.ToUtc),
+            new SourceEventSyncRequest(request.SourceEntityId, request.FromUtc, request.ToUtc, ChangedSinceUtc: changedSinceUtc),
             ct);
 
     /// <summary>
