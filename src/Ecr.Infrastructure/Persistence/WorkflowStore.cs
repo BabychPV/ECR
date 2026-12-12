@@ -1,6 +1,7 @@
 using System.Data;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
@@ -10,7 +11,13 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IWorkflowStore"/> над <see cref="EcrDbContext"/>.</summary>
-public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
+/// <param name="db">Контекст.</param>
+/// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> (тести) — 45.</param>
+/// <param name="windowResolver">✎ project-window: резолвер вікна; <c>null</c> — вбудований.</param>
+public sealed class WorkflowStore(
+    EcrDbContext db,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IWorkflowStore
 {
     /// <summary>Правило ефективного стану періоду — те саме, що в рішенні про запис (F-08).</summary>
     private static readonly Domain.Services.PeriodStateCalculator PeriodStates = new();
@@ -24,7 +31,7 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
         var project = await db.Projects
             .AsNoTracking()
             .Where(p => p.Id == period.ProjectId)
-            .Select(p => new { p.Status, p.PeriodEnd, p.YearGraceOffsetDays, p.TimeZoneId })
+            .Select(p => new { p.Status, p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays, p.TimeZoneId })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
@@ -35,13 +42,13 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
             return period.State;
         }
 
-        return PeriodStates.Effective(
-            period,
-            utcNow,
-            Domain.Services.YearGraceWindow.For(
-                project.PeriodEnd,
-                project.YearGraceOffsetDays,
-                SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo()));
+        var window = await windowResolver.ResolveAsync(
+                windowDefaults,
+                new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
+                ct)
+            .ConfigureAwait(false);
+
+        return PeriodStates.Effective(period, utcNow, window.Grace);
     }
 
     /// <inheritdoc />
@@ -557,8 +564,9 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
                     p.Status,
                     p.IsArchiving,
                     p.PeriodKind,
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
                 })
             .FirstOrDefaultAsync(ct)
@@ -613,10 +621,11 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
         // ⚠ Те саме правило, що й `EffectivePeriodStateAsync` вище та `AccessDecisionService.BuildContextAsync`:
         // за датами — лише для АКТИВНОГО проєкту (`A7-25`), інакше збережений стан.
         Domain.Services.YearGraceWindow? window = project.Status == Domain.Enums.ProjectStatus.Active
-            ? Domain.Services.YearGraceWindow.For(
-                project.PeriodEnd,
-                project.YearGraceOffsetDays,
-                SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo())
+            ? (await windowResolver.ResolveAsync(
+                    windowDefaults,
+                    new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
+                    ct)
+                .ConfigureAwait(false)).Grace
             : null;
 
         return new SubmissionCalendar(

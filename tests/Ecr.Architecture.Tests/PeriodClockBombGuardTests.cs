@@ -25,12 +25,12 @@ namespace Ecr.Architecture.Tests;
 /// </para>
 /// <para>
 /// ⚠ Свідомі межі: типові значення параметрів допоміжних методів (<c>int periodKey = 202601</c>) не рахуються —
-/// лише явний ключ у тесті. <c>YearGraceOffsetDays … = 0</c> у замиканні знешкоджує тест: для періоду, який уже
+/// лише явний ключ у тесті. <c>WindowOffsetDays … = 0</c> (✎ project-window, M1; доти <c>YearGraceOffsetDays</c>) у замиканні знешкоджує тест: для періоду, який уже
 /// пораховано <c>Closed</c>, назад у <c>Grace</c> його могло повернути лише річне вікно D-204
 /// (<c>ReopenedPeriodExpiryTests</c>). Сторож годинника не читає — сам із часом не червоніє.
 /// </para>
 /// Доказ червоного: у FromMonth повернути 209909/209910 → 202609/202610 — червоні обидва тести з 2099; прибрати
-/// <c>YearGraceOffsetDays = 0</c> з <c>ReopenedPeriodExpiryTests</c> — червоний він. Без правки дерева —
+/// <c>WindowOffsetDays = 0</c> з <c>ReopenedPeriodExpiryTests</c> — червоний він. Без правки дерева —
 /// <see cref="Сторож_бачить_бомбу_і_не_чіпає_безпечні_зразки"/>.
 /// </remarks>
 public sealed partial class PeriodClockBombGuardTests
@@ -49,7 +49,7 @@ public sealed partial class PeriodClockBombGuardTests
 
     private const string Hint =
         "Бери 2099xx або період від годинника (siteToday); для періоду, що вже закритий, вимкни річне вікно на СВОЄМУ "
-        + "проєкті (YearGraceOffsetDays = 0). Див. B101.";
+        + "проєкті (WindowOffsetDays = 0). Див. B101.";
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -167,7 +167,7 @@ public sealed partial class PeriodClockBombGuardTests
         + "        await c.PostAsync(new Uri($\"/api/v1/projects/{d.ProjectId}/activate\", UriKind.Relative), null);\n    }\n}\n";
     private const string YearWindowOffSample =
         Open + TestHead + "var d = await b.BuildAsync();\n"
-        + "        db.Entry(p).Property(x => x.YearGraceOffsetDays).CurrentValue = 0;" + ArmTail;
+        + "        db.Entry(p).Property(x => x.WindowOffsetDays).CurrentValue = 0;" + ArmTail;
     private const string FixedClockSample =
         Open + TestHead + "var d = await b.BuildAsync(202601);\n        await ArmAsync(d);\n    }\n\n"
         + "    private static async Task ArmAsync(object d)\n    {\n"
@@ -730,6 +730,7 @@ public sealed partial class PeriodClockBombGuardTests
     [GeneratedRegex(@"\bDateTime(?:Offset)?\s*\.\s*UtcNow\b|\bTimeProvider\s*\.\s*System\b|\bnew\s+EcrApiFactory\s*\(", RegexOptions.CultureInvariant)]
     private static partial Regex RealClockMarker();
 
-    [GeneratedRegex(@"\bYearGraceOffsetDays\b[^;=]*=\s*0(?![\w.])", RegexOptions.CultureInvariant)]
+    // ✎ project-window (M1): колонка проєкту — WindowOffsetDays (NULL — «як у системі»); власний 0 так само вимикає вікно.
+    [GeneratedRegex(@"\bWindowOffsetDays\b[^;=]*=\s*0(?![\w.])", RegexOptions.CultureInvariant)]
     private static partial Regex YearWindowOffMarker();
 }

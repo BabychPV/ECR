@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Integration;
@@ -42,7 +43,10 @@ public sealed partial class PeriodStateJob(
     Notifications.NotificationDispatcher? notifications = null,
     IUiStringCatalog? catalog = null,
     IOpenedPeriodRecalculation? openedRecalculation = null,
-    ICalculationResultStore? results = null) : IBackgroundJob
+    ICalculationResultStore? results = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; без них (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IBackgroundJob
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після системного Reopen.</summary>
     /// <remarks>
@@ -442,9 +446,9 @@ public sealed partial class PeriodStateJob(
             // ⚠ ФВ-1.8: річне вікно проєкту — те саме, що передають рішення про
             // запис (`AccessDecisionService`) і активація: інакше задача закрила б
             // грудень, а запис його ще дозволяв би (або навпаки).
-            var plan = calculator.PlanTransitions(
-                periods, utcNow, zone,
-                YearGraceWindow.For(project.PeriodEnd, project.YearGraceOffsetDays, zone));
+            var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
+                .ConfigureAwait(false)).Grace;
+            var plan = calculator.PlanTransitions(periods, utcNow, zone, yearGrace);
             skipped.AddRange(plan.Skipped);
 
             foreach (var (period, target) in plan.Transitions)
@@ -698,8 +702,8 @@ public sealed partial class PeriodStateJob(
         {
             try
             {
-                var zone = ResolveZone(project.TimeZoneId);
-                var yearGrace = YearGraceWindow.For(project.PeriodEnd, project.YearGraceOffsetDays, zone);
+                var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+                    .ConfigureAwait(false)).Grace;
                 var periods = await db.Periods
                     .AsNoTracking()
                     .Where(p => p.ProjectId == project.Id)

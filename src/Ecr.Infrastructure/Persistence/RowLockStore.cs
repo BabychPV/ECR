@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -9,7 +10,12 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>✎ B75: реалізація <see cref="IRowLockStore"/> над <see cref="EcrDbContext"/>.</summary>
 /// <param name="db">Контекст бази.</param>
-public sealed class RowLockStore(EcrDbContext db) : IRowLockStore
+/// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> (тести) — 45.</param>
+/// <param name="windowResolver">✎ project-window: резолвер вікна; <c>null</c> — вбудований.</param>
+public sealed class RowLockStore(
+    EcrDbContext db,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IRowLockStore
 {
     /// <summary>Правило ефективного стану — те саме, що в рішенні про запис (F-08).</summary>
     private static readonly PeriodStateCalculator PeriodStates = new();
@@ -32,8 +38,9 @@ public sealed class RowLockStore(EcrDbContext db) : IRowLockStore
                         ? EcrDbContext.VersionOf(document.ProjectId, periodKey)
                         : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, periodKey),
                     project.TimeZoneId,
+                    project.PeriodStart,
                     project.PeriodEnd,
-                    project.YearGraceOffsetDays,
+                    project.WindowOffsetDays,
                     document.BusinessKey,
                     Period = db.Periods
                         .AsNoTracking()
@@ -61,8 +68,11 @@ public sealed class RowLockStore(EcrDbContext db) : IRowLockStore
                     ? PeriodStates.Effective(
                         row.Period,
                         utcNow,
-                        YearGraceWindow.For(
-                            row.PeriodEnd, row.YearGraceOffsetDays, SiteTimeZone.Create(row.TimeZoneId).ToTimeZoneInfo()))
+                        (await windowResolver.ResolveAsync(
+                                windowDefaults,
+                                new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId),
+                                ct)
+                            .ConfigureAwait(false)).Grace)
                     : row.Period.State,
                 row.Reopened);
 

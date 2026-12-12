@@ -285,7 +285,10 @@ public sealed class UpdatePeriodPolicyHandler(
     IAuditWriter audit,
     IClock clock,
     IMaterializationScheduler? materialization = null,
-    IOpenedPeriodRecalculation? openedRecalculation = null)
+    IOpenedPeriodRecalculation? openedRecalculation = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -404,7 +407,9 @@ public sealed class UpdatePeriodPolicyHandler(
                 // ⛔ UAT 08.11 (e): «кнопки реопен немає». Нові межі — і стан ОДРАЗУ за ними (той самий шлях, що
                 // F-08 в архівації), з аудитом кожного переходу; раніше `Open` лишався до прогону задачі станів.
                 var advanced = await Periods.PeriodStateCatchUp
-                    .ApplyAsync(project, clock.UtcNow, audit, userId, StateCatchUpReason, currentUser.CorrelationId, innerCt)
+                    .ApplyAsync(
+                        project, clock.UtcNow, audit, userId, StateCatchUpReason, currentUser.CorrelationId, innerCt,
+                        windowDefaults, windowResolver)
                     .ConfigureAwait(false);
 
                 if (Periods.PeriodStateCatchUp.ToMaterialize(advanced) is { Count: > 0 } keys)
@@ -525,6 +530,9 @@ public sealed class CreateProjectHandler(
     /// ✎ AC-35: режим доступу до документів; <c>null</c> — <see cref="DocumentAccessMode.OwnerScoped"/> (новий проєкт не
     /// починається з «роль відкриває всі документи»). Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
     /// </param>
+    /// <param name="windowOffsetDays">
+    /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — «як у системі» (<c>Projects.WindowOffsetDays</c>).
+    /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
     /// <c>ECR-PRD-4224</c> — <paramref name="customPeriodCount"/> поза межами
@@ -541,7 +549,8 @@ public sealed class CreateProjectHandler(
         CancellationToken ct,
         int? customPeriodCount = null,
         IReadOnlyList<int>? additionalTemplateVersionIds = null,
-        DocumentAccessMode? documentAccessMode = null)
+        DocumentAccessMode? documentAccessMode = null,
+        int? windowOffsetDays = null)
     {
         ArgumentNullException.ThrowIfNull(name);
 
@@ -610,15 +619,10 @@ public sealed class CreateProjectHandler(
         }
 
         // ⛔ Політика завантажується ТУТ, а не лише посилається ідентифікатором
-        // (T6/#37): дві причини одразу. Перша — `YearGraceOffsetDays` проєкту
-        // раніше був літералом `45` НЕЗАЛЕЖНО від обраної політики (`Project.cs`
-        // до цієї правки), тобто дві політики з різним річним грейсом давали
-        // проєктам однаковий результат; тепер значення проєкту — це знімок
-        // `PeriodPolicy.YearGraceOffsetDays` політики, обраної при створенні.
-        // Друга — неіснуючий `periodPolicyId` раніше падав аж на
+        // (T6/#37): неіснуючий `periodPolicyId` раніше падав аж на
         // `FK_Project_Policy` під час `SaveChanges` (500 без коду й тексту),
         // а `GetPolicyAsync` віддає `ECR-PRD-0422` заздалегідь.
-        var policy = await periods.GetPolicyAsync(periodPolicyId, ct).ConfigureAwait(false);
+        _ = await periods.GetPolicyAsync(periodPolicyId, ct).ConfigureAwait(false);
 
         // ⛔ D-474 (4): річний проєкт має ОДИН період на рік, а розкладка «копія на місяць» вимагає дванадцяти —
         // місячні копії не мали б куди лягти. Відмова тут, а не порожній документ потім.
@@ -666,7 +670,11 @@ public sealed class CreateProjectHandler(
             // Перевірене значення, а не вхідний рядок: у базу має лягти рівно
             // те, за чим порахований `reportingYear` вище.
             zone,
-            policy.YearGraceOffsetDays,
+
+            // ✎ project-window (етап 2, план 12.12 §5.1): зміщення вікна — «як у системі», якщо викликач не задав
+            // власного; знімок `PeriodPolicy.YearGraceOffsetDays` більше не береться (число політики ні на що не
+            // впливає; наявні проєкти міграція M1 лишила з їхнім числом як власним).
+            windowOffsetDays,
 
             // Зберігається лише для Custom: для решти періодичностей кількість
             // визначає сам `PeriodKind`, і зберігати тут щось означало б давати
@@ -844,7 +852,10 @@ public sealed class ActivateProjectHandler(
     Domain.Services.PeriodStateCalculator periodStates,
     IClock clock,
     Periods.PeriodCalendarMaterializer calendar,
-    IMaterializationScheduler? materialization = null)
+    IMaterializationScheduler? materialization = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     // ⚠ `materialization` необов'язковий лише заради наявних прямих
     // конструювань обробника в тестах; у застосунку порт зареєстровано
@@ -1003,7 +1014,8 @@ public sealed class ActivateProjectHandler(
         // пройшли власний пільговий строк), як і наступний прогін задачі.
         // Закритих періодів у чернетки немає; системний Reopen закритого
         // (`YearReopens`) робить лише задача — вона пише аудит.
-        var yearGrace = Domain.Services.YearGraceWindow.For(project.PeriodEnd, project.YearGraceOffsetDays, zone);
+        var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false)).Grace;
 
         foreach (var (period, target) in periodStates.Plan(allPeriods, now, zone, yearGrace))
         {
@@ -1080,7 +1092,10 @@ public sealed class ArchiveProjectHandler(
     IClock clock,
 
     // B69: діючі винятки «місяць відкрито для документа»; `null` — тестові фабрики обробника (без винятків, як доти).
-    IDocumentPeriodReopenStore? documentReopens = null)
+    IDocumentPeriodReopenStore? documentReopens = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Право на архівацію.</summary>
     public const string Permission = "Project.Manage";
@@ -1143,10 +1158,8 @@ public sealed class ArchiveProjectHandler(
 
         // ⚠ ФВ-1.8: те саме річне вікно, що в задачі станів і в рішенні про
         // запис: у вікні грудень ще `Grace`, і архівація його не закриває повз вікно.
-        var yearGrace = Domain.Services.YearGraceWindow.For(
-            project.PeriodEnd,
-            project.YearGraceOffsetDays,
-            Domain.ValueObjects.SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
+        var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false)).Grace;
 
         foreach (var period in project.Periods)
         {

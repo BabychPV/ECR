@@ -35,4 +35,35 @@ public sealed class ProjectTemplate : Entity<int>
 
     /// <summary>Чинна версія — за нею створюються нові періоди й документи цього шаблону.</summary>
     public int CurrentTemplateVersionId { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (етап 2, M1): вид правила шаблону в проєкті. Лише колонка — правило ще не обчислюється
+    /// (<c>TemplatePeriodRule</c>, наступна порція етапу 2).
+    /// </summary>
+    public ProjectTemplateRuleKind RuleKind { get; private set; }
+
+    /// <summary>✎ project-window (M1): набір зсувів правила <see cref="ProjectTemplateRuleKind.Monthly"/>; для решти — <c>null</c>.</summary>
+    public int? PeriodPolicyId { get; private set; }
+
+    /// <summary>✎ project-window (M1): власне зміщення вікна шаблону, днів; <c>null</c> — «як у проєкті».</summary>
+    public int? WindowOffsetDays { get; private set; }
+
+    /// <summary>✎ project-window (M1): перевизначення автоповернення місяців після кінця року; <c>null</c> — «як у системі».</summary>
+    public bool? YearEndAutoReopen { get; private set; }
+}
+
+/// <summary>✎ project-window (етап 2, M1): вид правила шаблону в проєкті (<c>doc.ProjectTemplate.RuleKind</c>).</summary>
+public enum ProjectTemplateRuleKind : byte
+{
+    /// <summary>Як у проєкті.</summary>
+    Inherit = 0,
+
+    /// <summary>Помісячно зі зсувами з власної політики (<see cref="ProjectTemplate.PeriodPolicyId"/>).</summary>
+    Monthly = 1,
+
+    /// <summary>Усе вікно — річні дані (як прапорець <c>cfg.Template.YearEditWindow</c>, HSE401).</summary>
+    WholeWindowYearData = 2,
+
+    /// <summary>Усе вікно — всі дані документа.</summary>
+    WholeWindowAll = 3,
 }

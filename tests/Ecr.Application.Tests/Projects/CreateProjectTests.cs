@@ -190,11 +190,12 @@ public sealed class CreateProjectTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-1.8")]
-    public async Task Річний_грейс_береться_з_обраної_політики_а_не_з_45_T6_37()
+    public async Task Зміщення_вікна_нового_проєкту_як_у_системі_а_не_знімок_політики()
     {
-        // ⛔ T6/#37. До цього `Project.YearGraceOffsetDays` стояв літералом
-        // `45` НЕЗАЛЕЖНО від того, яку політику обрали — дві політики з
-        // різним `YearGraceOffsetDays` давали проєктам ОДНАКОВИЙ результат.
+        // ✎ project-window (план 12.12, етап 2, §5.1): до M1 проєкт брав знімок `PeriodPolicy.YearGraceOffsetDays`
+        // (T6/#37). Тепер число політики ні на що не впливає: новий проєкт без явного значення успадковує системне
+        // типове (`Projects.WindowOffsetDays`) — NULL, а не 90 політики. Мутація: повернути `policy.YearGraceOffsetDays`
+        // у `CreateProjectHandler` — червоне.
         _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
             .Returns(new PeriodPolicy(EcrCode.Create("LONG"), 0, 15, 60, yearGraceOffsetDays: 90));
 
@@ -204,7 +205,34 @@ public sealed class CreateProjectTests
             .Single(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync));
         var project = (Project)call.GetArguments()[0]!;
 
-        Assert.Equal(90, project.YearGraceOffsetDays);
+        Assert.Null(project.WindowOffsetDays);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-1.8")]
+    public async Task Явне_зміщення_вікна_стає_власним_значенням_проєкту()
+    {
+        _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
+            .Returns(new PeriodPolicy(EcrCode.Create("LONG"), 0, 15, 60, yearGraceOffsetDays: 90));
+
+        await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
+            .HandleAsync(
+                "KASH_2026",
+                new Dictionary<string, string> { ["en"] = "Kashagan" },
+                "Asia/Atyrau",
+                PeriodKind.Monthly,
+                year: 2026,
+                templateVersionId: 42,
+                periodPolicyId: 7,
+                CancellationToken.None,
+                windowOffsetDays: 180);
+
+        var call = _periods.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync));
+        var project = (Project)call.GetArguments()[0]!;
+
+        Assert.Equal(180, project.WindowOffsetDays);
     }
 
     [Fact]

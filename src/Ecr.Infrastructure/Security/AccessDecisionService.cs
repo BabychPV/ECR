@@ -29,8 +29,13 @@ public sealed class AccessDecisionService(
     Application.Common.ICurrentUser currentUser,
     Application.Ports.IWorkflowStore workflow,
     Application.Ports.IMonthColumnRouter? monthRouter = null,
-    AdminBypassJournal? bypassJournal = null) : IAccessDecisionService
+    AdminBypassJournal? bypassJournal = null,
+    Application.Ports.IProjectWindowDefaults? windowDefaults = null,
+    Application.Ports.IProjectWindowResolver? windowResolver = null) : IAccessDecisionService
 {
+    // ✎ project-window (етап 2): вікно проєкту — лише через резолвер; системне типове читається лише для проєкту, що
+    // його успадковує, і з кешу вузла (0 нових звернень на шляху правки — храповик PatchCellsQueryCountTests).
+    // `null` (тести будують службу напряму) — вбудований резолвер і типове 45.
     // ⚠ Q-17: `monthRouter` необов'язковий (тести будують службу напряму); `null` або вимкнений прапор
     // `Collection:MonthColumnRouting` = річних рішень немає, поведінка до Q-17.
     /// <summary>
@@ -38,6 +43,21 @@ public sealed class AccessDecisionService(
     /// тип: параметр конструктора зачепив би кожне місце, що створює службу.
     /// </summary>
     private static readonly Domain.Services.PeriodStateCalculator PeriodStates = new();
+
+    /// <summary>✎ project-window: системне типове — лише коли проєкт його успадковує (власне число — без звернень).</summary>
+    private ValueTask<int> SystemDefaultForAsync(int? ownOffsetDays, CancellationToken ct)
+        => ownOffsetDays is null
+            ? Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct)
+            : ValueTask.FromResult(Application.Ports.ProjectWindowSettings.DefaultOffsetDays);
+
+    /// <summary>✎ project-window: річне вікно проєкту через резолвер (єдине місце арифметики вікна).</summary>
+    private async ValueTask<Domain.Services.YearGraceWindow> GraceAsync(
+        DateOnly periodStart, DateOnly periodEnd, int? ownOffsetDays, string timeZoneId, CancellationToken ct)
+        => (await Application.Projects.ProjectWindowResolution.ResolveAsync(
+                windowResolver,
+                windowDefaults,
+                new Application.Ports.ProjectWindowFacts(periodStart, periodEnd, ownOffsetDays, timeZoneId),
+                ct).ConfigureAwait(false)).Grace;
 
     /// <inheritdoc />
     public async Task<AccessProfile> BuildProfileAsync(int userId, CancellationToken ct)
@@ -2991,8 +3011,9 @@ public sealed class AccessDecisionService(
                     p.Id,
                     p.Status,
                     p.PeriodKind,
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
 
                     // ✎ b14 (D-579): прапорець «вікно року» шаблону документа — тим самим запитом (без зайвого звернення на
@@ -3027,10 +3048,10 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var window = Domain.Services.YearGraceWindow.For(
-            project.PeriodEnd,
-            project.YearGraceOffsetDays,
-            SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
+        var systemDefault = await SystemDefaultForAsync(project.WindowOffsetDays, ct).ConfigureAwait(false);
+        var window = Application.Projects.ProjectWindowResolution.OrDefault(windowResolver).Resolve(
+            new Application.Ports.ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
+            systemDefault).Grace;
 
         var states = new Dictionary<byte, PeriodState>(rows.Count);
         foreach (var row in rows)
@@ -3042,7 +3063,8 @@ public sealed class AccessDecisionService(
 
         // ✎ b14 (D-579, огляд H-2): вікно року — тим самим помічником, що й перерахунок (RecalculationJob, кнопка).
         var yearWindow = YearEditWindowFacts.Decide(
-            project.YearEditWindow, project.Status, project.PeriodKind, project.YearGraceOffsetDays, project.TimeZoneId, instancePeriod.Year, now);
+            project.YearEditWindow, project.Status, project.PeriodKind, project.WindowOffsetDays, systemDefault, project.TimeZoneId,
+            instancePeriod.Year, now);
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
     }
@@ -3861,8 +3883,9 @@ public sealed class AccessDecisionService(
                     d.TemplateId,
                     p.Status,
                     p.IsArchiving,
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
                     HasAssignments = db.EditAssignments.Any(x => x.DocumentId == documentId),
                 })
@@ -3909,8 +3932,8 @@ public sealed class AccessDecisionService(
             .ConfigureAwait(false);
 
         Domain.Services.YearGraceWindow? window = document.Status == ProjectStatus.Active
-            ? Domain.Services.YearGraceWindow.For(
-                document.PeriodEnd, document.YearGraceOffsetDays, SiteTimeZone.Create(document.TimeZoneId).ToTimeZoneInfo())
+            ? await GraceAsync(document.PeriodStart, document.PeriodEnd, document.WindowOffsetDays, document.TimeZoneId, ct)
+                .ConfigureAwait(false)
             : null;
 
         var result = new Dictionary<int, PeriodFacts>();
@@ -4111,8 +4134,9 @@ public sealed class AccessDecisionService(
 
                     // ⚠ ФВ-1.8: річне вікно — з того самого рядка проєкту, без
                     // окремого звернення (храповик `PatchCellsQueryCountTests`).
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
 
                     // ⛔ EA-B: ознака «у документа є передачі» — EXISTS у тому самому запиті,
@@ -4176,10 +4200,8 @@ public sealed class AccessDecisionService(
                 ? PeriodStates.Effective(
                     period,
                     decisionNow,
-                    Domain.Services.YearGraceWindow.For(
-                        state.PeriodEnd,
-                        state.YearGraceOffsetDays,
-                        SiteTimeZone.Create(state.TimeZoneId).ToTimeZoneInfo()))
+                    await GraceAsync(state.PeriodStart, state.PeriodEnd, state.WindowOffsetDays, state.TimeZoneId, ct)
+                        .ConfigureAwait(false))
                 : period.State;
 
         // Приймальна 08.11 (i): діючий виняток документа піднімає Closed → Grace лише для нього (правка — пізня, D-70).

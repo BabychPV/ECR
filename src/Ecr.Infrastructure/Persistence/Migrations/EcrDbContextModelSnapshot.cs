@@ -4815,6 +4815,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<DateOnly>("PeriodEnd")
                         .HasColumnType("date");
 
@@ -4842,13 +4845,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<int?>("WindowOffsetDays")
+                        .HasColumnType("int");
+
                     b.Property<short?>("Year")
                         .HasColumnType("smallint");
-
-                    b.Property<int>("YearGraceOffsetDays")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(45, "DF_Project_YearGrace");
 
                     b.HasKey("Id");
 
@@ -4863,6 +4864,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Project_Pinned", "CurrentPeriodMode <> 1 OR (CurrentPeriodId IS NOT NULL AND CurrentPeriodPinnedReason IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Project_TzIana", "LEN(TimeZoneId) > 0 AND TimeZoneId NOT LIKE N'%[ +:]%'");
+
+                            t.HasCheckConstraint("CK_Project_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays BETWEEN 0 AND 3660");
                         });
                 });
 
@@ -4877,11 +4880,24 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("CurrentTemplateVersionId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("PeriodPolicyId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<byte>("RuleKind")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValueSql("0", "DF_ProjectTemplate_RuleKind");
+
                     b.Property<int>("TemplateId")
                         .HasColumnType("int");
+
+                    b.Property<int?>("WindowOffsetDays")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("YearEndAutoReopen")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id")
                         .HasName("PK_ProjectTemplate");
@@ -4896,7 +4912,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_ProjectTemplate");
 
-                    b.ToTable("ProjectTemplate", "doc");
+                    b.ToTable("ProjectTemplate", "doc", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectTemplate_RuleKind", "RuleKind BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("CK_ProjectTemplate_RulePolicy", "(RuleKind = 1 AND PeriodPolicyId IS NOT NULL) OR (RuleKind <> 1 AND PeriodPolicyId IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProjectTemplate_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectTemplateVersion", b =>
@@ -4923,6 +4946,48 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_ProjectTemplateVersion_TemplateVersion");
 
                     b.ToTable("ProjectTemplateVersion", "doc");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectWindowChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("ChangedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("NewOffsetDays")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OldOffsetDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_ProjectWindowChange");
+
+                    b.HasIndex("ProjectId", "ChangedAtUtc")
+                        .HasDatabaseName("IX_ProjectWindowChange_Project");
+
+                    b.ToTable("ProjectWindowChange", "doc", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectWindowChange_Offsets", "(OldOffsetDays IS NULL OR OldOffsetDays >= 0) AND (NewOffsetDays IS NULL OR NewOffsetDays >= 0)");
+
+                            t.HasCheckConstraint("CK_ProjectWindowChange_Reason", "LEN(Reason) > 0");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.RowLock", b =>
@@ -9459,6 +9524,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_Project_CurrentPeriod");
 
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Project_Owner");
+
                     b.HasOne("Ecr.Domain.Entities.Documents.PeriodPolicy", null)
                         .WithMany()
                         .HasForeignKey("PeriodPolicyId")
@@ -9476,6 +9547,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectTemplate", b =>
                 {
+                    b.HasOne("Ecr.Domain.Entities.Documents.PeriodPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PeriodPolicyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectTemplate_Policy");
+
                     b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
                         .WithMany("Templates")
                         .HasForeignKey("ProjectId")
@@ -9522,6 +9599,23 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_ProjectTemplateVersion_TemplateVersion");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectWindowChange", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectWindowChange_User");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectWindowChange_Project");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.RowLock", b =>

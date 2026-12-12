@@ -123,6 +123,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Шаблони проєкту з чинною версією кожного (B74 PT01).</summary>
     public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
 
+    /// <summary>✎ project-window (M1): журнал зміни зміщення вікна проєкту.</summary>
+    public DbSet<ProjectWindowChange> ProjectWindowChanges => Set<ProjectWindowChange>();
+
     /// <summary>Псевдоніми аргументів методологій на місячні колонки (Land-year L0, таблиця з PT01).</summary>
     public DbSet<MonthInputAlias> MonthInputAliases => Set<MonthInputAlias>();
 

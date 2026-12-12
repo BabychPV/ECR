@@ -300,7 +300,9 @@ public sealed record CalcSubjectSlotInfo(short Ordinal, string Name, string Data
 /// <param name="PeriodStart">Перший день проєкту.</param>
 /// <param name="PeriodEnd">Останній день проєкту.</param>
 /// <param name="TimeZoneId">Пояс проєкту.</param>
-/// <param name="YearGraceOffsetDays">Пільговий строк проєкту, днів (після кінця).</param>
+/// <param name="YearGraceOffsetDays">
+/// Чинне зміщення вікна проєкту, днів (після кінця): ✎ project-window — власне або системне типове (COALESCE у запиті).
+/// </param>
 /// <param name="OffsetBeforeDays">Зміщення звʼязку до початку.</param>
 /// <param name="OffsetAfterDays">Зміщення звʼязку після кінця.</param>
 /// <param name="Filter">Фільтр обʼєкта; порожньо — усі рядки.</param>

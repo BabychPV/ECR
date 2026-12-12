@@ -25,20 +25,17 @@ namespace Ecr.Domain.Services;
 /// </remarks>
 public static class YearEditWindowRule
 {
-    /// <summary>Стан річних даних року <paramref name="year"/> на момент <paramref name="nowUtc"/>.</summary>
+    /// <summary>Стан річних даних року вікна <paramref name="window"/> на момент <paramref name="nowUtc"/>.</summary>
     /// <param name="nowUtc">Момент рішення (UTC).</param>
-    /// <param name="year">Рік ЕКЗЕМПЛЯРА (огляд L-5: не весь проміжок проєкту) — 01.01…31.12 цього року.</param>
-    /// <param name="yearGraceOffsetDays"><c>Project.YearGraceOffsetDays</c> — «зміщення».</param>
-    /// <param name="siteTimeZone">Пояс майданчика проєкту.</param>
+    /// <param name="window">
+    /// Вікно року ЕКЗЕМПЛЯРА (огляд L-5: не весь проміжок проєкту) — 01.01…31.12 цього року + чинне зміщення проєкту.
+    /// ✎ project-window: будує його викликач через <c>IProjectWindowResolver</c> (єдине місце арифметики вікна).
+    /// </param>
     /// <returns>Стан, яким правило правки й перерахунку читає річні дані.</returns>
-    public static PeriodState State(DateTime nowUtc, int year, int yearGraceOffsetDays, TimeZoneInfo siteTimeZone)
+    public static PeriodState State(DateTime nowUtc, YearGraceWindow window)
     {
-        ArgumentNullException.ThrowIfNull(siteTimeZone);
-
         // ✎ 26.11, людина: «HSE401 — це файл без апрува та надсилання, просто таблиця, яку заповнюють, плюс наявний
         // функціонал» — до початку року дані теж правляться (Open), закриває лише кінець року + зміщення.
-        var projectEnd = new DateOnly(year, 12, 31);
-        var window = YearGraceWindow.For(projectEnd, yearGraceOffsetDays, siteTimeZone);
         if (nowUtc < window.YearEndUtc)
         {
             return PeriodState.Open;

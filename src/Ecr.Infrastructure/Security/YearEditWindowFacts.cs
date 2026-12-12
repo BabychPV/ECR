@@ -1,7 +1,7 @@
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,19 +13,26 @@ namespace Ecr.Infrastructure.Security;
 /// </summary>
 /// <param name="db">Контекст.</param>
 /// <param name="clock">Годинник (момент рішення).</param>
-public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock) : IYearEditWindowFacts
+/// <param name="windowDefaults">✎ project-window: системне типове зміщення; <c>null</c> (тести) — 45.</param>
+public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectWindowDefaults? windowDefaults = null)
+    : IYearEditWindowFacts
 {
     /// <inheritdoc />
-    public Task<PeriodState?> StateAsync(long documentId, int year, CancellationToken ct)
-        => StateAsync(db, documentId, year, clock.UtcNow, ct);
+    public async Task<PeriodState?> StateAsync(long documentId, int year, CancellationToken ct)
+        => await StateAsync(
+                db, documentId, year, clock.UtcNow,
+                await ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 
     /// <summary>Те саме для викликачів зі своїм контекстом і моментом (служба доступу, задача перерахунку).</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="year">Рік екземпляра.</param>
     /// <param name="nowUtc">Момент рішення.</param>
+    /// <param name="systemDefaultOffsetDays">✎ project-window: системне типове зміщення (прочитане викликачем раз на прогін).</param>
     /// <param name="ct">Токен скасування.</param>
-    public static async Task<PeriodState?> StateAsync(EcrDbContext db, long documentId, int year, DateTime nowUtc, CancellationToken ct)
+    public static async Task<PeriodState?> StateAsync(
+        EcrDbContext db, long documentId, int year, DateTime nowUtc, int systemDefaultOffsetDays, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -39,7 +46,7 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock) : IYearEd
                 {
                     p.Status,
                     p.PeriodKind,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
                     Window = db.Templates.Any(t => t.YearEditWindow
                         && db.TemplateVersions.Any(v => v.TemplateId == t.Id
@@ -52,24 +59,40 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock) : IYearEd
 
         return facts is null
             ? null
-            : Decide(facts.Window, facts.Status, facts.PeriodKind, facts.YearGraceOffsetDays, facts.TimeZoneId, year, nowUtc);
+            : Decide(
+                facts.Window, facts.Status, facts.PeriodKind, facts.WindowOffsetDays, systemDefaultOffsetDays, facts.TimeZoneId,
+                year, nowUtc);
     }
 
     /// <summary>
-    /// Спільне рішення (правка — тим самим запитом проєкту, перерахунок — через <see cref="StateAsync(EcrDbContext, long, int, DateTime, CancellationToken)"/>).
+    /// Спільне рішення (правка — тим самим запитом проєкту, перерахунок — через <see cref="StateAsync(EcrDbContext, long, int, DateTime, int, CancellationToken)"/>).
     /// </summary>
     /// <param name="window">Шаблон документа має прапорець <c>YearEditWindow</c>.</param>
     /// <param name="status">Стан проєкту.</param>
     /// <param name="kind">Вид періодів проєкту.</param>
-    /// <param name="yearGraceOffsetDays">Зміщення року проєкту.</param>
+    /// <param name="windowOffsetDays">Власне зміщення вікна проєкту; <c>null</c> — «як у системі».</param>
+    /// <param name="systemDefaultOffsetDays">Системне типове зміщення.</param>
     /// <param name="timeZoneId">Пояс майданчика.</param>
     /// <param name="year">Рік екземпляра.</param>
     /// <param name="nowUtc">Момент рішення.</param>
     /// <returns>Стан вікна; <c>null</c> — вікно не діє (агрегат місяців, як доти).</returns>
     public static PeriodState? Decide(
-        bool window, ProjectStatus status, PeriodKind kind, int yearGraceOffsetDays, string timeZoneId, int year, DateTime nowUtc)
+        bool window,
+        ProjectStatus status,
+        PeriodKind kind,
+        int? windowOffsetDays,
+        int systemDefaultOffsetDays,
+        string timeZoneId,
+        int year,
+        DateTime nowUtc)
         // ⚠ Як стани місяців: за датою — лише активний місячний проєкт; чернетка лишається на збереженому агрегаті.
+        // ⚠ Рік ЕКЗЕМПЛЯРА (огляд L-5), а не межі проєкту: вікно — 01.01…31.12 цього року + чинне зміщення проєкту
+        // (від PeriodEnd правило переведе наступна порція етапу 2, §5.2 п. 2).
         => window && kind == PeriodKind.Monthly && status == ProjectStatus.Active
-            ? Domain.Services.YearEditWindowRule.State(nowUtc, year, yearGraceOffsetDays, SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo())
+            ? Domain.Services.YearEditWindowRule.State(
+                nowUtc,
+                ProjectWindowResolver.Instance.Resolve(
+                    new ProjectWindowFacts(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), windowOffsetDays, timeZoneId),
+                    systemDefaultOffsetDays).Grace)
             : null;
 }

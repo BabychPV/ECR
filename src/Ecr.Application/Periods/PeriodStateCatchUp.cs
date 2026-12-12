@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -54,6 +55,8 @@ public static class PeriodStateCatchUp
     /// <param name="reason">Причина в журналі (що зробила людина).</param>
     /// <param name="correlationId">Кореляція запиту.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> — 45.</param>
+    /// <param name="windowResolver">✎ project-window: резолвер вікна; <c>null</c> — вбудований.</param>
     /// <returns>Застосовані переходи (порожньо — нічого не змінилось або проєкт не активний).</returns>
     public static async Task<IReadOnlyList<Advanced>> ApplyAsync(
         Project project,
@@ -62,7 +65,9 @@ public static class PeriodStateCatchUp
         int userId,
         string reason,
         string? correlationId,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProjectWindowDefaults? windowDefaults = null,
+        IProjectWindowResolver? windowResolver = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(audit);
@@ -73,10 +78,8 @@ public static class PeriodStateCatchUp
         }
 
         // ⚠ ФВ-1.8: те саме річне вікно, що в задачі станів і в рішенні про запис.
-        var yearGrace = YearGraceWindow.For(
-            project.PeriodEnd,
-            project.YearGraceOffsetDays,
-            SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
+        var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false)).Grace;
 
         var advanced = new List<Advanced>();
 

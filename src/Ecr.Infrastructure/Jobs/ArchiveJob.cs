@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -20,7 +21,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// процедуру, стежить за прогресом і алертить.
 /// </remarks>
 public sealed class ArchiveJob(
-    EcrDbContext db, ISqlCapabilities capabilities, IClock clock) : IBackgroundJob
+    EcrDbContext db,
+    ISqlCapabilities capabilities,
+    IClock clock,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; без них (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IBackgroundJob
 {
     /// <summary>Код задачі в журналі обслуговування.</summary>
     public static string Code => "archive-year";
@@ -90,16 +96,15 @@ public sealed class ArchiveJob(
         // закрились) — ні від чого не залежала. Вікно — те саме, що тримає
         // періоди року в `Grace` (`YearGraceWindow`), тож архівація не
         // починається, доки дані року ще правляться.
-        var window = YearGraceWindow.For(
-            project.PeriodEnd,
-            project.YearGraceOffsetDays,
-            SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
+        var resolved = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false);
+        var window = resolved.Grace;
 
         if (clock.UtcNow < window.EndsAtUtc)
         {
             throw new InvalidOperationException(
                 $"Річний грейс проєкту {request.ProjectId} триває до {window.LastDay:yyyy-MM-dd} включно "
-                + $"(кінець року {project.PeriodEnd:yyyy-MM-dd} + {project.YearGraceOffsetDays} дн.): "
+                + $"(кінець року {project.PeriodEnd:yyyy-MM-dd} + {resolved.OffsetDays} дн.): "
                 + "архівація передчасна.");
         }
 

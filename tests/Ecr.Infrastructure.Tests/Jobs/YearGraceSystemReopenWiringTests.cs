@@ -333,7 +333,8 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
 
         var project = await db.Projects.SingleAsync(p => p.Id == doc.ProjectId);
         project.Activate(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc));
-        Assert.Equal(45, project.YearGraceOffsetDays);
+        // ✎ project-window: проєкт фікстури успадковує системне типове (45) — чинне зміщення те саме, що доти.
+        Assert.Null(project.WindowOffsetDays);
 
         var period = await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == November);
         period.RecomputeBoundaries(policy, Site);

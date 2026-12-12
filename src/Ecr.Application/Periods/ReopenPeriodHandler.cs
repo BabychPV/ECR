@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
@@ -28,7 +29,10 @@ public sealed partial class ReopenPeriodHandler(
     IClock clock,
     IMaterializationScheduler? materialization = null,
     IBackgroundJobScheduler? jobs = null,
-    ILogger<ReopenPeriodHandler>? logger = null)
+    ILogger<ReopenPeriodHandler>? logger = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після ручного Reopen.</summary>
     /// <remarks>
@@ -182,9 +186,8 @@ public sealed partial class ReopenPeriodHandler(
                 && project.Status == ProjectStatus.Active
                 && EffectiveStates.Effective(
                        period, now,
-                       YearGraceWindow.For(
-                           project.PeriodEnd, project.YearGraceOffsetDays,
-                           SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo())) == PeriodState.Closed)
+                       (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
+                           .ConfigureAwait(false)).Grace) == PeriodState.Closed)
             {
                 period.AdvanceTo(PeriodState.Closed, now);
             }

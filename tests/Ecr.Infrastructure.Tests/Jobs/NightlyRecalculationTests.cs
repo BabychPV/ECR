@@ -706,7 +706,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         {
             await db.Projects
                 .Where(p => p.Id == arranged.Document.ProjectId)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.YearGraceOffsetDays, 10));
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.WindowOffsetDays, (int?)10));
         }
 
         var lastDay = new DateTime(2027, 1, 10, 18, 59, 0, DateTimeKind.Utc);

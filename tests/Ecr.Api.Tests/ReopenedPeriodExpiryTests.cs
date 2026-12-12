@@ -88,7 +88,7 @@ public sealed class ReopenedPeriodExpiryTests(SqlServerFixture sql)
         // для проєкту 2026) тримає ВСІ періоди року в `Grace`, тож після `until` запис проходив би з 200.
         // Нуль днів — вікна немає (`YearGraceWindow.For`), і січень 2026 лишається порахованим `Closed` назавжди.
         // Лише СВІЙ проєкт тесту (TestDocumentBuilder створює окремий), спільні дані не зачеплено.
-        db.Entry(project).Property(p => p.YearGraceOffsetDays).CurrentValue = 0;
+        db.Entry(project).Property(p => p.WindowOffsetDays).CurrentValue = 0;
 
         var policy = await db.PeriodPolicies.SingleAsync(p => p.Id == project.PeriodPolicyId).ConfigureAwait(false);
         var period = await db.Periods

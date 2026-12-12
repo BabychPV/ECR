@@ -49,7 +49,7 @@ public sealed class PeriodCalendarYearGraceApiTests(SqlServerFixture sql)
             var project = new Project(
                 EcrCode.Create($"YG{tag}"), Name("Year grace probe"),
                 new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31),
-                chain.TemplateVersionId, PeriodKind.Monthly, policy.Id, "Asia/Atyrau", yearGraceOffsetDays: 45);
+                chain.TemplateVersionId, PeriodKind.Monthly, policy.Id, "Asia/Atyrau", windowOffsetDays: 45);
             db.Projects.Add(project);
             await db.SaveChangesAsync().ConfigureAwait(true);
             projectId = project.Id;
