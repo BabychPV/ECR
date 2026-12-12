@@ -42,6 +42,7 @@ function show(
   sheetCopyId: number | null = null,
   recalculatedAfterSubmission = false,
   part: 'all' | 'chips' | 'alerts' = 'all',
+  recalculatedAfterInputClosed = false,
 ): void {
   render(
     <MantineProvider theme={testTheme}>
@@ -55,6 +56,7 @@ function show(
           lock={lock}
           canDecide={canDecide}
           recalculatedAfterSubmission={recalculatedAfterSubmission}
+          recalculatedAfterInputClosed={recalculatedAfterInputClosed}
           part={part}
         />
       </QueryClientProvider>
@@ -76,6 +78,24 @@ describe('DocumentSheetBanner', () => {
     expect(banner.querySelector('[data-recalculated-after-submission]')?.textContent).toContain(
       '⟦sheet.recalculatedAfterSubmission⟧',
     );
+  });
+
+  it('✎ recalc-window: чернетка, перерахована після закриття вводу, — позначка в рядку стану (і поруч із банером закритого періоду)', () => {
+    stubHistory([]);
+    show('Draft', 'periodClosed', false, null, false, 'all', true);
+
+    expect(document.querySelector('[data-recalculated-after-input-closed]')?.textContent).toContain(
+      '⟦sheet.recalculatedAfterInputClosed⟧',
+    );
+  });
+
+  it('✎ recalc-window: без факту позначки немає; у частині «alerts» її теж немає (вона — у рядку стану)', () => {
+    stubHistory([]);
+    show('Draft', 'periodClosed');
+    expect(document.querySelector('[data-recalculated-after-input-closed]')).toBeNull();
+
+    show('Draft', 'periodClosed', false, null, false, 'alerts', true);
+    expect(document.querySelector('[data-recalculated-after-input-closed]')).toBeNull();
   });
 
   it('✎ UAT-recalc-ux: без перерахунку після подання позначки немає', async () => {

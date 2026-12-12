@@ -29,6 +29,11 @@ interface CalcStatusChipProps {
    * бути), тому чип «актуально» мовчить, доки відповідь не прийшла. Стани «застаріло / у черзі / помилка» — правдиві й без неї.
    */
   readonly issuesPending?: boolean;
+  /**
+   * ✎ recalc-window (рішення людини 12.12): чернетку активного аркуша перераховано в місяці, закритому для вводу, — рядок
+   * довідки чипа (той самий факт, що позначка біля банера; картка документа, `sheets[].recalculatedAfterInputClosed`).
+   */
+  readonly recalculatedAfterInputClosed?: boolean;
   /** ✎ doc-header-redesign (макет v5): підпис факту перед чипом («Last calculation:»); немає чипа — немає й підпису. */
   readonly label?: string;
 }
@@ -45,7 +50,8 @@ function lockedNote(reason: LockedReason, months: string): string {
     case 'archived':
       return t('calcStatus.archivedMonths', { months });
     case 'closed':
-      return t('calcStatus.lockedMonths', { months });
+      // ✎ recalc-window (рішення людини 12.12): закритий місяць «не перераховується» лише ПОЗА вікном проєкту.
+      return t('calcStatus.windowClosedMonths', { months });
   }
 }
 
@@ -83,6 +89,7 @@ export function CalcStatusChip({
   recalculate,
   issues = false,
   issuesPending = false,
+  recalculatedAfterInputClosed = false,
   label: heading,
 }: CalcStatusChipProps): JSX.Element | null {
   const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
@@ -91,7 +98,9 @@ export function CalcStatusChip({
   const view = calcStatusOf(server, card, local);
   const { status } = view;
 
-  const notes = notesOf(view);
+  const notes = recalculatedAfterInputClosed
+    ? [...notesOf(view), t('calcStatus.recalculatedAfterInputClosed')]
+    : notesOf(view);
   if (status.kind === 'unknown' && notes.length === 0) return null;
   if (status.kind === 'upToDate' && issuesPending && notes.length === 0) return null;
 

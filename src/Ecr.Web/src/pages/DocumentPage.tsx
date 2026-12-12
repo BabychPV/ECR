@@ -62,6 +62,7 @@ import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/shee
 import {
   chatMessageCountOf,
   groupBySheet,
+  recalculatedAfterInputClosedOf,
   recalculatedAfterSubmissionOf,
   sheetItemsOf,
   stateOfGroup,
@@ -1257,6 +1258,8 @@ function DocumentPageBody(): JSX.Element {
             readOnly={readOnly}
             // ✎ UAT-recalc-ux, F13 p218 #788: позначка «перераховано після подання» — за ключем стану вкладки (копія — свій ключ).
             recalculatedAfterSubmission={recalculatedAfterSubmissionOf(active, summary.data?.sheets ?? [])}
+            // ✎ recalc-window: позначка чернетки «перераховано після закриття вводу» — за тим самим ключем стану.
+            recalculatedAfterInputClosed={recalculatedAfterInputClosedOf(active, summary.data?.sheets ?? [])}
             language={session.data?.language ?? 'en'}
             // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`); поданий аркуш — нікому.
             canImport={can(session.data, 'Document.Import')}
