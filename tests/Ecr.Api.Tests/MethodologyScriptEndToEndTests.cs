@@ -313,7 +313,10 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
     {
         var author = await SignInAsync(app, ["Calculation.View", "Calculation.EditFormula"], s, grant: null).ConfigureAwait(false);
         var publisher = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"], s, grant: null).ConfigureAwait(false);
-        var worker = await SignInAsync(app, ["Document.View", "Calculation.View"], s, GrantLevel.Write).ConfigureAwait(false);
+        // AZ-1: перегляд НЕЗБЕРЕЖЕНОГО тексту (крок із потроєним скриптом) — авторство, тож той, хто його
+        // запускає на документі, має й Calculation.EditFormula; перегляд збереженого тексту лише з View
+        // покриває ScriptPreviewSourceAccessTests.
+        var worker = await SignInAsync(app, ["Document.View", "Calculation.View", "Calculation.EditFormula"], s, GrantLevel.Write).ConfigureAwait(false);
         return new Users(author, publisher, worker);
     }
 
