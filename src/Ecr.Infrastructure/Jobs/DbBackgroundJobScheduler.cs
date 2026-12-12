@@ -235,6 +235,10 @@ public sealed class DbBackgroundJobScheduler(
         => QuartzJobScheduler.IsValidCron(expression, out error);
 
     /// <inheritdoc />
+    public TimeSpan? ShortestCronInterval(string expression)
+        => QuartzJobScheduler.ShortestInterval(expression, DateTimeOffset.UtcNow);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ Рядка черги немає (<see cref="CancelOutcome.NotFound"/>) — це задача Quartz
     /// (розклад або постановка до перемикання режиму): її скасовує Quartz.

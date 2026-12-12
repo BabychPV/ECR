@@ -5593,13 +5593,13 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
-| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік) | 5 |
-| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна) | 5 |
-| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється) | 5 |
-| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік; ✎ SRC-4/AZ-4: `query` і `queryOverridden` — лише з `Integration.View` чи `Integration.Manage`, інакше `null`/`false`) | 5 |
+| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` + `Calculation.ManageSourceBinding` (✎ SRC-4/AZ-4: потік прив'язує джерело до розрахунку — методологія/правила/проєкти, синк ставить перерахунки; створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна, зокрема `scheduleCron` частіший за раз на 5 хв — SRC-5) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` + `Calculation.ManageSourceBinding` (зміна потоку цілком; розклад синку переставляється; правила 422 — як `POST .../streams`) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` + `Calculation.ManageSourceBinding` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/sync-state` | `Calculation.View` (стан синку: діапазон з проєктів, водяний знак, лічильники запобіжників) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/pipeline` | `Calculation.View` (ланцюг стану: джерело → рядки → по проєктах → поза проєктами → періоди → результати) | 5 |
-| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу) | 5 |
+| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу; ✎ SRC-6: межа ≥ 30 с і стеля одночасних читань — спільна з майстром `objects/*`, 4 на процес і 2 на користувача; `503 ECR-INT-0503` `streamPreviewBusy`/`streamPreviewTimeout` — так само перевірка запиту в `POST .../streams`/`PUT .../stream`) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |
@@ -5617,14 +5617,14 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/collection-runs/{id}` | `Integration.View` | 7 |
 | `GET` | `/api/v1/collection-runs/coverage-events` | `Integration.View` | 7 |
 | `GET` | `/api/v1/data-sources` | `Integration.View` | 7 |
-| `POST` | `/api/v1/data-sources` | `Integration.Manage` | 7 |
-| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/data-sources` | `Integration.Manage` (✎ SRC-1, 12.2026: адреса PiSqlClient — рівно одна ціль ODBC: `Driver={PI SQL Client}` або ім'я з `PiSqlClient:AllowedDrivers`, `DSN=` — лише з `PiSqlClient:AllowedDsns`; заборонені ключі SqlClient і `DBQ`/`DefaultDir` → `422 dataSourceEndpointSqlForbiddenOption`; інший драйвер/DSN → `422 err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed`; те саме при з'єднанні — `503 err.ECR-INT-0503.endpointDriverNotAllowed`) | 7 |
+| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` (правила адреси — як `POST`) | 7 |
 | `DELETE` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/data-sources/{id}/objects/columns` | `Integration.Manage` (integ-pi-source-wizard: колонки вʼюхи `[Master].[Category]` чи табличної функції RTQP — `?kind=` (`TemplateView` або `TableFunction`) і `&name=`; тип, порожність, підказана роль `SourceColumnRole`; вʼюхи немає — `422 sourceViewMissing`; межа `Integration:CatalogTimeoutSeconds`, PI мовчить — `503`) | 7 |
-| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с; ✎ SRC-6: понад 2 одночасні читання одного користувача — `503 catalogUnavailable`) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |

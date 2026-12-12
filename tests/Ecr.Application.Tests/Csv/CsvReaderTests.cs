@@ -95,6 +95,19 @@ public sealed class CsvReaderTests
     [InlineData("=1+1")]
     [InlineData("say \"hi\", l1\r\nl2")]
     [InlineData("\tx")]
+    [InlineData("x;=1+1")]
+    [InlineData("a\t=1")]
+    [InlineData("l1\r\n=1")]
+    [InlineData("x; -1")]
+    [InlineData("x;\"=1\"")]
+    [InlineData("x;'=1")]
+    [InlineData("x;''=1")]
+    [InlineData("'=1")]
+    [InlineData(" =1")]
+    [InlineData("\t=1;-2\n+3")]
+    [InlineData("a;b")]
+    [InlineData("it's; ok")]
+    [InlineData("-1")]
     public void Формат_і_розбір_взаємно_обернені(string raw)
     {
         var rows = CsvReader.Parse(CsvFormat.Field(raw) + ",z");

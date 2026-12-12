@@ -77,7 +77,14 @@ builder.Services.AddPiAfAdapters(
         Enum.TryParse<Ecr.Adapters.PiAf.PiSqlClientTimestampZone>(
             builder.Configuration[Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey], ignoreCase: true, out var piSqlZone)
             ? piSqlZone
-            : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal));
+            : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal)
+    {
+        // SRC-1: білий список драйвера/DSN ODBC — той самий розбір, що й при збереженні джерела (EndpointNetwork).
+        AllowedDrivers = Ecr.Infrastructure.Integration.EndpointNetwork.List(
+            builder.Configuration, Ecr.Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDriversKey),
+        AllowedDsns = Ecr.Infrastructure.Integration.EndpointNetwork.List(
+            builder.Configuration, Ecr.Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDsnsKey),
+    });
 // ✎ integ-pi-sync-chunked: синк потоку читає джерело помісячно — тайм-аут місяця і пауза між місяцями.
 builder.Services.AddSingleton(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.From(
     builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkTimeoutSecondsKey),

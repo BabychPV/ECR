@@ -267,6 +267,9 @@ public sealed partial class SaveDataSourceHandler(
     /// <summary>Ключ відмови: адреса Sql / PiSqlClient — не рядок з'єднання (голе ім'я сервера).</summary>
     public const string NotConnectionStringKey = "err.ECR-REQ-0422.dataSourceEndpointNotConnectionString";
 
+    /// <summary>SRC-1: драйвер ODBC чи DSN адреси PiSqlClient поза білим списком.</summary>
+    public const string DriverNotAllowedKey = "err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed";
+
     /// <summary>Ключ відмови: значення в полі, якого транспорт не читає (Sql — запасна адреса, PiSqlClient — каталог).</summary>
     public const string FieldNotReadKey = "err.ECR-REQ-0422.dataSourceFieldNotRead";
 
@@ -769,13 +772,25 @@ public sealed partial class SaveDataSourceHandler(
                     new Dictionary<string, object?> { ["messageKey"] = NotConnectionStringKey, ["field"] = field });
             }
 
-            if (logger is not null && network?.AllowedHosts is { Count: > 0 } allowed
-                && hosts.Any(host => !DataSourceEndpointPolicy.IsHostAllowed(host, allowed)))
+            // ⛔ SRC-1: ODBC запускає будь-який встановлений драйвер з `Driver=` — PiSqlClient дозволено лише драйвер
+            // PI SQL Client (і явний перелік конфігурації), інакше `Driver={SQL Server};…;Trusted_Connection=Yes` читав би
+            // базу ECR службовим обліковим записом. Той самий перелік адаптер перевіряє перед кожним з'єднанням.
+            if (!sqlClient)
             {
-                LogSqlHostOutsideAllowlist(logger, code);
+                verdict = DataSourceEndpointPolicy.CheckPiSqlClientConnectionString(
+                    address, network?.PiSqlClientAllowedDrivers, network?.PiSqlClientAllowedDsns);
             }
 
-            return;
+            if (verdict == EndpointVerdict.Allowed)
+            {
+                if (logger is not null && network?.AllowedHosts is { Count: > 0 } allowed
+                    && hosts.Any(host => !DataSourceEndpointPolicy.IsHostAllowed(host, allowed)))
+                {
+                    LogSqlHostOutsideAllowlist(logger, code);
+                }
+
+                return;
+            }
         }
 
         var key = verdict switch
@@ -783,6 +798,7 @@ public sealed partial class SaveDataSourceHandler(
             EndpointVerdict.Scheme => "err.ECR-REQ-0422.dataSourceEndpointSqlScheme",
             EndpointVerdict.HostForbidden => "err.ECR-REQ-0422.dataSourceEndpointSqlLinkLocal",
             EndpointVerdict.ForbiddenOption => "err.ECR-REQ-0422.dataSourceEndpointSqlForbiddenOption",
+            EndpointVerdict.DriverNotAllowed => DriverNotAllowedKey,
             _ => "err.ECR-REQ-0422.dataSourceEndpointMalformed",
         };
 

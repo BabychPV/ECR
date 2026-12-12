@@ -981,6 +981,8 @@ public sealed class CollectionScheduleHandlersTests
         /// <summary>Постановка відмовляє — як Quartz на виразі, який він не взяв.</summary>
         public bool RefuseSchedule { get; set; }
 
+        public TimeSpan? ShortestCronInterval(string expression) => null;
+
         public bool IsValidCron(string expression, out string? error)
         {
             if (expression.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length is 6 or 7)
