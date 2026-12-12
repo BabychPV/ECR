@@ -80,10 +80,17 @@ public sealed record PeriodDto(
 /// тултипів на заголовках колонок — замість вигаданого пояснення.
 /// </param>
 /// <param name="Periods">Періоди в порядку зростання <c>PeriodKey</c>.</param>
+/// <param name="ProjectYearGraceOffsetDays">
+/// ✎ policy-calendar (12.12): річне зміщення, яке сервер ЗАСТОСОВУЄ до цього проєкту, — <c>Project.YearGraceOffsetDays</c>,
+/// знімок політики на мить створення (клон бере значення джерела). Зміна політики його не рухає, тож
+/// <c>Policy.YearGraceOffsetDays</c> може від нього відрізнятися; вікно року, стани періодів і ворота архівації читають саме
+/// це значення. Адитивне.
+/// </param>
 public sealed record PeriodCalendarDto(
     int ProjectId,
     string TimeZoneId,
     PeriodKind PeriodKind,
     CurrentPeriodMode CurrentPeriodMode,
     PeriodPolicyDto Policy,
-    IReadOnlyList<PeriodDto> Periods);
+    IReadOnlyList<PeriodDto> Periods,
+    int ProjectYearGraceOffsetDays);

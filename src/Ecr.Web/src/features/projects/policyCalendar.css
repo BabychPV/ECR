@@ -1,0 +1,227 @@
+/* ✎ policy-calendar (12.12): календар політики в «Manage policies» — спільна вісь дат, доріжки шаблонів, смуги місяців.
+   Кольори фаз — із теми (`shared/theme/policyCalendarPalette.ts`): компонент кладе обидва набори змінними на корінь,
+   а тут обирається набір за темою — без літералів кольору в цьому файлі. */
+
+.ecr-polcal {
+  --ecr-polcal-label: 7.5rem;
+  --ecr-polcal-not-open: var(--ecr-polcal-light-not-open);
+  --ecr-polcal-on-time: var(--ecr-polcal-light-on-time);
+  --ecr-polcal-late: var(--ecr-polcal-light-late);
+  --ecr-polcal-locked: var(--ecr-polcal-light-locked);
+
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-xs);
+}
+
+[data-mantine-color-scheme='dark'] .ecr-polcal {
+  --ecr-polcal-not-open: var(--ecr-polcal-dark-not-open);
+  --ecr-polcal-on-time: var(--ecr-polcal-dark-on-time);
+  --ecr-polcal-late: var(--ecr-polcal-dark-late);
+  --ecr-polcal-locked: var(--ecr-polcal-dark-locked);
+}
+
+.ecr-polcal-stack {
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* Рядок сітки: підпис ліворуч, доріжка осі праворуч — однакова ширина для осі й усіх смуг. */
+.ecr-polcal-row {
+  display: grid;
+  grid-template-columns: var(--ecr-polcal-label) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+.ecr-polcal-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-polcal-track {
+  position: relative;
+  height: 14px;
+}
+
+.ecr-polcal-axis .ecr-polcal-track {
+  height: 2.25rem;
+}
+
+.ecr-polcal-month {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-polcal-month-label {
+  position: absolute;
+  bottom: 0;
+  padding-inline-start: 2px;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+/* «Сьогодні»: пунктир через усі смуги; підпис — лише на осі. */
+.ecr-polcal-today {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  border-inline-start: 2px dashed var(--mantine-color-text);
+  z-index: 2;
+}
+
+.ecr-polcal-today-label {
+  position: absolute;
+  top: 0;
+  padding-inline-start: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Відрізок фази: суцільна заливка; проміжок між відрізками розділяє сусідні фази й без кольору. */
+.ecr-polcal-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  box-shadow: inset -2px 0 0 var(--mantine-color-body);
+}
+
+.ecr-polcal-seg[data-phase='notOpen'] {
+  border: 1px solid var(--ecr-polcal-not-open);
+  /* UAT 08.11: без штрихування — «ще не відкрито» це порожній контур, решта фаз залиті. */
+  background: transparent;
+}
+
+.ecr-polcal-seg[data-phase='onTime'] {
+  background: var(--ecr-polcal-on-time);
+}
+
+.ecr-polcal-seg[data-phase='late'] {
+  background: var(--ecr-polcal-late);
+}
+
+.ecr-polcal-seg[data-phase='locked'] {
+  background: var(--ecr-polcal-locked);
+}
+
+/* Ключ кольору — у легенді й біля полів зсувів: той самий вигляд, що й відрізок. */
+.ecr-polcal-key {
+  position: relative;
+  display: inline-block;
+  width: 1.25rem;
+  height: 0.75rem;
+  flex: none;
+  vertical-align: middle;
+}
+
+.ecr-polcal-key .ecr-polcal-seg {
+  inset: 0;
+  box-shadow: none;
+}
+
+.ecr-polcal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ecr-polcal-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ecr-polcal-lane {
+  display: grid;
+  gap: 4px;
+  padding-block: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-polcal-lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+.ecr-polcal-lane-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ecr-polcal-lane-toggle:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.ecr-polcal-lane-toggle:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.ecr-polcal-chevron {
+  display: inline-block;
+  transition: transform 120ms ease;
+}
+
+.ecr-polcal-lane-toggle[aria-expanded='true'] .ecr-polcal-chevron {
+  transform: rotate(90deg);
+}
+
+.ecr-polcal-pill {
+  padding: 0 6px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 999px;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+.ecr-polcal-summary {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.ecr-polcal-note {
+  margin: 0;
+  padding-inline-start: calc(var(--ecr-polcal-label) + var(--mantine-spacing-xs));
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-polcal-more {
+  justify-self: start;
+  margin-inline-start: calc(var(--ecr-polcal-label) + var(--mantine-spacing-xs));
+}
+
+/* Чотири поля зсувів одним рядком над календарем; на вузькому вікні — по два. */
+.ecr-polcal-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm);
+}
+
+@media (max-width: 48em) {
+  .ecr-polcal-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ecr-polcal-impact {
+  margin: 0;
+  padding-inline-start: var(--mantine-spacing-md);
+}

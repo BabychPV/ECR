@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Button, Group, Modal, NumberInput, Stack, Table, Text, TextInput, VisuallyHidden } from '@mantine/core';
+import { Button, Group, Modal, Stack, Table, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type {
@@ -8,10 +8,62 @@ import type {
   PeriodPolicyDto,
   UpdatePeriodPolicyRequest,
 } from '@/api/types';
-import { PolicyDatePreview } from './PolicyDatePreview';
+import { todayDateOnly } from '@/shared/format';
+import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
+import type { LaneSpec } from './PolicyCalendar';
+import { PolicyEditor } from './PolicyEditor';
+import {
+  draftOf,
+  draftOffsets,
+  projectBasis,
+  sampleBasis,
+  siteToday,
+  type CalendarBasis,
+  type PolicyDraft,
+} from './policyCalendarModel';
+import { fetchProjectTemplates, projectTemplatesKey, type ProjectTemplateDto } from './projectTemplatesApi';
+
+/** Нова політика стартує з типових зсувів — тих самих, що й до календаря. */
+const NewPolicyDefaults: PolicyDraft = {
+  openOffsetDays: 0,
+  graceOffsetDays: 15,
+  hardCloseOffsetDays: 45,
+  yearGraceOffsetDays: 45,
+};
+
+/** Узагальнені доріжки, коли шаблонів проєкту немає (зразковий рік або перелік шаблонів не прочитано). */
+function genericLanes(basis: CalendarBasis): LaneSpec[] {
+  if (basis.source === 'sample') {
+    return [
+      { key: 'monthly', name: t('periods.policyCalendar.lane.genericMonthly'), rule: 'periodic' },
+      { key: 'year', name: t('periods.policyCalendar.lane.genericYear'), rule: 'year' },
+    ];
+  }
+  const monthly = basis.kind === 'Monthly';
+  return [
+    {
+      key: 'all',
+      name: t(monthly ? 'periods.policyCalendar.lane.genericMonthly' : 'periods.policyCalendar.lane.genericPeriodic'),
+      rule: 'periodic',
+    },
+  ];
+}
+
+/**
+ * Доріжка на кожен шаблон проєкту. ⚠ Вікно року діє лише в МІСЯЧНОМУ проєкті (`YearEditWindowFacts.Decide`) — у
+ * квартальному чи річному шаблон з прапорцем живе за правилом періоду, і доріжка це й показує.
+ */
+function templateLanes(templates: readonly ProjectTemplateDto[], basis: CalendarBasis): LaneSpec[] {
+  return templates.map((template) => ({
+    key: `t${String(template.templateId)}`,
+    name: `${localized(template.templateNameL10n)} (${template.templateCode})`,
+    rule: template.yearEditWindow && basis.kind === 'Monthly' ? 'year' : 'periodic',
+  }));
+}
 
 /**
  * CRUD політик періодів (T6/#37).
@@ -26,39 +78,57 @@ import { t } from '@/shared/i18n';
  * ✎ UAT 08.11 (e1): зміна offsets наявної політики одразу просуває стани місяців проєктів, що на неї посилаються
  * (сервер, PeriodStateCatchUp), тому тост — «Policy saved. Month states updated.» (`periods.policyUpdated`), а не
  * «on their next calendar rebuild».
+ *
+ * ✎ policy-calendar (12.12, макет погоджено власником): замість таблиці з чотирма числами на рядок — перелік політик
+ * (вибір; політика проєкту обрана одразу й позначена «Used by …») і редактор обраної: поля зсувів над календарем з
+ * доріжкою на кожен шаблон проєкту, смуги живцем за чернеткою, і попередження про наслідки ДО збереження. Політика не
+ * цього проєкту і нова політика — на зразковому році. Запити й тіла — ті самі, що й до календаря.
  */
 export function PeriodPolicyManager({
   openerLabel,
   describedBy,
   calendar,
   projectCode,
+  projectActive = true,
 }: {
   /** ✎ UAT project-settings: повна назва кнопки-відкривача; без неї — «Manage policies». */
   readonly openerLabel?: string;
   /** Id опису дії поруч із кнопкою (`aria-describedby`). */
   readonly describedBy?: string;
   /**
-   * ✎ f5: календар проєкту, з вкладки Settings якого відкрито діалог, — для прев'ю дат (поточний і наступний
-   * період, вікно року). Політики спільні між проєктами; прев'ю — для ЦЬОГО проєкту. Без нього — зразковий місяць.
+   * ✎ f5: календар проєкту, з вкладки Settings якого відкрито діалог. Політики спільні між проєктами; календар доріжок —
+   * для ЦЬОГО проєкту. Без нього — зразковий рік.
    */
   readonly calendar?: PeriodCalendarDto | undefined;
-  /** Код того самого проєкту — у підписі прев'ю. */
+  /** Код того самого проєкту — у заголовку й попередженні. */
   readonly projectCode?: string | undefined;
+  /** ✎ policy-calendar: збереження перераховує стани лише активного проєкту (`PeriodStateCatchUp`). */
+  readonly projectActive?: boolean;
 } = {}): JSX.Element {
   const queryClient = useQueryClient();
   const [opened, setOpened] = useState(false);
 
-  // Чернетка нового рядка — коду і чотирьох offsets.
+  // Чернетка нової політики — код і чотири зсуви.
   const [draftCode, setDraftCode] = useState('');
-  const [draftOpen, setDraftOpen] = useState<number | null>(0);
-  const [draftGrace, setDraftGrace] = useState<number | null>(15);
-  const [draftHardClose, setDraftHardClose] = useState<number | null>(45);
-  const [draftYearGrace, setDraftYearGrace] = useState<number | null>(45);
+  const [newDraft, setNewDraft] = useState<PolicyDraft>(NewPolicyDefaults);
+
+  // Обрана політика: id, «нова» або `null` — тоді політика цього проєкту (інакше перша в переліку).
+  const [selection, setSelection] = useState<number | 'new' | null>(null);
 
   const policies = useQuery({
     queryKey: ['period-policies'],
     queryFn: () => apiFetch<PeriodPolicyDto[]>('/api/v1/projects/period-policies'),
     enabled: opened,
+  });
+
+  const projectPolicyId = calendar?.policy.id ?? null;
+  const projectId = calendar?.projectId;
+
+  // ✎ policy-calendar: доріжка на кожен шаблон проєкту. Збій чи порожньо — узагальнена доріжка, діалог працює далі.
+  const templates = useQuery({
+    queryKey: projectTemplatesKey(projectId ?? 0),
+    queryFn: () => fetchProjectTemplates(projectId ?? 0),
+    enabled: opened && projectId !== undefined && projectCode !== undefined,
   });
 
   const refresh = async (): Promise<void> => {
@@ -74,15 +144,16 @@ export function PeriodPolicyManager({
         method: 'POST',
         body: JSON.stringify({
           code: draftCode.trim(),
-          openOffsetDays: draftOpen ?? 0,
-          graceOffsetDays: draftGrace ?? 0,
-          hardCloseOffsetDays: draftHardClose ?? 0,
-          yearGraceOffsetDays: draftYearGrace ?? 0,
+          ...draftOffsets(newDraft),
         } satisfies CreatePeriodPolicyRequest),
       }),
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       await refresh();
       setDraftCode('');
+      setNewDraft(NewPolicyDefaults);
+      // ✎ policy-calendar: щойно створена політика — одразу в редакторі (вона вже в переліку).
+      const createdId = (created as Partial<PeriodPolicyDto> | null)?.id;
+      if (typeof createdId === 'number') setSelection(createdId);
       showDone(t('periods.policyCreated'));
     },
 
@@ -92,10 +163,10 @@ export function PeriodPolicyManager({
     onError: showApiError,
   });
 
-  const [editing, setEditing] = useState<Record<number, UpdatePeriodPolicyRequest>>({});
+  const [editing, setEditing] = useState<Record<number, PolicyDraft>>({});
 
-  // ⛔ UAT 08.11 (f/g): тіло — ЗАВЖДИ поточні значення рядка (`draftFor`), а не `editing[id]`. На
-  // невідредагованому рядку `editing[id]` був `undefined`, `JSON.stringify(undefined)` — теж, і «Save»
+  // ⛔ UAT 08.11 (f/g): тіло — ЗАВЖДИ поточні значення політики (`draftFor`), а не `editing[id]`. На
+  // невідредагованій політиці `editing[id]` був `undefined`, `JSON.stringify(undefined)` — теж, і «Save»
   // слав PUT без тіла (415). Повторне збереження незмінних зсувів законне: сервер ще раз просуває стани.
   const update = useMutation({
     mutationFn: ({ id, body }: { readonly id: number; readonly body: UpdatePeriodPolicyRequest }) =>
@@ -109,38 +180,77 @@ export function PeriodPolicyManager({
     },
     onError: showApiError,
   });
+  // ✎ ФВ-14.26: індикатор на кнопці — із затримкою (`usePendingLoading`), а не з першого кадру; подвійне натискання
+  // стримує `isPending` у самому обробнику (B149), а не вигляд кнопки.
+  const updateLoading = usePendingLoading(update.isPending);
+  const createLoading = usePendingLoading(create.isPending);
 
-  const draftFor = (policy: PeriodPolicyDto): UpdatePeriodPolicyRequest =>
-    editing[policy.id] ?? {
-      openOffsetDays: policy.openOffsetDays,
-      graceOffsetDays: policy.graceOffsetDays,
-      hardCloseOffsetDays: policy.hardCloseOffsetDays,
-      yearGraceOffsetDays: policy.yearGraceOffsetDays,
-    };
+  const draftFor = (policy: PeriodPolicyDto): PolicyDraft => editing[policy.id] ?? draftOf(policy);
 
-  // ✎ f5: прев'ю — для рядка, який редагують останнім; доти — для політики цього проєкту.
-  const [lastEdited, setLastEdited] = useState<number | null>(null);
-  const projectPolicyId = calendar?.policy.id ?? null;
+  // Сьогодні — за поясом майданчика проєкту (стани місяців рахує сервер саме так); без проєкту — день людини.
+  const today = (calendar === undefined ? null : siteToday(calendar.timeZoneId)) ?? todayDateOnly();
+  const ownBasis = calendar === undefined || projectCode === undefined
+    ? null
+    : projectBasis(calendar, today, { rederives: projectActive });
+  const sample = sampleBasis(todayDateOnly());
 
-  const setDraft = (id: number, patch: Partial<UpdatePeriodPolicyRequest>, policy: PeriodPolicyDto): void => {
-    setEditing({ ...editing, [id]: { ...draftFor(policy), ...patch } });
-    setLastEdited(id);
+  const selectedOf = (all: readonly PeriodPolicyDto[]): PeriodPolicyDto | undefined => {
+    if (selection === 'new') return undefined;
+    const id = selection ?? (all.some((policy) => policy.id === projectPolicyId) ? projectPolicyId : all[0]?.id);
+    return all.find((policy) => policy.id === id);
   };
 
-  /** Прев'ю дат рядка: календар проєкту — лише для його ВЛАСНОЇ політики; інша політика — на зразковому місяці. */
-  const rowPreview = (all: readonly PeriodPolicyDto[]): JSX.Element | null => {
-    const previewed = all.find((policy) => policy.id === (lastEdited ?? projectPolicyId));
-    if (previewed === undefined) return null;
+  /** Редактор наявної політики: календар проєкту — лише для його ВЛАСНОЇ політики; інша — на зразковому році. */
+  const existingEditor = (policy: PeriodPolicyDto): JSX.Element => {
+    const ofProject = policy.id === projectPolicyId && ownBasis !== null;
+    const basis = ofProject ? ownBasis : sample;
+    const fromTemplates = ofProject && templates.data !== undefined && templates.data.length > 0;
+    const draft = draftFor(policy);
+    const busy = update.isPending && update.variables.id === policy.id;
 
-    const ofProject = previewed.id === projectPolicyId && projectCode !== undefined;
+    let note: JSX.Element | null = null;
+    if (policy.id === projectPolicyId && projectCode !== undefined) {
+      note = (
+        <Text size="xs" c="dimmed" data-policy-used-by="">
+          {t('periods.policyPreview.usedBy', { project: projectCode })}
+        </Text>
+      );
+    } else if (projectCode !== undefined) {
+      note = (
+        <Text size="xs" c="dimmed" data-policy-sample-note="">
+          {t('periods.policyCalendar.header.notThisProject', { project: projectCode })}
+        </Text>
+      );
+    }
 
     return (
-      <PolicyDatePreview
-        id="period-policy-preview"
-        offsets={draftFor(previewed)}
-        calendar={ofProject ? calendar : undefined}
-        projectTitle={t('periods.policyPreview.title', { project: projectCode ?? '', policy: previewed.code })}
-        sampleTitle={t('periods.policyPreview.sample', { policy: previewed.code })}
+      <PolicyEditor
+        key={policy.id}
+        heading={
+          ofProject
+            ? t('periods.policyCalendar.header.project', { project: projectCode ?? '', policy: policy.code })
+            : t('periods.policyCalendar.header.sample', { policy: policy.code, year: sample.projectEnd.slice(0, 4) })
+        }
+        note={note}
+        draft={draft}
+        saved={draftOffsets(draftOf(policy))}
+        onChange={(patch) => setEditing((all) => ({ ...all, [policy.id]: { ...draftFor(policy), ...patch } }))}
+        basis={basis}
+        lanes={fromTemplates ? templateLanes(templates.data, basis) : genericLanes(basis)}
+        projectCode={ofProject ? projectCode : undefined}
+        footer={
+          <Button
+            loading={busy && updateLoading}
+            onClick={() => {
+              // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
+              // одному запиту на політику (`loading` настає лише з наступним рендером).
+              if (!opened || busy) return;
+              update.mutate({ id: policy.id, body: draftOffsets(draft) });
+            }}
+          >
+            {t('common.save')}
+          </Button>
+        }
       />
     );
   };
@@ -157,6 +267,20 @@ export function PeriodPolicyManager({
         title={t('periods.managePolicies')}
         size="xl"
       >
+        {/* ✎ policy-calendar: «New policy» — поза `AsyncBoundary`, як і раніше форма створення: її стан (заблокована на
+            невдалому переліку, `Q-254`) мусить бути досяжним і тоді, коли перелік не прочитався. */}
+        <Group justify="flex-end" mb="xs">
+          <Button
+            variant="default"
+            size="xs"
+            aria-pressed={selection === 'new'}
+            onClick={() => setSelection('new')}
+            data-policy-new=""
+          >
+            {t('periods.policyCalendar.newPolicy')}
+          </Button>
+        </Group>
+
         {/*
          * ⛔ Невдалий запит політик раніше виглядав ТОЧНІСІНЬКО як «політик ще
          * не заведено»: `policies.data ?? []` ковтав помилку мовчки, і форма
@@ -164,10 +288,7 @@ export function PeriodPolicyManager({
          * ДРУГУ політику з тим самим кодом, бо перша «не завантажилася», а не
          * «не існує» (`Q-254`, той самий клас дефекту, що й `A7-04`).
          *
-         * ⚠ `emptyTitle`/`emptyHint` навмисно НЕ задані: власний рядок
-         * каталогу для «політик ще немає» довелося б додавати в
-         * `09-seed.sql` — файл поза межею цієї картки (DDL/seed —
-         * ексклюзивна власність оркестратора). `AsyncBoundary` без цих
+         * ⚠ `emptyTitle`/`emptyHint` навмисно НЕ задані: `AsyncBoundary` без цих
          * пропів сам показує вже наявний і навантажений
          * `t('state.emptyTitle')` — цього достатньо, щоб порожній стан НЕ
          * малював `role="alert"` і був відрізненний від помилки.
@@ -180,181 +301,102 @@ export function PeriodPolicyManager({
           skeleton="table"
           onRetry={() => void policies.refetch()}
         >
-          {(all) => (
-            <>
-            <Table striped>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('periods.policyCode')}</Table.Th>
-                  <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
-                  <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
-                  <Table.Th>{t('periods.policyHardClose')}</Table.Th>
-                  <Table.Th>{t('periods.policyYearGrace')}</Table.Th>
-                  {/* ⚠ `X-29`: колонка дій — з назвою для читалки, а не порожня клітинка. */}
-                  <Table.Th>
-                    <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {all.map((policy) => {
-                  const draft = draftFor(policy);
-
-                  return (
-                    <Table.Tr key={policy.id}>
-                      <Table.Td>
-                        {policy.code}
-                        {policy.id === projectPolicyId && projectCode !== undefined && (
-                          <Text size="xs" c="dimmed" data-policy-used-by="">
-                            {t('periods.policyPreview.usedBy', { project: projectCode })}
-                          </Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        {/* ⚠ Підпис колонки вже стоїть у `Table.Th`: `aria-label`,
-                            а не видимий `label`, — інакше кожна клітинка була б
-                            удвічі вищою за сам текст числа. */}
-                        <NumberInput
-                          size="xs"
-                          aria-label={t('periods.policyOpenOffset')}
-                          value={draft.openOffsetDays}
-                          onChange={(value) =>
-                            setDraft(policy.id, { openOffsetDays: typeof value === 'number' ? value : 0 }, policy)
-                          }
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <NumberInput
-                          size="xs"
-                          min={0}
-                          aria-label={t('periods.policyGraceOffset')}
-                          value={draft.graceOffsetDays}
-                          onChange={(value) =>
-                            setDraft(policy.id, { graceOffsetDays: typeof value === 'number' ? value : 0 }, policy)
-                          }
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <NumberInput
-                          size="xs"
-                          min={0}
-                          aria-label={t('periods.policyHardClose')}
-                          value={draft.hardCloseOffsetDays}
-                          onChange={(value) =>
-                            setDraft(
-                              policy.id, { hardCloseOffsetDays: typeof value === 'number' ? value : 0 }, policy,
-                            )
-                          }
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <NumberInput
-                          size="xs"
-                          min={0}
-                          aria-label={t('periods.policyYearGrace')}
-                          value={draft.yearGraceOffsetDays}
-                          onChange={(value) =>
-                            setDraft(
-                              policy.id, { yearGraceOffsetDays: typeof value === 'number' ? value : 0 }, policy,
-                            )
-                          }
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          loading={update.isPending && update.variables.id === policy.id}
-                          onClick={() => {
-                            // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
-                            // одному запиту на рядок (`loading` цього рядка настає лише з наступним рендером).
-                            if (!opened || (update.isPending && update.variables.id === policy.id)) return;
-                            update.mutate({ id: policy.id, body: draft });
-                          }}
-                        >
-                          {t('common.save')}
-                        </Button>
-                      </Table.Td>
+          {(all) => {
+            const selected = selectedOf(all);
+            return (
+              <Stack gap="md">
+                {/* Перелік політик — вибір для редагування; числа — збережені значення. */}
+                <Table striped>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>{t('periods.policyCode')}</Table.Th>
+                      <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
+                      <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
+                      <Table.Th>{t('periods.policyHardClose')}</Table.Th>
+                      <Table.Th>{t('periods.policyYearGrace')}</Table.Th>
+                      {/* ⚠ `X-29`: колонка дій — з назвою для читалки, а не порожня клітинка. */}
+                      <Table.Th>
+                        <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
+                      </Table.Th>
                     </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-            {rowPreview(all)}
-            </>
-          )}
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {all.map((policy) => (
+                      <Table.Tr key={policy.id} data-policy-row={policy.id} data-selected={selected?.id === policy.id ? '' : undefined}>
+                        <Table.Td>
+                          {policy.code}
+                          {policy.id === projectPolicyId && projectCode !== undefined && (
+                            <Text size="xs" c="dimmed">
+                              {t('periods.policyPreview.usedBy', { project: projectCode })}
+                            </Text>
+                          )}
+                        </Table.Td>
+                        <Table.Td>{policy.openOffsetDays}</Table.Td>
+                        <Table.Td>{policy.graceOffsetDays}</Table.Td>
+                        <Table.Td>{policy.hardCloseOffsetDays}</Table.Td>
+                        <Table.Td>{policy.yearGraceOffsetDays}</Table.Td>
+                        <Table.Td>
+                          <Button
+                            size="xs"
+                            variant={selected?.id === policy.id ? 'light' : 'subtle'}
+                            aria-pressed={selected?.id === policy.id}
+                            aria-label={t('periods.policyCalendar.editPolicy', { policy: policy.code })}
+                            onClick={() => setSelection(policy.id)}
+                          >
+                            {t('periods.policyCalendar.edit')}
+                          </Button>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+                {selected !== undefined && existingEditor(selected)}
+              </Stack>
+            );
+          }}
         </AsyncBoundary>
 
-        {/* ⛔ Форма нової політики — окремим блоком, а не рядком таблиці:
-            рядок таблиці має Id, якого в чернетки ще немає. */}
-        <Stack gap="xs" mt="lg">
-          <TextInput
-            label={t('periods.policyCode')}
-            value={draftCode}
-            onChange={(event) => setDraftCode(event.currentTarget.value)}
-          />
-
-          <Group grow>
-            <NumberInput
-              label={t('periods.policyOpenOffset')}
-              value={draftOpen ?? ''}
-              onChange={(value) => setDraftOpen(typeof value === 'number' ? value : null)}
+        {/* ⛔ Нова політика — поза `AsyncBoundary`: у чернетки ще немає Id, і її кнопка «Create» — під захистом B149
+            нижче навіть у закритому (ще змонтованому) вікні. */}
+        {selection === 'new' && (
+          <Stack gap="xs" mt="md">
+            <PolicyEditor
+              heading={t('periods.policyCalendar.header.new', { year: sample.projectEnd.slice(0, 4) })}
+              codeField={
+                <TextInput
+                  size="xs"
+                  label={t('periods.policyCode')}
+                  value={draftCode}
+                  onChange={(event) => setDraftCode(event.currentTarget.value)}
+                />
+              }
+              draft={newDraft}
+              saved={null}
+              onChange={(patch) => setNewDraft((draft) => ({ ...draft, ...patch }))}
+              basis={sample}
+              lanes={genericLanes(sample)}
+              projectCode={undefined}
+              footer={
+                // ⛔ Заблоковано і на невдалому запиті переліку теж: без нього адмін бачив би порожній перелік і міг
+                // завести ДРУГУ політику з кодом, що вже зайнятий, — просто тому, що перша не завантажилася (`Q-254`).
+                <Button
+                  disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
+                  loading={createLoading}
+                  onClick={() => {
+                    // ⛔ B149 (KIT §6.9): див. «Save» вище.
+                    if (!opened || create.isPending) return;
+                    create.mutate();
+                  }}
+                >
+                  {t('periods.policyCreate')}
+                </Button>
+              }
             />
-            <NumberInput
-              label={t('periods.policyGraceOffset')}
-              min={0}
-              value={draftGrace ?? ''}
-              onChange={(value) => setDraftGrace(typeof value === 'number' ? value : null)}
-            />
-            <NumberInput
-              label={t('periods.policyHardClose')}
-              min={0}
-              value={draftHardClose ?? ''}
-              onChange={(value) => setDraftHardClose(typeof value === 'number' ? value : null)}
-            />
-            <NumberInput
-              label={t('periods.policyYearGrace')}
-              min={0}
-              value={draftYearGrace ?? ''}
-              onChange={(value) => setDraftYearGrace(typeof value === 'number' ? value : null)}
-            />
-          </Group>
+          </Stack>
+        )}
 
-          {/* ✎ f5: дати нової політики — на календарі цього проєкту («якби він її мав»), без проєкту — на зразку. */}
-          <PolicyDatePreview
-            id="period-policy-new-preview"
-            offsets={{
-              openOffsetDays: draftOpen ?? 0,
-              graceOffsetDays: draftGrace ?? 0,
-              hardCloseOffsetDays: draftHardClose ?? 0,
-              yearGraceOffsetDays: draftYearGrace ?? 0,
-            }}
-            calendar={projectCode === undefined ? undefined : calendar}
-            projectTitle={t('periods.policyPreview.newTitle', { project: projectCode ?? '' })}
-            sampleTitle={t('periods.policyPreview.sampleNew')}
-          />
-
-          <Group justify="flex-end">
-            {/* ⛔ Заблоковано і на невдалому запиті переліку теж: без нього
-                адмін бачив би порожню таблицю й міг завести ДРУГУ політику з
-                кодом, що вже зайнятий, — просто тому, що перша не
-                завантажилася, а не тому, що її немає (`Q-254`). */}
-            <Button
-              disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
-              loading={create.isPending}
-              onClick={() => {
-                // ⛔ B149 (KIT §6.9): див. «Save» рядка вище.
-                if (!opened || create.isPending) return;
-                create.mutate();
-              }}
-            >
-              {t('periods.policyCreate')}
-            </Button>
-          </Group>
-        </Stack>
-
-        {/* ⛔ `X-29`: «Close», а не «Cancel». Рядки вище зберігаються кожен
-            своєю кнопкою одразу, тож «Cancel» обіцяв скасування того, що вже
+        {/* ⛔ `X-29`: «Close», а не «Cancel». Кожна політика зберігається своєю
+            кнопкою одразу, тож «Cancel» обіцяв скасування того, що вже
             записано, — а робив лише закриття вікна. */}
         <Group justify="flex-end" mt="md">
           <Button variant="default" onClick={() => setOpened(false)}>
