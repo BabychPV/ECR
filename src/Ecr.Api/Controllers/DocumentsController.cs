@@ -543,7 +543,7 @@ public sealed class DocumentsController(
         await approve
             .HandleAsync(
                 id, request.SheetDefId, request.PeriodKey, request.Approved, request.Reason, request.SheetCopyId,
-                ToConfirmation(request.ConfirmedImpact), ct)
+                ToConfirmation(request.ConfirmedImpact), request.ExpectedStatusRevision, ct)
             .ConfigureAwait(false);
 
         return NoContent();
@@ -1080,9 +1080,14 @@ public sealed record SheetWorkflowRequest(
 /// <param name="Reason">Причина; обов'язкова при відхиленні.</param>
 /// <param name="SheetCopyId">RS: копія аркуша; <c>null</c> — оригінал.</param>
 /// <param name="ConfirmedImpact">B80 N5: підтвердження впливу на залежні документи (потрібне за політикою зв'язки джерела).</param>
+/// <param name="ExpectedStatusRevision">
+/// ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (<c>statusRevision</c> з <c>GET …/changes</c>); інша на
+/// момент рішення — <c>409 err.ECR-DOC-0409.approvalStateChanged</c> (з поточною <c>statusRevision</c>). Необов'язкова:
+/// без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
+/// </param>
 public sealed record ApproveSheetRequest(
     int SheetDefId, int PeriodKey, bool Approved, string? Reason, long? SheetCopyId = null,
-    ConfirmedImpactRequest? ConfirmedImpact = null);
+    ConfirmedImpactRequest? ConfirmedImpact = null, string? ExpectedStatusRevision = null);
 
 /// <summary>B80 N5: запит явного перерахунку затверджених залежних.</summary>
 /// <param name="SheetDefId">Аркуш-джерело.</param>

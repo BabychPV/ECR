@@ -2,9 +2,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
-using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Workflow;
 
@@ -56,7 +54,8 @@ public sealed class GetApprovalRouteHandler(
                 });
         }
 
-        var route = await workflow.FindProjectRouteAsync(projectId, ct).ConfigureAwait(false);
+        // ✎ BL-2: власний маршрут ОБЛАСТІ (проєкт, –) — той самий, що змінює PUT; виняток (проєкт, шаблон) сюди не потрапляє.
+        var route = await workflow.FindScopedRouteAsync(projectId, templateId: null, ct).ConfigureAwait(false);
 
         // ⚠ Відповідь є завжди, навіть без маршруту: «маршруту немає» — це
         // стан налаштування, а не помилка. `404` тут змусив би клієнт
@@ -77,12 +76,14 @@ public sealed class GetApprovalRouteHandler(
 /// послідовність, і «змінити третій крок» у ній означає змінити те, після чого
 /// він іде; часткова правка лишала б в аудиті сліди, з яких не відновити, який
 /// маршрут діяв учора.
+///
+/// ⛔ Аудит BL-2: маршрут проєкту — область (проєкт, –) і йде ТИМ САМИМ шляхом, що й будь-яка область
+/// (<see cref="ReplaceScopedApprovalRouteHandler"/>): транзакція, перезапуск поданих аркушів з першого кроку нового
+/// маршруту, fail-closed режиму власника (b25a M2) і запис <c>aud.StructureChange</c>. Доти тут був окремий шлях без
+/// жодного з них: менеджер звужував маршрут до кроку, який тримає сам, затверджував подані аркуші й відновлював маршрут —
+/// без сліду зміни в аудиті, а аркуші лишалися з посиланням на видалений крок.
 /// </remarks>
-public sealed class ReplaceApprovalRouteHandler(
-    IWorkflowStore workflow,
-    IAccessDecisionService access,
-    IUnitOfWork uow,
-    ICurrentUser currentUser)
+public sealed class ReplaceApprovalRouteHandler(ReplaceScopedApprovalRouteHandler scoped)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -98,74 +99,20 @@ public sealed class ReplaceApprovalRouteHandler(
     /// <param name="roleIds">Ролі кроків у порядку проходження; порожньо — прибрати маршрут.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Скільки кроків тепер у маршруті.</returns>
+    /// <remarks>
+    /// Права й порядок відмов — ті самі, що доти (право → S17 видимість → право в проєкті → грант Manage, Q-179 →
+    /// вміст, A1-06): <see cref="ApprovalRouteScopeAccess.RequireProjectManageAsync"/> і <see cref="ApprovalRouteSteps"/>.
+    /// Контракт відповіді для клієнта не змінюється — лише кількість кроків.
+    /// </remarks>
     public async Task<int> HandleAsync(int projectId, IReadOnlyList<int> roleIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(roleIds);
 
-        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct)
-                                            .ConfigureAwait(false);
+        var change = await scoped
+            .HandleAsync(new ApprovalRouteScope(projectId, TemplateId: null), roleIds, ct)
+            .ConfigureAwait(false);
 
-        // ⛔ S17: невидимий проєкт — як неіснуючий (див. `GetApprovalRouteHandler`).
-        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
-
-        // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті.
-        PermissionCheck.RequireIn(profile, Permission, projectId);
-
-        // ⛔ Q-179 (аудит фази 2, авторизація): грант на КОНКРЕТНИЙ проєкт,
-        // не лише глобальне `Project.Manage` — рішення людини.
-        if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
-        {
-            throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
-                    ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
-        }
-
-        // ⛔ A1-06 / ролі / дві однакові поспіль — одна перевірка на всі маршрути (✎ B155: ApprovalRouteSteps).
-        await ApprovalRouteSteps.ValidateAsync(workflow, roleIds, ct).ConfigureAwait(false);
-
-        var existing = await workflow.FindProjectRouteAsync(projectId, ct).ConfigureAwait(false);
-
-        if (roleIds.Count == 0)
-        {
-            // Порожній набір ПРИБИРАЄ маршрут: затвердження повертається до
-            // одноетапного. Інакше помилково заведений маршрут лишався б назавжди.
-            if (existing is not null)
-            {
-                await workflow.RemoveRouteAsync(existing, ct).ConfigureAwait(false);
-                await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-            }
-
-            return 0;
-        }
-
-        var route = existing;
-
-        if (route is null)
-        {
-            route = new ApprovalRoute(
-                EcrCode.Create($"PRJ_{projectId}"),
-                new LocalizedText(new Dictionary<string, string> { ["en"] = $"Project {projectId}" }),
-                projectId);
-
-            await workflow.AddRouteAsync(route, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            await workflow.RemoveStepsAsync(route, ct).ConfigureAwait(false);
-        }
-
-        foreach (var roleId in roleIds)
-        {
-            route.AddStep(roleId);
-        }
-
-        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-
-        return roleIds.Count;
+        return change.Steps;
     }
 }
 

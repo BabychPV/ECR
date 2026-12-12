@@ -140,6 +140,88 @@ public sealed class RejectedSheetHttpFlowTests(SqlServerFixture sql)
         Assert.Equal(fixedVersion, await SubmissionSnapshotsAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ Аудит BL-1: рішення погоджувача прив'язане до стану, який він бачив. Погоджувач відкрив поданий аркуш
+    /// (ревізія R1 з <c>GET …/changes</c>); автор відкликав, змінив і подав знову (R2). Затвердження з R1 — 409
+    /// <c>approvalStateChanged</c> із поточною ревізією, аркуш лишається Submitted; з R2 — 204 Approved. Відхилення —
+    /// той самий шлях. Без поля — як доти (необов'язкове).
+    /// </summary>
+    /// <remarks>Без виправлення червоний: затвердження з R1 проходило (204), і погоджувач підписував невидані числа.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "BL-1")]
+    public async Task BL_1_рішення_зі_застарілою_ревізією_стану_відхиляється_409_а_з_поточною_проходить()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignInAsync(app, s.AuthorName).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, s.ApproverName).ConfigureAwait(true);
+
+        var numberColumn = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
+        var rowKey = $"BL{Guid.NewGuid():N}"[..12];
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, numberColumn, 10m, null)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
+
+        // Погоджувач відкрив поданий аркуш — ревізія, яку він бачить.
+        var seen = await StatusRevisionAsync(approver, s).ConfigureAwait(true);
+
+        // Автор відкликав, змінив і подав знову.
+        await ExpectAsync(
+            app, HttpStatusCode.NoContent,
+            author.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Document.DocumentId}/recall", UriKind.Relative),
+                new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, reason = "виправлення" }))
+            .ConfigureAwait(true);
+        await ExpectAsync(
+            app, HttpStatusCode.OK,
+            PatchAsync(author, s, rowKey, numberColumn, 99m, await RowVersionAsync(author, s, rowKey).ConfigureAwait(true)))
+            .ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
+
+        var current = await StatusRevisionAsync(approver, s).ConfigureAwait(true);
+        Assert.NotEqual(seen, current);
+
+        // Затвердження й відхилення з тим, що погоджувач бачив, — 409, стан не змінився.
+        foreach (var approved in new[] { true, false })
+        {
+            var refused = await ExpectAsync(
+                app, HttpStatusCode.Conflict, DecideAsync(app, approver, s, approved, approved ? null : "ні", seen))
+                .ConfigureAwait(true);
+            Assert.Contains(ApproveSheetHandler.StateChangedMessageKey, refused, StringComparison.Ordinal);
+            Assert.Contains(current, refused, StringComparison.Ordinal);
+            Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
+        }
+
+        // З поточною ревізією — затверджено.
+        await ExpectAsync(app, HttpStatusCode.NoContent, DecideAsync(app, approver, s, true, null, current)).ConfigureAwait(true);
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(s).ConfigureAwait(true));
+    }
+
+    private static async Task<string> StatusRevisionAsync(HttpClient client, Scenario s)
+    {
+        using var response = await client.GetAsync(
+            new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/sheets/{s.Document.SheetDefId}/changes?periodKey={s.PeriodKey}",
+                UriKind.Relative)).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, body);
+
+        return JsonDocument.Parse(body).RootElement.GetProperty("statusRevision").GetString()!;
+    }
+
+    private static async Task<HttpResponseMessage> DecideAsync(
+        EcrApiFactory app, HttpClient client, Scenario s, bool approved, string? reason, string expectedStatusRevision)
+    {
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(false);
+        return await client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Document.DocumentId}/approve", UriKind.Relative),
+            new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, approved, reason, expectedStatusRevision })
+            .ConfigureAwait(false);
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record Scenario(
