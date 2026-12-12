@@ -1342,11 +1342,16 @@ public sealed class ExcelImporter(
         // ріже її на шматки по 30 000 символів, бо в одну комірку більше за
         // 32 767 Excel не приймає (`A7-29`). Книги, збережені до цього,
         // читаються тим самим кодом: у них шматок рівно один.
-        var json = string.Concat(
-            sheet.Column(1)
-                .CellsUsed()
-                .OrderBy(c => c.Address.RowNumber)
-                .Select(c => c.GetString()));
+        // ⛔ CNT-1 (аудит 2026-12): карта — перше, що читається з чужого файлу, ще до будь-якої її перевірки. Доти
+        // `GetString()` ОБЧИСЛЮВАВ формулу в стовпці A (формула-рядок без збереженого результату ставала JSON карти).
+        // Експорт пише карту лише текстом, тож будь-яка формула тут — зіпсована карта, і читається лише текст.
+        var cells = sheet.Column(1)
+            .CellsUsed()
+            .OrderBy(c => c.Address.RowNumber)
+            .ToList();
+        var json = cells.Any(c => c.HasFormula)
+            ? null
+            : string.Concat(cells.Select(c => ImportCellReader.Value(c).ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
         ExcelWorkbookMap? map;
 
