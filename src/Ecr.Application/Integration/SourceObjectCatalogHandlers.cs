@@ -257,7 +257,14 @@ public sealed class SourceObjectCatalogHandler(
     /// відмову спостережено і чиє місце в <see cref="Reads"/> звільняється, коли драйвер поверне керування (той самий прийом,
     /// що перевірка з'єднання в <c>DataSourceHandlers</c>).
     /// </summary>
-    private async Task<T> BoundedAsync<T>(DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+    private Task<T> BoundedAsync<T>(DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+        => BoundedReadAsync(policy.Time, source, timeout, read, ct);
+
+    /// <summary>
+    /// Те саме обмежене читання для інших читань майстра (✎ lane 4: пробне читання) — спільна стеля <see cref="MaxConcurrentReads"/>.
+    /// </summary>
+    internal static async Task<T> BoundedReadAsync<T>(
+        TimeProvider time, DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
         if (!await Reads.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
         {
@@ -273,7 +280,7 @@ public sealed class SourceObjectCatalogHandler(
             }
         }
 
-        using var deadline = new CancellationTokenSource(timeout, policy.Time);
+        using var deadline = new CancellationTokenSource(timeout, time);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = bounded.Token;
         var running = Task.Run(() => read(token), CancellationToken.None);

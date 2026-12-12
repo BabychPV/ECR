@@ -18,6 +18,7 @@ namespace Ecr.Application.Tests.Integration;
 /// ✎ integ-pi-source-wizard (lane 1, AC-0/AC-1): колонки вʼюхи RTQP з підказками ролей і попередній перегляд — фейковий PI
 /// (<see cref="ISourceObjectCatalog"/>), колонки — як у живої <c>FlareEventFull_Manual_V</c> 11.12.
 /// </summary>
+[Collection(SourceReadCeilingCollection.Name)]
 public sealed class SourceObjectCatalogHandlerTests
 {
     private const int Actor = 11;
