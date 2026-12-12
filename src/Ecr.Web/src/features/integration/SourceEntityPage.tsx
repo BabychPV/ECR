@@ -1,12 +1,10 @@
-import { Fragment, type JSX } from 'react';
+import { Fragment, lazy, Suspense, useMemo, type JSX } from 'react';
 import { Anchor, Box, Button, Group, Paper, Skeleton, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
-import { fetchSourceEventMaps } from '@/features/sources/sourceEventsApi';
-import { fetchDocuments, SourceEventsKeys } from '@/features/sources/sourceEventsData';
-import { SourceEventsTable } from '@/features/sources/SourceEventsTable';
+import { presetWindow } from '@/features/piData/rangePresets';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -18,6 +16,13 @@ import { KindBadge } from './piWizard/KindBadge';
 import { listCollectionSchedules } from './scheduleApi';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
+
+/**
+ * Події сутності — та сама панель, що на сторінці «Дані PI» (збережені події + стан зв'язку з рядками). ⚠ Не
+ * `source-events`: той перелік відмовляє вимкненій сутності (`404 sourceEntity`), а сторінка сутності відкривається й
+ * для вимкненої. Окремий лінивий чанк (`D-132`).
+ */
+const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
 
 /** Блок ланцюга «звідки → куди». */
 interface ChainNode {
@@ -65,14 +70,8 @@ export function SourceEntityPage({
     queryFn: () => listCollectionSchedules(),
     enabled: canSchedule,
   });
-  const maps = useQuery({
-    queryKey: SourceEventsKeys.maps(entityId),
-    queryFn: () => fetchSourceEventMaps(entityId),
-  });
-  const documents = useQuery({
-    queryKey: SourceEventsKeys.documents,
-    queryFn: fetchDocuments,
-  });
+  // Вікно подій — останні 30 днів (як типовий діапазон «Дані PI»); фіксується на час показу сторінки.
+  const eventsWindow = useMemo(() => presetWindow('30d', new Date()), []);
   const streams = useStreamsBySourceEntity(canManage);
 
   if (entities.isError) return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
@@ -196,15 +195,10 @@ export function SourceEntityPage({
           <Tabs.Tab value="reads">{t('sources.entityPage.tabReads')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="events" pt="sm">
-          {maps.isError && <ErrorAlert error={maps.error} onRetry={() => void maps.refetch()} />}
           <Box data-source-entity-events="">
-            <SourceEventsTable
-              sourceEntityId={entity.id}
-              maps={maps.data ?? []}
-              documents={documents.data?.items ?? []}
-              canManage={false}
-              onCreateMap={() => undefined}
-            />
+            <Suspense fallback={<Skeleton h={320} />}>
+              <PiEventsPanel entityId={entity.id} window={eventsWindow} />
+            </Suspense>
           </Box>
         </Tabs.Panel>
         <Tabs.Panel value="reads" pt="sm">

@@ -14,11 +14,12 @@ import type { CollectRequest, SourceEntityStatus } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
 import { ListPage } from '@/shared/ui/ListPage';
 import { t } from '@/shared/i18n';
-import { ConnectionCards } from '@/features/integration/ConnectionCards';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
 
+// ⚠ Бюджет маршруту (D-132, 250 КБ gzip): картки з'єднань тягнуть потоки розрахунків (`calcSubjects`) — окремим чанком.
+const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
 const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
 
 // ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
@@ -195,14 +196,16 @@ export function SourcesPage(): JSX.Element {
             onRetry={() => void sources.refetch()}
           >
             {(rows) => (
-              <ConnectionCards
-                entities={rows}
-                canManage={can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true}
-                canSchedule={can(session.data, 'Integration.EditSchedule')}
-                mayCollect={mayCollect}
-                collectingId={collect.isPending ? (collect.variables ?? null) : null}
-                onCollect={(id) => collect.mutate(id)}
-              />
+              <Suspense fallback={<Skeleton h={240} />}>
+                <ConnectionCards
+                  entities={rows}
+                  canManage={can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true}
+                  canSchedule={can(session.data, 'Integration.EditSchedule')}
+                  mayCollect={mayCollect}
+                  collectingId={collect.isPending ? (collect.variables ?? null) : null}
+                  onCollect={(id) => collect.mutate(id)}
+                />
+              </Suspense>
             )}
           </AsyncBoundary>
         </div>

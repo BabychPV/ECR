@@ -3,7 +3,6 @@ import { Skeleton, Tabs } from '@mantine/core';
 import { routes } from '@/app/routes';
 import type { CalcSubject, CalcSubjectStream } from '@/features/calcSubjects/api';
 import { StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
-import { StreamInputs } from '@/features/integration/piWizard/StreamInputs';
 import { t } from '@/shared/i18n';
 
 /**
@@ -11,6 +10,7 @@ import { t } from '@/shared/i18n';
  * (бюджет `D-132`, 250 КБ gzip), а список потоків не потребує ні ланцюга, ні редактора.
  */
 const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
+const StreamInputs = lazy(async () => ({ default: (await import('@/features/integration/piWizard/StreamInputs')).StreamInputs }));
 const CalcSubjectPanel = lazy(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
 
 function Fallback(): JSX.Element {
@@ -47,7 +47,9 @@ export function StreamScreen({
   return (
     <>
       {/* ✎ integ-pi-wizard-6 (макет 11.12, екран 7): входи потоку з PI і «+ Add input from PI». */}
-      <StreamInputs subject={subject} />
+      <Suspense fallback={null}>
+        <StreamInputs subject={subject} />
+      </Suspense>
       <Tabs value={tab} onChange={(v) => go((v ?? 'chain') as StreamTab)} keepMounted={false} data-testid="extcalc-screen">
         <Tabs.List mb="md">
           <Tabs.Tab value="chain">{t('extcalc.tab.chain')}</Tabs.Tab>
