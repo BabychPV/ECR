@@ -826,8 +826,11 @@ function DocumentPageBody(): JSX.Element {
       ? yearMonths
       : null;
   const lastValidPeriod = pickablePeriods?.[pickablePeriods.length - 1] ?? null;
+  // ✎ PERIODNAV (CNT-4): сервер для періоду поза календарем повертає порожній перелік таблиць, а не помилку, тож
+  // відхилення (`periodRejected`) не обов'язкове: досить, що календар завантажено і періоду в ньому немає.
+  // Без циклу: `nearestPeriod` повертає період із календаря, тож після переходу умова хибна. Порожній календар - `null`.
   const nearestValid =
-    periodRejected && projectPeriods !== undefined && !projectPeriods.includes(periodKey)
+    projectPeriods !== undefined && projectPeriods.length > 0 && !projectPeriods.includes(periodKey)
       ? nearestPeriod(projectPeriods, periodKey)
       : null;
 
