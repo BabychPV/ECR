@@ -35,7 +35,7 @@ const rejected = (): Response =>
 
 const requested: string[] = [];
 
-function mockFetch(alwaysReject: boolean, cardToo = true): void {
+function mockFetch(alwaysReject: boolean, cardToo = true, emptyTables = false): void {
   requested.length = 0;
   vi.stubGlobal(
     'fetch',
@@ -63,7 +63,8 @@ function mockFetch(alwaysReject: boolean, cardToo = true): void {
       const periodKey = /periodKey=(\d+)/.exec(url)?.[1];
       // Сервер перевіряє період там, де створює екземпляри таблиць (…/tables); картка може пройти.
       const isDocument = cardToo ? /\/api\/v1\/documents\/1(\?|$|\/tables)/.test(url) : /\/api\/v1\/documents\/1\/tables\?/.test(url);
-      if (isDocument && periodKey !== undefined && (alwaysReject || !Valid.includes(Number(periodKey)))) return rejected();
+      // CNT-4: період поза календарем проєкту - порожній перелік таблиць, а не помилка.
+      if (isDocument && !emptyTables && periodKey !== undefined && (alwaysReject || !Valid.includes(Number(periodKey)))) return rejected();
 
       if (url.includes('/validation')) return jsonResponse({ documentId: 1, periodKey: 202612, messages: [], validated: false });
       if (url.includes('/tables/status')) return jsonResponse([]);
@@ -84,8 +85,8 @@ function LocationProbe(): JSX.Element {
   return <div data-testid="search">{useLocation().search}</div>;
 }
 
-function show(periodKey: number, alwaysReject: boolean, cardToo = true): void {
-  mockFetch(alwaysReject, cardToo);
+function show(periodKey: number, alwaysReject: boolean, cardToo = true, emptyTables = false): void {
+  mockFetch(alwaysReject, cardToo, emptyTables);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
@@ -123,6 +124,15 @@ describe('DocumentPage: період поза проєктом', () => {
     'відхиляє лише /tables (картка пройшла) - теж веде на останній допустимий період',
     async () => {
       show(202701, false, false);
+
+      await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?periodKey=202612'), { timeout: 20_000 });
+    },
+    SlowEnvTimeout,
+  );
+  it(
+    'CNT-4: сервер повертає порожній перелік таблиць (без помилки) - адреса все одно веде на останній допустимий',
+    async () => {
+      show(202701, false, true, true);
 
       await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?periodKey=202612'), { timeout: 20_000 });
     },
