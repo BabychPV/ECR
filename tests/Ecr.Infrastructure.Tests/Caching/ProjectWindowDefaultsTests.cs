@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Caching/ProjectWindowDefaultsTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
@@ -56,7 +57,8 @@ public sealed class ProjectWindowDefaultsTests(SqlServerFixture sql)
 
     private static PeriodState? Decide(int? own, int systemDefault)
         => YearEditWindowFacts.Decide(
-            window: true, ProjectStatus.Active, PeriodKind.Monthly, own, systemDefault, "Asia/Atyrau", 2026, Jan20);
+            ProjectTemplateRuleKind.WholeWindowYearData, ProjectStatus.Active, PeriodKind.Monthly, own, systemDefault, "Asia/Atyrau",
+            2026, Jan20);
 
     private async Task<int> ReadAsync()
     {

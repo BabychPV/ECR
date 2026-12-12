@@ -91,7 +91,13 @@ public interface IProjectTemplateStore
     public Task<int> CountAsync(int projectId, CancellationToken ct);
 
     /// <summary>Додає рядок <c>doc.ProjectTemplate</c> (зберігає <c>IUnitOfWork.SaveChangesAsync</c>).</summary>
-    public void Attach(int projectId, int templateId, int currentTemplateVersionId);
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="currentTemplateVersionId">Чинна версія.</param>
+    /// <param name="ruleKind">✎ project-window (етап 2): типове правило при приєднанні (<c>ProjectTemplate.DefaultRuleKind</c>).</param>
+    public void Attach(
+        int projectId, int templateId, int currentTemplateVersionId,
+        Domain.Entities.Documents.ProjectTemplateRuleKind ruleKind = Domain.Entities.Documents.ProjectTemplateRuleKind.Inherit);
 
     /// <summary>Прибирає рядок пари і її шкалу версій (<c>doc.ProjectTemplateVersion</c>) — одразу, у поточній транзакції.</summary>
     public Task DetachAsync(int projectId, int templateId, CancellationToken ct);

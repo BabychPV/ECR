@@ -33,6 +33,22 @@ public sealed class ProjectWindowResolver : IProjectWindowResolver
 
         return new ProjectWindow(startsAt, grace.YearEndUtc, grace.EndsAtUtc, offset, source, grace);
     }
+
+    /// <inheritdoc />
+    public ProjectWindow ResolveTemplate(ProjectWindowFacts project, int systemDefaultOffsetDays, int? templateOffsetDays)
+    {
+        var window = Resolve(project, systemDefaultOffsetDays);
+        if (templateOffsetDays is not { } own || own >= window.OffsetDays)
+        {
+            return window;
+        }
+
+        // Вужче за проєкт — той самий розрахунок із меншим числом (від'ємне — як 0, як і в YearGraceWindow.For).
+        return Resolve(project with { WindowOffsetDays = Math.Max(0, own) }, systemDefaultOffsetDays) with
+        {
+            Source = window.Source,
+        };
+    }
 }
 
 /// <summary>Незмінне системне типове — для викликачів без DI і для тестів.</summary>
@@ -72,6 +88,28 @@ public static class ProjectWindowResolution
             : ProjectWindowSettings.DefaultOffsetDays;
 
         return (resolver ?? ProjectWindowResolver.Instance).Resolve(project, systemDefault);
+    }
+
+    /// <summary>
+    /// Вікно шаблону в проєкті (<see cref="IProjectWindowResolver.ResolveTemplate"/>); системне типове читається лише коли
+    /// проєкт його успадковує.
+    /// </summary>
+    /// <param name="resolver">Резолвер; <c>null</c> — <see cref="ProjectWindowResolver.Instance"/>.</param>
+    /// <param name="defaults">Системне типове; <c>null</c> — <see cref="FixedProjectWindowDefaults.Builtin"/>.</param>
+    /// <param name="project">Поля проєкту.</param>
+    /// <param name="templateOffsetDays">Зміщення шаблону; <c>null</c> — «як у проєкті».</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async ValueTask<ProjectWindow> ResolveTemplateAsync(
+        this IProjectWindowResolver? resolver, IProjectWindowDefaults? defaults, ProjectWindowFacts project,
+        int? templateOffsetDays, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        var systemDefault = project.WindowOffsetDays is null
+            ? await SystemOffsetDaysAsync(defaults, ct).ConfigureAwait(false)
+            : ProjectWindowSettings.DefaultOffsetDays;
+
+        return (resolver ?? ProjectWindowResolver.Instance).ResolveTemplate(project, systemDefault, templateOffsetDays);
     }
 
     /// <summary>Системне типове з необов'язкового джерела (раз на запит чи прогін).</summary>

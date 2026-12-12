@@ -1,7 +1,9 @@
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,11 +50,17 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectW
                     p.PeriodKind,
                     p.WindowOffsetDays,
                     p.TimeZoneId,
-                    Window = db.Templates.Any(t => t.YearEditWindow
-                        && db.TemplateVersions.Any(v => v.TemplateId == t.Id
-                            && v.Id == (d.TemplateId == null
-                                ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
-                                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey)))),
+                    // ✎ project-window (етап 2): правило шаблону в проєкті (doc.ProjectTemplate.RuleKind) замість прапорця
+                    // шаблону; той самий шаблон, що доти (власний або версії періоду-якоря).
+                    Rule = db.ProjectTemplates
+                        .Where(pt => pt.ProjectId == d.ProjectId
+                                     && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                         || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                             && v.Id == (d.TemplateId == null
+                                                 ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
+                                                 : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey)))))
+                        .Select(pt => new { pt.RuleKind, pt.WindowOffsetDays })
+                        .FirstOrDefault(),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -60,14 +68,18 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectW
         return facts is null
             ? null
             : Decide(
-                facts.Window, facts.Status, facts.PeriodKind, facts.WindowOffsetDays, systemDefaultOffsetDays, facts.TimeZoneId,
-                year, nowUtc);
+                facts.Rule?.RuleKind ?? ProjectTemplateRuleKind.Inherit, facts.Status, facts.PeriodKind, facts.WindowOffsetDays,
+                systemDefaultOffsetDays, facts.TimeZoneId, year, nowUtc, facts.Rule?.WindowOffsetDays);
     }
 
     /// <summary>
     /// Спільне рішення (правка — тим самим запитом проєкту, перерахунок — через <see cref="StateAsync(EcrDbContext, long, int, DateTime, int, CancellationToken)"/>).
     /// </summary>
-    /// <param name="window">Шаблон документа має прапорець <c>YearEditWindow</c>.</param>
+    /// <param name="rule">
+    /// ✎ project-window (етап 2): правило шаблону документа в проєкті (<c>doc.ProjectTemplate.RuleKind</c>); річні дані
+    /// окремо задають <see cref="ProjectTemplateRuleKind.WholeWindowYearData"/> (колишній прапорець
+    /// <c>cfg.Template.YearEditWindow</c>) і <see cref="ProjectTemplateRuleKind.WholeWindowAll"/>.
+    /// </param>
     /// <param name="status">Стан проєкту.</param>
     /// <param name="kind">Вид періодів проєкту.</param>
     /// <param name="windowOffsetDays">Власне зміщення вікна проєкту; <c>null</c> — «як у системі».</param>
@@ -75,24 +87,30 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectW
     /// <param name="timeZoneId">Пояс майданчика.</param>
     /// <param name="year">Рік екземпляра.</param>
     /// <param name="nowUtc">Момент рішення.</param>
+    /// <param name="templateOffsetDays">Зміщення вікна шаблону (лише звужує); <c>null</c> — «як у проєкті».</param>
     /// <returns>Стан вікна; <c>null</c> — вікно не діє (агрегат місяців, як доти).</returns>
     public static PeriodState? Decide(
-        bool window,
+        ProjectTemplateRuleKind rule,
         ProjectStatus status,
         PeriodKind kind,
         int? windowOffsetDays,
         int systemDefaultOffsetDays,
         string timeZoneId,
         int year,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        int? templateOffsetDays = null)
         // ⚠ Як стани місяців: за датою — лише активний місячний проєкт; чернетка лишається на збереженому агрегаті.
-        // ⚠ Рік ЕКЗЕМПЛЯРА (огляд L-5), а не межі проєкту: вікно — 01.01…31.12 цього року + чинне зміщення проєкту
-        // (від PeriodEnd правило переведе наступна порція етапу 2, §5.2 п. 2).
-        => window && kind == PeriodKind.Monthly && status == ProjectStatus.Active
-            ? Domain.Services.YearEditWindowRule.State(
-                nowUtc,
-                ProjectWindowResolver.Instance.Resolve(
+        // ⚠ Рік ЕКЗЕМПЛЯРА (огляд L-5), а не межі проєкту: вікно — 01.01…31.12 цього року + чинне зміщення проєкту.
+        // Так рахував прапорець YearEditWindow, і перенесені PW01 шаблони (RuleKind = 2) мусять поводитися побайтно так
+        // само. План (§5.2 п. 2) переводить відлік на Project.PeriodEnd — окремим кроком: для помісячних проєктів,
+        // створених обробником, PeriodEnd і є 31.12 року, тож різниця — лише в багаторічних чи нестандартних межах.
+        => kind == PeriodKind.Monthly && status == ProjectStatus.Active
+            ? TemplatePeriodRule.YearLevelData(
+                rule,
+                ProjectWindowResolver.Instance.ResolveTemplate(
                     new ProjectWindowFacts(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), windowOffsetDays, timeZoneId),
-                    systemDefaultOffsetDays).Grace)
+                    systemDefaultOffsetDays,
+                    templateOffsetDays).Grace,
+                nowUtc)
             : null;
 }

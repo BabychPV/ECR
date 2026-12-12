@@ -153,6 +153,9 @@ public sealed class CloneProjectHandler(
                 foreach (var template in source.Templates)
                 {
                     clone.AttachTemplate(template.TemplateId, template.CurrentTemplateVersionId);
+
+                    // ✎ project-window (етап 2, §5.2 п. 8): правило шаблону — як у джерела (вид, набір зсувів, зміщення).
+                    clone.Templates[^1].CopyRuleFrom(template);
                 }
 
                 // ✎ AC-35: новий проєкт — у режимі власника; режим джерела (Legacy) не копіюється.

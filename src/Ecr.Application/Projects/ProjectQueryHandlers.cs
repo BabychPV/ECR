@@ -667,6 +667,20 @@ public sealed class CreateProjectHandler(
         var additional = await AdditionalTemplatesAsync(
             version, templateVersionId, additionalTemplateVersionIds, periodKind, ct).ConfigureAwait(false);
 
+        // ✎ project-window (етап 2, план §5.1): прапорець шаблону `YearEditWindow` — лише типове правило при приєднанні
+        // (`ProjectTemplate.DefaultRuleKind`). Без сховища шаблонів (прямий конструктор у тестах) — «як у проєкті».
+        var yearWindowTemplates = new HashSet<int>();
+        if (templateStore is not null)
+        {
+            foreach (var id in additional.Select(a => a.Id).Prepend(templateVersionId))
+            {
+                if (await templateStore.FindTemplateOfVersionAsync(id, ct).ConfigureAwait(false) is { YearEditWindow: true } flagged)
+                {
+                    yearWindowTemplates.Add(flagged.Id);
+                }
+            }
+        }
+
         // ⛔ T6/#36: перевіряється ТУТ, а не відкладається до першого
         // `GET …/periods`. `PeriodCalendar.CountFor` кидає `ECR-PRD-4224`, якщо
         // кількість поза 1..12 або не ділить рік нарівно — а для решти
@@ -720,12 +734,13 @@ public sealed class CreateProjectHandler(
                 // (прямий конструктор у тестах) рядок доповнить блок ремонту 99-epilogue.sql.
                 if (version is not null)
                 {
-                    project.AttachTemplate(version.TemplateId, templateVersionId);
+                    project.AttachTemplate(
+                        version.TemplateId, templateVersionId, yearWindowTemplates.Contains(version.TemplateId));
                 }
 
                 foreach (var extra in additional)
                 {
-                    project.AttachTemplate(extra.TemplateId, extra.Id);
+                    project.AttachTemplate(extra.TemplateId, extra.Id, yearWindowTemplates.Contains(extra.TemplateId));
                 }
 
                 project.ChangeDocumentAccessMode(accessMode); // AC-35

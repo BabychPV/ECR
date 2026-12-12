@@ -3173,8 +3173,13 @@ public sealed partial class DocumentVersionMigrationStore(
         UPDATE doc.ProjectTemplate SET CurrentTemplateVersionId = @targetVersionId
         WHERE  ProjectId = @projectId AND TemplateId = @targetTemplate;
         IF @@ROWCOUNT = 0
-            INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId)
-            VALUES (@projectId, @targetTemplate, @targetVersionId);
+            -- ✎ project-window (етап 2): типове правило при приєднанні — як ProjectTemplate.DefaultRuleKind
+            -- (прапорець YearEditWindow шаблону + місячний проєкт → 2 «усе вікно — річні дані», інакше 0 «як у проєкті»).
+            INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId, RuleKind)
+            SELECT @projectId, @targetTemplate, @targetVersionId,
+                   CASE WHEN t.YearEditWindow = 1 AND p.PeriodKind = 0 THEN 2 ELSE 0 END
+            FROM   cfg.Template t CROSS JOIN doc.Project p
+            WHERE  t.Id = @targetTemplate AND p.Id = @projectId;
 
         -- 7. Нарешті — версія проєкту: ✎ B74 P3 (D-576) лише коли шаблон пари основний (до P6 версію основного дублює
         -- проєкт); перенос приєднаного шаблону версію проєкту не чіпає.

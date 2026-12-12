@@ -52,6 +52,58 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
+    public async Task<Domain.Enums.PeriodState?> TemplateRulePeriodStateAsync(
+        long documentId, Period period, Domain.Enums.PeriodState projectState, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+
+        var periodKey = period.PeriodKeyValue;
+        var project = await (
+                from d in db.Documents.AsNoTracking()
+                where d.Id == documentId
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new
+                {
+                    p.Status,
+                    p.PeriodStart,
+                    p.PeriodEnd,
+                    p.WindowOffsetDays,
+                    p.TimeZoneId,
+                    // ✎ project-window (етап 2, §5.2 п. 3): правило шаблону документа в проєкті — тим самим запитом.
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == d.ProjectId
+                                  && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (d.TemplateId == null
+                                              ? EcrDbContext.VersionOf(d.ProjectId, periodKey)
+                                              : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodKey))))
+                            from pp in db.PeriodPolicies.Where(pol => (int?)pol.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new Security.TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
+                })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        if (project?.Rule is null || !Domain.Services.TemplatePeriodRule.AffectsPeriodData(project.Rule.Kind))
+        {
+            return null;
+        }
+
+        return await Security.TemplateRuleFacts.PeriodStateAsync(
+                projectState, project.Rule, period, project.Status == Domain.Enums.ProjectStatus.Active,
+                new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
+                windowResolver, windowDefaults, utcNow, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public Task<bool> HasDocumentPeriodReopenAsync(
         long documentId, PeriodKey periodKey, DateTime utcNow, CancellationToken ct)
     {
@@ -568,6 +620,24 @@ public sealed class WorkflowStore(
                     p.PeriodEnd,
                     p.WindowOffsetDays,
                     p.TimeZoneId,
+                    // ✎ project-window (етап 2, §5.2 п. 3): правило шаблону документа в проєкті — тим самим запитом.
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == d.ProjectId
+                                  && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (d.TemplateId == null
+                                              ? EcrDbContext.VersionOf(d.ProjectId, (p.PeriodStart.Year * 100) + 1)
+                                              : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, (p.PeriodStart.Year * 100) + 1))))
+                            from pp in db.PeriodPolicies.Where(pol => (int?)pol.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new Security.TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -628,6 +698,17 @@ public sealed class WorkflowStore(
                 .ConfigureAwait(false)).Grace
             : null;
 
+        // ✎ project-window (етап 2): правило шаблону документа — поверх стану проєкту, як у рішенні про подання.
+        var facts = new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId);
+        var ruled = new Dictionary<int, Domain.Enums.PeriodState>(periods.Count);
+        foreach (var p in periods)
+        {
+            ruled[p.PeriodKeyValue] = await Security.TemplateRuleFacts.PeriodStateAsync(
+                    window is null ? p.State : PeriodStates.Effective(p, utcNow, window),
+                    project.Rule, p, window is not null, facts, windowResolver, windowDefaults, utcNow, ct)
+                .ConfigureAwait(false);
+        }
+
         return new SubmissionCalendar(
             project.Status,
             project.IsArchiving,
@@ -636,7 +717,7 @@ public sealed class WorkflowStore(
                 .. periods.Select(p => new SubmissionCalendarPeriod(
                     p.PeriodKeyValue,
                     Domain.Services.DocumentPeriodReopenRule.Apply(
-                        window is null ? p.State : PeriodStates.Effective(p, utcNow, window),
+                        ruled[p.PeriodKeyValue],
                         reopened.Contains(p.PeriodKeyValue)),
                     statuses.TryGetValue(p.PeriodKeyValue, out var status)
                         ? status.Status

@@ -171,14 +171,19 @@ public sealed class Project : Entity<int>
     /// навігації; унікальність тримає <c>UQ_ProjectTemplate</c>). Налаштувань шаблону в проєкті (робочий процес,
     /// блокування рядків власника - B75) тут свідомо немає: вони лягатимуть колонками <c>doc.ProjectTemplate</c>.
     /// </remarks>
-    public void AttachTemplate(int templateId, int currentTemplateVersionId)
+    /// <param name="templateYearEditWindow">
+    /// ✎ project-window (етап 2): прапорець шаблону <c>cfg.Template.YearEditWindow</c> — лише типове правило при
+    /// приєднанні (<see cref="ProjectTemplate.DefaultRuleKind"/>).
+    /// </param>
+    public void AttachTemplate(int templateId, int currentTemplateVersionId, bool templateYearEditWindow = false)
     {
         if (_templates.Exists(t => t.TemplateId == templateId))
         {
             return;
         }
 
-        _templates.Add(new ProjectTemplate(Id, templateId, currentTemplateVersionId));
+        _templates.Add(new ProjectTemplate(
+            Id, templateId, currentTemplateVersionId, ProjectTemplate.DefaultRuleKind(templateYearEditWindow, PeriodKind)));
     }
 
     /// <summary>

@@ -21,6 +21,15 @@ public interface IProjectWindowResolver
     /// <param name="project">Поля проєкту.</param>
     /// <param name="systemDefaultOffsetDays">Системне типове зміщення (<c>Projects.WindowOffsetDays</c>).</param>
     public ProjectWindow Resolve(ProjectWindowFacts project, int systemDefaultOffsetDays);
+
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 2): вікно ШАБЛОНУ в проєкті — вікно проєкту, звужене власним зміщенням шаблону
+    /// (<c>doc.ProjectTemplate.WindowOffsetDays</c>). Шаблон лише звужує: зміщення, більше за проєктне, не розширює вікно.
+    /// </summary>
+    /// <param name="project">Поля проєкту.</param>
+    /// <param name="systemDefaultOffsetDays">Системне типове зміщення.</param>
+    /// <param name="templateOffsetDays">Зміщення шаблону; <c>null</c> — «як у проєкті».</param>
+    public ProjectWindow ResolveTemplate(ProjectWindowFacts project, int systemDefaultOffsetDays, int? templateOffsetDays);
 }
 
 /// <summary>Поля проєкту, з яких рахується вікно.</summary>

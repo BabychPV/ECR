@@ -120,8 +120,10 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
         => db.ProjectTemplates.AsNoTracking().CountAsync(pt => pt.ProjectId == projectId, ct);
 
     /// <inheritdoc />
-    public void Attach(int projectId, int templateId, int currentTemplateVersionId)
-        => db.ProjectTemplates.Add(new ProjectTemplate(projectId, templateId, currentTemplateVersionId));
+    public void Attach(
+        int projectId, int templateId, int currentTemplateVersionId,
+        ProjectTemplateRuleKind ruleKind = ProjectTemplateRuleKind.Inherit)
+        => db.ProjectTemplates.Add(new ProjectTemplate(projectId, templateId, currentTemplateVersionId, ruleKind));
 
     /// <inheritdoc />
     public async Task DetachAsync(int projectId, int templateId, CancellationToken ct)
