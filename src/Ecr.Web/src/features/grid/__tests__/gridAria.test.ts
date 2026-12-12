@@ -66,7 +66,7 @@ describe('GridAriaPlugin', () => {
     expect(element.getAttribute('aria-rowcount')).toBe('5');
 
     // Так їх лишає `WCAGPlugin`: від нуля.
-    const zeroBased = (index: number) => () => ({ role: 'gridcell', 'aria-colindex': String(index), class: 'keep' });
+    const zeroBased = (index: number) => () => ({ role: 'gridcell', 'aria-colindex': index, class: 'keep' });
     const columns: ColumnRegular[] = [
       { prop: 'a', columnProperties: zeroBased(0), cellProperties: zeroBased(0) },
       { prop: 'b', columnProperties: zeroBased(1), cellProperties: zeroBased(1) },
@@ -74,12 +74,12 @@ describe('GridAriaPlugin', () => {
     emit(element, 'beforecolumnsset', { columns: { colPinStart: [], rgCol: columns, colPinEnd: [] } });
 
     const header = columns[1]?.columnProperties as (...args: unknown[]) => Record<string, unknown>;
-    expect(header()['aria-colindex']).toBe('2');
+    expect(header()['aria-colindex']).toBe(2);
 
     const cell = columns[0]?.cellProperties as (...args: unknown[]) => Record<string, unknown>;
     const first = cell({ type: 'rgRow', rowIndex: 0 });
-    expect(first).toMatchObject({ 'aria-colindex': '1', 'aria-rowindex': '2', role: 'gridcell', class: 'keep' });
-    expect(cell({ type: 'rowPinEnd', rowIndex: 0 })['aria-rowindex']).toBe('5');
+    expect(first).toMatchObject({ 'aria-colindex': 1, 'aria-rowindex': 2, role: 'gridcell', class: 'keep' });
+    expect(cell({ type: 'rowPinEnd', rowIndex: 0 })['aria-rowindex']).toBe(5);
 
     const node = { $attrs$: { role: 'row', 'aria-rowindex': 0 } };
     emit(element, 'beforerowrender', { node, rowType: 'rgRow', item: { itemIndex: 2 } });
@@ -104,8 +104,8 @@ describe('GridAriaPlugin', () => {
       (item.cellProperties as (...args: unknown[]) => Record<string, unknown>)({ type: 'rgRow', rowIndex: 0 })['aria-colindex'];
 
     // Порядок для читалки: label=1, type=2, q1=3 ... q3=5, total=6 - так само, як без закріплення.
-    expect([...pinStart, ...main, ...pinEnd].map(indexOf)).toEqual(['1', '2', '3', '4', '5', '6']);
-    expect([...pinStart, ...main, ...pinEnd].map(cellIndexOf)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect([...pinStart, ...main, ...pinEnd].map(indexOf)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...pinStart, ...main, ...pinEnd].map(cellIndexOf)).toEqual([1, 2, 3, 4, 5, 6]);
 
     plugin.destroy();
     element.remove();
