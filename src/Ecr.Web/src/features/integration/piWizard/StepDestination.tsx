@@ -16,12 +16,12 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, TemplateStructureDto } from '@/api/types';
-import { listCalcSubjects } from '@/features/calcSubjects/api';
 import type { RegistryMissingPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { templatesListQuery, templateVersionsQuery } from '@/features/templates/templateQueries';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { listStreams } from '../streamReads';
 import { columnWithRole, hasRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
 
 /** Ціль комірки для однієї Value-колонки (варіант C). */
@@ -186,7 +186,7 @@ function CalcBlock({
   readonly onState: (state: DestinationState) => void;
   readonly locked: boolean;
 }): JSX.Element {
-  const list = useQuery({ queryKey: queryKeys.calcSubjects.list(), queryFn: listCalcSubjects });
+  const list = useQuery({ queryKey: queryKeys.calcSubjects.list(), queryFn: listStreams });
   const start = columnWithRole(columns, 'Start');
   const options = useMemo(
     () =>

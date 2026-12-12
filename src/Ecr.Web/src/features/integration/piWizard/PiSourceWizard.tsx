@@ -5,7 +5,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
-import { streamKeys } from '@/features/calcSubjects/api';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -13,6 +12,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Hint } from '@/shared/ui/Hint';
 import { DataSourcesQueryKey } from '../dataSourcesKey';
 import { SourceEntitiesQueryKey } from '../sourceEntityApi';
+import { streamReadKeys } from '../streamReads';
 import { StepColumns } from './StepColumns';
 import { destinationReady, EmptyDestination, StepDestination, type DestinationState } from './StepDestination';
 import { defaultSchedule, StepSchedule, type ScheduleState } from './StepSchedule';
@@ -118,8 +118,8 @@ export function PiSourceWizard({
       void queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
       if (destination.kind === 'Calc' && destination.calcSubjectId !== null) {
         // Екран 7 показує входи потоку з `pipeline`/`stream` — без цього там до 5 хв висів би попередній вхід.
-        void queryClient.invalidateQueries({ queryKey: streamKeys.pipeline(destination.calcSubjectId) });
-        void queryClient.invalidateQueries({ queryKey: streamKeys.stream(destination.calcSubjectId) });
+        void queryClient.invalidateQueries({ queryKey: streamReadKeys.pipeline(destination.calcSubjectId) });
+        void queryClient.invalidateQueries({ queryKey: streamReadKeys.stream(destination.calcSubjectId) });
       }
       notifications.show({
         title: t('piWizard.created'),

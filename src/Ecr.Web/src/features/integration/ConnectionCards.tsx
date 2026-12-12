@@ -5,8 +5,7 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
-import { getCalcSubjectPipeline, getCalcSubjectStream, listCalcSubjects, streamKeys, type CalcSubject } from '@/features/calcSubjects/api';
-import { isEmptyChain } from '@/features/calcSubjects/streamModel';
+import type { CalcSubject } from '@/features/calcSubjects/api';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -21,6 +20,7 @@ import { KindBadge } from './piWizard/KindBadge';
 import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
 import { listCollectionSchedules, type CollectionSchedule } from './scheduleApi';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
+import { chainIsEmpty, listStreams, readPipeline, readStream, streamReadKeys } from './streamReads';
 
 /** Куди пише сутність (колонка «Writes to»). */
 export interface WritesTo {
@@ -347,7 +347,7 @@ function orphanConnection(id: number, code: string): DataSource {
 export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, CalcSubject> {
   const list = useQuery({
     queryKey: queryKeys.calcSubjects.list(),
-    queryFn: listCalcSubjects,
+    queryFn: listStreams,
     enabled,
   });
   const subjects = list.data?.items ?? [];
@@ -355,8 +355,8 @@ export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, 
   // Ланцюги — той самий кеш, що й міні-ланцюг у переліку зовнішніх розрахунків.
   const chains = useQueries({
     queries: subjects.map((subject) => ({
-      queryKey: streamKeys.pipeline(subject.id),
-      queryFn: () => getCalcSubjectPipeline(subject.id),
+      queryKey: streamReadKeys.pipeline(subject.id),
+      queryFn: () => readPipeline(subject.id),
       enabled,
       retry: false,
       staleTime: 300_000,
@@ -364,9 +364,9 @@ export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, 
   });
   const streams = useQueries({
     queries: subjects.map((subject, index) => ({
-      queryKey: streamKeys.stream(subject.id),
-      queryFn: () => getCalcSubjectStream(subject.id),
-      enabled: enabled && chains[index]?.data !== undefined && !isEmptyChain(chains[index]?.data),
+      queryKey: streamReadKeys.stream(subject.id),
+      queryFn: () => readStream(subject.id),
+      enabled: enabled && chains[index]?.data !== undefined && !chainIsEmpty(chains[index]?.data),
       retry: false,
       staleTime: 300_000,
     })),

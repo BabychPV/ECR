@@ -3,8 +3,7 @@ import { Button, Group, Paper, Stack, Table, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
-import { getCalcSubjectPipeline, getCalcSubjectStream, streamKeys, type CalcSubject } from '@/features/calcSubjects/api';
-import { isEmptyChain } from '@/features/calcSubjects/streamModel';
+import type { CalcSubject } from '@/features/calcSubjects/api';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -12,6 +11,7 @@ import { listDataSources } from '../dataSourceApi';
 import { DataSourcesQueryKey } from '../dataSourcesKey';
 import { SourceEntitiesQueryKey } from '../sourceEntityApi';
 import { sourceEntityLabel } from '../sourceEntityKind';
+import { chainIsEmpty, readPipeline, readStream, streamReadKeys } from '../streamReads';
 import { LazyPiSourceWizard, supportsPiWizard } from './LazyPiSourceWizard';
 
 /**
@@ -30,15 +30,15 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
 
   // ⛔ `/stream` — лише для справжнього потоку (непорожній ланцюг): інакше 404 у консолі (кеш ланцюга — той самий, що в шторці).
   const chain = useQuery({
-    queryKey: streamKeys.pipeline(subject.id),
-    queryFn: () => getCalcSubjectPipeline(subject.id),
+    queryKey: streamReadKeys.pipeline(subject.id),
+    queryFn: () => readPipeline(subject.id),
     retry: false,
   });
   const stream = useQuery({
-    queryKey: streamKeys.stream(subject.id),
-    queryFn: () => getCalcSubjectStream(subject.id),
+    queryKey: streamReadKeys.stream(subject.id),
+    queryFn: () => readStream(subject.id),
     retry: false,
-    enabled: chain.data !== undefined && !isEmptyChain(chain.data),
+    enabled: chain.data !== undefined && !chainIsEmpty(chain.data),
   });
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
