@@ -201,6 +201,40 @@ public sealed class RolePermissionsEditApiTests(SqlServerFixture sql)
 
     // ───────────── helpers ─────────────
 
+    /// <summary>
+    /// ✎ AZ-2: <c>Document.AdministerAll</c> не додається ролі, що вже має призначення з областю: профіль ігнорує область
+    /// такої ролі, тож кожен «адміністратор проєкту A» мовчки став би адміністратором усієї системи. 422 з кількістю
+    /// призначень, набір прав без змін; роль без призначень з областю — як і раніше, 204.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірку в <c>ReplaceRolePermissionsHandler</c> — перше твердження червоне (204).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "AZ-2")]
+    public async Task AdministerAll_ролі_з_призначеннями_з_областю_422_без_змін_а_без_них_204()
+    {
+        var (safeA, _, _, _) = await CatalogAsync().ConfigureAwait(true);
+        var scopedRole = await CustomRoleAsync(safeA).ConfigureAwait(true);
+        await ScopedAssignmentAsync(scopedRole.Id).ConfigureAwait(true);
+        await ScopedAssignmentAsync(scopedRole.Id).ConfigureAwait(true);
+        var plainRole = await CustomRoleAsync(safeA).ConfigureAwait(true);
+        await UserWithRolesAsync(plainRole.Id).ConfigureAwait(true);
+        var version = RolePermissionsVersion.Of([safeA]);
+        string[] withAdmin = [safeA, AccessProfile.AdministerAllPermission];
+
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAdminAsync(app).ConfigureAwait(true);
+
+        var refused = await PutAsync(admin, scopedRole.Id, withAdmin, version, confirm: true).ConfigureAwait(true);
+        AssertProblem(refused.Status, refused.Body, HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422",
+            "err.ECR-REQ-0422.administratorRoleHasScopedAssignments");
+        Assert.Contains("\"count\":\"2\"", refused.Body, StringComparison.Ordinal);
+        Assert.Equal([safeA], await PermissionsAsync(scopedRole.Id).ConfigureAwait(true));
+
+        var accepted = await PutAsync(admin, plainRole.Id, withAdmin, version, confirm: true).ConfigureAwait(true);
+        Assert.True(accepted.Status == HttpStatusCode.NoContent, $"{(int)accepted.Status}\n{accepted.Body}\n{app.ErrorsText}");
+    }
+
     private static void AssertProblem(HttpStatusCode status, string body, HttpStatusCode expected, string code, string messageKey)
     {
         Assert.True(status == expected, $"{(int)status}\n{body}");
@@ -308,6 +342,21 @@ public sealed class RolePermissionsEditApiTests(SqlServerFixture sql)
         await using var db = Context();
 
         return (await db.Users.Where(u => u.Id == id).Select(u => u.UserName).FirstAsync().ConfigureAwait(false), id);
+    }
+
+    /// <summary>
+    /// Нова особа з призначенням ролі, звуженим проєктом. Сам проєкт тут байдужий (перевірка AZ-2 рахує призначення з
+    /// областю, а не їх вміст), а в базі цього набору проєктів може не бути — тож будь-який наявний або умовний <c>1</c>.
+    /// </summary>
+    private async Task ScopedAssignmentAsync(int roleId)
+    {
+        var userId = await UserWithRolesAsync().ConfigureAwait(false);
+        await using var db = Context();
+        var projectId = await db.Projects.AsNoTracking().OrderBy(p => p.Id).Select(p => (int?)p.Id).FirstOrDefaultAsync().ConfigureAwait(false) ?? 1;
+        var assignment = new RoleAssignment(roleId, userId, principalSid: null);
+        assignment.SetScope(RoleAssignmentScope.Create([projectId]));
+        db.RoleAssignments.Add(assignment);
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     private async Task GroupAssignmentAsync(int roleId, string sid)

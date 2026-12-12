@@ -106,7 +106,11 @@ public sealed class ScriptPreviewRunner(
                 new ScriptPrepareOptions(
                     request.Text,
                     ImportResolver: (onDate, token) => sourceCompiler.ResolveTextImportsAsync(
-                        request.Text, version.NumericMode, isLibrary, onDate, token)),
+                        request.Text, version.NumericMode, isLibrary, onDate, token))
+                {
+                    // ⛔ AZ-1: доступ до довідників, документів-джерел і потоків — до їх читання (рішення обробника).
+                    AuthorizeSources = request.AuthorizeSources,
+                },
                 ct)
             .ConfigureAwait(false);
         var script = prepared.Script!;

@@ -290,6 +290,28 @@ public sealed class ReplaceRolePermissionsHandler(
                     return;
                 }
 
+                // ⛔ AZ-2: роль адміністратора всього областю не звужується (AccessDecisionService ігнорує область такої ролі,
+                // RoleAssignmentScopeRules.RefuseForAdministrator не дає її задати). Додати Document.AdministerAll ролі, що ВЖЕ
+                // має призначення з областю, означало б мовчки зробити кожного «адміністратора проєкту A» адміністратором усієї
+                // системи. Відмова без змін; область спершу знімають (або видають окрему безобласну роль) — свідомо.
+                if (AccessProfile.RoleIgnoresScope(next) && !AccessProfile.RoleIgnoresScope(current))
+                {
+                    var scoped = await users.CountScopedAssignmentsAsync(roleId, token).ConfigureAwait(false);
+                    if (scoped > 0)
+                    {
+                        throw new BusinessRuleException(
+                            ErrorCodes.RequestInvalid,
+                            $"Роль «{role.Code}» має {scoped.ToString(CultureInfo.InvariantCulture)} призначень з областю дії: "
+                            + $"право {AccessProfile.AdministerAllPermission} зняло б з них область.",
+                            new Dictionary<string, object?>
+                            {
+                                ["messageKey"] = "err.ECR-REQ-0422.administratorRoleHasScopedAssignments",
+                                ["code"] = role.Code,
+                                ["count"] = scoped.ToString(CultureInfo.InvariantCulture),
+                            });
+                    }
+                }
+
                 var dangerous = added.Length == 0
                     ? []
                     : (await users.FilterDangerousAsync(added, token).ConfigureAwait(false)).Order(StringComparer.Ordinal).ToArray();

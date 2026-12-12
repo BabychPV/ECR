@@ -36,6 +36,12 @@ public sealed record ScriptPrepareOptions(
 
     /// <summary>✎ integ-calc-subject: проєкт документів-джерел <c>DOCVALUE</c> прогону без документа; <c>null</c> — проєкт документа.</summary>
     public int? SourceProjectId { get; init; }
+
+    /// <summary>
+    /// ✎ AZ-1: рішення викликача про доступ до джерел даних програми (<see cref="ScriptDataSources"/>) — після завантаження
+    /// програми, ДО першого читання довідників, документів-джерел і потоків; <c>null</c> — без перевірки (перерахунок).
+    /// </summary>
+    public Func<ScriptDataSources, CancellationToken, Task>? AuthorizeSources { get; init; }
 }
 
 /// <summary>
@@ -152,6 +158,16 @@ public sealed class ScriptCalculationModule(
                 .ConfigureAwait(false);
         var program = await LoadProgramAsync(methodology, period.End, options, ct).ConfigureAwait(false);
         var script = program.Main;
+
+        // ⛔ AZ-1: живий перегляд проганяє текст викликача, а текст сам називає, що читати (довідники, DOCVALUE, STREAMVALUE).
+        // Рішення про доступ — ДО першого читання і над тим, що справді буде прочитано (програма з бібліотеками на дату
+        // періоду, а не аналіз тексту на дату версії): інакше значення вже в пам'яті, і лишається сподіватися на фільтр.
+        if (options?.AuthorizeSources is { } authorize)
+        {
+            var sources = await DataSourcesAsync(methodology.MethodologyId, program, documentId, period.Year, options, ct)
+                .ConfigureAwait(false);
+            await authorize(sources, ct).ConfigureAwait(false);
+        }
 
         var substances = await JobCachedAsync(Key("substances", versionId), () => methodologies.GetSubstancesAsync(versionId, ct))
             .ConfigureAwait(false);
@@ -694,6 +710,70 @@ public sealed class ScriptCalculationModule(
         return entries;
     }
 
+    private static List<string> RegistryCodesOf(IEnumerable<CompiledScript> scripts)
+        => [.. scripts
+            .SelectMany(s => s.RegistryCodes)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Id довідників знімка: названі кодами й довідники колонок Lookup методології.</summary>
+    private async Task<IReadOnlyList<int>> ResolveRegistryIdsAsync(int methodologyId, List<string> codes, CancellationToken ct)
+    {
+        var definitions = codes.Count == 0
+            ? []
+            : await registryStore!.FindDefinitionsAsync(codes, ct).ConfigureAwait(false);
+
+        // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
+        // ідуть у той самий знімок (аудит L7-06).
+        var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
+        return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
+    }
+
+    /// <summary>
+    /// ✎ AZ-1: джерела, які прочитає <see cref="PrepareAsync(MethodologyDescriptor, long, PeriodKey, RegistrySnapshotCache?, ScriptPrepareOptions?, CancellationToken)"/>,
+    /// за тими самими умовами, що й самі читання нижче (немає сховища — немає й читання, отже й джерела).
+    /// </summary>
+    private async Task<ScriptDataSources> DataSourcesAsync(
+        int methodologyId, LoadedProgram program, long documentId, int year, ScriptPrepareOptions options, CancellationToken ct)
+    {
+        var scripts = ScriptRuntime.AllScripts(program).ToList();
+
+        IReadOnlyList<int> registryIds = scripts.Any(s => s.NeedsRegistries) && registryStore is not null && registryLoader is not null
+            ? await ResolveRegistryIdsAsync(methodologyId, RegistryCodesOf(scripts), ct).ConfigureAwait(false)
+            : [];
+
+        string[] templates = [.. scripts.SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)];
+        IReadOnlyList<long>? documents = [];
+        if (templates.Length > 0 && sourceDocuments is not null)
+        {
+            var project = options.SourceProjectId
+                ?? (documentId > 0 ? await sourceDocuments.ProjectOfDocumentAsync(documentId, ct).ConfigureAwait(false) : null);
+            if (project is { } projectId and > 0)
+            {
+                var all = new List<long>();
+                foreach (var template in templates)
+                {
+                    // ⛔ Читач, що не вміє назвати документи, дає null — і весь набір null: викликач відмовляє, а не пропускає.
+                    if (await sourceDocuments.SourceDocumentIdsAsync(projectId, template, year, ct).ConfigureAwait(false) is not { } ids)
+                    {
+                        documents = null;
+                        break;
+                    }
+
+                    all.AddRange(ids);
+                }
+
+                documents = documents is null ? null : [.. all.Distinct().Order()];
+            }
+        }
+
+        string[] streams = referenceRows is null
+            ? []
+            : [.. scripts.SelectMany(s => s.ReferenceStreams).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
+        return new ScriptDataSources(registryIds, templates, documents, streams);
+    }
+
     /// <summary>Знімок довідників скрипта й бібліотек — раз на прив'язку (шлях <c>GenericCalculationModule.RegistriesAsync</c>).</summary>
     /// <remarks>
     /// ✎ DESIGN-sg-flaring §5.2a (E4): скрипт із <c>registry as of</c> бере ДЖЕРЕЛО знімків (одне читання БД на набір
@@ -713,23 +793,9 @@ public sealed class ScriptCalculationModule(
             return (null, null);
         }
 
-        var codes = scripts
-            .SelectMany(s => s.RegistryCodes)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var codes = RegistryCodesOf(scripts);
 
-        async Task<IReadOnlyList<int>> ResolveAsync()
-        {
-            var definitions = codes.Count == 0
-                ? []
-                : await registryStore.FindDefinitionsAsync(codes, ct).ConfigureAwait(false);
-
-            // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
-            // ідуть у той самий знімок (аудит L7-06).
-            var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
-            return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
-        }
+        Task<IReadOnlyList<int>> ResolveAsync() => ResolveRegistryIdsAsync(methodologyId, codes, ct);
 
         var ids = cache is null
             ? await ResolveAsync().ConfigureAwait(false)

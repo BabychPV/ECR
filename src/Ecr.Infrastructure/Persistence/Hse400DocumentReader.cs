@@ -102,6 +102,31 @@ public sealed class Hse400DocumentReader(
 
     /// <inheritdoc />
     /// <remarks>
+    /// ⚠ Ті самі умови, що й вибір документа року в <see cref="Hse400CompositionReader"/> (оригінал, проєкт, рік), але БЕЗ
+    /// «найбільшого Id» і без відсіву таблиць-потоків: перевірка доступу бере надмножину, щоб не розійтися з читанням, якщо
+    /// правило вибору зміниться.
+    /// </remarks>
+    public async Task<IReadOnlyList<long>?> SourceDocumentIdsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCode);
+
+        return await (
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
+                where i.SheetCopyId == null && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
+                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
+                where doc.ProjectId == projectId
+                select doc.Id)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// Документ року — той самий вибір, що в читанні (<see cref="Hse400CompositionReader"/>: найбільший Id серед екземплярів
     /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
     /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця-потік шаблону (те, що читає DOCVALUE).

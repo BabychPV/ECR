@@ -175,6 +175,13 @@ public interface IUserStore
     /// </remarks>
     public Task<Security.RoleUsage> CountRoleUsageAsync(int roleId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ AZ-2: скільки призначень ролі (осіб і груп, зокрема строкових) мають область дії (<c>ScopeJson IS NOT NULL</c>).
+    /// </summary>
+    /// <param name="roleId">Роль.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<int> CountScopedAssignmentsAsync(int roleId, CancellationToken ct);
+
     /// <summary>Змінює код ролі; збереження — за обробником.</summary>
     /// <param name="roleId">Роль.</param>
     /// <param name="code">Новий код.</param>

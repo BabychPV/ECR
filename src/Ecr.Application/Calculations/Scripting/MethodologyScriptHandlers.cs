@@ -353,6 +353,12 @@ public sealed class PreviewMethodologyScriptHandler(
     /// <summary>Право читання документа — перегляд показує значення входів його рядків (PSS-25).</summary>
     public const string DocumentPermission = "Document.View";
 
+    /// <summary>
+    /// ✎ AZ-1: право на перегляд ВЛАСНОГО тексту (не збереженого у версії) — те саме, що й на збереження тексту: текст, якого
+    /// у версії немає, — це вже авторство, а не читання результату.
+    /// </summary>
+    public const string TextPermission = SaveMethodologyScriptHandler.Permission;
+
     /// <summary>Скільки найдовше триває один перегляд, якщо не задано інше (PSS-21).</summary>
     public static readonly TimeSpan DefaultRunTimeout = TimeSpan.FromSeconds(30);
 
@@ -423,7 +429,7 @@ public sealed class PreviewMethodologyScriptHandler(
         timeout.CancelAfter(RunTimeout);
         try
         {
-            return await RunAsync(methodologyVersionId, request, timeout.Token).ConfigureAwait(false);
+            return await RunAsync(methodologyVersionId, request, profile, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -439,7 +445,7 @@ public sealed class PreviewMethodologyScriptHandler(
     }
 
     private async Task<ScriptPreviewDto> RunAsync(
-        int methodologyVersionId, PreviewMethodologyScriptRequest request, CancellationToken ct)
+        int methodologyVersionId, PreviewMethodologyScriptRequest request, AccessProfile profile, CancellationToken ct)
     {
         var (methodology, version) = await ScriptHandlerSupport.LoadAsync(drafts, methodologyVersionId, ct).ConfigureAwait(false);
         var text = string.IsNullOrWhiteSpace(request.Text) ? version.ScriptText : request.Text;
@@ -481,16 +487,119 @@ public sealed class PreviewMethodologyScriptHandler(
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.scriptPreviewUnavailable" });
         }
 
+        // ⛔ AZ-1: власний текст — це довільна програма над даними (DOCVALUE, REG*, STREAMVALUE), а не читання результату версії.
+        // Діагностики вище — як у validate (Calculation.View): вони даних не читають; межа — сам прогін.
+        // Хто має лише Calculation.View, проганяє тільки збережений текст: редактор у режимі читання шле його ж (рядки
+        // порівнюються без різниці кінців рядків — CRLF/LF редактора не робить текст «чужим»).
+        if (!string.IsNullOrWhiteSpace(request.Text)
+            && !SameText(request.Text, version.ScriptText)
+            && !PermissionCheck.IsGranted(profile, TextPermission))
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403",
+                $"Потрібне право {TextPermission}: перегляд незбереженого тексту скрипта — це авторство.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-AUTH-0403.permission",
+                    ["permission"] = TextPermission,
+                });
+        }
+
         var maxRows = Math.Clamp(request.MaxRows ?? DefaultMaxRows, 1, MaxRowsLimit);
         var result = await runner
             .RunAsync(
                 new ScriptPreviewRequest(
-                    methodologyVersionId, text, request.DocumentId, request.PeriodKey, request.TableInstanceId, maxRows),
+                    methodologyVersionId, text, request.DocumentId, request.PeriodKey, request.TableInstanceId, maxRows)
+                {
+                    AuthorizeSources = (sources, token) => AuthorizeSourcesAsync(profile, request.DocumentId, sources, token),
+                },
                 ct)
             .ConfigureAwait(false);
 
         return new ScriptPreviewDto(result.Tables, diagnostics) { BudgetExhausted = result.BudgetExhausted };
     }
+
+    private static bool SameText(string a, string? b)
+        => b is not null && string.Equals(a.ReplaceLineEndings("\n"), b.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+
+    /// <summary>
+    /// ✎ AZ-1: доступ до кожного джерела даних, яке прочитає прогін, — за правилами звичайних шляхів читання цих джерел.
+    /// Кличе рушій до першого читання (<see cref="ScriptPreviewRequest.AuthorizeSources"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Перегляд віддає КОЖНУ величину рядка (<c>var</c>, <c>output</c>) текстом, тож прочитане скриптом — прочитане
+    /// людиною. Правила: довідник — заборона (<see cref="Registries.RegistryAccess.IsDeniedIn"/>, як пікер довідника в
+    /// документі); документ-джерело DOCVALUE — видимість (зокрема режим власника), <c>Document.View</c> у його проєкті й
+    /// жодних меж аркушів/колонок (як і для документа перегляду, <c>values: true</c>); довідковий потік — глобальне
+    /// <c>Calculation.View</c>, як у читань потоків (<c>CalcSubjectService</c>, <c>CalcSubjectStreamService</c>): потоки
+    /// не належать проєкту, а право «в якомусь проєкті» відкрило б їх читачеві одного проєкту.
+    /// </remarks>
+    private async Task AuthorizeSourcesAsync(
+        AccessProfile profile, long previewDocumentId, ScriptDataSources sources, CancellationToken ct)
+    {
+        if (sources.RegistryIds.Count > 0)
+        {
+            // Проєкт документа перегляду — для заборон довідників, виданих ролі з областю на цей проєкт.
+            var projectId = await access.DocumentProjectIdAsync(previewDocumentId, ct).ConfigureAwait(false);
+            if (sources.RegistryIds.Any(id => Registries.RegistryAccess.IsDeniedIn(profile, id, projectId)))
+            {
+                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewRegistryDenied", "довідник під забороною");
+            }
+        }
+
+        if (sources.ReferenceStreams.Count > 0
+            && !PermissionCheck.IsGranted(profile, Calculations.Subjects.CalcSubjectService.ViewPermission))
+        {
+            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewStreamDenied", "довідкові потоки вимагають глобального Calculation.View");
+        }
+
+        if (sources.SourceTemplates.Count == 0)
+        {
+            return;
+        }
+
+        // ⛔ Читач не назвав документи — не знаємо, чиї значення прочитає DOCVALUE: відмова, а не пропуск.
+        if (sources.SourceDocumentIds is not { } documents)
+        {
+            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "документи-джерела невідомі");
+        }
+
+        foreach (var documentId in documents)
+        {
+            // Невидимий документ-джерело — та сама відмова, що й видимий без права: ідентифікатора чужого документа тут немає.
+            var read = await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false);
+            if (!read.IsAllowed
+                || !await HasDocumentPermissionAsync(profile, documentId, ct).ConfigureAwait(false)
+                // Період 0 — межі без періоду: DOCVALUE бере будь-який місяць року, тож і межі — по всьому документу.
+                || await DocumentSheetVisibility.IsRestrictedInAsync(access, profile, documentId, 0, ct, values: true).ConfigureAwait(false))
+            {
+                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "документ-джерело недоступний");
+            }
+        }
+    }
+
+    private async Task<bool> HasDocumentPermissionAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        try
+        {
+            await DocumentVisibility.RequirePermissionAsync(access, profile, documentId, DocumentPermission, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (AccessDeniedException)
+        {
+            return false;
+        }
+        catch (NotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static AccessDeniedException SourceDenied(string key, string reason)
+        => new(
+            "ECR-AUTH-0403",
+            $"Перегляд скрипта читає дані, до яких у вас немає доступу: {reason}.",
+            new Dictionary<string, object?> { ["messageKey"] = key });
 }
 
 /// <summary>

@@ -119,6 +119,10 @@ export function issueText(issue: MethodologyPackageIssue): string {
       return t('methodologyPackage.issue.nameTooLong', p);
     case 'groupTooLong':
       return t('methodologyPackage.issue.groupTooLong', p);
+    case 'nameInvalidCharacters':
+      return t('methodologyPackage.issue.nameInvalidCharacters');
+    case 'groupInvalidCharacters':
+      return t('methodologyPackage.issue.groupInvalidCharacters');
     case 'scriptEmpty':
       return t('methodologyPackage.issue.scriptEmpty');
     case 'scriptTooLarge':

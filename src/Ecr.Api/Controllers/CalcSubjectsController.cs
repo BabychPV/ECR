@@ -2,6 +2,7 @@ using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
@@ -156,12 +157,15 @@ public sealed class CalcSubjectsController(
     /// <param name="subjectId">Суб'єкт; без нього — усі.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("export")]
+    // ✎ AZ-7: книга до 200 000 рядків на запит синхронно — той самий кошик 6/хв на користувача, що й інші вивантаження (PT-6).
+    [EnableRateLimiting(Security.DocumentExportRateLimitPolicy.PolicyName)]
     // ⚠ Відповідь — ФАЙЛ, а не JSON.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportCalcSubjectResultsHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Export([FromQuery] int periodKey, [FromQuery] int? subjectId, CancellationToken ct)
     {
         var file = await export.HandleAsync(periodKey, subjectId, ct).ConfigureAwait(false);

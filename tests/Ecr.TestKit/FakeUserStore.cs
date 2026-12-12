@@ -327,6 +327,13 @@ public sealed class FakeUserStore : IUserStore
     }
 
     /// <inheritdoc />
+    public Task<int> CountScopedAssignmentsAsync(int roleId, CancellationToken ct)
+    {
+        var code = RoleCodeById(roleId);
+        return Task.FromResult(ScopedGrants.Count(g => g.RoleCode == code));
+    }
+
+    /// <inheritdoc />
     public Task<RoleUsage> CountRoleUsageAsync(int roleId, CancellationToken ct)
     {
         var code = RoleCodeById(roleId);

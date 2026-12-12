@@ -26,7 +26,31 @@ public interface IScriptPreviewRunner
 /// <param name="TableInstanceId">Лише цей екземпляр таблиці; <c>null</c> — усі екземпляри з речення <c>rows</c>.</param>
 /// <param name="MaxRows">Скільки рядків повернути з кожної таблиці (1…200).</param>
 public sealed record ScriptPreviewRequest(
-    int MethodologyVersionId, string Text, long DocumentId, int PeriodKey, long? TableInstanceId, int MaxRows);
+    int MethodologyVersionId, string Text, long DocumentId, int PeriodKey, long? TableInstanceId, int MaxRows)
+{
+    /// <summary>
+    /// ⛔ AZ-1: рішення про доступ до джерел даних, які прочитає текст (довідники, документи-джерела <c>DOCVALUE</c>,
+    /// довідкові потоки <c>STREAMVALUE</c>). Рушій кличе його ПІСЛЯ завантаження програми з бібліотеками і ДО першого
+    /// читання цих джерел; відмова — виняток, і нічого не прочитано. <c>null</c> — без перевірки (лише тести рушія).
+    /// </summary>
+    public Func<ScriptDataSources, CancellationToken, Task>? AuthorizeSources { get; init; }
+}
+
+/// <summary>
+/// ✎ AZ-1: джерела даних, які прочитає прогін скрипта поза рядками свого документа, — рівно ті, що рушій завантажить.
+/// </summary>
+/// <param name="RegistryIds">Довідники знімка: названі в тексті й бібліотеках (<c>REG*</c>, <c>entry()</c>) і довідники колонок Lookup.</param>
+/// <param name="SourceTemplates">Шаблони-джерела з літералів <c>DOCVALUE</c> (скрипт і бібліотеки).</param>
+/// <param name="SourceDocumentIds">
+/// Документи, з яких <c>DOCVALUE</c> може взяти значення (усі документи цих шаблонів у проєкті за рік — надмножина вибраного);
+/// <c>null</c> — читач не вміє їх назвати: викликач мусить відмовити, якщо шаблони є.
+/// </param>
+/// <param name="ReferenceStreams">Коди довідкових потоків з літералів <c>STREAMVALUE</c> (скрипт і бібліотеки).</param>
+public sealed record ScriptDataSources(
+    IReadOnlyList<int> RegistryIds,
+    IReadOnlyList<string> SourceTemplates,
+    IReadOnlyList<long>? SourceDocumentIds,
+    IReadOnlyList<string> ReferenceStreams);
 
 /// <summary>Відповідь перегляду: таблиці.</summary>
 /// <param name="Tables">Екземпляри таблиць, на яких скрипт вибирає рядки.</param>

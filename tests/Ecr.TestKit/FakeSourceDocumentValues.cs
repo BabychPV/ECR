@@ -14,6 +14,7 @@ public sealed class FakeSourceDocumentValues : ISourceDocumentValues
 {
     private readonly Dictionary<long, int> _projects = [];
     private readonly Dictionary<(int Project, string Template, int Year), List<SourceDocumentValue>> _documents = [];
+    private readonly Dictionary<(int Project, string Template, int Year), List<long>> _documentIds = [];
 
     /// <summary>Скільки разів читали значення (проєкт, шаблон, рік).</summary>
     public List<(int Project, string Template, int Year)> Reads { get; } = [];
@@ -32,6 +33,20 @@ public sealed class FakeSourceDocumentValues : ISourceDocumentValues
     public FakeSourceDocumentValues Source(int projectId, string templateCode, int year)
     {
         _documents.TryAdd((projectId, templateCode.ToUpperInvariant(), year), []);
+        return this;
+    }
+
+    /// <summary>✎ AZ-1: документ <paramref name="documentId"/> — документ шаблону в проєкті за рік (для перевірки доступу).</summary>
+    public FakeSourceDocumentValues DocumentId(int projectId, string templateCode, int year, long documentId)
+    {
+        var key = (projectId, templateCode.ToUpperInvariant(), year);
+        if (!_documentIds.TryGetValue(key, out var ids))
+        {
+            ids = [];
+            _documentIds[key] = ids;
+        }
+
+        ids.Add(documentId);
         return this;
     }
 
@@ -66,6 +81,15 @@ public sealed class FakeSourceDocumentValues : ISourceDocumentValues
             _documents.TryGetValue((projectId, templateCode.ToUpperInvariant(), year), out var values)
                 ? new SourceDocumentData([.. values])
                 : null);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Документи, не задані <see cref="DocumentId"/>, — <c>null</c> («не вміє назвати»), як типова реалізація порту.</remarks>
+    public Task<IReadOnlyList<long>?> SourceDocumentIdsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateCode);
+        return Task.FromResult<IReadOnlyList<long>?>(
+            _documentIds.TryGetValue((projectId, templateCode.ToUpperInvariant(), year), out var ids) ? [.. ids] : null);
     }
 
     /// <inheritdoc />
