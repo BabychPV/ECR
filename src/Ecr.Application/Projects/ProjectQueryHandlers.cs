@@ -906,8 +906,15 @@ public sealed class ActivateProjectHandler(
     IMaterializationScheduler? materialization = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // ✎ recalc-window (план §6 п. 7): нічний тригер перерахунку щойно активованого проєкту й запис журналу про активацію;
+    // `null` (тести, що конструюють обробник вручну) — без тригера й без запису, як доти.
+    INightlyRecalculationRegistrar? nightly = null,
+    IAuditWriter? audit = null)
 {
+    /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
+    public const string ActivatedEventType = "ProjectActivated";
+
     // ⚠ `materialization` необов'язковий лише заради наявних прямих
     // конструювань обробника в тестах; у застосунку порт зареєстровано
     // (`Ecr.Infrastructure.DependencyInjection`), і контейнер його передає.
@@ -1094,20 +1101,45 @@ public sealed class ActivateProjectHandler(
         // `PeriodStateJob`, L2-06). Доти постановка йшла ПІСЛЯ коміту, і її збій
         // лишав проєкт `Active` з відкритими періодами, але без задачі: точки PI,
         // зібрані поки період був `Scheduled`, лишались сирими назавжди.
+        // ✎ recalc-window (план §6 п. 7): запис журналу про активацію — тією ж транзакцією, що й сама активація (доти
+        // активація не лишала в журналі нічого).
+        async Task SaveAsync(CancellationToken token)
+        {
+            await uow.SaveChangesAsync(token).ConfigureAwait(false);
+            if (audit is not null)
+            {
+                await audit.WriteSecurityEventAsync(
+                    new SecurityEventRecord(
+                        now, ActivatedEventType, TargetUserId: null, TargetRoleId: null,
+                        System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            projectId,
+                            code = project.Code,
+                            periods = allPeriods.Count,
+                            nightlyRecalculation = nightly is not null,
+                        }),
+                        profile.UserId,
+                        currentUser.CorrelationId),
+                    token).ConfigureAwait(false);
+            }
+        }
+
         if (materialization is { EnlistsInCallerTransaction: true })
         {
             await uow.ExecuteInTransactionAsync(async innerCt =>
             {
-                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                await SaveAsync(innerCt).ConfigureAwait(false);
                 await materialization
                     .EnqueueAfterTransitionAsync(projectId, toMaterialize, innerCt)
                     .ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
 
+            await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
             return;
         }
 
-        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        await uow.ExecuteInTransactionAsync(SaveAsync, ct).ConfigureAwait(false);
+        await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
 
         // ⛔ Матеріалізація PI для періодів, які перевела сама активація, — ПІСЛЯ
         // коміту, коли черга поза базою (Quartz у пам'яті, не транзакційна).
@@ -1121,6 +1153,15 @@ public sealed class ActivateProjectHandler(
             await materialization.EnqueueAfterTransitionAsync(projectId, toMaterialize, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// ✎ recalc-window (план §6 п. 7): нічний тригер перерахунку — одразу після коміту активації. Доти його ставив лише
+    /// старт сервера (для активних на ту мить проєктів), і проєкт, активований пізніше, не перераховувався вночі до
+    /// перезапуску служби.
+    /// </summary>
+    /// <remarks>Після коміту: планувальник поза транзакцією бази; постановка ідемпотентна (старт сервера ставить те саме).</remarks>
+    private Task RegisterNightlyAsync(int projectId, CancellationToken ct)
+        => nightly is null ? Task.CompletedTask : nightly.RegisterAsync(projectId, ct);
 }
 
 /// <summary>
