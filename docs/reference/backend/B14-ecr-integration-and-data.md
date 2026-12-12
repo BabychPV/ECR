@@ -246,16 +246,16 @@ FLERT (`Data_Lifecycle` §2.1) — зовнішня БД: часові ряди 
 
 | Роль | Сервер | Що там |
 |------|--------|--------|
-| PROD SQL / застосунок | `NCATSQLV92` | БД `ECR` |
-| PI AF (PROD) | `NCATAPPV0154` | `ECR_01_Air` |
-| PI Web API | `NCATAPPV0160` | запис у AF, PI Vision |
-| SSRS | `ncatsqlv42\PI` | `[ReportServer$PI]`, портал `Reports_PI` |
-| DEV | `NCATDEVV08` | |
+| PROD SQL / застосунок | `ECRSQL01` | БД `ECR` |
+| PI AF (PROD) | `PIAF01` | `ECR_01_Air` |
+| PI Web API | `PIAF02` | запис у AF, PI Vision |
+| SSRS | `pisql01\PI` | `[ReportServer$PI]`, портал `Reports_PI` |
+| DEV | `ECRDEV01` | |
 | UAT | `UATV12` | |
 
 `ext.DataSource` заводиться **на середовище**, з окремим рядком підключення в
 сховищі секретів; облікові записи, під якими сьогодні працює доступ
-(`NCOC\zSvc-PI-NCATSQLV42`, `zSvc-PI-NCATDEVV08`, `zSvc-PI-NCATAPPV0154` —
+(`NCOC\zSvc-PI-PISQL01`, `zSvc-PI-ECRDEV01`, `zSvc-PI-PIAF01` —
 є в дампі `DB.txt` як користувачі БД), стають сервісними обліковими записами
 адаптера (ФВ-6.9). Kerberos-делегування не потрібне — RTQP його не вимагає (ІНТ-10)
 і чинна система його не використовує.

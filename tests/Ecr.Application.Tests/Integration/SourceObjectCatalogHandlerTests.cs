@@ -44,6 +44,9 @@ public sealed class SourceObjectCatalogHandlerTests
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
 
+    // ✎ SRC-6: власна стеля на тест — спільна (SourceReadGate.Shared) ділилася б з паралельними класами тестів.
+    private readonly SourceReadGate _gate = new();
+
     public SourceObjectCatalogHandlerTests()
     {
         _user.UserId.Returns(Actor);
@@ -154,7 +157,7 @@ public sealed class SourceObjectCatalogHandlerTests
         var time = new ManualTimeProvider();
         var now = time.GetUtcNow().UtcDateTime;
         var handler = new SourceObjectCatalogHandler(
-            _store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time }, _access, _user);
+            _store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time }, _access, _user, _gate);
 
         await handler.PreviewAsync(SourceId, new SourceObjectPreviewRequest(null, "SELECT * FROM T", 10, null, null), default);
 
@@ -258,7 +261,7 @@ public sealed class SourceObjectCatalogHandlerTests
             });
         var time = new ManualTimeProvider();
         var policy = new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time };
-        var handler = new SourceObjectCatalogHandler(_store, [_catalog], policy, _access, _user);
+        var handler = new SourceObjectCatalogHandler(_store, [_catalog], policy, _access, _user, _gate);
 
         var reading = handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default);
         await WaitUntilAsync(() => Volatile.Read(ref calls) == 1);
@@ -281,6 +284,8 @@ public sealed class SourceObjectCatalogHandlerTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Понад_стелю_одночасних_читань_відмова_503_одразу_а_не_ще_один_повислий_потік()
     {
+        // Стеля процесу окремо від стелі користувача (SRC-6): тут один користувач може зайняти всі місця.
+        var gate = new SourceReadGate(maxReadsPerUser: SourceObjectCatalogHandler.MaxConcurrentReads);
         using var driver = new ManualResetEventSlim(false);
         var calls = 0;
         _catalog.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, Arg.Any<CancellationToken>())
@@ -290,7 +295,7 @@ public sealed class SourceObjectCatalogHandlerTests
                 driver.Wait(HangGuard);
                 return Task.FromResult<IReadOnlyList<SourceObjectColumn>>(FlareColumns);
             });
-        var handler = Handler();
+        var handler = new SourceObjectCatalogHandler(_store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user, gate);
 
         var held = Enumerable.Range(0, SourceObjectCatalogHandler.MaxConcurrentReads)
             .Select(_ => handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default))
@@ -304,10 +309,56 @@ public sealed class SourceObjectCatalogHandlerTests
 
         driver.Set();
         await Task.WhenAll(held).WaitAsync(HangGuard);
-        Assert.Equal(SourceObjectCatalogHandler.MaxConcurrentReads, Free());
+        Assert.Equal(SourceObjectCatalogHandler.MaxConcurrentReads, gate.FreeReads);
     }
 
-    private static int Free() => SourceObjectCatalogHandler.FreeReads;
+    /// <summary>
+    /// ✎ SRC-6: один користувач займає не більше <see cref="SourceReadGate.DefaultMaxReadsPerUser"/> місць — його вкладки чи
+    /// скрипт не забирають усю стелю процесу в інших; інший користувач у цей час читає.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Один_користувач_понад_свою_стелю_503_а_інший_читає()
+    {
+        const int other = 12;
+        using var driver = new ManualResetEventSlim(false);
+        var calls = 0;
+        _catalog.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                if (Interlocked.Increment(ref calls) <= SourceReadGate.DefaultMaxReadsPerUser)
+                {
+                    driver.Wait(HangGuard);
+                }
+
+                return Task.FromResult<IReadOnlyList<SourceObjectColumn>>(FlareColumns);
+            });
+        var otherUser = Substitute.For<ICurrentUser>();
+        otherUser.UserId.Returns(other);
+        _access.BuildProfileAsync(other, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = other }.Permission("Integration.Manage").Build());
+        var mine = Handler();
+
+        var held = Enumerable.Range(0, SourceReadGate.DefaultMaxReadsPerUser)
+            .Select(_ => mine.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default))
+            .ToList();
+        await WaitUntilAsync(() => Volatile.Read(ref calls) == SourceReadGate.DefaultMaxReadsPerUser);
+
+        var busy = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => mine.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default).WaitAsync(HangGuard));
+        Assert.Equal("err.ECR-INT-0503.catalogUnavailable", busy.Details!["messageKey"]);
+
+        var theirs = new SourceObjectCatalogHandler(
+            _store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, otherUser, _gate);
+        Assert.NotEmpty(await theirs.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default).WaitAsync(HangGuard));
+
+        driver.Set();
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+        Assert.Equal(0, _gate.HeldBy(Actor));
+        Assert.Equal(SourceReadGate.DefaultMaxReads, _gate.FreeReads);
+    }
+
+    private int Free() => _gate.FreeReads;
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -347,7 +398,7 @@ public sealed class SourceObjectCatalogHandlerTests
     }
 
     private SourceObjectCatalogHandler Handler()
-        => new(_store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user);
+        => new(_store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user, _gate);
 
     private void Allow(params string[] permissions)
     {

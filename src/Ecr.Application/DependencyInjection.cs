@@ -603,6 +603,7 @@ public static class DependencyInjection
         services.AddScoped<Integration.GetJobStatusHandler>();
         services.AddScoped<Integration.ListJobsHandler>();
         services.AddScoped<Integration.GetJobsSummaryHandler>();
+        services.AddScoped<Integration.GetJobStatisticsHandler>();
         services.AddScoped<Integration.RestartJobHandler>();
         services.AddScoped<Integration.CancelJobHandler>();
         services.AddScoped<Integration.CollectionScheduleApplier>();
@@ -624,6 +625,7 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
         services.AddScoped<Integration.BrowseSourceCatalogHandler>();
+        services.AddSingleton(Integration.SourceReadGate.Shared); // ✎ SRC-6: одна стеля читань майстра й перегляду потоку
         services.AddScoped<Integration.SourceObjectCatalogHandler>(); // integ-pi-source-wizard: колонки вʼюх RTQP і перегляд
 
         // ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне

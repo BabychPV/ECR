@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import { Alert, Button, Checkbox, Modal, Popover, Stack, Text } from '@mantine/core';
 import { fetchRegistryExport, type RegistryExportFormat } from '@/features/registries/rows/api';
 import { t } from '@/shared/i18n';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { registryExportErrorText } from './exportError';
 
 /**
@@ -127,24 +128,3 @@ export default function RegistryExportMenu({
   );
 }
 
-/**
- * Віддає blob браузеру як завантаження.
- *
- * ⚠ URL звільняється одразу після кліку: інакше кожен експорт тримав би весь файл у пам'яті
- * вкладки до її закриття.
- */
-function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}

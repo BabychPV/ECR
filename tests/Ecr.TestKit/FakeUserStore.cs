@@ -696,6 +696,13 @@ public sealed class FakeUserStore : IUserStore
     }
 
     /// <inheritdoc />
+    public Task<bool> TryReserveLockedAttemptAsync(int userId, int ceiling, DateTime utcNow, CancellationToken ct)
+    {
+        var user = _users.Find(u => u.Id == userId);
+        return Task.FromResult(user is not null && user.TryReserveLockedAttempt(ceiling, utcNow));
+    }
+
+    /// <inheritdoc />
     public Task<FailedAttemptOutcome> RegisterReservedFailureAsync(
         int userId, int maxFailedAttempts, int lockoutMinutes, DateTime utcNow, CancellationToken ct)
     {

@@ -348,6 +348,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
 
+                    b.Property<DateTime>("AsOfTime")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2(3)")
+                        .HasComputedColumnSql("COALESCE([RowDate], [SourceTime])", false);
+
                     b.Property<string>("EventId")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -383,6 +388,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("CalcSubjectId", "RowKey")
                         .HasName("PK_CalcSubjectSourceRow");
+
+                    b.HasIndex("CalcSubjectId", "AsOfTime")
+                        .HasDatabaseName("IX_CalcSubjectSourceRow_AsOf");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CalcSubjectId", "AsOfTime"), new[] { "SourceTime", "RowDate", "ValuesHash", "SyncedAt" });
 
                     b.HasIndex("CalcSubjectId", "PeriodKey")
                         .HasDatabaseName("IX_CalcSubjectSourceRow_Period");
@@ -6542,6 +6552,63 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_JobProgress_QueueShape", "[Lane] IS NULL OR [AvailableAt] IS NOT NULL");
                         });
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRunHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("Attempt")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("FinishedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("JobCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("JobId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("TargetKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_JobRunHistory");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex(new[] { "FinishedAt", "Id" }, "CIX_JobRunHistory_FinishedAt");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex(new[] { "FinishedAt", "Id" }, "CIX_JobRunHistory_FinishedAt"));
+
+                    b.ToTable("JobRunHistory", "itg");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.MaintenanceRun", b =>

@@ -64,6 +64,14 @@ export interface ListPageProps {
 
   /** Додатковий вміст під переліком (пагінація, підсумок, примітка). */
   readonly children?: ReactNode;
+
+  /**
+   * Обгортка тіла переліку (показники, фільтри, таблиця) — напр. вкладки `ListTabs` на екрані задач.
+   *
+   * ⚠ Функція, а не готові вкладки: шаблон не імпортує `Tabs`, тож сторінки без вкладок не платять за них розміром
+   * свого маршруту (`D-132`). Шапка й шухляда подробиць лишаються ПОЗА обгорткою.
+   */
+  readonly wrapList?: ((list: ReactNode) => ReactNode) | undefined;
 }
 
 /**
@@ -80,11 +88,10 @@ export function ListPage({
   table,
   detail,
   children,
+  wrapList,
 }: ListPageProps): JSX.Element {
-  return (
-    <Stack gap="md" data-list-page="">
-      <PageHeader {...header} />
-
+  const list = (
+    <>
       {/* `D15-06`: немає показників — немає смуги. */}
       {stats !== undefined && <StatStrip {...stats} />}
 
@@ -94,6 +101,14 @@ export function ListPage({
       <Box data-list-table="">{table}</Box>
 
       {hasContent(children) && <Box data-list-footer="">{children}</Box>}
+    </>
+  );
+
+  return (
+    <Stack gap="md" data-list-page="">
+      <PageHeader {...header} />
+
+      {wrapList === undefined ? list : wrapList(list)}
 
       {/*
        * ⛔ Шухляда — ОСТАННЯ в розмітці й закрита: `DetailDrawer` малює вміст

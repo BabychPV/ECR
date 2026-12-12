@@ -241,10 +241,6 @@ export function previewSignature(draft: ImportDraft, missing: readonly MissingRe
   ]);
 }
 
-export function errorIssues(issues: readonly ImportIssue[]): readonly ImportIssue[] {
-  return issues.filter((issue) => issue.severity === 'Error');
-}
-
 export function warningIssues(issues: readonly ImportIssue[]): readonly ImportIssue[] {
   return issues.filter((issue) => issue.severity === 'Warning');
 }

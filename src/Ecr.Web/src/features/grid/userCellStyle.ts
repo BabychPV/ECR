@@ -24,9 +24,6 @@ export type UserCellFormat = Pick<CellFormatDto, 'backgroundHex' | 'foregroundHe
 /** Одна комірка запису: `undefined`/`null` — не чіпати; `""` — зняти; `#rrggbb` — поставити. */
 export type CellStylePatch = Pick<CellStyleChange, 'rowKey' | 'columnCode' | 'backgroundHex' | 'foregroundHex' | 'isBold'>;
 
-/** Стеля сервера на комірок в одному запиті (`PatchCellStylesRequest.MaxItems`). */
-export const CellStyleServerMaxItems = 2000;
-
 /** Розмір порції запису: з запасом під стелю сервера, порції йдуть послідовно. */
 export const CellStyleChunkSize = 1000;
 
@@ -216,11 +213,6 @@ export function canColourCell(slice: TableSliceDto, rowKey: string, columnCode: 
 
 /** Оптимістичне оновлення кешу — лише до цієї кількості комірок; більше — чекаємо відповідь і перечитуємо зріз. */
 export const OptimisticMaxCells = 5000;
-
-/** Скільки комірок у прямокутнику (для «N з M» у попередженні). */
-export function rangeCellCount(range: GridSelection['range'] | null): number {
-  return range === null ? 0 : (range.toRow - range.fromRow + 1) * (range.toColumn - range.fromColumn + 1);
-}
 
 /** Стеля сервера на комірок в одному `scope` (`tooManyCells`). */
 export const CellStyleScopeMaxCells = 50_000;

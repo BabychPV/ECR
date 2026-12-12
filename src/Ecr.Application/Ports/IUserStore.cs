@@ -435,6 +435,24 @@ public interface IUserStore
     public Task<bool> TryReserveAttemptAsync(int userId, int maxFailedAttempts, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
+    /// РЕЗЕРВУЄ перевірку пароля ЗАБЛОКОВАНОГО запису АТОМАРНО — до перевірки (WEB-1, аудит 2026-12).
+    /// </summary>
+    /// <param name="userId">Обліковий запис.</param>
+    /// <param name="ceiling">Стеля лічильника: при <c>FailedAttempts ≥ ceiling</c> пароль більше не звіряється.</param>
+    /// <param name="utcNow">Поточний момент.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>
+    /// <c>true</c> — запис заблоковано і стелю не досягнуто: лічильник +1, пароль можна звірити (щоб власникові з
+    /// правильним паролем сказати 423); <c>false</c> — запис не заблоковано (блокування минуло чи зняте) або стелю
+    /// досягнуто.
+    /// </returns>
+    /// <remarks>
+    /// ⛔ Той самий захист від пачки, що й <see cref="TryReserveAttemptAsync"/>: один <c>UPDATE</c> з умовою, тож
+    /// паралельні запити не звірять більше паролів, ніж дозволяє стеля. Блокування не змінюється.
+    /// </remarks>
+    public Task<bool> TryReserveLockedAttemptAsync(int userId, int ceiling, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
     /// Фіксує ПРОВАЛ зарезервованої спроби: блокує запис, якщо бюджет вичерпано (AN-90).
     /// </summary>
     /// <param name="userId">Обліковий запис.</param>

@@ -1,6 +1,6 @@
 import { apiEnqueue, apiFetch, apiFetchResponse, type AcceptedJob } from '@/api/client';
 import type { components } from '@/api/schema';
-import { fileNameOf } from '@/features/audit/fileName';
+import { fileNameOf } from '@/shared/download/fileName';
 
 /**
  * Розрахунки без документа — суб'єкти (✎ integ-flert-ui, DESIGN-pi-composition-methodology §4.6): факельні розрахунки

@@ -672,6 +672,8 @@ public static class DependencyInjection
         // D-464: стеля сторінок (`Collection:MaxEventPages`) і нарізка читання подій (`PiSqlClient:EventQueryChunk`).
         services.AddSingleton(Jobs.SourceEventSyncOptions.From(configuration));
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectRunJob, Jobs.CalcSubjectRunJob>(); // ✎ integ-calc-subject
+        // ✎ PERF-1: прогін потоку — окремий маркер лейна recalc (JobLaneMap); резолвиться й у дочірньому процесі воркера.
+        services.AddScoped<Application.Calculations.Subjects.ICalcSubjectStreamRunJob, Jobs.CalcSubjectStreamRunJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
@@ -702,6 +704,7 @@ public static class DependencyInjection
 
         // Сховища Етапу 5.
         services.AddScoped<IJobProgressStore, JobProgressStore>();
+        services.AddScoped<IJobRunHistoryReader, JobRunHistoryReader>();
         services.AddSingleton<HealthCountCache>(); // кеш sources.failed на 60 с (на хост)
         services.AddScoped<ISystemHealthStore, SystemHealthStore>();
         services.AddScoped<ICollectionStore, CollectionStore>();

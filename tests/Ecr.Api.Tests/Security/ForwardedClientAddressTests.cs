@@ -83,7 +83,74 @@ public sealed class ForwardedClientAddressTests
     {
         var resolver = new ForwardedClientAddress(trustForwardedFor: true);
 
+        // ⚠ WEB-3: у журнал — повна адреса; ключ межі для IPv6 — мережа /64 (окремий тест нижче).
+        Assert.Equal(expected, resolver.AddressOf(Request(Proxy, "6.6.6.6, " + forwarded)));
+    }
+
+    /// <summary>
+    /// WEB-3 (аудит 2026-12): глобальна IPv6-адреса ділить межу з усією своєю мережею /64.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Провайдер видає абонентові щонайменше /64 — 2^64 адрес, з яких той вільно бере нову на кожен запит
+    /// (privacy extensions роблять це й самі). Ключ за повною адресою давав кожній — свою повну межу входу:
+    /// межі за адресою для IPv6 не існувало. IPv4, відображений в IPv6, лишається IPv4; петля — сама собою.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64")]
+    [InlineData("[2001:db8:1:2::7]:443", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:3::1", "2001:db8:1:3::/64")]
+    [InlineData("fe80::1%3", "fe80::/64")]
+    [InlineData("::ffff:198.51.100.20", "198.51.100.20")]
+    [InlineData("::1", "::1")]
+    [InlineData("198.51.100.20", "198.51.100.20")]
+    public void Ключ_межі_для_IPv6_мережа_64(string forwarded, string expected)
+    {
+        var resolver = new ForwardedClientAddress(trustForwardedFor: true);
+
         Assert.Equal(expected, resolver.KeyOf(Request(Proxy, "6.6.6.6, " + forwarded)));
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2::/64", "2001:db8:1:2::1")]
+    [InlineData("fe80::1%3", "fe80::/64", "fe80::1%3")]
+    [InlineData("::ffff:10.0.0.9", "10.0.0.9", "10.0.0.9")]
+    [InlineData("::1", "::1", "::1")]
+    public void Ключ_за_сокетом_теж_мережа_64_а_журнал_повна_адреса(string socket, string key, string address)
+    {
+        var resolver = new ForwardedClientAddress(trustForwardedFor: false);
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
+
+        Assert.Equal(key, resolver.KeyOf(context));
+        Assert.Equal(address, resolver.AddressOf(context));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void Обмежувач_входу_не_обходиться_зміною_IPv6_у_межах_64()
+    {
+        var configuration = Config(("Security:RateLimit:LoginPermitPerMinute", "3"));
+        var services = new ServiceCollection();
+        services.AddEcrRateLimiting(configuration);
+        using var provider = services.BuildServiceProvider();
+        var limiter = provider.GetRequiredService<IOptions<RateLimiterOptions>>().Value.GlobalLimiter!;
+
+        for (var i = 1; i <= 3; i++)
+        {
+            using var allowed = limiter.AttemptAcquire(SocketLogin($"2001:db8:5:6::{i:x}"));
+            Assert.True(allowed.IsAcquired, $"спроба №{i}");
+        }
+
+        // ⛔ Мутація: ключ за повною IPv6-адресою — четверта спроба з нової адреси тієї ж /64 проходить.
+        using var rejected = limiter.AttemptAcquire(SocketLogin("2001:db8:5:6:ffff::4"));
+        Assert.False(rejected.IsAcquired);
+
+        // Сусідня /64 — інший абонент, свій розділ.
+        using var neighbour = limiter.AttemptAcquire(SocketLogin("2001:db8:5:7::1"));
+        Assert.True(neighbour.IsAcquired);
     }
 
     [Theory]
@@ -169,6 +236,14 @@ public sealed class ForwardedClientAddressTests
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
         context.Request.Headers[ForwardedClientAddress.ForwardedForHeader] = forwarded;
+        return context;
+    }
+
+    private static DefaultHttpContext SocketLogin(string socket)
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
+        context.Request.Path = "/api/v1/login/local";
         return context;
     }
 

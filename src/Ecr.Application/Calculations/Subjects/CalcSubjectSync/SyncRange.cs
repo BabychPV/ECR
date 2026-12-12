@@ -62,6 +62,24 @@ public static class SyncRange
         return merged;
     }
 
+    /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf): інтервал, розрізаний на календарні місяці UTC: шматки не перетинаються, ідуть за зростанням
+    /// і разом дають рівно <paramref name="interval"/> (перший і останній — неповні місяці, якщо межі не на першому числі).
+    /// </summary>
+    /// <param name="interval">Інтервал.</param>
+    public static IEnumerable<SyncInterval> Months(SyncInterval interval)
+    {
+        ArgumentNullException.ThrowIfNull(interval);
+        var from = interval.FromUtc;
+        while (from < interval.ToUtc)
+        {
+            var next = new DateTime(from.Year, from.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+            var to = next < interval.ToUtc ? next : interval.ToUtc;
+            yield return new SyncInterval(from, to);
+            from = to;
+        }
+    }
+
     /// <summary>Підпис діапазону: <c>від..до;</c> на інтервал (ISO, UTC). Інший підпис — водяний знак скидається.</summary>
     /// <param name="intervals">Інтервали.</param>
     public static string Signature(IEnumerable<SyncInterval> intervals)

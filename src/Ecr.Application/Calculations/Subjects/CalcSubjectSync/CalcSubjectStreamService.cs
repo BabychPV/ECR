@@ -14,8 +14,10 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// вʼюхи), постановка синку, стан синку, ланцюг стану й перегляд вʼюхи.
 /// </summary>
 /// <remarks>
-/// Права: запис, синк і перегляд вʼюхи — <see cref="ManagePermission"/>; читання конфігурації, стану й ланцюга —
-/// <see cref="CalcSubjectService.ViewPermission"/>. ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
+/// Права: перегляд вʼюхи — <see cref="ManagePermission"/>; запис і синк — <see cref="ManagePermission"/> І
+/// <see cref="SourceBindingPermission"/> (✎ SRC-4/AZ-4); читання конфігурації, стану й ланцюга —
+/// <see cref="CalcSubjectService.ViewPermission"/>, запит потоку в конфігурації — лише з правом інтеграції.
+/// ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
 /// </remarks>
 public sealed class CalcSubjectStreamService(
     ICalcSubjectStreamAdminStore admin,
@@ -27,10 +29,32 @@ public sealed class CalcSubjectStreamService(
     IBackgroundJobScheduler jobs,
     Domain.Abstractions.IClock clock,
     CalcSubjectViewRefresh? views = null,
-    ICalcSubjectViewGenerator? viewData = null)
+    ICalcSubjectViewGenerator? viewData = null,
+    Integration.SourceCatalogPolicy? catalogPolicy = null,
+    Integration.SourceReadGate? readGate = null)
 {
+    private readonly Integration.SourceCatalogPolicy policy =
+        catalogPolicy ?? new(TimeSpan.FromSeconds(Integration.SourceCatalogPolicy.DefaultTimeoutSeconds));
+
+    private readonly Integration.SourceReadGate gate = readGate ?? Integration.SourceReadGate.Shared;
+
+    /// <summary>✎ SRC-6: перегляд вʼюхи зайнятий — усі місця читання (процесу чи користувача) зайняті.</summary>
+    public const string PreviewBusyKey = "err.ECR-INT-0503.streamPreviewBusy";
+
+    /// <summary>✎ SRC-6: джерело не віддало рядки перегляду/перевірки за межу.</summary>
+    public const string PreviewTimeoutKey = "err.ECR-INT-0503.streamPreviewTimeout";
+
     /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
     public const string ManagePermission = "Integration.Manage";
+
+    /// <summary>
+    /// ✎ SRC-4/AZ-4 (рішення власника 12.12): право прив'язки джерел до розрахунків — друге, крім
+    /// <see cref="ManagePermission"/>, для запису й синку потоку.
+    /// </summary>
+    public const string SourceBindingPermission = "Calculation.ManageSourceBinding";
+
+    /// <summary>✎ SRC-4/AZ-4: право перегляду джерел — відкриває текст запиту потоку в <see cref="GetAsync"/>.</summary>
+    public const string IntegrationViewPermission = "Integration.View";
 
     /// <summary>Рядків перевірки/перегляду вʼюхи.</summary>
     public const int PreviewRows = 20;
@@ -40,6 +64,13 @@ public sealed class CalcSubjectStreamService(
 
     /// <summary>Ключ: конфігурація потоку неправильна.</summary>
     public const string InvalidKey = "err.ECR-CALC-0422.calcSubjectStreamInvalid";
+
+    /// <summary>
+    /// SRC-5: найчастіший дозволений розклад синку потоку. Кожен прохід читає зовнішнє джерело службовим обліковим
+    /// записом і ставить перерахунки змінених розрахунків; частіше п'яти хвилин — навантаження на PI й чергу без користі
+    /// (дані джерела подієві, не потокові).
+    /// </summary>
+    public static readonly TimeSpan MinSyncInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// ✎ огляд #1118 LOW-3: ключ читання при перевірці конфігурації — свідомо НЕ <c>Sql:CalcSubject:&lt;код&gt;</c>, щоб
@@ -53,10 +84,19 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Конфігурація потоку.</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ✎ SRC-4/AZ-4: <see cref="CalcSubjectService.ViewPermission"/> відкриває сторінку розрахунку, але не джерело: текст
+    /// запиту потоку (імена вʼюх, шляхи AF, умови) бачать лише власники <see cref="IntegrationViewPermission"/> чи
+    /// <see cref="ManagePermission"/> — як решту адміністрування джерел. Решта полів (колонки, правила, проєкти) —
+    /// опис самого розрахунку, їх показує екран потоку.
+    /// </remarks>
     public async Task<CalcSubjectStreamDto> GetAsync(int id, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
-        return await WithOverrideAsync(await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id), ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
+        var dto = await WithOverrideAsync(await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id), ct).ConfigureAwait(false);
+        return PermissionCheck.IsGranted(profile, IntegrationViewPermission) || PermissionCheck.IsGranted(profile, ManagePermission)
+            ? dto
+            : dto with { Query = null, QueryOverridden = false };
     }
 
     /// <summary>Створює потік.</summary>
@@ -64,7 +104,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<CalcSubjectStreamDto> CreateAsync(CalcSubjectStreamDto config, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await RequireWriteAsync(ct).ConfigureAwait(false);
         await ValidateAsync(null, config, ct).ConfigureAwait(false);
         var id = await admin.SaveAsync(null, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
@@ -78,7 +118,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<CalcSubjectStreamDto> UpdateAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
         await ValidateAsync(id, config, ct).ConfigureAwait(false);
         await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
@@ -92,7 +132,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<string> StartSyncAsync(int id, CancellationToken ct)
     {
-        var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        var profile = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
         return await jobs
             .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
@@ -224,9 +264,9 @@ public sealed class CalcSubjectStreamService(
         var to = toUtc ?? clock.UtcNow;
         var from = fromUtc ?? to.AddDays(-PreviewDays);
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal) { ["PeriodStart"] = from, ["PeriodEnd"] = to };
-        return await table
-            .ReadTableAsync(dataSourceId, "Sql:CalcSubjectPreview", ids.ViewQuery(view, rangeColumn ?? ids.DefaultRangeColumn, null), parameters,
-                PreviewRows, ct)
+        var query = ids.ViewQuery(view, rangeColumn ?? ids.DefaultRangeColumn, null);
+        return await BoundedAsync(
+                dataSourceId, t => table.ReadTableAsync(dataSourceId, "Sql:CalcSubjectPreview", query, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
     }
 
@@ -251,9 +291,56 @@ public sealed class CalcSubjectStreamService(
             ? ids.ViewQuery(view, config.RangeColumn ?? ids.DefaultRangeColumn, null)
             : config.Query.Trim();
         // ✎ огляд #1118 LOW-3: перевіряється ЗБЕРЕЖУВАНИЙ запит, а не перевизначення Sql:CalcSubject:<код> з налаштувань сервера.
-        return await table
-            .ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, ct)
+        return await BoundedAsync(
+                config.DataSourceId, t => table.ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ SRC-4/AZ-4 (аудит джерел 2026-12): потік — не лише з'єднання з джерелом. Конфігурація задає методологію, правила
+    /// рядків, дозволи й проєкти розрахунку, а синк ставить перерахунки змінених періодів (<c>ICalcSubjectRunJob</c>) —
+    /// тобто прив'язує джерело до розрахунку. Тому запис і синк вимагають, крім <see cref="ManagePermission"/>, права
+    /// <see cref="SourceBindingPermission"/> (рішення власника 12.12: те саме право, що прив'язки джерел документів):
+    /// адміністратор інтеграцій сам по собі не перевизначає розрахунки. Раніше рішенням як навмисне це не записано (D-202 —
+    /// про синк реєстру).
+    /// </summary>
+    private async Task<AccessProfile> RequireWriteAsync(CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await PermissionCheck.RequireAsync(access, currentUser, SourceBindingPermission, ct).ConfigureAwait(false);
+        return profile;
+    }
+
+    /// <summary>
+    /// ✎ SRC-6: перегляд і перевірка потоку читали PI напряму — без межі очікування й без стелі одночасних читань, тож кожен
+    /// запит (чи збереження) міг тримати потік пулу, доки драйвер не поверне керування. Тепер — той самий
+    /// <see cref="Integration.SourceReadGate"/>, що майстер «Add PI data» (спільна стеля процесу, стеля на користувача), і та
+    /// сама межа перегляду (не менше <see cref="Integration.SourceObjectCatalogHandler.MinPreviewTimeout"/>). Кодовані й
+    /// некодовані відмови адаптера летять як і раніше — змінюються лише «зайнято» і «не відповіло вчасно» (503).
+    /// </summary>
+    private Task<ExternalTable> BoundedAsync(int dataSourceId, Func<CancellationToken, Task<ExternalTable>> read, CancellationToken ct)
+    {
+        var timeout = policy.Timeout > Integration.SourceObjectCatalogHandler.MinPreviewTimeout
+            ? policy.Timeout
+            : Integration.SourceObjectCatalogHandler.MinPreviewTimeout;
+        return gate.RunAsync(
+            currentUser.UserId,
+            timeout,
+            policy.Time,
+            read,
+            refusal => new BusinessRuleException(
+                ErrorCodes.SourceUnavailable,
+                refusal == Integration.SourceReadRefusal.Busy
+                    ? $"Джерело {dataSourceId}: усі місця читання зайняті попередніми переглядами — спробуйте пізніше."
+                    : $"Джерело {dataSourceId} не віддало рядки за {(int)timeout.TotalSeconds} с.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = refusal == Integration.SourceReadRefusal.Busy ? PreviewBusyKey : PreviewTimeoutKey,
+                    ["dataSourceId"] = dataSourceId,
+                    ["timeoutSeconds"] = (int)timeout.TotalSeconds,
+                }),
+            translateFailures: false,
+            ct);
     }
 
     /// <summary>✎ огляд #1118 LOW-3: позначка «запит перевизначено налаштуваннями сервера» для екрана.</summary>
@@ -305,6 +392,15 @@ public sealed class CalcSubjectStreamService(
         if (config.ScheduleCron is { Length: > 0 } cron && !jobs.IsValidCron(cron, out var cronError))
         {
             throw Invalid($"Розклад «{cron}» неправильний: {cronError}", "scheduleCron");
+        }
+
+        // SRC-5: Quartz приймає й «* * * * * ?» — синк щосекунди читав би джерело й ставив перерахунки без упину.
+        if (config.ScheduleCron is { Length: > 0 } frequent
+            && jobs.ShortestCronInterval(frequent.Trim()) is { } shortest && shortest < MinSyncInterval)
+        {
+            throw Invalid(
+                $"Розклад «{frequent}» спрацьовує кожні {shortest.TotalSeconds:0} с — частіше ніж раз на {MinSyncInterval.TotalMinutes:0} хв.",
+                "scheduleCron");
         }
 
         if (await admin.CodeTakenAsync(config.Code.Trim(), id, ct).ConfigureAwait(false))

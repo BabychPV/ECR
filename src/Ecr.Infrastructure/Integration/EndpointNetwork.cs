@@ -28,6 +28,27 @@ public sealed class EndpointNetwork(IConfiguration configuration) : IEndpointNet
     public bool AllowInsecureHttp => configuration.GetValue(AllowInsecureHttpKey, false);
 
     /// <inheritdoc />
+    public IReadOnlyList<string> PiSqlClientAllowedDrivers
+        => List(configuration, Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDriversKey);
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> PiSqlClientAllowedDsns
+        => List(configuration, Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDsnsKey);
+
+    /// <summary>
+    /// Непорожні рядки масиву конфігурації. ⚠ Той самий розбір бере й адаптер (<c>Program.cs</c> → <c>PiSqlClientOptions</c>),
+    /// щоб збереження і з'єднання бачили один білий список.
+    /// </summary>
+    public static IReadOnlyList<string> List(IConfiguration configuration, string key)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        return configuration.GetSection(key).Get<string[]>() is { } values
+            ? [.. values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim())]
+            : [];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct)
     {
         try

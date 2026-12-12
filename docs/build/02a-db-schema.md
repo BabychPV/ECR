@@ -2078,6 +2078,42 @@ CREATE TABLE calc.SubmissionSnapshot
 GO
 ```
 
+#### `calc.CalcSubjectSourceRow` — збережені рядки потоку розрахунку (integ-calc-pi-1; PERF-2 аудиту calc-perf)
+
+⚠ Решта таблиць потоків (`calc.CalcSubject*`: суб'єкт, періоди, правила, стан синку, колонки вʼюхи) у цьому документі
+ще не описана — джерело істини для них — модель EF (`CalcSubjectConfiguration.cs`) і міграції. Нижче — лише таблиця рядків,
+змінена міграцією `CSP01CalcSubjectPerf`.
+
+```sql
+CREATE TABLE calc.CalcSubjectSourceRow
+(
+    CalcSubjectId int            NOT NULL,   -- FK_CalcSubjectSourceRow_Subject → calc.CalcSubject (Id)
+    RowKey        nvarchar(400)  NOT NULL,   -- ключ рядка (подія або подія + слот)
+    EventId       nvarchar(128)  NOT NULL,   -- ID події джерела (ID-звірка синку)
+    SourceTime    datetime2(3)   NOT NULL,   -- час події (колонка діапазону), UTC
+    PeriodKey     int            NOT NULL,   -- РРРРММ
+    RowDate       datetime2(3)   NULL,       -- дата рядка (версія методології)
+    ModifiedAt    datetime2(3)   NULL,       -- час зміни в джерелі (водяний знак)
+    ValuesJson    nvarchar(max)  NOT NULL,
+    ValuesHash    varchar(64)    NOT NULL,
+    SyncedAt      datetime2(3)   NOT NULL,
+    LocalDate     date           NULL,       -- місцевий день рядка (зіставлення дозволу)
+    -- PERF-2: час «станом на» для STREAMVALUE і штампа входів; обчислювана, НЕ збережена (додавання — лише метадані).
+    AsOfTime      AS COALESCE([RowDate], [SourceTime]),
+    CONSTRAINT PK_CalcSubjectSourceRow PRIMARY KEY (CalcSubjectId, RowKey)
+);
+CREATE INDEX IX_CalcSubjectSourceRow_Period ON calc.CalcSubjectSourceRow (CalcSubjectId, PeriodKey);
+CREATE INDEX IX_CalcSubjectSourceRow_Range  ON calc.CalcSubjectSourceRow (CalcSubjectId, SourceTime);
+-- PERF-2: умова «AsOfTime < межа» шукається індексом, а штамп входів (хеш, час синку) береться з індексу без ValuesJson.
+-- Міграція створює його ONLINE, де редакція дозволяє (EngineEdition 3, 5, 8).
+CREATE INDEX IX_CalcSubjectSourceRow_AsOf   ON calc.CalcSubjectSourceRow (CalcSubjectId, AsOfTime)
+    INCLUDE (SourceTime, RowDate, ValuesHash, SyncedAt);
+```
+
+Запис — синк потоку (`CalcSubjectSyncStore.CommitSyncAsync`, PERF-4: короткі транзакції пакетами по 1000 рядків, водяний
+знак — останньою); видалення — лише з повної ID-звірки періоду проєкту (обрізаний чи невдалий перелік ID видалень не дає).
+⚠ Індекс на обчислюваній колонці: сеанс, що пише в таблицю, має `QUOTED_IDENTIFIER ON`, `ANSI_NULLS ON` (SqlClient — типово).
+
 ---
 
 <a id="rpt"></a>
@@ -3173,6 +3209,36 @@ CREATE INDEX IX_JobProgress_Document_State_UpdatedAt
     ON itg.JobProgress (DocumentId, State, UpdatedAt)
     INCLUDE (JobCode)
     WHERE DocumentId IS NOT NULL;
+GO
+
+-- Історія завершених запусків фонових задач — джерело статистики продуктивності (екран «Jobs», вкладка «Statistics»,
+-- GET /api/v1/jobs/statistics). Журнал itg.JobProgress тримає ОДИН рядок на JobId (планова задача Quartz перезаписує
+-- його щозапуску) і чистить завершене за 30 діб (успішну рутину — за добу), тому місячної статистики з нього не скласти.
+-- Рядок додається в мить, коли запуск, що ВИКОНУВАВСЯ (State = 'Running'), закривається як Succeeded / Failed /
+-- Cancelled: JobProgressStore.FinishAsync (дзеркало Quartz, той самий SaveChanges) і DbJobQueue (Complete / Fail /
+-- AcknowledgeCancel, та сама транзакція володіння). Закриті без виконання (скасовані в черзі, покинуті) сюди не йдуть.
+-- Лише додавання й чистка: рядки не оновлюються. Зберігання — Retention.TechnicalLogDays (типово 400 діб),
+-- AbandonedWorkSweeper.PurgeTechnicalLogsAsync. Зовнішніх ключів немає навмисно: історія переживає видалення
+-- документа чи користувача, назви підставляються під час читання.
+-- Міграція JST01JobRunHistory (зі стартовим наповненням із журналу).
+CREATE TABLE itg.JobRunHistory
+(
+    Id              bigint IDENTITY(1,1) NOT NULL,
+    JobId           nvarchar(100) NOT NULL,
+    JobCode         nvarchar(64)  NOT NULL,
+    [State]         nvarchar(32)  NOT NULL,   -- Succeeded | Failed | Cancelled
+    StartedAt       datetime2(3)  NOT NULL,
+    FinishedAt      datetime2(3)  NOT NULL,
+    CreatedAt       datetime2(3)  NULL,       -- перша постановка в чергу; NULL — планова задача (очікування не рахується)
+    Attempt         int           NULL,
+    CreatedByUserId int           NULL,
+    DocumentId      bigint        NULL,
+    TargetKey       nvarchar(200) NULL,
+    CONSTRAINT PK_JobRunHistory PRIMARY KEY NONCLUSTERED (Id)
+);
+GO
+-- Читання й чистка — завжди діапазоном часу завершення.
+CREATE CLUSTERED INDEX CIX_JobRunHistory_FinishedAt ON itg.JobRunHistory (FinishedAt, Id);
 GO
 
 -- ✎ D-582: відкладені постановки Quartz, що чекають старту (автоперерахунок після правки ~20 с, ланки джерел ~10 с).

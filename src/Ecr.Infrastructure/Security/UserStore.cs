@@ -1141,6 +1141,38 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
     /// <inheritdoc />
     /// <remarks>
+    /// ⛔ Один <c>UPDATE</c> з умовою у <c>WHERE</c> — як <see cref="TryReserveAttemptAsync"/>: пачка паралельних
+    /// запитів серіалізується на рядку, і «так» отримують не більше <c>ceiling − FailedAttempts</c> з них.
+    /// Рівність із доменним <c>User.TryReserveLockedAttempt</c> тримає <c>FailedAttemptAtomicTests</c>.
+    /// </remarks>
+    public async Task<bool> TryReserveLockedAttemptAsync(int userId, int ceiling, DateTime utcNow, CancellationToken ct)
+    {
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            command.CommandText = """
+                UPDATE sec.[User]
+                SET FailedAttempts = FailedAttempts + 1
+                WHERE Id = @id
+                  AND LockedUntil > @now
+                  AND FailedAttempts < @ceiling;
+                """;
+            Add(command, "@id", System.Data.DbType.Int32, userId);
+            Add(command, "@ceiling", System.Data.DbType.Int32, ceiling);
+            Add(command, "@now", System.Data.DbType.DateTime2, utcNow);
+
+            return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ Лічильник НЕ чіпається — його вже збільшило <see cref="TryReserveAttemptAsync"/>; тут лише блокування,
     /// коли бюджет вичерпано. <c>OUTPUT … INTO</c> — з тієї самої причини, що в
     /// <see cref="RegisterFailedAttemptAsync"/> (тригер на <c>sec.User</c>).

@@ -71,7 +71,7 @@ function mockFetch(otherFailure = false): void {
 
         return json(
           {
-            type: 'https://ecr.ncoc.kz/errors/ECR-SUB-4221',
+            type: 'https://ecr.example.com/errors/ECR-SUB-4221',
             title: 'Submission is blocked',
             status: 422,
             detail: 'The sheet has 1 validation warning(s). Review them and confirm to submit anyway.',

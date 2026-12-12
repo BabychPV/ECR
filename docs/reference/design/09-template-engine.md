@@ -362,7 +362,7 @@ Rule 5  Scope=Row     RowType=Item               Kind=SourceWindow
 
 ### Пароль прибирається
 
-`1qazxcde3` і вся механіка `frmPassword` зникають. Хто що може —
+`<redacted>` і вся механіка `frmPassword` зникають. Хто що може —
 визначає роль ([11-security-model.md](11-security-model.md)),
 а коли — правила періодів і стан `Period`.
 

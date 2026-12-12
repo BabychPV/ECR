@@ -1059,7 +1059,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     public Task<bool> CompleteAsync(JobClaimToken claim, CancellationToken ct)
         => OwnedActionAsync(
             "UPDATE itg.JobProgress SET [State] = 'Succeeded', [Percent] = 100, LeaseUntil = NULL, UpdatedAt = @shown",
-            claim, null, ct, ParkedOutcome.Restore);
+            claim, null, ct, ParkedOutcome.Restore, recordRun: true);
 
     /// <inheritdoc />
     public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct)
@@ -1080,7 +1080,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@errorCode", SqlDbType.VarChar, JobProgress.MaxErrorCodeLength).Value = Db(errorCode);
             },
             ct,
-            ParkedOutcome.Restore);
+            ParkedOutcome.Restore,
+            recordRun: true);
     }
 
     /// <inheritdoc />
@@ -1232,7 +1233,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     public Task<bool> AcknowledgeCancelAsync(JobClaimToken claim, CancellationToken ct)
         => OwnedActionAsync(
             "UPDATE itg.JobProgress SET [State] = 'Cancelled', LeaseUntil = NULL, UpdatedAt = @shown",
-            claim, null, ct, ParkedOutcome.Restore);
+            claim, null, ct, ParkedOutcome.Restore, recordRun: true);
 
     /// <inheritdoc />
     public bool SupportsContinuation => true;
@@ -1775,11 +1776,29 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         Restore = 2,
     }
 
+    /// <summary>
+    /// ✎ Статистика продуктивності: завершений запуск (щойно закритий цим пакетом рядок) — в історію
+    /// <c>itg.JobRunHistory</c>, тією самою транзакцією, що й перехід стану. Той самий набір полів, що пише
+    /// <c>JobProgressStore.FinishAsync</c> для дзеркал Quartz.
+    /// </summary>
+    private const string RecordRunSql =
+        """
+        INSERT INTO itg.JobRunHistory
+            (JobId, JobCode, [State], StartedAt, FinishedAt, CreatedAt, Attempt, CreatedByUserId, DocumentId, TargetKey)
+        SELECT JobId, JobCode, [State], StartedAt, UpdatedAt, CreatedAt, Attempt, CreatedByUserId, DocumentId, TargetKey
+        FROM itg.JobProgress WHERE JobId = @id;
+        """;
+
     private Task<bool> OwnedActionAsync(
         string update, JobClaimToken claim, Action<SqlParameterCollection>? bind, CancellationToken ct,
-        ParkedOutcome parked = ParkedOutcome.None)
+        ParkedOutcome parked = ParkedOutcome.None, bool recordRun = false)
     {
         ArgumentNullException.ThrowIfNull(claim);
+
+        if (recordRun && parked == ParkedOutcome.None)
+        {
+            throw new InvalidOperationException("Історія запусків пишеться лише в транзакційному пакеті (parked ≠ None).");
+        }
 
         if (parked == ParkedOutcome.None)
         {
@@ -1808,6 +1827,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             IF EXISTS (SELECT 1 FROM @owned)
             BEGIN
                 {RestoreParkedSql}
+                {(recordRun ? RecordRunSql : string.Empty)}
             END
             COMMIT TRANSACTION;
             SELECT COUNT(*) FROM @owned;

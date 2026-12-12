@@ -242,6 +242,17 @@ public interface IBackgroundJobScheduler
     /// </remarks>
     public bool IsValidCron(string expression, out string? error);
 
+    /// <summary>
+    /// SRC-5: найкоротший проміжок між сусідніми спрацюваннями cron-виразу (на вибірці найближчих спрацювань);
+    /// <c>null</c> — вираз невалідний або спрацьовує не більше одного разу.
+    /// </summary>
+    /// <param name="expression">Cron-вираз Quartz.</param>
+    /// <remarks>
+    /// ⚠ Член без типової реалізації навмисно: нова реалізація планувальника мусить відповісти сама, а не мовчки
+    /// «мінімуму немає» — на цьому стоїть нижня межа частоти розкладів, що ставлять роботу з зовнішніх джерел.
+    /// </remarks>
+    public TimeSpan? ShortestCronInterval(string expression);
+
     /// <summary>Скасовує задачу.</summary>
     public Task CancelAsync(string jobId, CancellationToken ct);
 

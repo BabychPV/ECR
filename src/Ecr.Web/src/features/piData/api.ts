@@ -1,6 +1,6 @@
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
-import { fileNameOf } from '@/features/audit/fileName';
+import { fileNameOf } from '@/shared/download/fileName';
 
 /*
  * D-463 «Дані з PI» і «Звідки це значення» — клієнт до
