@@ -2244,6 +2244,7 @@ public sealed partial class RecalculationJob(
             .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period && tableIds.Contains(i.TableDefId))
             .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
             .Distinct()
+            .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
             .Take(MaxSheetScopes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -2282,6 +2283,7 @@ public sealed partial class RecalculationJob(
                                 && (a.Status == Domain.Enums.DocumentStatus.Approved
                                     || a.Status == Domain.Enums.DocumentStatus.Submitted))
                     .Select(a => new { a.SheetDefId, a.SheetCopyId })
+                    .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
                     .Take(MaxSheetScopes)
                     .ToListAsync(ct)
                     .ConfigureAwait(false))

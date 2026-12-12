@@ -689,7 +689,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
         await world.RunRecalculationJobAsync(request);
 
-        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Equal("Vessel", await TextAsync(world.Doc, world.Doc.RowIds[0]));
         var correlation = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value);
         Assert.Equal(1, await AuditCountAsync(RecalculationSkips.AuditRecalculatedAfterInputClosed, correlation));
         Assert.True(await InputClosedMarkedAsync(world.Doc, world.Doc.SheetCode));
@@ -716,7 +716,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         await world.RunRecalculationJobAsync(new RecalculationRequest(
             world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
 
-        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Equal("Vessel", await TextAsync(world.Doc, world.Doc.RowIds[0]));
         Assert.Equal(0, await AuditCountAsync(
             RecalculationSkips.AuditRecalculatedAfterInputClosed,
             RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey.Value)));
