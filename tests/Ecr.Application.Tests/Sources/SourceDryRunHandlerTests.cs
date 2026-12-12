@@ -1,4 +1,5 @@
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -39,7 +40,7 @@ public sealed class SourceDryRunHandlerTests
     {
         _user.UserId.Returns(Actor);
         _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = Actor }.Permission("Integration.Manage").Build());
+            .Returns(new AccessBuilder { UserId = Actor }.Permission("Integration.Manage").Permission("Registry.View").Build());
         _adapter.Transport.Returns(ExternalTransport.PiSqlClient);
         _sources.FindSourceEntityAsync(EntityId, Arg.Any<CancellationToken>()).Returns(_ => _entity);
         _sources.FindDataSourceAsync(SourceId, Arg.Any<CancellationToken>()).Returns(Source());
@@ -170,6 +171,101 @@ public sealed class SourceDryRunHandlerTests
         Assert.Equal(SourceDryRunHandler.DefaultTimeZoneId, result.TimeZoneId);
         Assert.True(Assert.Single(result.Months).Truncated);
         Assert.Empty(result.Months[0].Unmatched); // словника не задано — незіставлені не рахуються
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Відмова_місяця_повертає_прочитані_а_решту_не_читає()
+    {
+        // ✎ огляд #1144 LOW-2: один місяць відмовив — прочитане не губиться, решта не навантажує PI.
+        var calls = 0;
+        _adapter.ReadEventsAsync(Arg.Any<SourceEventQuery>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (Interlocked.Increment(ref calls) == 2)
+            {
+                throw new BusinessRuleException(
+                    "ECR-INT-0422", "view gone", new Dictionary<string, object?> { ["messageKey"] = "err.ECR-INT-0422.viewMissing" });
+            }
+
+            return Task.FromResult(EventsOf(call.Arg<SourceEventQuery>().FromUtc));
+        });
+
+        var result = await Handler().HandleAsync(EntityId, new SourceDryRunRequest("2026-10", "2026-12"), default);
+
+        Assert.Equal(
+            [
+                ("2026-10", SourceDryRunHandler.StatusRead, (string?)null),
+                ("2026-11", SourceDryRunHandler.StatusFailed, "err.ECR-INT-0422.viewMissing"),
+                ("2026-12", SourceDryRunHandler.StatusNotRead, null),
+            ],
+            result.Months.Select(m => (m.Month, m.Status, m.MessageKey)));
+        Assert.Equal(1, result.Months[0].Events);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Межа_часу_всього_читання_решта_місяців_не_читається()
+    {
+        // ✎ огляд #1144 LOW-2: 12 місяців × межа місяця не тримають запит — після MaxTotalTime решта «notRead».
+        var time = new ManualTimeProvider();
+        var calls = 0;
+        _adapter.ReadEventsAsync(Arg.Any<SourceEventQuery>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                time.Advance(SourceDryRunHandler.MaxTotalTime - TimeSpan.FromSeconds(30));
+            }
+
+            return Task.FromResult(EventsOf(call.Arg<SourceEventQuery>().FromUtc));
+        });
+        var handler = new SourceDryRunHandler(
+            _sources, _store, [_adapter], new SourceCatalogPolicy(TimeSpan.FromMinutes(10)) { Time = time }, _access, _user);
+
+        var result = await handler.HandleAsync(EntityId, new SourceDryRunRequest("2026-01", "2026-12"), default);
+
+        Assert.Equal(12, result.Months.Count);
+        Assert.Equal(SourceDryRunHandler.StatusRead, result.Months[0].Status);
+        Assert.All(result.Months.Skip(1), m => Assert.Equal(SourceDryRunHandler.StatusNotRead, m.Status));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Без_Integration_Manage_403_до_читання()
+    {
+        // ✎ огляд #1144 LOW-1.
+        _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Actor }.Permission("Integration.View").Permission("Registry.View").Build());
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().HandleAsync(EntityId, new SourceDryRunRequest("2026-11", "2026-11"), default));
+
+        Assert.Equal("Integration.Manage", denied.Details!["permission"]);
+        Assert.Empty(_reads);
+        await _sources.DidNotReceiveWithAnyArgs().FindSourceEntityAsync(default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Невидимий_проєкт_як_відсутній_а_словник_без_Registry_View_403()
+    {
+        // ✎ огляд #1144 LOW-2: пояс проєкту — лише видимого; словник — лише з Registry.View.
+        _store.ProjectTimeZoneAsync(5, Arg.Any<CancellationToken>()).Returns("Asia/Atyrau");
+        var hidden = await Assert.ThrowsAsync<DomainException>(
+            () => Handler().HandleAsync(EntityId, new SourceDryRunRequest("2026-11", "2026-11", ProjectId: 5), default));
+        Assert.Equal(SourceDryRunHandler.InvalidKey, hidden.Details!["messageKey"]);
+        await _store.DidNotReceiveWithAnyArgs().ProjectTimeZoneAsync(default, default);
+
+        _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Actor }.Permission("Integration.Manage").Permission("Document.View").Build());
+        var result = await Handler().HandleAsync(EntityId, new SourceDryRunRequest("2026-11", "2026-11", ProjectId: 5), default);
+        Assert.Equal("Asia/Atyrau", result.TimeZoneId);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().HandleAsync(
+            EntityId, new SourceDryRunRequest("2026-11", "2026-11", Dimensions: [new("Flare", Flares)]), default));
+        await _store.DidNotReceiveWithAnyArgs().RegistryKeysAsync(default, default);
+        Assert.Single(_reads); // лише видимий проєкт дочитав
     }
 
     private SourceDryRunHandler Handler()

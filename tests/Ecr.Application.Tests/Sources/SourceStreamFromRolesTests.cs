@@ -99,6 +99,29 @@ public sealed class SourceStreamFromRolesTests
         await sources.DidNotReceiveWithAnyArgs().FindSourceEntityAsync(default, default);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("Calculation.ManageSourceBinding")] // лише право звʼязку — без Integration.Manage
+    [InlineData("Integration.View")]
+    public async Task Без_Integration_Manage_403_і_stream_config_і_add_input_до_читання(string only)
+    {
+        // ✎ огляд #1144 LOW-1.
+        var sources = Substitute.For<ICollectionStore>();
+        var access = Substitute.For<IAccessDecisionService>();
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(11);
+        access.BuildProfileAsync(11, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 11 }.Permission(only).Build());
+        var handler = new SourceStreamFromRolesHandler(sources, streams: null!, access, user);
+
+        var config = await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(31, default));
+        Assert.Equal("Integration.Manage", config.Details!["permission"]);
+        var input = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => handler.AddInputAsync(7, new AddCalcSubjectInputRequest(31), default));
+        Assert.Equal("Integration.Manage", input.Details!["permission"]);
+        await sources.DidNotReceiveWithAnyArgs().FindSourceEntityAsync(default, default);
+    }
+
     private static SourceEntity Entity(SourceReadMethod method, string? sql)
     {
         var entity = new SourceEntity(4, "FlareEventFull_Manual_V", RegistrySourceKind.External, SourceEntityKind.TemplateView);

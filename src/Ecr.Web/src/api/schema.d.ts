@@ -53466,8 +53466,17 @@ export interface components {
              * @description Подій.
              */
             events: number;
+            /** @description Ключ причини для `failed`; інакше `null`. */
+            messageKey?: null | string;
             /** @description `yyyy-MM`. */
             month: string;
+            /**
+             * @description ✎ огляд #1144 LOW-2: `read` — прочитано; `failed` — джерело відмовило чи не відповіло (причина —
+             *     MessageKey); `notRead` — не читалось (попередній місяць відмовив або вичерпано межу часу
+             *     TimeSpan SourceDryRunHandler.MaxTotalTime).
+             * @default read
+             */
+            status: string;
             /** @description Суми колонок ролі Value. */
             sums: components["schemas"]["SourceDryRunSumDto"][];
             /** @description Подій більше за стелю — показано неповно. */

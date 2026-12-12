@@ -35495,8 +35495,20 @@
             "format": "int32",
             "type": "integer"
           },
+          "messageKey": {
+            "description": "Ключ причини для `failed`; інакше `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "month": {
             "description": "`yyyy-MM`.",
+            "type": "string"
+          },
+          "status": {
+            "default": "read",
+            "description": "✎ огляд #1144 LOW-2: `read` — прочитано; `failed` — джерело відмовило чи не відповіло (причина —\nMessageKey); `notRead` — не читалось (попередній місяць відмовив або вичерпано межу часу\nTimeSpan SourceDryRunHandler.MaxTotalTime).",
             "type": "string"
           },
           "sums": {

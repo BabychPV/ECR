@@ -5,6 +5,8 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
@@ -45,8 +47,20 @@ public sealed record SourceDryRunDto(
 /// <param name="Truncated">Подій більше за стелю — показано неповно.</param>
 /// <param name="Sums">Суми колонок ролі Value.</param>
 /// <param name="Unmatched">Незіставлені значення колонок ролі Dimension (лише для колонок зі словником у запиті).</param>
+/// <param name="Status">
+/// ✎ огляд #1144 LOW-2: <c>read</c> — прочитано; <c>failed</c> — джерело відмовило чи не відповіло (причина —
+/// <paramref name="MessageKey"/>); <c>notRead</c> — не читалось (попередній місяць відмовив або вичерпано межу часу
+/// <see cref="SourceDryRunHandler.MaxTotalTime"/>).
+/// </param>
+/// <param name="MessageKey">Ключ причини для <c>failed</c>; інакше <c>null</c>.</param>
 public sealed record SourceDryRunMonthDto(
-    string Month, int Events, bool Truncated, IReadOnlyList<SourceDryRunSumDto> Sums, IReadOnlyList<SourceDryRunUnmatchedDto> Unmatched);
+    string Month,
+    int Events,
+    bool Truncated,
+    IReadOnlyList<SourceDryRunSumDto> Sums,
+    IReadOnlyList<SourceDryRunUnmatchedDto> Unmatched,
+    string Status = SourceDryRunHandler.StatusRead,
+    string? MessageKey = null);
 
 /// <summary>Сума колонки ролі Value за місяць.</summary>
 /// <param name="ColumnName">Колонка джерела.</param>
@@ -93,6 +107,24 @@ public sealed class SourceDryRunHandler(
     /// <summary>Типовий пояс, коли сутність не пов'язана з проєктом.</summary>
     public const string DefaultTimeZoneId = "Asia/Atyrau";
 
+    /// <summary>
+    /// ✎ огляд #1144 LOW-2: межа часу всього пробного читання — HTTP-запит не тримається 12 × межа місяця; що не встигло,
+    /// повертається зі статусом <see cref="StatusNotRead"/>, прочитане — лишається.
+    /// </summary>
+    public static readonly TimeSpan MaxTotalTime = TimeSpan.FromMinutes(3);
+
+    /// <summary>Місяць прочитано.</summary>
+    public const string StatusRead = "read";
+
+    /// <summary>Джерело відмовило чи не відповіло за місяць.</summary>
+    public const string StatusFailed = "failed";
+
+    /// <summary>Місяць не читався.</summary>
+    public const string StatusNotRead = "notRead";
+
+    /// <summary>Право бачити довідник (словник колонки Dimension).</summary>
+    public const string RegistryViewPermission = "Registry.View";
+
     /// <summary>Найменша межа очікування одного місяця.</summary>
     public static readonly TimeSpan MinMonthTimeout = TimeSpan.FromSeconds(60);
 
@@ -109,7 +141,7 @@ public sealed class SourceDryRunHandler(
     public async Task<SourceDryRunDto> HandleAsync(int sourceEntityId, SourceDryRunRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await PermissionCheck.RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct).ConfigureAwait(false);
 
         var months = Months(request.FromMonth, request.ToMonth);
         var entity = await sources.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
@@ -143,6 +175,14 @@ public sealed class SourceDryRunHandler(
         var adapter = adapters.FirstOrDefault(a => a.Transport == dataSource.Transport)
                       ?? throw Invalid(NoColumnsKey, $"Транспорт {dataSource.Transport} не читає подій.");
 
+        // ✎ огляд #1144 LOW-2: проєкт — лише видимий користувачу (чужий — та сама відповідь, що й відсутній: без оракула).
+        if (request.ProjectId is { } visible
+            && !PermissionCheck.IsGrantedIn(profile, ListProjectsHandler.Permission, visible)
+            && !PermissionCheck.IsGrantedIn(profile, ListProjectsHandler.ReportPermission, visible))
+        {
+            throw Invalid(InvalidKey, $"Проєкту {visible} немає.");
+        }
+
         var zoneId = request.ProjectId is { } projectId
             ? await store.ProjectTimeZoneAsync(projectId, ct).ConfigureAwait(false)
               ?? throw Invalid(InvalidKey, $"Проєкту {projectId} немає.")
@@ -152,6 +192,10 @@ public sealed class SourceDryRunHandler(
         var known = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var dimension in dimensions)
         {
+            // ✎ огляд #1144 LOW-2: словник — лише з правом Registry.View і без заборони на нього (як у довідниках).
+            await RegistryAccess.RequireAsync(
+                    access, currentUser, RegistryViewPermission, GrantLevel.Read, dimension.RegistryDefId, ct)
+                .ConfigureAwait(false);
             known[dimension.ColumnName] = new HashSet<string>(
                 (await store.RegistryKeysAsync(dimension.RegistryDefId, ct).ConfigureAwait(false)).Select(Normalize),
                 StringComparer.OrdinalIgnoreCase);
@@ -159,16 +203,36 @@ public sealed class SourceDryRunHandler(
 
         var timeout = policy.Timeout > MinMonthTimeout ? policy.Timeout : MinMonthTimeout;
         var watch = Stopwatch.StartNew();
+        var started = policy.Time.GetUtcNow();
         var result = new List<SourceDryRunMonthDto>(months.Count);
+        var stopped = false;
         foreach (var month in months)
         {
+            // ✎ огляд #1144 LOW-2: межа часу всього читання (місяць не починається, якщо лишилось менше за межу одного
+            // місяця); після відмови місяця решта не читається (не навантажувати PI, що відмовляє), прочитане повертається.
+            var remaining = MaxTotalTime - (policy.Time.GetUtcNow() - started);
+            if (stopped || remaining < MinMonthTimeout)
+            {
+                result.Add(Empty(month, StatusNotRead, null));
+                continue;
+            }
+
             var (fromUtc, toUtc) = MonthBounds(month, zone);
             var query = new SourceEventQuery(
                 dataSource.Id, entity.Id, entity.Code, fromUtc, toUtc, [], MaxEventsPerMonth, entity.Kind, roles);
-            var read = await SourceObjectCatalogHandler
-                .BoundedReadAsync(policy.Time, dataSource, timeout, t => adapter.ReadEventsAsync(query, t), ct)
-                .ConfigureAwait(false);
-            result.Add(Summarize(month, read, entity, known));
+            try
+            {
+                var read = await SourceObjectCatalogHandler
+                    .BoundedReadAsync(
+                        policy.Time, dataSource, remaining < timeout ? remaining : timeout, t => adapter.ReadEventsAsync(query, t), ct)
+                    .ConfigureAwait(false);
+                result.Add(Summarize(month, read, entity, known));
+            }
+            catch (EcrException failure) when (!ct.IsCancellationRequested)
+            {
+                result.Add(Empty(month, StatusFailed, failure.Details?.GetValueOrDefault("messageKey") as string ?? failure.ErrorCode));
+                stopped = true;
+            }
         }
 
         watch.Stop();
@@ -249,6 +313,9 @@ public sealed class SourceDryRunHandler(
         return new SourceDryRunMonthDto(
             month.ToString("yyyy-MM", CultureInfo.InvariantCulture), read.Events.Count, read.Truncated, sums, unmatched);
     }
+
+    private static SourceDryRunMonthDto Empty(DateOnly month, string status, string? messageKey)
+        => new(month.ToString("yyyy-MM", CultureInfo.InvariantCulture), 0, false, [], [], status, messageKey);
 
     private static SourceEventAttribute? Attribute(SourceEvent e, string column)
         => e.Attributes.FirstOrDefault(a => string.Equals(a.Name, column, StringComparison.OrdinalIgnoreCase));
