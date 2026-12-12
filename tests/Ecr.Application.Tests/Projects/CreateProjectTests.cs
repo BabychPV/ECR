@@ -190,22 +190,47 @@ public sealed class CreateProjectTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-1.8")]
-    public async Task Зміщення_вікна_нового_проєкту_як_у_системі_а_не_знімок_політики()
+    public async Task Річний_грейс_береться_з_обраної_політики_а_не_з_45_T6_37()
     {
-        // ✎ project-window (план 12.12, етап 2, §5.1): до M1 проєкт брав знімок `PeriodPolicy.YearGraceOffsetDays`
-        // (T6/#37). Тепер число політики ні на що не впливає: новий проєкт без явного значення успадковує системне
-        // типове (`Projects.WindowOffsetDays`) — NULL, а не 90 політики. Мутація: повернути `policy.YearGraceOffsetDays`
-        // у `CreateProjectHandler` — червоне.
+        // ⛔ T6/#37: дві політики з різним `YearGraceOffsetDays` мають давати проєктам РІЗНИЙ результат.
+        // ✎ project-window (FIX 12.12): доки клієнт показує «Year grace» політики, число політики, відмінне від
+        // системного типового, стає ВЛАСНИМ зміщенням проєкту — чинне 90, джерело «проєкт».
         _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
             .Returns(new PeriodPolicy(EcrCode.Create("LONG"), 0, 15, 60, yearGraceOffsetDays: 90));
 
+        var project = await CreatedProjectAsync();
+
+        Assert.Equal(90, project.WindowOffsetDays);
+        var window = ProjectWindowResolver.Instance.Resolve(ProjectWindowFacts.Of(project), 45);
+        Assert.Equal(90, window.OffsetDays);
+        Assert.Equal(ProjectWindowSource.Project, window.Source);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-1.8")]
+    public async Task Політика_з_числом_системного_типового_дає_проєкт_як_у_системі()
+    {
+        // ✎ project-window (FIX 12.12): 45 політики при типовому 45 — NULL, проєкт іде за системним налаштуванням.
+        // Мутація: завжди зберігати число політики власним — червоне.
+        _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
+            .Returns(new PeriodPolicy(EcrCode.Create("STD"), 0, 15, 45, yearGraceOffsetDays: 45));
+
+        var project = await CreatedProjectAsync();
+
+        Assert.Null(project.WindowOffsetDays);
+        var window = ProjectWindowResolver.Instance.Resolve(ProjectWindowFacts.Of(project), 45);
+        Assert.Equal(45, window.OffsetDays);
+        Assert.Equal(ProjectWindowSource.System, window.Source);
+    }
+
+    private async Task<Project> CreatedProjectAsync()
+    {
         await Create("Asia/Atyrau");
 
         var call = _periods.ReceivedCalls()
             .Single(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync));
-        var project = (Project)call.GetArguments()[0]!;
-
-        Assert.Null(project.WindowOffsetDays);
+        return (Project)call.GetArguments()[0]!;
     }
 
     [Fact]
