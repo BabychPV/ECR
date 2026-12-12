@@ -348,6 +348,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
 
+                    b.Property<DateTime>("AsOfTime")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2(3)")
+                        .HasComputedColumnSql("COALESCE([RowDate], [SourceTime])", false);
+
                     b.Property<string>("EventId")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -383,6 +388,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("CalcSubjectId", "RowKey")
                         .HasName("PK_CalcSubjectSourceRow");
+
+                    b.HasIndex("CalcSubjectId", "AsOfTime")
+                        .HasDatabaseName("IX_CalcSubjectSourceRow_AsOf");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CalcSubjectId", "AsOfTime"), new[] { "SourceTime", "RowDate", "ValuesHash", "SyncedAt" });
 
                     b.HasIndex("CalcSubjectId", "PeriodKey")
                         .HasDatabaseName("IX_CalcSubjectSourceRow_Period");

@@ -24,6 +24,17 @@ public sealed class CalcSubjectStore(
     /// <summary>✎ огляд #1111 №2: записи довідників — спільний кеш процесу (без DI — власний на екземпляр).</summary>
     private readonly CalcSubjectRegistryFactsCache _facts = factsCache ?? new CalcSubjectRegistryFactsCache();
 
+    // ✎ PERF-5: токени довідників, спільні в області проходу (ShareRegistryTokens); null — читаються щоразу.
+    private SharedTokens? _shared;
+
+    /// <inheritdoc />
+    public IDisposable ShareRegistryTokens()
+    {
+        var scope = new SharedTokens(this);
+        _shared = scope;
+        return scope;
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectInfo>> ListAsync(CancellationToken ct)
         => await Query().ToListAsync(ct).ConfigureAwait(false) is var rows ? [.. rows.Select(Info)] : [];
@@ -196,28 +207,63 @@ public sealed class CalcSubjectStore(
     }
 
     /// <inheritdoc />
-    public async Task<CalcSubjectApproveOutcome> ApproveAsync(
+    /// <remarks>
+    /// ✎ AZ-9 (аудит calc-perf): перевірка «склад змінився після прогону» — ТУТ, у транзакції погодження, під тим самим
+    /// блокуванням рядка періоду (<c>UPDLOCK, HOLDLOCK</c>), що й запис прогону (<see cref="CompleteRunAsync"/>). Доти служба
+    /// перевіряла штамп ДО виклику сховища: прогін, що завершився між перевіркою й погодженням (інший штамп періоду), чи правка
+    /// складу в цьому проміжку давали погоджені числа на старому складі. Тепер штамп періоду й поточний штамп входів порівнюються
+    /// поруч з оновленням; прогін чекає на погодження або погодження — на прогін.
+    /// ⚠ Правка довідника, закомічена в мілісекунди між обчисленням штампа й комітом погодження, не блокується (довідники не
+    /// беруться під замок на час погодження): її бачить прохід штампів і позначає «склад змінено після погодження» — як будь-яку
+    /// правку складу ПІСЛЯ погодження.
+    /// </remarks>
+    public Task<CalcSubjectApproveOutcome> ApproveAsync(
         int subjectId, int periodKey, int userId, DateTime utcNow, CancellationToken ct)
-    {
-        var approved = await db.CalcSubjectPeriods
-            .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey
-                        && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(p => p.Status, CalcSubjectPeriodStatus.Approved)
-                      .SetProperty(p => p.ApprovedAt, utcNow)
-                      .SetProperty(p => p.ApprovedByUserId, userId),
-                ct)
-            .ConfigureAwait(false);
-        if (approved == 1)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            return CalcSubjectApproveOutcome.Approved;
-        }
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var period = await db.CalcSubjectPeriods
+                .FromSql($"""
+                    SELECT * FROM calc.CalcSubjectPeriod WITH (UPDLOCK, HOLDLOCK)
+                     WHERE CalcSubjectId = {subjectId} AND PeriodKey = {periodKey}
+                    """)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            if (period?.Status == CalcSubjectPeriodStatus.Approved)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return CalcSubjectApproveOutcome.AlreadyApproved;
+            }
 
-        var existing = await FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false);
-        return existing?.Status == CalcSubjectPeriodStatus.Approved
-            ? CalcSubjectApproveOutcome.AlreadyApproved
-            : CalcSubjectApproveOutcome.NotCalculated;
-    }
+            if (period?.LastRunId is null)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return CalcSubjectApproveOutcome.NotCalculated;
+            }
+
+            // Той самий вердикт, що в службі й проході (CalcSubjectInputStamp.Compare): NULL чи старий формат — не «змінився».
+            var stamps = await CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false);
+            if (stamps.TryGetValue(periodKey, out var current)
+                && CalcSubjectInputStamp.Compare(period.CompositionStamp, current) == CalcSubjectStampVerdict.Stale)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return CalcSubjectApproveOutcome.CompositionStale;
+            }
+
+            var approved = await db.CalcSubjectPeriods
+                .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey
+                            && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null)
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(p => p.Status, CalcSubjectPeriodStatus.Approved)
+                          .SetProperty(p => p.ApprovedAt, utcNow)
+                          .SetProperty(p => p.ApprovedByUserId, userId),
+                    ct)
+                .ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return approved == 1 ? CalcSubjectApproveOutcome.Approved : CalcSubjectApproveOutcome.NotCalculated;
+        });
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(
@@ -379,9 +425,11 @@ public sealed class CalcSubjectStore(
             references = await (
                     from row in db.CalcSubjectSourceRows.AsNoTracking()
                     join stream in db.CalcSubjects.AsNoTracking() on row.CalcSubjectId equals stream.Id
-                    where streams.Contains(stream.Code) && stream.Id != subjectId && (row.RowDate ?? row.SourceTime) < until
+                    // ✎ PERF-2: AsOfTime = COALESCE(RowDate, SourceTime) — той самий вираз (штамп незмінний), шуканий і покритий
+                    // індексом IX_CalcSubjectSourceRow_AsOf: ValuesJson не читається.
+                    where streams.Contains(stream.Code) && stream.Id != subjectId && row.AsOfTime < until
                     select new CalcSubjectReferenceRowFact(
-                        stream.Code, row.RowKey, row.RowDate ?? row.SourceTime, row.SourceTime, row.ValuesHash, row.SyncedAt))
+                        stream.Code, row.RowKey, row.AsOfTime, row.SourceTime, row.ValuesHash, row.SyncedAt))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
         }
@@ -401,6 +449,19 @@ public sealed class CalcSubjectStore(
         }
 
         // ✎ огляд #1111 №2: токени — два агреговані запити; записи читаються лише для довідників, чий токен змінився.
+        // ✎ PERF-5: в області проходу — раз на прохід (усі довідники одразу), далі зі спільної області.
+        if (_shared is { } shared)
+        {
+            shared.Tokens ??= await ReadTokensAsync(null, ct).ConfigureAwait(false);
+            return await FactsByTokensAsync(registryIds, shared.Tokens, ct).ConfigureAwait(false);
+        }
+
+        return await FactsByTokensAsync(registryIds, await ReadTokensAsync(registryIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Токени довідників: <paramref name="registryIds"/> — лише ці; <c>null</c> — усі (область проходу).</summary>
+    private async Task<RegistryTokens> ReadTokensAsync(List<int>? registryIds, CancellationToken ct)
+    {
         var entriesToken = await db.Database
             .SqlQuery<TokenRow>($"""
                 SELECT 0 AS RegistryDefId, COUNT_BIG(*) AS Cnt,
@@ -409,19 +470,28 @@ public sealed class CalcSubjectStore(
                 """)
             .FirstAsync(ct)
             .ConfigureAwait(false);
-        var valueTokens = (await db.Database
-                .SqlQuery<TokenRow>($"""
-                    SELECT e.RegistryDefId AS RegistryDefId, COUNT_BIG(*) AS Cnt,
-                           SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks
-                      FROM dic.RegistryValue x
-                      JOIN dic.RegistryEntry e ON e.Id = x.RegistryEntryId
-                     GROUP BY e.RegistryDefId
-                    """)
-                .Where(t => registryIds.Contains(t.RegistryDefId))
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToDictionary(t => t.RegistryDefId);
+        var values = db.Database
+            .SqlQuery<TokenRow>($"""
+                SELECT e.RegistryDefId AS RegistryDefId, COUNT_BIG(*) AS Cnt,
+                       SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks
+                  FROM dic.RegistryValue x
+                  JOIN dic.RegistryEntry e ON e.Id = x.RegistryEntryId
+                 GROUP BY e.RegistryDefId
+                """);
+        if (registryIds is not null)
+        {
+            values = values.Where(t => registryIds.Contains(t.RegistryDefId));
+        }
 
+        var valueTokens = (await values.ToListAsync(ct).ConfigureAwait(false)).ToDictionary(t => t.RegistryDefId);
+        return new RegistryTokens(entriesToken, valueTokens);
+    }
+
+    /// <summary>Записи довідників за токенами: з кешу процесу, перечитуються лише довідники зі зміненим токеном.</summary>
+    private async Task<IReadOnlyList<CalcSubjectRegistryEntryFact>> FactsByTokensAsync(
+        List<int> registryIds, RegistryTokens read, CancellationToken ct)
+    {
+        var (entriesToken, valueTokens) = (read.Entries, read.Values);
         var tokens = registryIds.Distinct().ToDictionary(
             id => id,
             id => string.Create(
@@ -579,6 +649,23 @@ public sealed class CalcSubjectStore(
         public DateTime? ValueChanged { get; init; }
 
         public DateTime? KeyChanged { get; init; }
+    }
+
+    /// <summary>✎ PERF-5: прочитані токени — записів (усі довідники) і значень за довідником.</summary>
+    private sealed record RegistryTokens(TokenRow Entries, Dictionary<int, TokenRow> Values);
+
+    /// <summary>✎ PERF-5: область спільних токенів проходу; закриття повертає читання токенів щоразу.</summary>
+    private sealed class SharedTokens(CalcSubjectStore owner) : IDisposable
+    {
+        public RegistryTokens? Tokens { get; set; }
+
+        public void Dispose()
+        {
+            if (ReferenceEquals(owner._shared, this))
+            {
+                owner._shared = null;
+            }
+        }
     }
 
     /// <summary>Токен довідника: кількість рядків і сума моментів системної історії (мс).</summary>
