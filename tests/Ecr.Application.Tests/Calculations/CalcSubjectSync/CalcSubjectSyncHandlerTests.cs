@@ -466,11 +466,90 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(["E9"], writes.SelectMany(w => w.DeleteKeys));   // E1/E5 не змінені після знаку (дельта порожня) — лишаються за звіркою ID
         Assert.Empty(writes.SelectMany(w => w.Upserts));
         Assert.All(source.Calls, c => Assert.Equal((RunCalcSubjectHandler.QueryKeyPrefix + "STREAM_A", query), (c.QueryKey, c.Fallback)));
-        // ✎ integ-pi-sync-chunked: власний запит помісячно не ділиться — звірка й дельта цілим інтервалом проєкту.
-        Assert.Equal(2, source.Calls.Count);
+        // ✎ integ-pi-sync-own-query-months: межі запиту — лише «StartTime >= @PeriodStart AND < @PeriodEnd» у кожній гілці, тож
+        // звірка (за весь рік, без знаку) і дельта (до «зараз + доба», зі знаком) — помісячно.
+        Assert.Equal(24, source.Calls.Count);
+        Assert.Equal(new SyncInterval(Utc(2026, 1, 1, 0), Utc(2026, 2, 1, 0)), source.Interval(0));
+        Assert.Equal(SyncRange.Of(Project2026).ToUtc, source.Interval(11).ToUtc);
+        Assert.All(source.Calls.Take(12), c => Assert.Equal(CalcSubjectSyncHandler.NoWatermark, c.Parameters["Modified"]));
+        Assert.All(source.Calls.Skip(12), c => Assert.Equal(mark, c.Parameters["Modified"]));
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query-months (live b66): власний запит безпечної форми (UNION, межі лише на StartTime) — перший синк
+    /// читає помісячно, не одним запитом на весь діапазон; дельта бере місяць звірки, а не читає джерело вдруге (лише грудень,
+    /// обрізаний до «зараз + доба», — окремо). Подія на межі місяців лягає рівно в один шматок і в один запис.
+    /// </summary>
+    /// <remarks>Мутація: <c>splittable = ownQuery is null &amp;&amp; …</c> (як до правки) — один виклик на весь рік, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Власний_запит_безпечної_форми_читається_помісячно()
+    {
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Auto_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Manual_V WHERE EndTime IS NOT NULL AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+        var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = query });
+        source.Rows =
+        [
+            ["E1", Utc(2026, 2, 28, 23), null, 1m],
+            ["E2", Utc(2026, 3, 1, 0), null, 2m], // рівно на межі — березень
+        ];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.All(source.Calls, c => Assert.Equal(query, c.Fallback));
+        Assert.Equal(13, source.Calls.Count); // 12 місяців звірки + грудень дельти до «зараз + доба»
+        Assert.All(Enumerable.Range(0, 12), i => Assert.Equal(new SyncInterval(Utc(2026, i + 1, 1, 0), i == 11 ? Utc(2027, 1, 1, 0) : Utc(2026, i + 2, 1, 0)), source.Interval(i)));
+        Assert.Equal(new SyncInterval(Utc(2026, 12, 1, 0), Now + SyncChunks.FutureMargin), source.Interval(12));
+        Assert.Equal([("E1", 202602), ("E2", 202603)], writes.SelectMany(w => w.Upserts).Select(u => (u.RowKey, u.PeriodKey)));
+        Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query-months: власний запит з межею на іншій колонці часу (EndTime) помісячно не ділиться — подія,
+    /// що почалась у березні й скінчилась у квітні, загубилась би на межі; такий потік читається цілим інтервалом, як раніше.
+    /// </summary>
+    /// <remarks>Мутація: ділити будь-який власний запит — 13 викликів замість одного, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Власний_запит_з_межею_на_іншій_колонці_читається_цілим_інтервалом()
+    {
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Auto_V WHERE StartTime >= @PeriodStart AND EndTime < @PeriodEnd";
+        var (handler, _, source, _) = Create(subject: Subject with { SourceQuery = query });
+
+        await handler.SyncAsync(SubjectId, null, default);
+
         Assert.Equal(SyncRange.Of(Project2026), source.Interval(0));
-        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.Calls[0].Parameters["Modified"]);
-        Assert.Equal(mark, source.Calls[1].Parameters["Modified"]);
+        Assert.Single(source.Calls); // звірка без знаку — і дельта, тим самим прочитаним
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query-months (live b66: 3 спроби × 300 с і повтори задачі накопичували запити на AF): місяць, що не
+    /// вклався в тайм-аут шматка, читається ще РАЗ — і лише раз; далі синк невдалий винятком, якого фонова задача не повторює.
+    /// </summary>
+    /// <remarks>Мутації: без повтору — 1 спроба лютого; повтор у циклі — 3 спроби; виняток EcrException — тип червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Місяць_із_тайм_аутом_повторюється_рівно_один_раз()
+    {
+        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(150), TimeSpan.Zero));
+        var attempts = 0;
+        source.BeforeRead = (query, interval, ct) =>
+        {
+            if (query != IdText && interval.FromUtc.Month == 2)
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return Task.CompletedTask;
+        };
+        var writes = Capture(store);
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(2, Volatile.Read(ref attempts));
+        Assert.Single(writes); // січень записано, лютий — ні
     }
 
     /// <summary>✎ fx-calc-streams-live-ready (AC-2): результат запиту без колонки ID потоку — синк невдалий, нічого не видалено.</summary>
@@ -690,7 +769,7 @@ public sealed class CalcSubjectSyncHandlerTests
             }
         };
 
-        await Assert.ThrowsAsync<Ecr.Application.Errors.EcrException>(() => handler.SyncAsync(SubjectId, null, default));
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
 
         Assert.Equal(1, Volatile.Read(ref finished));
     }
@@ -705,7 +784,7 @@ public sealed class CalcSubjectSyncHandlerTests
         source.BeforeRead = (query, interval, ct) => query != IdText && interval.FromUtc.Month == 2 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         var writes = Capture(store);
 
-        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.EcrException>(() => handler.SyncAsync(SubjectId, null, default));
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
         Assert.Equal(Ecr.Domain.Errors.ErrorCodes.SourceUnavailable, error.ErrorCode);
 
         var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, SyncRange.Signature(SyncRange.Union([Project2026])));
