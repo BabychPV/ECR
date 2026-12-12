@@ -116,6 +116,29 @@ public sealed class ProjectWindowResolverTests
 
     [Theory]
     [Trait("Requirement", "project-window")]
+    [InlineData(null, 45, 45)]      // як у проєкті
+    [InlineData(10, 45, 10)]        // вужче — своє
+    [InlineData(0, 45, 0)]
+    [InlineData(45, 45, 45)]        // рівне — вікно проєкту
+    [InlineData(400, 45, 45)]       // ширше — не розширює (валідація відмовляє раніше; резолвер лише звужує)
+    [InlineData(30, null, 30)]      // проєкт успадковує системне 45
+    public void Вікно_шаблону_лише_звужує_вікно_проєкту(int? template, int? project, int expected)
+    {
+        var facts = Year2026(project);
+        var window = Resolver.ResolveTemplate(facts, systemDefaultOffsetDays: 45, template);
+        var projectWindow = Resolver.Resolve(facts, systemDefaultOffsetDays: 45);
+
+        Assert.Equal(expected, window.OffsetDays);
+        Assert.True(window.EndsAtUtc <= projectWindow.EndsAtUtc);
+        Assert.Equal(projectWindow.Source, window.Source);
+        if (template is null || template >= projectWindow.OffsetDays)
+        {
+            Assert.Equal(projectWindow, window);
+        }
+    }
+
+    [Theory]
+    [Trait("Requirement", "project-window")]
     [InlineData(null, 45)]
     [InlineData("", 45)]
     [InlineData("abc", 45)]

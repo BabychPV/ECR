@@ -91,7 +91,7 @@ public sealed class YearScopedTableRecalcSqlTests(SqlServerFixture sql)
         var w = await ArrangeAsync(novOpen: false);
         try
         {
-            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {w.Doc.ProjectId}; UPDATE cfg.Template SET YearEditWindow = 1 WHERE Id = {w.Doc.TemplateId};");
+            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {w.Doc.ProjectId}; UPDATE cfg.Template SET YearEditWindow = 1 WHERE Id = {w.Doc.TemplateId}; INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT {w.Doc.ProjectId}, {w.Doc.TemplateId}, {w.Doc.TemplateVersionId} WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate WHERE ProjectId = {w.Doc.ProjectId} AND TemplateId = {w.Doc.TemplateId}); UPDATE doc.ProjectTemplate SET RuleKind = 2 WHERE ProjectId = {w.Doc.ProjectId} AND TemplateId = {w.Doc.TemplateId};");
             await SetCellAsync(w, w.Input, Input, calculated: false);
             await SetCellAsync(w, w.Total, -1m, calculated: true);
 
@@ -104,7 +104,7 @@ public sealed class YearScopedTableRecalcSqlTests(SqlServerFixture sql)
         }
         finally
         {
-            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {w.Doc.ProjectId}; UPDATE cfg.Template SET YearEditWindow = 0 WHERE Id = {w.Doc.TemplateId};");
+            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {w.Doc.ProjectId}; UPDATE cfg.Template SET YearEditWindow = 0 WHERE Id = {w.Doc.TemplateId}; UPDATE doc.ProjectTemplate SET RuleKind = 0 WHERE ProjectId = {w.Doc.ProjectId} AND TemplateId = {w.Doc.TemplateId};");
             await CleanupAsync(w);
         }
     }

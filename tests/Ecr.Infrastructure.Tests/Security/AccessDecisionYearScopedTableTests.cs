@@ -122,7 +122,54 @@ public sealed class AccessDecisionYearScopedTableTests(SqlServerFixture sql) : I
         }
     }
 
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Вікно_шаблону_вужче_за_проєкт_закриває_річні_дані_раніше()
+    {
+        // ✎ project-window (етап 2): шаблон звужує вікно до 31.12 + 5 — 10.01.2027 уже поза ним, хоча вікно проєкту ще триває.
+        var w = await ArrangeAsync(window: true, novState: PeriodState.Closed, decState: PeriodState.Closed);
+        Assert.True((await DecideAsync(w, YearGrace)).IsAllowed);
+
+        await SetRuleAsync(w, ProjectTemplateRuleKind.WholeWindowYearData, windowOffsetDays: 5);
+
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, YearGrace)).Reason);
+        Assert.True((await DecideAsync(w, InYear)).IsAllowed);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Вікно_шаблону_ширше_за_проєкт_не_розширює()
+    {
+        // Валідація домену відмовляє ширшому (ProjectTemplate.SetRule); рядок, записаний повз неї, вікна проєкту не розширює.
+        var w = await ArrangeAsync(window: true, novState: PeriodState.Closed, decState: PeriodState.Closed);
+        await SetRuleAsync(w, ProjectTemplateRuleKind.WholeWindowYearData, windowOffsetDays: 400);
+
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, AfterWindow)).Reason);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Усе_вікно_всі_дані_відкриває_закритий_місяць_до_кінця_року()
+    {
+        // Звичайна (не річна) таблиця: закритий січень замикає за правилом «як у проєкті», «усе вікно — всі дані» — ні.
+        var w = await ArrangeAsync(window: false, novState: PeriodState.Open, yearLayout: false);
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, InYear)).Reason);
+
+        await SetRuleAsync(w, ProjectTemplateRuleKind.WholeWindowAll, windowOffsetDays: null);
+
+        Assert.True((await DecideAsync(w, InYear)).IsAllowed);
+        Assert.True((await DecideAsync(w, YearGrace)).IsAllowed);
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, AfterWindow)).Reason);
+    }
+
     // ─────────────────────────────── допоміжне ───────────────────────────────
+
+    private static async Task SetRuleAsync(World w, ProjectTemplateRuleKind kind, int? windowOffsetDays)
+    {
+        await using var db = w.Builder.CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.ProjectTemplate SET RuleKind = {(byte)kind}, WindowOffsetDays = {windowOffsetDays} WHERE ProjectId = {w.Doc.ProjectId} AND TemplateId = {w.Doc.TemplateId}");
+    }
 
     private sealed record World(TestDocumentBuilder Builder, TestDocument Doc, bool YearLayout);
 
@@ -167,6 +214,11 @@ public sealed class AccessDecisionYearScopedTableTests(SqlServerFixture sql) : I
             $"UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns}, WorkflowMode = {(byte)WorkflowMode.None} WHERE Id = {doc.TemplateVersionId}");
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE cfg.Template SET YearEditWindow = {window} WHERE Id = {doc.TemplateId}");
+
+        // ✎ project-window (етап 2): правило живе в doc.ProjectTemplate — як після ремонту 99-epilogue і PW01 (прапорець +
+        // місячний проєкт → 2). Будівник документа рядка шаблону проєкту не пише.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT {doc.ProjectId}, {doc.TemplateId}, {doc.TemplateVersionId} WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate WHERE ProjectId = {doc.ProjectId} AND TemplateId = {doc.TemplateId}); UPDATE doc.ProjectTemplate SET RuleKind = {(window ? 2 : 0)} WHERE ProjectId = {doc.ProjectId} AND TemplateId = {doc.TemplateId}");
 
         return new World(builder, doc, yearLayout);
     }
