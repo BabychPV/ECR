@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { Box, Stack, Tabs } from '@mantine/core';
+import { Box, Stack } from '@mantine/core';
 import { PageHeader, type PageHeaderProps } from '@/shared/ui/PageHeader';
 import { DetailDrawer, type DetailDrawerProps } from '@/shared/ui/DetailDrawer';
 import { StatStrip, type StatStripProps } from '@/shared/ui/StatStrip';
@@ -66,25 +66,12 @@ export interface ListPageProps {
   readonly children?: ReactNode;
 
   /**
-   * Вкладки під шапкою: перелік — одна з них, решта несуть власний вміст (напр. «Statistics» на екрані задач).
+   * Обгортка тіла переліку (показники, фільтри, таблиця) — напр. вкладки `ListTabs` на екрані задач.
    *
-   * ⚠ Немає пропа — немає й вкладок: розмітка сторінки без них лишається рівно такою, як була. Шухляда подробиць
-   * стоїть ПОЗА вкладками — рядок, відкритий з іншої вкладки (`?panel=`), показується так само.
+   * ⚠ Функція, а не готові вкладки: шаблон не імпортує `Tabs`, тож сторінки без вкладок не платять за них розміром
+   * свого маршруту (`D-132`). Шапка й шухляда подробиць лишаються ПОЗА обгорткою.
    */
-  readonly tabs?: ListPageTabs | undefined;
-}
-
-/** Вкладки сторінки-переліку. Вибрана вкладка — стан сторінки (зазвичай `?tab=` в адресі). */
-export interface ListPageTabs {
-  /** Вибрана вкладка. */
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-
-  /** Вкладка, що несе сам перелік (показники, фільтри, таблицю). */
-  readonly list: { readonly value: string; readonly label: string };
-
-  /** Інші вкладки; вміст невибраної не монтується. */
-  readonly others: readonly { readonly value: string; readonly label: string; readonly content: ReactNode }[];
+  readonly wrapList?: ((list: ReactNode) => ReactNode) | undefined;
 }
 
 /**
@@ -101,7 +88,7 @@ export function ListPage({
   table,
   detail,
   children,
-  tabs,
+  wrapList,
 }: ListPageProps): JSX.Element {
   const list = (
     <>
@@ -121,29 +108,7 @@ export function ListPage({
     <Stack gap="md" data-list-page="">
       <PageHeader {...header} />
 
-      {tabs === undefined ? (
-        list
-      ) : (
-        <Tabs value={tabs.value} onChange={(next) => next !== null && tabs.onChange(next)} keepMounted={false} data-list-tabs="">
-          <Tabs.List mb="md">
-            <Tabs.Tab value={tabs.list.value}>{tabs.list.label}</Tabs.Tab>
-            {tabs.others.map((tab) => (
-              <Tabs.Tab key={tab.value} value={tab.value}>
-                {tab.label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-
-          <Tabs.Panel value={tabs.list.value}>
-            <Stack gap="md">{list}</Stack>
-          </Tabs.Panel>
-          {tabs.others.map((tab) => (
-            <Tabs.Panel key={tab.value} value={tab.value}>
-              {tab.content}
-            </Tabs.Panel>
-          ))}
-        </Tabs>
-      )}
+      {wrapList === undefined ? list : wrapList(list)}
 
       {/*
        * ⛔ Шухляда — ОСТАННЯ в розмітці й закрита: `DetailDrawer` малює вміст

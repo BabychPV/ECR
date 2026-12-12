@@ -29,6 +29,7 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { FilterBar, FilterInline, type FilterOption } from '@/shared/ui/FilterBar';
 import { ListPage } from '@/shared/ui/ListPage';
+import { ListTabs } from '@/shared/ui/ListTabs';
 import type { StatItem, StatStripItems } from '@/shared/ui/StatStrip';
 import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -382,29 +383,34 @@ export function JobsPage(): JSX.Element {
           { label: t('jobs.findById'), onClick: () => setFinding(true) },
         ],
       }}
-      tabs={{
-        value: tab === StatisticsTab ? StatisticsTab : 'journal',
-        // ⚠ Параметри ІНШОЇ вкладки не переносяться: фільтри журналу нічого не значать для статистики, і навпаки —
-        // її період та сортування не мають «прилипнути» до журналу. `mine` спільний і лишається.
-        onChange: (next) =>
-          setParams(
-            next === StatisticsTab
-              ? { tab: StatisticsTab, q: null, type: null, state: null, since: null, project: null, parent: null, sort: null }
-              : { tab: null, period: null, at: null, group: null, gsort: null },
-          ),
-        list: { value: 'journal', label: t('jobs.tabJournal') },
-        others: [
-          {
-            value: StatisticsTab,
-            label: t('jobs.tabStatistics'),
-            content: (
-              <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
-                <JobStatisticsPanel />
-              </Suspense>
-            ),
-          },
-        ],
-      }}
+      wrapList={(list) => (
+        <ListTabs
+          value={tab === StatisticsTab ? StatisticsTab : 'journal'}
+          // ⚠ Параметри ІНШОЇ вкладки не переносяться: фільтри журналу нічого не значать для статистики, і навпаки —
+          // її період та сортування не мають «прилипнути» до журналу. `mine` спільний і лишається.
+          onChange={(next) =>
+            setParams(
+              next === StatisticsTab
+                ? { tab: StatisticsTab, q: null, type: null, state: null, since: null, project: null, parent: null, sort: null }
+                : { tab: null, period: null, at: null, group: null, gsort: null },
+            )
+          }
+          list={{ value: 'journal', label: t('jobs.tabJournal') }}
+          others={[
+            {
+              value: StatisticsTab,
+              label: t('jobs.tabStatistics'),
+              content: (
+                <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
+                  <JobStatisticsPanel />
+                </Suspense>
+              ),
+            },
+          ]}
+        >
+          {list}
+        </ListTabs>
+      )}
       stats={stats === undefined ? undefined : { label: t('jobs.statsLabel'), items: stats, active: state === 'Failed' && since !== FailedWindow ? null : state, onSelect: selectStat }}
       filters={
         <>

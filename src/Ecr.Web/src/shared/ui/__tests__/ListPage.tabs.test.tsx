@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { theme } from '@/shared/theme/theme';
 import { ListPage, type ListPageProps } from '@/shared/ui/ListPage';
+import { ListTabs } from '@/shared/ui/ListTabs';
 
 /**
  * Вкладки шаблону переліку: перша вкладка — сам перелік (смуга показників, фільтри, таблиця), решта — власний вміст
@@ -19,12 +20,16 @@ function show(value: string, onChange: (next: string) => void = () => undefined,
           header={{ title: 'Jobs' }}
           filters={<div data-testid="filters">filters</div>}
           table={<div data-testid="table">table</div>}
-          tabs={{
-            value,
-            onChange,
-            list: { value: 'journal', label: 'Journal' },
-            others: [{ value: 'stats', label: 'Statistics', content: <div data-testid="stats">stats</div> }],
-          }}
+          wrapList={(list) => (
+            <ListTabs
+              value={value}
+              onChange={onChange}
+              list={{ value: 'journal', label: 'Journal' }}
+              others={[{ value: 'stats', label: 'Statistics', content: <div data-testid="stats">stats</div> }]}
+            >
+              {list}
+            </ListTabs>
+          )}
           {...over}
         />
       </MemoryRouter>
