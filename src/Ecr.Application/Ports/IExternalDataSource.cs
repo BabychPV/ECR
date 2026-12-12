@@ -275,8 +275,16 @@ public sealed record SourceRoleRead(
     public string? ColumnOf(SourceColumnRole role)
         => Columns.FirstOrDefault(c => c.Role == role)?.ColumnName;
 
-    /// <summary>Чи читається дельтою: є межа і колонка часу зміни.</summary>
-    public bool IsDelta => ChangedSinceUtc is not null && ColumnOf(SourceColumnRole.ChangedAt) is not null;
+    /// <summary>
+    /// Чи читається дельтою: є межа і колонка часу зміни; власний запит — лише якщо він справді звужує за
+    /// <c>@Modified</c> (✎ огляд #1144 MED-2: запит без параметра читає все вікно — це повне читання, і зниклі визначаються).
+    /// </summary>
+    public bool IsDelta => ChangedSinceUtc is not null
+                           && ColumnOf(SourceColumnRole.ChangedAt) is not null
+                           && (Method != SourceReadMethod.Sql
+                               || (Sql is { } text
+                                   && Integration.SqlTextScanner.Parameters(text)
+                                       .Any(p => string.Equals(p.Name, "Modified", StringComparison.OrdinalIgnoreCase))));
 
     /// <summary>
     /// Читання за ролями сутності; <c>null</c> — сутність без способу чи колонок (наявні рядки, поведінка без змін).

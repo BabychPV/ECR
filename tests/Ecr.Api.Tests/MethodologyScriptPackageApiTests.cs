@@ -570,6 +570,63 @@ public sealed class MethodologyScriptPackageApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ AZ-8: назва й група з невидимими символами (U+202E, нульова ширина) — блокер пакета й 422 створення; звичайна назва
+    /// того самого пакета — як і раніше.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірки AZ-8 з <c>ImportMethodologyScriptPackageHandler</c> — дія «createMethodology», червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "AZ-8")]
+    public async Task Назва_й_група_з_невидимими_символами_блокують_імпорт_і_створення()
+    {
+        using var app = new EcrApiFactory(sql);
+        var editor = await SignInAsync(app, Editor).ConfigureAwait(true);
+
+        var source = await CreateAsync(editor, "const k = 5;", kind: 2).ConfigureAwait(true);
+        var package = await ExportAsync(editor, source.VersionId).ConfigureAwait(true);
+        var code = NewCode();
+        var item = ItemOf(package, source.Code);
+        item["code"] = code;
+        item["name"]!["en"] = "Flare\u202Egnirts";
+        item["group"] = "PKG\u200B";
+
+        using (var plan = await JsonAsync(await ImportAsync(editor, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK).ConfigureAwait(true))
+        {
+            var blocked = ReportItem(plan.RootElement, code);
+            Assert.Equal("blocked", blocked.GetProperty("action").GetString());
+            Assert.Equal(
+                ["groupInvalidCharacters", "nameInvalidCharacters"],
+                blocked.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("code").GetString()).Order(StringComparer.Ordinal));
+        }
+
+        using (var badName = await JsonAsync(
+                   await PostAsync(editor, "/api/v1/methodologies", new
+                   {
+                       code = NewCode(),
+                       nameL10n = new Dictionary<string, string> { ["en"] = "Fla\u200Bre" },
+                       kind = 0,
+                   }).ConfigureAwait(true),
+                   HttpStatusCode.UnprocessableEntity).ConfigureAwait(true))
+        {
+            Assert.Equal("err.ECR-CALC-0422.methodologyNameInvalidCharacters", badName.RootElement.GetProperty("messageKey").GetString());
+        }
+
+        using (var badGroup = await JsonAsync(
+                   await PostAsync(editor, "/api/v1/methodologies", new
+                   {
+                       code = NewCode(),
+                       nameL10n = new Dictionary<string, string> { ["en"] = "Flare" },
+                       kind = 0,
+                       group = "G\u2066x\u2069",
+                   }).ConfigureAwait(true),
+                   HttpStatusCode.UnprocessableEntity).ConfigureAwait(true))
+        {
+            Assert.Equal("err.ECR-CALC-0422.methodologyGroupInvalidCharacters", badGroup.RootElement.GetProperty("messageKey").GetString());
+        }
+    }
+
     private async Task<int> CountEventsAsync(string eventType, string code)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);

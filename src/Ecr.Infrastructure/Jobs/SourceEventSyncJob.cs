@@ -278,7 +278,7 @@ public sealed partial class SourceEventSyncJob(
             await SyncMapAsync(map, own, sibling, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct).ConfigureAwait(false);
         }
 
-        await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, ct).ConfigureAwait(false);
+        await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)
         {
@@ -458,8 +458,9 @@ public sealed partial class SourceEventSyncJob(
     {
         if (roles is not null)
         {
-            // ✎ integ-pi-source-wizard lane 3: атрибути визначають ролі (обрані колонки), а не поля мапінгів.
-            return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, [], EntityKind: entity.Kind, Roles: roles);
+            // ✎ integ-pi-source-wizard lane 3: атрибути — з ролей (обрані колонки) І з полів/звуження мапінгів (огляд #1144
+            // MED-1: без них наявні SourceEventMap тихо отримували «невідомо»); адаптер читає обидва набори.
+            return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind, Roles: roles);
         }
 
         if (entity.KeyAttribute is { } key
@@ -479,22 +480,28 @@ public sealed partial class SourceEventSyncJob(
     internal static string? KeyAttributeOf(SourceEntity entity, SourceRoleRead? roles)
         => roles?.Method is SourceReadMethod.View or SourceReadMethod.Sql ? null : entity.KeyAttribute;
 
+    /// <summary>Запас на розбіжність годинників PI і ECR: межа дельти — момент повного читання мінус запас.</summary>
+    internal static readonly TimeSpan FullReadClockMargin = TimeSpan.FromHours(1);
+
     /// <summary>
-    /// ✎ integ-pi-source-wizard lane 3: нова межа дельти — найпізніший час зміни прочитаних подій, лише коли читання
-    /// повне за стелею (обрізане за <c>Start</c> могло не дочитати раніше змінених) і без відмови; <c>null</c> — не рухати.
+    /// ✎ integ-pi-source-wizard lane 3 (огляд #1144 MED-2): нова межа дельти — момент початку УСПІШНОГО ПОВНОГО читання
+    /// мінус <see cref="FullReadClockMargin"/>: усе, змінене раніше, це читання бачило. Лише коли читання не дельта, повне
+    /// за стелею й гортанням, без відмови і з визначеними зниклими (<paramref name="read"/> — власний результат із
+    /// позначками братніх шаблонів і ключів); <c>null</c> — не рухати (наступний плановий прогін теж читає повністю).
     /// </summary>
-    internal static DateTime? NextWatermark(SourceRoleRead? roles, SourceEventResult read, bool pagingTruncated)
+    internal static DateTime? NextWatermark(SourceRoleRead? roles, SourceEventResult read, bool pagingTruncated, DateTime readStartedUtc)
         => roles?.ColumnOf(SourceColumnRole.ChangedAt) is not null
+           && !roles.IsDelta
            && !read.Truncated && !pagingTruncated && read.ErrorCode is null
-           && read.Events.Select(e => e.ModifiedUtc).Max() is { } max
-            ? max
+            ? readStartedUtc - FullReadClockMargin
             : null;
 
     /// <summary>Просуває межу дельти в розкладі сутності (<see cref="NextWatermark"/>); розкладу немає — нічого.</summary>
     private async Task AdvanceWatermarkAsync(
-        int sourceEntityId, SourceRoleRead? roles, SourceEventResult read, EventsTruncation? truncated, CancellationToken ct)
+        int sourceEntityId, SourceRoleRead? roles, SourceEventResult read, EventsTruncation? truncated, DateTime readStartedUtc,
+        CancellationToken ct)
     {
-        if (NextWatermark(roles, read, truncated is not null) is not { } mark)
+        if (NextWatermark(roles, read, truncated is not null, readStartedUtc) is not { } mark)
         {
             return;
         }

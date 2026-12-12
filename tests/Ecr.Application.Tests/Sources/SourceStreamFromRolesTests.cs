@@ -1,9 +1,14 @@
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Application.Tests.Sources;
@@ -75,6 +80,46 @@ public sealed class SourceStreamFromRolesTests
         Assert.Same(current.Projects, applied.Projects);
         // Вхідні колонки — з ролей; вихідні лишаються.
         Assert.Equal(["EndTime", "Flare", "Volume", "Reason", "CO2"], applied.ViewColumns.Select(c => c.SourceName));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Add_input_без_права_звʼязку_джерела_403_до_читання()
+    {
+        var sources = Substitute.For<ICollectionStore>();
+        var access = Substitute.For<IAccessDecisionService>();
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(11);
+        access.BuildProfileAsync(11, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 11 }.Permission("Integration.Manage").Build());
+        var handler = new SourceStreamFromRolesHandler(sources, streams: null!, access, user);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(
+            () => handler.AddInputAsync(7, new AddCalcSubjectInputRequest(31), default));
+        await sources.DidNotReceiveWithAnyArgs().FindSourceEntityAsync(default, default);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("Calculation.ManageSourceBinding")] // лише право звʼязку — без Integration.Manage
+    [InlineData("Integration.View")]
+    public async Task Без_Integration_Manage_403_і_stream_config_і_add_input_до_читання(string only)
+    {
+        // ✎ огляд #1144 LOW-1.
+        var sources = Substitute.For<ICollectionStore>();
+        var access = Substitute.For<IAccessDecisionService>();
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(11);
+        access.BuildProfileAsync(11, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 11 }.Permission(only).Build());
+        var handler = new SourceStreamFromRolesHandler(sources, streams: null!, access, user);
+
+        var config = await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(31, default));
+        Assert.Equal("Integration.Manage", config.Details!["permission"]);
+        var input = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => handler.AddInputAsync(7, new AddCalcSubjectInputRequest(31), default));
+        Assert.Equal("Integration.Manage", input.Details!["permission"]);
+        await sources.DidNotReceiveWithAnyArgs().FindSourceEntityAsync(default, default);
     }
 
     private static SourceEntity Entity(SourceReadMethod method, string? sql)

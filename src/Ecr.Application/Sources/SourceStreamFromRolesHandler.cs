@@ -44,8 +44,8 @@ public sealed record AddCalcSubjectInputRequest(int SourceEntityId);
 /// <remarks>
 /// Нічого не вигадує поза ролями: методологія, проєкти, правила й розклад потоку лишаються такими, як їх задано на сторінці
 /// потоку. Запис іде наявним шляхом (<see cref="CalcSubjectStreamService.UpdateAsync"/>) — з тією самою перевіркою колонок
-/// на перших рядках вʼюхи; тіньовий режим і перемикання потоку не чіпаються. Права: читання ролей і запис —
-/// <c>Integration.Manage</c>.
+/// на перших рядках вʼюхи; тіньовий режим і перемикання потоку не чіпаються. Права: читання ролей — <c>Integration.Manage</c>;
+/// запис — <c>Integration.Manage</c> і <c>Calculation.ManageSourceBinding</c>.
 /// </remarks>
 public sealed class SourceStreamFromRolesHandler(
     ICollectionStore sources,
@@ -73,6 +73,8 @@ public sealed class SourceStreamFromRolesHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
         await PermissionCheck.RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct).ConfigureAwait(false);
+        // ⛔ Створення/зміна потоку — Integration.Manage І Calculation.ManageSourceBinding (#1137 SRC-4; там же — у UpdateAsync).
+        await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectStreamService.SourceBindingPermission, ct).ConfigureAwait(false);
 
         var roles = FromRoles(await FindAsync(request.SourceEntityId, ct).ConfigureAwait(false));
         var current = await streams.GetAsync(calcSubjectId, ct).ConfigureAwait(false);

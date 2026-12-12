@@ -88,6 +88,12 @@ public sealed class CreateMethodologyHandler(
                 });
         }
 
+        // ✎ AZ-8: назва кожною мовою — без невидимих символів, як у перейменуванні (група — у SetGroup).
+        foreach (var value in name.Values)
+        {
+            Methodology.RequireVisibleName(value);
+        }
+
         var methodology = new Methodology(
             methodologyCode,
             new LocalizedText(new Dictionary<string, string>(name, StringComparer.OrdinalIgnoreCase)));

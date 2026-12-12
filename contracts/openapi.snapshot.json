@@ -35502,8 +35502,20 @@
             "format": "int32",
             "type": "integer"
           },
+          "messageKey": {
+            "description": "Ключ причини для `failed`; інакше `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "month": {
             "description": "`yyyy-MM`.",
+            "type": "string"
+          },
+          "status": {
+            "default": "read",
+            "description": "✎ огляд #1144 LOW-2: `read` — прочитано; `failed` — джерело відмовило чи не відповіло (причина —\nMessageKey); `notRead` — не читалось (попередній місяць відмовив або вичерпано межу часу\nTimeSpan SourceDryRunHandler.MaxTotalTime).",
             "type": "string"
           },
           "sums": {
@@ -46947,6 +46959,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           }
         },
         "summary": "✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з\n`rpt.v_FlaringResults`.",
