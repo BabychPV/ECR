@@ -57,6 +57,8 @@ function mockFetch(isCurrent: boolean): ReturnType<typeof vi.fn> {
         policy: {},
         periods: [
           { id: 5, periodKey: ProjectCurrent, state: 'Open', isCurrent, year: 2015, sequence: 3, startsAt: '2015-03-01T00:00:00Z', endsAt: '2015-04-01T00:00:00Z', graceEndsAt: null, reopenedUntil: null },
+          // Період із посилання тесту «рішення людини» - у календарі проєкту (інакше його веде на найближчий, PERIODNAV).
+          { id: 6, periodKey: 202001, state: 'Open', isCurrent: false, year: 2020, sequence: 1, startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z', graceEndsAt: null, reopenedUntil: null },
         ],
       });
     }
