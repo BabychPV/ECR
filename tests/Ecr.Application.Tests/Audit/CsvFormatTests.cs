@@ -13,7 +13,7 @@ public sealed class CsvFormatTests
     [InlineData("+1", "'+1")]
     [InlineData("-1", "'-1")]
     [InlineData("@SUM(A1)", "'@SUM(A1)")]
-    [InlineData("\tx", "'\tx")]
+    [InlineData("\tx", "\"'\tx\"")]
     [InlineData("\rx", "\"'\rx\"")]
     [InlineData("a=b", "a=b")]
     public void Значення_що_починається_з_формули_стає_текстом(string raw, string expected)
@@ -28,6 +28,30 @@ public sealed class CsvFormatTests
     [InlineData("plain", "plain")]
     [InlineData(null, "")]
     public void Кома_лапки_й_переноси_беруться_в_лапки(string? raw, string expected)
+        => Assert.Equal(expected, CsvFormat.Field(raw));
+
+    /// <summary>
+    /// CNT-2 (аудит 2026-12): у ru/uk/kk-Excel роздільник списку — <c>;</c>, і CSV із комами він ділить за <c>;</c>
+    /// БУДЬ-ДЕ в рядку, не зважаючи на лапки RFC (лапка посеред поля — літерал). Шматок після <c>;</c> (TAB, переносу)
+    /// — початок нової комірки, і формула в ньому виконувалась. Тепер тригер після такого роздільника (через пробіли,
+    /// лапки й апострофи) теж дістає <c>'</c>, а поле з <c>;</c> чи TAB береться в лапки.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "CNT-2")]
+    [InlineData("x;=1+1", "\"x;'=1+1\"")]
+    [InlineData("a\t=1", "\"a\t'=1\"")]
+    [InlineData("l1\n=1", "\"l1\n'=1\"")]
+    [InlineData("l1\r\n@SUM(A1)", "\"l1\r\n'@SUM(A1)\"")]
+    [InlineData("x; -1", "\"x;' -1\"")]
+    [InlineData("x;\"=1\"", "\"x;'\"\"=1\"\"\"")]
+    [InlineData("x;;+1", "\"x;;'+1\"")]
+    [InlineData("a;b", "\"a;b\"")]
+    [InlineData("a\tb", "\"a\tb\"")]
+    [InlineData("x;'abc", "\"x;'abc\"")]
+    [InlineData(" =1", "' =1")]
+    [InlineData("'=1", "''=1")]
+    [InlineData("it's", "it's")]
+    public void Тригер_після_крапки_з_комою_TAB_і_переносу_теж_стає_текстом(string raw, string expected)
         => Assert.Equal(expected, CsvFormat.Field(raw));
 
     [Fact]

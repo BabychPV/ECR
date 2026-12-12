@@ -642,6 +642,21 @@ public sealed class RestartJobHandler(
                 });
         }
 
+        // ⛔ Аудит BL-4: перерахунок «з затвердженими» (B80 N5, `IncludeApproved` у payload) повтор виконує від імені й
+        // з причиною ПЕРШОГО автора, а під час виконання право не перевіряється — тож `Calculation.RecalculateApprovedDependents`
+        // потрібне від того, хто повторює. Payload невідомий — закрито (те саме право).
+        if (await RepeatsApprovedOverrideAsync(jobId, ct).ConfigureAwait(false)
+            && !PermissionCheck.IsGranted(profile, Workflow.SourceImpactCheck.RecalculateApprovedPermission))
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403", $"Потрібне право {Workflow.SourceImpactCheck.RecalculateApprovedPermission}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-AUTH-0403.permission",
+                    ["permission"] = Workflow.SourceImpactCheck.RecalculateApprovedPermission,
+                });
+        }
+
         if (!string.Equals(status.State, "Failed", StringComparison.Ordinal))
         {
             throw new BusinessRuleException(
@@ -705,6 +720,57 @@ public sealed class RestartJobHandler(
         return code == nameof(IConsistencyCheckJob)
             ? Consistency.RunConsistencyCheckHandler.Permission
             : null;
+    }
+
+    /// <summary>
+    /// ✎ Аудит BL-4: чи повтор задачі — перерахунок «з затвердженими» (перекриття адміністратора, B80 N5): ціль
+    /// <c>…-dependents-approved</c> або <c>includeApproved: true</c> у payload. Лише для задач перерахунку; payload такої
+    /// задачі невідомий чи нечитабельний — <c>true</c> (закрито).
+    /// </summary>
+    /// <param name="jobId">Ідентифікатор задачі.</param>
+    /// <param name="ct">Скасування.</param>
+    private async Task<bool> RepeatsApprovedOverrideAsync(string jobId, CancellationToken ct)
+    {
+        var code = JobCodeOf(jobId);
+        if (code is not (nameof(IRecalculationJob) or nameof(IRegistryImpactRecalculationJob)))
+        {
+            return false;
+        }
+
+        if (jobId.Contains(Calculations.CalculationTrigger.DependentsApprovedSuffix, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var payload = await jobs.GetPayloadJsonAsync(jobId, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return true;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return true;
+            }
+
+            // ⚠ Без урахування регістру: payload пишуть і camelCase (Web), і як є (анонімні об'єкти постановки).
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "includeApproved", StringComparison.OrdinalIgnoreCase))
+                {
+                    return property.Value.ValueKind != JsonValueKind.False;
+                }
+            }
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Тип задачі — до першого <c>-</c> або <c>~</c>.</summary>

@@ -1649,6 +1649,18 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         }
     }
 
+    /// <inheritdoc />
+    public Task<string?> FindPayloadAsync(string jobId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        return RunAsync(
+            "SELECT Payload FROM itg.JobProgress WHERE JobId = @id AND Lane IS NOT NULL;",
+            p => p.Add("@id", SqlDbType.NVarChar, 100).Value = jobId,
+            async r => await r.ReadAsync(ct).ConfigureAwait(false) && !r.IsDBNull(0) ? r.GetString(0) : null,
+            ct);
+    }
+
     /// <summary>
     /// Задача, що вже виконує роботу цілі <paramref name="jobId"/> (L2-11): <c>Queued</c> спершу,
     /// інакше <c>Running</c> — та, що чекала, могла встигнути стартувати між відмовою перезапуску й читанням.

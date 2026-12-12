@@ -52,6 +52,18 @@ public interface ISourceDocumentValues
     public Task<IReadOnlyList<SourceApprovedPart>> ApprovedPartsAsync(int projectId, string templateCode, int year, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<SourceApprovedPart>>([]);
 
+    /// <summary>
+    /// ✎ AZ-1: документи шаблону <paramref name="templateCode"/> проєкту з екземплярами оригіналу за рік — надмножина
+    /// документа, який вибере <see cref="GetAsync"/>; для перевірки доступу читача ДО читання значень (перегляд скрипта).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateCode">Шаблон-джерело.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Документи; <c>null</c> — читач їх назвати не вміє (викликач відмовляє, а не пропускає).</returns>
+    public Task<IReadOnlyList<long>?> SourceDocumentIdsAsync(int projectId, string templateCode, int year, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<long>?>(null);
+
     /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct);

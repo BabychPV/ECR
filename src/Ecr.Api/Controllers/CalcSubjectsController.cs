@@ -2,6 +2,7 @@ using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
@@ -17,8 +18,28 @@ namespace Ecr.Api.Controllers;
 [Route("api/v1/calc-subjects")]
 [Authorize]
 public sealed class CalcSubjectsController(
-    CalcSubjectService service, ExportCalcSubjectResultsHandler export, CalcSubjectStreamService streams) : ControllerBase
+    CalcSubjectService service,
+    ExportCalcSubjectResultsHandler export,
+    CalcSubjectStreamService streams,
+    Ecr.Application.Sources.SourceStreamFromRolesHandler inputs) : ControllerBase
 {
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
+    /// ID події, ключ, діапазон, дата, водяний знак і колонки вигляду <c>Input</c> — з ролей; решта конфігурації без змін).
+    /// Право <c>Integration.Manage</c>; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
+    /// </summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="body">Сутність збору.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/inputs")]
+    [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> AddInput(
+        int id, [FromBody] Ecr.Application.Sources.AddCalcSubjectInputRequest body, CancellationToken ct)
+        => Ok(await inputs.AddInputAsync(id, body, ct).ConfigureAwait(false));
+
     /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>; текст запиту — лише з <c>Integration.View</c>/<c>Integration.Manage</c>, SRC-4).</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -156,12 +177,15 @@ public sealed class CalcSubjectsController(
     /// <param name="subjectId">Суб'єкт; без нього — усі.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("export")]
+    // ✎ AZ-7: книга до 200 000 рядків на запит синхронно — той самий кошик 6/хв на користувача, що й інші вивантаження (PT-6).
+    [EnableRateLimiting(Security.DocumentExportRateLimitPolicy.PolicyName)]
     // ⚠ Відповідь — ФАЙЛ, а не JSON.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportCalcSubjectResultsHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Export([FromQuery] int periodKey, [FromQuery] int? subjectId, CancellationToken ct)
     {
         var file = await export.HandleAsync(periodKey, subjectId, ct).ConfigureAwait(false);

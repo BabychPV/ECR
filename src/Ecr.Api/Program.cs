@@ -85,6 +85,10 @@ builder.Services.AddPiAfAdapters(
         AllowedDsns = Ecr.Infrastructure.Integration.EndpointNetwork.List(
             builder.Configuration, Ecr.Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDsnsKey),
     });
+// ✎ integ-pi-sync-chunked: синк потоку читає джерело помісячно — тайм-аут місяця і пауза між місяцями.
+builder.Services.AddSingleton(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.From(
+    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkTimeoutSecondsKey),
+    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkPauseMillisecondsKey)));
 // ⚠ Окремим викликом, а не всередині AddPiAfAdapters: SQL-джерело (FLERT,
 // ФВ-11.8) — не PI, і зібрати їх в одну реєстрацію означало б повторити в
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало
@@ -335,27 +339,6 @@ await app.RunEcrStartupSequenceAsync();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<CorrelationIdMiddleware>();
 
-// ✎ perf-doc93: лічильник запитів /api/ для прогріву після старту — він чекає, поки запити користувачів виконуються.
-app.Use(async (context, next) =>
-{
-    if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
-    {
-        await next(context).ConfigureAwait(false);
-        return;
-    }
-
-    var activity = context.RequestServices.GetRequiredService<Ecr.Infrastructure.Jobs.UserRequestActivity>();
-    activity.Enter();
-    try
-    {
-        await next(context).ConfigureAwait(false);
-    }
-    finally
-    {
-        activity.Exit();
-    }
-});
-
 // ⚠ Заголовки безпеки (`S-22`) — ВСЕРЕДИНІ обробника помилок, і це не суперечить
 // «заголовки в кожній відповіді»: middleware ставить їх через `OnStarting`, який
 // виконується після `Response.Clear()` обробника помилок. Пояснення — у файлі.
@@ -414,6 +397,31 @@ var staticFileOptions = new StaticFileOptions
 app.UseStaticFiles(staticFileOptions);
 
 app.UseAuthentication();
+
+// ✎ perf-doc93: лічильник запитів /api/ для прогріву після старту — він чекає, поки запити користувачів виконуються.
+// ✎ AZ-6: рахуються лише АВТЕНТИФІКОВАНІ запити (тому — після UseAuthentication): анонімний потік на /api/ інакше тримав
+// прогрів в очікуванні без жодного входу (кожен 401 — теж «запит користувача»).
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated != true
+        || !context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+    {
+        await next(context).ConfigureAwait(false);
+        return;
+    }
+
+    var activity = context.RequestServices.GetRequiredService<Ecr.Infrastructure.Jobs.UserRequestActivity>();
+    activity.Enter();
+    try
+    {
+        await next(context).ConfigureAwait(false);
+    }
+    finally
+    {
+        activity.Exit();
+    }
+});
+
 app.UseMiddleware<Ecr.Api.Security.CsrfOriginMiddleware>(); // L1-04: небезпечний запит з чужого сайту — 403, до будь-якого обробника
 app.UseMiddleware<Ecr.Api.Security.SessionUserMiddleware>(); // AN-108 / S2-05: вкладка вважає себе іншим користувачем (X-Ecr-User) — 409
 app.UseMiddleware<SecurityStampMiddleware>();   // після автентифікації, до авторизації

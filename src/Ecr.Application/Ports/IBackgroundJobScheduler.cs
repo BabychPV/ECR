@@ -291,6 +291,19 @@ public interface IBackgroundJobScheduler
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ Аудит BL-4: payload задачі (JSON) — те, що виконається після ручного перезапуску; <c>null</c> — невідомо
+    /// (задачі немає, деталь не пережила перезапуск сервера, планувальник не вміє).
+    /// </summary>
+    /// <param name="jobId">Задача.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⛔ Перезапуск повторює дію з payload від імені й з причиною ПЕРШОГО автора: право на небезпечну частину дії
+    /// (перерахунок затверджених, <c>IncludeApproved</c>) перевіряється в того, хто повторює, за цим payload. Типова
+    /// реалізація — «невідомо», і перезапуск тоді вирішує закрито.
+    /// </remarks>
+    public Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// Останні задачі, найновіші перші — для черги в інтерфейсі.
     /// </summary>
     /// <param name="filter">Звуження переліку; порожній — усі задачі.</param>

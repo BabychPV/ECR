@@ -326,7 +326,8 @@ public sealed class ScriptAuthoringHandlerTests
             () => Preview(runner).HandleAsync(
                 VersionId, new PreviewMethodologyScriptRequest(Clean, DocumentId, 209901), CancellationToken.None));
 
-        Grant("Calculation.View", "Document.View");
+        // ✎ AZ-1: незбережений текст переглядає автор (EditFormula).
+        Grant("Calculation.View", "Document.View", PreviewMethodologyScriptHandler.TextPermission);
         var broken = await Preview(runner).HandleAsync(
             VersionId,
             new PreviewMethodologyScriptRequest("rows from NO_SUCH_TABLE;\noutput OUT_A : t = 1;", DocumentId, 209901),
@@ -392,7 +393,8 @@ public sealed class ScriptAuthoringHandlerTests
 
                 return new ScriptPreviewResult([]);
             });
-        Grant("Calculation.View", "Document.View");
+        // ✎ AZ-1: незбережений текст переглядає автор (EditFormula).
+        Grant("Calculation.View", "Document.View", PreviewMethodologyScriptHandler.TextPermission);
         var handler = new PreviewMethodologyScriptHandler(_drafts, Analyzer(), _access, _user, runner)
         {
             RunTimeout = TimeSpan.FromMilliseconds(200),

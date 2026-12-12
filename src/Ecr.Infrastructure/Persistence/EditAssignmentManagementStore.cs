@@ -40,6 +40,16 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
+    public Task<int> CountSubmittedSheetsForOwnerChangeAsync(long documentId, CancellationToken ct)
+        => db.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(*) AS Value
+                  FROM wf.ApprovalState WITH (UPDLOCK, HOLDLOCK)
+                 WHERE DocumentId = {documentId} AND Status = {(byte)Domain.Enums.DocumentStatus.Submitted}
+                """)
+            .SingleAsync(ct);
+
+    /// <inheritdoc />
     public Task LimitLockWaitAsync(CancellationToken ct)
         => db.Database.ExecuteSqlRawAsync(LimitLockWaitSql, ct);
 

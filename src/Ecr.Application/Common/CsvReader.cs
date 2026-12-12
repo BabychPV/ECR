@@ -81,14 +81,29 @@ public static class CsvReader
         return rows;
     }
 
-    /// <summary>Знімає префікс <c>'</c>, яким <see cref="CsvFormat.Field"/> нейтралізує формулу.</summary>
+    /// <summary>Знімає префікси <c>'</c>, якими <see cref="CsvFormat.Field"/> нейтралізує формулу.</summary>
     /// <param name="value">Поле з файлу.</param>
+    /// <remarks>
+    /// ⛔ CNT-2: префікс стоїть не лише на початку поля, а й на кожному «початку комірки» після <c>; TAB CR LF</c>
+    /// усередині нього. Знімається рівно той апостроф, який поставив би запис (те саме правило
+    /// <see cref="CsvFormat.StartsFormula"/>), тож <c>UnescapeFormula(Field(x)) == x</c> для будь-якого <c>x</c>.
+    /// </remarks>
     public static string UnescapeFormula(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        return value.Length > 1 && value[0] == '\'' && value[1] is '=' or '+' or '-' or '@' or '\t' or '\r'
-            ? value[1..]
-            : value;
+        StringBuilder? result = null;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\'' && CsvFormat.IsCellStart(value, i) && CsvFormat.StartsFormula(value, i + 1))
+            {
+                result ??= new StringBuilder(value.Length).Append(value, 0, i);
+                continue;
+            }
+
+            result?.Append(value[i]);
+        }
+
+        return result?.ToString() ?? value;
     }
 }

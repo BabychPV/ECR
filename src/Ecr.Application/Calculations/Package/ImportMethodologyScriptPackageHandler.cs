@@ -354,6 +354,21 @@ public sealed class ImportMethodologyScriptPackageHandler(
                 ("maxLength", Methodology.MaxNameLength.ToString(CultureInfo.InvariantCulture))));
         }
 
+        // ✎ AZ-8: назву й групу бачить погоджувач — невидимі символи (U+202E, нульова ширина) підмінили б їх вигляд.
+        if ((source.Name ?? new Dictionary<string, string>()).Values.Any(n => Ecr.Domain.Services.DisplayTextRules.HasHiddenCharacters(n?.Trim())))
+        {
+            blockers.Add(MethodologyPackageIssues.Of(
+                "nameInvalidCharacters",
+                "The methodology name contains invisible characters (control, text direction or zero-width)."));
+        }
+
+        if (Ecr.Domain.Services.DisplayTextRules.HasHiddenCharacters(source.Group?.Trim()))
+        {
+            blockers.Add(MethodologyPackageIssues.Of(
+                "groupInvalidCharacters",
+                "The group contains invisible characters (control, text direction or zero-width)."));
+        }
+
         if ((source.Group?.Trim().Length ?? 0) > MaxGroupLength)
         {
             blockers.Add(MethodologyPackageIssues.Of(

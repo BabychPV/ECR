@@ -34,7 +34,10 @@ public sealed class GetDocumentTablesHandler(
     IDocumentSheetCopyStore? sheetCopies = null,
     // SHEETNAME(): перше відкриття (нові екземпляри, зокрема нової копії) ставить перерахунок аркушів, формули яких
     // згадують SHEETNAME, — інакше формула без входів чекала б ручного «Перерахувати». Необов'язковий заради тестів.
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+    // ⛔ CNT-4: період має бути в календарі проєкту ДО створення екземплярів (`DocumentPeriodGuard`). Необов'язковий лише
+    // заради тестів, що конструюють обробник вручну; у контейнері розв'язується завжди.
+    IPeriodStore? periods = null)
 {
     /// <summary>Право на перегляд документа (`02-contracts.md` §9).</summary>
     public const string Permission = "Document.View";
@@ -61,6 +64,14 @@ public sealed class GetDocumentTablesHandler(
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
 
         var key = PeriodKey.Parse(periodKey);
+
+        // ⛔ CNT-4 (аудит 2026-12): ключ періоду — з запиту, а створення екземплярів нижче період не перевіряє
+        // (`doc.fn_VersionOf` дає версію для будь-якого ключа). Періоду немає в проєкті документа — порожній перелік, як
+        // і для періоду без таблиць, і ЖОДНОГО запису (екземплярів, перерахунку).
+        if (!await DocumentPeriodGuard.ExistsAsync(periods, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            return [];
+        }
 
         // ⛔ Екземпляри створюються ПЕРЕД читанням, при першому відкритті
         // документа за цей період (`A7-30`). Доти їх не створював ніхто: у

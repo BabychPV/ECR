@@ -156,6 +156,26 @@ public sealed class UiStringCsvTests
         Assert.Equal(revision, _catalog.Revision);
     }
 
+    /// <summary>
+    /// CNT-2: переклад із <c>;</c> і тригером формули після нього нейтралізується в експорті (ru-Excel ділить за <c>;</c>)
+    /// і повертається власним імпортом рівно таким, яким був.
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)] [Trait("Finding", "CNT-2")]
+    public async Task Переклад_з_крапкою_з_комою_нейтралізується_і_повертається_без_змін()
+    {
+        const string value = "Шаг; =1+1\t-2";
+        await Import("key,ru\r\na.formula," + CsvFormat.Field(value) + "\r\n", dryRun: false);
+
+        var csv = await Export("ru");
+
+        Assert.Contains(",\"Шаг;' =1+1\t'-2\",", csv, StringComparison.Ordinal);
+        var revision = _catalog.Revision;
+        var report = await Import(csv, dryRun: false);
+        Assert.Equal((0, 0, 2), (report.Added, report.Updated, report.Unchanged));
+        Assert.Equal(revision, _catalog.Revision);
+        Assert.Equal(value, (await _catalog.GetAsync("ru", default)).Strings["a.formula"]);
+    }
+
     [Theory] [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [InlineData("en", "key,en\r\na.quote,Hi\r\n", "err.ECR-REQ-0422.uiStringCsvLanguage")]
     [InlineData("xx", "key,xx\r\na.quote,Hi\r\n", "err.ECR-REQ-0422.uiStringCsvLanguage")]

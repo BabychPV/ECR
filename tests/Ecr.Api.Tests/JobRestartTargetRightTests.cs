@@ -252,12 +252,73 @@ public sealed class JobRestartTargetRightTests
         Assert.IsType<AcceptedResult>(await Controller().Restart(jobId, CancellationToken.None));
     }
 
-    private string Failed(string code, long? documentId = null, string? fullId = null)
+    /// <summary>
+    /// ✎ Аудит BL-4: провалений перерахунок «з затвердженими» (B80 N5: <c>includeApproved: true</c> у payload) повторює
+    /// від імені першого автора те, що переписує ЗАТВЕРДЖЕНІ аркуші, — без <c>Calculation.RecalculateApprovedDependents</c>
+    /// у того, хто повторює, — 403; той самий перерахунок без перекриття — повторюється.
+    /// </summary>
+    /// <remarks>Без виправлення червоний: повтор проходив з одним лише <c>System.RunJob</c>.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "BL-4")]
+    [InlineData("IRecalculationJob", """{"DocumentId":77,"PeriodKey":202609,"RecalculateSubmitted":true,"IncludeApproved":true,"OverrideUserId":5}""")]
+    [InlineData("IRegistryImpactRecalculationJob", """{"documentId":77,"periodKey":202609,"includeApproved":true}""")]
+    public async Task BL_4_повтор_перерахунку_з_затвердженими_потребує_права_на_перекриття(string code, string payload)
+    {
+        var jobId = Failed(code, DocumentId, payload: payload);
+        _jobs.GetCreatedByUserIdAsync(jobId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        SignedIn("System.RunJob");
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Controller().Restart(jobId, CancellationToken.None));
+
+        Assert.Equal("err.ECR-AUTH-0403.permission", denied.Details?["messageKey"]);
+        Assert.Equal("Calculation.RecalculateApprovedDependents", denied.Details?["permission"]);
+        await _jobs.DidNotReceive().RestartAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+
+        SignedIn("System.RunJob", "Calculation.RecalculateApprovedDependents");
+        Assert.IsType<AcceptedResult>(await Controller().Restart(jobId, CancellationToken.None));
+    }
+
+    /// <summary>✎ Аудит BL-4: ціль «…-dependents-approved» і невідомий payload перерахунку — так само закрито.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "BL-4")]
+    [InlineData("IRecalculationJob~doc77-p202609-dependents-approved~" + Guid32, "{}")]
+    [InlineData("IRecalculationJob-" + Guid32, null)]
+    [InlineData("IRecalculationJob-" + Guid32, "not json")]
+    public async Task BL_4_ціль_з_затвердженими_чи_невідомий_payload_перерахунку_закриті(string jobId, string? payload)
+    {
+        Failed("IRecalculationJob", DocumentId, jobId, payload ?? "");
+        _jobs.GetCreatedByUserIdAsync(jobId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        SignedIn("System.RunJob");
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Controller().Restart(jobId, CancellationToken.None));
+        Assert.Equal("Calculation.RecalculateApprovedDependents", denied.Details?["permission"]);
+    }
+
+    /// <summary>✎ Аудит BL-4: звичайний перерахунок (без перекриття) чужий повторюється з <c>System.RunJob</c>, як і доти.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "BL-4")]
+    public async Task BL_4_звичайний_перерахунок_повторюється_без_права_на_перекриття()
+    {
+        var jobId = Failed("IRecalculationJob", DocumentId, payload: """{"documentId":77,"periodKey":202609,"includeApproved":false}""");
+        _jobs.GetCreatedByUserIdAsync(jobId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        SignedIn("System.RunJob");
+
+        Assert.IsType<AcceptedResult>(await Controller().Restart(jobId, CancellationToken.None));
+    }
+
+    private string Failed(string code, long? documentId = null, string? fullId = null, string payload = """{"documentId":77}""")
     {
         var jobId = fullId ?? $"{code}-{Guid32}";
         _jobs.GetStatusAsync(jobId, Arg.Any<CancellationToken>())
             .Returns(new JobStatus(jobId, "Failed", 30, null, "boom", ErrorCode: "ECR-SYS-0500", DocumentId: documentId));
         _jobs.RestartAsync(jobId, Arg.Any<CancellationToken>()).Returns(true);
+        // ✎ BL-4: payload задачі — те, що повтор виконає; без перекриття затверджених.
+        _jobs.GetPayloadJsonAsync(jobId, Arg.Any<CancellationToken>()).Returns(payload);
         _jobs.GetCreatedByUserIdAsync(jobId, Arg.Any<CancellationToken>()).Returns(Author);
 
         return jobId;

@@ -42,6 +42,45 @@ public sealed class ApproveSheetHandler(
     // маршруту); `null` — тестові фабрики обробника.
     ISourceCascadePendingGate? cascadeGate = null)
 {
+    /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
+    public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
+
+    /// <summary>
+    /// ✎ Аудит BL-1: ревізія стану погодження у формі <c>statusRevision</c> живого опитування (<c>rowversion</c> рядка
+    /// як 64-бітне число big-endian, 16 шістнадцяткових цифр); стану ще немає — нуль (як у <c>SheetChangeStore</c>).
+    /// </summary>
+    /// <param name="state">Стан аркуша.</param>
+    /// <returns>Ревізія.</returns>
+    internal static string RevisionOf(ApprovalState state)
+        => (state.RowVersion is { Length: 8 } version
+                ? System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(version)
+                : 0UL)
+            .ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static void EnsureSameRevision(ApprovalState state, string? expected)
+    {
+        if (expected is null)
+        {
+            return;
+        }
+
+        var current = RevisionOf(state);
+        if (string.Equals(current, expected.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        throw new ConcurrencyConflictException(
+            Domain.Errors.ErrorCodes.DocumentSubmitted,
+            "Стан аркуша змінився після того, як погоджувач його відкрив; рішення не прийнято.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = StateChangedMessageKey,
+                ["statusRevision"] = current,
+                ["sheetStatus"] = state.Status.ToString(),
+            });
+    }
+
     /// <summary>Затверджує або відхиляє аркуш.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>
@@ -78,9 +117,33 @@ public sealed class ApproveSheetHandler(
     /// <param name="sheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
     /// <param name="confirmedImpact">Підтвердження впливу; <c>null</c> — немає.</param>
     /// <param name="ct">Токен скасування.</param>
-    public async Task HandleAsync(
+    public Task HandleAsync(
         long documentId, int sheetDefId, int periodKey, bool approved, string? reason, long? sheetCopyId,
         SourceImpactConfirmation? confirmedImpact, CancellationToken ct)
+        => HandleAsync(
+            documentId, sheetDefId, periodKey, approved, reason, sheetCopyId, confirmedImpact,
+            expectedStatusRevision: null, ct);
+
+    /// <summary>
+    /// Затверджує або відхиляє аркуш чи копію ТАКИМ, яким його бачив погоджувач: <paramref name="expectedStatusRevision"/>
+    /// — ревізія стану погодження з живого опитування (<c>statusRevision</c> у <c>GET …/changes</c>).
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="approved"><c>true</c> — затвердити, <c>false</c> — відхилити.</param>
+    /// <param name="reason">Коментар; обов'язковий при відхиленні (ФВ-5.15).</param>
+    /// <param name="sheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+    /// <param name="confirmedImpact">Підтвердження впливу; <c>null</c> — немає.</param>
+    /// <param name="expectedStatusRevision">
+    /// ✎ Аудит BL-1: ревізія, яку бачив погоджувач; інша в транзакції — <c>409 approvalStateChanged</c>. <c>null</c> —
+    /// не порівнюється (необов'язкове поле контракту: старий клієнт, місяць річного аркуша без живого опитування).
+    /// </param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
+    public async Task HandleAsync(
+        long documentId, int sheetDefId, int periodKey, bool approved, string? reason, long? sheetCopyId,
+        SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct)
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
@@ -154,6 +217,12 @@ public sealed class ApproveSheetHandler(
                 }
 
                 var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
+
+                // ⛔ Аудит BL-1: рішення — про те, що бачив погоджувач. Аркуш відкликали, змінили й подали знову (чи інший
+                // погоджувач пройшов крок, чи маршрут перезапустився) після того, як він його відкрив, — ревізія стану
+                // інша, і підпис під невиданими числами не ставиться. Порівняння — тут, після виняткового блокування
+                // аркуша, в тій самій транзакції, що й перехід; збереження з застарілим `RowVersion` і так падає 409.
+                EnsureSameRevision(state, expectedStatusRevision);
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання
                 // стану, у тій самій транзакції. Рішення до транзакції бачило

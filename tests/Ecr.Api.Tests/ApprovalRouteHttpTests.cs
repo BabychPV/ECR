@@ -184,6 +184,82 @@ public sealed class ApprovalRouteHttpTests(SqlServerFixture sql)
         Assert.Equal("err.ECR-DOC-0422.approvalRouteTooLong", refusal.MessageKey);
     }
 
+    /// <summary>
+    /// ✎ аудит BL-2: заміна маршруту проєкту повертає подані аркуші на ПЕРШИЙ крок нового маршруту й лишає запис
+    /// <c>aud.StructureChange</c> — як заміна маршруту будь-якої області (B155).
+    /// </summary>
+    /// <remarks>
+    /// Доти аркуш на кроці 2 після звуження маршруту до [роль 1] лишався з посиланням на видалений крок, а в аудиті не
+    /// було сліду зміни: менеджер міг звузити маршрут, затвердити й відновити його непомітно.
+    /// Мутація: повернути окремий обробник без <c>ReplaceScopedApprovalRouteHandler</c> — обидва твердження червоні.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "BL-2")]
+    public async Task BL_2_заміна_маршруту_проєкту_перезапускає_подані_з_першого_кроку_і_пишеться_в_аудит()
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(periodKey: 209903, columnCount: 2, rowCount: 1).ConfigureAwait(true);
+        var stand = await ArrangeAsync(2).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, ["Project.Manage"], document.ProjectId, GrantLevel.Manage)
+            .ConfigureAwait(true);
+
+        using (var first = await manager.PutAsJsonAsync(RouteOf(document.ProjectId), new { roleIds = stand.RoleIds })
+                   .ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        }
+
+        long stateId;
+        int routeId;
+        await using (var db = Db())
+        {
+            var route = await db.ApprovalRoutes.Include(r => r.Steps)
+                .SingleAsync(r => r.ProjectId == document.ProjectId && r.TemplateId == null && r.TemplateVersionId == null)
+                .ConfigureAwait(true);
+            routeId = route.Id;
+            var secondStep = route.Steps.Single(s => s.Ordinal == 2).Id;
+
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(
+                document.DocumentId, document.SheetDefId, document.PeriodKey.Value);
+            state.Submit(1, new DateTime(2099, 3, 10, 0, 0, 0, DateTimeKind.Utc), secondStep);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            stateId = state.Id;
+        }
+
+        try
+        {
+            using (var shrink = await manager.PutAsJsonAsync(RouteOf(document.ProjectId), new { roleIds = new[] { stand.RoleIds[0] } })
+                       .ConfigureAwait(true))
+            {
+                var body = await shrink.Content.ReadAsStringAsync().ConfigureAwait(true);
+                Assert.True(shrink.StatusCode == HttpStatusCode.OK, $"{(int)shrink.StatusCode}: {body}\n{app.ErrorsText}");
+                using var json = JsonDocument.Parse(body);
+                Assert.Equal(1, json.RootElement.GetProperty("steps").GetInt32());
+            }
+
+            await using var check = Db();
+            var newFirst = await check.ApprovalSteps.Where(s => s.ApprovalRouteId == routeId)
+                .Select(s => s.Id).SingleAsync().ConfigureAwait(true);
+            var current = await check.ApprovalStates.Where(s => s.Id == stateId)
+                .Select(s => s.CurrentStepId).SingleAsync().ConfigureAwait(true);
+            Assert.Equal(newFirst, current);
+
+            var audited = await check.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.StructureChange WHERE EntityType = N'wf.ApprovalRoute' AND EntityId = {routeId}")
+                .SingleAsync().ConfigureAwait(true);
+            Assert.True(audited >= 2, $"очікували запис аудиту на кожну заміну маршруту, є {audited}");
+        }
+        finally
+        {
+            await using var cleanup = Db();
+            await cleanup.Database.ExecuteSqlAsync($"DELETE FROM wf.ApprovalState WHERE Id = {stateId}").ConfigureAwait(true);
+        }
+    }
+
     private static Uri RouteOf(int projectId) => new($"/api/v1/projects/{projectId}/approval-route", UriKind.Relative);
 
     private sealed record RouteView(bool HasRoute, int[] RoleIds);

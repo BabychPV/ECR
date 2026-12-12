@@ -135,6 +135,9 @@ public sealed class OpenDocumentPeriodReopenHandler(
         ThrowIfDenied(DenialOf(profile, facts), facts, periodKey);
 
         var deadline = openUntil ?? ReopenPeriodHandler.EndOfSiteDay(now, facts.TimeZoneId);
+
+        // ✎ Аудит BL-5: строк — не далі за стелю (366 діб), до транзакції й будь-якої зміни.
+        ReopenDeadlineLimit.Ensure(deadline, now);
         DocumentPeriodReopen? opened = null;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>

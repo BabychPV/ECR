@@ -53,6 +53,14 @@ public sealed class ApprovalRouteHandlerTests
 
         _workflow.FirstMissingRoleAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns((int?)null);
+
+        // ✎ BL-2: заміна йде шляхом області (проєкт, –) — транзакція з реальним виконанням замикання, чинні маршрути й
+        // подані аркуші (за замовчуванням — жодного).
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
+        _workflow.ListActiveRoutesAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _workflow.ListInFlightSheetsAsync(Arg.Any<int?>(), Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns([]);
+        _workflow.GetStatesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>()).Returns([]);
     }
 
     [Fact]
@@ -78,7 +86,9 @@ public sealed class ApprovalRouteHandlerTests
         // ⛔ Без цього маршрут, заведений помилково, лишався б назавжди, і
         // повернути одноетапне затвердження було б нічим.
         var existing = Route();
-        _workflow.FindProjectRouteAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(existing);
+        // ✎ BL-2: маршрут із кроком — порожній маршрут і порожній набір шлях області вважає «без змін» (IsNoOp).
+        existing.AddStep(11);
+        _workflow.FindScopedRouteAsync(ProjectId, null, Arg.Any<CancellationToken>()).Returns(existing);
 
         var steps = await Replace([]);
 
@@ -136,7 +146,7 @@ public sealed class ApprovalRouteHandlerTests
     {
         // ⚠ «Маршруту немає» — стан налаштування, а не помилка. `404` змусив
         // би клієнт розрізняти його від «проєкту немає» за тим самим кодом.
-        _workflow.FindProjectRouteAsync(ProjectId, Arg.Any<CancellationToken>())
+        _workflow.FindScopedRouteAsync(ProjectId, null, Arg.Any<CancellationToken>())
             .Returns((ApprovalRoute?)null);
 
         var dto = await new GetApprovalRouteHandler(_workflow, _access, _user)
@@ -301,8 +311,36 @@ public sealed class ApprovalRouteHandlerTests
             Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count == 5), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ✎ аудит BL-2: маршрут ПРОЄКТУ в режимі власника — той самий fail-closed, що й маршрут області (b25a M2): менеджер
+    /// без <c>Document.ViewAll</c> не змінює маршрут, який повернув би на перший крок чужі подані аркуші.
+    /// </summary>
+    /// <remarks>
+    /// Доти <c>PUT /projects/{id}/approval-route</c> ішов окремим обробником без цієї перевірки (і без аудиту, транзакції
+    /// й перезапуску поданих): менеджер звужував маршрут до кроку, який тримає сам, затверджував і відновлював маршрут.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Finding", "BL-2")]
+    public async Task BL_2_режим_власника_без_ViewAll_маршрут_проєкту_з_чужими_поданими_не_змінюється()
+    {
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 9, OwnerScopedProjects = new HashSet<int> { ProjectId } }
+                .Permission("Project.Manage")
+                .Grant(Ecr.Domain.Enums.ResourceKind.Project, ProjectId, Ecr.Domain.Enums.GrantLevel.Manage)
+                .Build());
+        _workflow.ListInFlightSheetsAsync(ProjectId, null, Arg.Any<CancellationToken>())
+            .Returns([new InFlightSheet(1, 100, 5, 202601, null, ProjectId, 3, 7, 11)]);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => Replace([11]));
+
+        await _workflow.DidNotReceive().AddRouteAsync(Arg.Any<ApprovalRoute>(), Arg.Any<CancellationToken>());
+        await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     private Task<int> Replace(int[] roleIds)
-        => new ReplaceApprovalRouteHandler(_workflow, _access, _uow, _user)
+        => new ReplaceApprovalRouteHandler(new ReplaceScopedApprovalRouteHandler(
+                _workflow, _access, _uow, Substitute.For<IAuditWriter>(), Substitute.For<Ecr.Domain.Abstractions.IClock>(), _user))
             .HandleAsync(ProjectId, roleIds, CancellationToken.None);
 
     /// <summary>Маршрут, який обробник передав сховищу.</summary>

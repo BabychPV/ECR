@@ -241,6 +241,12 @@ public interface IJobQueue
     /// </returns>
     public Task<JobRestartOutcome> RestartAsync(string jobId, CancellationToken ct);
 
+    /// <summary>✎ Аудит BL-4: payload рядка черги (JSON); <c>null</c> — не рядок черги (задача Quartz) або payload немає.</summary>
+    /// <param name="jobId">Задача.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>Типова реалізація — «невідомо»: викликач (перезапуск) тоді вирішує закрито.</remarks>
+    public Task<string?> FindPayloadAsync(string jobId, CancellationToken ct) => Task.FromResult<string?>(null);
+
     /// <summary>
     /// Закриває прострочені <c>Running</c>, яких <see cref="ClaimAsync"/> уже не
     /// переклеймить: вичерпала <paramref name="maxReclaims"/> — <c>Failed</c> з
