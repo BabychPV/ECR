@@ -83,7 +83,14 @@ public sealed record DocumentPeriodFacts(
     string TimeZoneId,
     string BusinessKey,
     PeriodState? PeriodState,
-    bool IsArchiving = false);
+    bool IsArchiving = false)
+{
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 7): кінець вікна проєкту (виключно) — виняток не відкривається далі нього;
+    /// <c>null</c> — межі немає (прямі конструювання в тестах).
+    /// </summary>
+    public DateTime? WindowEndsAtUtc { get; init; }
+}
 
 /// <summary>Діючий виняток документа за місяць.</summary>
 /// <param name="Id">Ідентифікатор винятку.</param>

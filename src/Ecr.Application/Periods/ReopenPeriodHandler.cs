@@ -182,18 +182,19 @@ public sealed partial class ReopenPeriodHandler(
             // щойно сплилий дедлайн теж не можна було). Той самий розрахунок, що в рішенні про запис
             // (`WorkflowStore.EffectivePeriodStateAsync`): лише для активного проєкту, з річним вікном.
             // Збережений стан доганяє ефективний тією ж транзакцією, далі — звичайний Reopen.
+            var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
+                .ConfigureAwait(false);
             if (period.State != PeriodState.Closed
                 && project.Status == ProjectStatus.Active
-                && EffectiveStates.Effective(
-                       period, now,
-                       (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
-                           .ConfigureAwait(false)).Grace) == PeriodState.Closed)
+                && EffectiveStates.Effective(period, now, window.Grace) == PeriodState.Closed)
             {
                 period.AdvanceTo(PeriodState.Closed, now);
             }
 
             var before = period.State;
-            period.Reopen(deadline, reason, now);
+
+            // ✎ project-window (етап 2, §5.2 п. 7, рішення 6-A): не далі кінця вікна проєкту.
+            period.Reopen(deadline, reason, now, window.EndsAtUtc);
 
             projectId = period.ProjectId;
             periodKey = period.PeriodKeyValue;
