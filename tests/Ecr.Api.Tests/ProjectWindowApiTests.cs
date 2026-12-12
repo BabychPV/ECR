@@ -23,6 +23,12 @@ namespace Ecr.Api.Tests;
 /// Мутації (локально): у <c>ChangeProjectWindowHandler</c> не перевіряти <c>WiderTemplates</c> — червоний
 /// <c>Шаблон_ширший_за_нове_вікно_відхиляється_зі_списком</c>; не писати <c>AddChange</c> — червоний перший тест (рядка журналу
 /// немає); у <c>ProjectWindowSettingsHandlers</c> не фіксувати завершені роки — червоний тест системного типового.
+/// <para>
+/// ⚠ Системне типове — одне на всю тестову базу. Колекція <c>SqlServer</c> іде послідовно, база — своя на збірку,
+/// worktree і шард, тож паралельного тесту на тій самій базі немає; але в базі лишаються проєкти попередніх класів.
+/// Тому тести системного типового твердять лише про СВОЇ проєкти, а чужим повертають «як у системі» й прибирають рядки
+/// журналу вікна (сире <c>DELETE FROM doc.Project</c> інших тестів інакше вперлося б у FK журналу).
+/// </para>
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class ProjectWindowApiTests(SqlServerFixture sql)
@@ -314,8 +320,18 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         var ended = await ArrangeAsync(Manager, GrantLevel.Manage);
         await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2024-01-01', PeriodEnd = '2024-12-31' WHERE Id = {ended.ProjectId}");
 
-        // Рік «що рухається» — далеко в майбутньому: тест не залежить від дати прогону.
-        await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2099-01-01', PeriodEnd = '2099-12-31' WHERE Id = {s.ProjectId}");
+        // Рік «що рухається» — далеко в майбутньому: тест не залежить від дати прогону. Проєкт активний, а збережений стан
+        // його місяця розійшовся з годинником (Grace, хоча за строками він Open): зміна системного типового станів НЕ веде.
+        await ExecuteAsync(
+            $"""
+            UPDATE doc.Project SET PeriodStart = '2099-01-01', PeriodEnd = '2099-12-31', Status = {(byte)ProjectStatus.Active}
+             WHERE Id = {s.ProjectId};
+            UPDATE doc.Period SET PeriodStart = '2024-06-01', PeriodEnd = '2024-06-30', ComputedOpenAt = '2024-06-01',
+                   ComputedGraceAt = '2099-07-15', ComputedCloseAt = '2099-08-15', State = {(byte)PeriodState.Grace},
+                   ReopenedUntil = NULL, ReopenReason = NULL
+             WHERE ProjectId = {s.ProjectId};
+            """);
+        var periodId = await ScalarAsync($"SELECT Id FROM doc.Period WHERE ProjectId = {s.ProjectId}");
 
         var offsetBefore = await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey);
         var flagBefore = await RawSettingAsync(ProjectWindowSettings.YearEndAutoReopenKey);
@@ -334,10 +350,23 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
                 new Uri("/api/v1/settings/project-window/preview", UriKind.Relative), new { offsetDays = target }));
             Assert.Contains(Ids(preview.GetProperty("moving")), id => id == s.ProjectId);
             Assert.Contains(Ids(preview.GetProperty("frozen")), id => id == ended.ProjectId);
+            Assert.Empty(preview.GetProperty("blocking").EnumerateArray());
+
+            // Причина обов'язкова — нічого не змінено.
+            await AssertErrorAsync(
+                await client.PutAsJsonAsync(new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = target, reason = " " }),
+                HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.windowReasonRequired");
+            Assert.Equal(offsetBefore, await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey));
 
             var saved = await JsonAsync(app, await client.PutAsJsonAsync(
-                new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = target, yearEndAutoReopen = false }));
+                new Uri("/api/v1/settings/project-window", UriKind.Relative),
+                new { offsetDays = target, yearEndAutoReopen = false, reason = "Наказ №7" }));
             frozen = [.. Ids(saved.GetProperty("frozen"))];
+
+            // Станів періодів дія не веде (їх веде задача станів): місяць лишився як був, запису переходу немає.
+            Assert.Equal((long)PeriodState.Grace, await ScalarAsync($"SELECT State FROM doc.Period WHERE Id = {periodId}"));
+            Assert.Equal(0L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Period' AND EntityId = {periodId} AND ChangedByUserId = {s.UserId}"));
             Assert.Equal(Ids(preview.GetProperty("frozen")).Order(), frozen.Order());
             Assert.Equal(Ids(preview.GetProperty("moving")).Order(), Ids(saved.GetProperty("moving")).Order());
             Assert.Equal(1L, await ScalarAsync(
@@ -349,7 +378,11 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             Assert.Equal((long)current, await ScalarAsync($"SELECT WindowOffsetDays FROM doc.Project WHERE Id = {ended.ProjectId}"));
             Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE Id = {s.ProjectId} AND WindowOffsetDays IS NOT NULL"));
             Assert.Equal(1L, await ScalarAsync(
-                $"SELECT COUNT(*) FROM doc.ProjectWindowChange WHERE ProjectId = {ended.ProjectId} AND OldOffsetDays IS NULL AND NewOffsetDays = {current}"));
+                $"SELECT COUNT(*) FROM doc.ProjectWindowChange WHERE ProjectId = {ended.ProjectId} AND OldOffsetDays IS NULL AND NewOffsetDays = {current} AND Reason LIKE N'{FreezeReason}%Наказ №7'"));
+            Assert.Equal(1L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {ended.ProjectId} AND Operation = N'ChangeWindow' AND ChangedByUserId = {s.UserId} AND ChangeReason LIKE N'{FreezeReason}%Наказ №7'"));
+            Assert.Equal(0L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {s.ProjectId} AND Operation = N'ChangeWindow'"));
             Assert.Equal("0", await RawSettingAsync(ProjectWindowSettings.YearEndAutoReopenKey));
 
             // Вікно незавершеного проєкту зсунулось (кеш типових скинуто на цьому вузлі).
@@ -364,31 +397,110 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(
                 new Uri("/api/v1/settings/project-window/preview", UriKind.Relative), new { offsetDays = 10 })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await other.PutAsJsonAsync(
-                new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = 10 })).StatusCode);
+                new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = 10, reason = "x" })).StatusCode);
             Assert.Equal(target.ToString(System.Globalization.CultureInfo.InvariantCulture), await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey));
 
             // Поза межами — 422, нічого не змінено.
             await AssertErrorAsync(
-                await client.PutAsJsonAsync(new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = 3661 }),
+                await client.PutAsJsonAsync(new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = 3661, reason = "x" }),
                 HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.windowOffsetOutOfRange");
         }
         finally
         {
             await RestoreSettingAsync(ProjectWindowSettings.OffsetDaysKey, offsetBefore);
             await RestoreSettingAsync(ProjectWindowSettings.YearEndAutoReopenKey, flagBefore);
-            if (frozen.Length > 0)
-            {
-                // ⚠ Зафіксовано всі проєкти спільної бази із завершеним роком: повертаємо «як у системі» і прибираємо рядки
-                // журналу (інакше сире `DELETE FROM doc.Project` інших тестів упреться у FK журналу вікна).
-                var ids = string.Join(',', frozen);
-                await ExecuteAsync($"UPDATE doc.Project SET WindowOffsetDays = NULL WHERE Id IN ({ids})");
-                await ExecuteAsync(
-                    $"DELETE FROM doc.ProjectWindowChange WHERE ProjectId IN ({ids}) AND Reason = N'{Ecr.Application.Projects.ProjectWindowSettingsHandlers.FreezeReason}'");
-            }
+            await UnfreezeAsync(frozen);
         }
+
+        // Після тесту на жодному проєкті бази не лишилось рядка журналу вікна від зміни системного типового.
+        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.ProjectWindowChange WHERE Reason LIKE N'{FreezeReason}%'"));
+    }
+
+    /// <summary>
+    /// Шаблон із власним зміщенням, ширшим за нове вікно проєкту «як у системі», блокує зміну системного типового: перегляд
+    /// називає його, збереження відмовляє тим самим ключем, що й зміна вікна одного проєкту, і нічого не змінює.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Системне_типове_не_звужується_нижче_власного_вікна_шаблону()
+    {
+        var s = await ArrangeAsync(["Security.ManageUsers", "Project.Manage", "Document.View"], GrantLevel.Manage);
+        await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2099-01-01', PeriodEnd = '2099-12-31' WHERE Id = {s.ProjectId}");
+
+        var offsetBefore = await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey);
+        var current = ProjectWindowSettings.Parse(offsetBefore);
+        Assert.True(current >= 2, $"Тест розрахований на системне типове від 2 днів, а воно {current}.");
+        int[] frozen = [];
+        try
+        {
+            using var app = new EcrApiFactory(sql);
+            var client = await SignInAsync(app, s.UserName);
+            await JsonAsync(app, await client.PutAsJsonAsync(
+                Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"),
+                new { ruleKind = "WholeWindowYearData", windowOffsetDays = current - 1 }));
+
+            var preview = await JsonAsync(app, await client.PostAsJsonAsync(
+                new Uri("/api/v1/settings/project-window/preview", UriKind.Relative), new { offsetDays = current - 2 }));
+            var blocking = Assert.Single(
+                preview.GetProperty("blocking").EnumerateArray(), b => b.GetProperty("projectId").GetInt32() == s.ProjectId);
+            Assert.Equal(s.ProjectTemplateId, blocking.GetProperty("projectTemplateId").GetInt32());
+            Assert.Equal(current - 1, blocking.GetProperty("windowOffsetDays").GetInt32());
+
+            var refused = await client.PutAsJsonAsync(
+                new Uri("/api/v1/settings/project-window", UriKind.Relative), new { offsetDays = current - 2, reason = "Наказ №8" });
+            if (refused.IsSuccessStatusCode)
+            {
+                // Червоний шлях: прибрати за собою до того, як твердження впаде.
+                frozen = [.. Ids((await JsonAsync(app, refused)).GetProperty("frozen"))];
+            }
+
+            await AssertErrorAsync(refused, HttpStatusCode.Conflict, "ECR-PRD-0409", "err.ECR-PRD-0409.templateWindowWider");
+            Assert.Equal(offsetBefore, await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey));
+            Assert.Equal(0L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'ProjectWindowSettingsUpdated' AND ChangedByUserId = {s.UserId}"));
+
+            // Те саме чи ширше вікно — шаблон не блокує.
+            var same = await JsonAsync(app, await client.PostAsJsonAsync(
+                new Uri("/api/v1/settings/project-window/preview", UriKind.Relative), new { offsetDays = current - 1 }));
+            Assert.DoesNotContain(
+                same.GetProperty("blocking").EnumerateArray(), b => b.GetProperty("projectId").GetInt32() == s.ProjectId);
+        }
+        finally
+        {
+            await RestoreSettingAsync(ProjectWindowSettings.OffsetDaysKey, offsetBefore);
+            await UnfreezeAsync(frozen);
+        }
+
+        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.ProjectWindowChange WHERE Reason LIKE N'{FreezeReason}%'"));
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    private const string FreezeReason = Ecr.Application.Projects.ProjectWindowSettingsHandlers.FreezeReason;
+
+    /// <summary>
+    /// ⚠ Зміна системного типового фіксує ВСІ проєкти спільної бази із завершеним роком (і чужі, що лишились від попередніх
+    /// класів): повертаємо їм «як у системі» і прибираємо рядки журналу вікна — інакше сире <c>DELETE FROM doc.Project</c>
+    /// інших тестів упреться у FK журналу.
+    /// </summary>
+    private async Task UnfreezeAsync(int[] frozen)
+    {
+        if (frozen.Length == 0)
+        {
+            return;
+        }
+
+        var ids = string.Join(',', frozen);
+        await ExecuteAsync(
+            $"""
+            UPDATE p SET WindowOffsetDays = NULL
+              FROM doc.Project p
+             WHERE p.Id IN ({ids})
+               AND EXISTS (SELECT 1 FROM doc.ProjectWindowChange c WHERE c.ProjectId = p.Id AND c.Reason LIKE N'{FreezeReason}%');
+            DELETE FROM doc.ProjectWindowChange WHERE ProjectId IN ({ids}) AND Reason LIKE N'{FreezeReason}%';
+            """);
+    }
 
     private static Uri Url(string tail) => new($"/api/v1/projects/{tail}", UriKind.Relative);
 
