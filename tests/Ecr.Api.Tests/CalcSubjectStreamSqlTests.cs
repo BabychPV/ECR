@@ -120,7 +120,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        f.View.BeforeRead = async () =>
+        f.View.BeforeRead = async _ =>
         {
             entered.TrySetResult();
             await release.Task;
@@ -169,6 +169,45 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         }
 
         f.View.Failure = null;
+        Assert.Equal(1, (await SyncAsync(f, ownGate: true)).RowsUpserted);
+    }
+
+    /// <summary>
+    /// Місяць двічі не вклався в тайм-аут шматка (#1149: один повтор, далі <c>SourceReadTimeoutException</c> без повтору задачі):
+    /// лок джерела звільнено — наступний «інстанс» синхронізує одразу, стан потоку — <c>Failed</c>.
+    /// </summary>
+    /// <remarks>Мутація: лок не звільняється на винятку — стороння сесія його не бере.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-7")]
+    public async Task Лок_джерела_звільнено_після_тайм_ауту_місяця()
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
+        var attempts = 0;
+        f.View.BeforeRead = ct =>
+        {
+            Interlocked.Increment(ref attempts);
+            return Task.Delay(Timeout.Infinite, ct);
+        };
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(
+            () => SyncAsync(f, ownGate: true, options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(200), TimeSpan.Zero)));
+
+        Assert.Equal(2, Volatile.Read(ref attempts)); // спроба і рівно один повтор
+        await using (var probe = await Ecr.Infrastructure.Jobs.SqlDistributedLock.TryAcquireAsync(
+            sql.ConnectionString, Ecr.Infrastructure.Jobs.CalcSubjectSourceLock.Resource(await DataSourceIdAsync(f)), CancellationToken.None))
+        {
+            Assert.NotNull(probe);
+        }
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal("Failed", (await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId)).LastStatus);
+        }
+
+        f.View.BeforeRead = null;
         Assert.Equal(1, (await SyncAsync(f, ownGate: true)).RowsUpserted);
     }
 
@@ -516,9 +555,10 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     private static object?[] Row(string id, DateTime start, string field, decimal volume, DateTime? modified = null)
         => [id, start, modified ?? start.AddHours(1), field, volume];
 
-    private async Task<CalcSubjectSyncResult> SyncAsync(Fixture f, IBackgroundJobScheduler? jobs = null, bool ownGate = false)
+    private async Task<CalcSubjectSyncResult> SyncAsync(
+        Fixture f, IBackgroundJobScheduler? jobs = null, bool ownGate = false, CalcSubjectSyncOptions? options = null)
     {
-        await using var provider = Provider(f.View, jobs, ownGate);
+        await using var provider = Provider(f.View, jobs, ownGate, options);
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<CalcSubjectSyncHandler>().SyncAsync(f.SubjectId, 7, CancellationToken.None);
     }
@@ -542,7 +582,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             r => ProjectScope.ProjectsOf(r.RowDate, r.SourceTime, RowUnpacker.Lookup(CalcSubjectValues.FromJson(r.ValuesJson)), links));
     }
 
-    private ServiceProvider Provider(FakeView view, IBackgroundJobScheduler? jobs = null, bool ownGate = false)
+    private ServiceProvider Provider(
+        FakeView view, IBackgroundJobScheduler? jobs = null, bool ownGate = false, CalcSubjectSyncOptions? options = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -558,6 +599,11 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         services.AddScoped(_ => jobs ?? Substitute.For<IBackgroundJobScheduler>());
         services.AddSingleton<IExternalTableSource>(view);
         services.AddSingleton<IExternalEventIdSource>(view);
+        if (options is not null)
+        {
+            services.AddSingleton(options);
+        }
+
         if (ownGate)
         {
             services.AddSingleton(new CalcSubjectSyncGate()); // окремий «інстанс»: своя черга процесу, спільна лише база
@@ -575,7 +621,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 
         public Exception? Failure { get; set; }
 
-        public Func<Task>? BeforeRead { get; set; }
+        public Func<CancellationToken, Task>? BeforeRead { get; set; }
 
         public ExternalTransport Transport => ExternalTransport.Sql;
 
@@ -590,7 +636,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         {
             if (BeforeRead is { } hook)
             {
-                await hook();
+                await hook(ct);
             }
 
             return await ReadAsync(parameters);
