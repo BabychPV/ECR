@@ -47,6 +47,18 @@ public sealed class SetSourceEntityColumnsHandler(
     /// <summary>Відмова: власний запит — не один SELECT (<c>D-44</c>).</summary>
     public const string SelectOnlyKey = "err.ECR-REQ-0422.sourceColumnsSelectOnly";
 
+    /// <summary>Відмова: власний запит без меж <c>@PeriodStart</c>/<c>@PeriodEnd</c> (lane 3, межа навантаження PI).</summary>
+    public const string PeriodBoundsKey = "err.ECR-REQ-0422.sourceColumnsPeriodBounds";
+
+    /// <summary>Чи читає запит обидві межі періоду (той самий розбір, що й адаптер — <see cref="SqlTextScanner"/>).</summary>
+    /// <param name="sql">Текст запиту.</param>
+    public static bool HasPeriodBounds(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var names = SqlTextScanner.Parameters(sql).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return names.Contains("PeriodStart") && names.Contains("PeriodEnd");
+    }
+
     /// <summary>Замінює спосіб читання й набір колонок.</summary>
     /// <param name="sourceEntityId">Сутність збору.</param>
     /// <param name="command">Спосіб, запит, колонки.</param>
@@ -80,6 +92,17 @@ public sealed class SetSourceEntityColumnsHandler(
                 ErrorCodes.RequestInvalid,
                 "Запит сутності має бути одним SELECT: інші оператори не виконуються (D-44).",
                 new Dictionary<string, object?> { ["messageKey"] = SelectOnlyKey });
+        }
+
+        // ✎ integ-pi-source-wizard lane 3 (навантаження PI): запит сутності читає ОБИДВІ межі періоду — без них кожне
+        // читання сканувало б усе джерело (адаптер повторює перевірку перед читанням).
+        if (command.ReadMethod == SourceReadMethod.Sql && !string.IsNullOrWhiteSpace(command.Sql)
+            && !HasPeriodBounds(command.Sql))
+        {
+            throw new DomainException(
+                ErrorCodes.RequestInvalid,
+                "Запит сутності має читати межі @PeriodStart і @PeriodEnd: читання без меж періоду не виконується.",
+                new Dictionary<string, object?> { ["messageKey"] = PeriodBoundsKey });
         }
 
         var before = IntegrationConfigAudit.Snapshot(entity);
