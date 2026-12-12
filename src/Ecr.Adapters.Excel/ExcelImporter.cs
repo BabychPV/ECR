@@ -140,21 +140,21 @@ public sealed class ExcelImporter(
         // відкритий, їх не має, і перегляд імпорту відмовляв «документа не існує або він
         // порожній» — хоча документ є і шаблон дає йому таблиці (UX-прохід
         // 2026-09-24, живий стенд). Виклик ідемпотентний.
+        // ⛔ CNT-4 (аудит 2026-12): `map.PeriodKey` — дані з ФАЙЛУ, а створення екземплярів період не перевіряє
+        // (`doc.fn_VersionOf` дає версію для будь-якого ключа: 209912 теж). Періоду немає в проєкті документа — та сама
+        // відмова «періоду немає», що нижче, і ДО будь-якого запису.
+        if (!await DocumentPeriodGuard.ExistsAsync(periods, documentId, map.PeriodKey, ct).ConfigureAwait(false))
+        {
+            throw PeriodMissing(documentId, map.PeriodKey);
+        }
+
         await rowStore.EnsureTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
 
         var instances = await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
 
         if (instances.Count == 0)
         {
-            throw new NotFoundException(
-                "ECR-DOC-0404",
-                $"Документа {documentId} за період {map.PeriodKey} не існує або він порожній.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",
-                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["periodKey"] = map.PeriodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+            throw PeriodMissing(documentId, map.PeriodKey);
         }
 
         var validInstances = instances.ToDictionary(i => i.TableInstanceId, i => i.TableDefId);
@@ -1317,6 +1317,18 @@ public sealed class ExcelImporter(
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.notAWorkbook" });
         }
     }
+
+    /// <summary>Відмова «документа за період не існує або він порожній» (одна на обидві причини, CNT-4).</summary>
+    private static NotFoundException PeriodMissing(long documentId, int periodKey)
+        => new(
+            "ECR-DOC-0404",
+            $"Документа {documentId} за період {periodKey} не існує або він порожній.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",
+                ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["periodKey"] = periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
 
     /// <summary>Карта книги з прихованого аркуша.</summary>
     /// <remarks>
