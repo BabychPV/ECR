@@ -20,8 +20,18 @@ GO
 --
 -- ⛔ Скрипт НЕ створює логін і не роздає прав: хто саме виконує обслуговування
 -- — рішення DBA замовника, і вигадувати ім'я принципала за нього не можна.
--- Завдання створюються від власника, під яким виконується цей скрипт;
--- змінити власника — один `sp_update_job @owner_login_name`.
+--
+-- ⛔ OPS-5 (аудит 2026-12): власник завдань — ЯВНИЙ логін не-sysadmin, змінна sqlcmd
+-- `EcrAgentJobOwner` (`deploy-ecr.ps1 -AgentJobOwner`). Раніше власником ставав той, хто
+-- виконав скрипт, — на першому розгортанні це sysadmin. Крок завдання власника-sysadmin Agent
+-- виконує З ПРАВАМИ sysadmin, а крок викликає `arc.usp_EnsurePartitions`, яку може змінити
+-- будь-хто з `ALTER` на схемі `arc` (db_owner, db_ddladmin бази ECR): правка процедури = код
+-- із правами sysadmin щомісяця, тобто підвищення прав від адміністратора БАЗИ до адміністратора
+-- ІНСТАНСУ. Власник-sysadmin відхиляється, якщо не задано `EcrAllowSysadminJobOwner = 1`
+-- (свідомий виняток DBA). Мінімальні права власника — `docs/build/11-install-guide.md` §2.3 «Власник завдань SQL Agent».
+-- ⚠ Без змінної `EcrAgentJobOwner` (змінна оточення процесу sqlcmd — так передає `deploy-ecr.ps1`, —
+-- або `-v` для імені без пробілів) sqlcmd зупиняється ще до першого пакета («scripting variable
+-- not defined») — це і є відмова за замовчуванням.
 --
 -- ⚠ Ідемпотентний: повторний запуск оновлює кроки й розклади, а не створює
 -- другий комплект.
@@ -44,6 +54,33 @@ BEGIN
         + N'(docs/admin/operations-runbook.md).';
     SET NOEXEC ON;
 END
+GO
+
+-- ── 0. Власник завдань (OPS-5) ───────────────────────────────────────────
+--
+-- ⛔ Перевірка ДО будь-якої зміни в msdb: невідомий логін або sysadmin без явного дозволу —
+-- помилка (severity 16: `sqlcmd -b` завершується з кодом 1) і `SET NOEXEC ON`, щоб і запуск БЕЗ
+-- `-b` не дійшов до створення завдань. `IS_SRVROLEMEMBER` дає NULL, коли членство не визначити
+-- (логін Windows-групи тощо): «не відомо, що не sysadmin» відхиляється так само, як sysadmin.
+DECLARE @owner sysname = N'$(EcrAgentJobOwner)';
+DECLARE @allowSysadmin bit = CASE WHEN N'$(EcrAllowSysadminJobOwner)' = N'1' THEN 1 ELSE 0 END;
+DECLARE @ownerProblem nvarchar(400) =
+    CASE
+        WHEN LTRIM(RTRIM(@owner)) = N'' THEN
+            N'EcrAgentJobOwner порожній: задайте логін-власника завдань SQL Agent, який не є sysadmin (deploy-ecr.ps1 -AgentJobOwner).'
+        WHEN SUSER_ID(@owner) IS NULL THEN
+            N'Логін ' + QUOTENAME(@owner) + N' (EcrAgentJobOwner) не існує на цьому інстансі.'
+        WHEN ISNULL(IS_SRVROLEMEMBER(N'sysadmin', @owner), 1) <> 0 AND @allowSysadmin = 0 THEN
+            N'Логін ' + QUOTENAME(@owner) + N' (EcrAgentJobOwner) є sysadmin або це не вдалося перевірити: крок завдання '
+            + N'виконувався б із правами sysadmin. Потрібен окремий логін без sysadmin; свідомий виняток — EcrAllowSysadminJobOwner=1.'
+    END;
+IF @ownerProblem IS NOT NULL
+BEGIN
+    RAISERROR(N'%s', 16, 1, @ownerProblem);
+    SET NOEXEC ON;
+END
+ELSE IF @allowSysadmin = 1 AND ISNULL(IS_SRVROLEMEMBER(N'sysadmin', @owner), 1) <> 0
+    PRINT N'⚠ Власник завдань ' + QUOTENAME(@owner) + N' — sysadmin (EcrAllowSysadminJobOwner=1): кроки виконуються з правами sysadmin.';
 GO
 
 -- ── 1. Партиції на випередження ──────────────────────────────────────────
@@ -76,6 +113,8 @@ GO
 -- чуже старе завдання лишається — його перейменує розгортання тієї бази.
 DECLARE @db sysname = DB_NAME();
 DECLARE @job sysname = LEFT(N'ECR: Partitions ahead [' + @db + N']', 128);
+-- ⛔ OPS-5: власник — перевірений у блоці 0 логін, а не той, хто виконує скрипт.
+DECLARE @owner sysname = N'$(EcrAgentJobOwner)';
 
 IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs AS j
              JOIN msdb.dbo.sysjobsteps AS s ON s.job_id = j.job_id
@@ -87,6 +126,7 @@ IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
 
 EXEC msdb.dbo.sp_add_job
     @job_name = @job,
+    @owner_login_name = @owner,
     @description = N'arc.usp_EnsurePartitions: межі партицій на 6 місяців уперед (D-66).',
     @enabled = 1;
 
@@ -130,6 +170,7 @@ GO
 DECLARE @db sysname = DB_NAME();
 -- ⛔ S2-06: ім'я з базою — див. пояснення в блоці 1.
 DECLARE @job sysname = LEFT(N'ECR: Physical checks [' + @db + N']', 128);
+DECLARE @owner sysname = N'$(EcrAgentJobOwner)';
 DECLARE @physical nvarchar(max) = N'
 IF EXISTS (SELECT 1 FROM sys.foreign_keys fk
             JOIN sys.tables t ON t.object_id = fk.parent_object_id
@@ -156,6 +197,7 @@ IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
 
 EXEC msdb.dbo.sp_add_job
     @job_name = @job,
+    @owner_login_name = @owner,
     @description = N'Фізичні інваріанти схеми: довіреність FK, розміщення індексів (D-66).',
     @enabled = 1;
 
@@ -183,7 +225,7 @@ GO
 -- розміщення даних і незворотна в межах вікна; задача, що робить це «за
 -- розкладом», рано чи пізно заархівує рік, який ще правлять. Її запускає
 -- людина: `EXEC arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey`.
-PRINT N'Завдання SQL Agent створені. Власник — той, під ким виконано скрипт; змінити: sp_update_job @owner_login_name.';
+PRINT N'Завдання SQL Agent створені. Власник — $(EcrAgentJobOwner) (EcrAgentJobOwner); права власника — 11-install-guide.md §2.3 «Власник завдань SQL Agent».';
 GO
 
 -- Кінець пропуску для Express (див. початок файлу). Виконується завжди: сесія

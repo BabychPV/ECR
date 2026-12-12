@@ -166,7 +166,7 @@ public sealed class SourceDryRunHandler(
             var query = new SourceEventQuery(
                 dataSource.Id, entity.Id, entity.Code, fromUtc, toUtc, [], MaxEventsPerMonth, entity.Kind, roles);
             var read = await SourceObjectCatalogHandler
-                .BoundedReadAsync(policy.Time, dataSource, timeout, t => adapter.ReadEventsAsync(query, t), ct)
+                .BoundedReadAsync(policy.Time, dataSource, timeout, currentUser.UserId, t => adapter.ReadEventsAsync(query, t), ct)
                 .ConfigureAwait(false);
             result.Add(Summarize(month, read, entity, known));
         }

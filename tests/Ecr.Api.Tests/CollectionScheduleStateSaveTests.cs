@@ -206,6 +206,8 @@ public sealed class CollectionScheduleStateSaveTests(SqlServerFixture sql) : IAs
     {
         public List<object?> Scheduled { get; } = [];
 
+        public TimeSpan? ShortestCronInterval(string expression) => null;
+
         public bool IsValidCron(string expression, out string? error)
         {
             error = null;

@@ -231,7 +231,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         var f = await ArrangeAsync();
         f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 1m)];
         var broken = Substitute.For<IBackgroundJobScheduler>();
-        broken.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
+        broken.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromException<string>(new InvalidOperationException("queue down")));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SyncAsync(f, broken));
 
@@ -258,6 +258,92 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
              WHERE ic.object_id = OBJECT_ID(N'calc.' + {table}) AND ic.key_ordinal = 1 AND COL_NAME(ic.object_id, ic.column_id) = {column}
             """).SingleAsync();
         Assert.True(count > 0, $"calc.{table}.{column}: немає індексу з цією колонкою першою");
+    }
+
+    /// <summary>
+    /// ✎ PERF-4 (аудит calc-perf): запис синку — короткими транзакціями. Збій посеред запису (другий пакет із трьох): перший
+    /// пакет уже записано, але водяний знак і підпис діапазону НЕ зрушили (стан не «Succeeded»), а змінені періоди вже брудні —
+    /// прогону не загубити. Повтор того самого запису доводить стан до того самого, що й запис без збою. До правки (одна
+    /// транзакція) після збою не лишалось жодного рядка і брудних періодів — перевірки «перший пакет записано» й «брудні» червоні.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Перерваний_запис_не_рухає_водяний_знак_а_повтор_сходиться()
+    {
+        var f = await ArrangeAsync();
+        var rows = Enumerable.Range(0, 2500)
+            .Select(i => new CalcSubjectRowWrite(
+                $"R{i:D4}", $"R{i:D4}", Utc(2026, 3, 5), 202603, null, Utc(2026, 3, 6), "{\"V\":1}", new string('a', 64)))
+            .ToList();
+        var write = new CalcSubjectSyncWrite(
+            f.SubjectId, rows, [], [], "sig;", Utc(2026, 3, 6), true, rows.Count, 0, 0, null, Now, [202603]);
+
+        var failing = new FailOnRowKey("R1500");
+        await using (var db = new Ecr.Infrastructure.Persistence.EcrDbContext(new DbContextOptionsBuilder<Ecr.Infrastructure.Persistence.EcrDbContext>()
+                         .UseSqlServer(sql.ConnectionString).AddInterceptors(failing).Options))
+        {
+            var store = new Ecr.Infrastructure.Persistence.CalcSubjectSyncStore(db, Substitute.For<ICalcSubjectStore>());
+            await Assert.ThrowsAsync<DbUpdateException>(() => store.CommitSyncAsync(write, CancellationToken.None));
+        }
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(1000, await db.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == f.SubjectId));
+            var state = await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId);
+            Assert.Null(state.WatermarkModified);
+            Assert.Null(state.RangeSignature);
+            Assert.NotEqual("Succeeded", state.LastStatus);
+            Assert.Equal([202603], state.Dirty());
+        }
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var commit = await new Ecr.Infrastructure.Persistence.CalcSubjectSyncStore(db, Substitute.For<ICalcSubjectStore>())
+                .CommitSyncAsync(write, CancellationToken.None);
+            Assert.Equal([202603], commit.DirtyPeriods);
+        }
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(2500, await db.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == f.SubjectId));
+            var state = await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId);
+            Assert.Equal((Utc(2026, 3, 6), "sig;", "Succeeded", 2500), (state.WatermarkModified, state.RangeSignature, state.LastStatus, state.SourceRows));
+            Assert.Equal([202603], state.Dirty());
+        }
+    }
+
+    /// <summary>Збій команди, що пише рядок із заданим ключем (параметр команди).</summary>
+    private sealed class FailOnRowKey(string rowKey) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Fail(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Fail(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Fail(System.Data.Common.DbCommand command)
+        {
+            if (command.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase)
+                && command.Parameters.Cast<System.Data.Common.DbParameter>().Any(p => rowKey.Equals(p.Value as string, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("перерваний запис (тест)");
+            }
+        }
     }
 
     private async Task ApproveAsync(Fixture f, int periodKey)

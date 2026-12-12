@@ -33,7 +33,8 @@ public static class JobLaneMap
         => Of(typeof(TJob));
 
     /// <summary>
-    /// Лейн задачі: <see cref="IRecalculationJob"/> (маркер або реалізація) —
+    /// Лейн задачі: <see cref="IRecalculationJob"/> (маркер або реалізація) і ✎ PERF-1 прогін потоку
+    /// (<see cref="Application.Calculations.Subjects.ICalcSubjectStreamRunJob"/>) —
     /// <see cref="JobLanes.Recalc"/>, <see cref="IFormulaRecalculationJob"/> —
     /// <see cref="JobLanes.Interactive"/>, експорт/імпорт Excel (<see cref="IsExcel"/>) —
     /// <see cref="JobLanes.Excel"/>, решта — <see cref="JobLanes.Default"/>.
@@ -50,7 +51,12 @@ public static class JobLaneMap
     {
         ArgumentNullException.ThrowIfNull(jobType);
 
-        return typeof(IRecalculationJob).IsAssignableFrom(jobType) ? JobLanes.Recalc
+        // ✎ PERF-1 (аудит calc-perf): прогін ПОТОКУ розрахунку — теж важкий перерахунок (скрипт методології над усіма рядками
+        // періоду й довідковими потоками): під стелею D-564c і, за Executor = Worker, у пулі воркера, а не в спільних місцях
+        // лейна default процесу Api. Прогін суб'єкта без потоку (ICalcSubjectRunJob) і синк читають джерело адаптером, якого
+        // у воркері немає, — лишаються в default.
+        return typeof(IRecalculationJob).IsAssignableFrom(jobType)
+               || typeof(Application.Calculations.Subjects.ICalcSubjectStreamRunJob).IsAssignableFrom(jobType) ? JobLanes.Recalc
             : typeof(IFormulaRecalculationJob).IsAssignableFrom(jobType) ? JobLanes.Interactive
             : IsExcel(jobType) ? JobLanes.Excel
             : JobLanes.Default;

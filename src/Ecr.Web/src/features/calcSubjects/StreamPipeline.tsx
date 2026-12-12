@@ -26,7 +26,8 @@ export type StreamTab = 'chain' | 'periods' | 'settings';
 
 interface StreamPipelineProps {
   readonly subjectId: number;
-  readonly canRun: boolean;
+  /** ✎ SRC-4: синк — `Integration.Manage` і `Calculation.ManageSourceBinding` (сервер вимагає обидва). */
+  readonly canSync: boolean;
   /** Клік по кроку відкриває його редактор / деталі. */
   readonly onOpen: (tab: StreamTab) => void;
 }
@@ -170,7 +171,7 @@ function stepBody(key: ChainKey, pipeline: CalcSubjectPipeline, sync: CalcSubjec
  * Кроки «Дозвіл» і «Звітні набори» з'являються, щойно сервер віддасть їхні кроки в `…/pipeline`; доти це «ще недоступно».
  * Дія «Синхронізувати» (AC-4) — задача в черзі зі станом; діапазон звірки береться з періодів проєктів потоку.
  */
-export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProps): JSX.Element {
+export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelineProps): JSX.Element {
   const pipeline = useQuery({
     queryKey: streamKeys.pipeline(subjectId),
     queryFn: () => getCalcSubjectPipeline(subjectId),
@@ -199,7 +200,7 @@ export function StreamPipeline({ subjectId, canRun, onOpen }: StreamPipelineProp
 
   const syncLoading = usePendingLoading(sync.isPending);
   const busy = sync.isPending || running;
-  const reason = !canRun ? t('flaring.noRunRight') : busy ? t('extcalc.syncRunning') : null;
+  const reason = !canSync ? t('extcalc.noStreamWriteRight') : busy ? t('extcalc.syncRunning') : null;
 
   if (pipeline.isPending) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
   if (isNotStream(pipeline.error) || isEmptyChain(pipeline.data)) {

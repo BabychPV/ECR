@@ -14,8 +14,9 @@ namespace Ecr.Api.Tests;
 /// <c>correlationId</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Наскрізно: справжній <c>CorrelationIdMiddleware</c> приймає заголовок
-/// <c>X-Correlation-Id</c>, справжній планувальник пише рядок черги. Постановка
+/// ⚠ Наскрізно: справжній <c>CorrelationIdMiddleware</c> видає ідентифікатор запиту (заголовок відповіді
+/// <c>X-Correlation-Id</c>; ✎ WEB-6: власний сервера, значення клієнта в задачу не потрапляє), справжній
+/// планувальник пише рядок черги. Постановка
 /// — «Run check now» (<c>POST /consistency/run</c>): єдиний ендпоінт черги без
 /// документа-передумови.
 /// </remarks>
@@ -30,7 +31,8 @@ public sealed class JobCorrelationApiTests(SqlServerFixture sql)
     {
         await ClearInFlightChecksAsync().ConfigureAwait(true);
 
-        var correlation = $"be08{Guid.NewGuid():N}";
+        // ✎ WEB-6: клієнт може надіслати свій ідентифікатор, але задача несе СЕРВЕРНИЙ — той, що у відповіді.
+        var clientCorrelation = $"be08{Guid.NewGuid():N}";
 
         try
         {
@@ -43,10 +45,12 @@ public sealed class JobCorrelationApiTests(SqlServerFixture sql)
             {
                 Content = JsonContent.Create(new { reason = "BE-08 correlation probe" }),
             };
-            request.Headers.Add("X-Correlation-Id", correlation);
+            request.Headers.Add("X-Correlation-Id", clientCorrelation);
 
             var accepted = await client.SendAsync(request).ConfigureAwait(true);
             Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, $"{accepted.StatusCode}: {app.ErrorsText}");
+            var correlation = Assert.Single(accepted.Headers.GetValues("X-Correlation-Id"));
+            Assert.NotEqual(clientCorrelation, correlation);
 
             var jobId = JsonDocument.Parse(await accepted.Content.ReadAsStringAsync().ConfigureAwait(true))
                 .RootElement.GetProperty("jobId").GetString();

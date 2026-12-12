@@ -367,8 +367,15 @@ $bp = Read-Host -AsSecureString -Prompt 'Пароль bootstrap-адмініст
     -HttpsThumbprint '<відбиток сертифіката HTTPS з Cert:\LocalMachine\My>' -AppPort 443 `
     -BootstrapPassword $bp `
     -FirstDeployment `
-    -CreateDatabaseIfMissing
+    -CreateDatabaseIfMissing `
+    -AgentJobOwner 'DOMAIN\ecr-maint'
 ```
+
+✎ OPS-5 (аудит 2026-12): `-AgentJobOwner` — логін-власник завдань SQL Agent (`14-agent-jobs.sql`), **не**
+sysadmin; права й причина — [2.3 «Власник завдань SQL Agent»](#2-3-власник-agent). Без параметра завдання **не
+створюються** (жовте попередження), решта розгортання йде далі. Майстер `EcrSetup.exe` у режимі «First deployment»
+має на кроці «Database» обов'язкове поле «Job owner login» і передає його як `-AgentJobOwner` (обходу sysadmin у
+майстрі немає).
 
 ✎ R11-F5/F5-06: `-CreateDatabaseIfMissing` — щоб на чистому сервері (бази `ECR` ще немає, розділ 0)
 скрипт створив її сам. Без нього `-FirstDeployment` зупиняється на кроці 1 повідомленням
@@ -541,6 +548,47 @@ DENY INSERT, UPDATE, DELETE ON SCHEMA::arc TO [<SERVICE_ACCOUNT>];
 (`{машина}/{api|wrk}/{GUID}`, P3; ім'я довше 27 символів — перші 18, `~` і
 8 hex SHA-256 повного імені), і вони задачі одне одного не закривають. На
 різні бази — безпечно. Деталі — `docs/admin/operations-runbook.md`, п. 1.1.
+
+#### DBA: власник завдань SQL Agent (OPS-5) {#2-3-власник-agent}
+
+⛔ **Власник завдань — окремий логін без `sysadmin`.** Крок завдання Agent виконує з правами ВЛАСНИКА, а крок
+`ECR: Partitions ahead [<база>]` викликає `arc.usp_EnsurePartitions`, яку може переписати будь-хто з `ALTER` на схемі
+`arc` (`db_owner`, `db_ddladmin` бази ECR). Власник-sysadmin (раніше — той, хто запускав `14-agent-jobs.sql`)
+робив із адміністратора БАЗИ адміністратора ІНСТАНСУ: правка процедури виконувалась би щомісяця з правами sysadmin.
+
+- Майстер (крок «Database», поле «Job owner login», обов'язкове на першому розгортанні) або
+  `deploy-ecr.ps1 -FirstDeployment -AgentJobOwner '<логін>'` передає логін скрипту (змінна sqlcmd
+  `EcrAgentJobOwner`). Скрипт до будь-якої зміни в `msdb` відхиляє логін, якого немає на інстансі, і логін із роллю
+  `sysadmin` (або той, чиє членство не визначити). Свідомий виняток DBA — `-AllowSysadminAgentJobOwner`
+  (`EcrAllowSysadminJobOwner=1`); тоді скрипт друкує попередження.
+- Без `-AgentJobOwner` скрипт завдань не виконується зовсім — створити завдання пізніше вручну (під DBA, з SQLCMD
+  змінною оточення — так ім'я з пробілом не ламає розбір аргументів):
+
+```powershell
+$env:EcrAgentJobOwner = 'DOMAIN\ecr-maint'; $env:EcrAllowSysadminJobOwner = '0'
+sqlcmd -S <сервер> -d <база> -E -b -I -f i:65001 -i src\Ecr.Infrastructure\Persistence\Sql\14-agent-jobs.sql
+Remove-Item Env:\EcrAgentJobOwner, Env:\EcrAllowSysadminJobOwner
+```
+
+Мінімальні права власника (логін створює DBA; `[<DB>]` — база ECR, `[<JOB_OWNER>]` — логін власника):
+
+```sql
+USE [<DB>];
+IF DATABASE_PRINCIPAL_ID(N'<JOB_OWNER>') IS NULL
+    CREATE USER [<JOB_OWNER>] FOR LOGIN [<JOB_OWNER>];
+GRANT EXECUTE ON OBJECT::arc.usp_EnsurePartitions TO [<JOB_OWNER>]; -- крок «Partitions ahead»
+GRANT ALTER ANY DATASPACE TO [<JOB_OWNER>];  -- SPLIT pf_ByPeriodKey (динамічний SQL — ланцюг власності не діє)
+GRANT VIEW DEFINITION TO [<JOB_OWNER>];      -- каталог: межі, індекси, FK (без нього рядки каталогу сховані)
+GRANT SELECT ON SCHEMA::doc TO [<JOB_OWNER>]; -- підрахунок рядків, що переїдуть при SPLIT (@MaxRowsToMove)
+GRANT SELECT ON SCHEMA::calc TO [<JOB_OWNER>];
+```
+
+⚠ Перелік виведено з коду `04-partition-maintenance.sql` і `14-agent-jobs.sql` (запис `itg.MaintenanceRun` і виклик
+`arc.usp_EnsureAuditPartitions` — у ланцюгу власності процедури); на живому SQL Server Agent **не перевірено** (у
+середовищі розробки Agent немає) — після встановлення DBA запускає обидва завдання вручну (`sp_start_job`) і
+переконується, що в історії немає «permission denied», а в `itg.MaintenanceRun` з'явився рядок `EnsurePartitions`.
+Наявні завдання з власником-sysadmin — `EXEC msdb.dbo.sp_update_job @job_name = N'<ім'я>', @owner_login_name =
+N'<JOB_OWNER>';` для обох.
 
 ### 2.4 Побачити план, нічого не роблячи в системі {#2-4-whatif}
 

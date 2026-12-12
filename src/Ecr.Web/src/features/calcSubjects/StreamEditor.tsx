@@ -104,9 +104,11 @@ interface StreamFormProps {
   readonly draft?: CalcSubjectStream | undefined;
   /** Повідомляє про зміну чернетки: `null` — незбереженого немає. Користувач — сторінка (запит «Відкинути зміни?»). */
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
+  /** ✎ SRC-4: збереження — `Integration.Manage` і `Calculation.ManageSourceBinding`; без них кнопка вимкнена з причиною. */
+  readonly canSave?: boolean | undefined;
 }
 
-function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel }: StreamFormProps): JSX.Element {
+function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel, canSave = true }: StreamFormProps): JSX.Element {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<CalcSubjectStream>(restored ?? initial);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -180,7 +182,10 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
   const cron = describeCron(draft.scheduleCron);
   const valid = draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0;
   // ✎ calc-pi-2b: методологія потоку необов'язкова (довідковий потік або методологія лише з правил рядка) — решту перевіряє сервер.
-  const reason = !valid ? t('extcalc.save.incomplete') : !dirty ? t('extcalc.save.noChanges') : null;
+  const reason = !canSave
+    ? t('extcalc.noStreamWriteRight')
+    : !valid
+      ? t('extcalc.save.incomplete') : !dirty ? t('extcalc.save.noChanges') : null;
 
   return (
     <Stack gap="md" data-testid="extcalc-editor">
@@ -565,12 +570,14 @@ export function StreamEditor({
   onCancel,
   draft,
   onDraftChange,
+  canSave = true,
 }: {
   readonly streamId: number | null;
   readonly onSaved: (stream: CalcSubjectStream) => void;
   readonly onCancel?: (() => void) | undefined;
   readonly draft?: CalcSubjectStream | undefined;
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
+  readonly canSave?: boolean | undefined;
 }): JSX.Element {
   const chain = useQuery({
     queryKey: streamKeys.pipeline(streamId ?? 0),
@@ -600,6 +607,7 @@ export function StreamEditor({
         onDraftChange={onDraftChange}
         onSaved={saved}
         onCancel={onCancel}
+        canSave={canSave}
       />
     );
   if (chain.isSuccess && isEmptyChain(chain.data))
@@ -624,6 +632,7 @@ export function StreamEditor({
       onDraftChange={onDraftChange}
       onSaved={saved}
       onCancel={onCancel}
+      canSave={canSave}
     />
   );
 }

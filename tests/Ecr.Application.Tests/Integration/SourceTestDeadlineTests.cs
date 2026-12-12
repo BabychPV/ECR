@@ -34,6 +34,9 @@ public sealed class SourceTestDeadlineTests
     private const int SourceId = 5;
     private const string SqlEndpoint = "Server=flert;Database=Vol";
 
+    // ✎ SRC-1: адреса PI SQL Client без Driver={PI SQL Client} (чи DSN з білого списку) відхиляється політикою ще до проби.
+    private const string PiEndpoint = "Driver={PI SQL Client};Server=pi";
+
     /// <summary>Запобіжник тесту: перевірка, що вже мала повернутися, не висить тест довше.</summary>
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(10);
 
@@ -383,14 +386,14 @@ public sealed class SourceTestDeadlineTests
 
         var probe = new HangingProbe { Transport = ExternalTransport.PiSqlClient };
         var form = new DataSourceFormTest(
-            null, ExternalTransport.PiSqlClient, "Server=PI", null, null, SourceAuthMode.Windows, null, null);
+            null, ExternalTransport.PiSqlClient, "Driver={PI SQL Client};Server=PI", null, null, SourceAuthMode.Windows, null, null);
         var fromForm = await FromForm(probe).HandleAsync(form, CancellationToken.None).WaitAsync(HangGuard);
 
         Assert.Equal("timeout", fromForm.Error);
         Assert.Equal(0, probe.Calls);
         Assert.Equal(
             TestDataSourceFormHandler.ProbeKey(
-                TestDataSourceFormHandler.Fingerprint(ExternalTransport.PiSqlClient, "Server=pi", null, null)),
+                TestDataSourceFormHandler.Fingerprint(ExternalTransport.PiSqlClient, PiEndpoint, null, null)),
             TestDataSourceConnectionHandler.ProbeKey(_stored!));
         hanging.Release.SetResult();
         probe.Release.SetResult();
@@ -432,7 +435,7 @@ public sealed class SourceTestDeadlineTests
     {
         var source = _stored = new DataSource(
             EcrCode.Create("PI_AIR"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Air" }),
-            ExternalTransport.PiSqlClient, "Server=pi", "DataSource.PI_AIR");
+            ExternalTransport.PiSqlClient, PiEndpoint, "DataSource.PI_AIR");
         typeof(Entity<int>).GetProperty("Id")!.SetValue(source, SourceId);
         _store.FindAsync(SourceId, Arg.Any<CancellationToken>()).Returns(source);
     }

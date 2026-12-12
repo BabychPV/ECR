@@ -1086,6 +1086,56 @@ public sealed partial class QuartzJobScheduler(
     bool IBackgroundJobScheduler.IsValidCron(string expression, out string? error)
         => IsValidCron(expression, out error);
 
+    /// <inheritdoc />
+    TimeSpan? IBackgroundJobScheduler.ShortestCronInterval(string expression)
+        => ShortestInterval(expression, DateTimeOffset.UtcNow);
+
+    /// <summary>Скільки найближчих спрацювань переглядає <see cref="ShortestInterval"/>.</summary>
+    public const int IntervalSamples = 1000;
+
+    /// <summary>
+    /// SRC-5: найкоротший проміжок між сусідніми спрацюваннями серед <see cref="IntervalSamples"/> найближчих після
+    /// <paramref name="from"/>; <c>null</c> — вираз невалідний або спрацьовує не більше одного разу.
+    /// </summary>
+    /// <param name="expression">Cron-вираз Quartz.</param>
+    /// <param name="from">Звідки рахувати спрацювання.</param>
+    /// <param name="zone">Пояс розкладу; <c>null</c> — локальний, як у тригера.</param>
+    /// <remarks>
+    /// Вибірка, а не аналіз полів: «щосекунди лише о 03:00» (<c>* * 3 * * ?</c>) середній проміжок має добу, а
+    /// найкоротший — секунду; вибірка ловить таке з першого ж спрацювання. Пояс — той, яким Quartz ставить тригер
+    /// (<c>WithCronSchedule</c> без поясу = локальний), щоб перехід на літній час не дав іншої картини.
+    /// </remarks>
+    public static TimeSpan? ShortestInterval(string expression, DateTimeOffset from, TimeZoneInfo? zone = null)
+    {
+        if (!IsValidCron(expression, out _))
+        {
+            return null;
+        }
+
+        var cron = new CronExpression(expression) { TimeZone = zone ?? TimeZoneInfo.Local };
+        TimeSpan? shortest = null;
+        var previous = cron.GetTimeAfter(from);
+
+        for (var i = 0; previous is { } at && i < IntervalSamples; i++)
+        {
+            var next = cron.GetTimeAfter(at);
+            if (next is null)
+            {
+                break;
+            }
+
+            var gap = next.Value - at;
+            if (shortest is null || gap < shortest)
+            {
+                shortest = gap;
+            }
+
+            previous = next;
+        }
+
+        return shortest;
+    }
+
     /// <summary>Перевіряє cron-вираз Quartz (6–7 полів, напр. <c>0 15 2 * * ?</c>).</summary>
     /// <param name="expression">Вираз.</param>
     /// <param name="error">Текст помилки розбору; <c>null</c>, коли вираз валідний.</param>

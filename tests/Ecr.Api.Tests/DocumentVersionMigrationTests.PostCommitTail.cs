@@ -196,6 +196,8 @@ public sealed partial class DocumentVersionMigrationTests
             where TJob : IBackgroundJob
             => Task.FromResult(false);
 
+        public TimeSpan? ShortestCronInterval(string expression) => null;
+
         public bool IsValidCron(string expression, out string? error)
         {
             error = null;

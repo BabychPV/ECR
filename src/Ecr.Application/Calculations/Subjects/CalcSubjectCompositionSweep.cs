@@ -41,6 +41,9 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
         var failedSameStamp = 0;
         Exception? firstError = null;
 
+        // ✎ PERF-5 (аудит calc-perf): токени довідників — раз на прохід, а не два агрегати по всіх записах і значеннях на кожен
+        // суб'єкт (кожні 10 хв). Штамп від цього не змінюється — це лише ключ кешу записів.
+        using var shared = store.ShareRegistryTokens();
         foreach (var subject in await store.ListAsync(ct).ConfigureAwait(false))
         {
             if (!subject.IsActive)
@@ -126,11 +129,9 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
 
                 try
                 {
-                    await jobs
-                        .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
-                            CalcSubjectService.TargetKey(subject.Id, period.PeriodKey),
-                            new CalcSubjectRunRequest(subject.Id, period.PeriodKey),
-                            ct)
+                    // ✎ PERF-1: потік — задачею лейна recalc (стеля важких перерахунків, пул воркера), решта — як доти.
+                    await CalcSubjectRuns
+                        .EnqueueAsync(jobs, subject.Id, subject.SourceEntityId is not null, period.PeriodKey, null, ct)
                         .ConfigureAwait(false);
                     queued++;
                 }
