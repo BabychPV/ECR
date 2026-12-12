@@ -49,6 +49,12 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     private const string Flow = "E1|Flow";
     private const string RoutingVariable = "ECR_Collection__MonthColumnRouting";
 
+    /// <summary>
+    /// ✎ recalc-window: мить тесту правила шаблону — проєкт 2026 ще не закінчився; набір зсувів (0, 190, 200) на цю мить
+    /// закрив січень (31.01 + 200 днів = 19.08) і тримає жовтень відкритим (31.10 + 190 днів — у 2027-му).
+    /// </summary>
+    private static readonly DateTime RuleNow = new(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+
     private static readonly DateTime Mid = new(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime From = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime To = new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -299,6 +305,65 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8) зі СПРАВЖНІМ правилом шаблону: проєкт активний і у своєму
+    /// вікні, збережений стан якоря (січень) у проєкті — ВІДКРИТИЙ. Два документи одного проєкту й місяця: шаблон із
+    /// помісячним правилом (<c>RuleKind = Monthly</c>, набір зсувів уже закрив січень, жовтень ще відкритий) і шаблон
+    /// «усе вікно» (<c>WholeWindowAll</c>). Запис PI у місяць-власник (січень) першому документу відмовлено — колонка якоря
+    /// порожня, подія «пропущено: період закрито», колонка жовтня записана; другому документу записано обидві колонки.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Червоне без зміни: <c>ClosedOwnersAsync</c> читав збережений стан періоду ПРОЄКТУ (відкритий) і лишав комірку якоря
+    /// в батчі першого документа — обробник запису (правило шаблону) відхиляв батч цілком, матеріалізація падала, і жовтень
+    /// теж лишався порожнім. Годинник хоста зафіксовано (<see cref="RuleNow"/>): стан за правилом шаблону рахується від
+    /// дат, і тест не має залежати від дня запуску.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Правило_шаблону_помісячне_закрило_якір_запис_PI_відмовлено_а_шаблон_на_все_вікно_пишеться()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+        pi.Set("E1|Plain", october, 9m);
+        pi.Set("E1|Flow2", october, 4m);
+        pi.Set("E1|Plain2", october, 7m);
+
+        var stand = await ArrangeAsync(pi, routing: true, clockNow: RuleNow);
+        using var app = stand.App;
+        TemplateRuleSeed? seed = null;
+
+        try
+        {
+            seed = await stand.ArrangeTemplateRulesAsync(RuleNow);
+            await stand.CollectAsync(
+                new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc));
+
+            // Шаблон із помісячним правилом: жовтень записано, якір (закритий правилом) — ні, подія є.
+            Assert.Equal([(202610, 3m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Empty(await stand.StoredAsync(stand.ColumnA));
+            var skipped = Assert.Single(
+                await stand.CoverageEventsAsync(Ecr.Domain.Entities.Integration.CollectionCoverage.SkippedPeriodClosed));
+            Assert.Contains("202601", skipped, StringComparison.Ordinal);
+            Assert.Contains(stand.ColumnACode, skipped, StringComparison.Ordinal);
+
+            // Шаблон «усе вікно» в тому самому проєкті й місяці: записано обидві колонки.
+            Assert.Equal([(202610, 4m)], await stand.StoredAsync(seed.MonthColumn, seed.DocumentId));
+            Assert.Equal([(202601, 7m)], await stand.StoredAsync(seed.ColumnA, seed.DocumentId));
+        }
+        finally
+        {
+            if (seed is not null)
+            {
+                await stand.CleanupTemplateRulesAsync(seed);
+            }
+
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// ✎ D-462 (річний період, рішення власника продукту): ручний збір за РІК → комірка (сума року) → результат;
     /// аркуш подано — виправлення й видалення з PI до комірки не доходять; аркуш відкликано — комірка наздоганяє
     /// сирий шар за ВЕСЬ рік, перерахунок дає новий результат.
@@ -358,7 +423,8 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     // Стенд
     // ─────────────────────────────────────────────────────────────────────────
 
-    private async Task<Stand> ArrangeAsync(FakePi pi, bool routing, bool closedAnchor = false, bool annual = false)
+    private async Task<Stand> ArrangeAsync(
+        FakePi pi, bool routing, bool closedAnchor = false, bool annual = false, DateTime? clockNow = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = routing
@@ -482,6 +548,13 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             services.AddSingleton(jobs);
             services.RemoveAll<IExternalDataSource>();
             services.AddScoped<IExternalDataSource>(_ => pi);
+
+            // ✎ recalc-window: стан місяця за правилом шаблону рахується від годинника — тест правила його фіксує.
+            if (clockNow is { } fixedNow)
+            {
+                services.RemoveAll<Ecr.Domain.Abstractions.IClock>();
+                services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(fixedNow));
+            }
         }));
 
         // ⚠ Прапор Q-17 — змінною оточення на час СТАРТУ хоста (як MonthColumnRoutedWriteApiTests): хост
@@ -512,6 +585,10 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    /// <summary>✎ recalc-window: другий документ проєкту (шаблон «усе вікно») і те, що тест правила має прибрати.</summary>
+    private sealed record TemplateRuleSeed(
+        long DocumentId, int TemplateId, int MonthColumn, int ColumnA, int SpareProjectId, int PolicyId);
 
     /// <summary>Результат методології: число і прогін, що його дав.</summary>
     private sealed record Emission(decimal Value, long RunId);
@@ -572,7 +649,61 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
         }
 
         /// <summary>Збережені значення колонки за періодами (усі екземпляри документа).</summary>
-        public async Task<List<(int Period, decimal Value)>> StoredAsync(int columnDefId)
+        /// <summary>
+        /// ✎ recalc-window: проєкт стенда стає активним (у своєму вікні), шаблон стенда отримує помісячне правило з набором
+        /// зсувів (0, 190, 200), а другий документ (власний шаблон, правило «усе вікно») переходить у той самий проєкт
+        /// з двома мапінгами тієї самої сутності PI: потік → жовтень, звичайна колонка → якір.
+        /// </summary>
+        public async Task<TemplateRuleSeed> ArrangeTemplateRulesAsync(DateTime now)
+        {
+            var other = await builder.BuildAsync(
+                202610, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+
+            await using var db = builder.CreateContext();
+            var policy = new PeriodPolicy(EcrCode.Create($"PIW{other.TemplateId}"), 0, 190, 200, 45);
+            db.PeriodPolicies.Add(policy);
+            db.DocumentSheets.Add(new DocumentSheet(other.DocumentId, other.SheetDefId));
+            var project = await db.Projects.SingleAsync(p => p.Id == doc.ProjectId);
+            project.Activate(now.AddDays(-1));
+            await db.SaveChangesAsync();
+
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET ProjectId = {doc.ProjectId}, TemplateId = {other.TemplateId} WHERE Id = {other.DocumentId}");
+
+            var own = await db.ProjectTemplates.SingleOrDefaultAsync(t => t.ProjectId == doc.ProjectId && t.TemplateId == doc.TemplateId)
+                      ?? db.ProjectTemplates.Add(new ProjectTemplate(doc.ProjectId, doc.TemplateId, doc.TemplateVersionId)).Entity;
+            own.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, null, Project.MaxWindowOffsetDays);
+            db.ProjectTemplates.Add(new ProjectTemplate(
+                doc.ProjectId, other.TemplateId, other.TemplateVersionId, ProjectTemplateRuleKind.WholeWindowAll));
+
+            var otherRowKey = await db.TableRows.AsNoTracking()
+                .Where(r => r.Id == other.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
+            var flow = EntityFieldMap.ToColumn(entityId, "E1|Flow2", other.MonthColumnDefIds[9]);
+            flow.SetMaterialization(otherRowKey, AggregationKind.Sum);
+            var plain = EntityFieldMap.ToColumn(entityId, "E1|Plain2", other.ColumnDefIds[1]);
+            plain.SetMaterialization(otherRowKey, AggregationKind.Sum);
+            db.EntityFieldMaps.AddRange(flow, plain);
+            await db.SaveChangesAsync();
+
+            return new TemplateRuleSeed(
+                other.DocumentId, other.TemplateId, other.MonthColumnDefIds[9], other.ColumnDefIds[1], other.ProjectId, policy.Id);
+        }
+
+        /// <summary>Прибирає те, що <see cref="ArrangeTemplateRulesAsync"/> додав поза будівником (спільна база колекції).</summary>
+        public async Task CleanupTemplateRulesAsync(TemplateRuleSeed seed)
+        {
+            await using var db = builder.CreateContext();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET ProjectId = {seed.SpareProjectId}, TemplateId = NULL WHERE Id = {seed.DocumentId}");
+            await db.ProjectTemplates.Where(t => t.ProjectId == doc.ProjectId).ExecuteDeleteAsync();
+            await db.PeriodPolicies.Where(p => p.Id == seed.PolicyId).ExecuteDeleteAsync();
+            await db.Projects.Where(p => p.Id == doc.ProjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Draft));
+        }
+
+        public Task<List<(int Period, decimal Value)>> StoredAsync(int columnDefId) => StoredAsync(columnDefId, doc.DocumentId);
+
+        public async Task<List<(int Period, decimal Value)>> StoredAsync(int columnDefId, long documentId)
         {
             await using var db = builder.CreateContext();
 
@@ -580,7 +711,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                     from c in db.CellValues.AsNoTracking()
                     join r in db.TableRows.AsNoTracking() on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
                     join i in db.TableInstances.AsNoTracking() on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { i.PeriodKeyValue, i.Id }
-                    where i.DocumentId == doc.DocumentId && c.ColumnDefId == columnDefId && c.ValueNumeric != null
+                    where i.DocumentId == documentId && c.ColumnDefId == columnDefId && c.ValueNumeric != null
                     select new { c.PeriodKeyValue, c.ValueNumeric })
                 .ToListAsync();
 
