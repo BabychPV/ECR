@@ -1,0 +1,53 @@
+/* Вкладка «Statistics» екрана задач: плитки показників і карта навантаження «день × година». */
+
+.ecr-jobstats-findings {
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+  margin: 0;
+  padding-inline-start: var(--mantine-spacing-md);
+}
+
+.ecr-jobstats-tile {
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.ecr-jobstats-heat {
+  display: grid;
+  grid-template-columns: max-content repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  align-items: center;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--ecr-muted);
+}
+
+.ecr-jobstats-heat-hour {
+  text-align: center;
+}
+
+.ecr-jobstats-heat-day {
+  padding-inline-end: var(--mantine-spacing-xs);
+  white-space: nowrap;
+}
+
+/* Насиченість — частка від найзавантаженішої години періоду (`--heat`, 0–1); порожня година — лише контур сітки. */
+.ecr-jobstats-heat-cell {
+  height: 16px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) calc(var(--heat, 0) * 100%), var(--mantine-color-default-hover));
+}
+
+/* Година, коли задачі чекали в черзі понад поріг: рамка, а не інший колір — насиченість уже зайнята навантаженням. */
+.ecr-jobstats-heat-cell[data-waited] {
+  outline: 2px solid var(--ecr-danger, var(--mantine-color-error));
+  outline-offset: -1px;
+}
+
+.ecr-jobstats-bar {
+  height: 4px;
+  margin-top: 2px;
+  margin-inline-start: auto;
+  border-radius: 2px;
+  background: var(--mantine-primary-color-filled);
+}

@@ -235,6 +235,10 @@ public sealed class DbBackgroundJobScheduler(
         => QuartzJobScheduler.IsValidCron(expression, out error);
 
     /// <inheritdoc />
+    public TimeSpan? ShortestCronInterval(string expression)
+        => QuartzJobScheduler.ShortestInterval(expression, DateTimeOffset.UtcNow);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ Рядка черги немає (<see cref="CancelOutcome.NotFound"/>) — це задача Quartz
     /// (розклад або постановка до перемикання режиму): її скасовує Quartz.
@@ -302,6 +306,12 @@ public sealed class DbBackgroundJobScheduler(
     /// <inheritdoc />
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct)
         => cron.GetCreatedByUserIdAsync(jobId, ct);
+
+    /// <inheritdoc />
+    /// <remarks>✎ BL-4: рядок черги в базі — його payload; інакше задача Quartz (деталь у планувальнику).</remarks>
+    public async Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct)
+        => await queue.FindPayloadAsync(jobId, ct).ConfigureAwait(false)
+           ?? await cron.GetPayloadJsonAsync(jobId, ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<JobSummary>> ListRecentAsync(JobListFilter filter, int limit, CancellationToken ct)

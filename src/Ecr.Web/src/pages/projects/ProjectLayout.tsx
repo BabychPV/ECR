@@ -83,7 +83,7 @@ export function ProjectLayout(): JSX.Element {
             title={project?.code ?? ''}
             back={{ label: t('projects.allProjects'), href: '/projects' }}
             badge={project === undefined ? undefined : <StatusBadge kind="project" state={project.status} />}
-            meta={meta.length === 0 ? undefined : <Text size="sm" c="dimmed" data-project-meta="">{meta.join(' · ')}</Text>}
+            meta={meta.length === 0 ? undefined : <Text component="span" size="sm" c="dimmed" data-project-meta="">{meta.join(' · ')}</Text>}
           />
           <nav className="ecr-project-tabs" aria-label={t('projects.sections')}>
             {ProjectTabs.map((tab) => (

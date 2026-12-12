@@ -32,6 +32,7 @@ public sealed class FileLogTests(SqlServerFixture sql)
         {
             string text;
             string json;
+            string correlation;
             using (var app = new EcrApiFactory(sql))
             using (var host = WithFileLog(app, directory))
             {
@@ -40,7 +41,12 @@ public sealed class FileLogTests(SqlServerFixture sql)
                 using var stranger = await SystemHealthControllerTests.SignedInAsync(sql, host);
                 using var request = new HttpRequestMessage(HttpMethod.Get, Facts);
                 request.Headers.Add("X-Correlation-Id", "filelog-test-7f3a");
-                Assert.Equal(HttpStatusCode.Forbidden, (await stranger.SendAsync(request)).StatusCode);
+                var denied = await stranger.SendAsync(request);
+                Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+                // ✎ WEB-6: CorrelationId — серверний (з відповіді); значення клієнта — окреме поле ClientCorrelationId.
+                correlation = Assert.Single(denied.Headers.GetValues("X-Correlation-Id"));
+                Assert.NotEqual("filelog-test-7f3a", correlation);
 
                 using var admin = await SystemHealthControllerTests.SignedInAsync(sql, host, "System.ViewHealth");
                 using var facts = JsonDocument.Parse(await admin.GetStringAsync(Facts));
@@ -56,8 +62,13 @@ public sealed class FileLogTests(SqlServerFixture sql)
                 .Select(l => JsonSerializer.Deserialize<JsonElement>(l))
                 .ToList();
             var denial = Assert.Single(records, r =>
-                r.TryGetProperty("CorrelationId", out var c) && c.GetString() == "filelog-test-7f3a"
+                r.TryGetProperty("CorrelationId", out var c) && c.GetString() == correlation
                 && r.TryGetProperty("Code", out var code) && code.GetString()!.StartsWith("ECR-AUTH", StringComparison.Ordinal));
+            // ✎ WEB-6: значення клієнта — у записах усередині scope запиту (EF, обробники) окремим полем, поряд із серверним.
+            // Рядок відмови пише ExceptionHandlingMiddleware ЗОВНІ scope (CorrelationId там — параметр шаблону), тож поля там немає.
+            Assert.Contains(records, r =>
+                r.TryGetProperty("CorrelationId", out var c) && c.GetString() == correlation
+                && r.TryGetProperty("ClientCorrelationId", out var client) && client.GetString() == "filelog-test-7f3a");
             Assert.Matches(@"^\d+$", denial.GetProperty("UserId").GetString()!);
             Assert.Equal(Environment.MachineName, denial.GetProperty("MachineName").GetString());
             Assert.False(string.IsNullOrEmpty(denial.GetProperty("@t").GetString()));
@@ -65,18 +76,18 @@ public sealed class FileLogTests(SqlServerFixture sql)
 
             var line = Assert.Single(
                 text.Split('\n'), l => l.Contains("ECR-AUTH", StringComparison.Ordinal)
-                    && l.Contains("filelog-test-7f3a", StringComparison.Ordinal));
+                    && l.Contains(correlation, StringComparison.Ordinal));
 
             // ⚠ Саме ПОЗИЦІЇ шаблону, а не згадка в тексті повідомлення: за
             // ідентифікатором у дужках журнал і шукають.
-            Assert.Contains("[filelog-test-7f3a]", line, StringComparison.Ordinal);
+            Assert.Contains($"[{correlation}]", line, StringComparison.Ordinal);
             Assert.Matches(@"\[uid:\d+\]", line);
 
             // ⚠ Рядок вище несе ідентифікатор ще й у тексті повідомлення. Рядки EF
             // — ні: до них він доходить лише зі scope `CorrelationIdMiddleware`.
             Assert.Contains(text.Split('\n'), l =>
                 l.Contains("EntityFrameworkCore", StringComparison.Ordinal)
-                && l.Contains("[filelog-test-7f3a]", StringComparison.Ordinal));
+                && l.Contains($"[{correlation}]", StringComparison.Ordinal));
             Assert.Contains($"[{Environment.MachineName}]", line, StringComparison.Ordinal);
 
             // ⛔ B14F-06 (b14 source-test-flert, AC-4): рядок-маркер ЦЬОГО процесу з текою — за ним скрипт старту

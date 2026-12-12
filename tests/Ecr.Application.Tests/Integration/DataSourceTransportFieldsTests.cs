@@ -85,7 +85,7 @@ public sealed class DataSourceTransportFieldsTests
     [Theory]
     [InlineData(ExternalTransport.Sql, "Server=sql01.corp.local;Database=Reports;Integrated Security=true")]
     [InlineData(ExternalTransport.PiSqlClient, "Driver={PI SQL Client};AF Server=af.corp.local;AF Database=ECR;Integrated Security=SSPI")]
-    [InlineData(ExternalTransport.PiSqlClient, "DSN=PiSqlEcr")]
+    // ✎ SRC-1: `DSN=PiSqlEcr` проходить лише з `PiSqlClient:AllowedDsns` — PiSqlClientDriverPolicyTests.
     public async Task Рядок_з_єднання_проходить(ExternalTransport transport, string endpoint)
         => Assert.Null(await TryCreate(transport, endpoint));
 

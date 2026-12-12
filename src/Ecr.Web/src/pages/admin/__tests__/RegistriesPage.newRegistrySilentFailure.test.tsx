@@ -50,7 +50,7 @@ const me = {
 };
 
 const invalidCodeProblem = {
-  type: 'https://ecr.ncoc.kz/errors/ECR-CFG-0422',
+  type: 'https://ecr.example.com/errors/ECR-CFG-0422',
   title: 'ECR-CFG-0422',
   status: 422,
   detail:

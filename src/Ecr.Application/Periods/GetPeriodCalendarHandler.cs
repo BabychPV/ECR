@@ -20,7 +20,10 @@ public sealed class GetPeriodCalendarHandler(
     IPeriodStore periods,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    ICampaignSummaryStore sheetCounts)
+    ICampaignSummaryStore sheetCounts,
+    // ✎ project-window (етап 2, §5.2 п. 9): чинне зміщення вікна проєкту; `null` (тести) — 45 і вбудований резолвер.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Повертає календар проєкту.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -119,8 +122,14 @@ public sealed class GetPeriodCalendarHandler(
             policy.Id, policy.Code, policy.OpenOffsetDays, policy.GraceOffsetDays,
             policy.HardCloseOffsetDays, policy.YearGraceOffsetDays);
 
+        // ✎ project-window (§5.2 п. 9): ЧИННЕ зміщення вікна проєкту — своє або системне типове (резолвер), а не число
+        // політики. Поле контракту лишається тим самим (`projectYearGraceOffsetDays`), клієнт працює без змін.
+        var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false);
+
         return new PeriodCalendarDto(
-            project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items);
+            project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items,
+            window.OffsetDays);
     }
 
     /// <summary>UTC → момент у поясі майданчика зі збереженим зсувом.</summary>

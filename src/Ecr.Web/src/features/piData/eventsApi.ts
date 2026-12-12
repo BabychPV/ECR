@@ -1,6 +1,6 @@
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
-import { fileNameOf } from '@/features/audit/fileName';
+import { fileNameOf } from '@/shared/download/fileName';
 import { formatDateTime } from '@/shared/format';
 import type { RawExportFile, RawWindow } from './api';
 

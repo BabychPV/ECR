@@ -79,6 +79,8 @@ public sealed class LoginRateLimitTests(SqlServerFixture sql)
     /// </remarks>
     private const string ExpectedCode = "ECR-AUTH-0429";
 
+    private static int _unknownNames;
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -89,7 +91,7 @@ public sealed class LoginRateLimitTests(SqlServerFixture sql)
         using var client = Client(host, "203.0.113.10");
 
         var rejected = await SingleRejectionInBurstAsync(
-            () => LoginAsync(client, "немає-такого-користувача")).ConfigureAwait(true);
+            () => LoginAsync(client, UnknownName())).ConfigureAwait(true);
 
         // ⛔ Мутаційний доказ: прибрати `app.UseRateLimiter()` із `Program.cs`
         // (або підняти `PermitLimit`) — падає цей рядок.
@@ -162,7 +164,7 @@ public sealed class LoginRateLimitTests(SqlServerFixture sql)
         // ⚠ Вичерпує межу під ІМЕНЕМ, ЯКОГО НЕМАЄ: інакше тест заблокував би
         // обліковку (`ФВ-6.4a`) і перевіряв би вже не обмежувач частоти.
         await SingleRejectionInBurstAsync(
-            () => LoginAsync(attacker, "немає-такого-користувача")).ConfigureAwait(true);
+            () => LoginAsync(attacker, UnknownName())).ConfigureAwait(true);
 
         var login = await honest.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative),
@@ -270,7 +272,7 @@ public sealed class LoginRateLimitTests(SqlServerFixture sql)
         // власний розділ і межа не спрацьовує ЖОДНОГО разу.
         using var rejected = await SingleRejectionInBurstAsync(() =>
         {
-            var request = Request("немає-такого-користувача");
+            var request = Request(UnknownName());
             request.Headers.Add(
                 ForwardedFor,
                 string.Create(CultureInfo.InvariantCulture, $"10.0.0.{Interlocked.Increment(ref attempt)}"));
@@ -309,6 +311,14 @@ public sealed class LoginRateLimitTests(SqlServerFixture sql)
 
         return rejected[0];
     }
+
+    /// <summary>Нове неіснуюче ім'я на кожен запит пачки.</summary>
+    /// <remarks>
+    /// ⚠ WEB-1: пара «ім'я + адреса» має власну межу невдалих входів (`LoginFailureThrottle`, 5 за 15 хв), і пачка
+    /// під ОДНИМ іменем упиралася б у неї задовго до хвилинної межі адреси, яку міряють ці тести.
+    /// </remarks>
+    private static string UnknownName()
+        => string.Create(CultureInfo.InvariantCulture, $"немає-такого-{Interlocked.Increment(ref _unknownNames)}");
 
     /// <summary>Застосунок, у якому адресу сокета задає заголовок тесту.</summary>
     private static WebApplicationFactory<Program> WithRemoteIp(EcrApiFactory app)

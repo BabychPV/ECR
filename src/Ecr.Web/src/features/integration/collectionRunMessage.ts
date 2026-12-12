@@ -254,6 +254,9 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
       return t('err.ECR-INT-0503.connectionStringBroken', params);
     case 'err.ECR-INT-0503.endpointForbidden':
       return t('err.ECR-INT-0503.endpointForbidden', params);
+    // SRC-1: адреса PI SQL Client називає драйвер ODBC чи DSN поза білим списком — з'єднання не виконується.
+    case 'err.ECR-INT-0503.endpointDriverNotAllowed':
+      return t('err.ECR-INT-0503.endpointDriverNotAllowed', params);
     case 'err.ECR-INT-0503.connectFailed':
       return t('err.ECR-INT-0503.connectFailed', params);
     // P-1126-SRCCRED (H2): з логіном і паролем нетранспортна відмова відкриття не повторюється й не перемикає адресу.

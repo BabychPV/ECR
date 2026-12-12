@@ -113,7 +113,7 @@ public sealed partial class RecalculationJob
     /// </summary>
     /// <param name="timeZoneId">Пояс проєкту (IANA, <c>Project.TimeZoneId</c>).</param>
     /// <param name="utcNow">Момент запуску (UTC).</param>
-    /// <param name="yearGraceOffsetDays"><c>Project.YearGraceOffsetDays</c> (з <c>PeriodPolicy</c>, типово 45).</param>
+    /// <param name="yearGraceOffsetDays">Чинне зміщення вікна проєкту (✎ project-window: власне або системне типове, 45).</param>
     /// <remarks>
     /// Попередній рік — у обсязі, поки <c>сьогодні ≤ 31.12 попереднього року + YearGraceOffsetDays</c> (дати в поясі проєкту,
     /// без часу): дані року ще правлять, тож і перераховувати їх треба. Той самий відлік, що у вікні року
@@ -193,18 +193,22 @@ public sealed partial class RecalculationJob
         var project = await db.Projects
             .AsNoTracking()
             .Where(p => p.Id == request.ProjectId)
-            .Select(p => new { p.TimeZoneId, p.PeriodStart, p.PeriodEnd, p.YearGraceOffsetDays })
+            .Select(p => new { p.TimeZoneId, p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
+        // ✎ project-window: чинне зміщення — своє або системне типове (прочитане раз на прогін розкладу проєкту).
+        var offsetDays = project?.WindowOffsetDays
+            ?? await Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
+
         // ✎ PSS-15 (уточнення людини 21.11): поточний рік і попередній, поки триває його пільговий строк
-        // (Project.YearGraceOffsetDays). Явний Year у завданні — лише він (ручний запуск, тести).
+        // (чинне зміщення вікна проєкту). Явний Year у завданні — лише він (ручний запуск, тести).
         var current = project is null ? clock.UtcNow.Year : NightlyYear(project.TimeZoneId, clock.UtcNow);
         IReadOnlyList<int> window = request.Year is { } explicitYear
             ? [explicitYear]
             : project is null
                 ? [current]
-                : NightlyYears(project.TimeZoneId, clock.UtcNow, project.YearGraceOffsetDays);
+                : NightlyYears(project.TimeZoneId, clock.UtcNow, offsetDays);
 
         // Роки, яких межі проєкту не зачіпають (минулорічний проєкт після пільгового строку), — нічого рахувати, без
         // запитів по документах.

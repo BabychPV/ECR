@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuditPage } from '@/pages/admin/AuditPage';
-import { fileNameOf } from '@/features/audit/api';
+import { fileNameOf } from '@/shared/download/fileName';
 import { testTheme } from '@/test/render';
 
 /**

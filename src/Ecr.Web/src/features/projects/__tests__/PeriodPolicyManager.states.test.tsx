@@ -68,6 +68,8 @@ describe('PeriodPolicyManager — стани', () => {
     expect(screen.queryByText('⟦state.emptyTitle⟧')).toBeNull();
 
     // ⚠ Код заповнено, щоб кнопку тримала саме відмова, а не порожнє поле.
+    // ✎ policy-calendar: форма нової політики — за кнопкою «New policy», досяжною й на невдалому переліку.
+    fireEvent.click(screen.getByRole('button', { name: /periods\.policyCalendar\.newPolicy/ }));
     fireEvent.change(screen.getByLabelText(/periods\.policyCode/), { target: { value: 'NEW_2026' } });
     expect(screen.getByRole('button', { name: /periods\.policyCreate/ }).hasAttribute('disabled')).toBe(true);
   });

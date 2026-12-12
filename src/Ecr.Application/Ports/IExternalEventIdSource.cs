@@ -28,6 +28,21 @@ public interface IExternalEventIdSource
     public string ViewQuery(string view, string rangeColumn, string? modifiedColumn);
 
     /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf): текст запиту ЛИШЕ колонки ID подій типової вʼюхи за ті самі межі, що
+    /// <see cref="ViewQuery"/> без водяного знаку (<c>@PeriodStart</c> включно, <c>@PeriodEnd</c> виключно за
+    /// <paramref name="rangeColumn"/>), — для ID-звірки синку, коли повні рядки потрібні лише з дельти. <c>null</c> — адаптер
+    /// проєкції не вміє, звірка читає <see cref="ViewQuery"/> цілком.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Ті самі рядки, що <see cref="ViewQuery"/> (той самий фільтр, без водяного знаку): інакше подія, якої немає в проєкції,
+    /// вважалась би видаленою. Порядок рядків не потрібен.
+    /// </remarks>
+    /// <param name="view">Ім'я вʼюхи.</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="idColumn">Колонка ID подій потоку.</param>
+    public string? IdQuery(string view, string rangeColumn, string idColumn) => null;
+
+    /// <summary>
     /// ✎ integ-calc-streams-live (огляд #1118 LOW-3): чи перевизначено запит ключем налаштувань сервера (для потоку —
     /// <c>Sql:CalcSubject:&lt;код&gt;</c>); тоді адаптер читає його, а не запит із визначення потоку. Типово — ні.
     /// </summary>

@@ -7,3 +7,9 @@ docs/delivery/reference-data/land-template/*.json text eol=lf
 # tools/api-test-shards.psd1 читає CI на Linux і сторож ApiTestShardsTests («BOM + LF»). З core.autocrlf=true
 # робоча копія Windows діставала CRLF, і сторож був червоний локально (у CI зелений). LF — завжди.
 tools/api-test-shards.psd1 text eol=lf
+# Згенеровані файли: GitHub згортає їх у diff PR і не рахує в мовах репозиторію. Лише linguist-атрибут —
+# eol і злиття для них не змінюються.
+src/Ecr.Infrastructure/Persistence/Migrations/*.Designer.cs linguist-generated=true
+src/Ecr.Infrastructure/Persistence/Migrations/EcrDbContextModelSnapshot.cs linguist-generated=true
+src/Ecr.Web/src/api/schema.d.ts linguist-generated=true
+contracts/openapi.snapshot.json linguist-generated=true

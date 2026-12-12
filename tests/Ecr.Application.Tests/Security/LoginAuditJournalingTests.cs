@@ -172,22 +172,26 @@ public sealed class LoginAuditJournalingTests
     [Trait("Requirement", "PSS-24")]
     public async Task Остання_спроба_бюджету_пише_LoginFailed_і_один_AccountLocked_а_наступна_на_заблокованому_лише_LoginFailed()
     {
-        for (var i = 0; i < Max; i++)
+        // ✎ WEB-1: запис блокує поріг `AccountLockThreshold` (Max × фактор), а не Max — Max тепер межа адреси в API.
+        var threshold = LoginHandler.AccountLockThreshold(new PasswordPolicy("P", minLength: 12, maxFailedAttempts: Max));
+        for (var i = 0; i < threshold; i++)
         {
             await Assert.ThrowsAsync<AccessDeniedException>(
                 () => NewHandler().HandleAsync("petrenko", "wrong", "198.51.100.1", CancellationToken.None));
         }
 
-        Assert.Equal(Max, _journal.Entries.Count(e => e.EventType == LoginAuditEventTypes.Failed));
+        Assert.Equal(threshold, _journal.Entries.Count(e => e.EventType == LoginAuditEventTypes.Failed));
         var locked = Assert.Single(_journal.Entries, e => e.EventType == LoginAuditEventTypes.AccountLocked);
         Assert.Equal(_user.Id, locked.UserId);
 
+        // ⚠ WEB-1: 423 на заблокованому записі — лише з ПРАВИЛЬНИМ паролем; у журналі — окрема причина.
+        _hasher.Accept = true;
         await Assert.ThrowsAsync<BusinessRuleException>(
             () => NewHandler().HandleAsync("petrenko", "right", "198.51.100.1", CancellationToken.None));
 
-        Assert.Equal(Max + 1, _journal.Entries.Count(e => e.EventType == LoginAuditEventTypes.Failed));
+        Assert.Equal(threshold + 1, _journal.Entries.Count(e => e.EventType == LoginAuditEventTypes.Failed));
         Assert.Single(_journal.Entries, e => e.EventType == LoginAuditEventTypes.AccountLocked);
-        Assert.Equal("LockedOut", _journal.Entries.Last().Reason);
+        Assert.Equal("LockedOutCorrectPassword", _journal.Entries.Last().Reason);
     }
 
     private LoginHandler NewHandler()

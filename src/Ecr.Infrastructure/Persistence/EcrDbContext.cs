@@ -123,6 +123,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Шаблони проєкту з чинною версією кожного (B74 PT01).</summary>
     public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
 
+    /// <summary>✎ project-window (M1): журнал зміни зміщення вікна проєкту.</summary>
+    public DbSet<ProjectWindowChange> ProjectWindowChanges => Set<ProjectWindowChange>();
+
     /// <summary>Псевдоніми аргументів методологій на місячні колонки (Land-year L0, таблиця з PT01).</summary>
     public DbSet<MonthInputAlias> MonthInputAliases => Set<MonthInputAlias>();
 
@@ -320,6 +323,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Черга сповіщень; доставку виконує NotificationJob (P-13).</summary>
     public DbSet<NotificationOutboxItem> NotificationOutbox => Set<NotificationOutboxItem>();
     public DbSet<JobProgress> JobProgresses => Set<JobProgress>();
+
+    /// <summary>Завершені запуски задач — джерело статистики продуктивності.</summary>
+    public DbSet<JobRunHistory> JobRunHistory => Set<JobRunHistory>();
 
     /// <summary>✎ D-582: відкладені постановки Quartz, що чекають старту (див. <see cref="PendingDelayedJob"/>).</summary>
     public DbSet<PendingDelayedJob> PendingDelayedJobs => Set<PendingDelayedJob>();

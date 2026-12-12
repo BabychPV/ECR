@@ -78,4 +78,28 @@ public sealed class DocumentDataExportFormulaTextTests
         Assert.DoesNotContain("R3,=1+1", lines); // формула-ін'єкція не проходить сирою
         Assert.Equal("R3,'=1+1", lines.Single(l => l.StartsWith("R3,", StringComparison.Ordinal)));
     }
+
+    /// <summary>
+    /// CNT-5 (аудит 2026-12): текстовий результат формули, що <c>NumberStyles.Number</c> читає як число («1,000» з
+    /// розрядами, «7» з переносом у хвості), ішов у CSV СИРИМ — кома зсувала колонки, перенос рвав рядок. Сирим лишається
+    /// лише строгий інваріантний запис числа (знак, цифри, крапка), решта — через <c>CsvFormat.Field</c>.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "CNT-5")]
+    [InlineData("1,000", "R1,\"1,000\"\r\n")]
+    [InlineData("7\r\n", "R1,\"7\r\n\"\r\n")]
+    [InlineData(" 7", "R1, 7\r\n")]
+    [InlineData("-5.25", "R1,-5.25\r\n")]
+    [InlineData("12", "R1,12\r\n")]
+    public void Csv_сирим_лишається_лише_строге_число(string text, string expectedLine)
+    {
+        var formula = Column(CellDataType.Formula, "F");
+        var table = new ExportTable(
+            "S", "T", [formula],
+            [("R1", new Dictionary<string, string> { ["F"] = text })],
+            new Dictionary<string, string>());
+
+        Assert.Equal("rowKey,F\r\n" + expectedLine, DocumentDataExporter.Csv(table));
+    }
 }

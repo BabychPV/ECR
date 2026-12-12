@@ -5,6 +5,9 @@
 .DESCRIPTION
   Default is PREVIEW (GET only). Changes need -Apply and -ConfirmProject equal to -ProjectCode.
   Passwords are random, written only to -OutFile (outside git), never printed; the product asks to change them at first sign-in.
+  WARNING: -OutFile holds one-time passwords in plain text. The tool limits its access to the current user, Administrators and
+  SYSTEM (mode 600 outside Windows) before the first password is written; keep it off shared folders and delete it once the
+  owners have set their own passwords.
   All phases run as the administrator (-Credential). Handoffs: the administrator may issue assignments on any document (AC-44);
   a document where the server does not allow it is reported as skipped. Optional: Handoffs with -OutFile (the file of Prepare)
   signs in as each owner of owners.csv instead, changing the one-time password through the product API at the first sign-in.

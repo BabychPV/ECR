@@ -82,6 +82,8 @@ describe('Перелік політик періодів', () => {
 
     // ⚠ Код заповнено НАВМИСНО: інакше кнопка була б вимкнена лише через
     // порожнє поле, і твердження нижче нічого не доводило б.
+    // ✎ policy-calendar: форма нової політики — за кнопкою «New policy», досяжною й на невдалому переліку.
+    fireEvent.click(screen.getByRole('button', { name: /periods\.policyCalendar\.newPolicy/ }));
     fireEvent.change(screen.getByLabelText(/periods\.policyCode/), {
       target: { value: 'NEW_2026' },
     });

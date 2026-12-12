@@ -27,8 +27,7 @@ import { MethodologyVersionsPage } from '@/pages/admin/MethodologyVersionsPage';
  *
  * ⚠ У цій частині — `/admin/registries`: один із трьох найповільніших
  * маршрутів заміру 2026-09-07 (189 с у повному прогоні), навмисно
- * розподілений окремо від `/admin/expressions` (`part1`) і `/_kitchen-sink`
- * (`part4`).
+ * розподілений окремо від `/_kitchen-sink` (`part4`).
  */
 /*
  * ⛔ П'ять із шести маршрутів тут — З ПАРАМЕТРОМ, і третій елемент рядка

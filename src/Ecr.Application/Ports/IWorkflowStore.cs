@@ -113,6 +113,21 @@ public interface IWorkflowStore
         Period period, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 3): стан періоду за правилом шаблону документа в проєкті поверх
+    /// <paramref name="projectState"/>; <c>null</c> — правило періоду не чіпає (як у проєкті, рік для річних даних).
+    /// Виняток документа не входить.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="period">Період, уже взятий <see cref="LockPeriodAsync"/>.</param>
+    /// <param name="projectState">Ефективний стан періоду проєкту.</param>
+    /// <param name="utcNow">Поточний момент.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>За замовчуванням — <c>null</c>: сховища-підміни в тестах правил шаблонів не мають.</remarks>
+    public Task<Domain.Enums.PeriodState?> TemplateRulePeriodStateAsync(
+        long documentId, Period period, Domain.Enums.PeriodState projectState, DateTime utcNow, CancellationToken ct)
+        => Task.FromResult<Domain.Enums.PeriodState?>(null);
+
+    /// <summary>
     /// Приймальна 08.11 (i): чи діє на <paramref name="utcNow"/> виняток «закритий місяць відкрито лише для цього
     /// документа» (<c>doc.DocumentPeriodReopen</c>).
     /// </summary>

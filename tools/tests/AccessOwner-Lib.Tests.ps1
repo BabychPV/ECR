@@ -120,6 +120,31 @@ Describe 'AccessOwner library' {
         if (@(Get-Content $out).Count -ne 2) { throw 'second run issued passwords' }
     }
 
+    It 'OPS-8: the password file is readable only by the current user, Administrators and SYSTEM (or mode 600)' {
+        $w = New-World; $api = New-Api $w; $plan = New-Plan
+        $out = Join-Path (New-TempDir) 'pw.tsv'
+        # A file that already exists with a broad ACL (or mode) is tightened before the first password goes in.
+        Set-Content -LiteralPath $out -Value '' -Encoding UTF8
+        if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+            $wide = Get-Acl -LiteralPath $out
+            $wide.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('S-1-1-0')), 'Read', 'Allow')))
+            Set-Acl -LiteralPath $out -AclObject $wide
+        }
+        else { & chmod 644 $out }
+        $null = Invoke-AccessPrepare -Api $api -Plan $plan -Apply $true -OutFile $out
+        if (@(Get-Content $out | Where-Object { $_ }).Count -ne 2) { throw 'password file' }
+        if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+            $acl = Get-Acl -LiteralPath $out
+            if (-not $acl.AreAccessRulesProtected) { throw 'the file still inherits the folder ACL' }
+            $allowed = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18')
+            $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+            $foreign = @($rules | Where-Object { $allowed -notcontains $_.IdentityReference.Value -or $_.IsInherited })
+            if ($foreign.Count -ne 0) { throw "foreign access: $(($foreign | ForEach-Object { $_.IdentityReference.Value }) -join ', ')" }
+            if (@($rules | Where-Object { $_.IdentityReference.Value -eq $allowed[0] }).Count -eq 0) { throw 'the current user lost access' }
+        }
+        elseif ((& stat -c '%a' $out) -ne '600') { throw "mode $(& stat -c '%a' $out)" }
+    }
+
     It 'handoffs only as the document owner, idempotent' {
         $w = New-World; $api = New-Api $w; $plan = New-Plan
         $null = Invoke-AccessPrepare -Api $api -Plan $plan -Apply $true -OutFile (Join-Path (New-TempDir) 'pw.tsv')

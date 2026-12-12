@@ -29,6 +29,7 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { FilterBar, FilterInline, type FilterOption } from '@/shared/ui/FilterBar';
 import { ListPage } from '@/shared/ui/ListPage';
+import { ListTabs } from '@/shared/ui/ListTabs';
 import type { StatItem, StatStripItems } from '@/shared/ui/StatStrip';
 import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -37,6 +38,12 @@ import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 
 /** Вміст шторки задачі — лінивим чанком: шторка закрита за замовчуванням (`L2`). */
 const JobDetailBody = lazy(() => import('@/features/jobs/JobDetailBody'));
+
+/** Вкладка «Statistics» — лінивим чанком: відкривають її рідше, ніж журнал (`D-132`). */
+const JobStatisticsPanel = lazy(() => import('@/features/jobs/statistics/JobStatisticsPanel'));
+
+/** Значення `?tab=` вкладки статистики; журнал — без параметра. */
+const StatisticsTab = 'stats';
 
 /** Діалог «Find a job by id» — лінивим чанком: потрібен рідко. */
 const FindJobModal = lazy(() => import('@/features/jobs/FindJobModal'));
@@ -139,6 +146,7 @@ export function JobsPage(): JSX.Element {
   const [panel, setPanel] = useDetailPanel();
   const [legacyId] = useUrlState('id');
   const [mine, setMine] = useUrlState('mine');
+  const [tab] = useUrlState('tab');
   const [query] = useUrlState('q');
   const [type] = useUrlState('type');
   const [state] = useUrlState('state');
@@ -375,6 +383,34 @@ export function JobsPage(): JSX.Element {
           { label: t('jobs.findById'), onClick: () => setFinding(true) },
         ],
       }}
+      wrapList={(list) => (
+        <ListTabs
+          value={tab === StatisticsTab ? StatisticsTab : 'journal'}
+          // ⚠ Параметри ІНШОЇ вкладки не переносяться: фільтри журналу нічого не значать для статистики, і навпаки —
+          // її період та сортування не мають «прилипнути» до журналу. `mine` спільний і лишається.
+          onChange={(next) =>
+            setParams(
+              next === StatisticsTab
+                ? { tab: StatisticsTab, q: null, type: null, state: null, since: null, project: null, parent: null, sort: null }
+                : { tab: null, period: null, at: null, group: null, gsort: null },
+            )
+          }
+          list={{ value: 'journal', label: t('jobs.tabJournal') }}
+          others={[
+            {
+              value: StatisticsTab,
+              label: t('jobs.tabStatistics'),
+              content: (
+                <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
+                  <JobStatisticsPanel />
+                </Suspense>
+              ),
+            },
+          ]}
+        >
+          {list}
+        </ListTabs>
+      )}
       stats={stats === undefined ? undefined : { label: t('jobs.statsLabel'), items: stats, active: state === 'Failed' && since !== FailedWindow ? null : state, onSelect: selectStat }}
       filters={
         <>

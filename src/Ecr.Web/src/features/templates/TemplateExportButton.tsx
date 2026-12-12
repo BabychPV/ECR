@@ -3,7 +3,7 @@ import { Button } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { showApiError } from '@/shared/ui/notify';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { fallbackExportName } from './templateImportModel';
 import { fetchTemplatePackage } from './templatePackageApi';
 

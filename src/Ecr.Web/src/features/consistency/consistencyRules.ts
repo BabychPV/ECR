@@ -27,11 +27,6 @@ export const ConsistencyRuleCodes = [
 /** Код правила, відомий клієнтові. */
 export type ConsistencyRuleCode = (typeof ConsistencyRuleCodes)[number];
 
-/** Чи відомий код правила (код з журналу — дані сервера, може бути й старим). */
-export function isKnownRule(code: string): code is ConsistencyRuleCode {
-  return (ConsistencyRuleCodes as readonly string[]).includes(code);
-}
-
 /**
  * Людська назва правила мовою інтерфейсу; невідомий код — як є.
  *

@@ -43,7 +43,7 @@ const json = (body: unknown, status = 200, type = 'application/json'): Response 
 
 /** `403 submitDenied` з причиною стану: так відповідає сервер, коли чуже подання вже закомічене (ворота прав раніше за домен). */
 const SubmitDeniedSubmitted = {
-  type: 'https://ecr.ncoc.kz/errors/ECR-ACCS-0403',
+  type: 'https://ecr.example.com/errors/ECR-ACCS-0403',
   title: 'Access denied',
   status: 403,
   detail: 'Подання аркуша 42 відхилено: DocumentSubmitted.',
@@ -65,7 +65,7 @@ function mockFetch(denied = false): void {
 
         return json(
           {
-            type: 'https://ecr.ncoc.kz/errors/ECR-DOC-0409',
+            type: 'https://ecr.example.com/errors/ECR-DOC-0409',
             title: 'Conflict',
             status: 409,
             detail: ServerDetail,

@@ -19,7 +19,8 @@ public sealed class AuthController(
     Ecr.Application.Common.ICurrentUser currentUser,
     Ecr.Application.Ports.ISimulationService simulation,
     Ecr.Application.Ports.IIdleTimeoutPolicy idleTimeout,
-    Ecr.Api.Security.ForwardedClientAddress clientAddress) : ControllerBase
+    Ecr.Api.Security.ForwardedClientAddress clientAddress,
+    Ecr.Api.Security.LoginFailureThrottle failureThrottle) : ControllerBase
 {
     /// <summary>Вхід доменного користувача.</summary>
     /// <remarks>
@@ -70,11 +71,28 @@ public sealed class AuthController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // ⛔ WEB-1: межа пари «ім'я + адреса» — ДО обробника, тобто до пошуку запису й PBKDF2: однаково для імені,
+        // якого немає, інакше 429 сам казав би, що ім'я існує. Спроба резервується зараз; знімає її лише успіх.
+        var throttleAddress = clientAddress.KeyOf(HttpContext);
+        var throttled = !string.IsNullOrWhiteSpace(request.UserName);
+        if (throttled && !failureThrottle.TryReserve(request.UserName, throttleAddress, out var retryAfter))
+        {
+            await login.RecordThrottledAsync(request.UserName, RemoteIp, ct, SocketIp).ConfigureAwait(false);
+            await Ecr.Api.Security.LoginRateLimiting
+                .WriteTooManyLoginFailuresAsync(HttpContext, retryAfter, ct).ConfigureAwait(false);
+            return new EmptyResult();
+        }
+
         // ⛔ Пароль існує лише як аргумент цього виклику: ні в лог, ні в
         // трасування, ні у відповідь він не потрапляє (ФВ-6.11).
         var result = await login
             .HandleAsync(request.UserName, request.Password, RemoteIp, ct, SocketIp)
             .ConfigureAwait(false);
+
+        if (throttled)
+        {
+            failureThrottle.Reset(request.UserName, throttleAddress);
+        }
 
         await EndSimulationOfPreviousCookieAsync(ct).ConfigureAwait(false);
         await SignInAsync(result).ConfigureAwait(false);

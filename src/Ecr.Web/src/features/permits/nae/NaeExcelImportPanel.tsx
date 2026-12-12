@@ -5,6 +5,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { EcrApiError } from '@/api/client';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import {
   applyNaeTreeImport,
@@ -55,23 +56,6 @@ function isPlanChanged(error: unknown): boolean {
 /** Є що застосовувати: нові вузли (рівні з `create > 0`) і жодної помилки. */
 export function canApplyReport(report: NaeTreeImportReport): boolean {
   return report.canApply && report.levels.some((level) => level.create > 0);
-}
-
-/** Віддає blob браузеру як завантаження (URL звільняється одразу після кліку). */
-function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 /**

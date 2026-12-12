@@ -35,6 +35,12 @@ namespace Ecr.Api.Security;
 ///
 /// ⚠ IPv4, відображений в IPv6 (<c>::ffff:10.0.0.1</c>), зводиться до IPv4: інакше той
 /// самий клієнт мав би два розділи залежно від того, як саме стек прийняв з'єднання.
+///
+/// ⛔ WEB-3 (аудит 2026-12): ключ межі для IPv6 — мережа <c>/64</c> (<c>2001:db8:1:2::/64</c>), а не адреса.
+/// Абонент отримує щонайменше /64 — 2^64 адрес, і бере нову на кожен запит без жодних зусиль (privacy
+/// extensions роблять це й самі); ключ за повною адресою давав кожній свою повну межу, тобто межі за адресою
+/// для IPv6 не було. Зона (<c>%3</c>) відкидається разом з молодшими 64 бітами; петля <c>::1</c> лишається собою.
+/// Журнал (<see cref="AddressOf"/>) пише ПОВНУ адресу: розслідуванню потрібен конкретний вузол.
 /// </remarks>
 public sealed class ForwardedClientAddress
 {
@@ -107,8 +113,31 @@ public sealed class ForwardedClientAddress
 
     /// <summary>Ключ розділу для запиту.</summary>
     /// <param name="context">Запит.</param>
-    /// <returns>IP-адреса клієнта рядком або <see cref="UnknownClient"/>.</returns>
+    /// <returns>IPv4-адреса клієнта, мережа <c>/64</c> для IPv6 (WEB-3) або <see cref="UnknownClient"/>.</returns>
     public string KeyOf(HttpContext context)
+        => ClientOf(context) is { } client ? PartitionOf(client) : UnknownClient;
+
+    /// <summary>Ключ розділу межі для адреси: IPv4 — сама адреса, IPv6 — мережа <c>/64</c>, петля — сама собою.</summary>
+    /// <param name="address">Адреса клієнта (IPv4 в IPv6-вигляді вже зведена до IPv4).</param>
+    /// <returns>Рядок ключа.</returns>
+    public static string PartitionOf(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        address = Normalize(address);
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6 || IPAddress.IsLoopback(address))
+        {
+            return address.ToString();
+        }
+
+        // Старші 64 біти — префікс мережі абонента; молодші (ідентифікатор інтерфейсу) і зона відкидаються.
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return new IPAddress(bytes) + "/64";
+    }
+
+    /// <summary>Адреса клієнта: справа наліво з <c>X-Forwarded-For</c> за довіреним проксі, інакше сокет.</summary>
+    private IPAddress? ClientOf(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -118,10 +147,10 @@ public sealed class ForwardedClientAddress
             && (_knownProxies.Count == 0 || (socket is not null && _knownProxies.Contains(socket)))
             && FromForwardedFor(context.Request.Headers[ForwardedForHeader].ToString()) is { } forwarded)
         {
-            return forwarded.ToString();
+            return forwarded;
         }
 
-        return socket?.ToString() ?? UnknownClient;
+        return socket;
     }
 
     /// <summary>
@@ -143,8 +172,9 @@ public sealed class ForwardedClientAddress
     }
 
     /// <summary>
-    /// Адреса клієнта для ЖУРНАЛУ входів (<c>sec.LoginAttempt</c>, <c>aud.SecurityEvent</c>) — та сама, що ключ межі
-    /// частоти (<see cref="KeyOf"/>), а не сира адреса сокета (PSS-24).
+    /// Адреса клієнта для ЖУРНАЛУ входів (<c>sec.LoginAttempt</c>, <c>aud.SecurityEvent</c>) — той самий клієнт, що й
+    /// для ключа межі частоти (<see cref="KeyOf"/>), а не сира адреса сокета (PSS-24); ✎ WEB-3: ПОВНА адреса, тоді як
+    /// ключ межі для IPv6 — мережа /64.
     /// </summary>
     /// <param name="context">Запит.</param>
     /// <returns>IP-адреса рядком; <c>null</c>, коли адреси немає (тестовий хост).</returns>
@@ -153,11 +183,7 @@ public sealed class ForwardedClientAddress
     /// для ВСІХ входів, тоді як межа рахувала б справжнього клієнта, — розслідування «звідки перебір» упиралося б у
     /// адресу, яка нічого не каже.
     /// </remarks>
-    public string? AddressOf(HttpContext context)
-    {
-        var key = KeyOf(context);
-        return string.Equals(key, UnknownClient, StringComparison.Ordinal) ? null : key;
-    }
+    public string? AddressOf(HttpContext context) => ClientOf(context)?.ToString();
 
     /// <summary>Адреса СОКЕТА (без заголовків) — у журнал входів поряд з адресою клієнта, коли вони різні (PSS-24).</summary>
     /// <param name="context">Запит.</param>

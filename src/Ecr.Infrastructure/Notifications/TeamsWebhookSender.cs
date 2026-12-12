@@ -168,7 +168,7 @@ public sealed class TeamsWebhookSender(
     /// <summary>Тіло запиту: конверт <c>message</c> з однією Adaptive Card.</summary>
     /// <param name="channel">Канал — звідти заголовок картки.</param>
     /// <param name="message">Тема й текст.</param>
-    private static string Card(NotificationChannel channel, NotificationMessage message)
+    internal static string Card(NotificationChannel channel, NotificationMessage message)
     {
         var title = TitleOf(channel);
 
@@ -224,12 +224,25 @@ public sealed class TeamsWebhookSender(
         }
     }
 
+    /// <summary>Розриває синтаксис посилання Markdown <c>[текст](адреса)</c>, не змінюючи видимого тексту.</summary>
+    /// <param name="text">Текст блоку.</param>
+    /// <remarks>
+    /// ⛔ CNT-3 (аудит 2026-12). <c>TextBlock</c> рендерить підмножину Markdown, і <c>[натисніть тут](https://…)</c> у темі
+    /// чи тексті (деталі збою несуть дані користувача: назви, коди, тексти помилок) ставав посиланням із підставним
+    /// текстом. Між <c>]</c> і <c>(</c> ставиться пробіл нульової ширини U+200B: посилання (і зображення <c>![…](…)</c>)
+    /// без суміжних <c>](</c> не розпізнає жоден рендерер — на відміну від екранування <c>\[</c>, підтримку якого в
+    /// клієнті Teams ми не можемо перевірити. Решту розмітки (<c>**</c>, <c>_</c>, списки) не чіпаємо: вона лише
+    /// оформлення, а екранування <c>_</c> зіпсувало б голі адреси, які продукт сам кладе в текст.
+    /// </remarks>
+    internal static string WithoutMarkdownLinks(string text)
+        => text.Replace("](", "]\u200B(", StringComparison.Ordinal);
+
     private static Dictionary<string, object?> Text(string text, string? size, bool bold)
     {
         var block = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["type"] = "TextBlock",
-            ["text"] = text,
+            ["text"] = WithoutMarkdownLinks(text),
             ["wrap"] = true,
         };
 

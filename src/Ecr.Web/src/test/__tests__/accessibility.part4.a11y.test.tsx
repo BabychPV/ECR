@@ -27,7 +27,7 @@ import { KitchenSinkPage } from '@/pages/KitchenSinkPage';
  *
  * ⚠ У цій частині — `/_kitchen-sink`: один із трьох найповільніших маршрутів
  * заміру 2026-09-07 (205 с самостійно), навмисно розподілений окремо від
- * `/admin/expressions` (`part1`) і `/admin/registries` (`part2`).
+ * `/admin/registries` (`part2`).
  */
 const Pages: [string, () => JSX.Element][] = [
   ['/admin/audit', AuditPage],

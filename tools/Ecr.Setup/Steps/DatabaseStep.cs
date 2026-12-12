@@ -29,6 +29,8 @@ internal sealed class DatabaseStep : IWizardStep
     private GroupBox? _otherNodesGroup;
     private CheckBox? _otherNodesAcceptCheckBox;
     private Label? _otherNodesAcceptWarning;
+    private GroupBox? _agentOwnerGroup;
+    private TextBox? _agentOwnerBox;
 
     public DatabaseStep(WizardState state)
     {
@@ -49,6 +51,7 @@ internal sealed class DatabaseStep : IWizardStep
         root.Controls.Add(BuildConnectionGroup());
         root.Controls.Add(BuildAuthGroup());
         root.Controls.Add(BuildCertificateGroup());
+        root.Controls.Add(BuildAgentOwnerGroup());
 
         _skipSchemaCheckBox = new CheckBox
         {
@@ -75,6 +78,9 @@ internal sealed class DatabaseStep : IWizardStep
         _skipSchemaCheckBox!.Visible = true;
         _skipSchemaCheckBox.Text = WizardState.SkipSchemaLabel(state.Mode);
 
+        // OPS-5: власник завдань SQL Agent — лише перше розгортання (оновлення 14-agent-jobs.sql не виконує).
+        _agentOwnerGroup!.Visible = state.Mode == WizardMode.FirstDeployment;
+
         UpdateBackupVisibility();
     }
 
@@ -91,6 +97,13 @@ internal sealed class DatabaseStep : IWizardStep
         if (string.IsNullOrWhiteSpace(_databaseBox!.Text))
         {
             error = "Enter the database name.";
+            return false;
+        }
+
+        // ⛔ OPS-5: до звернення до SQL Server — помилку в імені видно одразу, без очікування з'єднання.
+        if (WizardState.AgentJobOwnerProblem(_agentOwnerBox!.Text, _state.Mode) is { } ownerProblem)
+        {
+            error = ownerProblem;
             return false;
         }
 
@@ -208,6 +221,7 @@ internal sealed class DatabaseStep : IWizardStep
         state.SqlLogin = state.SqlAuthIsWindows ? null : _loginBox!.Text.Trim();
         state.SqlLoginPassword = state.SqlAuthIsWindows ? null : ToSecure(_sqlPasswordBox!.Text);
         state.SkipSchema = _skipSchemaCheckBox!.Checked;
+        state.AgentJobOwner = state.Mode == WizardMode.FirstDeployment ? _agentOwnerBox!.Text.Trim() : null;
         state.TrustSqlServerCertificate = _trustCertificateCheckBox!.Checked;
 
         // AN-117: позначка діє лише там, де скрипт і перевіряв би копію (оновлення зі зміною схеми).
@@ -275,6 +289,45 @@ internal sealed class DatabaseStep : IWizardStep
 
         _otherNodesGroup.Controls.Add(layout);
         return _otherNodesGroup;
+    }
+
+    /// <summary>
+    /// ⛔ OPS-5 (аудит 2026-12; рішення власника 12.12): власник завдань SQL Agent — окремий логін без sysadmin
+    /// (<c>-AgentJobOwner</c>). Обов'язковий на першому розгортанні; обходу sysadmin тут свідомо немає.
+    /// </summary>
+    private GroupBox BuildAgentOwnerGroup()
+    {
+        _agentOwnerGroup = new GroupBox
+        {
+            Text = "SQL Agent maintenance jobs (first deployment)",
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Padding = new Padding(8),
+            Margin = new Padding(0, 12, 0, 0),
+        };
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var hint = new Label
+        {
+            Text = "The monthly partition job runs with the rights of its owner. Enter a dedicated SQL Server login "
+                + "that is NOT sysadmin (a sysadmin owner is refused); its minimal rights are in the install guide "
+                + "11-install-guide.md, section 2.3 \"SQL Agent job owner\".",
+            AutoSize = true,
+            MaximumSize = new Size(520, 0),
+            Margin = new Padding(0, 4, 6, 0),
+        };
+        layout.Controls.Add(hint, 0, 0);
+        layout.SetColumnSpan(hint, 2);
+
+        _agentOwnerBox = new TextBox { Dock = DockStyle.Fill, Text = _state.AgentJobOwner ?? string.Empty };
+        layout.Controls.Add(new Label { Text = "Job owner login:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) }, 0, 1);
+        layout.Controls.Add(_agentOwnerBox, 1, 1);
+
+        _agentOwnerGroup.Controls.Add(layout);
+        return _agentOwnerGroup;
     }
 
     /// <summary>

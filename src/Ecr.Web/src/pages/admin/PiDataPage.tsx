@@ -27,7 +27,7 @@ import {
   type RangePreset,
 } from '@/features/piData/rangePresets';
 import { RawPointsTable } from '@/features/piData/RawPointsTable';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FilterRow } from '@/shared/ui/FilterBar';

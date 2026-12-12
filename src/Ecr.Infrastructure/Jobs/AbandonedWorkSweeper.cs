@@ -226,6 +226,7 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
     /// <item>рядки <see cref="AuditArchiveJobCode"/> — ніколи (✎ рев'ю L8): це слід переносу аудиту (що, коли, хто
     /// переніс у <c>arc.Audit*</c>), а архівний аудит теж не видаляється;</item>
     /// <item><c>aud.*</c>/<c>arc.Audit*</c> — не чіпаються взагалі (тригери незмінності; архівація — SWITCH);</item>
+    /// <item><c>itg.JobRunHistory</c> — завершені запуски задач (статистика продуктивності) за <c>FinishedAt</c>;</item>
     /// <item><c>sec.LoginAttempt</c> — ретенція в лані PSS-24 (той самий ключ, <see cref="RetentionSettings"/>).</item>
     /// </list>
     /// </para>
@@ -265,6 +266,13 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
                                   WHERE n.JobCode = r.JobCode AND n.Status = r.Status AND n.Id > r.Id)
                     ORDER BY r.Id)
                 DELETE m FROM itg.MaintenanceRun AS m JOIN c ON c.Id = m.Id;
+                """,
+                ct),
+            // ✎ Статистика продуктивності: історія завершених запусків — той самий строк. Кластерний індекс веде
+            // за `FinishedAt`, тож це зріз початку таблиці, а не перегляд.
+            () => db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE TOP ({batch}) FROM itg.JobRunHistory WHERE FinishedAt < {cutoff};
                 """,
                 ct),
         ];

@@ -36,7 +36,11 @@ describe('ProjectLayout: зміна проєкту в адресі', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (/\/projects\/\d+\/periods/.test(url)) return json({ projectId: 6, periodKind: 'Monthly', timeZoneId: 'UTC', periods: [] });
+        if (/\/projects\/\d+\/periods/.test(url)) {
+          // Один період — щоб у шапці був підпис року (`data-project-meta`), на якому й стоїть перевірка вкладеності.
+          const period = { id: 1, periodKey: 202601, year: 2026, sequence: 1, state: 'Open', isCurrent: false, periodEnd: '2026-01-31' };
+          return json({ projectId: 6, periodKind: 'Monthly', timeZoneId: 'UTC', periods: [period] });
+        }
         if (url.includes('/api/v1/projects')) {
           return json({
             items: [
@@ -85,5 +89,8 @@ describe('ProjectLayout: зміна проєкту в адресі', () => {
     expect(screen.queryByTestId('old-content')).toBeNull();
     expect(document.querySelector('[data-project-tab-loading]')).not.toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('CLONE');
+    // UAT 12.12: підпис проєкту в шапці — не абзац в абзаці (React: «<p> cannot be a descendant of <p>»).
+    await waitFor(() => expect(document.querySelector('[data-project-meta]')).not.toBeNull());
+    expect(document.querySelector('p p')).toBeNull();
   });
 });

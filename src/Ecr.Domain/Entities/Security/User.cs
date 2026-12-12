@@ -313,6 +313,27 @@ public sealed class User : Entity<int>
     }
 
     /// <summary>
+    /// Резервує перевірку пароля ЗАБЛОКОВАНОГО запису (WEB-1): лише поки лічильник нижчий за <paramref name="ceiling"/>.
+    /// </summary>
+    /// <param name="ceiling">Стеля лічильника; при досягненні пароль більше не звіряється.</param>
+    /// <param name="utcNow">Поточний момент.</param>
+    /// <returns><c>false</c> — запис не заблоковано або стелю досягнуто.</returns>
+    /// <remarks>
+    /// ⚠ Правило — те саме, що в <c>IUserStore.TryReserveLockedAttemptAsync</c> (SQL); їхню рівність тримає
+    /// <c>FailedAttemptAtomicTests</c>. Блокування не змінюється.
+    /// </remarks>
+    public bool TryReserveLockedAttempt(int ceiling, DateTime utcNow)
+    {
+        if (!IsLockedOut(utcNow) || FailedAttempts >= ceiling)
+        {
+            return false;
+        }
+
+        FailedAttempts++;
+        return true;
+    }
+
+    /// <summary>
     /// Фіксує, що спробу, зарезервовану <see cref="TryReserveAttempt"/>, провалено: лічильник уже врахував її при
     /// резервуванні, тож тут лише блокування, коли бюджет вичерпано (AN-90).
     /// </summary>

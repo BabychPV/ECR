@@ -24,7 +24,8 @@ public sealed class CalcSubjectReferenceRowStore(EcrDbContext db) : ICalcSubject
         return await (
                 from row in db.CalcSubjectSourceRows.AsNoTracking()
                 join subject in db.CalcSubjects.AsNoTracking() on row.CalcSubjectId equals subject.Id
-                where codes.Contains(subject.Code) && (row.RowDate ?? row.SourceTime) < until
+                // ✎ PERF-2: AsOfTime = COALESCE(RowDate, SourceTime) — той самий вираз, але шуканий індексом.
+                where codes.Contains(subject.Code) && row.AsOfTime < until
                 select new CalcSubjectReferenceRow(subject.Code, row.RowKey, row.SourceTime, row.RowDate, row.ValuesJson))
             .ToListAsync(ct)
             .ConfigureAwait(false);

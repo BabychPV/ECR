@@ -99,12 +99,12 @@ public sealed class CloneProjectHandler(
             source.PeriodPolicyId,
             source.TimeZoneId,
 
-            // ⛔ T6/#37 і T6/#36: обидва — знімки, взяті з ДЖЕРЕЛА, а не
-            // перечитані з поточної політики. Клон копіює НАЛАШТУВАННЯ проєкту
-            // (коментар класу вище), а не підв'язується до політики заново —
-            // якщо політику відредагували між створенням джерела і клонуванням,
-            // клон отримує те, що мав сам проєкт-джерело, а не нове значення.
-            source.YearGraceOffsetDays,
+            // ⛔ T6/#37 і T6/#36: обидва — з ДЖЕРЕЛА, а не перечитані з поточної
+            // політики. Клон копіює НАЛАШТУВАННЯ проєкту (коментар класу вище).
+            // ✎ project-window (етап 2, §5.2 п. 8): зміщення вікна — «власне/як у
+            // системі» джерела, а не застигле чинне число: джерело, що успадковує
+            // системне типове, дає клон, який теж успадковує.
+            source.WindowOffsetDays,
             source.CustomPeriodCount);
 
         // ✎ access-med AC-4: клон бере ті самі шаблони й той самий (зсунутий) період — шаблон з лімітом на рік у багаторічному
@@ -153,6 +153,9 @@ public sealed class CloneProjectHandler(
                 foreach (var template in source.Templates)
                 {
                     clone.AttachTemplate(template.TemplateId, template.CurrentTemplateVersionId);
+
+                    // ✎ project-window (етап 2, §5.2 п. 8): правило шаблону — як у джерела (вид, набір зсувів, зміщення).
+                    clone.Templates[^1].CopyRuleFrom(template);
                 }
 
                 // ✎ AC-35: новий проєкт — у режимі власника; режим джерела (Legacy) не копіюється.

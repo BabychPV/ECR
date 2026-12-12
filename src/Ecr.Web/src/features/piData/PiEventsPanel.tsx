@@ -45,7 +45,7 @@ import {
 } from './eventsApi';
 import { PiEventAttributes } from './PiEventAttributes';
 import { reasonLabel } from './piEventLabels';
-import { saveBlob } from './saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 
 /**
  * «Дані з PI» → «Події» (`D-465`): події PI (Event Frames) сутності-шаблону за вікно (до року) — що синк прочитав

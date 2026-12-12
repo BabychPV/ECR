@@ -96,7 +96,7 @@ function mockFetch(messageKey: string | null): void {
 
       if (url.includes('/api/v1/documents/1/submit') && init?.method === 'POST') {
         const problem: Record<string, unknown> = {
-          type: 'https://ecr.ncoc.kz/errors/ECR-SUB-4221',
+          type: 'https://ecr.example.com/errors/ECR-SUB-4221',
           title: GenericTitle,
           status: 422,
           detail,

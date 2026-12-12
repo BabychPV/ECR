@@ -302,6 +302,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
         services.AddScoped<Periods.GetPeriodCalendarHandler>();
+        services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window
 
         // Робочий процес (модулі 3.4–3.6)
         // ✎ P-1124-3 (D-NEW, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом
@@ -603,6 +604,7 @@ public static class DependencyInjection
         services.AddScoped<Integration.GetJobStatusHandler>();
         services.AddScoped<Integration.ListJobsHandler>();
         services.AddScoped<Integration.GetJobsSummaryHandler>();
+        services.AddScoped<Integration.GetJobStatisticsHandler>();
         services.AddScoped<Integration.RestartJobHandler>();
         services.AddScoped<Integration.CancelJobHandler>();
         services.AddScoped<Integration.CollectionScheduleApplier>();
@@ -624,6 +626,7 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
         services.AddScoped<Integration.BrowseSourceCatalogHandler>();
+        services.AddSingleton(Integration.SourceReadGate.Shared); // ✎ SRC-6: одна стеля читань майстра й перегляду потоку
         services.AddScoped<Integration.SourceObjectCatalogHandler>(); // integ-pi-source-wizard: колонки вʼюх RTQP і перегляд
 
         // ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне
@@ -653,6 +656,8 @@ public static class DependencyInjection
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
         services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
         services.AddScoped<Sources.SetSourceEntityColumnsHandler>(); // integ-pi-source-wizard lane 2: колонки з ролями
+        services.AddScoped<Sources.SourceDryRunHandler>(); // integ-pi-source-wizard lane 4: пробне читання по місяцях
+        services.AddScoped<Sources.SourceStreamFromRolesHandler>(); // integ-pi-source-wizard lane 5: потік з ролей
 
         // BE-27: дії над наявним мапінгом — пауза/відновлення, приймання зміни
         // одиниці джерела (ФВ-16.9), видалення з перевіркою наслідків.

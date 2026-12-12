@@ -3,11 +3,7 @@ import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { CellChangePage } from '@/api/types';
 import { todayDateOnly } from '@/shared/format';
-import { fileNameOf } from './fileName';
-
-// ✎ D-132: `fileNameOf` живе в `./fileName` — споживачам поза журналами (рядки довідника, переклади) не треба
-// всього модуля журналів у чанку маршруту. Реекспорт — для наявних імпортів.
-export { fileNameOf };
+import { fileNameOf } from '@/shared/download/fileName';
 
 /*
  * ⛔ Адреса записана ПОВНІСТЮ і поруч із викликом `apiFetch`, а не збирається

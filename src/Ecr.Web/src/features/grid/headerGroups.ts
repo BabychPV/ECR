@@ -203,11 +203,6 @@ export function withHeaderGroups(
   return result;
 }
 
-/** Кількість рядків шапки: рівні груп плюс рядок колонок. */
-export function headerRowCountOf(groupLevels: number): number {
-  return 1 + Math.max(0, Math.min(MaxHeaderGroupDepth, groupLevels));
-}
-
 /** Відступ мітки від країв видимої частини клітинки, px. */
 const LabelGap = 6;
 /** Мінімальна ширина видимої частини, з якої підпис ще показується, px. */

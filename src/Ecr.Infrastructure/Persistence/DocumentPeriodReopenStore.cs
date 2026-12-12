@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -9,7 +10,12 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IDocumentPeriodReopenStore"/> над <see cref="EcrDbContext"/>.</summary>
 /// <param name="db">Контекст бази.</param>
-public sealed class DocumentPeriodReopenStore(EcrDbContext db) : IDocumentPeriodReopenStore
+/// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> (тести) — 45.</param>
+/// <param name="windowResolver">✎ project-window: резолвер вікна; <c>null</c> — вбудований.</param>
+public sealed class DocumentPeriodReopenStore(
+    EcrDbContext db,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IDocumentPeriodReopenStore
 {
     /// <summary>Правило ефективного стану — те саме, що в рішенні про запис (F-08).</summary>
     private static readonly PeriodStateCalculator PeriodStates = new();
@@ -35,12 +41,31 @@ public sealed class DocumentPeriodReopenStore(EcrDbContext db) : IDocumentPeriod
                         ? EcrDbContext.VersionOf(document.ProjectId, periodKey)
                         : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, periodKey),
                     project.TimeZoneId,
+                    project.PeriodStart,
                     project.PeriodEnd,
-                    project.YearGraceOffsetDays,
+                    project.WindowOffsetDays,
                     document.BusinessKey,
                     Period = db.Periods
                         .AsNoTracking()
                         .Where(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == periodKey)
+                        .FirstOrDefault(),
+                    // ✎ project-window (етап 2, §5.2 п. 3): правило шаблону документа в проєкті — тим самим запитом.
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == document.ProjectId
+                                  && ((document.TemplateId != null && pt.TemplateId == document.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (document.TemplateId == null
+                                              ? EcrDbContext.VersionOf(document.ProjectId, periodKey)
+                                              : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, periodKey))))
+                            from pp in db.PeriodPolicies.Where(pol => (int?)pol.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new Security.TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
                         .FirstOrDefault(),
                 })
             .FirstOrDefaultAsync(ct)
@@ -52,18 +77,22 @@ public sealed class DocumentPeriodReopenStore(EcrDbContext db) : IDocumentPeriod
         }
 
         // ⚠ Ефективний стан лише для АКТИВНОГО проєкту — як у рішенні про запис (`A7-25`).
+        var facts = new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId);
+        var active = row.Status == ProjectStatus.Active;
+        var window = await windowResolver.ResolveAsync(windowDefaults, facts, ct).ConfigureAwait(false);
         PeriodState? state = row.Period is null
             ? null
-            : row.Status == ProjectStatus.Active
-                ? PeriodStates.Effective(
-                    row.Period,
-                    utcNow,
-                    YearGraceWindow.For(
-                        row.PeriodEnd, row.YearGraceOffsetDays, SiteTimeZone.Create(row.TimeZoneId).ToTimeZoneInfo()))
-                : row.Period.State;
+            : await Security.TemplateRuleFacts.PeriodStateAsync(
+                    active ? PeriodStates.Effective(row.Period, utcNow, window.Grace) : row.Period.State,
+                    row.Rule, row.Period, active, facts, windowResolver, windowDefaults, utcNow, ct)
+                .ConfigureAwait(false);
 
+        // ✎ project-window (етап 2, §5.2 п. 7): кінець вікна проєкту — межа `until` винятку документа.
         return new DocumentPeriodFacts(
-            row.Id, row.Code, row.Status, row.TemplateVersionId, row.TimeZoneId, row.BusinessKey, state, row.IsArchiving);
+            row.Id, row.Code, row.Status, row.TemplateVersionId, row.TimeZoneId, row.BusinessKey, state, row.IsArchiving)
+        {
+            WindowEndsAtUtc = window.EndsAtUtc,
+        };
     }
 
     /// <inheritdoc />

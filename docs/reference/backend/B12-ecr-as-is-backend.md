@@ -27,13 +27,13 @@ SQL Agent-джоби, ті кличуть SQL CLR-збірку `DllProject`, я�
 
 ```
 Excel RDS/HSE400/401/401A/372 ─┐
-PI Vision (адмін-UI)          ─┼──►  PI AF  ECR_01_Air (NCATAPPV0154)
+PI Vision (адмін-UI)          ─┼──►  PI AF  ECR_01_Air (PIAF01)
 FLERT (потоки, об'єми)        ─┘       185 шаблонів елементів, 4 487 атрибутів
                                         │  RTQP-в'юхи [Master].[Category].*_V
                                         │  (живуть в AF-базі, не в SQL)
                                         ▼  OPENQUERY через linked server
                           ┌─────────────────────────────────────────┐
-                          │  SQL Server  БД ECR (NCATSQLV92)        │
+                          │  SQL Server  БД ECR (ECRSQL01)        │
                           │  79 AF_* дзеркал (63 land) + 93 _History│
                           │  21 CalcResult_* + історія              │
                           │  71 тригер → JobsQueue                  │
@@ -41,7 +41,7 @@ FLERT (потоки, об'єми)        ─┘       185 шаблонів ел�
                           │  CLR DllProject + NCalc (UNSAFE)        │
                           └──────────────┬──────────────────────────┘
                                          │
-                          100 джобів SQL Agent   ──►  SSRS ncatsqlv42\PI
+                          100 джобів SQL Agent   ──►  SSRS pisql01\PI
                           (56 land calc, 18 flare,      166 RDL
                            2 calc, 16 sync, 8 service)
 ```
@@ -186,7 +186,7 @@ WHERE (ac.CMethodology NOT LIKE 'ECW_C%' OR f.MInfo_Name = ac.CMethodology)
 формул/констант/правил. Правило має збігтися **рівно одне**: 0 → «No matching rule»,
 ≥2 → «Rule conflict».
 
-`PI Vision` (`https://pivision.ncoc.kz/pivision/`) уже дає адміністратору редактор
+`PI Vision` (`https://pivision.example.com/pivision/`) уже дає адміністратору редактор
 цього всього — розширення **Dropdown Lists / Permit tool / Recalculation /
 Methodologies** (User Manual §2.1.6–2.1.9), із валідацією виразу, автодоповненням
 `CST.`/`!`/`@` і версіями. Набір функцій редактора формул задокументовано:

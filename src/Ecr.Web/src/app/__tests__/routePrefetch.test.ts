@@ -13,8 +13,8 @@ import { hasChunkLoader, prefetchRoute, routeIdsWithDataPrefetch } from '@/app/r
  * пише в кеш РІВНО під тим ключем, який власна сторінка читає своїм
  * `useQuery`» (`queryKeys.templates.list()`/`registries.list()`/
  * `methodologies.list()`, ті самі виклики фабрики, що й `TemplatesPage.tsx`/
- * `RegistriesPage.tsx`/`MethodologiesPage.tsx`/`ExpressionsPage.tsx` на
- * момент цієї картки). Якщо прогрів колись розійдеться з ключем сторінки
+ * `RegistriesPage.tsx`/`MethodologiesPage.tsx` на момент цієї картки;
+ * `ExpressionsPage.tsx` відтоді прибрано). Якщо прогрів колись розійдеться з ключем сторінки
  * (одруківка, окремий рядковий літерал замість виклику фабрики) — сторінка
  * після кліку з навбару застане кеш ПОРОЖНІМ під СВОЇМ ключем і зробить
  * повний мережевий запит заново, тобто prefetch мовчки ні на що не впливав
@@ -122,7 +122,7 @@ describe('prefetchRoute — прогрів даних (лише фабричні
     // реєстру (запис існує для кожного `id`), не факт реального `import()`
     // усіх ~20 сторінок одразу — те, що кожен окремий завантажувач і
     // справді резолвиться в реальний модуль, доведено вище (templates/
-    // registries/methodologies/expressions/units) явним `await import(...)`.
+    // registries/methodologies/units) явним `await import(...)`.
     for (const route of [
       routes.home,
       routes.changePassword,

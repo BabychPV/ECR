@@ -114,6 +114,26 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         return text.Append(" ORDER BY ").Append(range).ToString();
     }
 
+    /// <inheritdoc />
+    public string? IdQuery(string view, string rangeColumn, string idColumn) => ViewIdsQuery(view, rangeColumn, idColumn);
+
+    /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf): текст запиту ЛИШЕ колонки ID вʼюхи потоку — той самий <c>FROM</c> і <c>WHERE</c>, що
+    /// <see cref="ViewRowsQuery"/> без водяного знаку, без <c>ORDER BY</c>. RTQP не обчислює решту атрибутів подій, тож ID-звірка
+    /// всього періоду на кожному синку читає з AF лише ідентифікатори. Публічний для тестів.
+    /// </summary>
+    /// <param name="view">Вʼюха.</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="idColumn">Колонка ID подій.</param>
+    public static string ViewIdsQuery(string view, string rangeColumn, string idColumn)
+    {
+        var range = QuoteName(rangeColumn);
+        return new StringBuilder("SELECT ").Append(QuoteName(idColumn)).Append(" FROM [Master].[Category].")
+            .Append(QuoteName(view))
+            .Append(" WHERE ").Append(range).Append(" >= @PeriodStart AND ").Append(range).Append(" < @PeriodEnd")
+            .ToString();
+    }
+
     /// <summary>
     /// ⛔ D-44: текст — один оператор, що починається з <c>SELECT</c> (після коментарів); <c>;</c> поза літералами — лише в
     /// кінці; поза літералами, іменами в дужках і коментарями немає жодного слова запису чи виконання

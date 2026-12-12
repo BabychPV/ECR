@@ -1831,6 +1831,15 @@ export interface paths {
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
         put?: never;
@@ -1850,7 +1859,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ✎ integ-calc-pi-1: створює потік (`Integration.Manage`); колонки перевіряються на перших рядках вʼюхи. */
+        /** ✎ integ-calc-pi-1: створює потік (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4); колонки перевіряються на перших рядках вʼюхи. */
         post: {
             parameters: {
                 query?: never;
@@ -1891,6 +1900,91 @@ export interface paths {
                 };
                 /** @description Conflict */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
+         *     ID події, ключ, діапазон, дата, водяний знак і колонки вигляду `Input` — з ролей; решта конфігурації без змін).
+         *     Право `Integration.Manage`; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["AddCalcSubjectInputRequest"];
+                    "application/json": components["schemas"]["AddCalcSubjectInputRequest"];
+                    "text/json": components["schemas"]["AddCalcSubjectInputRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/json": components["schemas"]["CalcSubjectStreamDto"];
+                        "text/plain": components["schemas"]["CalcSubjectStreamDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2302,7 +2396,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** ✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`). */
+        /** ✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`; текст запиту — лише з `Integration.View`/`Integration.Manage`, SRC-4). */
         get: {
             parameters: {
                 query?: never;
@@ -2350,7 +2444,7 @@ export interface paths {
                 };
             };
         };
-        /** ✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage`). */
+        /** ✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4). */
         put: {
             parameters: {
                 query?: never;
@@ -2443,7 +2537,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage`): 202 з `jobId`. */
+        /** ✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4): 202 з `jobId`. */
         post: {
             parameters: {
                 query?: never;
@@ -12708,6 +12802,83 @@ export interface paths {
                         "application/json": components["schemas"]["JobSummary"][];
                         "text/json": components["schemas"]["JobSummary"][];
                         "text/plain": components["schemas"]["JobSummary"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Статистика завершених запусків за вікно `[from, to)` у порівнянні з попереднім вікном
+         *     `[compareFrom, from)`: підсумок, групи (тип / проєкт / документ / автор), найдовші запуски й погодинне
+         *     навантаження. Право `System.ViewHealth` — або `mine=true` для ВЛАСНИХ запусків.
+         * @description ⛔ Та сама межа, що в переліку: без `mine` і без права — `403`, не порожня статистика. Нічого не
+         *     змінює. Джерело — історія завершених запусків (`itg.JobRunHistory`), а не журнал `/jobs`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Початок вікна (включно). */
+                    from?: string;
+                    /** @description Кінець вікна (не включно); вікно — до 32 діб. */
+                    to?: string;
+                    /** @description Початок попереднього вікна; до 32 діб перед from. */
+                    compareFrom?: string;
+                    /** @description `type` (типово), `project`, `document` або `author`. */
+                    groupBy?: string;
+                    /** @description Лише власні запуски; не вимагає `System.ViewHealth`. */
+                    mine?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobStatistics"];
+                        "text/json": components["schemas"]["JobStatistics"];
+                        "text/plain": components["schemas"]["JobStatistics"];
                     };
                 };
                 /** @description Forbidden */
@@ -29249,6 +29420,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі
+         *     Value, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право `Integration.Manage`.
+         * @description ⚠ Місяць події — за роллю Start у поясі майданчика. PI читається по одному місяцю, зі стелею подій на місяць
+         *     (`truncated`) і межею очікування (`503 ECR-INT-0503`). Без ролей — `422` (`dryRunNoColumns`);
+         *     неправильні місяці чи словники — `422` (`dryRunInvalid`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору з ролями колонок. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SourceDryRunRequest"];
+                    "application/json": components["schemas"]["SourceDryRunRequest"];
+                    "text/json": components["schemas"]["SourceDryRunRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDryRunDto"];
+                        "text/json": components["schemas"]["SourceDryRunDto"];
+                        "text/plain": components["schemas"]["SourceDryRunDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/key-attribute": {
         parameters: {
             query?: never;
@@ -30460,6 +30725,83 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{id}/stream-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Поля потоку розрахунку з ролей колонок сутності (призначення A майстра PI; integ-pi-source-wizard lane 5): ID події,
+         *     ключ, діапазон, дата, водяний знак, запит, колонки вигляду. Без запису. Право `Integration.Manage`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceStreamFromRolesDto"];
+                        "text/json": components["schemas"]["SourceStreamFromRolesDto"];
+                        "text/plain": components["schemas"]["SourceStreamFromRolesDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -36440,6 +36782,14 @@ export interface components {
          * @enum {unknown}
          */
         AccessMatrixState: "Editable" | "Partial" | "Blocked";
+        /** @description «Add input from PI»: сутність збору стає входом наявного потоку. */
+        AddCalcSubjectInputRequest: {
+            /**
+             * Format: int32
+             * @description Сутність збору з ролями колонок.
+             */
+            sourceEntityId: number;
+        };
         /** @description jh1: add a permit to a header field, in force from DateOnly AddHeaderPermitRequest.ValidFrom. */
         AddHeaderPermitRequest: {
             /** @description Header field code. */
@@ -37124,6 +37474,12 @@ export interface components {
             /** @description `true` — погодити, `false` — відхилити. */
             approved: boolean;
             confirmedImpact?: null | components["schemas"]["ConfirmedImpactRequest"];
+            /**
+             * @description ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на
+             *     момент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:
+             *     без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
+             */
+            expectedStatusRevision?: null | string;
             /**
              * Format: int32
              * @description Період.
@@ -43883,6 +44239,233 @@ export interface components {
             /** @description Стан задачі — той самий, що `GET /jobs/{jobId}`. */
             job: components["schemas"]["JobStatus"];
         };
+        /** @description Статистика продуктивності фонових задач за вікно часу (екран «Jobs», вкладка «Statistics»). */
+        JobStatistics: {
+            /**
+             * Format: date-time
+             * @description Початок попереднього вікна, UTC; його кінець — From.
+             */
+            compareFrom: string;
+            /**
+             * Format: date-time
+             * @description Початок вікна, UTC (включно).
+             */
+            from: string;
+            /** @description Групування: `type`, `project`, `document` або `author`. */
+            groupBy: string;
+            /**
+             * Format: int32
+             * @description Скільки груп у вікні всього.
+             */
+            groupCount: number;
+            /** @description Групи за сумарним часом (найбільші першими), до int JobStatisticsCalculator.MaxGroups. */
+            groups: components["schemas"]["JobStatisticsGroup"][];
+            /** @description Погодинне навантаження, UTC; лише години, де щось було. */
+            hours: components["schemas"]["JobStatisticsHour"][];
+            /** @description Підсумок попереднього вікна. */
+            previous: components["schemas"]["JobStatisticsTotals"];
+            /** @description Найдовші запуски вікна. */
+            slowest: components["schemas"]["JobStatisticsSlowRun"][];
+            /**
+             * Format: date-time
+             * @description Кінець вікна, UTC (не включно).
+             */
+            to: string;
+            /** @description Підсумок вікна. */
+            totals: components["schemas"]["JobStatisticsTotals"];
+            /** @description Запусків більше, ніж стеля читання: числа занижені (найстаріші не враховані). */
+            truncated: boolean;
+        };
+        /** @description Рядок групи. */
+        JobStatisticsGroup: {
+            /**
+             * Format: int64
+             * @description Документ — лише для `document`; `null` — запуски без документа.
+             */
+            documentId: null | number;
+            /** @description Бізнес-ключ документа. */
+            documentKey: null | string;
+            documentNameL10n: null | components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Провалених.
+             */
+            failed: number;
+            /** @description Код задачі — лише для групування `type`. */
+            jobCode: null | string;
+            /** @description Ключ групи в межах відповіді. */
+            key: string;
+            /** @description Вид перерахунку (JobListKinds) — лише для `type` і коду перерахунку; інакше `null`. */
+            kind: null | string;
+            /**
+             * Format: int64
+             * @description Найдовший запуск, мс.
+             */
+            maxMs: number;
+            /**
+             * Format: int64
+             * @description Медіана тривалості, мс.
+             */
+            medianMs: number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль, мс.
+             */
+            p95Ms: number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль попереднього вікна, мс; `null` — запусків не було.
+             */
+            previousP95Ms: null | number;
+            /**
+             * Format: int32
+             * @description Запусків у попередньому вікні.
+             */
+            previousRuns: number;
+            /** @description Код проєкту. */
+            projectCode: null | string;
+            /**
+             * Format: int32
+             * @description Проєкт — для `project` і `document`; `null` — без проєкту.
+             */
+            projectId: null | number;
+            /**
+             * Format: int32
+             * @description Запусків.
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @description Сумарний час, мс.
+             */
+            totalMs: number;
+            /** @description Ім'я автора. */
+            userDisplayName: null | string;
+            /**
+             * Format: int32
+             * @description Автор — лише для `author`; `null` — системні задачі.
+             */
+            userId: null | number;
+        };
+        /** @description Навантаження за одну годину. */
+        JobStatisticsHour: {
+            /**
+             * Format: int64
+             * @description Скільки часу в цій годині задачі виконувались (сума по всіх запусках), мс.
+             */
+            busyMs: number;
+            /**
+             * Format: int64
+             * @description Найдовше очікування в черзі серед запусків, що стартували в цій годині, мс.
+             */
+            maxWaitMs: number;
+            /**
+             * Format: int32
+             * @description Скільки запусків стартувало в цій годині.
+             */
+            runs: number;
+            /**
+             * Format: date-time
+             * @description Початок години, UTC.
+             */
+            start: string;
+        };
+        /** @description Один із найдовших запусків. */
+        JobStatisticsSlowRun: {
+            /** @description Ім'я автора; `null` — системна. */
+            createdByDisplayName: null | string;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: null | number;
+            /** @description Бізнес-ключ документа. */
+            documentKey: null | string;
+            documentNameL10n: null | components["schemas"]["LocalizedText"];
+            /**
+             * Format: int64
+             * @description Тривалість, мс.
+             */
+            durationMs: number;
+            /** @description Код задачі. */
+            jobCode: string;
+            /** @description Ідентифікатор задачі в журналі (рядок журналу міг уже зникнути чи бути перезаписаний). */
+            jobId: string;
+            /** @description Вид перерахунку; інакше `null`. */
+            kind: null | string;
+            /** @description Код проєкту. */
+            projectCode: null | string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: null | number;
+            /**
+             * Format: date-time
+             * @description Старт, UTC.
+             */
+            startedAt: string;
+            /** @description Кінцевий стан. */
+            state: string;
+            /**
+             * Format: int64
+             * @description Медіана тривалості запусків того самого типу у вікні, мс.
+             */
+            typicalMs: number;
+            /**
+             * Format: int32
+             * @description Автор.
+             */
+            userId: null | number;
+        };
+        /** @description Підсумок вікна. */
+        JobStatisticsTotals: {
+            /**
+             * Format: int64
+             * @description Середнє очікування в черзі (постановка → старт, перша спроба), мс; `null` — таких запусків немає.
+             */
+            avgWaitMs: null | number;
+            /**
+             * Format: int32
+             * @description Скільки скасовано під час виконання.
+             */
+            cancelled: number;
+            /**
+             * Format: int32
+             * @description Скільки завершилось провалом.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Час, витрачений на провалені запуски, мс.
+             */
+            failedMs: number;
+            /**
+             * Format: int64
+             * @description Найдовший запуск, мс; `null` — запусків немає.
+             */
+            maxMs: null | number;
+            /**
+             * Format: int64
+             * @description Медіана тривалості, мс; `null` — запусків немає.
+             */
+            medianMs: null | number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль тривалості, мс; `null` — запусків немає.
+             */
+            p95Ms: null | number;
+            /**
+             * Format: int32
+             * @description Скільки запусків завершилось.
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @description Сумарний час виконання, мс.
+             */
+            totalMs: number;
+        };
         /** @description Стан фонової задачі. */
         JobStatus: {
             /**
@@ -46636,6 +47219,14 @@ export interface components {
              */
             projectId: number;
             /**
+             * Format: int32
+             * @description ✎ policy-calendar (12.12): річне зміщення, яке сервер ЗАСТОСОВУЄ до цього проєкту, — `Project.YearGraceOffsetDays`,
+             *     знімок політики на мить створення (клон бере значення джерела). Зміна політики його не рухає, тож
+             *     `Policy.YearGraceOffsetDays` може від нього відрізнятися; вікно року, стани періодів і ворота архівації читають саме
+             *     це значення. Адитивне.
+             */
+            projectYearGraceOffsetDays: number;
+            /**
              * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
              *     момент відповіді і збрехав би на межі переходу на літній час.
@@ -48338,6 +48929,13 @@ export interface components {
             templateNameL10n: components["schemas"]["LocalizedText"];
             /** @description Позначення чинної версії. */
             version: string;
+            /**
+             * @description ✎ policy-calendar (12.12): шаблон з прапорцем `cfg.Template.YearEditWindow` (D-579) — його річні дані відкриті до
+             *     кінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог
+             *     «Manage policies» малює для такого шаблону одну смугу року. Адитивне.
+             * @default false
+             */
+            yearEditWindow: boolean;
         };
         /** @description ✎ B155 (C-5): шаблон проєкту і маршрут, що для нього діє в цьому проєкті. */
         ProjectTemplateRouteDto: {
@@ -52859,6 +53457,108 @@ export interface components {
          * @enum {unknown}
          */
         SourceCredentialsState: "Ok" | "Rejected" | "Unreadable";
+        /** @description Словник для колонки ролі Dimension: значення зіставляються з кодом, потім з назвою позиції. */
+        SourceDryRunDimension: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /**
+             * Format: int32
+             * @description Словник.
+             */
+            registryDefId: number;
+        };
+        /** @description Результат пробного читання. */
+        SourceDryRunDto: {
+            /**
+             * Format: int64
+             * @description Скільки тривало читання, мс.
+             */
+            elapsedMs: number;
+            /**
+             * Format: int32
+             * @description Стеля подій одного місяця: понад неї — `Truncated`.
+             */
+            maxEventsPerMonth: number;
+            /** @description Місяці по порядку. */
+            months: components["schemas"]["SourceDryRunMonthDto"][];
+            /**
+             * Format: int32
+             * @description Сутність.
+             */
+            sourceEntityId: number;
+            /** @description Пояс (IANA), у якому взято межі місяців. */
+            timeZoneId: string;
+        };
+        /** @description Місяць пробного читання (місяць події — за роллю Start, у поясі майданчика). */
+        SourceDryRunMonthDto: {
+            /**
+             * Format: int32
+             * @description Подій.
+             */
+            events: number;
+            /** @description Ключ причини для `failed`; інакше `null`. */
+            messageKey?: null | string;
+            /** @description `yyyy-MM`. */
+            month: string;
+            /**
+             * @description ✎ огляд #1144 LOW-2: `read` — прочитано; `failed` — джерело відмовило чи не відповіло (причина —
+             *     MessageKey); `notRead` — не читалось (попередній місяць відмовив або вичерпано межу часу
+             *     TimeSpan SourceDryRunHandler.MaxTotalTime).
+             * @default read
+             */
+            status: string;
+            /** @description Суми колонок ролі Value. */
+            sums: components["schemas"]["SourceDryRunSumDto"][];
+            /** @description Подій більше за стелю — показано неповно. */
+            truncated: boolean;
+            /** @description Незіставлені значення колонок ролі Dimension (лише для колонок зі словником у запиті). */
+            unmatched: components["schemas"]["SourceDryRunUnmatchedDto"][];
+        };
+        /** @description Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4). */
+        SourceDryRunRequest: {
+            /** @description Словники для колонок ролі Dimension — незіставлені значення рахуються лише для названих. */
+            dimensions?: null | components["schemas"]["SourceDryRunDimension"][];
+            /** @description Перший місяць `yyyy-MM`. */
+            fromMonth: string;
+            /**
+             * Format: int32
+             * @description Проєкт, чий пояс задає межі місяців; `null` — пояс проєкту мапінгу сутності, інакше типовий.
+             */
+            projectId?: null | number;
+            /** @description Останній місяць `yyyy-MM` (включно); не більше int SourceDryRunHandler.MaxMonths місяців. */
+            toMonth: string;
+        };
+        /** @description Сума колонки ролі Value за місяць. */
+        SourceDryRunSumDto: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /**
+             * Format: int32
+             * @description Скільки подій мали число.
+             */
+            count: number;
+            /** @description Назва в ECR. */
+            ecrName: string;
+            /**
+             * Format: decimal
+             * @description Сума числових значень.
+             */
+            sum: string;
+        };
+        /** @description Незіставлені значення колонки ролі Dimension за місяць. */
+        SourceDryRunUnmatchedDto: {
+            /** @description Колонка джерела. */
+            columnName: string;
+            /** @description Назва в ECR. */
+            ecrName: string;
+            /**
+             * Format: int32
+             * @description Подій із незіставленим значенням.
+             */
+            events: number;
+            /** @description Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues). */
+            values: string[];
+        };
         /** @description Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2). */
         SourceEntityColumnDto: {
             /** @description Ім'я колонки в джерелі. */
@@ -53672,6 +54372,33 @@ export interface components {
         };
         /** @enum {unknown} */
         SourceReadMethod: "View" | "Template" | "Sql" | null;
+        /** @description Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI). */
+        SourceStreamFromRolesDto: {
+            /**
+             * Format: int32
+             * @description Джерело.
+             */
+            dataSourceId: number;
+            /** @description Колонка ролі Start (дата рядка — версія методології). */
+            dateColumn: null | string;
+            /** @description Колонка ролі Key. */
+            eventIdColumn: string;
+            /** @description Ключ рядка — колонка Key. */
+            keyColumns: string[];
+            /** @description Колонка ролі ChangedAt (водяний знак); `null` — немає. */
+            modifiedColumn: null | string;
+            /** @description Власний запит сутності (спосіб Sql); `null` — типовий запит вʼюхи. */
+            query: null | string;
+            /** @description Колонка ролі Start (фільтр діапазону, місяць події). */
+            rangeColumn: null | string;
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            sourceEntityId: number;
+            /** @description Колонки вигляду `Input`: решта обраних колонок під назвами ECR. */
+            viewColumns: components["schemas"]["CalcSubjectViewColumnDto"][];
+        };
         /** @description A month of a row that must be split between permits (j2). */
         SplitMonthDto: {
             /** @description The month cells of the row: current total and the entered parts (pre-fill of the split dialog). */

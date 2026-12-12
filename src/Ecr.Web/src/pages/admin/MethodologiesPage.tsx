@@ -41,6 +41,7 @@ import { FilterBar } from '@/shared/ui/FilterBar';
 import { RenameMethodologyDialog, type RenameTarget } from '@/features/methodologies/RenameMethodologyDialog';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { useMethodologyPackage } from '@/features/methodologies/package/MethodologyPackageLauncher';
+import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /** Версія-скрипт, яку відкриває головна кнопка рядка: чинна сьогодні (перелік містить лише опубліковані). */
 function listedEditorTarget(methodology: MethodologyDto): MethodologyDto['versions'][number] | undefined {
@@ -506,16 +507,4 @@ export function MethodologiesPage(): JSX.Element {
       </ResizableModal>
     </>
   );
-}
-
-/**
- * Поточний період як `Year*100 + Sequence` (R-A6).
- *
- * ⚠ Лише **початкове значення поля**: справжній поточний період задає
- * календар проєкту, і в квартальному номер місяця йому не дорівнює.
- */
-function currentPeriodKey(): number {
-  const now = new Date();
-
-  return now.getUTCFullYear() * 100 + (now.getUTCMonth() + 1);
 }

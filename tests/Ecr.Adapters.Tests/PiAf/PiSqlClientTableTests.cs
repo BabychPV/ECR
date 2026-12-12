@@ -81,6 +81,44 @@ public sealed class PiSqlClientTableTests
             PiSqlClientDataSource.ViewRowsQuery("V", "StartTime", "Modified"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf): ID-звірка типової вʼюхи — лише колонка ID, той самий FROM і фільтр меж, що рядки без
+    /// водяного знаку (інакше подія поза проєкцією вважалась би видаленою), без ORDER BY; іменами в дужках.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Текст_ID_звірки_лише_колонка_ID_з_тими_самими_межами()
+    {
+        Assert.Equal(
+            "SELECT [E]]Id] FROM [Master].[Category].[Flare]]View] WHERE [Start] >= @PeriodStart AND [Start] < @PeriodEnd",
+            PiSqlClientDataSource.ViewIdsQuery("Flare]View", "Start", "E]Id"));
+        var rows = PiSqlClientDataSource.ViewRowsQuery("V", "StartTime", null);
+        var ids = PiSqlClientDataSource.ViewIdsQuery("V", "StartTime", "EFID");
+        Assert.Equal(rows[rows.IndexOf(" FROM ", StringComparison.Ordinal)..rows.IndexOf(" ORDER BY ", StringComparison.Ordinal)],
+            ids[ids.IndexOf(" FROM ", StringComparison.Ordinal)..]);
+        Assert.Equal(ids, PiSqlClientDataSource.RequireSelectOnly(ids));
+    }
+
+    /// <summary>
+    /// ✎ PERF-8 (аудит calc-perf): <c>System.Data.Odbc</c> не має справжніх асинхронних методів — <c>ExecuteReaderAsync</c> і
+    /// <c>ReadAsync</c> успадковано від базових <c>DbCommand</c>/<c>DbDataReader</c>, які виконують синхронний виклик і
+    /// повертають готову задачу. Кожне читання PI блокує потік пулу на весь запит — тому синк потоку не множиться понад
+    /// місця свого лейна (default Api). Тест фіксує факт: якщо драйвер колись отримає справжній async, він почервоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Odbc_не_перевизначає_асинхронних_методів()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                                                   | System.Reflection.BindingFlags.NonPublic;
+        Assert.Equal(
+            typeof(System.Data.Common.DbCommand),
+            typeof(System.Data.Odbc.OdbcCommand).GetMethod("ExecuteDbDataReaderAsync", Any)!.DeclaringType);
+        Assert.Equal(
+            typeof(System.Data.Common.DbDataReader),
+            typeof(System.Data.Odbc.OdbcDataReader).GetMethod("ReadAsync", Any, [typeof(CancellationToken)])!.DeclaringType);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Рядки_до_стелі_з_ознакою_обрізання()

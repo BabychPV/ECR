@@ -20,6 +20,7 @@ import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { refreshSheetWorkflow } from './refreshSheetWorkflow';
 import { useStatusStale } from './statusStale';
+import { acknowledgeApprovalRevision, forgetApprovalRevision, seenApprovalRevision } from './approvalRevision';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { LazyConfirmModal, LazyReasonModal, LazySourceImpactModal } from './lazyDialogs';
 import { pendingSlices, usePendingCount } from '@/features/grid/pendingStore';
@@ -530,6 +531,22 @@ function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[
   return [...byKey.values()].sort((a, b) => a.periodKey - b.periodKey);
 }
 
+/**
+ * ✎ Аудит BL-1: відмова «аркуш змінився, відколи ви його відкрили» (`409 approvalStateChanged`) — ревізія стану, з якою
+ * сервер порівнював (`statusRevision`); `null` — інша відмова.
+ */
+function changedSinceOpened(error: unknown): { readonly revision: string | null } | null {
+  if (!(error instanceof EcrApiError) || error.problem.status !== 409) return null;
+  const extensions = error.problem.extensions2;
+  if (extensions?.['messageKey'] !== ApprovalStateChangedKey) return null;
+  const revision = extensions['statusRevision'];
+
+  return { revision: typeof revision === 'string' ? revision : null };
+}
+
+/** ✎ Аудит BL-1: ключ відмови затвердження/відхилення аркуша, що змінився після відкриття. */
+const ApprovalStateChangedKey = 'err.ECR-DOC-0409.approvalStateChanged';
+
 /** ✎ D-6: відмова «стан змінився» (`409`) — стани місяців на екрані застаріли. */
 function isConflict(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 409;
@@ -708,6 +725,14 @@ function impactPart(confirmed: ConfirmedImpact | undefined): {
       };
 }
 
+/**
+ * ✎ Аудит BL-1: поле `expectedStatusRevision` — ревізія стану, яку бачив погоджувач; невідома (немає живого опитування
+ * цього аркуша × місяця) — поля немає, і сервер не порівнює.
+ */
+function revisionPart(revision: string | null): { expectedStatusRevision?: string } {
+  return revision === null ? {} : { expectedStatusRevision: revision };
+}
+
 /** B80 N5: вплив, що чекає рішення людини (діалог впливу); `proceed` виконує саму дію з підтвердженням. */
 interface ImpactAsk {
   readonly action: SourceImpactAction;
@@ -763,6 +788,8 @@ export function useSheetActions({
    * ✎ LIVE-STATUS: перелік ключів — один (`refreshSheetWorkflow`), спільний із живим опитуванням чужих переходів.
    */
   const refresh = async (at: SheetAddress): Promise<void> => {
+    // ✎ Аудит BL-1: власна дія зсунула ревізію стану — те, що бачив екран, знову скаже живе опитування.
+    forgetApprovalRevision(documentId, at.sheetDefId, at.periodKey, sheetCopyId);
     await refreshSheetWorkflow(queryClient, documentId, at);
     // ✎ D-6: річна сторінка стоїть на якорі, а дія була над іншим місяцем — стан сторінки (резюме, кнопки) теж перечитати.
     if (yearLayout && at.periodKey !== periodKey) {
@@ -868,6 +895,7 @@ export function useSheetActions({
           approved: verdict.approved,
           reason: verdict.reason,
           ...impactPart(verdict.confirmedImpact),
+          ...revisionPart(seenApprovalRevision(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId)),
         } satisfies ApproveSheetRequest),
       }),
     onSuccess: async (_result, verdict) => {
@@ -879,6 +907,20 @@ export function useSheetActions({
     // ✎ B80 N5: відмова через вплив на залежні (сервер вимагає підтвердження чи забороняє) — діалог впливу за відмовою.
     onError: (error, verdict) => {
       refreshMonthsOnConflict(error);
+      // ✎ Аудит BL-1: аркуш змінився, відколи погоджувач його відкрив (відкликано й подано знову, інший крок…) — рішення
+      // не прийнято; діалог закривається, стан і дані аркуша перечитуються, і лише тоді екран знову «бачить» нову ревізію.
+      const changed = changedSinceOpened(error);
+      if (changed !== null) {
+        setAsking(null);
+        setImpactAsk(null);
+        showWarning(t('workflow.approvalStateChanged'));
+        void refresh(verdict).then(() => {
+          if (changed.revision !== null) {
+            acknowledgeApprovalRevision(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId, changed.revision);
+          }
+        });
+        return;
+      }
       if (verdict.approved && impactRefusal(error) !== null) {
         void askImpactAfterRefusal('approve', verdict, error, (confirmed) =>
           decide.mutateAsync({ ...verdict, confirmedImpact: confirmed }),

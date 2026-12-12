@@ -62,6 +62,44 @@ public static class SyncRange
         return merged;
     }
 
+    /// <summary>
+    /// ✎ PERF-3 (аудит calc-perf): інтервал, розрізаний на календарні місяці UTC: шматки не перетинаються, ідуть за зростанням
+    /// і разом дають рівно <paramref name="interval"/> (перший і останній — неповні місяці, якщо межі не на першому числі).
+    /// ✎ integ-pi-sync-chunked: з <paramref name="zone"/> — місяці місцевого часу поясу (межа — місцева північ першого числа,
+    /// у UTC): місяць шматка збігається з місяцем періоду події в проєкті.
+    /// </summary>
+    /// <param name="interval">Інтервал.</param>
+    /// <param name="zone">Пояс місяців; <c>null</c> — UTC.</param>
+    public static IEnumerable<SyncInterval> Months(SyncInterval interval, TimeZoneInfo? zone = null)
+    {
+        ArgumentNullException.ThrowIfNull(interval);
+        var from = interval.FromUtc;
+        while (from < interval.ToUtc)
+        {
+            var next = NextMonthStartUtc(from, zone ?? TimeZoneInfo.Utc);
+            var to = next < interval.ToUtc ? next : interval.ToUtc;
+            yield return new SyncInterval(from, to);
+            from = to;
+        }
+    }
+
+    /// <summary>Початок наступного місяця місцевого часу поясу (UTC), строго після <paramref name="fromUtc"/>.</summary>
+    /// <param name="fromUtc">Момент UTC.</param>
+    /// <param name="zone">Пояс.</param>
+    public static DateTime NextMonthStartUtc(DateTime fromUtc, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc), zone);
+        var first = new DateTime(local.Year, local.Month, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMonths(1);
+        while (zone.IsInvalidTime(first))
+        {
+            // Північ, якої немає (перехід на літній час опівночі), — перша наявна година.
+            first = first.AddHours(1);
+        }
+
+        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeToUtc(first, zone), DateTimeKind.Utc);
+    }
+
     /// <summary>Підпис діапазону: <c>від..до;</c> на інтервал (ISO, UTC). Інший підпис — водяний знак скидається.</summary>
     /// <param name="intervals">Інтервали.</param>
     public static string Signature(IEnumerable<SyncInterval> intervals)

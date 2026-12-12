@@ -87,6 +87,49 @@ public sealed partial class LoginHandler(
     /// <summary>Довжина колонок імені входу (<c>sec.User.UserName</c>, <c>sec.LoginAttempt.UserName</c>).</summary>
     public const int UserNameMaxLength = 200;
 
+    /// <summary>
+    /// У скільки разів поріг блокування ЗАПИСУ вищий за <c>MaxFailedAttempts</c> політики (WEB-1, аудит 2026-12).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Було: <c>MaxFailedAttempts</c> (5) хибних паролів з БУДЬ-ЯКОЇ адреси блокували запис на 15 хв — анонім
+    /// зачиняв чужий запис (і зміну пароля в нього) п'ятьма запитами, скільки завгодно разів поспіль. Тепер
+    /// <c>MaxFailedAttempts</c> — межа пари «ім'я + адреса» (<c>LoginFailureThrottle</c> в API): одна адреса підбирає
+    /// не більше за неї й чужий запис не блокує. Блокування запису лишається страховкою від підбору з БАГАТЬОХ
+    /// адрес — на цьому, вищому порозі.
+    /// </remarks>
+    public const int AccountLockoutFactor = 3;
+
+    /// <summary>Скільки перевірок пароля дає заблокований запис понад поріг блокування (див. <see cref="LockedVerificationCeiling"/>).</summary>
+    private const int DefaultLockedVerifications = 5;
+
+    /// <summary>Поріг блокування запису за політикою: <c>MaxFailedAttempts × AccountLockoutFactor</c>; ≤ 0 — блокування вимкнено.</summary>
+    /// <param name="policy">Політика паролів запису.</param>
+    public static int AccountLockThreshold(PasswordPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return policy.MaxFailedAttempts <= 0
+            ? policy.MaxFailedAttempts
+            : (int)Math.Min(int.MaxValue / 2, (long)policy.MaxFailedAttempts * AccountLockoutFactor);
+    }
+
+    /// <summary>
+    /// Стеля лічильника, до якої ЗАБЛОКОВАНИЙ запис ще звіряє пароль (щоб сказати власникові 423).
+    /// </summary>
+    /// <param name="policy">Політика паролів запису.</param>
+    /// <remarks>
+    /// ⛔ Звіряти пароль під час блокування без стелі = блокування більше не обмежує підбір: «423» замість «401»
+    /// і є відповіддю «вгадав». Тож понад поріг дається ще <c>MaxFailedAttempts</c> перевірок (кожна +1 до того самого
+    /// <c>FailedAttempts</c>, атомарно); далі — приманка і 401 навіть на правильний пароль. Разом на одне вікно
+    /// блокування — не більше <c>MaxFailedAttempts × (AccountLockoutFactor + 1)</c> перевірок, з будь-якої кількості
+    /// адрес. Для адміністративного блокування та сама стеля (лічильник знімає лише <c>Unlock</c>).
+    /// </remarks>
+    public static int LockedVerificationCeiling(PasswordPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var extra = policy.MaxFailedAttempts > 0 ? policy.MaxFailedAttempts : DefaultLockedVerifications;
+        return (int)Math.Min(int.MaxValue / 2, (long)Math.Max(0, AccountLockThreshold(policy)) + extra);
+    }
+
     /// <summary>Виконує вхід.</summary>
     /// <param name="userName">Ім'я входу.</param>
     /// <param name="password">Пароль.</param>
@@ -94,7 +137,7 @@ public sealed partial class LoginHandler(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="socketIp">Адреса сокета для журналу безпеки (лише коли відрізняється від <paramref name="ipAddress"/>).</param>
     /// <exception cref="AccessDeniedException">Невірні дані — <c>ECR-AUTH-0401</c>.</exception>
-    /// <exception cref="BusinessRuleException">Запис заблоковано — <c>ECR-AUTH-0423</c>.</exception>
+    /// <exception cref="BusinessRuleException">Запис заблоковано, а пароль ПРАВИЛЬНИЙ — <c>ECR-AUTH-0423</c> (WEB-1).</exception>
     public async Task<LoginResult> HandleAsync(
         string userName, string password, string? ipAddress, CancellationToken ct, string? socketIp = null)
     {
@@ -102,6 +145,18 @@ public sealed partial class LoginHandler(
         _socketIp = socketIp;
 
         var now = clock.UtcNow;
+
+        // ⛔ WEB-2 (аудит 2026-12): пароль довший за стелю хешера (PasswordPolicyCheck.MaxLength) не може бути паролем
+        // ЖОДНОГО запису — його не приймає ні створення, ні зміна пароля. Відхиляється ДО пошуку запису: хешер на такий
+        // пароль не робить PBKDF2 ні для запису, ні для приманки, і час відповіді визначали б самі звернення до бази —
+        // у наявного локального імені їх більше, ніж у невідомого (перелічувач імен). Тут — та сама 401, жодного
+        // звернення до запису і жодної невдачі на чийсь лічильник; у журнал — лише категорія, ім'я усічене до колонки.
+        if (password is { Length: > PasswordPolicyCheck.MaxLength })
+        {
+            var journalName = userName.Length > UserNameMaxLength ? userName[..UserNameMaxLength] : userName;
+            await FailAsync(journalName, "PasswordTooLong", ipAddress, now, ct).ConfigureAwait(false);
+            throw InvalidCredentials();
+        }
 
         // ⛔ L1-12: ім'я довше за колонку (LoginAttempt.UserName, User.UserName — 200) не може належати
         // жодному запису; без межі запис спроби в журнал давав truncation і 500 замість 401. Відповідь і
@@ -137,25 +192,47 @@ public sealed partial class LoginHandler(
             throw InvalidCredentials();
         }
 
+        // ⚠ Політика читається ДО гілки блокування: та сама кількість звернень до бази, що й на хибний пароль.
+        var policy = await users.GetPolicyAsync(user, ct).ConfigureAwait(false);
+        var lockThreshold = AccountLockThreshold(policy);
+
         if (user.IsLockedOut(now))
         {
+            // ⛔ WEB-1 (аудит 2026-12): було — 423 одразу, без пароля. Анонім бачив «ім'я існує й заблоковане» (невідоме
+            // ім'я завжди дає 401) і після п'яти хибних спроб мав готовий перелічувач імен. Тепер блокування видно
+            // лише тому, хто назвав ПРАВИЛЬНИЙ пароль: законний власник однаково дізнається, що запис заблоковано, і
+            // не підбирає пароль, який давно правильний (D3-13, ФВ-6.4a), — а решта отримує рівно те, що на хибний
+            // пароль (статус, код, ключ, один PBKDF2). Звірки під час блокування резервуються атомарно й обмежені
+            // стелею (див. `LockedVerificationCeiling`): без стелі «423» замість «401» був би оракулом підбору.
+            var mayVerify = await users
+                .TryReserveLockedAttemptAsync(user.Id, LockedVerificationCeiling(policy), now, ct).ConfigureAwait(false);
+            var correct = mayVerify && user.PasswordHash is not null
+                ? hasher.Verify(password, user.PasswordHash)
+                : DecoyRejects(password);
+
+            if (correct)
+            {
+                await FailAsync(
+                    userName, "LockedOut", ipAddress, now, ct, userId: user.Id, journalReason: "LockedOutCorrectPassword")
+                    .ConfigureAwait(false);
+                throw Locked(user);
+            }
+
+            // ⚠ Ідемпотентний виклик (чинне блокування не змінює) — заради ТІЄЇ САМОЇ кількості звернень до бази,
+            // що й у гілки хибного пароля нижче: інакше заблокований запис відповідав би помітно швидше.
+            await users.RegisterReservedFailureAsync(user.Id, lockThreshold, policy.LockoutMinutes, now, ct)
+                .ConfigureAwait(false);
             await FailAsync(userName, "LockedOut", ipAddress, now, ct, userId: user.Id).ConfigureAwait(false);
-
-            // ⚠ Тут відповідь НАВМИСНО відрізняється від невірного пароля:
-            // законний власник має дізнатися, що запис заблоковано, інакше він
-            // підбиратиме пароль, який давно правильний. Ціна відома — стан
-            // «запис існує» стає видимим після вичерпання спроб (ФВ-6.4a).
-            throw Locked(user);
+            throw InvalidCredentials();
         }
-
-        var policy = await users.GetPolicyAsync(user, ct).ConfigureAwait(false);
 
         // ⛔ AN-90/L1-03: спроба РЕЗЕРВУЄТЬСЯ атомарно ДО перевірки пароля. Без цього пачка з N паралельних
         // запитів проходила перевірку «не заблоковано» вище ВСІ разом і перевіряла N паролів, перш ніж перша
         // хибна спроба поставила блокування: межа Max не трималася. Бюджет вичерпано (чи запис заблоковано
         // паралельними спробами) — пароль НЕ перевіряється, відповідь як на хибний (401, без оракула 423/401);
-        // приманка вирівнює час.
-        if (!await users.TryReserveAttemptAsync(user.Id, policy.MaxFailedAttempts, now, ct).ConfigureAwait(false))
+        // приманка вирівнює час. ✎ WEB-1: бюджет — поріг блокування ЗАПИСУ (`AccountLockThreshold`), а не
+        // `MaxFailedAttempts`: той тепер межа пари «ім'я + адреса» в API.
+        if (!await users.TryReserveAttemptAsync(user.Id, lockThreshold, now, ct).ConfigureAwait(false))
         {
             Decoy(password);
 
@@ -163,7 +240,7 @@ public sealed partial class LoginHandler(
             // лічильника): без цього рядка запис лишився б без блокування і без жодної можливості резервування.
             // Виклик ідемпотентний — чинне блокування не змінює.
             var exhausted = await users.RegisterReservedFailureAsync(
-                user.Id, policy.MaxFailedAttempts, policy.LockoutMinutes, now, ct).ConfigureAwait(false);
+                user.Id, lockThreshold, policy.LockoutMinutes, now, ct).ConfigureAwait(false);
 
             await FailAsync(userName, "LockedOut", ipAddress, now, ct, userId: user.Id, lockedNow: exhausted.LockedNow)
                 .ConfigureAwait(false);
@@ -181,7 +258,7 @@ public sealed partial class LoginHandler(
             // ⛔ S8(в)/AN-90: лічильник уже збільшило резервування — одним UPDATE рядка, а не сутність у пам'яті
             // з наступним збереженням (lost update). Тут лише блокування, коли бюджет вичерпано.
             var outcome = await users.RegisterReservedFailureAsync(
-                user.Id, policy.MaxFailedAttempts, policy.LockoutMinutes, now, ct).ConfigureAwait(false);
+                user.Id, lockThreshold, policy.LockoutMinutes, now, ct).ConfigureAwait(false);
 
             await FailAsync(
                 userName, outcome.LockedNow ? "LockedOut" : "BadPassword", ipAddress, now, ct,
@@ -215,6 +292,27 @@ public sealed partial class LoginHandler(
 
         return new LoginResult(
             user.Id, user.UserName, user.DisplayName, user.SecurityStamp, user.MustChangePassword, GroupSids: []);
+    }
+
+    /// <summary>
+    /// Фіксує спробу, відбиту межею пари «ім'я + адреса» (WEB-1), — у журнал входів і журнал безпеки.
+    /// </summary>
+    /// <param name="userName">Ім'я входу, як його надіслав клієнт.</param>
+    /// <param name="ipAddress">Адреса клієнта.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="socketIp">Адреса сокета для журналу безпеки.</param>
+    /// <remarks>
+    /// ⚠ Без пошуку запису (і тому без <c>userId</c>): межа діє однаково на будь-яке ім'я, і запис у журналі теж не
+    /// має залежати від того, чи ім'я існує. Сам слід потрібен: інакше підбір, що впирається в межу, зникав би з
+    /// журналу саме тоді, коли він найнаполегливіший.
+    /// </remarks>
+    public async Task RecordThrottledAsync(string userName, string? ipAddress, CancellationToken ct, string? socketIp = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userName);
+        _socketIp = socketIp;
+
+        var name = userName.Length > UserNameMaxLength ? userName[..UserNameMaxLength] : userName;
+        await FailAsync(name, "Throttled", ipAddress, clock.UtcNow, ct).ConfigureAwait(false);
     }
 
     /// <summary>

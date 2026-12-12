@@ -1,5 +1,5 @@
-import type { JSX } from 'react';
-import { Anchor, Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
+import { lazy, Suspense, type JSX } from 'react';
+import { Anchor, Box, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -12,13 +12,15 @@ import { listDataSources } from '@/features/integration/dataSourceApi';
 import { DataSourcesQueryKey } from '@/features/integration/dataSourcesKey';
 import type { CollectRequest, SourceEntityStatus } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
-import { DataTable } from '@/shared/ui/DataTable';
 import { ListPage } from '@/shared/ui/ListPage';
-import { StatusBadge } from '@/shared/ui/StatusBadge';
-import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
-import { sourceEntityLabel } from '@/features/integration/sourceEntityKind';
+import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { useUrlState } from '@/shared/ui/useUrlState';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
+
+// ⚠ Бюджет маршруту (D-132, 250 КБ gzip): картки з'єднань тягнуть потоки розрахунків (`calcSubjects`) — окремим чанком.
+const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
+const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
 
 // ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
 // до підвантаження чанка, тобто змінював поведінку. Маршрут і так під ціллю (≈237.4 КБ при межі 250, `D-132`).
@@ -37,6 +39,7 @@ import { humanizeJobId } from '@/features/workflow/jobLabel';
 export function SourcesPage(): JSX.Element {
   const session = useSession();
   const navigate = useNavigate();
+  const [entityParam, setEntityParam] = useUrlState('entity');
 
   /*
    * ⚠ З'єднання (`UI-09`) — СЕКЦІЄЮ під сутностями, а не вкладкою `?tab=`:
@@ -141,6 +144,24 @@ export function SourcesPage(): JSX.Element {
     onError: showApiError,
   });
 
+  // ✎ integ-pi-wizard-6 (макет 11.12, екран 6): сторінка сутності — `?entity=<id>` цього маршруту (посилання можна
+  // надіслати колезі); окремим чанком, бо потрібна лише після кліку.
+  if (entityParam !== null && Number.isInteger(Number(entityParam))) {
+    return (
+      <Suspense fallback={<Skeleton h={240} />}>
+        <SourceEntityPage
+          entityId={Number(entityParam)}
+          canManage={can(session.data, 'Integration.Manage')}
+          canSchedule={can(session.data, 'Integration.EditSchedule')}
+          mayCollect={mayCollect}
+          collecting={collect.isPending && collect.variables === Number(entityParam)}
+          onCollect={(id) => collect.mutate(id)}
+          onBack={() => setEntityParam(null)}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <ListPage
       header={{ title: t('sources.title') }}
@@ -160,127 +181,34 @@ export function SourcesPage(): JSX.Element {
           {t('sources.entities')}
         </Title>
 
-        <DataTable<SourceEntityStatus>
-          columns={[
-            {
-              key: 'entity',
-              label: t('sources.entity'),
-              minWidth: 220,
-              sortValue: (source) => sourceEntityLabel(source),
-              render: (source) => (
-                <>
-                  {/* PI-FLOW-A: атрибут — з власником (`елемент › атрибут`), а не голе ім'я. */}
-                  {sourceEntityLabel(source)}
-                  {!source.isActive && (
-                    <Badge ml="xs" size="xs" variant="outline" color="gray">
-                      {t('sources.inactive')}
-                    </Badge>
-                  )}
-                  <Text size="xs" c="dimmed">
-                    {source.entityPath ?? source.code}
-                  </Text>
-                </>
-              ),
-            },
-            {
-              key: 'transport',
-              label: t('sources.transport'),
-              render: (source) => <Badge variant="light">{source.transport}</Badge>,
-            },
-            {
-              key: 'lastRun',
-              label: t('sources.lastRun'),
-              sortValue: (source) => source.lastRun?.status ?? null,
-              render: (source) =>
-                source.lastRun === null ? (
-                  <Text c="dimmed">{t('sources.never')}</Text>
-                ) : (
-                  <Group gap="xs">
-                    {/* ⛔ Тут стояло `status === 'Succeeded' ? statusSuccess :
-                        statusWarning` — тобто ПРОВАЛ збору (`Failed`)
-                        малювався попередженням, тим самим кольором, що й
-                        часткова відповідь (`Degraded`). Оператор бачив
-                        «жовтеньке» там, де даних немає зовсім. */}
-                    <StatusBadge kind="collectionRun" state={source.lastRun.status} />
-                    <Text size="xs">{source.lastRun.pointsRetrieved}</Text>
-                  </Group>
-                ),
-            },
-            {
-              key: 'oldestGap',
-              label: t('sources.gap'),
-              render: (source) =>
-                source.oldestGap === null ? (
-                  <Text c="dimmed">—</Text>
-                ) : (
-                  <Badge color="statusError" variant="light" miw="fit-content" tt="none">
-                    {/* ⚠ Година ПОТРІБНА, тобто не `dateOnly`. Клітинка
-                        відповідає на «з якого моменту даних немає», а
-                        відповідь на неї — дія в сусідній клітинці: збір за
-                        вікно. Прогалина шукається за 45 днів назад
-                        (`CollectionStore.GapLookbackDays`), і найсвіжіша
-                        починається СЬОГОДНІ: без години «19 вер.» читалося б
-                        як «увесь день порожній», хоча порожні дві години.
-
-                        ⚠ Гілка `null` лишається своя, а не `fallback` самого
-                        `Timestamp`: «покриття суцільне» — це добра новина, і
-                        малювати її тим самим червоним бейджем, що й
-                        прогалину, означало б збрехати кольором. */}
-                    <Timestamp value={source.oldestGap} />
-                  </Badge>
-                ),
-            },
-            {
-              key: 'actions',
-              label: '',
-              sortable: false,
-              render: (source) =>
-                // L9-18: див. `mayCollect` вище.
-                mayCollect ? (
-                  <Button
-                    size="xs"
-                    variant="default"
-                    // ⛔ Аудит 2026-09-16 §10.8: тут стояло голе
-                    // `collect.isPending` — ОДНЕ значення однієї мутації на
-                    // весь перелік. Збір одного джерела крутив спінер на ВСІХ
-                    // кнопках і — через `disabled: disabled || loading`
-                    // (`Button.mjs` Mantine) — блокував збір решти.
-                    loading={collect.isPending && collect.variables === source.id}
-                    onClick={() => collect.mutate(source.id)}
-                  >
-                    {t('sources.collect')}
-                  </Button>
-                ) : null,
-            },
-          ]}
-          rows={sources.data}
-          rowKey={(source) => String(source.id)}
-          isPending={sources.isPending}
-          error={sources.error}
-          onRetry={() => void sources.refetch()}
-          /* ⛔ AC-11: розділ видно лише коли з'єднання Є (або є сутності), тож «No collection sources configured»
-              поруч із активним з'єднанням суперечило йому. З'єднання буває й не для збору (напр. лише склад газу). */
-          emptyTitle={t('sources.entitiesEmpty')}
-          emptyHint={t('sources.entitiesEmptyHint')}
-          /*
-           * ⚠ `opacity={0.5}` на рядку неактивного джерела НЕ перенесено, і це
-           * свідоме рішення, а не втрата при переїзді. Прозорість 50 % ділить
-           * контраст тексту навпіл — тобто робить рівно протилежне тому, задля
-           * чого `UI-01` піднімав `borderStrong` з 1.53:1 до 3.17:1. Сенс
-           * «джерело вимкнене» несуть два канали, що лишилися: бейдж
-           * `sources.inactive` у першій колонці (видимий) і `rowLabel` нижче
-           * (чутний). Третій канал, який псує читабельність, зайвий.
-           *
-           * ⛔ `rowLabel` — не косметика: зчитувач екрана не читає прозорості,
-           * і до цієї правки неактивне джерело звучало б так само, як активне,
-           * якби бейджа не було.
-           */
-          rowLabel={(source) =>
-            source.isActive
-              ? null
-              : `${source.displayName ?? source.code} — ${t('sources.inactive')}`
-          }
-        />
+        {/* ✎ integ-pi-wizard-6 (макет 11.12, екран 1): з'єднання — картки, під кожним його сутності з колонкою «Writes to»
+            (куди пишуться дані); «+ Add PI data» — майстер, назва сутності — її сторінка (`?entity=`). Стан розділу — той
+            самий `data-table-state`, що мала таблиця сутностей (відмова в праві, помилка, «No entities to collect yet»). */}
+        <div data-table-state={sources.isPending ? 'loading' : (sources.data?.length ?? 0) > 0 ? 'data' : 'empty'}>
+          <AsyncBoundary<readonly SourceEntityStatus[]>
+            isPending={sources.isPending}
+            error={sources.error}
+            data={sources.data}
+            isEmpty={(rows) => rows.length === 0}
+            emptyTitle={t('sources.entitiesEmpty')}
+            emptyHint={t('sources.entitiesEmptyHint')}
+            skeleton="table"
+            onRetry={() => void sources.refetch()}
+          >
+            {(rows) => (
+              <Suspense fallback={<Skeleton h={240} />}>
+                <ConnectionCards
+                  entities={rows}
+                  canManage={can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true}
+                  canSchedule={can(session.data, 'Integration.EditSchedule')}
+                  mayCollect={mayCollect}
+                  collectingId={collect.isPending ? (collect.variables ?? null) : null}
+                  onCollect={(id) => collect.mutate(id)}
+                />
+              </Suspense>
+            )}
+          </AsyncBoundary>
+        </div>
         </Stack>
         )
       }

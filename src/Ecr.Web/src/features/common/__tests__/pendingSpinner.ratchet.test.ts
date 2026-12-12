@@ -49,7 +49,6 @@ const Ledger: Readonly<Record<string, number>> = {
   'features/notifications/RulesMatrixPanel.tsx': 1,
   'features/projects/ApprovalRouteEditor.tsx': 1,
   'features/projects/CreateProjectModal.tsx': 1,
-  'features/projects/PeriodPolicyManager.tsx': 2,
   'features/registries/CreateRegistryModal.tsx': 1,
   'features/registries/RegistryExternalKeysPanel.tsx': 1,
   // ✎ client debt (D-132): діалог перемикання master винесено в лінивий чанк — те саме місце, інший файл.
@@ -80,7 +79,6 @@ const Ledger: Readonly<Record<string, number>> = {
   'pages/admin/PeriodsPage.tsx': 1,
   // ✎ Projects (08.11): активацію, клон і архів перенесено на вкладку Lifecycle — там уже `usePendingLoading`.
   'pages/admin/ProjectSettingsPage.tsx': 1,
-  'pages/admin/SourcesPage.tsx': 1,
   'pages/admin/TableRelationsPage.tsx': 1,
   'pages/admin/TemplateCardPage.tsx': 1,
   'pages/admin/TemplatesPage.tsx': 1,

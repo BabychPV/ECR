@@ -145,6 +145,23 @@ public static class ReferenceStreamForms
         return string.Equals(AsText(rowValue).Trim(), AsText(keyValue).Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// ✎ PERF-2 (аудит calc-perf): клас еквівалентності <see cref="KeyEquals"/> — для індексу рядків за ключами:
+    /// <c>KeyEquals(a, b)</c> ⇔ <c>KeyPartOf(a) == KeyPartOf(b)</c>.
+    /// </summary>
+    /// <remarks>
+    /// Обидва числа — порівняння числом (decimal: 1.0 = 1.00, однаковий хеш). Число й не-число: <see cref="KeyEquals"/>
+    /// порівнює тексти, але текст числа — розбірне число, а варіант регістру розбірного числа теж розбірний (символи — цифри,
+    /// знак, крапка, e/E, пробіли) — тож не-число з ним не збігається ніколи, і окремі класи «число»/«текст» точні. Текст —
+    /// обрізаний, порівняння без регістру тим самим <see cref="StringComparer.OrdinalIgnoreCase"/>.
+    /// </remarks>
+    /// <param name="value">Значення колонки рядка чи ключа.</param>
+    /// <exception cref="OverflowException">Число double поза межами decimal (як і в <see cref="KeyEquals"/>).</exception>
+    internal static ReferenceStreamKeyPart KeyPartOf(object? value)
+        => value is null ? default
+            : AsDecimal(value) is { } number ? new ReferenceStreamKeyPart(1, number, null)
+            : new ReferenceStreamKeyPart(2, 0m, AsText(value).Trim());
+
     private static ExpressionValue ToValue(object? value) => value switch
     {
         null => ExpressionValue.Null,
@@ -292,6 +309,10 @@ public sealed class ReferenceStreamRows
 {
     private readonly ReferenceStreamRow[] _rows;
 
+    // ✎ PERF-2: індекси за наборами колонок ключа; потік читають паралельні гілки прогону — тому Concurrent + Lazy.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Dictionary<ReferenceStreamKeyTuple, List<int>>?>> _indexes =
+        new(StringComparer.Ordinal);
+
     /// <summary>Упорядковує рядки: час, далі <c>SourceTime</c>, далі <c>RowKey</c> порядково.</summary>
     /// <param name="rows">Рядки потоку.</param>
     public ReferenceStreamRows(IEnumerable<ReferenceStreamRow> rows)
@@ -310,11 +331,58 @@ public sealed class ReferenceStreamRows
     /// <param name="asOf">Момент «станом на».</param>
     /// <param name="keys">Ключі.</param>
     /// <returns>Рядок або <c>null</c>.</returns>
+    /// <remarks>
+    /// ✎ PERF-2 (аудит calc-perf): рядки індексуються за значеннями ключа (окремо на кожен набір колонок, ліниво й раз на
+    /// підготовку потоку) — читання бере позиції саме цього кортежу й двійковим пошуком найпізнішу до межі <paramref name="asOf"/>.
+    /// Раніше кожне читання переглядало рядки назад від межі до першого збігу: на потоці з довгою історією й рідкісним
+    /// ключем — усю історію на КОЖЕН рядок прогону. Результат той самий: позиції — у тому ж порядку сортування, а рівність
+    /// кортежів — клас <see cref="ReferenceStreamForms.KeyEquals"/>.
+    /// </remarks>
     public ReferenceStreamRow? Latest(DateTime asOf, IReadOnlyList<ReferenceStreamKey> keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
 
-        for (var i = UpperBound(asOf) - 1; i >= 0; i--)
+        var bound = UpperBound(asOf);
+        if (keys.Count > 0 && bound > 0)
+        {
+            var index = _indexes.GetOrAdd(Columns(keys), _ => new Lazy<Dictionary<ReferenceStreamKeyTuple, List<int>>?>(() => Build(keys))).Value;
+            if (index is not null)
+            {
+                ReferenceStreamKeyTuple tuple;
+                try
+                {
+                    var parts = new ReferenceStreamKeyPart[keys.Count];
+                    for (var k = 0; k < keys.Count; k++)
+                    {
+                        parts[k] = ReferenceStreamForms.KeyPartOf(keys[k].Value);
+                    }
+
+                    tuple = new ReferenceStreamKeyTuple(parts);
+                }
+                catch (OverflowException)
+                {
+                    return Scan(bound, keys);
+                }
+
+                if (!index.TryGetValue(tuple, out var positions))
+                {
+                    return null;
+                }
+
+                // Найбільша позиція < bound.
+                var at = positions.BinarySearch(bound);
+                at = at >= 0 ? at - 1 : ~at - 1;
+                return at >= 0 ? _rows[positions[at]] : null;
+            }
+        }
+
+        return Scan(bound, keys);
+    }
+
+    /// <summary>Перегляд назад від межі до першого рядка з потрібними ключами (без індексу).</summary>
+    private ReferenceStreamRow? Scan(int bound, IReadOnlyList<ReferenceStreamKey> keys)
+    {
+        for (var i = bound - 1; i >= 0; i--)
         {
             var row = _rows[i];
             if (Matches(row, keys))
@@ -346,6 +414,46 @@ public sealed class ReferenceStreamRows
         return low;
     }
 
+    /// <summary>
+    /// ✎ PERF-2: індекс набору колонок ключа — кортеж значень → позиції рядків (за зростанням). <c>null</c> — набір не
+    /// індексується (значення поза decimal), читання — переглядом.
+    /// </summary>
+    private Dictionary<ReferenceStreamKeyTuple, List<int>>? Build(IReadOnlyList<ReferenceStreamKey> keys)
+    {
+        try
+        {
+            var index = new Dictionary<ReferenceStreamKeyTuple, List<int>>();
+            for (var i = 0; i < _rows.Length; i++)
+            {
+                var parts = new ReferenceStreamKeyPart[keys.Count];
+                for (var k = 0; k < keys.Count; k++)
+                {
+                    _rows[i].Values.TryGetValue(keys[k].Column, out var value);
+                    parts[k] = ReferenceStreamForms.KeyPartOf(value);
+                }
+
+                var tuple = new ReferenceStreamKeyTuple(parts);
+                if (!index.TryGetValue(tuple, out var positions))
+                {
+                    positions = [];
+                    index[tuple] = positions;
+                }
+
+                positions.Add(i);
+            }
+
+            return index;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Набір колонок ключа (порядок і кількість — як у виклику; імена без регістру).</summary>
+    private static string Columns(IReadOnlyList<ReferenceStreamKey> keys)
+        => string.Join('\u0001', keys.Select(k => k.Column.ToUpperInvariant()));
+
     private static bool Matches(ReferenceStreamRow row, IReadOnlyList<ReferenceStreamKey> keys)
     {
         foreach (var key in keys)
@@ -372,4 +480,49 @@ public interface IReferenceStreamLookup
     /// <param name="asOf">Момент «станом на».</param>
     /// <param name="keys">Пари «колонка — значення».</param>
     public ReferenceStreamRead Read(string streamCode, DateTime asOf, IReadOnlyList<ReferenceStreamKey> keys);
+}
+
+/// <summary>✎ PERF-2: значення ключа в класі еквівалентності <see cref="ReferenceStreamForms.KeyEquals"/> (0 — NULL, 1 — число, 2 — текст).</summary>
+internal readonly struct ReferenceStreamKeyPart(byte kind, decimal number, string? text) : IEquatable<ReferenceStreamKeyPart>
+{
+    private readonly byte _kind = kind;
+    private readonly decimal _number = number;
+    private readonly string? _text = text;
+
+    public bool Equals(ReferenceStreamKeyPart other)
+        => _kind == other._kind
+           && (_kind != 1 || _number == other._number)
+           && (_kind != 2 || StringComparer.OrdinalIgnoreCase.Equals(_text, other._text));
+
+    public override bool Equals(object? obj) => obj is ReferenceStreamKeyPart other && Equals(other);
+
+    public override int GetHashCode()
+        => _kind switch
+        {
+            1 => HashCode.Combine(_kind, _number),
+            2 => HashCode.Combine(_kind, StringComparer.OrdinalIgnoreCase.GetHashCode(_text!)),
+            _ => _kind,
+        };
+}
+
+/// <summary>✎ PERF-2: кортеж значень ключа (порядок колонок — як у виклику).</summary>
+internal sealed class ReferenceStreamKeyTuple(ReferenceStreamKeyPart[] parts) : IEquatable<ReferenceStreamKeyTuple>
+{
+    private readonly ReferenceStreamKeyPart[] _parts = parts;
+
+    public bool Equals(ReferenceStreamKeyTuple? other)
+        => other is not null && _parts.AsSpan().SequenceEqual(other._parts);
+
+    public override bool Equals(object? obj) => Equals(obj as ReferenceStreamKeyTuple);
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        foreach (var part in _parts)
+        {
+            hash.Add(part);
+        }
+
+        return hash.ToHashCode();
+    }
 }

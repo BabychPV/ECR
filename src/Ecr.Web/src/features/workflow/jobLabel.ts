@@ -39,6 +39,8 @@ const KindKeys: Record<string, string> = {
   IFlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
   // ✎ integ-calc-subject: прогін розрахунку без документа (суб'єкт, напр. факели FLERT_INT_SG).
   ICalcSubjectRunJob: 'jobs.kind.calcSubjectRun',
+  // ✎ PERF-1: прогін ПОТОКУ розрахунку — той самий вид для людини, інший лейн черги (recalc, пул воркера).
+  ICalcSubjectStreamRunJob: 'jobs.kind.calcSubjectRun',
   // ✎ integ-calc-pi-1: синк потоку розрахунку з PI (розклад потоку і кнопка «Синхронізувати»).
   ICalcSubjectSyncJob: 'jobs.kind.calcSubjectSync',
   // ✎ integ-flert-ui (AC-4): прохід штампів складу газу — сам ставить відкриті періоди на перерахунок.

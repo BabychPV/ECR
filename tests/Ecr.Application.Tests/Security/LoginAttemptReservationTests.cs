@@ -27,6 +27,7 @@ public sealed class LoginAttemptReservationTests
 {
     private const string RealHash = "real-hash";
     private const int Max = 3;
+    private static readonly int Threshold = LoginHandler.AccountLockThreshold(new PasswordPolicy("P", minLength: 12, maxFailedAttempts: Max));
     private static readonly DateTime Now = new(2026, 10, 10, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly FakeUserStore _users = new() { Policy = new PasswordPolicy("P", minLength: 12, maxFailedAttempts: Max) };
@@ -47,7 +48,7 @@ public sealed class LoginAttemptReservationTests
     [Trait("Requirement", "ФВ-6.4a")]
     public async Task Бюджет_роздано_спробами_в_польоті_правильний_пароль_не_перевіряється_і_не_пускає()
     {
-        SetCounter(_user, Max, lockedUntil: null);
+        SetCounter(_user, Threshold, lockedUntil: null);
 
         var refusal = await Assert.ThrowsAsync<AccessDeniedException>(
             () => NewHandler().HandleAsync("petrenko", "right-password", "10.0.0.1", CancellationToken.None));
@@ -59,28 +60,30 @@ public sealed class LoginAttemptReservationTests
 
         // Запис не лишається «без блокування і без резервування»: бюджет вичерпано — отже заблоковано.
         Assert.True(_user.IsLockedOut(Now));
-        Assert.Equal(Max, _user.FailedAttempts);
+        Assert.Equal(Threshold, _user.FailedAttempts);
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Requirement", "ФВ-6.4a")]
-    public async Task Max_хибних_спроб_блокують_а_наступний_правильний_пароль_отримує_423_без_Verify()
+    public async Task Поріг_хибних_спроб_блокує_а_правильний_пароль_отримує_423_після_однієї_перевірки()
     {
-        for (var i = 0; i < Max; i++)
+        for (var i = 0; i < Threshold; i++)
         {
             await Assert.ThrowsAsync<AccessDeniedException>(
                 () => NewHandler().HandleAsync("petrenko", "wrong-password", "10.0.0.1", CancellationToken.None));
         }
 
         Assert.True(_user.IsLockedOut(Now));
-        Assert.Equal(Max, _hasher.VerifiesAgainst(RealHash));
+        Assert.Equal(Threshold, _hasher.VerifiesAgainst(RealHash));
 
+        // ⚠ WEB-1: 423 — лише після звірки пароля (інакше стан блокування бачив би будь-хто), і в межах стелі.
+        _hasher.AcceptAgainst = RealHash;
         var locked = await Assert.ThrowsAsync<BusinessRuleException>(
             () => NewHandler().HandleAsync("petrenko", "right-password", "10.0.0.1", CancellationToken.None));
 
         Assert.Equal("ECR-AUTH-0423", locked.ErrorCode);
-        Assert.Equal(Max, _hasher.VerifiesAgainst(RealHash));
+        Assert.Equal(Threshold + 1, _hasher.VerifiesAgainst(RealHash));
     }
 
     [Fact]
@@ -88,7 +91,7 @@ public sealed class LoginAttemptReservationTests
     [Trait("Requirement", "ФВ-6.4a")]
     public async Task Правильний_пароль_до_межі_пускає_і_скидає_лічильник()
     {
-        SetCounter(_user, Max - 1, lockedUntil: null);
+        SetCounter(_user, Threshold - 1, lockedUntil: null);
         _hasher.AcceptAgainst = RealHash;
 
         var result = await NewHandler().HandleAsync("petrenko", "right-password", "10.0.0.1", CancellationToken.None);

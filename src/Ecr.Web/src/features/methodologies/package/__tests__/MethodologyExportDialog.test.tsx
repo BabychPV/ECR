@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { showDone } from '@/shared/ui/notify';
 import { testTheme } from '@/test/render';
 import { MethodologyExportDialog } from '../MethodologyExportDialog';
@@ -18,7 +18,7 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showDone: vi.fn(),
 }));
-vi.mock('@/features/piData/saveBlob', () => ({ saveBlob: vi.fn() }));
+vi.mock('@/shared/download/saveBlob', () => ({ saveBlob: vi.fn() }));
 
 interface Sent {
   readonly versionIds: number[];

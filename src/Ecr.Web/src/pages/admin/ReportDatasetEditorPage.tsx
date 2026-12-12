@@ -12,7 +12,7 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import {
   fetchDatasetExport,
   sourceColumnsQuery,

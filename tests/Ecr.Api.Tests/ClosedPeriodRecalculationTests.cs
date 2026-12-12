@@ -188,6 +188,12 @@ public sealed class ClosedPeriodRecalculationTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        // ✎ Вікно проєкту (рішення 6-A, 12.12): відкриття не далі кінця вікна. Проєкт будівника — 2026, а дедлайн відкриття
+        // (`until: null` — кінець сьогоднішньої доби) рахується від годинника стіни; з типовим вікном (рік + 45 діб) тест
+        // почав би падати з середини лютого 2027. Власне найширше вікно знімає залежність від дати прогону.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET WindowOffsetDays = 3660 WHERE Id = {document.ProjectId}").ConfigureAwait(false);
+
         return new Scenario(document.ProjectId, period.Id, user.UserName, user.Id);
     }
 

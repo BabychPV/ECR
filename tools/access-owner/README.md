@@ -15,7 +15,10 @@ Input (UTF-8 CSV in `-InputDir`, a missing file means "nothing to do"; lists are
 Order:
 
 1. `-Phase Prepare` (administrator): users → roles → limits → owners. New passwords go to `-OutFile` (absolute path outside git),
-   never to the screen; the product asks to change them at first sign-in. Restrict access to that file yourself.
+   never to the screen; the product asks to change them at first sign-in. Before the first password is written the tool
+   limits access to the file to the current user, Administrators and SYSTEM (protected ACL, no inheritance from the folder;
+   mode 600 outside Windows) and stops if it cannot (OPS-8, audit 2026-12). Delete the file once the owners have their own
+   passwords: whoever ran the tool knew the one-time ones.
 2. `-Phase Mode` (administrator with `Project.Manage`, grant Manage and `Security.ManageRoles`): exit code 2 lists what blocks
    the switch (submitted sheets, parts sent to the owner, assignments not issued by the owner). `-Mode Legacy` is the rollback.
 3. `-Phase Handoffs` (administrator): the administrator may issue assignments on any document. Optional variant with

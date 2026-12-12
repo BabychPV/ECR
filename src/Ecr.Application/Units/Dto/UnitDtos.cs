@@ -23,21 +23,3 @@ public sealed record UnitDto(
     LocalizedText NameL10n,
     string DimensionCode,
     bool IsBase);
-
-/// <summary>Результат конверсії.</summary>
-/// <remarks>
-/// Повертається <b>і</b> застосований коефіцієнт: без нього неможливо пояснити
-/// число в звіті, а «покажіть, звідки взялося» — щоденне питання до системи
-/// звітності.
-/// </remarks>
-/// <param name="Value">Сконвертоване значення. <c>decimal</c>: <c>float</c> заборонений (<c>D-30</c>).</param>
-/// <param name="FromUnit">Вихідна одиниця.</param>
-/// <param name="ToUnit">Цільова одиниця.</param>
-/// <param name="Factor">Застосований коефіцієнт.</param>
-/// <param name="Offset">Застосований зсув; ненульовий лише для шкал на кшталт температури.</param>
-public sealed record UnitConversionResultDto(
-    decimal Value,
-    string FromUnit,
-    string ToUnit,
-    decimal Factor,
-    decimal Offset);

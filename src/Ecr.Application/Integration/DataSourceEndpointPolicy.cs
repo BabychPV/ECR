@@ -27,6 +27,12 @@ public enum EndpointVerdict
     /// <c>User Instance</c>, <c>Enclave Attestation Url</c>, <c>Server Certificate</c> на мережевому шляху.
     /// </summary>
     ForbiddenOption,
+
+    /// <summary>
+    /// PiSqlClient (SRC-1): драйвер ODBC не з білого списку (типово лише <c>PI SQL Client</c>), <c>DSN=</c> поза
+    /// <c>PiSqlClient:AllowedDsns</c>, обидва разом або жодного.
+    /// </summary>
+    DriverNotAllowed,
 }
 
 /// <summary>
@@ -112,6 +118,124 @@ public static class DataSourceEndpointPolicy
 
         return EndpointVerdict.Allowed;
     }
+
+    /// <summary>
+    /// Ім'я драйвера ODBC PI SQL Client — так його реєструє інсталятор AVEVA і так його наводять підказка форми джерела
+    /// (<c>sources.endpointHint.PiSqlClient</c>) та інструкція встановлення.
+    /// </summary>
+    public const string PiSqlClientDriverName = "PI SQL Client";
+
+    /// <summary>Ключ конфігурації: ДОДАТКОВІ дозволені імена драйвера ODBC для PiSqlClient (масив; типово порожньо).</summary>
+    public const string PiSqlClientAllowedDriversKey = "PiSqlClient:AllowedDrivers";
+
+    /// <summary>Ключ конфігурації: дозволені системні DSN для PiSqlClient (масив; типово порожньо — <c>DSN=</c> заборонено).</summary>
+    public const string PiSqlClientAllowedDsnsKey = "PiSqlClient:AllowedDsns";
+
+    /// <summary>
+    /// SRC-1: повна перевірка рядка з'єднання PiSqlClient — правила <see cref="CheckSqlServerAddress"/> (схема, файлові
+    /// ключі, link-local/metadata) плюс БІЛИЙ список цілі ODBC: рівно один ключ цілі — <c>Driver=</c> з дозволеним
+    /// іменем (<see cref="PiSqlClientDriverName"/> і <paramref name="extraDrivers"/>) або <c>DSN=</c> з
+    /// <paramref name="allowedDsns"/>; і жодного небезпечного ключа (ті самі, що для SqlClient, плюс <c>DBQ</c>,
+    /// <c>DefaultDir</c>).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Менеджер драйверів ODBC запускає БУДЬ-ЯКИЙ встановлений драйвер, названий у <c>Driver=</c>, а Windows-вхід
+    /// адаптер передає рядок без змін. Без білого списку <c>Integration.Manage</c> означало б
+    /// «<c>Driver={SQL Server};Server=&lt;SQL ECR&gt;;Database=ECR;Trusted_Connection=Yes</c>», і власний SELECT майстра
+    /// (<c>POST …/objects/preview</c>) читав би базу ECR службовим обліковим записом, повз заборони SqlClient
+    /// (<c>AttachDBFilename</c>, <c>Authentication</c>, <c>ServerSPN</c>…) і повз перевірку сервера (файлові драйвери
+    /// з <c>DBQ=</c> ключа сервера не мають). Системний DSN задає адміністратор машини, тому він — лише за явним
+    /// переліком конфігурації. Голе ім'я без <c>=</c> — не рядок ODBC, цілі в ньому немає.
+    /// <para>
+    /// Обидва виклики — збереження (<c>SaveDataSourceHandler</c>) і з'єднання (адаптер), бо рядки, збережені до цього
+    /// правила, адаптер не має приймати на віру. Дублікати ключа зводить <c>DbConnectionStringBuilder</c> (останнє
+    /// значення) так само, як адаптер, що передає драйверу саме нормалізований рядок.
+    /// </para>
+    /// </remarks>
+    /// <param name="address">Рядок з'єднання ODBC.</param>
+    /// <param name="extraDrivers"><c>PiSqlClient:AllowedDrivers</c>: імена драйверів понад <see cref="PiSqlClientDriverName"/>.</param>
+    /// <param name="allowedDsns"><c>PiSqlClient:AllowedDsns</c>: дозволені системні DSN.</param>
+    public static EndpointVerdict CheckPiSqlClientConnectionString(
+        string? address, IReadOnlyCollection<string>? extraDrivers = null, IReadOnlyCollection<string>? allowedDsns = null)
+    {
+        var verdict = CheckSqlServerAddress(address);
+
+        if (verdict != EndpointVerdict.Allowed)
+        {
+            return verdict;
+        }
+
+        if (!address!.Contains('=', StringComparison.Ordinal))
+        {
+            return EndpointVerdict.DriverNotAllowed;
+        }
+
+        var builder = new DbConnectionStringBuilder(useOdbcRules: true);
+
+        try
+        {
+            builder.ConnectionString = address;
+        }
+        catch (ArgumentException)
+        {
+            return EndpointVerdict.Malformed;
+        }
+
+        string? driver = null;
+        string? dsn = null;
+        var targets = 0;
+
+        foreach (string key in builder.Keys)
+        {
+            // Без пробілів і регістру: «Dri ver» менеджер драйверів не читає як DRIVER, але друга «ціль» у рядку — уже
+            // привід відмовити, а не вгадувати, яку з них візьме драйвер.
+            var k = key.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+            var value = builder[key]?.ToString();
+
+            if (k is "DBQ" or "DEFAULTDIR" || IsForbiddenSqlClientOption(key, value))
+            {
+                return EndpointVerdict.ForbiddenOption;
+            }
+
+            if (k == "DRIVER")
+            {
+                driver = OdbcValue(value);
+                targets++;
+            }
+            else if (k == "DSN")
+            {
+                dsn = OdbcValue(value);
+                targets++;
+            }
+        }
+
+        if (targets != 1)
+        {
+            return EndpointVerdict.DriverNotAllowed;
+        }
+
+        var allowed = driver is not null
+            ? IsListed(driver, [PiSqlClientDriverName, .. extraDrivers ?? []])
+            : IsListed(dsn, allowedDsns ?? []);
+
+        return allowed ? EndpointVerdict.Allowed : EndpointVerdict.DriverNotAllowed;
+    }
+
+    /// <summary>Значення ODBC так, як його читає менеджер драйверів: без фігурних дужок (<c>}}</c> → <c>}</c>) і пробілів по краях.</summary>
+    private static string? OdbcValue(string? raw)
+    {
+        var text = raw?.Trim();
+
+        return text is { Length: >= 2 } && text[0] == '{' && text[^1] == '}'
+            ? text[1..^1].Replace("}}", "}", StringComparison.Ordinal).Trim()
+            : text;
+    }
+
+    /// <summary>Точний збіг імені з переліком (без регістру, дужки в записах конфігурації допускаються); порожнє — ніколи.</summary>
+    private static bool IsListed(string? name, IEnumerable<string> allowed)
+        => !string.IsNullOrEmpty(name)
+           && allowed.Any(entry => OdbcValue(entry) is { Length: > 0 } listed
+                                   && string.Equals(listed, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Рядок з'єднання джерела типу <c>Sql</c> (SqlClient, <c>SqlDataSource</c>) — L3-05, <c>D-279</c>.
@@ -435,7 +559,8 @@ public static class DataSourceEndpointPolicy
     /// <c>FILEDSN=\\host\share\x.dsn</c> менеджер драйверів читає файл через SMB службовим обліковим
     /// записом, і сервер задає вже вміст <c>.dsn</c> — повз перевірку link-local. <c>SAVEFILE</c> пише
     /// <c>.dsn</c> у довільний каталог, <c>DRIVER</c> зі шляхом вантажить довільну бібліотеку. Ім'я
-    /// драйвера (<c>{PI SQL Client}</c>) і системний <c>DSN=</c> адміністратора машини — дозволені.
+    /// драйвера (<c>{PI SQL Client}</c>) і системний <c>DSN=</c> адміністратора машини тут дозволені — які саме,
+    /// вирішує білий список <see cref="CheckPiSqlClientConnectionString"/> (SRC-1).
     /// </remarks>
     private static bool HasOdbcFileOption(string address)
     {

@@ -29,8 +29,13 @@ public sealed class AccessDecisionService(
     Application.Common.ICurrentUser currentUser,
     Application.Ports.IWorkflowStore workflow,
     Application.Ports.IMonthColumnRouter? monthRouter = null,
-    AdminBypassJournal? bypassJournal = null) : IAccessDecisionService
+    AdminBypassJournal? bypassJournal = null,
+    Application.Ports.IProjectWindowDefaults? windowDefaults = null,
+    Application.Ports.IProjectWindowResolver? windowResolver = null) : IAccessDecisionService
 {
+    // ✎ project-window (етап 2): вікно проєкту — лише через резолвер; системне типове читається лише для проєкту, що
+    // його успадковує, і з кешу вузла (0 нових звернень на шляху правки — храповик PatchCellsQueryCountTests).
+    // `null` (тести будують службу напряму) — вбудований резолвер і типове 45.
     // ⚠ Q-17: `monthRouter` необов'язковий (тести будують службу напряму); `null` або вимкнений прапор
     // `Collection:MonthColumnRouting` = річних рішень немає, поведінка до Q-17.
     /// <summary>
@@ -38,6 +43,21 @@ public sealed class AccessDecisionService(
     /// тип: параметр конструктора зачепив би кожне місце, що створює службу.
     /// </summary>
     private static readonly Domain.Services.PeriodStateCalculator PeriodStates = new();
+
+    /// <summary>✎ project-window: системне типове — лише коли проєкт його успадковує (власне число — без звернень).</summary>
+    private ValueTask<int> SystemDefaultForAsync(int? ownOffsetDays, CancellationToken ct)
+        => ownOffsetDays is null
+            ? Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct)
+            : ValueTask.FromResult(Application.Ports.ProjectWindowSettings.DefaultOffsetDays);
+
+    /// <summary>✎ project-window: річне вікно проєкту через резолвер (єдине місце арифметики вікна).</summary>
+    private async ValueTask<Domain.Services.YearGraceWindow> GraceAsync(
+        DateOnly periodStart, DateOnly periodEnd, int? ownOffsetDays, string timeZoneId, CancellationToken ct)
+        => (await Application.Projects.ProjectWindowResolution.ResolveAsync(
+                windowResolver,
+                windowDefaults,
+                new Application.Ports.ProjectWindowFacts(periodStart, periodEnd, ownOffsetDays, timeZoneId),
+                ct).ConfigureAwait(false)).Grace;
 
     /// <inheritdoc />
     public async Task<AccessProfile> BuildProfileAsync(int userId, CancellationToken ct)
@@ -2991,14 +3011,35 @@ public sealed class AccessDecisionService(
                     p.Id,
                     p.Status,
                     p.PeriodKind,
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
 
-                    // ✎ b14 (D-579): прапорець «вікно року» шаблону документа — тим самим запитом (без зайвого звернення на
-                    // шляху Land); рішення — спільний YearEditWindowFacts.Decide (те саме бере перерахунок).
-                    // ⚠ Та сама вибірка, що YearEditWindowFacts.StateAsync (шаблон без TemplateId — через версію якоря).
-                    YearEditWindow = db.Templates.Any(t => t.YearEditWindow
+                    // ✎ b14 (D-579) → project-window (етап 2): правило шаблону документа в проєкті (doc.ProjectTemplate) —
+                    // тим самим запитом (без зайвого звернення на шляху Land); рішення про річні дані — спільний
+                    // YearEditWindowFacts.Decide (те саме бере перерахунок), про місяці — TemplateRuleFacts.
+                    // ⚠ Той самий шаблон, що YearEditWindowFacts.StateAsync (без TemplateId — через версію якоря).
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == d.ProjectId
+                                  && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (d.TemplateId == null
+                                              ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
+                                              : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey))))
+                            from pp in db.PeriodPolicies.Where(x => (int?)x.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
+                    // ✎ project-window (етап 2, рішення координатора B): рядка doc.ProjectTemplate немає — прапорець шаблону, як на main
+                    // (та сама умова шаблону, що доти); типове правило — ProjectTemplate.DefaultRuleKind (місячність перевіряє Decide).
+                    YearWindowFlag = db.Templates.Any(t => t.YearEditWindow
                         && db.TemplateVersions.Any(v => v.TemplateId == t.Id
                             && v.Id == (d.TemplateId == null
                                 ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
@@ -3027,22 +3068,32 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var window = Domain.Services.YearGraceWindow.For(
-            project.PeriodEnd,
-            project.YearGraceOffsetDays,
-            SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
+        var systemDefault = await SystemDefaultForAsync(project.WindowOffsetDays, ct).ConfigureAwait(false);
+        var window = Application.Projects.ProjectWindowResolution.OrDefault(windowResolver).Resolve(
+            new Application.Ports.ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId),
+            systemDefault).Grace;
 
+        var facts = new Application.Ports.ProjectWindowFacts(
+            project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId);
+        var active = project.Status == ProjectStatus.Active;
         var states = new Dictionary<byte, PeriodState>(rows.Count);
         foreach (var row in rows)
         {
-            var effective = project.Status == ProjectStatus.Active ? PeriodStates.Effective(row, now, window) : row.State;
+            var effective = active ? PeriodStates.Effective(row, now, window) : row.State;
+
+            // ✎ project-window (етап 2): правило шаблону (помісячне чи «усе вікно — всі дані») — поверх стану проєкту.
+            effective = await TemplateRuleFacts.PeriodStateAsync(
+                    effective, project.Rule, row, active, facts, windowResolver, windowDefaults, now, ct)
+                .ConfigureAwait(false);
             states[row.Sequence] = Domain.Services.DocumentPeriodReopenRule.Apply(
                 effective, project.Reopened.Contains(row.PeriodKeyValue));
         }
 
         // ✎ b14 (D-579, огляд H-2): вікно року — тим самим помічником, що й перерахунок (RecalculationJob, кнопка).
         var yearWindow = YearEditWindowFacts.Decide(
-            project.YearEditWindow, project.Status, project.PeriodKind, project.YearGraceOffsetDays, project.TimeZoneId, instancePeriod.Year, now);
+            project.Rule?.Kind ?? Domain.Entities.Documents.ProjectTemplate.DefaultRuleKind(project.YearWindowFlag, project.PeriodKind),
+            project.Status, project.PeriodKind,
+            project.WindowOffsetDays, systemDefault, project.TimeZoneId, instancePeriod.Year, now, project.Rule?.WindowOffsetDays);
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
     }
@@ -3861,8 +3912,9 @@ public sealed class AccessDecisionService(
                     d.TemplateId,
                     p.Status,
                     p.IsArchiving,
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
                     HasAssignments = db.EditAssignments.Any(x => x.DocumentId == documentId),
                 })
@@ -3892,6 +3944,20 @@ public sealed class AccessDecisionService(
                                                                  && r.ClosedAt == null && r.OpenUntil > decisionNow),
                     RowLocks = db.RowLocks.Any(r => r.DocumentId == documentId && r.PeriodKeyValue == x.PeriodKeyValue
                                                     && r.ReleasedAt == null && r.LockUntil > decisionNow),
+
+                    // ✎ project-window (етап 2): правило власного шаблону документа в проєкті.
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == projectId && pt.TemplateId == own
+                            from pp in db.PeriodPolicies.Where(p => (int?)p.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
                 })
                 : periodRows.Select(x => new
                 {
@@ -3904,13 +3970,29 @@ public sealed class AccessDecisionService(
                                                                  && r.ClosedAt == null && r.OpenUntil > decisionNow),
                     RowLocks = db.RowLocks.Any(r => r.DocumentId == documentId && r.PeriodKeyValue == x.PeriodKeyValue
                                                     && r.ReleasedAt == null && r.LockUntil > decisionNow),
+
+                    // ✎ project-window (етап 2): шаблон без TemplateId — шаблон версії ПЕРІОДУ.
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == projectId
+                                  && db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                                                  && v.Id == EcrDbContext.VersionOf(projectId, x.PeriodKeyValue))
+                            from pp in db.PeriodPolicies.Where(p => (int?)p.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
                 }))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         Domain.Services.YearGraceWindow? window = document.Status == ProjectStatus.Active
-            ? Domain.Services.YearGraceWindow.For(
-                document.PeriodEnd, document.YearGraceOffsetDays, SiteTimeZone.Create(document.TimeZoneId).ToTimeZoneInfo())
+            ? await GraceAsync(document.PeriodStart, document.PeriodEnd, document.WindowOffsetDays, document.TimeZoneId, ct)
+                .ConfigureAwait(false)
             : null;
 
         var result = new Dictionary<int, PeriodFacts>();
@@ -3918,6 +4000,18 @@ public sealed class AccessDecisionService(
         {
             // Те саме правило, що `BuildContextAsync`: ефективний стан лише для активного проєкту, далі — виняток документа.
             var periodState = window is null ? row.Period.State : PeriodStates.Effective(row.Period, decisionNow, window);
+            periodState = await TemplateRuleFacts.PeriodStateAsync(
+                    periodState,
+                    row.Rule,
+                    row.Period,
+                    document.Status == ProjectStatus.Active,
+                    new Application.Ports.ProjectWindowFacts(
+                        document.PeriodStart, document.PeriodEnd, document.WindowOffsetDays, document.TimeZoneId),
+                    windowResolver,
+                    windowDefaults,
+                    decisionNow,
+                    ct)
+                .ConfigureAwait(false);
             periodState = Domain.Services.DocumentPeriodReopenRule.Apply(periodState, row.Reopened);
 
             var context = new CellAccessContext(
@@ -4111,8 +4205,9 @@ public sealed class AccessDecisionService(
 
                     // ⚠ ФВ-1.8: річне вікно — з того самого рядка проєкту, без
                     // окремого звернення (храповик `PatchCellsQueryCountTests`).
+                    p.PeriodStart,
                     p.PeriodEnd,
-                    p.YearGraceOffsetDays,
+                    p.WindowOffsetDays,
                     p.TimeZoneId,
 
                     // ⛔ EA-B: ознака «у документа є передачі» — EXISTS у тому самому запиті,
@@ -4135,6 +4230,26 @@ public sealed class AccessDecisionService(
                     Period = db.Periods
                         .AsNoTracking()
                         .Where(x => x.ProjectId == d.ProjectId && x.PeriodKeyValue == periodValue)
+                        .FirstOrDefault(),
+
+                    // ✎ project-window (етап 2, §5.2 п. 3): правило шаблону документа в проєкті — підзапитом того самого
+                    // запиту (храповик PatchCellsQueryCountTests: 0 нових звернень).
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == d.ProjectId
+                                  && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (d.TemplateId == null
+                                              ? EcrDbContext.VersionOf(d.ProjectId, periodValue)
+                                              : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodValue))))
+                            from pp in db.PeriodPolicies.Where(x => (int?)x.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
                         .FirstOrDefault(),
                     SheetStatus = db.ApprovalStates
                         .AsNoTracking()
@@ -4176,11 +4291,23 @@ public sealed class AccessDecisionService(
                 ? PeriodStates.Effective(
                     period,
                     decisionNow,
-                    Domain.Services.YearGraceWindow.For(
-                        state.PeriodEnd,
-                        state.YearGraceOffsetDays,
-                        SiteTimeZone.Create(state.TimeZoneId).ToTimeZoneInfo()))
+                    await GraceAsync(state.PeriodStart, state.PeriodEnd, state.WindowOffsetDays, state.TimeZoneId, ct)
+                        .ConfigureAwait(false))
                 : period.State;
+
+        // ✎ project-window (етап 2): правило шаблону (помісячне чи «усе вікно — всі дані») — поверх стану проєкту; для
+        // «як у проєкті» й «річних даних» (HSE401) нічого не читає і нічого не міняє.
+        periodState = await TemplateRuleFacts.PeriodStateAsync(
+                periodState,
+                state.Rule,
+                period,
+                state.Status == ProjectStatus.Active,
+                new Application.Ports.ProjectWindowFacts(state.PeriodStart, state.PeriodEnd, state.WindowOffsetDays, state.TimeZoneId),
+                windowResolver,
+                windowDefaults,
+                decisionNow,
+                ct)
+            .ConfigureAwait(false);
 
         // Приймальна 08.11 (i): діючий виняток документа піднімає Closed → Grace лише для нього (правка — пізня, D-70).
         periodState = Domain.Services.DocumentPeriodReopenRule.Apply(periodState, state.DocumentReopened);

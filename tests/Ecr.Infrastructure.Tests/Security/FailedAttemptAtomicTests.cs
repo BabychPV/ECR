@@ -305,7 +305,10 @@ public sealed class FailedAttemptAtomicTests(SqlServerFixture sql)
         const int Max = 3;
         var name = await ArrangeUserAsync(maxFailedAttempts: Max).ConfigureAwait(true);
         var userId = await UserIdAsync(name).ConfigureAwait(true);
-        await SetCounterAsync(userId, Max, null).ConfigureAwait(true);
+
+        // ✎ WEB-1: бюджет запису — поріг `AccountLockThreshold` (Max × фактор), а не Max.
+        var threshold = LoginHandler.AccountLockThreshold(new PasswordPolicy("P", minLength: 12, maxFailedAttempts: Max));
+        await SetCounterAsync(userId, threshold, null).ConfigureAwait(true);
 
         var hasher = new CountingAcceptingHasher();
         await using (var db = Context())
@@ -324,8 +327,79 @@ public sealed class FailedAttemptAtomicTests(SqlServerFixture sql)
         await using var check = Context();
         var row = await check.Users.AsNoTracking().SingleAsync(u => u.Id == userId).ConfigureAwait(true);
         Assert.True(row.IsLockedOut(Now));
-        Assert.Equal(Max, row.FailedAttempts);
+        Assert.Equal(threshold, row.FailedAttempts);
         Assert.False(await check.LoginAttempts.AnyAsync(a => a.UserName == name && a.IsSuccess).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// WEB-1: пачка паралельних звірок пароля на ЗАБЛОКОВАНОМУ записі дає рівно «стеля − лічильник» «так».
+    /// </summary>
+    /// <remarks>Мутація: прибрати умову стелі з <c>WHERE</c> у <c>TryReserveLockedAttemptAsync</c> — «так» стають усі 16.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.4a")]
+    public async Task WEB_1_паралельні_звірки_на_заблокованому_записі_не_перевищують_стелю()
+    {
+        const int Ceiling = 8;
+        var name = await ArrangeUserAsync(maxFailedAttempts: 5).ConfigureAwait(true);
+        var userId = await UserIdAsync(name).ConfigureAwait(true);
+        await SetCounterAsync(userId, 5, Now.AddMinutes(10)).ConfigureAwait(true);
+
+        using var start = new ManualResetEventSlim(false);
+        var calls = Enumerable.Range(0, Parallel).Select(_ => Task.Run(async () =>
+        {
+            await using var db = Context();
+            start.Wait();
+            return await new UserStore(db)
+                .TryReserveLockedAttemptAsync(userId, Ceiling, Now, CancellationToken.None).ConfigureAwait(false);
+        })).ToList();
+
+        start.Set();
+        var granted = await Task.WhenAll(calls).ConfigureAwait(true);
+
+        Assert.Equal(Ceiling - 5, granted.Count(g => g));
+
+        await using var check = Context();
+        var row = await check.Users.AsNoTracking().SingleAsync(u => u.Id == userId).ConfigureAwait(true);
+        Assert.Equal(Ceiling, row.FailedAttempts);
+        Assert.Equal(Now.AddMinutes(10), row.LockedUntil);
+    }
+
+    /// <summary>WEB-1: SQL резервування звірки на заблокованому записі і доменний <c>User.TryReserveLockedAttempt</c> — однаково.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.4a")]
+    [InlineData(5, 10, 20)]       // заблоковано, стеля попереду
+    [InlineData(20, 10, 20)]      // стелю досягнуто
+    [InlineData(5, null, 20)]     // не заблоковано — гілка блокування не резервує
+    [InlineData(5, -1, 20)]       // блокування минуло
+    [InlineData(5, 0, 20)]        // межа блокування рівно «зараз» — вже минула
+    [InlineData(0, 999_999, 5)]   // адміністративне (далеке) блокування
+    public async Task WEB_1_SQL_звірки_на_заблокованому_збігається_з_доменом(int failedBefore, int? lockedOffsetMinutes, int ceiling)
+    {
+        DateTime? lockedUntil = lockedOffsetMinutes is { } m ? Now.AddMinutes(m) : null;
+
+        var name = await ArrangeUserAsync(maxFailedAttempts: 5).ConfigureAwait(true);
+        var userId = await UserIdAsync(name).ConfigureAwait(true);
+        await SetCounterAsync(userId, failedBefore, lockedUntil).ConfigureAwait(true);
+
+        await using var db = Context();
+        var granted = await new UserStore(db).TryReserveLockedAttemptAsync(userId, ceiling, Now, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        var domain = new User("mirror", "mirror", AuthProvider.Local);
+        typeof(User).GetProperty(nameof(User.FailedAttempts))!.SetValue(domain, failedBefore);
+        typeof(User).GetProperty(nameof(User.LockedUntil))!.SetValue(domain, lockedUntil);
+        var domainGranted = domain.TryReserveLockedAttempt(ceiling, Now);
+
+        Assert.Equal(domainGranted, granted);
+
+        await using var check = Context();
+        var row = await check.Users.AsNoTracking().SingleAsync(u => u.Id == userId).ConfigureAwait(true);
+        Assert.Equal(domain.FailedAttempts, row.FailedAttempts);
+        Assert.Equal(domain.LockedUntil, row.LockedUntil);
     }
 
     /// <summary>AN-90: SQL резервування і доменний <c>User.TryReserveAttempt</c> дають однаковий стан.</summary>

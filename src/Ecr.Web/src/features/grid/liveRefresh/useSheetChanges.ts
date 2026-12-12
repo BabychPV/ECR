@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { JitterFraction, failureBackoffMs } from '@/shared/polling/pollBackoff';
 import { usePollWhileVisible } from '@/shared/ui/usePollWhileVisible';
+import { acknowledgeApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { getSheetChanges, isFinalChangesError, pollSheetChanges, SheetChangesPollMs, type SheetChanges } from './api';
 
 /** What somebody else changed since the screen last read the sheet (accumulated over polls until a refresh). */
@@ -70,17 +71,32 @@ export function useSheetChanges(
   /** ✎ LIVE-STATUS: revision of the approval state the chain has seen; `null` — not yet (first answer = baseline). */
   const revision = useRef<string | null>(null);
 
-  /** A new revision after the baseline (or `statusChanged`) is a transition; an old server without the fields — none. */
-  const noteStatus = useCallback((answer: SheetChanges): void => {
-    const next = typeof answer.statusRevision === 'string' ? answer.statusRevision : null;
-    if (next === null) return;
+  /**
+   * ✎ Audit BL-1: someone else's data change was announced and the screen has not been refreshed since — the numbers
+   * on the screen are behind, so a new approval revision is NOT what the approver saw (`approvalRevision.ts`).
+   */
+  const dataBehind = useRef(false);
 
-    const seen = revision.current;
-    revision.current = next;
-    if ((seen !== null && seen !== next) || answer.statusChanged === true) {
-      setStatusChange({ state: String(answer.sheetStatus), revision: next });
-    }
-  }, []);
+  /**
+   * A new revision after the baseline (or `statusChanged`) is a transition; an old server without the fields — none.
+   * ✎ Audit BL-1: the revision is also what the approver saw — unless foreign data arrived with it (`behind`).
+   */
+  const noteStatus = useCallback(
+    (answer: SheetChanges, behind: boolean): void => {
+      const next = typeof answer.statusRevision === 'string' ? answer.statusRevision : null;
+      if (next === null) return;
+
+      const seen = revision.current;
+      revision.current = next;
+      if (sheetDefId !== null && (seen === null || !behind)) {
+        acknowledgeApprovalRevision(documentId, sheetDefId, periodKey, sheetCopyId, next);
+      }
+      if ((seen !== null && seen !== next) || answer.statusChanged === true) {
+        setStatusChange({ state: String(answer.sheetStatus), revision: next });
+      }
+    },
+    [documentId, sheetDefId, periodKey, sheetCopyId],
+  );
   const busy = useRef(false);
   /**
    * PERF-08: consecutive failed polls (5xx, 429, network) — the beat stretches 30 → 60 → 120 s instead of
@@ -108,8 +124,10 @@ export function useSheetChanges(
       const answer = fresh.body;
       marker.current = answer.marker;
       etag.current = fresh.etag;
-      noteStatus(answer);
+      noteStatus(answer, dataBehind.current || answer.changed);
       if (!answer.changed) return;
+
+      dataBehind.current = true;
 
       setChange((previous) => {
         const tables = new Map(previous?.tables ?? []);
@@ -133,6 +151,7 @@ export function useSheetChanges(
     marker.current = null;
     etag.current = null;
     revision.current = null;
+    dataBehind.current = false;
     busy.current = false;
     setChange(null);
     setStatusChange(null);
@@ -141,6 +160,8 @@ export function useSheetChanges(
 
     return () => {
       generation.current += 1;
+      // ✎ Audit BL-1: the chain ends — what this screen saw is no longer known.
+      if (sheetDefId !== null) forgetApprovalRevision(documentId, sheetDefId, periodKey, sheetCopyId);
     };
   }, [key]);
 
@@ -151,7 +172,14 @@ export function useSheetChanges(
     JitterFraction,
   );
 
-  const clear = useCallback((): void => setChange(null), []);
+  const clear = useCallback((): void => {
+    // ✎ Audit BL-1: the announced change is on the screen now — the latest revision is what the approver sees.
+    dataBehind.current = false;
+    if (sheetDefId !== null && revision.current !== null) {
+      acknowledgeApprovalRevision(documentId, sheetDefId, periodKey, sheetCopyId, revision.current);
+    }
+    setChange(null);
+  }, [documentId, sheetDefId, periodKey, sheetCopyId]);
 
   /*
    * Before a refresh: move the marker to "now" so what the refetch is about to read does not come back as a banner
@@ -170,7 +198,9 @@ export function useSheetChanges(
         marker.current = answer.marker;
         // The answer was not conditional: the next poll asks without `If-None-Match`.
         etag.current = null;
-        noteStatus(answer);
+        // ✎ Audit BL-1: the refetch that follows reads at least this state — the screen will be in sync with it.
+        dataBehind.current = false;
+        noteStatus(answer, false);
       }
     } catch (error) {
       if (mine === generation.current && isFinalChangesError(error)) setStoppedKey(key);

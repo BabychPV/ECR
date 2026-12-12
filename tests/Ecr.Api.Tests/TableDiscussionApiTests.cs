@@ -79,10 +79,13 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var etag = first.Headers.ETag?.Tag;
         Assert.False(string.IsNullOrEmpty(etag));
+        AssertNotStored(first);
         using (var conditional = new HttpRequestMessage(HttpMethod.Get, uri))
         {
             conditional.Headers.TryAddWithoutValidation("If-None-Match", etag);
-            Assert.Equal(HttpStatusCode.NotModified, (await bob.SendAsync(conditional).ConfigureAwait(true)).StatusCode);
+            var notModified = await bob.SendAsync(conditional).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+            AssertNotStored(notModified);
         }
 
         await PostAsync(alice, s, s.Table1, "Друге", s.Period).ConfigureAwait(true);
@@ -119,6 +122,7 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var etag = first.Headers.ETag?.Tag;
         Assert.False(string.IsNullOrEmpty(etag));
+        AssertNotStored(first);
         var revision = (await SummaryAsync(bob, s).ConfigureAwait(true)).GetProperty(s.Table1).GetProperty("revision").GetInt64();
         Assert.True(revision >= 1);
 
@@ -129,6 +133,7 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
             var response = await bob.SendAsync(same).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
             Assert.Empty(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(true));
+            AssertNotStored(response);
         }
 
         // Правка старого повідомлення: лічильник той самий, ревізія росте — і ETag теж.
@@ -977,4 +982,19 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
         long DocumentId, int Period, string Table1, string Table2,
         Person Writer, Person Bob, Person Moderator, Person ViewerOnly, Person Denied, Person Stranger, Person NovemberOnly,
         Person Manager);
+
+    /// <summary>
+    /// WEB-5 (аудит 2026-12): тексти чату не лягають у дисковий кеш браузера — <c>no-store</c>, а не <c>private, no-cache</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <c>no-cache</c> лише вимагає перевірки перед ПОКАЗОМ, а зберігати дозволяє: повідомлення чату лишались у кеші
+    /// профілю на спільному ПК після виходу. Умовне опитування від цього не залежить — ETag клієнт тримає сам
+    /// (<c>features/tableChat/api.ts</c>) і шле <c>If-None-Match</c> явно. Мутація: повернути <c>private, no-cache</c> — червоне.
+    /// </remarks>
+    private static void AssertNotStored(HttpResponseMessage response)
+    {
+        var cacheControl = response.Headers.CacheControl;
+        Assert.NotNull(cacheControl);
+        Assert.True(cacheControl.NoStore, $"Cache-Control: {cacheControl}");
+    }
 }

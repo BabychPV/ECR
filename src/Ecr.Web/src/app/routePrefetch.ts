@@ -244,9 +244,9 @@ const routeChunkLoaders: Partial<Record<string, () => Promise<unknown>>> = {
  * Прогрів ДАНИХ за наміром — `queryClient.prefetchQuery` РІВНО з тим самим
  * ключем і `queryFn`, які власна сторінка передає у свій `useQuery` (звірено
  * рядок у рядок із `TemplatesPage.tsx`/`RegistriesPage.tsx`/
- * `MethodologiesPage.tsx`/`ExpressionsPage.tsx` на момент цієї картки).
+ * `MethodologiesPage.tsx` на момент цієї картки; `ExpressionsPage.tsx` відтоді прибрано).
  *
- * ⛔ Не КОЖЕН пункт навбару тут — лише ті чотири, чия ПЕРША сторінкова
+ * ⛔ Не КОЖЕН пункт навбару тут — лише ті три, чия ПЕРША сторінкова
  * `useQuery` уже читає ключ із фабрики (`@/api/queryKeys`, `PR #1`).
  * Директива (C2) явно вимагає той самий ключ, що й цільова сторінка, і явно
  * забороняє вигадувати новий — сторінки з РЯДКОВИМ літералом замість

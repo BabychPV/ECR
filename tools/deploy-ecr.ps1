@@ -384,9 +384,22 @@
     зупиняє розгортання на кроці 1: SQL Server Agent там немає (регламентні
     завдання 14-agent-jobs.sql не створюються), межа — 10 ГБ на базу.
 
+.PARAMETER AgentJobOwner
+    ⛔ OPS-5 (аудит 2026-12): логін-власник завдань SQL Agent з 14-agent-jobs.sql
+    (лише з -FirstDeployment). Має існувати і НЕ бути sysadmin: крок завдання
+    Agent виконує з правами власника, а процедуру кроку (arc.usp_EnsurePartitions)
+    може змінити адміністратор бази — власник-sysadmin робив би з нього
+    адміністратора інстансу. Мінімальні права — 11-install-guide.md §2.3 «Власник завдань SQL Agent».
+    Не задано — завдання НЕ створюються (попередження; створити пізніше — там само),
+    розгортання триває: власником ніколи не стає той, хто запускає скрипт.
+
+.PARAMETER AllowSysadminAgentJobOwner
+    Свідомий виняток DBA: дозволити власника завдань із роллю sysadmin
+    (EcrAllowSysadminJobOwner=1). Без нього такий власник відхиляється.
+
 .EXAMPLE
     # Побачити повний план, нічого не роблячи в системі
-    .\tools\deploy-ecr.ps1 -SqlInstance NCATUATV12 -Database ECR `
+    .\tools\deploy-ecr.ps1 -SqlInstance ECRUAT01 -Database ECR `
         -ServiceAccount 'DOMAIN\ecr-svc$' -Version 1.0.0 `
         -DataProtectionThumbprint '<відбиток з Cert:\LocalMachine\My>' `
         -HttpsThumbprint '<відбиток сертифіката HTTPS>' -AppPort 443 -WhatIf
@@ -395,7 +408,7 @@
     # Перше розгортання на чистому сервері (порожня база — потрібен bootstrap)
     $cs = Read-Host -AsSecureString -Prompt 'Рядок підключення'
     $bp = Read-Host -AsSecureString -Prompt 'Пароль bootstrap-адміністратора'
-    .\tools\deploy-ecr.ps1 -SqlInstance NCATUATV12 -Database ECR `
+    .\tools\deploy-ecr.ps1 -SqlInstance ECRUAT01 -Database ECR `
         -ServiceAccount 'DOMAIN\ecr-svc$' -Version 1.0.0 -ConnectionString $cs `
         -DataProtectionThumbprint '<відбиток з Cert:\LocalMachine\My>' `
         -HttpsThumbprint '<відбиток сертифіката HTTPS>' -AppPort 443 `
@@ -455,6 +468,10 @@ param(
     [ValidateSet('Grpc', 'HttpProtobuf')] [string] $TelemetryOtlpProtocol,
     [ValidateSet('Auto', 'Standard', 'Enterprise')] [string] $EditionMode,
     [switch] $AllowExpress,
+    # OPS-5: власник завдань SQL Agent (14-agent-jobs.sql) — логін без sysadmin. Лапки, дужки й `;`
+    # заборонені: значення йде змінною sqlcmd у рядковий літерал T-SQL.
+    [ValidatePattern('^[^''"\[\];\r\n]{1,128}$')] [string] $AgentJobOwner,
+    [switch] $AllowSysadminAgentJobOwner,
     # AN-10 (D-265): довірений акаунт для ролі БД `ecr_viewer` («бачить усе»,
     # лише читання; роль створює 05-rpt-views.sql). Порожньо — роль порожня.
     # НЕ акаунт служби EcrApi/EcrWorker.
@@ -1905,7 +1922,11 @@ function Invoke-DeploySql {
     param(
         [Parameter(Mandatory)] [string] $TargetDb,
         [string] $Query,
-        [string] $File
+        [string] $File,
+        # Змінні sqlcmd (ім'я → значення) — лише для скриптів, які їх читають (14-agent-jobs.sql, OPS-5).
+        # ⚠ Змінними ОТОЧЕННЯ, а не `-v`: sqlcmd 16 розбирає `-v ім'я=значення з пробілом` як невідомий
+        # аргумент (перевірено: `NT SERVICE\…`), а змінну оточення бере як змінну скрипта без розбору.
+        [hashtable] $Variables
     )
 
     $arguments = @('-S', $SqlInstance) + $sqlAuth + $sqlTrust + @('-b', '-I', '-d', $TargetDb)
@@ -1917,10 +1938,13 @@ function Invoke-DeploySql {
     if ($PSCmdlet.ShouldProcess("$SqlInstance / $TargetDb", "sqlcmd -i $what")) {
         $previousEap = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
+        $names = @(if ($Variables) { $Variables.Keys })
         try {
+            foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, [string] $Variables[$n], 'Process') }
             & sqlcmd @arguments
         }
         finally {
+            foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
             $ErrorActionPreference = $previousEap
         }
         if ($LASTEXITCODE -ne 0) {
@@ -2160,6 +2184,15 @@ END
             '10-triggers.sql', '06-rcsi.sql'
         ))
         if ($FirstDeployment) { $scripts.Add('14-agent-jobs.sql') }
+        # ⛔ OPS-5: завдання Agent — лише з явним власником без sysadmin (-AgentJobOwner). Без нього скрипт не
+        # виконується зовсім: раніше власником ставав той, хто розгортає (sysadmin). На Express завдань і так
+        # немає (14-agent-jobs.sql пропускає їх сам), тож там пропуск нічого не змінює.
+        if ($FirstDeployment -and -not $AgentJobOwner) {
+            [void] $scripts.Remove('14-agent-jobs.sql')
+            Write-Host ("  ⚠ Завдання SQL Agent (14-agent-jobs.sql) НЕ створюються: не задано -AgentJobOwner (OPS-5). " +
+                "Межі партицій тоді не рухаються самі — створіть завдання з логіном без sysadmin " +
+                "(docs/build/11-install-guide.md §2.3 «Власник завдань SQL Agent»).") -ForegroundColor Yellow
+        }
 
         # ⛔ R5-U1/U1-02: інші вузли (D-32) — до зупинки локальних служб, лише читання.
         if ($SkipOtherNodesCheck) {
@@ -2218,7 +2251,16 @@ END
             else {
                 $path = Join-Path $sqlDir $name
                 if (-not (Test-Path $path)) { throw "Немає ${path}: перелік розійшовся з деревом." }
-                Invoke-DeploySql -TargetDb $Database -File $path
+                if ($name -eq '14-agent-jobs.sql') {
+                    # OPS-5: скрипт сам відхиляє невідомий логін і sysadmin без явного дозволу.
+                    Invoke-DeploySql -TargetDb $Database -File $path -Variables @{
+                        EcrAgentJobOwner         = $AgentJobOwner
+                        EcrAllowSysadminJobOwner = $(if ($AllowSysadminAgentJobOwner) { '1' } else { '0' })
+                    }
+                }
+                else {
+                    Invoke-DeploySql -TargetDb $Database -File $path
+                }
             }
         }
 

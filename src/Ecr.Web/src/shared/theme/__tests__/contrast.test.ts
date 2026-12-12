@@ -16,6 +16,7 @@ import {
   theme,
   themeSurface,
 } from '../theme';
+import { policyCalendarPalette } from '../policyCalendarPalette';
 
 // ⚠ Шлях від кореня проєкту, а не від import.meta.url: під jsdom
 // він не має схеми file:, і fileURLToPath кидає виняток.
@@ -386,11 +387,12 @@ describe('Контраст токенів (ФВ-14.17)', () => {
      */
     it('SourcesPage: статус прогону йде через набір, а не через власну тернарку', () => {
       const source = readFileSync(
-        path.resolve(process.cwd(), 'src/pages/admin/SourcesPage.tsx'),
+        // ✎ integ-pi-wizard-6: рядки сутностей переїхали з таблиці `SourcesPage` у картки з'єднань.
+        path.resolve(process.cwd(), 'src/features/integration/ConnectionCards.tsx'),
         'utf8',
       );
 
-      expect(source).toMatch(/<StatusBadge kind="collectionRun" state=\{source\.lastRun\.status\}/);
+      expect(source).toMatch(/<StatusBadge kind="collectionRun" state=\{entity\.lastRun\.status\}/);
 
       // ⚠ Саме проп `color`, обчислений із `lastRun`, а не будь-яка згадка
       // стану: коментар поруч із виправленням цитує стару тернарку, і сторож
@@ -798,3 +800,33 @@ describe('cellRequired: контраст і синхронність (DOCUX L2)'
   });
 });
 
+/**
+ * ✎ policy-calendar (12.12): заливки фаз смуги календаря політики («Manage policies»). На знімку чернетки власника в
+ * темній темі бліді 10–15 % тони майже зникали — тому суцільні заливки, і цей гейт: кожна фаза ≥ 3:1 (нетекстовий
+ * елемент) проти кожного тла, на якому лежить діалог, в обох темах; сусідні на смузі фази розведені й світлотою.
+ */
+describe('календар політики: заливки фаз (policy-calendar)', () => {
+  const backgrounds = {
+    light: [surfaces.light.ground, surfaces.light.surface, surfaces.light.raised, surfaces.light.sunken, themeSurface.light.body],
+    dark: [surfaces.dark.ground, surfaces.dark.surface, surfaces.dark.raised, surfaces.dark.sunken, themeSurface.dark.body],
+  } as const;
+  const phases = ['notOpen', 'onTime', 'late', 'locked'] as const;
+
+  for (const scheme of ['light', 'dark'] as const) {
+    it.each(phases)(`${scheme}: фаза «%s» видна на кожному тлі`, (phase) => {
+      for (const background of backgrounds[scheme]) {
+        expect(contrast(policyCalendarPalette[scheme][phase], background)).toBeGreaterThanOrEqual(AA.nonText);
+      }
+    });
+
+    it(`${scheme}: сусідні фази «вчасно → пізні → заблоковано» розведені світлотою`, () => {
+      const palette = policyCalendarPalette[scheme];
+      expect(contrast(palette.onTime, palette.late)).toBeGreaterThanOrEqual(1.5);
+      expect(contrast(palette.late, palette.locked)).toBeGreaterThanOrEqual(1.5);
+    });
+  }
+
+  it('світла тема: «ще не відкрито» розведене з «вчасно» і світлотою (у темній його несе порожній контур)', () => {
+    expect(contrast(policyCalendarPalette.light.notOpen, policyCalendarPalette.light.onTime)).toBeGreaterThanOrEqual(1.5);
+  });
+});

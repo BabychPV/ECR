@@ -24,7 +24,7 @@ namespace Ecr.Infrastructure.Tests.Notifications;
 /// </remarks>
 public sealed class TeamsWebhookSenderTests
 {
-    private const string Allowed = "https://ncoc.webhook.office.com/webhookb2/abc/IncomingWebhook/xyz";
+    private const string Allowed = "https://contoso.webhook.office.com/webhookb2/abc/IncomingWebhook/xyz";
     private static readonly DateTime Now = new(2026, 9, 20, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]

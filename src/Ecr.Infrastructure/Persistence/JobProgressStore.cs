@@ -265,6 +265,16 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             return;
         }
 
+        // ✎ Статистика продуктивності: запуск, що ВИКОНУВАВСЯ, лишає рядок історії тим самим збереженням (один
+        // легкий INSERT у тому ж пакеті). Стан читається ДО `Finish`: закриття задачі, яка лише чекала в черзі,
+        // тривалості не має і в історію не йде.
+        if (JobRunHistory.Records(entry.State, state))
+        {
+            db.JobRunHistory.Add(new JobRunHistory(
+                entry.JobId, entry.JobCode, state, entry.StartedAt, utcNow, entry.CreatedAt, entry.Attempt,
+                entry.CreatedByUserId, entry.DocumentId, entry.TargetKey));
+        }
+
         entry.Finish(state, errorMessage, utcNow, errorCode);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }

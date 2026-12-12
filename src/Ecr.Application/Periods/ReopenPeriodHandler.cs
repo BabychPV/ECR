@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
@@ -28,7 +29,10 @@ public sealed partial class ReopenPeriodHandler(
     IClock clock,
     IMaterializationScheduler? materialization = null,
     IBackgroundJobScheduler? jobs = null,
-    ILogger<ReopenPeriodHandler>? logger = null)
+    ILogger<ReopenPeriodHandler>? logger = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після ручного Reopen.</summary>
     /// <remarks>
@@ -168,6 +172,9 @@ public sealed partial class ReopenPeriodHandler(
             var now = clock.UtcNow;
             var deadline = until ?? EndOfSiteDay(now, project.TimeZoneId);
 
+            // ✎ Аудит BL-5: строк — не далі за стелю (366 діб), до зміни стану й аудиту.
+            ReopenDeadlineLimit.Ensure(deadline, now);
+
             // Closed → Grace, а не → Open: правки після закриття лишаються
             // ПІЗНІМИ і мають позначатися IsLateEdit (D-70). Відкриття «як було»
             // стерло б різницю між роботою в строк і після нього.
@@ -178,19 +185,19 @@ public sealed partial class ReopenPeriodHandler(
             // щойно сплилий дедлайн теж не можна було). Той самий розрахунок, що в рішенні про запис
             // (`WorkflowStore.EffectivePeriodStateAsync`): лише для активного проєкту, з річним вікном.
             // Збережений стан доганяє ефективний тією ж транзакцією, далі — звичайний Reopen.
+            var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
+                .ConfigureAwait(false);
             if (period.State != PeriodState.Closed
                 && project.Status == ProjectStatus.Active
-                && EffectiveStates.Effective(
-                       period, now,
-                       YearGraceWindow.For(
-                           project.PeriodEnd, project.YearGraceOffsetDays,
-                           SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo())) == PeriodState.Closed)
+                && EffectiveStates.Effective(period, now, window.Grace) == PeriodState.Closed)
             {
                 period.AdvanceTo(PeriodState.Closed, now);
             }
 
             var before = period.State;
-            period.Reopen(deadline, reason, now);
+
+            // ✎ project-window (етап 2, §5.2 п. 7, рішення 6-A): не далі кінця вікна проєкту.
+            period.Reopen(deadline, reason, now, window.EndsAtUtc);
 
             projectId = period.ProjectId;
             periodKey = period.PeriodKeyValue;

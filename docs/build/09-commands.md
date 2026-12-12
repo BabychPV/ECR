@@ -161,7 +161,9 @@ sqlcmd -S $S -d $DB -E -b -I -i $Q/06-rcsi.sql   # останнім: бере б
 
 # Регламент обслуговування — ОКРЕМО і один раз, під обліковим записом DBA:
 # скрипт створює завдання SQL Agent у msdb, а не об'єкти в базі (D-66).
-sqlcmd -S $S -d $DB -E -b -I -i $Q/14-agent-jobs.sql
+# OPS-5: власник завдань — логін БЕЗ sysadmin (змінна EcrAgentJobOwner; без неї sqlcmd зупиняється),
+# права — 11-install-guide.md §2.3 «Власник завдань SQL Agent».
+sqlcmd -S $S -d $DB -E -b -I -v EcrAgentJobOwner=ecr_maint EcrAllowSysadminJobOwner=0 -i $Q/14-agent-jobs.sql
 # 12, 13, 03, 04, 05 додано за етапами 3–5; перелік звіряє tools/verify-sql-scripts.ps1,
 # який падає, якщо в теці є скрипт, якого немає в цьому порядку.
 # 09-seed.sql тут НЕМАЄ: seed виконує сам застосунок при старті (SeedRunner),

@@ -313,8 +313,14 @@ public sealed class Period : Entity<int>
     /// <param name="until">До якого моменту діє тимчасове відкриття.</param>
     /// <param name="reason">Причина; зберігається і потрапляє в аудит.</param>
     /// <param name="utcNow">Момент операції.</param>
-    /// <exception cref="DomainException">Період не закритий, причина порожня або дедлайн не в майбутньому.</exception>
-    public void Reopen(DateTime until, string reason, DateTime utcNow)
+    /// <param name="windowEndsAtUtc">
+    /// ✎ project-window (етап 2, §5.2 п. 7, рішення 6-A): кінець вікна проєкту — дедлайн не пізніший за нього;
+    /// <c>null</c> — без цієї межі.
+    /// </param>
+    /// <exception cref="DomainException">
+    /// Період не закритий, причина порожня, дедлайн не в майбутньому або пізніший за кінець вікна проєкту.
+    /// </exception>
+    public void Reopen(DateTime until, string reason, DateTime utcNow, DateTime? windowEndsAtUtc = null)
     {
         if (State != PeriodState.Closed)
         {
@@ -356,10 +362,35 @@ public sealed class Period : Entity<int>
                 });
         }
 
+        EnsureWithinWindow(deadline, windowEndsAtUtc);
+
         State = PeriodState.Grace;
         ReopenedUntil = deadline;
         ReopenReason = reason;
         StateChangedAt = utcNow;
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 7, рішення людини 6-A): ручне повторне відкриття — не далі кінця вікна проєкту.
+    /// Спільна відмова для <see cref="Reopen"/> і <c>DocumentPeriodReopen.Open</c>.
+    /// </summary>
+    /// <param name="deadline">Дедлайн відкриття (UTC).</param>
+    /// <param name="windowEndsAtUtc">Кінець вікна (виключно); <c>null</c> — без межі.</param>
+    /// <exception cref="DomainException"><c>ECR-PRD-0422</c> — дедлайн пізніший за кінець вікна.</exception>
+    public static void EnsureWithinWindow(DateTime deadline, DateTime? windowEndsAtUtc)
+    {
+        if (windowEndsAtUtc is { } end && deadline > end)
+        {
+            throw new DomainException(
+                "ECR-PRD-0422",
+                $"Дедлайн відкриття {deadline:O} пізніший за кінець вікна проєкту {end:O}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-PRD-0422.reopenUntilAfterWindow",
+                    ["until"] = deadline.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                    ["windowEnd"] = end.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
     }
 
     /// <summary>Приводить момент до UTC за його <see cref="DateTime.Kind"/>.</summary>

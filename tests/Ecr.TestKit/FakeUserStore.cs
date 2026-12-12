@@ -327,6 +327,13 @@ public sealed class FakeUserStore : IUserStore
     }
 
     /// <inheritdoc />
+    public Task<int> CountScopedAssignmentsAsync(int roleId, CancellationToken ct)
+    {
+        var code = RoleCodeById(roleId);
+        return Task.FromResult(ScopedGrants.Count(g => g.RoleCode == code));
+    }
+
+    /// <inheritdoc />
     public Task<RoleUsage> CountRoleUsageAsync(int roleId, CancellationToken ct)
     {
         var code = RoleCodeById(roleId);
@@ -686,6 +693,13 @@ public sealed class FakeUserStore : IUserStore
     {
         var user = _users.Find(u => u.Id == userId);
         return Task.FromResult(user is not null && user.TryReserveAttempt(maxFailedAttempts, utcNow));
+    }
+
+    /// <inheritdoc />
+    public Task<bool> TryReserveLockedAttemptAsync(int userId, int ceiling, DateTime utcNow, CancellationToken ct)
+    {
+        var user = _users.Find(u => u.Id == userId);
+        return Task.FromResult(user is not null && user.TryReserveLockedAttempt(ceiling, utcNow));
     }
 
     /// <inheritdoc />

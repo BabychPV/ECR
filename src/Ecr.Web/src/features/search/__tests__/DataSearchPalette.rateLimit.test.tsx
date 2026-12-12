@@ -48,7 +48,7 @@ function limited(retryAfter?: number): Response {
 
   return new Response(
     JSON.stringify({
-      type: 'https://ecr.ncoc.kz/errors/ECR-REQ-0429',
+      type: 'https://ecr.example.com/errors/ECR-REQ-0429',
       title: 'Too many requests',
       status: 429,
       detail: 'Too many searches, try again shortly.',

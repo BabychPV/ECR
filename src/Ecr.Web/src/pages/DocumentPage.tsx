@@ -77,6 +77,7 @@ import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
+import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -825,8 +826,16 @@ function DocumentPageBody(): JSX.Element {
       ? yearMonths
       : null;
   const lastValidPeriod = pickablePeriods?.[pickablePeriods.length - 1] ?? null;
+  // ✎ PERIODNAV (CNT-4): сервер для періоду поза календарем повертає порожній перелік таблиць, а не помилку, тож
+  // відхилення (`periodRejected`) не обов'язкове: досить, що календар завантажено і періоду в ньому немає.
+  // Лише за межами діапазону календаря (до першого / після останнього): пропуск усередині не редірект.
+  // Без циклу: `nearestPeriod` повертає період із календаря, тож після переходу умова хибна. Порожній календар - `null`.
   const nearestValid =
-    periodRejected && projectPeriods !== undefined && !projectPeriods.includes(periodKey)
+    projectPeriods !== undefined &&
+    projectPeriods.length > 0 &&
+    (periodKey < projectPeriods[0]! ||
+      periodKey > projectPeriods[projectPeriods.length - 1]! ||
+      (periodRejected && !projectPeriods.includes(periodKey)))
       ? nearestPeriod(projectPeriods, periodKey)
       : null;
 
@@ -1709,19 +1718,6 @@ function DocumentPageBody(): JSX.Element {
  */
 function isNotValidatedYet(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
-}
-
-/**
- * Поточний період як `Year*100 + Sequence` (R-A6).
- *
- * ⚠ Це лише **початкове значення поля**, а не бізнес-правило: справжній
- * поточний період задає календар проєкту, і в квартальному проєкті номер
- * місяця йому не дорівнює. Користувач бачить число і може його змінити.
- */
-function currentPeriodKey(): number {
-  const now = new Date();
-
-  return now.getUTCFullYear() * 100 + (now.getUTCMonth() + 1);
 }
 
 /**

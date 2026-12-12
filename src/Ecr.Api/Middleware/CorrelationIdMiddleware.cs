@@ -12,19 +12,24 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
     /// <summary>Ключ у <see cref="HttpContext.Items"/>.</summary>
     public const string ItemKey = "Ecr.CorrelationId";
 
+    /// <summary>Поле логу зі значенням заголовка клієнта (WEB-6): окремо від серверного <c>CorrelationId</c>.</summary>
+    public const string ClientCorrelationIdField = "ClientCorrelationId";
+
+    /// <summary>Найдовше значення клієнта, що потрапляє в лог.</summary>
+    public const int ClientCorrelationIdMaxLength = 64;
+
     /// <summary>Обробляє запит.</summary>
     public async Task InvokeAsync(HttpContext context, ILogger<CorrelationIdMiddleware> logger)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(logger);
 
-        // Ідентифікатор із запиту, якщо він є: коли скарга приходить від
-        // клієнта, який уже щось логував у себе, склеїти два журнали можна
-        // лише за спільним значенням.
-        var incoming = context.Request.Headers[HeaderName].ToString();
-        var correlationId = string.IsNullOrWhiteSpace(incoming)
-            ? Guid.NewGuid().ToString("N")
-            : Sanitize(incoming);
+        // ⛔ WEB-6 (аудит 2026-12): ідентифікатор запиту генерує ЛИШЕ сервер. Раніше брався заголовок клієнта, і
+        // клієнт сам обирав, під яким «нашим» ідентифікатором його дії лягають в aud.SecurityEvent, задачі черги й
+        // тіло помилки: міг повторити чужий (журнал змішував запити різних людей) чи підігнати під пошук. Значення
+        // клієнта лишається для склеювання з його журналом — окремим полем логу ClientCorrelationId, і лише в лозі.
+        var correlationId = Guid.NewGuid().ToString("N");
+        var clientCorrelationId = ClientValue(context.Request.Headers[HeaderName].ToString());
 
         context.Items[ItemKey] = correlationId;
 
@@ -38,25 +43,36 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
             return Task.CompletedTask;
         });
 
-        using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
+        var scope = new Dictionary<string, object> { ["CorrelationId"] = correlationId };
+        if (clientCorrelationId is not null)
+        {
+            scope[ClientCorrelationIdField] = clientCorrelationId;
+        }
+
+        using (logger.BeginScope(scope))
         {
             await next(context).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Прибирає з чужого значення все, що не можна класти в заголовок і в лог.
+    /// Значення клієнта для поля логу: лише латиниця, цифри, <c>-</c> і <c>_</c>, не довше
+    /// <see cref="ClientCorrelationIdMaxLength"/>; нічого придатного — <c>null</c> (поля немає).
     /// </summary>
     /// <remarks>
-    /// Значення приходить ззовні, а потрапляє і у відповідь, і в журнал.
-    /// Перенесення рядка в ньому дозволило б підробити рядок логу, тому
-    /// лишаємо тільки безпечні символи й обмежуємо довжину.
+    /// Значення приходить ззовні і потрапляє в журнал: перенесення рядка в ньому дозволило б підробити рядок
+    /// логу, тому лишаємо тільки безпечні символи й обмежуємо довжину.
     /// </remarks>
-    private static string Sanitize(string value)
+    private static string? ClientValue(string value)
     {
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
         var clean = new string([.. value.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')]);
-        return clean.Length == 0 ? Guid.NewGuid().ToString("N")
-             : clean.Length > 64 ? clean[..64]
+        return clean.Length == 0 ? null
+             : clean.Length > ClientCorrelationIdMaxLength ? clean[..ClientCorrelationIdMaxLength]
              : clean;
     }
 }

@@ -242,6 +242,17 @@ public interface IBackgroundJobScheduler
     /// </remarks>
     public bool IsValidCron(string expression, out string? error);
 
+    /// <summary>
+    /// SRC-5: найкоротший проміжок між сусідніми спрацюваннями cron-виразу (на вибірці найближчих спрацювань);
+    /// <c>null</c> — вираз невалідний або спрацьовує не більше одного разу.
+    /// </summary>
+    /// <param name="expression">Cron-вираз Quartz.</param>
+    /// <remarks>
+    /// ⚠ Член без типової реалізації навмисно: нова реалізація планувальника мусить відповісти сама, а не мовчки
+    /// «мінімуму немає» — на цьому стоїть нижня межа частоти розкладів, що ставлять роботу з зовнішніх джерел.
+    /// </remarks>
+    public TimeSpan? ShortestCronInterval(string expression);
+
     /// <summary>Скасовує задачу.</summary>
     public Task CancelAsync(string jobId, CancellationToken ct);
 
@@ -278,6 +289,19 @@ public interface IBackgroundJobScheduler
     /// збирається.
     /// </remarks>
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ Аудит BL-4: payload задачі (JSON) — те, що виконається після ручного перезапуску; <c>null</c> — невідомо
+    /// (задачі немає, деталь не пережила перезапуск сервера, планувальник не вміє).
+    /// </summary>
+    /// <param name="jobId">Задача.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⛔ Перезапуск повторює дію з payload від імені й з причиною ПЕРШОГО автора: право на небезпечну частину дії
+    /// (перерахунок затверджених, <c>IncludeApproved</c>) перевіряється в того, хто повторює, за цим payload. Типова
+    /// реалізація — «невідомо», і перезапуск тоді вирішує закрито.
+    /// </remarks>
+    public Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct) => Task.FromResult<string?>(null);
 
     /// <summary>
     /// Останні задачі, найновіші перші — для черги в інтерфейсі.

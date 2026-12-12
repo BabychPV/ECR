@@ -47,7 +47,10 @@ public sealed class TableDiscussionsController(
             .ConfigureAwait(false);
 
         Response.Headers[HeaderNames.ETag] = etag;
-        Response.Headers[HeaderNames.CacheControl] = "private, no-cache";
+        // ⛔ WEB-5 (аудит 2026-12): no-store, а не «private, no-cache» — no-cache дозволяв браузеру класти тексти чату в
+        // дисковий кеш профілю (лишались після виходу на спільному ПК). Опитуванню 304 це не заважає: ETag клієнт
+        // тримає сам і шле If-None-Match явно (features/tableChat/api.ts).
+        Response.Headers[HeaderNames.CacheControl] = SecurityHeadersMiddleware.NoStore;
 
         return summary is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(summary);
     }
@@ -84,7 +87,7 @@ public sealed class TableDiscussionsController(
             .ConfigureAwait(false);
 
         Response.Headers[HeaderNames.ETag] = etag;
-        Response.Headers[HeaderNames.CacheControl] = "private, no-cache";
+        Response.Headers[HeaderNames.CacheControl] = SecurityHeadersMiddleware.NoStore; // WEB-5: див. Summary
 
         return page is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(page);
     }

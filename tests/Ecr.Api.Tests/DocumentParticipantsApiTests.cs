@@ -217,6 +217,57 @@ public sealed class DocumentParticipantsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ аудит BL-3: поки аркуш документа ПОДАНО, власника не змінюють — 409 <c>documentOwnerTransferSubmitted</c>, власник
+    /// і журнал без змін. Після відкликання (аркуш знову чернетка) передача проходить.
+    /// </summary>
+    /// <remarks>
+    /// Доти передача поданого документа собі чи автору подання робила його власником, а в режимі власника власник
+    /// затверджує без маршруту — затвердження в обхід того, хто мав погоджувати.
+    /// Мутація: прибрати перевірку <c>CountSubmittedSheetsForOwnerChangeAsync</c> — червоніє «409».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "BL-3")]
+    public async Task BL_3_передача_власника_документа_з_поданим_аркушем_відхиляється_409()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        long stateId;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var sheetDefId = await db.TableInstances.Where(i => i.Id == s.TableInstance1)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (i, t) => t.SheetDefId)
+                .SingleAsync().ConfigureAwait(true);
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(s.DocumentId, sheetDefId, s.PeriodKey);
+            state.Submit(s.Author.Id, new DateTime(2026, 1, 20, 0, 0, 0, DateTimeKind.Utc), firstStepId: null);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            stateId = state.Id;
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, s.Manager.UserName).ConfigureAwait(true);
+
+        var refused = await JsonAsync(
+            await manager.PostAsJsonAsync(OwnerUri(s), new { newOwnerUserId = s.Writer.Id }).ConfigureAwait(true),
+            HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-DOC-0409.documentOwnerTransferSubmitted", refused.GetProperty("messageKey").GetString());
+        Assert.Equal(s.Author.Id, await OwnerAsync(s).ConfigureAwait(true));
+        Assert.Empty(await EventDetailsAsync(s, "DocumentOwnerTransferred").ConfigureAwait(true));
+
+        // Подання відкликано (аркуш — чернетка): передача проходить.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE wf.ApprovalState SET Status = 0 WHERE Id = {stateId}").ConfigureAwait(true);
+        }
+
+        await JsonAsync(
+            await manager.PostAsJsonAsync(OwnerUri(s), new { newOwnerUserId = s.Writer.Id }).ConfigureAwait(true),
+            HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal(s.Writer.Id, await OwnerAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>
     /// W14F P3-4: заблокований адміністратором або деактивований делегатор не підтримує надання - учасник одразу
     /// втрачає документ (404 як при знятих ролях); розблокування/активація повертають. Реальний HTTP і профіль.
     /// </summary>

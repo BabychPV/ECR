@@ -4343,6 +4343,20 @@ public interface ISourceObjectCatalog
 }
 ```
 
+#### `ISourceDryRunStore`
+
+✎ integ-pi-source-wizard (lane 4): дані ECR для пробного читання сутності — пояс майданчика (проєкту або першого активного
+мапінгу подій сутності) і коди та назви позицій словника для зіставлення колонок ролі Dimension; лише читання, реалізація —
+`SourceDryRunStore`. Споживач — `POST /api/v1/sources/{id}/dry-run`.
+
+```csharp
+public interface ISourceDryRunStore
+{
+    public Task<string?> ProjectTimeZoneAsync(int projectId, CancellationToken ct);
+    public Task<string?> EntityTimeZoneAsync(int sourceEntityId, CancellationToken ct);
+    public Task<IReadOnlyList<string>> RegistryKeysAsync(int registryDefId, CancellationToken ct);
+}
+```
 #### `ISourceCatalogReader`
 
 Каталог імен джерела для мапінгу (ФВ-13.13); реалізація — `PiAfCatalogReader`,
@@ -4508,7 +4522,7 @@ public interface IScriptPreviewRunner
 | `GET …/script` | `Calculation.View` | → `MethodologyScriptDto` | `404` |
 | `PUT …/script` | `Calculation.EditFormula` | `{ text, expectedHash? }` → `MethodologyScriptDto` | `404`; `409 ECR-CALC-0409` (`scriptNotEditable`, `scriptChanged`); `422 ECR-CALC-0422` (`scriptEmpty`, `scriptTooLarge`) |
 | `POST …/script/validate` | `Calculation.View` | `{ text }` → `ScriptValidationDto { diagnostics[], outline }` | `404`; `422 scriptTooLarge` |
-| `POST …/script/preview` | `Calculation.View` + доступ до документа | `{ text?, documentId, periodKey, tableInstanceId?, maxRows? }` → `ScriptPreviewDto { tables[], diagnostics[] }` | `403 ECR-AUTH-0403` (`scriptPreviewRestricted`); `404` (версія чи документ); `422 ECR-CALC-0422` (`simulatePeriodInvalid`, `scriptEmpty`, `scriptTooLarge`, `scriptPreviewUnavailable`, `scriptPreviewModuleLevel` — версія рівня Module) |
+| `POST …/script/preview` | `Calculation.View` + доступ до документа; прогін `text`, що відрізняється від збереженого, — ще `Calculation.EditFormula` (AZ-1) | `{ text?, documentId, periodKey, tableInstanceId?, maxRows? }` → `ScriptPreviewDto { tables[], diagnostics[] }` | `403 ECR-AUTH-0403` (`scriptPreviewRestricted`; `permission` — власний текст без `Calculation.EditFormula`; `scriptPreviewRegistryDenied`, `scriptPreviewSourceDocumentDenied`, `scriptPreviewStreamDenied` — текст читає довідник під забороною, недоступний документ-джерело `DOCVALUE` чи довідкові потоки без глобального `Calculation.View`, AZ-1); `404` (версія чи документ); `422 ECR-CALC-0422` (`simulatePeriodInvalid`, `scriptEmpty`, `scriptTooLarge`, `scriptPreviewUnavailable`, `scriptPreviewModuleLevel` — версія рівня Module) |
 | `POST …/script/format-const` | `Calculation.View` | `{ text }` (літерал константи) → `FormatConstDto { text?, kind?, diagnostics[] }` | `404`; `422 scriptTooLarge` |
 
 - `MethodologyScriptDto`: `engine` (`Script`/`Formulas`), `text` (порожній, якщо тексту ще немає), `hash` (SHA-256
@@ -4874,8 +4888,8 @@ public sealed class NotFoundException(string errorCode, string message)
 |---|---|---|
 | `ECR-AUTH-0401` | 401 | немає автентифікації |
 | `ECR-AUTH-0403` | 403 | немає функціонального права |
-| `ECR-AUTH-0423` | 423 | обліковий запис заблоковано |
-| `ECR-AUTH-0429` | 429 | вичерпано хвилинну межу спроб входу з АДРЕСИ (`S-10`); у відповіді `Retry-After`. Обліковка при цьому не заблокована — це `ECR-AUTH-0423`, інший суб'єкт і інша дія користувача |
+| `ECR-AUTH-0423` | 423 | обліковий запис заблоковано. ✎ WEB-1 (аудит 2026-12): на `POST /login/local` — лише коли названо ПРАВИЛЬНИЙ пароль (і в межах стелі звірок під час блокування); на хибний пароль заблокований запис відповідає як невідоме ім'я — `401 ECR-AUTH-0401`. Поріг блокування запису — `MaxFailedAttempts × 3` невдалих спроб (з будь-яких адрес) |
+| `ECR-AUTH-0429` | 429 | вичерпано хвилинну межу спроб входу з АДРЕСИ (`S-10`; ✎ WEB-3, аудит 2026-12: «адреса» IPv6 — мережа `/64`, IPv4 — сама адреса) або (✎ WEB-1, аудит 2026-12) 5 невдалих входів пари «ім'я + адреса» за 15 хв — однаково для існуючого й неіснуючого імені, до перевірки пароля; у відповіді `Retry-After`. Обліковка при цьому не заблокована — це `ECR-AUTH-0423`, інший суб'єкт і інша дія користувача |
 | `ECR-ACCS-0403` | 403 | відмова `IAccessDecisionService`; у `Extensions2.reason` — `EditDenyReason` |
 | `ECR-SEC-0404` | 404 | користувача або ролі не існує (або роль вимкнена) |
 | `ECR-SEC-0409` | 409 | конфлікт зі станом безпеки: роль із таким кодом уже існує (`UQ_Role`), роль вбудована чи зайнята; дія над власним записом або над останнім адміністратором (BE-12); виправлення SID доменного запису, який уже входив (`windowsSidConfirmed`, X5-01); гонка двох збережень ролей користувача на `UQ_RoleAssignment_User` (`roleAssignmentConflict`, P1 08.11 — повторне призначення сплилої ролі оновлює наявний рядок, а не вставляє другий); права власної ролі (D-470): вбудована роль (`roleBuiltInPermissions`), набір змінено після перегляду (`permissionsStale`, `If-Match`), додане небезпечне право без `confirmDangerous` (`dangerousPermissionsNeedConfirmation`), зняття `Security.ManageUsers` в останнього носія (`roleKeepsLastAdministrator`); без `If-Match` — `422 ECR-REQ-0422` (`rolePermissionsIfMatch`) |
@@ -4896,7 +4910,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-CFG-0422` | 422 | код або `RowKey` не відповідає шаблону — помилка введення, не збій |
 | `ECR-CFG-4221` | 422 | `Project.TimeZoneId` не є відомим ідентифікатором IANA: порожньо, невідомий пояс, Windows-ідентифікатор (`Central Asia Standard Time`) або зсув (`+05:00`) |
 | `ECR-REQ-0422` | 422 | параметр самого запиту поза межами: розмір сторінки, ширина або напрям вікна аудиту; **також** (E1-06) помилка читання тіла самим Kestrel (`BadHttpRequestException`): тіло понад межу — статус `413` (`err.ECR-REQ-0422.requestTooLarge`), обірване чи некоректне — `400` (`err.ECR-REQ-0422.malformedRequest`) |
-| `ECR-REQ-0429` | 429 | КОРИСТУВАЧ вичерпав межу частоти запитів (пошук `GET /api/v1/search`, типово 30 за 10 с, `Security:RateLimit:SearchPermit`/`SearchWindowSeconds`; перерахунок документа `POST /documents/{id}/recalculate`, дві межі: 6/хв на пару «користувач + документ», `Security:RateLimit:RecalculatePermitPerMinute`, і 30/хв на користувача для всіх документів, `Security:RateLimit:RecalculateUserPermitPerMinute`; `4xx`-відмови межі не витрачають, `5xx` і скасування запиту — витрачають; проби SMTP `POST /notifications/smtp/test` і `/notifications/channels/{id}/test`, політика `smtp-test`: 5/хв на користувача і 30/год на систему, `Security:RateLimit:SmtpTestPermitPerMinute`/`SmtpTestSystemPermitPerHour`; кандидати згадок чату `GET /documents/{id}/tables/{tableCode}/mention-candidates` — той самий кошик, що й пошук (політика `search`); запис у чат `POST /documents/{id}/tables/{tableCode}/messages`, політика `discussion-post`: 20/хв на користувача, `Security:RateLimit:DiscussionPostPermitPerMinute`, ключ `tooManyChatMessages`; постановка вивантаження в чергу — експорт документа `POST /documents/{id}/export`, експорт огляду року `POST /documents/{id}/calculation-results/year/export` і побудова зрізу `POST /reports/{code}/build`, політика `document-export`: 6/хв на користувача, ОДИН кошик на всі три, `Security:RateLimit:ExportPermitPerMinute`, ключ `tooManyExports` (PT-6)); у відповіді `Retry-After` |
+| `ECR-REQ-0429` | 429 | КОРИСТУВАЧ вичерпав межу частоти запитів (пошук `GET /api/v1/search`, типово 30 за 10 с, `Security:RateLimit:SearchPermit`/`SearchWindowSeconds`; перерахунок документа `POST /documents/{id}/recalculate`, дві межі: 6/хв на пару «користувач + документ», `Security:RateLimit:RecalculatePermitPerMinute`, і 30/хв на користувача для всіх документів, `Security:RateLimit:RecalculateUserPermitPerMinute`; `4xx`-відмови межі не витрачають, `5xx` і скасування запиту — витрачають; проби SMTP `POST /notifications/smtp/test` і `/notifications/channels/{id}/test`, політика `smtp-test`: 5/хв на користувача і 30/год на систему, `Security:RateLimit:SmtpTestPermitPerMinute`/`SmtpTestSystemPermitPerHour`; кандидати згадок чату `GET /documents/{id}/tables/{tableCode}/mention-candidates` — той самий кошик, що й пошук (політика `search`); запис у чат `POST /documents/{id}/tables/{tableCode}/messages`, політика `discussion-post`: 20/хв на користувача, `Security:RateLimit:DiscussionPostPermitPerMinute`, ключ `tooManyChatMessages`; постановка вивантаження в чергу — експорт документа `POST /documents/{id}/export`, експорт огляду року `POST /documents/{id}/calculation-results/year/export`, побудова зрізу `POST /reports/{code}/build` і вивантаження `GET /calc-subjects/export` (AZ-7), політика `document-export`: 6/хв на користувача, ОДИН кошик на всі, `Security:RateLimit:ExportPermitPerMinute`, ключ `tooManyExports` (PT-6)); у відповіді `Retry-After` |
 | `ECR-SCHM-0409` | 409 | `Breaking`-зміна у версії з документами (ФВ-7.4); у т. ч. видалення прив'язки аркуша до дозволу (PM-09, `messageKey` `permitBindingBreaking`) |
 | `ECR-SCHM-0422` | 422 | `Guarded`-зміна без стратегії міграції; режим переносу документа на нову версію (ФВ-7.5) не має стратегії для змін |
 | `ECR-DOC-0404` | 404 | документ не знайдено |
@@ -5018,6 +5032,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.categoryRename` | 409 | `PUT …/categories/{code}`: той самий код уже є в іншому регістрі — коди категорій не перейменовуються; деталі `category`, `existing` |
 | `err.ECR-CALC-0422.categoryCodeInvalid` | 422 | `PUT …/categories/{code}`: код порожній, довший за 64 або з пробілами по краях, чи опис довший за 400; деталі `category`, `maxLength` |
 | `err.ECR-CALC-0422.methodologyNameTooLong` | 422 | `PUT /methodologies/{id}/name` (ms-rename): назва після обрізки пробілів довша за 200; деталь `maxLength` |
+| `err.ECR-CALC-0422.methodologyNameInvalidCharacters` | 422 | `POST /methodologies`, `PUT /methodologies/{id}/name` (AZ-8): назва (будь-якою мовою) містить символи керування `Cc`, форматування `Cf` (U+202E, U+2066…U+2069, нульова ширина) чи роздільник рядка/абзацу |
+| `err.ECR-CALC-0422.methodologyGroupInvalidCharacters` | 422 | `POST /methodologies` (AZ-8): те саме правило для групи; у пакеті скриптів — блокери `nameInvalidCharacters` / `groupInvalidCharacters` |
 | `err.ECR-CALC-0422.constantCategoryUnknown` | 422 | `PUT …/constants/{code}`: категорії константи немає в переліку версії (порівняння точне, з регістром, як у резолвері); порожня категорія = спільна; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.constantCategoryRetired` | 422 | `PUT …/constants/{code}`: категорію виведено з ужитку; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.methodologyImportBlocked` | 422 | пакет методологій має блокери (нерезолвні посилання тощо) — запис не виконується (`POST /methodologies/import`) |
@@ -5342,9 +5358,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/projects/{id}/settings/current-period/pin` | `Period.Configure` | 3 |
 | `PUT` | `/api/v1/projects/{id}/timezone` | `Project.Manage` | 8 |
 | `PUT` | `/api/v1/projects/{id}/document-access-mode` | `Project.Manage` ∧ `Security.ManageRoles` (грант Manage; обробник) | 8 |
-| `GET` | `/api/v1/projects/{id}/periods` | `Document.View` | 3 |
+| `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
-| `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404) | 8 |
+| `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404; ✎ policy-calendar 12.12: адитивне `yearEditWindow` — прапорець шаблону D-579) | 8 |
 | `POST` | `/api/v1/projects/{id}/templates` | `Project.Manage` + грант Manage (✎ D-576: `{templateVersionId}` → 201; 409 `ECR-PRD-0409` templateAlreadyAttached / projectArchivedTemplates; 422 yearlyProjectNeedsYearLayout) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/templates/{templateId}` | `Project.Manage` + грант Manage (✎ D-576: 204; 409 `ECR-PRD-0409` templateHasDocuments / primaryTemplate / templateHasRoute; 404 `ECR-TMPL-0404` templateNotInProject) | 8 |
 | `POST` | `/api/v1/projects/{id}/recalculate` | `Calculation.Recalculate` | 3 |
@@ -5375,7 +5391,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/validation` | `Document.View` | 2 |
 | `POST` | `/api/v1/documents/{id}/recalculate` | `Document.View` | 2 |
 | `POST` | `/api/v1/documents/{id}/submit` | — | 3 |
-| `POST` | `/api/v1/documents/{id}/approve` | — | 3 |
+| `POST` | `/api/v1/documents/{id}/approve` | — (✎ аудит BL-1: необов'язкове `expectedStatusRevision` — `statusRevision` з `GET …/changes`, яку бачив погоджувач; інша в транзакції рішення — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.approvalStateChanged` з поточною `statusRevision`; без поля — не порівнюється) | 3 |
 | `POST` | `/api/v1/documents/{id}/reopen` | `Document.Reopen` (✎ b31: аркуш уже в `Draft` → `409 ECR-DOC-0409 reopenWrongState`, а не `403`; без права — `403 permission` першим) | 3 |
 | `POST` | `/api/v1/documents/{id}/source-impact/recalculate-approved` | `Calculation.RecalculateApprovedDependents` (✎ B80 N5, D-554, рішення людини 19.11: адміністратор явно просить перерахувати й ЗАТВЕРДЖЕНІ залежні після правки джерела; тіло `{ sheetDefId, periodKey, hash, reason }`; без права — 403, без причини — 422 `ECR-SRC-0422`, застарілий відбиток — 409 `ECR-SRC-0409`; → 200 `{ queued, approvedDependents }`; подія безпеки `ApprovedDependentsRecalculationRequested`) | 5 |
 | `GET` | `/api/v1/documents/{id}/source-impact` | `Document.View` (✎ B80 N5, D-554: вплив затвердження / повернення із затвердженого аркуша документа-джерела на залежні документи; невидимий документ чи аркуш — 404) | 5 |
@@ -5405,9 +5421,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/apply-set` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
-| `POST` | `/api/v1/documents/{id}/owner` | — (власник документа ∨ `Manage` проєкту; обробник; D-443: передача власника, подія `DocumentOwnerTransferred`) | 8 |
-| `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
+| `POST` | `/api/v1/documents/{id}/owner` | — (власник документа ∨ `Manage` проєкту; обробник; D-443: передача власника, подія `DocumentOwnerTransferred`; ✎ аудит BL-3: поки хоч один аркуш×період документа `Submitted` — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.documentOwnerTransferSubmitted` з `count`, перевірка під `UPDLOCK, HOLDLOCK` у транзакції передачі) | 8 |
+| `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableCode}/mention-candidates` | `Document.Discuss` (TC: лише користувачі, які бачать таблицю (і період `periodKey`); імена решти не повертаються; межа частоти — політика `search`, 30 за 10 с на користувача, понад — 429) | 8 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.Discuss` (TC: будь-який стан документа; простий текст ≤ 4000; згадки без доступу відкидаються; роль, звужена періодами, пише лише у видимі періоди, інакше 403 `discussionPeriodForbidden`; бачить лише повідомлення видимих періодів; межа 20/хв на користувача (`discussion-post`), понад — 429 `tooManyChatMessages` із `Retry-After`; повтор з тим самим `clientMessageId` теж рахується) | 8 |
 | `PATCH` | `/api/v1/documents/{id}/tables/{tableCode}/messages/{messageId}` | `Document.Discuss` (TC: лише автор, впродовж 15 хв) | 8 |
@@ -5423,7 +5439,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/recall` | — | 3 |
 | `GET` | `/api/v1/documents/{id}/approver-edit` | `Document.View` (✎ D-448: чи може викликач правити поданий аркуш як погоджувач поточного кроку; невидимий документ — 404) | 3 |
 | `GET` | `/api/v1/documents/{documentId}/period-reopen` | — (✎ приймальна 08.11 (i): видимий документ; стан місяця `?periodKey=` для документа — діючий виняток, `canOpen`/`denial` для викликача, `defaultOpenUntil` = кінець доби майданчика; невидимий документ — 404) | 3 |
-| `POST` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна 08.11 (i): відкриває ЗАКРИТИЙ місяць лише для цього документа до `openUntil`, причина обов'язкова; решта документів місяця закрита; діючий виняток замінюється; аудит `DocumentPeriodReopen/Reopen` і `Close`; 404 — невидимий документ чи немає місяця, 409 `ECR-PRD-0409` — місяць не закритий / проєкт архівований, 422 `ECR-PRD-0422` — причина порожня/задовга, строк не в майбутньому) | 3 |
+| `POST` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна 08.11 (i): відкриває ЗАКРИТИЙ місяць лише для цього документа до `openUntil`, причина обов'язкова; решта документів місяця закрита; діючий виняток замінюється; аудит `DocumentPeriodReopen/Reopen` і `Close`; 404 — невидимий документ чи немає місяця, 409 `ECR-PRD-0409` — місяць не закритий / проєкт архівований, 422 `ECR-PRD-0422` — причина порожня/задовга, строк не в майбутньому; ✎ аудит BL-5: строк далі за 366 діб — `err.ECR-PRD-0422.reopenUntilTooFar`) | 3 |
 | `DELETE` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна i4, «Close now» на вкладці Periods: закриває діючий виняток `?periodKey=` до строку — місяць знову закритий і для цього документа; нічого відкритого — 204 без змін; аудит `DocumentPeriodReopen/Close` із причиною `document.reopen.audit.closedManually`; 403 — немає права, 404 — невидимий документ) | 3 |
 | `GET` | `/api/v1/documents/{documentId}/row-locks` | — (✎ B75: видимий документ; незняті й не прострочені блокування рядків `?periodKey=`, лише таблиці, які читач бачить; невидимий документ — 404) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/row-locks` | власник документа з `Write` на таблицю або `Document.RowLock` у проєкті документа (✎ B75: блокує рядки на проміжок дат, усе або нічого; 403 `rowLockDenied`, 404, 409 `rowAlreadyLocked`, 422 `lockRangeInvalid`) | 3 |
@@ -5501,7 +5517,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/script` | `Calculation.View` | 7 |
 | `PUT` | `/api/v1/methodologies/{id}/versions/{vid}/script` | `Calculation.EditFormula` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/validate` | `Calculation.View` | 7 |
-| `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/preview` | `Calculation.View` (+ доступ до документа) | 7 |
+| `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/preview` | `Calculation.View` (+ доступ до документа; власний текст — ще `Calculation.EditFormula`) | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/format-const` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/methodologies/script/tables?codes=T1,Шаблон.T2` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/script/parity` | `Calculation.Publish` (+ доступ до документа) | 7 |
@@ -5564,8 +5580,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/jobs` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/jobs?mine=true` | — (власні задачі) | 5 |
 | `GET` | `/api/v1/jobs/summary` | `System.ViewHealth` (або `mine=true` — власні задачі) | 5 |
+| `GET` | `/api/v1/jobs/statistics` | `System.ViewHealth` (або `mine=true` — власні запуски). Параметри: `from`, `to` (моменти UTC, вікно `[from, to)` до 32 діб), `compareFrom` (початок попереднього періоду, `< from`), `groupBy` — `type`, `project`, `document` або `author`. Відповідь `JobStatistics`: підсумки періоду й попереднього (запуски, сумарний час, медіана, p95, найдовший, середнє очікування в черзі, провали), групи (до 200 найбільших за часом, `groupCount` — скільки їх усього), 5 найдовших запусків, години UTC із часом виконання й найдовшим очікуванням. Джерело — `itg.JobRunHistory` (порт `IJobRunHistoryReader`), а не журнал; понад 400 000 запусків у вікні — `truncated: true`. Помилки: `err.ECR-REQ-0422.jobStatisticsGroupBy`, `err.ECR-REQ-0422.jobStatisticsWindow` | 5 |
 | `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` | 5 |
-| `POST` | `/api/v1/jobs/{jobId}/restart` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор з `System.ViewHealth` або за L1-19; повтор збору/синку — ще `Integration.Manage`) | 5 |
+| `POST` | `/api/v1/jobs/{jobId}/restart` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор з `System.ViewHealth` або за L1-19; повтор збору/синку — ще `Integration.Manage`; ✎ аудит BL-4: повтор перерахунку «з затвердженими» — `includeApproved: true` у payload чи ціль `…-dependents-approved`; payload перерахунку невідомий — так само — ще `Calculation.RecalculateApprovedDependents`, інакше 403 `err.ECR-AUTH-0403.permission`) | 5 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор без права, Q-156) | 5 |
 | `GET` | `/api/v1/sources` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/sources` | `Integration.Manage` | 7 |
@@ -5573,6 +5590,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/sources/{id}/dry-run` | `Integration.Manage` (integ-pi-source-wizard lane 4: пробне читання по місяцях `yyyy-MM`, ≤ 12, місяць за Start у поясі майданчика; по одному місяцю, стеля 5000 подій на місяць; подій, суми Value, незіставлені Dimension; нічого не зберігає) | 7 |
+| `GET` | `/api/v1/sources/{id}/stream-config` | `Integration.Manage` (integ-pi-source-wizard lane 5: поля потоку розрахунку з ролей колонок; без запису) | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/sources/{id}/mapping/preview` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-NEW: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
@@ -5587,18 +5606,19 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
 | `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
 | `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` і `Calculation.ManageSourceBinding` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
-| `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
-| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік) | 5 |
-| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна) | 5 |
-| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється) | 5 |
-| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
+| `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків; 429 — межа частоти `DocumentExportRateLimitPolicy`, кошик спільний з іншими вивантаженнями, AZ-7) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік; ✎ SRC-4/AZ-4: `query` і `queryOverridden` — лише з `Integration.View` чи `Integration.Manage`, інакше `null`/`false`) | 5 |
+| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` + `Calculation.ManageSourceBinding` (✎ SRC-4/AZ-4: потік прив'язує джерело до розрахунку — методологія/правила/проєкти, синк ставить перерахунки; створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна, зокрема `scheduleCron` частіший за раз на 5 хв — SRC-5) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` + `Calculation.ManageSourceBinding` (зміна потоку цілком; розклад синку переставляється; правила 422 — як `POST .../streams`) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` + `Calculation.ManageSourceBinding` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/sync-state` | `Calculation.View` (стан синку: діапазон з проєктів, водяний знак, лічильники запобіжників) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/pipeline` | `Calculation.View` (ланцюг стану: джерело → рядки → по проєктах → поза проєктами → періоди → результати) | 5 |
-| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу) | 5 |
+| `GET` | `/api/v1/sources/{id}/views/{name}/preview` | `Integration.Manage` (integ-calc-pi-1: перші 20 рядків вʼюхи за вікно часу; ✎ SRC-6: межа ≥ 30 с і стеля одночасних читань — спільна з майстром `objects/*`, 4 на процес і 2 на користувача; `503 ECR-INT-0503` `streamPreviewBusy`/`streamPreviewTimeout` — так само перевірка запиту в `POST .../streams`/`PUT .../stream`) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/tags` | `Integration.View` (або `Integration.Manage`; D-463: теги сутності — поля мапінгів, без мапінгів — шлях сутності) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/points` | `Integration.View` (або `Integration.Manage`; D-463: `path` 1..400, вікно `fromUtc`/`toUtc` ≤ 400 діб, типово 7 діб; keyset за міткою часу, новіші першими; `limit` 1..500, типово 100) | 5 |
 | `GET` | `/api/v1/sources/{id}/raw-data/series` | `Integration.View` (або `Integration.Manage`; D-463: ≤ `buckets` (1..2000, типово 500) кошиків мін/макс/середнє на все вікно, згортка в SQL) | 5 |
@@ -5616,14 +5636,14 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/collection-runs/{id}` | `Integration.View` | 7 |
 | `GET` | `/api/v1/collection-runs/coverage-events` | `Integration.View` | 7 |
 | `GET` | `/api/v1/data-sources` | `Integration.View` | 7 |
-| `POST` | `/api/v1/data-sources` | `Integration.Manage` | 7 |
-| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/data-sources` | `Integration.Manage` (✎ SRC-1, 12.2026: адреса PiSqlClient — рівно одна ціль ODBC: `Driver={PI SQL Client}` або ім'я з `PiSqlClient:AllowedDrivers`, `DSN=` — лише з `PiSqlClient:AllowedDsns`; заборонені ключі SqlClient і `DBQ`/`DefaultDir` → `422 dataSourceEndpointSqlForbiddenOption`; інший драйвер/DSN → `422 err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed`; те саме при з'єднанні — `503 err.ECR-INT-0503.endpointDriverNotAllowed`) | 7 |
+| `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` (правила адреси — як `POST`) | 7 |
 | `DELETE` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/data-sources/{id}/objects/columns` | `Integration.Manage` (integ-pi-source-wizard: колонки вʼюхи `[Master].[Category]` чи табличної функції RTQP — `?kind=` (`TemplateView` або `TableFunction`) і `&name=`; тип, порожність, підказана роль `SourceColumnRole`; вʼюхи немає — `422 sourceViewMissing`; межа `Integration:CatalogTimeoutSeconds`, PI мовчить — `503`) | 7 |
-| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с; ✎ SRC-6: понад 2 одночасні читання одного користувача — `503 catalogUnavailable`) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
@@ -5813,6 +5833,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > ✎ 2026-11-11 (C-1, `D-475`): помилка формули комірки — значення НЕ перезаписується (лишається останнє правильне), формули, що її читають, не перераховуються. Поточний стан — `calc.FormulaError` (міграція FE01; лише поточний, без партицій і FK; `Kind` = `Error` | `Blocked`), порт `IFormulaErrorStore`: `ReadInstancesAsync` (один запит, лише коли екземпляр має прапорець `TableInstanceRef.HasFormulaErrors` — EXISTS у тій самій команді переліку екземплярів), `ApplyAsync` (у транзакції запису перерахунку), `ListAsync` (одна команда, лише живі рядки). Журнал `aud.CellChange`: походження `CalcError` (поява помилки; `oldValue = newValue`, код і входи — у `reason`) і `CalcErrorResolved` (усунення; у `reason` — колишній код), без дублів, поки та сама помилка триває; читачі «зміни входу» (застарілість результатів, машинне походження рядка, банер чужих змін, лічильник змін колонки) їх не рахують. Подання: `422 ECR-SUB-4221 validationBlocked` з повідомленнями `ruleCode = FORMULA-ERROR` (`validation.formula.error` / `validation.formula.blocked`); ✎ 2026-11-12 (PO: «якщо є помилки то затвердити теж не можна») — так само й `POST …/approve` (затвердження; відхилення — ні): `422 ECR-SUB-4221`, `messageKey = err.ECR-SUB-4221.formulaErrorsApprove`, ті самі `messages`; «Перевірити» показує ті самі повідомлення зі збереженого стану. Відповідь `calculation-issues` доповнено НЕОБОВ'ЯЗКОВИМ `formulaErrors: [{ "tableCode", "sheetCopyId", "rowKey", "rowNumber", "rowLabelL10n", "columnCode", "columnHeaderL10n", "kind": "Error"|"Blocked", "errorCode", "formula", "inputs": [{ "tableCode", "rowKey", "columnCode", "periodOffset", "value" }] | null, "source": { "tableCode", "rowKey", "columnCode", "periodKey" } | null, "since", "dependentCount" }] | null` і `formulaErrorTotal: int | null` — ОДИН запис на корінь помилки (`Error`) з `dependentCount` — скільки видимих комірок не оновлено через нього (самі залежні позначає зріз `calcErrors`); залежні, чий корінь не показаний (закритий, інший період чи копія), — один запис `Blocked` на таке джерело (адреса — перша з комірок, `dependentCount` — усі); не більше 500 записів; `formulaErrorTotal` — усі видимі комірки; `formula` = `null`, якщо хоч один вхід читачеві закритий (закриті входи відсутні); `source` = `null`, якщо джерело закрите. Зріз таблиці: `calcErrors: { "rowKey:columnCode": { "kind", "errorCode", "since", "source" } } | null` — лише видимі колонки, читається лише коли екземпляр має стан (нуль звернень без помилок). Право й коди помилок — без змін; старі клієнти нові поля ігнорують.
 > ✎ 2026-11-15 (B66, з B47): `calculation-issues` — нові значення `items[].kind` (перелік відкритий, рядок): `StepError` — вихід методики рядка лишився без результату через помилку формули (`#VALUE`, `#ARG`, `#DIV/0`…; `#NULL` — ні, це `MissingInputs`; помилка формули, що до виходу не дійшла — невикористана формула бібліотеки, гілка IF, — проблеми не дає), ОДНА проблема на рядок × методологію; `RowInactive` — рядки, відсіяні фільтром активності `D-425`, ОДИН підсумок на таблицю (`rowNumber`/`rowKey` — перший такий рядок). НЕОБОВ'ЯЗКОВІ поля `items[]`: `stepCode: string | null` і `errorCode: string | null` (лише `StepError`: перший вихід без результату і код помилки), `affectedCount: int | null` (`StepError` — скільки різних виходів рядка без результату; `RowInactive` — скільки рядків таблиці відсіяно). Рядок із `MissingInputs` проблеми `StepError` не отримує. Стеля 1000 на таблицю — як і для решти видів; підсумок `RowInactive` у стелю не входить. Зберігання — нові NULL-колонки `calc.CalculationIssue.StepCode/ErrorCode/AffectedCount` (міграція B66). Право й коди помилок — без змін; старі клієнти нові поля ігнорують, а невідомий вид показують як «без правила».
 > ✎ 2026-10-23 (AN-63, A6): `DocumentSummary.periodKind` (рядок, адитивне, nullable) у `GET /documents` і `GET /documents/{id}` — періодичність ПРОЄКТУ документа: `Monthly` | `Quarterly` | `Yearly` | `Custom` (ім'я `Project.PeriodKind`; джерело істини — проєкт, документ власної періодичності не має). `null` — лише якщо проєкт не знайдено. Рядок, а не enum: nullable-enum додає `null` у спільну схему `PeriodKind` і ламає типи клієнта. `periodKey` у відповіді НЕ віддається (це вісь запиту). Метадані проєкту не секрет — звуження читача поле не знімає. Міграції немає.
+> ✎ 2026-12-12 (аудит BL-2): `PUT /api/v1/projects/{id}/approval-route` (право `Project.Manage` без змін) — та сама заміна, що й маршрут області `(проєкт, –)` — одна транзакція, аудит `wf.ApprovalRoute` у `aud.StructureChange`, подані аркуші, що їх маршрут проєкту реально веде, перезапускаються з першого кроку; режим власника без видимості всіх документів при чужих поданих — 403 fail-closed; тіло й відповідь `AffectedStepsResponse` без змін; `GET` читає лише маршрут області `(проєкт, –)`, не виняток шаблону.
+> ✎ 2026-12-12 (аудит BL-5): `POST /api/v1/periods/{id}/reopen` (право `Period.Reopen` без змін) — `until` не далі за 366 діб від поточного моменту (`ReopenDeadlineLimit`, та сама стеля, що `EditAssignment.MaxLifetimeDays`), інакше 422 `ECR-PRD-0422` `err.ECR-PRD-0422.reopenUntilTooFar` з `maxDays`; системне відкриття року (`PeriodStateJob`) не обмежується.
 > ✎ 2026-11-04 (AN-59, варіант C, `D-466`): `DocumentSummary.stepApproverNames` (`string[] \| null`) і `stepApproverNamesTruncated` (`bool`, за замовчуванням `false`) — лише в `GET /documents/{id}` (перелік поля не несе). Відображувані імена (`D-86`) тих, хто МОЖЕ діяти на ПОТОЧНОМУ кроці кожного поданого (`Submitted`) аркуша і копії аркуша документа за `periodKey`: об'єднання, без повторів, за іменем (інваріантна культура), не більше 20 (`truncated` — понад 20 або кандидатів обрізано до 100). `[]` — подане є, діяти нікому; `null` — немає поданих, немає `periodKey`, або читач звужений нижче проєкту (як `ownerDisplayName`/`approverDisplayName`, `D-300`). Лише імена. Склад визначає те саме рішення, що й `POST …/approve` (`CanApproveAsync`/`CanApproveCopyAsync`), без власних правил; `D-278` скасоване `D-440`, тож подавач у списку, якщо рішення його пропускає. Передфільтр кандидатів — порт `IStepApproverStore` (`LoadAsync`: подані аркуші й до 100 рядків «користувач × роль», 3 звернення до бази незалежно від числа носіїв ролі); рішення про право лишається за `IAccessDecisionService`. Адитивно, міграції й нових кодів помилок немає.
 > ✎ 2026-11-21 (PSS-19a): `DocumentSummary.projectStatus` (рядок, адитивне, nullable) — лише в `GET /documents/{id}` (перелік поля не несе, `null`): стан ПРОЄКТУ документа `Draft` | `Active` | `Archived` (ім'я `Project.Status`), рядком, як `periodKind`. Сторінка документа читала заради нього ВЕСЬ перелік проєктів (`GET /projects` до 20 сторінок по 500, послідовно), щоб замкнути дії в архівованому проєкті; тепер — з картки, тим самим запитом. Метадані проєкту не секрет — звуження читача поле не знімає. `null` — проєкт не знайдено.
 
@@ -6670,8 +6692,10 @@ public sealed record RowDto(
 `CorrelationId`, `UserId`, `DocumentId`/`TemplateVersionId` де доречно.
 **Секрети і паролі не логуються ніколи** (ФВ-6.11) — це перевіряється тестом.
 
-**`CorrelationId`** — заголовок `X-Correlation-Id`; якщо клієнт не передав,
-генерується. Повертається у відповіді і в тілі помилки.
+**`CorrelationId`** — ✎ WEB-6 (аудит 2026-12): генерує СЕРВЕР для кожного запиту (32 hex), значення клієнта
+ідентифікатором НЕ стає. Повертається у відповіді (`X-Correlation-Id`) і в тілі помилки; саме він іде в
+`aud.SecurityEvent`, задачі черги й лог. Заголовок `X-Correlation-Id` клієнта (лише `A-Za-z0-9-_`, до 64 символів)
+пишеться тільки в лог окремим полем `ClientCorrelationId` (у scope запиту).
 
 **Метрики** (`System.Diagnostics.Metrics`, лічильники з префіксом `ecr.`):
 
@@ -7720,3 +7744,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `MPKG-methodology-package.sql` (**kz — робочий переклад, на звірку**).
 - **Клієнт.** Сторінка «Методології»: кнопки «Експорт…» і «Імпорт…» (`features/methodologies/package/`). Експорт — таблиця з
   прапорцями, пошуком і вибором версії; імпорт — файл → перевірка → вибір → окреме підтвердження → посилання на чернетки.
+
+## ✎ 2026-12-12 Вікно проєкту (project-window, етап 2, основа; DESIGN-PROJECT-WINDOW-2026-12-12 §2, §5)
+
+- `doc.Project.YearGraceOffsetDays` → `WindowOffsetDays int NULL` (NULL — «як у системі»), міграція `PW01ProjectWindow`;
+  наявні проєкти зберегли своє число як власне. Додано `doc.Project.OwnerUserId`, колонки правила шаблону в
+  `doc.ProjectTemplate` (`RuleKind`, `PeriodPolicyId`, `WindowOffsetDays`, `YearEndAutoReopen` — поки без поведінки) і
+  журнал `doc.ProjectWindowChange`.
+- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 45, межі 0…3660).
+- Порти: `IProjectWindowResolver` (єдине місце арифметики вікна; прямий `YearGraceWindow.For` поза ним забороняє
+  `ProjectWindowResolverOnlyTests`) і `IProjectWindowDefaults` (системне типове з кешем вузла).
+- Контракт API не змінено: `projectYearGraceOffsetDays` календаря періодів — чинне зміщення проєкту (своє або системне).

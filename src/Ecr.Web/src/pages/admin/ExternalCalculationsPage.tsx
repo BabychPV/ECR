@@ -17,8 +17,9 @@ import { isEmptyChain, isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain } from '@/features/calcSubjects/MiniChain';
 import type { DraftApi } from './ExternalCalculationsScreen';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { t } from '@/shared/i18n';
+import { can, useSession } from '@/shared/session/useSession';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { FilterBar } from '@/shared/ui/FilterBar';
@@ -61,6 +62,9 @@ export function ExternalCalculationsPage(): JSX.Element {
 
 function ExternalCalculations(): JSX.Element {
   const [panel, setPanel] = useDetailPanel();
+  // ✎ SRC-4: сервер вимагає для запису й синку потоку обидва права — без них кнопки не обіцяють дію, що дасть 403.
+  const session = useSession();
+  const canWrite = can(session.data, 'Integration.Manage') && can(session.data, 'Calculation.ManageSourceBinding');
   const [draftMap, setDraftMap] = useState<Readonly<Record<string, CalcSubjectStream>>>({});
   const [pending, setPending] = useState<{
     readonly key: string;
@@ -203,6 +207,7 @@ function ExternalCalculations(): JSX.Element {
             <Suspense fallback={<EditorFallback />}>
               <StreamEditor
                 streamId={null}
+                canSave={canWrite}
                 draft={draftMap[NewStreamPanel]}
                 onDraftChange={(d) => setDraft(NewStreamPanel, d)}
                 onCancel={() => guard(NewStreamPanel, () => setPanel(null))}
@@ -231,6 +236,7 @@ function ExternalCalculations(): JSX.Element {
                   panelKey={subjectPanelId(open.id)}
                   canRun={list.data?.canRun === true}
                   canApprove={list.data?.canApprove === true}
+                  canWrite={canWrite}
                   drafts={drafts}
                 />
               </Suspense>
@@ -295,9 +301,11 @@ function ExternalCalculations(): JSX.Element {
                 >
                   {t('flaring.exportAll')}
                 </Button>
-                <Button data-testid="extcalc-new" onClick={() => setPanel(NewStreamPanel)}>
-                  {t('extcalc.new')}
-                </Button>
+                {canWrite && (
+                  <Button data-testid="extcalc-new" onClick={() => setPanel(NewStreamPanel)}>
+                    {t('extcalc.new')}
+                  </Button>
+                )}
               </Group>
             </Stack>
           </Group>

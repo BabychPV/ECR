@@ -5,7 +5,7 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { methodologyMatches, methodologyTitle } from '@/features/methodologies/versionModeLabels';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';

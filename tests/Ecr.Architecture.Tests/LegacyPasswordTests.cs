@@ -18,16 +18,15 @@ namespace Ecr.Architecture.Tests;
 /// не подивився»: саме так у чинному рішенні й з'явився пароль у відкритому
 /// тексті — його теж ніхто не додавав навмисно.
 ///
-/// ⚠ Голка розібрана на дві частини (<see cref="LegacySecret"/>), щоб сам
-/// сторож не був єдиним місцем у дереві, де цей пароль записаний цілим
-/// рядком: інакше перший же пошук секретів по репозиторію знаходив би його
-/// тут і вважав знахідкою.
+/// ⚠ Самого пароля тут і в описі чинного рішення більше немає (аудит
+/// 2026-12-12, OPS-1): репозиторій публічний, а книга замовника ще могла
+/// бути в роботі, тож значення замінено на <c>&lt;redacted&gt;</c>. Сторож
+/// відтоді шукає слід механіки — ім'я форми, що питала пароль: перенести
+/// механіку, не перенісши форму чи її назву, не вийде, а секрету в дереві
+/// не лишається навіть розібраним на частини.
 /// </remarks>
 public sealed class LegacyPasswordTests
 {
-    /// <summary>Пароль аркушів чинного рішення — зібраний, не записаний.</summary>
-    private static string LegacySecret => "1qaz" + "xcde3";
-
     /// <summary>Форма VBA, що його питала.</summary>
     private const string LegacyForm = "frmPassword";
 
@@ -38,8 +37,7 @@ public sealed class LegacyPasswordTests
     public void Пароль_чинного_рішення_не_потрапив_у_жоден_файл_продукту()
     {
         var offenders = ShippedFiles()
-            .Where(file => file.Text.Contains(LegacySecret, StringComparison.OrdinalIgnoreCase)
-                        || file.Text.Contains(LegacyForm, StringComparison.OrdinalIgnoreCase))
+            .Where(file => file.Text.Contains(LegacyForm, StringComparison.OrdinalIgnoreCase))
             .Select(file => file.Path)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -56,7 +54,7 @@ public sealed class LegacyPasswordTests
         // ⛔ Без цієї перевірки сторож вище лишався б зеленим і тоді, коли
         // шукає рядок, якого не існує ніде, — одрук у голці перетворив би
         // його на перевірку порожнечі. Опис чинного рішення
-        // (`docs/reference/as-is/`) цитує і пароль, і форму навмисно: це
+        // (`docs/reference/as-is/`) називає форму навмисно: це
         // документ про те, ЩО МИ ЗАМІНЮЄМО, і саме там голка мусить
         // знаходитися.
         var asIs = Directory
@@ -67,7 +65,6 @@ public sealed class LegacyPasswordTests
             .Select(File.ReadAllText)
             .ToList();
 
-        Assert.Contains(asIs, text => text.Contains(LegacySecret, StringComparison.Ordinal));
         Assert.Contains(asIs, text => text.Contains(LegacyForm, StringComparison.Ordinal));
     }
 
@@ -103,7 +100,7 @@ public sealed class LegacyPasswordTests
     /// <summary>Усе, що постачається користувачеві: код, розмітка, схема, сід.</summary>
     /// <remarks>
     /// ⚠ Саме <c>src/</c>, а не весь репозиторій: <c>docs/reference/as-is/</c>
-    /// описує чинне рішення і зобов'язаний називати і пароль, і форму —
+    /// описує чинне рішення і зобов'язаний називати форму —
     /// заборонити їх там означало б заборонити документувати те, від чого ми
     /// йдемо.
     /// </remarks>
