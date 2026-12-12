@@ -80,7 +80,6 @@ const Ledger: Readonly<Record<string, number>> = {
   'pages/admin/PeriodsPage.tsx': 1,
   // ✎ Projects (08.11): активацію, клон і архів перенесено на вкладку Lifecycle — там уже `usePendingLoading`.
   'pages/admin/ProjectSettingsPage.tsx': 1,
-  'pages/admin/SourcesPage.tsx': 1,
   'pages/admin/TableRelationsPage.tsx': 1,
   'pages/admin/TemplateCardPage.tsx': 1,
   'pages/admin/TemplatesPage.tsx': 1,

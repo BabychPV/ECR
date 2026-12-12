@@ -72,6 +72,11 @@ const SchedulesBySource: Record<string, Record<string, unknown>[]> = {
 
 let scheduleUrls: string[] = [];
 
+/** Запити вкладки шухляди — з фільтром за з'єднанням (картки сторінки читають без фільтра). */
+function drawerScheduleUrls(): string[] {
+  return scheduleUrls.filter((u) => u.includes('dataSource='));
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -179,7 +184,10 @@ describe("Шухляда з'єднання: вкладка Schedule", () => {
     expect(tab.getAttribute('aria-selected')).toBe('false');
 
     expect(drawer.querySelector('[data-schedule-tab]')).toBeNull();
-    expect(scheduleUrls).toEqual([]);
+    // ✎ integ-pi-wizard-6: картки з'єднань під шухлядою читають розклади ОДНИМ запитом без фільтра (колонка
+    // «Schedule» макета 11.12); вкладка шухляди свого запиту `?dataSource=` до відкриття не робить.
+    expect(drawerScheduleUrls()).toEqual([]);
+    expect(scheduleUrls.every((u) => u === '/api/v1/collection-schedules')).toBe(true);
   });
 
   it('читає розклади з фільтром ?dataSource=<код з\'єднання> і показує саме їх', async () => {
@@ -191,8 +199,8 @@ describe("Шухляда з'єднання: вкладка Schedule", () => {
     await waitFor(() => expect(drawer.querySelector('[data-schedule-row="STACK-1"]')).not.toBeNull());
     expect(drawer.querySelector('[data-schedule-row="LAB-1"]')).toBeNull();
 
-    expect(scheduleUrls.length).toBeGreaterThan(0);
-    expect(new Set(scheduleUrls)).toEqual(new Set(['/api/v1/collection-schedules?dataSource=PI-MAIN']));
+    expect(drawerScheduleUrls().length).toBeGreaterThan(0);
+    expect(new Set(drawerScheduleUrls())).toEqual(new Set(['/api/v1/collection-schedules?dataSource=PI-MAIN']));
   });
 
   it('ФВ-13.15: у переліку видно, від якого розкладу залежить рядок, а без залежності — «—»', async () => {

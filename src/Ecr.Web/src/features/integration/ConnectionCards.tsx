@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
-import { getCalcSubjectStream, listCalcSubjects, streamKeys, type CalcSubject } from '@/features/calcSubjects/api';
+import { getCalcSubjectPipeline, getCalcSubjectStream, listCalcSubjects, streamKeys, type CalcSubject } from '@/features/calcSubjects/api';
+import { isEmptyChain } from '@/features/calcSubjects/streamModel';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -350,11 +351,22 @@ export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, 
     enabled,
   });
   const subjects = list.data?.items ?? [];
-  const streams = useQueries({
+  // ⛔ Лише справжні потоки: `/stream` розрахунку без потоку — 404/порожньо (ExternalCalculationsPage тримає те саме правило).
+  // Ланцюги — той самий кеш, що й міні-ланцюг у переліку зовнішніх розрахунків.
+  const chains = useQueries({
     queries: subjects.map((subject) => ({
+      queryKey: streamKeys.pipeline(subject.id),
+      queryFn: () => getCalcSubjectPipeline(subject.id),
+      enabled,
+      retry: false,
+      staleTime: 300_000,
+    })),
+  });
+  const streams = useQueries({
+    queries: subjects.map((subject, index) => ({
       queryKey: streamKeys.stream(subject.id),
       queryFn: () => getCalcSubjectStream(subject.id),
-      enabled,
+      enabled: enabled && chains[index]?.data !== undefined && !isEmptyChain(chains[index]?.data),
       retry: false,
       staleTime: 300_000,
     })),

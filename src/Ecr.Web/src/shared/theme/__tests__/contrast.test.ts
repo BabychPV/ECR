@@ -386,11 +386,12 @@ describe('Контраст токенів (ФВ-14.17)', () => {
      */
     it('SourcesPage: статус прогону йде через набір, а не через власну тернарку', () => {
       const source = readFileSync(
-        path.resolve(process.cwd(), 'src/pages/admin/SourcesPage.tsx'),
+        // ✎ integ-pi-wizard-6: рядки сутностей переїхали з таблиці `SourcesPage` у картки з'єднань.
+        path.resolve(process.cwd(), 'src/features/integration/ConnectionCards.tsx'),
         'utf8',
       );
 
-      expect(source).toMatch(/<StatusBadge kind="collectionRun" state=\{source\.lastRun\.status\}/);
+      expect(source).toMatch(/<StatusBadge kind="collectionRun" state=\{entity\.lastRun\.status\}/);
 
       // ⚠ Саме проп `color`, обчислений із `lastRun`, а не будь-яка згадка
       // стану: коментар поруч із виправленням цитує стару тернарку, і сторож

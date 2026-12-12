@@ -3,6 +3,7 @@ import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SourceEntityStatus } from '@/api/types';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Hint } from '@/shared/ui/Hint';
@@ -83,6 +84,7 @@ export function PiSourceWizard({
       onClose();
     },
   });
+  const saveLoading = usePendingLoading(save.isPending);
 
   const problems = picked === null || columns === null ? [] : columnProblems(picked, columns);
   const calcBlocked = destination.kind === 'Calc' && attachToStream === null;
@@ -148,7 +150,7 @@ export function PiSourceWizard({
           <Hint label={calcBlocked && step === StepCount - 1 ? t('piWizard.streamLinkPending') : ''} disabled={!(calcBlocked && step === StepCount - 1)}>
             <Button
               disabled={!canNext}
-              loading={save.isPending}
+              loading={saveLoading}
               onClick={() => {
                 if (step < StepCount - 1) {
                   setStep(step + 1);
