@@ -154,7 +154,6 @@ export function MaximizeButton({ frame }: { readonly frame: WizardFrame }): JSX.
       <ActionIcon
         variant="subtle"
         color="gray"
-        size="lg"
         onClick={frame.toggleMaximized}
         aria-label={label}
         data-wizard-maximize=""
