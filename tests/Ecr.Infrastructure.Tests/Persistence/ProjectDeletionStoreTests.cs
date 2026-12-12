@@ -51,6 +51,13 @@ public sealed class ProjectDeletionStoreTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync(
             $"UPDATE doc.Project SET CurrentPeriodId = {period.Id} WHERE Id = {project.Id}");
 
+        // Журнал змін вікна (FK ProjectWindowChange → Project, NO ACTION): без його видалення DeleteAsync падає.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT doc.ProjectWindowChange (ProjectId, OldOffsetDays, NewOffsetDays, Reason, ChangedByUserId, ChangedAtUtc)
+             SELECT {project.Id}, NULL, 60, N'test', (SELECT MIN(Id) FROM sec.[User]), SYSUTCDATETIME();
+             """);
+
         var store = new ProjectStore(db);
 
         var facts = await store.GetDeletionFactsAsync(project.Id, CancellationToken.None);
