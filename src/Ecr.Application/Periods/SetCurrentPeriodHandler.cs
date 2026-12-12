@@ -25,7 +25,10 @@ public sealed class SetCurrentPeriodHandler(
     Security.IAccessDecisionService access,
     ICurrentUser currentUser,
     IClock clock,
-    Domain.Services.PeriodStateCalculator? calculator = null)
+    Domain.Services.PeriodStateCalculator? calculator = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Право на налаштування періодів (`02-contracts.md` §9).</summary>
     public const string Permission = "Period.Configure";
@@ -85,7 +88,7 @@ public sealed class SetCurrentPeriodHandler(
         // ⛔ UAT 08.11 (e): поточний період обирають серед ЕФЕКТИВНИХ станів — збережені доганяють їх тут же, з
         // аудитом (той самий шлях, що F-08 в архівації), а не наступним прогоном задачі станів.
         await PeriodStateCatchUp
-            .ApplyAsync(project, now, audit, userId, CatchUpReason, currentUser.CorrelationId, ct)
+            .ApplyAsync(project, now, audit, userId, CatchUpReason, currentUser.CorrelationId, ct, windowDefaults, windowResolver)
             .ConfigureAwait(false);
 
         if (pinnedPeriodId is { } periodId)

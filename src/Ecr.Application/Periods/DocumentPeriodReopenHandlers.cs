@@ -175,7 +175,8 @@ public sealed class OpenDocumentPeriodReopenHandler(
                     innerCt).ConfigureAwait(false);
             }
 
-            opened = DocumentPeriodReopen.Open(documentId, periodKey, deadline, reason, userId, now);
+            // ✎ project-window (§5.2 п. 7): не далі кінця вікна проєкту (перечитаного під замком).
+            opened = DocumentPeriodReopen.Open(documentId, periodKey, deadline, reason, userId, now, locked.WindowEndsAtUtc);
             store.Add(opened);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 

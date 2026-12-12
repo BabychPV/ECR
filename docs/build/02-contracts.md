@@ -7744,3 +7744,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `MPKG-methodology-package.sql` (**kz — робочий переклад, на звірку**).
 - **Клієнт.** Сторінка «Методології»: кнопки «Експорт…» і «Імпорт…» (`features/methodologies/package/`). Експорт — таблиця з
   прапорцями, пошуком і вибором версії; імпорт — файл → перевірка → вибір → окреме підтвердження → посилання на чернетки.
+
+## ✎ 2026-12-12 Вікно проєкту (project-window, етап 2, основа; DESIGN-PROJECT-WINDOW-2026-12-12 §2, §5)
+
+- `doc.Project.YearGraceOffsetDays` → `WindowOffsetDays int NULL` (NULL — «як у системі»), міграція `PW01ProjectWindow`;
+  наявні проєкти зберегли своє число як власне. Додано `doc.Project.OwnerUserId`, колонки правила шаблону в
+  `doc.ProjectTemplate` (`RuleKind`, `PeriodPolicyId`, `WindowOffsetDays`, `YearEndAutoReopen` — поки без поведінки) і
+  журнал `doc.ProjectWindowChange`.
+- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 45, межі 0…3660).
+- Порти: `IProjectWindowResolver` (єдине місце арифметики вікна; прямий `YearGraceWindow.For` поза ним забороняє
+  `ProjectWindowResolverOnlyTests`) і `IProjectWindowDefaults` (системне типове з кешем вузла).
+- Контракт API не змінено: `projectYearGraceOffsetDays` календаря періодів — чинне зміщення проєкту (своє або системне).

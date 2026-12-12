@@ -33,6 +33,10 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             t.HasCheckConstraint(
                 "CK_Project_TzIana",
                 "LEN(TimeZoneId) > 0 AND TimeZoneId NOT LIKE N'%[ +:]%'");
+
+            // ✎ project-window (M1): власне зміщення вікна — NULL («як у системі») або 0…3660 (Project.MaxWindowOffsetDays).
+            t.HasCheckConstraint(
+                "CK_Project_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays BETWEEN 0 AND 3660");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
@@ -56,7 +60,16 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // DEFAULT-и з іменами за 02a-db-schema.md: безіменне обмеження
         // неможливо прибрати скриптом, не з'ясувавши спершу його
         // випадкове ім'я на конкретній базі.
-        builder.Property(x => x.YearGraceOffsetDays).HasDefaultValue(45, "DF_Project_YearGrace");
+        // ✎ project-window (M1): власне зміщення вікна, NULL — «як у системі» (Projects.WindowOffsetDays). DEFAULT-у немає:
+        // вставка повз EF без значення успадковує системне типове, а не застигле число.
+        builder.Property(x => x.WindowOffsetDays);
+
+        // ✎ project-window (M1): власник проєкту; FK без каскаду (видалення користувача не чіпає проєкт).
+        builder.HasOne<Domain.Entities.Security.User>()
+               .WithMany()
+               .HasForeignKey(x => x.OwnerUserId)
+               .OnDelete(DeleteBehavior.Restrict)
+               .HasConstraintName("FK_Project_Owner");
 
         // ⛔ `DF_Project_Tz` ПРИБРАНИЙ (директива ПК-1 №06 §3, `H-13`). Він
         // підставляв `N'Central Asia Standard Time'` — Windows-ідентифікатор,

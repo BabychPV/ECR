@@ -73,9 +73,15 @@ public sealed class DocumentPeriodReopen : Entity<int>
     /// <param name="reason">Причина; обов'язкова.</param>
     /// <param name="userId">Хто відкриває.</param>
     /// <param name="utcNow">Поточний момент.</param>
-    /// <exception cref="DomainException">Причина порожня чи задовга, або строк не в майбутньому (<c>ECR-PRD-0422</c>).</exception>
+    /// <param name="windowEndsAtUtc">
+    /// ✎ project-window (етап 2, §5.2 п. 7): кінець вікна проєкту — строк не пізніший за нього; <c>null</c> — без межі.
+    /// </param>
+    /// <exception cref="DomainException">
+    /// Причина порожня чи задовга, строк не в майбутньому або пізніший за кінець вікна проєкту (<c>ECR-PRD-0422</c>).
+    /// </exception>
     public static DocumentPeriodReopen Open(
-        long documentId, int periodKey, DateTime openUntil, string reason, int userId, DateTime utcNow)
+        long documentId, int periodKey, DateTime openUntil, string reason, int userId, DateTime utcNow,
+        DateTime? windowEndsAtUtc = null)
     {
         // Ті самі відмови й ключі, що в `Period.Reopen`: дія та сама, лише вужча.
         if (string.IsNullOrWhiteSpace(reason))
@@ -109,6 +115,8 @@ public sealed class DocumentPeriodReopen : Entity<int>
                     ["until"] = deadline.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
+
+        Period.EnsureWithinWindow(deadline, windowEndsAtUtc);
 
         return new DocumentPeriodReopen
         {

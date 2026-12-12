@@ -54,7 +54,7 @@ public sealed class YearGraceArchiveGateTests(SqlServerFixture sql)
 
         try
         {
-            await SetProjectAsync(doc.ProjectId, status: 4, closedAt: MarkedArchived, yearGraceOffsetDays: 90);
+            await SetProjectAsync(doc.ProjectId, status: 4, closedAt: MarkedArchived, windowOffsetDays: 90);
 
             // Кінець вікна рахується в поясі проєкту: 31.12.2026 + 90 діб →
             // останній день 31.03.2027, зачиняється опівночі 01.04.2027 за
@@ -100,7 +100,7 @@ public sealed class YearGraceArchiveGateTests(SqlServerFixture sql)
             // якому його віддав будівельник, — інакше задачі, що обходять УСІ
             // проєкти, бачили б чужий «заархівований».
             await SetProjectAsync(
-                doc.ProjectId, original.Status, original.ClosedAt, original.YearGraceOffsetDays);
+                doc.ProjectId, original.Status, original.ClosedAt, original.WindowOffsetDays);
         }
     }
 
@@ -142,7 +142,7 @@ public sealed class YearGraceArchiveGateTests(SqlServerFixture sql)
         await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
         command.CommandText =
-            "SELECT Status, ClosedAt, YearGraceOffsetDays, TimeZoneId FROM doc.Project WHERE Id = @id;";
+            "SELECT Status, ClosedAt, WindowOffsetDays, TimeZoneId FROM doc.Project WHERE Id = @id;";
         command.Parameters.AddWithValue("@id", projectId);
         await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
         Assert.True(await reader.ReadAsync(CancellationToken.None));
@@ -150,24 +150,25 @@ public sealed class YearGraceArchiveGateTests(SqlServerFixture sql)
         return new ProjectRow(
             Convert.ToInt32(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture),
             reader.IsDBNull(1) ? null : reader.GetDateTime(1),
-            reader.GetInt32(2),
+            reader.IsDBNull(2) ? null : reader.GetInt32(2),
             reader.GetString(3));
     }
 
     /// <summary>Стан, позначка й річний грейс — сирим UPDATE (приватні сетери).</summary>
-    private async Task SetProjectAsync(int projectId, int status, DateTime? closedAt, int yearGraceOffsetDays)
+    /// <remarks>✎ project-window (M1): <c>WindowOffsetDays</c>; NULL — «як у системі» (типово 45).</remarks>
+    private async Task SetProjectAsync(int projectId, int status, DateTime? closedAt, int? windowOffsetDays)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
         command.CommandText =
-            "UPDATE doc.Project SET Status = @status, ClosedAt = @closedAt, YearGraceOffsetDays = @grace WHERE Id = @id;";
+            "UPDATE doc.Project SET Status = @status, ClosedAt = @closedAt, WindowOffsetDays = @grace WHERE Id = @id;";
         command.Parameters.AddWithValue("@status", status);
         command.Parameters.AddWithValue("@closedAt", (object?)closedAt ?? DBNull.Value);
-        command.Parameters.AddWithValue("@grace", yearGraceOffsetDays);
+        command.Parameters.AddWithValue("@grace", (object?)windowOffsetDays ?? DBNull.Value);
         command.Parameters.AddWithValue("@id", projectId);
         await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 
-    private sealed record ProjectRow(int Status, DateTime? ClosedAt, int YearGraceOffsetDays, string TimeZoneId);
+    private sealed record ProjectRow(int Status, DateTime? ClosedAt, int? WindowOffsetDays, string TimeZoneId);
 }

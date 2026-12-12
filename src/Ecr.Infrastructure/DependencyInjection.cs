@@ -627,6 +627,7 @@ public static class DependencyInjection
         // D-471: вихід після бездіяльності — значення в `sys_ecr.SystemSetting`, межа з коротким кешем.
         services.AddScoped<ISessionSettingsStore, Security.SessionSettingsStore>();
         services.AddSingleton<IIdleTimeoutPolicy, Security.IdleTimeoutPolicy>();
+        services.AddSingleton<IProjectWindowDefaults, Caching.ProjectWindowDefaults>(); // project-window: Projects.WindowOffsetDays
 
         // BE-33. ⛔ Перелік хостів вебхука — лише з конфігурації процесу:
         // порожній перелік означає «жоден вебхук не приймається».

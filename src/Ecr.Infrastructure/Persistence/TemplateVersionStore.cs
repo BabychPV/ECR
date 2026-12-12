@@ -1342,6 +1342,20 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     }
 
     /// <inheritdoc />
+    public Task<int> SyncYearEditWindowRuleAsync(int templateId, bool enabled, CancellationToken ct)
+    {
+        var from = enabled ? ProjectTemplateRuleKind.Inherit : ProjectTemplateRuleKind.WholeWindowYearData;
+        var to = enabled ? ProjectTemplateRuleKind.WholeWindowYearData : ProjectTemplateRuleKind.Inherit;
+        return db.ProjectTemplates
+            .Where(pt => pt.TemplateId == templateId
+                         && pt.RuleKind == from
+                         && db.Projects.Any(p => p.Id == pt.ProjectId
+                                                 && p.PeriodKind == PeriodKind.Monthly
+                                                 && p.Status != ProjectStatus.Archived))
+            .ExecuteUpdateAsync(s => s.SetProperty(pt => pt.RuleKind, to), ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct)
     {
         var versionIds = await db.TemplateVersions.AsNoTracking()

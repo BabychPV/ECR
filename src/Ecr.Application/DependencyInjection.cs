@@ -302,6 +302,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
         services.AddScoped<Periods.GetPeriodCalendarHandler>();
+        services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window
 
         // Робочий процес (модулі 3.4–3.6)
         // ✎ P-1124-3 (D-NEW, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом

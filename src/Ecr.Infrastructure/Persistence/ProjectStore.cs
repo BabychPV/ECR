@@ -110,7 +110,7 @@ public sealed class ProjectStore(EcrDbContext db) : IProjectStore
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Порядок — за зовнішніми ключами (усі <c>NO ACTION</c>): спершу посилання проєкту на поточний період, далі
-    /// кроки маршруту → маршрут, прив'язки версій, періоди, гранти на проєкт, сам проєкт. Транзакцію відкриває
+    /// кроки маршруту → маршрут, прив'язки версій, журнал змін вікна, періоди, гранти на проєкт, сам проєкт. Транзакцію відкриває
     /// викликач (разом із записом журналу).
     /// </remarks>
     public async Task DeleteAsync(int projectId, CancellationToken ct)
@@ -125,6 +125,7 @@ public sealed class ProjectStore(EcrDbContext db) : IProjectStore
                  DELETE FROM wf.ApprovalRoute WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectTemplate WHERE ProjectId = {projectId};
+                 DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
                  DELETE FROM doc.Period WHERE ProjectId = {projectId};
                  DELETE FROM sec.ResourceGrant WHERE ResourceKind = {(int)Domain.Enums.ResourceKind.Project} AND ResourceId = {projectId};
                  DELETE FROM doc.Project WHERE Id = {projectId};

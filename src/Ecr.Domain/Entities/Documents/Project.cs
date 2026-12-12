@@ -21,15 +21,10 @@ public sealed class Project : Entity<int>
     /// <param name="periodKind">Періодичність.</param>
     /// <param name="periodPolicyId">Політика зсувів періодів.</param>
     /// <param name="timeZoneId">Пояс майданчика — ідентифікатор IANA.</param>
-    /// <param name="yearGraceOffsetDays">
-    /// Пільговий строк на рік — днів після архівації, доки фізичне перенесення
-    /// в <c>arc.*</c> заборонене (<c>ArchiveJob</c>). Типово <c>45</c> —
-    /// значення, яке раніше стояло тут ЛІТЕРАЛОМ незалежно від
-    /// <paramref name="periodPolicyId"/> (T6/#37): дві політики з різним
-    /// <c>PeriodPolicy.YearGraceOffsetDays</c> давали проєктам ОДНАКОВИЙ
-    /// грейс. Тепер значення передає викликач — типово це
-    /// <c>PeriodPolicy.YearGraceOffsetDays</c> обраної політики
-    /// (<c>CreateProjectHandler</c>), а не постійна.
+    /// <param name="windowOffsetDays">
+    /// ✎ project-window (етап 2, M1): власне зміщення вікна проєкту — днів після <paramref name="periodEnd"/>, доки
+    /// дані року ще правляться й перераховуються (<c>IProjectWindowResolver</c>). <c>null</c> — «як у системі»
+    /// (<c>Projects.WindowOffsetDays</c>, типово 45), значення обчислюється наживо, без копії.
     /// </param>
     /// <param name="customPeriodCount">
     /// Кількість періодів для <see cref="Enums.PeriodKind.Custom"/> (T6/#36);
@@ -42,7 +37,7 @@ public sealed class Project : Entity<int>
     /// </param>
     public Project(EcrCode code, LocalizedText name, DateOnly periodStart, DateOnly periodEnd,
                    int templateVersionId, PeriodKind periodKind, int periodPolicyId, string timeZoneId,
-                   int yearGraceOffsetDays = 45, int? customPeriodCount = null)
+                   int? windowOffsetDays = null, int? customPeriodCount = null)
     {
         Code = code.Value;
         NameL10n = name;
@@ -60,7 +55,7 @@ public sealed class Project : Entity<int>
         TimeZoneId = SiteTimeZone.Create(timeZoneId);
         Status = ProjectStatus.Draft;
         CurrentPeriodMode = CurrentPeriodMode.Auto;
-        YearGraceOffsetDays = yearGraceOffsetDays;
+        WindowOffsetDays = EnsureWindowOffset(windowOffsetDays);
 
         ExternalSettingsJson = customPeriodCount is { } count
             ? JsonSerializer.Serialize(new ExternalSettingsPayload(count))
@@ -81,7 +76,18 @@ public sealed class Project : Entity<int>
     public int TemplateVersionId { get; private set; }
     public PeriodKind PeriodKind { get; private set; }
     public int PeriodPolicyId { get; private set; }
-    public int YearGraceOffsetDays { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (M1): власне зміщення вікна проєкту, днів; <c>null</c> — «як у системі». Чинне число дає лише
+    /// <c>IProjectWindowResolver</c> (архітектурний сторож забороняє рахувати вікно повз нього).
+    /// </summary>
+    public int? WindowOffsetDays { get; private set; }
+
+    /// <summary>✎ project-window (M1): власник проєкту (<c>sec.User</c>); <c>null</c> — не призначено.</summary>
+    public int? OwnerUserId { get; private set; }
+
+    /// <summary>Найбільше власне зміщення вікна, днів (десять років; та сама межа, що в системного типового).</summary>
+    public const int MaxWindowOffsetDays = 3660;
 
     /// <summary>
     /// Пояс майданчика — ідентифікатор IANA (<c>Asia/Atyrau</c>). У ньому
@@ -165,14 +171,19 @@ public sealed class Project : Entity<int>
     /// навігації; унікальність тримає <c>UQ_ProjectTemplate</c>). Налаштувань шаблону в проєкті (робочий процес,
     /// блокування рядків власника - B75) тут свідомо немає: вони лягатимуть колонками <c>doc.ProjectTemplate</c>.
     /// </remarks>
-    public void AttachTemplate(int templateId, int currentTemplateVersionId)
+    /// <param name="templateYearEditWindow">
+    /// ✎ project-window (етап 2): прапорець шаблону <c>cfg.Template.YearEditWindow</c> — лише типове правило при
+    /// приєднанні (<see cref="ProjectTemplate.DefaultRuleKind"/>).
+    /// </param>
+    public void AttachTemplate(int templateId, int currentTemplateVersionId, bool templateYearEditWindow = false)
     {
         if (_templates.Exists(t => t.TemplateId == templateId))
         {
             return;
         }
 
-        _templates.Add(new ProjectTemplate(Id, templateId, currentTemplateVersionId));
+        _templates.Add(new ProjectTemplate(
+            Id, templateId, currentTemplateVersionId, ProjectTemplate.DefaultRuleKind(templateYearEditWindow, PeriodKind)));
     }
 
     /// <summary>
@@ -425,6 +436,15 @@ public sealed class Project : Entity<int>
                 });
         }
     }
+
+    /// <summary>Власне зміщення вікна — у межах <c>0…3660</c> або <c>null</c>.</summary>
+    /// <param name="days">Значення.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Поза межами (вхід перевіряє обробник; тут — інваріант).</exception>
+    private static int? EnsureWindowOffset(int? days)
+        => days is { } value && (value < 0 || value > MaxWindowOffsetDays)
+            ? throw new ArgumentOutOfRangeException(
+                nameof(days), value, $"Зміщення вікна проєкту поза межами 0…{MaxWindowOffsetDays}.")
+            : days;
 
     /// <summary>Перевіряє, що дата належить проєкту (ФВ-1.11).</summary>
     public bool ContainsDate(DateOnly date) => date >= PeriodStart && date <= PeriodEnd;

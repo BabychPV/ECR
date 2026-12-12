@@ -68,9 +68,12 @@ public sealed class YearEditWindowRuleTests
     public void Вікно_рахується_від_року_екземпляра_а_не_від_проєкту()
     {
         // Екземпляр 2025 у червні 2026: рік + 45 днів минули — закрито (рахунок від кінця проєкту 2026 дав би Open).
-        Assert.Equal(PeriodState.Closed, YearEditWindowRule.State(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 2025, 45, Site));
-        Assert.Equal(PeriodState.Open, YearEditWindowRule.State(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 2026, 45, Site));
+        // ✎ project-window: вікно року екземпляра будує викликач (YearEditWindowFacts.Decide через резолвер).
+        Assert.Equal(PeriodState.Closed, YearEditWindowRule.State(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), WindowOf(2025)));
+        Assert.Equal(PeriodState.Open, YearEditWindowRule.State(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), WindowOf(2026)));
     }
 
-    private static PeriodState State(DateTime nowUtc) => YearEditWindowRule.State(nowUtc, 2026, 45, Site);
+    private static YearGraceWindow WindowOf(int year) => YearGraceWindow.For(new DateOnly(year, 12, 31), 45, Site);
+
+    private static PeriodState State(DateTime nowUtc) => YearEditWindowRule.State(nowUtc, WindowOf(2026));
 }

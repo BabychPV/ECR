@@ -299,6 +299,7 @@ public sealed class ProjectPurgeStore(
             DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
             DELETE FROM itg.ArchiveRun WHERE ProjectId = {projectId};
             DELETE FROM cfg.ColumnRenameProject WHERE ProjectId = {projectId};
+            DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
             IF OBJECT_ID(N'rpt.ViewProjectScope', N'U') IS NOT NULL
                 DELETE FROM rpt.ViewProjectScope WHERE ProjectId = {projectId};
             """, ct).ConfigureAwait(false);

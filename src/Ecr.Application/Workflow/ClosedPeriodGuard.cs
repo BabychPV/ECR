@@ -60,6 +60,10 @@ internal static class ClosedPeriodGuard
             ? PeriodState.Closed
             : await workflow.EffectivePeriodStateAsync(period, utcNow, ct).ConfigureAwait(false);
 
+        // ✎ project-window (етап 2): правило шаблону документа (помісячне чи «усе вікно — всі дані») — поверх стану проєкту.
+        state = await workflow.TemplateRulePeriodStateAsync(documentId, period, state, utcNow, ct).ConfigureAwait(false)
+                ?? state;
+
         // Приймальна 08.11 (i): місяць, відкритий лише для ЦЬОГО документа, — аркуш повертається, як у Grace.
         if (state == PeriodState.Closed
             && !await workflow.HasDocumentPeriodReopenAsync(documentId, key, utcNow, ct).ConfigureAwait(false)

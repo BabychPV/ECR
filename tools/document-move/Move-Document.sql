@@ -205,7 +205,7 @@ INSERT @MvKnownDoc VALUES
 DECLARE @MvKnownPrj TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
 INSERT @MvKnownPrj VALUES
  (N'calc.CalcSubject'),(N'calc.CalcSubjectProject'),(N'calc.CalcSubjectProjectFilter'),(N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.Period'),
- (N'doc.ProjectTemplate'),(N'doc.ProjectTemplateVersion'),(N'itg.ArchiveRun'),(N'rpt.ViewProjectScope'),(N'wf.ApprovalRoute');
+ (N'doc.ProjectTemplate'),(N'doc.ProjectTemplateVersion'),(N'doc.ProjectWindowChange'),(N'itg.ArchiveRun'),(N'rpt.ViewProjectScope'),(N'wf.ApprovalRoute');
 
 DECLARE @MvScanTbl sysname, @MvScanCol sysname, @MvScanSql nvarchar(max), @MvScanN int;
 DECLARE scan CURSOR LOCAL FAST_FORWARD FOR

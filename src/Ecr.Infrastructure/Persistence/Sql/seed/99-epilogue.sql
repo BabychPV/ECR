@@ -449,10 +449,14 @@ GO
 -- ⚠ Ідемпотентно на кожен старт. Обробники пишуть doc.ProjectTemplate і doc.Document.TemplateId самі; ця секція лише
 -- доповнює рядки, створені повз них (фікстури EF, DBA, старий білд у вікні відкату): основний шаблон проєкту = шаблон
 -- Project.TemplateVersionId. Секція зникає в P6 разом із колонкою. Сід іде після міграцій, тож PT01 уже застосована.
-INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId)
-SELECT p.Id, v.TemplateId, p.TemplateVersionId
+-- ✎ project-window (етап 2): правило шаблону — як ProjectTemplate.DefaultRuleKind (прапорець YearEditWindow + місячний
+-- проєкт → 2 «усе вікно — річні дані», інакше 0 «як у проєкті»).
+INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId, RuleKind)
+SELECT p.Id, v.TemplateId, p.TemplateVersionId,
+       CASE WHEN t.YearEditWindow = 1 AND p.PeriodKind = 0 THEN 2 ELSE 0 END
 FROM doc.Project AS p
 JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId
+JOIN cfg.Template AS t ON t.Id = v.TemplateId
 WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate AS x WHERE x.ProjectId = p.Id AND x.TemplateId = v.TemplateId);
 
 UPDATE d SET TemplateId = v.TemplateId

@@ -50,8 +50,26 @@ public sealed class ProjectTemplateConfiguration : IEntityTypeConfiguration<Proj
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("ProjectTemplate", "doc");
+        // ✎ project-window (етап 2, M1): правило шаблону в проєкті. Набір зсувів — рівно для Monthly (1); власне зміщення —
+        // не від'ємне (що воно не ширше за проєктне, перевіряє дія зміни: залежить від системного типового).
+        builder.ToTable("ProjectTemplate", "doc", t =>
+        {
+            t.HasCheckConstraint("CK_ProjectTemplate_RuleKind", "RuleKind BETWEEN 0 AND 3");
+            t.HasCheckConstraint(
+                "CK_ProjectTemplate_RulePolicy",
+                "(RuleKind = 1 AND PeriodPolicyId IS NOT NULL) OR (RuleKind <> 1 AND PeriodPolicyId IS NULL)");
+            t.HasCheckConstraint("CK_ProjectTemplate_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays >= 0");
+        });
         builder.HasKey(x => x.Id).HasName("PK_ProjectTemplate");
+
+        // ⚠ Як CurrentPeriodMode проєкту: DEFAULT схеми з іменем (0 = Inherit), значення CLR надсилається завжди.
+        builder.Property(x => x.RuleKind).HasConversion<byte>().HasDefaultValueSql("0", "DF_ProjectTemplate_RuleKind").ValueGeneratedNever();
+
+        builder.HasOne<PeriodPolicy>()
+               .WithMany()
+               .HasForeignKey(x => x.PeriodPolicyId)
+               .OnDelete(DeleteBehavior.Restrict)
+               .HasConstraintName("FK_ProjectTemplate_Policy");
 
         builder.HasIndex(x => new { x.ProjectId, x.TemplateId }).IsUnique().HasDatabaseName("UQ_ProjectTemplate");
 

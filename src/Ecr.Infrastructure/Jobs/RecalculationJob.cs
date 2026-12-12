@@ -73,7 +73,10 @@ public sealed partial class RecalculationJob(
     IJobQueue? queue = null,
     IDependencyGraphProvider? dependencyGraph = null,
     // ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха повторна перевірка перерахованих місяців; без неї (тести) — як доти.
-    IRecalculationRevalidation? revalidation = null) : IRecalculationJob
+    IRecalculationRevalidation? revalidation = null,
+    // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; без них (тести) — 45 і вбудований.
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null) : IRecalculationJob
 {
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -3549,7 +3552,10 @@ public sealed partial class RecalculationJob(
 
             // ✎ b14 (D-579, огляд H-2): шаблон із «вікном року» — той самий стан вікна, що й правка (YearEditWindowFacts):
             // правку в Grace прийнято — перерахунок якоря її не відхиляє; вікно закрите — відмова, хоч би місяць був відкритий.
-            var yearWindow = await Security.YearEditWindowFacts.StateAsync(db, request.DocumentId, year, clock.UtcNow, ct)
+            var yearWindow = await Security.YearEditWindowFacts.StateAsync(
+                    db, request.DocumentId, year, clock.UtcNow,
+                    await Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false),
+                    ct)
                 .ConfigureAwait(false);
             if (yearWindow is { } windowState
                     ? windowState is Domain.Enums.PeriodState.Open or Domain.Enums.PeriodState.Grace
@@ -4068,10 +4074,24 @@ public sealed partial class RecalculationJob(
                 from p in source.AsNoTracking()
                 join project in db.Projects.AsNoTracking() on p.ProjectId equals project.Id
                 orderby p.PeriodKeyValue
-                select new { Period = p, project.Status, project.PeriodEnd, project.YearGraceOffsetDays, project.TimeZoneId })
+                select new
+                {
+                    Period = p,
+                    project.Status,
+                    project.PeriodStart,
+                    project.PeriodEnd,
+                    project.WindowOffsetDays,
+                    project.TimeZoneId,
+                })
             .Take(MaxPeriods)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // ✎ project-window: системне типове — раз на виклик, лише коли хтось його успадковує; вікно — через резолвер.
+        var systemDefault = rows.Exists(r => r.WindowOffsetDays is null)
+            ? await Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false)
+            : ProjectWindowSettings.DefaultOffsetDays;
+        var resolver = Application.Projects.ProjectWindowResolution.OrDefault(windowResolver);
 
         var now = clock.UtcNow;
         return [.. rows.Select(r =>
@@ -4081,8 +4101,8 @@ public sealed partial class RecalculationJob(
                 ? PeriodStates.Effective(
                     r.Period,
                     now,
-                    Domain.Services.YearGraceWindow.For(
-                        r.PeriodEnd, r.YearGraceOffsetDays, SiteTimeZone.Create(r.TimeZoneId).ToTimeZoneInfo()))
+                    resolver.Resolve(
+                        new ProjectWindowFacts(r.PeriodStart, r.PeriodEnd, r.WindowOffsetDays, r.TimeZoneId), systemDefault).Grace)
                 : r.Period.State;
 
             // ✎ D-575: те саме правило, що PeriodStore.FindEvaluationStateAsync (формули) — тут для методологій.

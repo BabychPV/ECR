@@ -171,7 +171,10 @@ public sealed class AttachProjectTemplateHandler(
                     });
             }
 
-            store.Attach(projectId, template.Id, templateVersionId);
+            // ✎ project-window (етап 2): прапорець шаблону — лише типове правило при приєднанні.
+            store.Attach(
+                projectId, template.Id, templateVersionId,
+                Domain.Entities.Documents.ProjectTemplate.DefaultRuleKind(template.YearEditWindow, facts.PeriodKind));
 
             await audit.WriteStructureChangeAsync(
                 new StructureChangeRecord(

@@ -13,7 +13,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// фінал з проблемами B69, станом і водяним знаком). Невдалий запис — водяний знак попередній, наступний синк перечитає ту саму
 /// дельту й зійдеться до того самого стану. Погоджені періоди читаються в кожній транзакції (review LOW-2).
 /// </remarks>
-public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subjects) : ICalcSubjectSyncStore, ICalcSubjectRowSource
+/// <param name="db">Контекст.</param>
+/// <param name="subjects">Сховище потоків.</param>
+/// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> (тести) — 45.</param>
+public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subjects, IProjectWindowDefaults? windowDefaults = null)
+    : ICalcSubjectSyncStore, ICalcSubjectRowSource
 {
     private const int Chunk = 1000;
 
@@ -48,12 +52,25 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     /// <param name="ct">Скасування.</param>
     public async Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct)
     {
+        // ✎ project-window: чинне зміщення вікна — COALESCE(власне, системне типове), типове прочитане раз на виклик.
+        var systemDefault = await Application.Projects.ProjectWindowResolution
+            .SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
         var links = await (
                 from l in db.CalcSubjectProjects.AsNoTracking()
                 where l.CalcSubjectId == subjectId
                 join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
                 orderby l.ProjectId
-                select new { l.ProjectId, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.YearGraceOffsetDays, l.OffsetBeforeDays, l.OffsetAfterDays })
+                select new
+                {
+                    l.ProjectId,
+                    p.Code,
+                    p.PeriodStart,
+                    p.PeriodEnd,
+                    p.TimeZoneId,
+                    YearGraceOffsetDays = p.WindowOffsetDays ?? systemDefault,
+                    l.OffsetBeforeDays,
+                    l.OffsetAfterDays,
+                })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var filters = await db.CalcSubjectProjectFilters.AsNoTracking()
