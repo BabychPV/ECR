@@ -20,6 +20,7 @@ import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import type { DataSource } from './dataSourceApi';
 import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntityApi';
+import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
 
 /** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
 const Unbound = '';
@@ -63,6 +64,7 @@ export function SourceEntitiesTab({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [wizard, setWizard] = useState(false);
   const [reclassifying, setReclassifying] = useState(false);
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
@@ -128,9 +130,16 @@ export function SourceEntitiesTab({
                 </Button>
               </Hint>
             )}
-            <Button onClick={() => setAdding(true)} data-add-entity-open="">
-              {t('sources.addEntity')}
-            </Button>
+            {/* ✎ integ-pi-wizard-6: для PI SQL Client — майстер «Add PI data» (макет 11.12); стара форма лишається для решти. */}
+            {supportsPiWizard(source.transport) ? (
+              <Button onClick={() => setWizard(true)} data-add-pi-data={source.code}>
+                {t('piWizard.addPiData')}
+              </Button>
+            ) : (
+              <Button onClick={() => setAdding(true)} data-add-entity-open="">
+                {t('sources.addEntity')}
+              </Button>
+            )}
           </Group>
         )}
       </Group>
@@ -278,6 +287,15 @@ export function SourceEntitiesTab({
         opened={adding}
         onClose={() => setAdding(false)}
       />
+
+      {wizard && (
+        <LazyPiSourceWizard
+          dataSourceId={source.id}
+          dataSourceCode={source.code}
+          existing={own}
+          onClose={() => setWizard(false)}
+        />
+      )}
 
       {reclassifying && (
         <ReclassifyEntitiesModal dataSourceId={source.id} onClose={() => setReclassifying(false)} />
