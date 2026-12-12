@@ -90,7 +90,9 @@ public sealed class Methodology : Entity<int>
     /// </summary>
     /// <param name="name">Нова назва; пробіли по краях обрізаються; порожня чи <c>null</c> — назвою стає код.</param>
     /// <returns><c>true</c> — назва змінилася (є що журналювати).</returns>
-    /// <exception cref="DomainException">Назва довша за <see cref="MaxNameLength"/> — <c>ECR-CALC-0422</c>.</exception>
+    /// <exception cref="DomainException">
+    /// Назва довша за <see cref="MaxNameLength"/> або з невидимими символами (<see cref="RequireVisibleName"/>) — <c>ECR-CALC-0422</c>.
+    /// </exception>
     /// <remarks>
     /// ⚠ Код не змінюється: на нього посилаються скрипти (<c>!Name</c>), прив'язки й аудит. Назва — лише підпис
     /// для людини, як <see cref="Group"/>: без нової версії й без перерахунку.
@@ -114,6 +116,8 @@ public sealed class Methodology : Entity<int>
                 });
         }
 
+        RequireVisibleName(trimmed);
+
         var value = trimmed.Length == 0 ? Code : trimmed;
         var values = (languages is { Count: > 0 } ? languages : NameLanguages)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -131,9 +135,41 @@ public sealed class Methodology : Entity<int>
         return true;
     }
 
+    /// <summary>
+    /// ✎ AZ-8: назва методології без невидимих символів (<see cref="Services.DisplayTextRules"/>): її бачить погоджувач, і
+    /// U+202E чи нульова ширина підмінили б вигляд назви, яку він погоджує.
+    /// </summary>
+    /// <param name="name">Назва (будь-якою мовою).</param>
+    /// <exception cref="DomainException"><c>ECR-CALC-0422</c> <c>err.ECR-CALC-0422.methodologyNameInvalidCharacters</c>.</exception>
+    public static void RequireVisibleName(string? name)
+    {
+        if (Services.DisplayTextRules.HasHiddenCharacters(name))
+        {
+            throw new DomainException(
+                "ECR-CALC-0422",
+                "Назва методології містить невидимі символи (керування, напрямок тексту, нульова ширина).",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.methodologyNameInvalidCharacters" });
+        }
+    }
+
     /// <summary>Ставить групу методології.</summary>
     /// <param name="group">Назва групи; <c>null</c> — поза групами.</param>
-    public void SetGroup(string? group) => Group = group;
+    /// <exception cref="DomainException">
+    /// ✎ AZ-8: група з невидимими символами — <c>ECR-CALC-0422</c> <c>err.ECR-CALC-0422.methodologyGroupInvalidCharacters</c>:
+    /// групу бачать у переліку поруч із назвою, тож і правило те саме.
+    /// </exception>
+    public void SetGroup(string? group)
+    {
+        if (Services.DisplayTextRules.HasHiddenCharacters(group))
+        {
+            throw new DomainException(
+                "ECR-CALC-0422",
+                "Група методології містить невидимі символи (керування, напрямок тексту, нульова ширина).",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.methodologyGroupInvalidCharacters" });
+        }
+
+        Group = group;
+    }
 
     /// <summary>
     /// Фільтр активності рядків (D-425): <c>КОД_ДОВІДНИКА:КОД_ЗАПИСУ</c>; <c>null</c> — фільтра немає

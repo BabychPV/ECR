@@ -5018,6 +5018,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.categoryRename` | 409 | `PUT …/categories/{code}`: той самий код уже є в іншому регістрі — коди категорій не перейменовуються; деталі `category`, `existing` |
 | `err.ECR-CALC-0422.categoryCodeInvalid` | 422 | `PUT …/categories/{code}`: код порожній, довший за 64 або з пробілами по краях, чи опис довший за 400; деталі `category`, `maxLength` |
 | `err.ECR-CALC-0422.methodologyNameTooLong` | 422 | `PUT /methodologies/{id}/name` (ms-rename): назва після обрізки пробілів довша за 200; деталь `maxLength` |
+| `err.ECR-CALC-0422.methodologyNameInvalidCharacters` | 422 | `POST /methodologies`, `PUT /methodologies/{id}/name` (AZ-8): назва (будь-якою мовою) містить символи керування `Cc`, форматування `Cf` (U+202E, U+2066…U+2069, нульова ширина) чи роздільник рядка/абзацу |
+| `err.ECR-CALC-0422.methodologyGroupInvalidCharacters` | 422 | `POST /methodologies` (AZ-8): те саме правило для групи; у пакеті скриптів — блокери `nameInvalidCharacters` / `groupInvalidCharacters` |
 | `err.ECR-CALC-0422.constantCategoryUnknown` | 422 | `PUT …/constants/{code}`: категорії константи немає в переліку версії (порівняння точне, з регістром, як у резолвері); порожня категорія = спільна; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.constantCategoryRetired` | 422 | `PUT …/constants/{code}`: категорію виведено з ужитку; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.methodologyImportBlocked` | 422 | пакет методологій має блокери (нерезолвні посилання тощо) — запис не виконується (`POST /methodologies/import`) |
