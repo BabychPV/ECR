@@ -13,6 +13,7 @@ import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import type { LaneSpec } from './PolicyCalendar';
 import { PolicyEditor } from './PolicyEditor';
 import {
@@ -179,6 +180,10 @@ export function PeriodPolicyManager({
     },
     onError: showApiError,
   });
+  // ✎ ФВ-14.26: індикатор на кнопці — із затримкою (`usePendingLoading`), а не з першого кадру; подвійне натискання
+  // стримує `isPending` у самому обробнику (B149), а не вигляд кнопки.
+  const updateLoading = usePendingLoading(update.isPending);
+  const createLoading = usePendingLoading(create.isPending);
 
   const draftFor = (policy: PeriodPolicyDto): PolicyDraft => editing[policy.id] ?? draftOf(policy);
 
@@ -235,7 +240,7 @@ export function PeriodPolicyManager({
         projectCode={ofProject ? projectCode : undefined}
         footer={
           <Button
-            loading={busy}
+            loading={busy && updateLoading}
             onClick={() => {
               // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
               // одному запиту на політику (`loading` настає лише з наступним рендером).
@@ -376,7 +381,7 @@ export function PeriodPolicyManager({
                 // завести ДРУГУ політику з кодом, що вже зайнятий, — просто тому, що перша не завантажилася (`Q-254`).
                 <Button
                   disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
-                  loading={create.isPending}
+                  loading={createLoading}
                   onClick={() => {
                     // ⛔ B149 (KIT §6.9): див. «Save» вище.
                     if (!opened || create.isPending) return;

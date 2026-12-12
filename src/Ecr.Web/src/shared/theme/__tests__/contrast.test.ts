@@ -825,7 +825,7 @@ describe('календар політики: заливки фаз (policy-calen
     });
   }
 
-  it('світла тема: «ще не відкрито» розведене з «вчасно» і світлотою (у темній його несе штрихування)', () => {
+  it('світла тема: «ще не відкрито» розведене з «вчасно» і світлотою (у темній його несе порожній контур)', () => {
     expect(contrast(policyCalendarPalette.light.notOpen, policyCalendarPalette.light.onTime)).toBeGreaterThanOrEqual(1.5);
   });
 });

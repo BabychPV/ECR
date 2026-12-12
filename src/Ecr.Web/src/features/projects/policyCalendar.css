@@ -92,7 +92,8 @@
 
 .ecr-polcal-seg[data-phase='notOpen'] {
   border: 1px solid var(--ecr-polcal-not-open);
-  background: repeating-linear-gradient(135deg, var(--ecr-polcal-not-open) 0 3px, transparent 3px 6px);
+  /* UAT 08.11: без штрихування — «ще не відкрито» це порожній контур, решта фаз залиті. */
+  background: transparent;
 }
 
 .ecr-polcal-seg[data-phase='onTime'] {
