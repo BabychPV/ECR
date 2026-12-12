@@ -56,13 +56,13 @@ export class GridAriaPlugin extends BasePlugin {
         const cell = column.cellProperties;
         column.columnProperties = (...args): CellProps => {
           const props: CellProps = { ...(header?.(...args) as CellProps | undefined) };
-          props['aria-colindex'] = index + 1;
+          props['aria-colindex'] = String(index + 1);
           return props;
         };
         column.cellProperties = (...args): CellProps => {
           const props: CellProps = { ...(cell?.(...args) as CellProps | undefined) };
-          props['aria-colindex'] = index + 1;
-          props['aria-rowindex'] = this.rowIndexOf(args[0].type, args[0].rowIndex);
+          props['aria-colindex'] = String(index + 1);
+          props['aria-rowindex'] = String(this.rowIndexOf(args[0].type, args[0].rowIndex));
           return props;
         };
       });
