@@ -398,6 +398,69 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Loc = N'Z' AND Y IS NULL"));
     }
 
+    /// <summary>
+    /// ✎ PERF-6 (аудит calc-perf): PeriodKey у PARTITION BY і <c>cr.PeriodKey = r.PeriodKey</c> у виходах не змінюють жодного
+    /// рядка: та сама вʼюха з колишнім текстом (без PeriodKey) дає рівно ті самі рядки (EXCEPT в обидва боки) — і для
+    /// <c>rpt.cs_&lt;Code&gt;</c>, і для <c>rpt.v_CalcSubjectRow</c>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Період_у_розбитті_й_виходах_не_змінює_рядків_вʼюх()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+
+        var oldCs = "perf6_cs_" + _tag;
+        var oldRow = "perf6_row_" + _tag;
+        try
+        {
+            var cs = await DefinitionAsync("rpt.[" + kit.ViewName.Replace("]", "]]", StringComparison.Ordinal) + "]");
+            Assert.Contains("PARTITION BY b.PeriodKey, b.RowKey", cs, StringComparison.Ordinal);
+            Assert.Contains("cr.PeriodKey = r.PeriodKey AND ", cs, StringComparison.Ordinal);
+            await ExecAsync(Before(cs, "rpt.[" + kit.ViewName.Replace("]", "]]", StringComparison.Ordinal) + "]", oldCs)
+                .Replace("PARTITION BY b.PeriodKey, b.RowKey", "PARTITION BY b.RowKey", StringComparison.Ordinal)
+                .Replace("cr.PeriodKey = r.PeriodKey AND ", string.Empty, StringComparison.Ordinal));
+
+            var row = await DefinitionAsync("rpt.v_CalcSubjectRow");
+            Assert.Contains("PARTITION BY b.CalcSubjectId, b.PeriodKey, b.RowKey", row, StringComparison.Ordinal);
+            await ExecAsync(Before(row, "rpt.v_CalcSubjectRow", oldRow)
+                .Replace("PARTITION BY b.CalcSubjectId, b.PeriodKey, b.RowKey", "PARTITION BY b.CalcSubjectId, b.RowKey", StringComparison.Ordinal));
+
+            var view = "rpt.[" + kit.ViewName.Replace("]", "]]", StringComparison.Ordinal) + "]";
+            Assert.True(await CountAsync($"SELECT COUNT(*) FROM {view}") > 0);
+            Assert.Equal(0, await CountAsync(
+                $"SELECT COUNT(*) FROM ((SELECT * FROM {view} EXCEPT SELECT * FROM rpt.[{oldCs}]) UNION ALL (SELECT * FROM rpt.[{oldCs}] EXCEPT SELECT * FROM {view})) AS d"));
+            Assert.Equal(0, await CountAsync(
+                $"SELECT COUNT(*) FROM ((SELECT * FROM {view} WHERE _PeriodKey = 202602 EXCEPT SELECT * FROM rpt.[{oldCs}] WHERE _PeriodKey = 202602) UNION ALL (SELECT * FROM rpt.[{oldCs}] WHERE _PeriodKey = 202602 EXCEPT SELECT * FROM {view} WHERE _PeriodKey = 202602)) AS d"));
+            var subject = $"CalcSubjectId = {kit.SubjectId}";
+            Assert.True(await CountAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectRow WHERE {subject}") > 0);
+            Assert.Equal(0, await CountAsync(
+                $"SELECT COUNT(*) FROM ((SELECT * FROM rpt.v_CalcSubjectRow WHERE {subject} EXCEPT SELECT * FROM rpt.[{oldRow}] WHERE {subject}) UNION ALL (SELECT * FROM rpt.[{oldRow}] WHERE {subject} EXCEPT SELECT * FROM rpt.v_CalcSubjectRow WHERE {subject})) AS d"));
+        }
+        finally
+        {
+            await ExecAsync($"DROP VIEW IF EXISTS rpt.[{oldCs}]; DROP VIEW IF EXISTS rpt.[{oldRow}];");
+        }
+
+        static string Before(string definition, string name, string replacement)
+        {
+            var at = definition.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+            Assert.True(at >= 0, name);
+            return definition[..at] + "rpt.[" + replacement + "]" + definition[(at + name.Length)..];
+        }
+    }
+
+    private async Task<string> DefinitionAsync(string view)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT OBJECT_DEFINITION(OBJECT_ID(@v))";
+        command.Parameters.AddWithValue("@v", view);
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
+
     // ── помічники ───────────────────────────────────────────────────────────────────────────────────────────────
 
     private async Task ExecAsync(string text)

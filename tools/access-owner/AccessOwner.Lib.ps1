@@ -50,6 +50,44 @@ function Assert-OutFile {
     if (-not (Test-Path -LiteralPath (Split-Path -Parent $OutFile) -PathType Container)) { throw "-OutFile folder does not exist: $(Split-Path -Parent $OutFile)" }
 }
 
+function Protect-SecretFile {
+    <# OPS-8: the password file is created (empty) and its access narrowed BEFORE any password is written; an existing file is
+       narrowed the same way. Windows: a protected ACL (no inheritance from the folder) with only the current user, Administrators
+       and SYSTEM; elsewhere mode 600. Why: the folder of -OutFile is often a shared or profile-wide one, and the inherited ACL
+       let every reader of that folder read the one-time passwords. Throws when the access cannot be narrowed, so no password is
+       ever written into a file that others can read. #>
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { [IO.File]::WriteAllText($Path, '') }
+    if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $acl = New-Object Security.AccessControl.FileSecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in @($me, (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')), (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')))) {
+            $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow')))
+        }
+        # Not Set-Acl: it may try to write the audit part (SACL) too and then fails without SeSecurityPrivilege (seen on
+        # Windows PowerShell 5.1). SetAccessControl writes only the changed part (DACL) and throws on failure.
+        $info = New-Object IO.FileInfo($Path)
+        if ($PSVersionTable.PSEdition -eq 'Desktop') { $info.SetAccessControl($acl) }
+        else { [IO.FileSystemAclExtensions]::SetAccessControl($info, $acl) }
+        $check = Get-Acl -LiteralPath $Path -ErrorAction Stop
+        $allowed = @($me.Value, 'S-1-5-32-544', 'S-1-5-18')
+        $foreign = @($check.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $allowed -notcontains $_.IdentityReference.Value })
+        if (-not $check.AreAccessRulesProtected -or $foreign.Count -gt 0) { throw "-OutFile access could not be limited to the current user: $Path" }
+    }
+    else {
+        & chmod 600 -- $Path
+        if ($LASTEXITCODE -ne 0) { throw "-OutFile access could not be limited to the current user: $Path" }
+    }
+}
+
+function Add-IssuedPassword {
+    <# The only writer of -OutFile: narrows the access of the file first (Protect-SecretFile), then appends "user<TAB>password". #>
+    param([Parameter(Mandatory)][string]$OutFile, [Parameter(Mandatory)][string]$UserName, [Parameter(Mandatory)][string]$Password)
+    Protect-SecretFile -Path $OutFile
+    Add-Content -LiteralPath $OutFile -Value ("{0}`t{1}" -f $UserName, $Password) -Encoding UTF8
+}
+
 function Get-Field {
     param($Row, [string]$Name)
     $p = $Row.PSObject.Properties[$Name]
@@ -174,7 +212,7 @@ function Invoke-AccessPrepare {
             if ($Apply) {
                 $secret = New-AccessPassword
                 # Written before the call: a crash in between leaves a useless line, never a user nobody can sign in as.
-                Add-Content -LiteralPath $OutFile -Value ("{0}`t{1}" -f $u.UserName, $secret) -Encoding UTF8
+                Add-IssuedPassword -OutFile $OutFile -UserName $u.UserName -Password $secret
                 $body = @{ userName = $u.UserName; provider = 'Local'; sid = $null; displayName = $u.DisplayName; initialPassword = $secret; roleCodes = @($u.Roles) }
                 if ($u.Email) { $body.email = $u.Email }
                 $null = Invoke-AccessApi $Api POST '/api/v1/users' $body
@@ -316,7 +354,7 @@ function Connect-IssuedUser {
     if (-not [bool](Invoke-AccessApi $Api GET '/api/v1/me').Json.mustChangePassword) { return '' }
     if (-not $Apply) { return 'mustChange' }
     $next = New-AccessPassword
-    Add-Content -LiteralPath $OutFile -Value ("{0}`t{1}" -f $UserName, $next) -Encoding UTF8
+    Add-IssuedPassword -OutFile $OutFile -UserName $UserName -Password $next
     $null = Invoke-AccessApi $Api POST '/api/v1/auth/change-password' @{ currentPassword = $current; newPassword = $next }
     # The product ends the session with the password: a new sign-in is the proof that the new password works.
     if (-not (& $SignIn $UserName $next)) { return 'refused' }

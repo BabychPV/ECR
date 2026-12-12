@@ -70,7 +70,7 @@ public sealed class ErrorContractTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Ідентифікатор_кореляції_повертається_у_заголовку_відповіді()
+    public async Task Ідентифікатор_кореляції_генерує_сервер_і_повертає_у_заголовку_відповіді()
     {
         using var app = new EcrApiFactory(sql);
         using var client = app.CreateClient();
@@ -80,10 +80,14 @@ public sealed class ErrorContractTests(SqlServerFixture sql)
 
         var response = await client.SendAsync(request);
 
-        // Свій ідентифікатор повертається як є: інакше склеїти журнал клієнта
-        // з нашим неможливо, а саме заради цього він і передається.
+        // ⛔ WEB-6 (аудит 2026-12): ідентифікатор кореляції — СЕРВЕРНИЙ. Значення клієнта лягало в aud.SecurityEvent
+        // і в задачі черги як «наш» ідентифікатор: клієнт міг видати свої запити за чужі (той самий id) чи засмітити
+        // пошук у журналі. Клієнтське значення лишається лише окремим полем логу (ClientCorrelationId).
+        // Мутація: повернути «значення з запиту, якщо є» — тут приїде test-correlation-42.
         Assert.True(response.Headers.TryGetValues(CorrelationIdMiddleware.HeaderName, out var values));
-        Assert.Equal("test-correlation-42", values!.Single());
+        var correlation = values!.Single();
+        Assert.NotEqual("test-correlation-42", correlation);
+        Assert.Matches("^[0-9a-f]{32}$", correlation);
     }
 
     [Fact]

@@ -102,6 +102,35 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ AZ-9 (аудит calc-perf): сховище само відмовляє погодити відкритий період, чий склад змінився після прогону, — у
+    /// транзакції погодження (раніше вирішувала лише служба ДО виклику, і сховище погоджувало будь-який порахований відкритий
+    /// період: <c>Approved</c>). Після перерахунку той самий період погоджується. ⛔ Доказ: прибрати порівняння штампів у
+    /// <c>CalcSubjectStore.ApproveAsync</c> — червоне (повертає <c>Approved</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task Сховище_не_погоджує_період_зі_складом_зміненим_після_прогону()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209706);
+        await SetFactorAsync(f, 3m);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+            Assert.Equal(CalcSubjectApproveOutcome.CompositionStale, await store.ApproveAsync(f.SubjectId, 209706, 7, Now, default));
+            var period = await store.FindPeriodAsync(f.SubjectId, 209706, default);
+            Assert.Equal(CalcSubjectPeriodStatus.Open, period!.Status);
+        }
+
+        await RunAsync(f, 209706);
+        await ApproveAsync(f, 209706);
+    }
+
+    /// <summary>
     /// ✎ огляд #1100 №1: періоди, пораховані до штампів (<c>CompositionStamp = NULL</c>), після викатки — не «склад змінено»:
     /// прохід не ставить відкритий на перерахунок і не позначає погоджений, а ставить обом вихідний штамп; наступна правка
     /// складу вже видна. ⛔ Доказ: прибрати гілку <c>CompositionStamp is null</c> у проході — червоне.
@@ -207,6 +236,67 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         Assert.Single(await store.ReadExportAsync(209706, a.SubjectId, 1, default));
     }
 
+    /// <summary>
+    /// ✎ PERF-5 (аудит calc-perf): в області проходу (<c>ShareRegistryTokens</c>) агрегат токенів значень довідників читається
+    /// ОДИН раз на кілька суб'єктів (до правки — раз на кожен: 2 на двох), а штампи — ті самі, що без області.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Прохід_читає_токени_довідників_раз_а_штампи_ті_самі()
+    {
+        var a = await ArrangeAsync(factor: 2m);
+        var b = await ArrangeAsync(factor: 1m);
+        a.Source.Rows = [Row("EF1", 10m)];
+        b.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(a, 209707);
+        await RunAsync(b, 209707);
+
+        var counter = new TokenQueryCounter();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        var plainA = await store.CompositionStampsAsync(a.SubjectId, [209707], default);
+        var plainB = await store.CompositionStampsAsync(b.SubjectId, [209707], default);
+        Assert.Equal(2, counter.Count);
+
+        IReadOnlyDictionary<int, string> sharedA, sharedB;
+        using (store.ShareRegistryTokens())
+        {
+            sharedA = await store.CompositionStampsAsync(a.SubjectId, [209707], default);
+            sharedB = await store.CompositionStampsAsync(b.SubjectId, [209707], default);
+        }
+
+        Assert.Equal(3, counter.Count);
+        Assert.Equal(plainA[209707], sharedA[209707]);
+        Assert.Equal(plainB[209707], sharedB[209707]);
+
+        // Після області — знову свіжі токени на кожен виклик.
+        _ = await store.CompositionStampsAsync(a.SubjectId, [209707], default);
+        Assert.Equal(4, counter.Count);
+    }
+
+    /// <summary>Лічильник запитів-агрегатів токенів значень довідників.</summary>
+    private sealed class TokenQueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM dic.RegistryValue x", StringComparison.Ordinal)
+                && command.CommandText.Contains("GROUP BY e.RegistryDefId", StringComparison.Ordinal))
+            {
+                Count++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     // ─── Допоміжне ────────────────────────────────────────────────────────────
 
     private sealed record Fixture(
@@ -291,6 +381,21 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
+            .ReturnsForAnyArgs(call =>
+            {
+                var request = (CalcSubjectRunRequest)call.ArgAt<object?>(1)!;
+                Assert.Equal(CalcSubjectService.TargetKey(request.SubjectId, request.PeriodKey), call.ArgAt<string>(0));
+
+                // Прохід бачить усі суб'єкти спільної тестової бази — беремо лише свій.
+                if (request.SubjectId == f.SubjectId)
+                {
+                    queued.Add(request);
+                }
+
+                return "job-" + request.PeriodKey;
+            });
+        // ✎ PERF-1: потік ставиться маркером лейна recalc — той самий облік.
+        jobs.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default)
             .ReturnsForAnyArgs(call =>
             {
                 var request = (CalcSubjectRunRequest)call.ArgAt<object?>(1)!;

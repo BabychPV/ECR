@@ -65,7 +65,7 @@ function mockFetch(): void {
       if (url.includes('/api/v1/documents/1/submit') && init?.method === 'POST') {
         return json(
           {
-            type: 'https://ecr.ncoc.kz/errors/ECR-SUB-4221',
+            type: 'https://ecr.example.com/errors/ECR-SUB-4221',
             title: GenericTitle,
             status: 422,
             detail: catalogText(CascadeKey),

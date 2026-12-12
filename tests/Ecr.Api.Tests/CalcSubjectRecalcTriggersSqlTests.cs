@@ -529,6 +529,18 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
 
                 return "job-" + request.PeriodKey;
             });
+        // ✎ PERF-1: потік ставиться маркером лейна recalc — той самий облік.
+        jobs.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default)
+            .ReturnsForAnyArgs(call =>
+            {
+                var request = (CalcSubjectRunRequest)call.ArgAt<object?>(1)!;
+                if (request.SubjectId == f.SubjectId)
+                {
+                    queued.Add(request);
+                }
+
+                return "job-" + request.PeriodKey;
+            });
 
         await using var provider = Provider(f, jobs);
         await using var scope = provider.CreateAsyncScope();
@@ -547,7 +559,8 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     private static async Task ApproveAsync(Fixture f, int periodKey)
     {
         await using var db = f.Builder.CreateContext();
-        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        // ✎ AZ-9: сховище звіряє штамп складу в транзакції погодження — з тими самими документами-джерелами, що й прогін.
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), f.Documents);
         Assert.Equal(CalcSubjectApproveOutcome.Approved, await store.ApproveAsync(f.SubjectId, periodKey, 7, Now, default));
     }
 

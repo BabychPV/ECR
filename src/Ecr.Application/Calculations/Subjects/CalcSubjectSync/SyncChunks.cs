@@ -32,39 +32,11 @@ public static class SyncChunks
         ArgumentNullException.ThrowIfNull(intervals);
         ArgumentNullException.ThrowIfNull(projects);
 
-        var chunks = new List<SyncInterval>();
-        foreach (var interval in intervals.OrderBy(i => i.FromUtc))
-        {
-            var end = interval.ToUtc < clampUtc ? interval.ToUtc : clampUtc;
-            var zone = ZoneOf(interval, projects);
-            var from = interval.FromUtc;
-            while (from < end)
-            {
-                var next = NextMonthStartUtc(from, zone);
-                var to = next < end ? next : end;
-                chunks.Add(new SyncInterval(from, to));
-                from = to;
-            }
-        }
-
-        return chunks;
-    }
-
-    /// <summary>Початок наступного місяця місцевого часу поясу (UTC), строго після <paramref name="fromUtc"/>.</summary>
-    /// <param name="fromUtc">Момент UTC.</param>
-    /// <param name="zone">Пояс.</param>
-    public static DateTime NextMonthStartUtc(DateTime fromUtc, TimeZoneInfo zone)
-    {
-        ArgumentNullException.ThrowIfNull(zone);
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc), zone);
-        var first = new DateTime(local.Year, local.Month, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMonths(1);
-        while (zone.IsInvalidTime(first))
-        {
-            // Північ, якої немає (перехід на літній час опівночі), — перша наявна година.
-            first = first.AddHours(1);
-        }
-
-        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeToUtc(first, zone), DateTimeKind.Utc);
+        return [.. intervals
+            .OrderBy(i => i.FromUtc)
+            .SelectMany(i => SyncRange.Months(i, ZoneOf(i, projects)))
+            .Where(c => c.FromUtc < clampUtc)
+            .Select(c => c.ToUtc <= clampUtc ? c : new SyncInterval(c.FromUtc, clampUtc))];
     }
 
     private static TimeZoneInfo ZoneOf(SyncInterval interval, IReadOnlyList<CalcSubjectProjectLink> projects)

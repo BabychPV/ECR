@@ -341,6 +341,7 @@ public static class LoginRateLimiting
         services.AddSingleton<DocumentRecalculateQuota>(); // межа перерахунку документа: власний лічильник із поверненням при відмові
         services.AddSingleton<DocumentValidateBudget>(); // огляд #1078 (2): спільний лічильник validate/revalidate
         services.AddSingleton<ImportPreviewGate>(); // AN-123: межа розборів перегляду імпорту — у дії, після прив'язки тіла
+        services.AddSingleton<LoginFailureThrottle>(); // WEB-1: межа невдалих входів на пару «ім'я + адреса» — у дії входу
 
         services.AddRateLimiter(options =>
         {
@@ -563,6 +564,26 @@ public static class LoginRateLimiting
     }
 
     /// <summary>
+    /// Відповідь 429 межі невдалих входів пари «ім'я + адреса» (<see cref="LoginFailureThrottle"/>, WEB-1).
+    /// </summary>
+    /// <param name="context">Запит входу.</param>
+    /// <param name="retryAfter">Коли пара знову отримає спроби.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⛔ Байт у байт та сама форма, що й відмова межі частоти за адресою (код, ключ, подробиця, <c>Retry-After</c>):
+    /// для клієнта це один стан — «з цієї адреси забагато спроб, зачекайте», — і жодним словом не про обліковку,
+    /// бо межа діє однаково і на ім'я, якого немає.
+    /// </remarks>
+    internal static async Task WriteTooManyLoginFailuresAsync(HttpContext context, TimeSpan retryAfter, CancellationToken ct)
+    {
+        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            .ToString(CultureInfo.InvariantCulture);
+
+        await WriteProblemAsync(context, RejectionCode, RejectionDetailKey, RejectionDetail, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Пише <c>problem+json</c> тієї самої форми, що й решта відмов.
     /// </summary>
     /// <remarks>
@@ -594,7 +615,7 @@ public static class LoginRateLimiting
             Title = await ResolveAsync(
                 context, UiStringResolver.ErrorKeyPrefix + code, code).ConfigureAwait(false),
             Detail = await ResolveAsync(context, detailKey, detailFallback).ConfigureAwait(false),
-            Type = $"https://ecr.ncoc.kz/errors/{code}",
+            Type = $"https://ecr.example.com/errors/{code}",
             Instance = context.Request.Path,
             ErrorCode = code,
             CorrelationId = correlationId,

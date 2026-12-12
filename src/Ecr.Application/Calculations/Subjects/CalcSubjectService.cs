@@ -111,9 +111,8 @@ public sealed class CalcSubjectService(
             throw RunCalcSubjectHandler.Approved(subject, periodKey);
         }
 
-        return await jobs
-            .EnqueueCoalescedAsync<ICalcSubjectRunJob>(
-                TargetKey(subjectId, periodKey), new CalcSubjectRunRequest(subjectId, periodKey, profile.UserId), ct, profile.UserId)
+        return await CalcSubjectRuns
+            .EnqueueAsync(jobs, subjectId, subject.SourceEntityId is not null, periodKey, profile.UserId, ct)
             .ConfigureAwait(false);
     }
 
@@ -140,24 +139,22 @@ public sealed class CalcSubjectService(
                 });
         }
 
-        var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
-        if (await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false) is { Status: CalcSubjectPeriodStatus.Open } open
-            && IsStale(open, stamp))
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MethodologyConflict,
-                $"Склад газу періоду {periodKey} розрахунку {subject.Code} змінився після прогону: спершу перерахунок, потім погодження.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = CompositionStaleKey,
-                    ["code"] = subject.Code,
-                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
-                });
-        }
-
+        // ✎ AZ-9 (аудит calc-perf): «склад змінився після прогону» перевіряє сховище В транзакції погодження, під блокуванням
+        // рядка періоду. Перевірка тут, до виклику, лишала вікно: прогін чи правка складу між нею й погодженням давали
+        // погоджені числа на старому складі.
         var outcome = await store.ApproveAsync(subjectId, periodKey, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         switch (outcome)
         {
+            case CalcSubjectApproveOutcome.CompositionStale:
+                throw new BusinessRuleException(
+                    ErrorCodes.MethodologyConflict,
+                    $"Склад газу періоду {periodKey} розрахунку {subject.Code} змінився після прогону: спершу перерахунок, потім погодження.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = CompositionStaleKey,
+                        ["code"] = subject.Code,
+                        ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    });
             case CalcSubjectApproveOutcome.AlreadyApproved:
                 throw RunCalcSubjectHandler.Approved(subject, periodKey);
             case CalcSubjectApproveOutcome.NotCalculated:
@@ -174,6 +171,7 @@ public sealed class CalcSubjectService(
 
         var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
+        var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }
 
@@ -200,8 +198,47 @@ public sealed class CalcSubjectService(
            && CalcSubjectInputStamp.Compare(p.CompositionStamp, currentStamp) == CalcSubjectStampVerdict.Stale;
 }
 
-/// <summary>Маркер задачі прогону суб'єкта розрахунку.</summary>
+/// <summary>Маркер задачі прогону суб'єкта розрахунку, що читає джерело напряму (суб'єкт без потоку, лейн <c>default</c> Api).</summary>
 public interface ICalcSubjectRunJob : IBackgroundJob;
+
+/// <summary>
+/// ✎ PERF-1 (аудит calc-perf): маркер задачі прогону ПОТОКУ — рахує збережені рядки (<c>calc.CalcSubjectSourceRow</c>), до
+/// джерела не звертається. Лейн <c>recalc</c> (<c>JobLaneMap</c>): під глобальною стелею важких перерахунків (<c>D-564c</c>) і,
+/// за <c>Executor = Worker</c>, у пулі <c>EcrWorker</c> з межею пам'яті процесу, а не в процесі, що обслуговує HTTP.
+/// </summary>
+/// <remarks>
+/// ⛔ Чому окремий маркер, а не <see cref="ICalcSubjectRunJob"/> у лейні <c>recalc</c>: суб'єкт без потоку читає PI/SQL
+/// адаптером, а адаптерів джерел у дочірньому процесі воркера немає (їх реєструє лише <c>Program.cs</c> Api) — його прогін
+/// там упав би «немає адаптера». Лейн — за типом задачі, тож тип обирає постановка (<see cref="CalcSubjectRuns"/>).
+/// ⚠ Повне ім'я — код задачі (<c>itg.JobProgress.JobCode</c>, nvarchar(64)): 62 символи.
+/// </remarks>
+public interface ICalcSubjectStreamRunJob : IBackgroundJob;
+
+/// <summary>✎ PERF-1: постановка прогону суб'єкта × періоду задачею того типу, що відповідає суб'єкту.</summary>
+public static class CalcSubjectRuns
+{
+    /// <summary>
+    /// Ставить прогін зі злиттям за ціллю (<see cref="CalcSubjectService.TargetKey"/>): потік — <see cref="ICalcSubjectStreamRunJob"/>,
+    /// решта — <see cref="ICalcSubjectRunJob"/>.
+    /// </summary>
+    /// <param name="jobs">Планувальник.</param>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="isStream">Суб'єкт — потік (<see cref="CalcSubjectInfo.SourceEntityId"/> задано).</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="userId">Хто запустив; <c>null</c> — система.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Id задачі.</returns>
+    public static Task<string> EnqueueAsync(
+        IBackgroundJobScheduler jobs, int subjectId, bool isStream, int periodKey, int? userId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(jobs);
+        var target = CalcSubjectService.TargetKey(subjectId, periodKey);
+        var request = new CalcSubjectRunRequest(subjectId, periodKey, userId);
+        return isStream
+            ? jobs.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(target, request, ct, userId)
+            : jobs.EnqueueCoalescedAsync<ICalcSubjectRunJob>(target, request, ct, userId);
+    }
+}
 
 /// <summary>Завдання задачі прогону.</summary>
 /// <param name="SubjectId">Суб'єкт.</param>
