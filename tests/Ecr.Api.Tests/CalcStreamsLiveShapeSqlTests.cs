@@ -305,8 +305,9 @@ public sealed partial class CalcStreamsLiveShapeSqlTests(SqlServerFixture sql)
         Assert.Equal(8, streams.Count);
         Assert.All(streams, stream =>
         {
-            var verdict = SourceQuerySplit.Analyze(stream.GetProperty("query").GetString(), stream.GetProperty("rangeColumn").GetString());
-            Assert.True(verdict.IsSplittable, stream.GetProperty("code").GetString() + ": " + verdict.Reason);
+            Assert.True(
+                SyncQueryBounds.IsMonthSplittable(stream.GetProperty("query").GetString(), stream.GetProperty("rangeColumn").GetString()),
+                stream.GetProperty("code").GetString());
         });
     }
 

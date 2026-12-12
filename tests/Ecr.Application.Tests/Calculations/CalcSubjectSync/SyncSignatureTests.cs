@@ -158,7 +158,7 @@ public sealed class SyncSignatureTests
 
         var whole = StreamQueryMode.Of(Query.Replace("StartTime < @PeriodEnd", "EndTime < @PeriodEnd", StringComparison.Ordinal), "StartTime", null, overridden: false);
         Assert.False(whole.Splittable);
-        Assert.StartsWith(StreamQueryMode.WholeNote + " (no single", Assert.Single(whole.Notes()), StringComparison.Ordinal);
+        Assert.Equal([StreamQueryMode.WholeNote + " (" + StreamQueryMode.UnsafeReason + ")"], whole.Notes());
 
         var overridden = StreamQueryMode.Of(Query, "StartTime", "Modified", overridden: true);
         Assert.False(overridden.Splittable);

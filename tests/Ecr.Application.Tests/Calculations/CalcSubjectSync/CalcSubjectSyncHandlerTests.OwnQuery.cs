@@ -178,7 +178,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Empty(written.DeleteKeys);
         Assert.Equal(1, written.SkippedDeletes);
         Assert.False(written.Reconciled);
-        var reason = SourceQuerySplit.Analyze(WholeQuery, "StartTime").Reason!;
+        var reason = StreamQueryMode.UnsafeReason;
         Assert.Contains(CalcSubjectSyncHandler.CapWarning(reason), written.Message, StringComparison.Ordinal);
         Assert.Contains("deletions are skipped", written.Message, StringComparison.Ordinal);
         Assert.Contains(SyncPlan.SourceTruncatedReason, written.Message, StringComparison.Ordinal);
@@ -201,7 +201,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => handler.SyncAsync(SubjectId, null, default));
 
         Assert.Equal(CalcSubjectSyncHandler.DeltaTruncatedKey, error.Details!["messageKey"]);
-        Assert.Contains("не помісячно (no single top-level condition", recorded, StringComparison.Ordinal);
+        Assert.Contains("не помісячно (" + StreamQueryMode.UnsafeReason, recorded, StringComparison.Ordinal);
         await store.DidNotReceiveWithAnyArgs().CommitSyncAsync(default!, default);
     }
 

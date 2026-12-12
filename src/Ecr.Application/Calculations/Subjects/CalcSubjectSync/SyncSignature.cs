@@ -9,20 +9,24 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 
 /// <summary>
 /// ✎ integ-pi-sync-own-query: як синк читає запит потоку — власний запит чи типовий, перевизначення сервера, чи ділиться на
-/// місяці (<see cref="SourceQuerySplit"/>) і чи фільтрує за <c>@Modified</c>. Рахується з конфігурації щоразу (чиста функція
+/// місяці (<see cref="SyncQueryBounds"/> — єдиний аналізатор) і чи фільтрує за <c>@Modified</c>. Рахується з конфігурації щоразу (чиста функція
 /// тексту запиту й колонок — окремого збереженого поля немає), тож видно одразу після збереження потоку.
 /// </summary>
 /// <param name="OwnQuery">Власний запит потоку; <c>null</c> — типовий запит вʼюхи.</param>
 /// <param name="RangeColumn">Колонка діапазону (потоку або типова адаптера).</param>
 /// <param name="Overridden">Запит перевизначено налаштуваннями сервера (<c>Sql:CalcSubject:&lt;код&gt;</c>).</param>
-/// <param name="Split">Висновок аналізатора для власного запиту; для типового — «ділиться».</param>
+/// <param name="MonthSafe">Запит ділиться на місяці без втрат: типовий запит або власний безпечної форми (<see cref="SyncQueryBounds.IsMonthSplittable"/>).</param>
 /// <param name="FiltersByModified">Читання з водяним знаком повертає лише змінені рядки (типовий запит з колонкою зміни, власний — з <c>@Modified</c>; перевизначений — невідомо, вважається «так»).</param>
 /// <param name="MissingModifiedFilter">Власний запит без <c>@Modified</c> при заданій колонці зміни — попередження.</param>
 public sealed record StreamQueryMode(
-    string? OwnQuery, string RangeColumn, bool Overridden, QuerySplitVerdict Split, bool FiltersByModified, bool MissingModifiedFilter)
+    string? OwnQuery, string RangeColumn, bool Overridden, bool MonthSafe, bool FiltersByModified, bool MissingModifiedFilter)
 {
     /// <summary>Причина «не ділиться» для перевизначеного запиту.</summary>
     public const string OverriddenReason = "overridden by server settings";
+
+    /// <summary>Причина «не ділиться» для власного запиту небезпечної форми.</summary>
+    public const string UnsafeReason =
+        "each UNION branch needs exactly \"<range column> >= @PeriodStart AND <range column> < @PeriodEnd\" among its top-level WHERE conditions";
 
     /// <summary>Стан потоку: власний запит читається помісячно.</summary>
     public const string MonthlyNote = "source query is read month by month";
@@ -35,10 +39,10 @@ public sealed record StreamQueryMode(
         "warning: the source query has no @Modified filter although the stream has a modified column - every sync reads all rows of the range";
 
     /// <summary>Синк читає джерело помісячно: типовий запит або ділимий власний, без перевизначення.</summary>
-    public bool Splittable => !Overridden && Split.IsSplittable;
+    public bool Splittable => !Overridden && MonthSafe;
 
     /// <summary>Чому запит не читається помісячно; <c>null</c> — читається.</summary>
-    public string? NotSplittableReason => Overridden ? OverriddenReason : Split.Reason;
+    public string? NotSplittableReason => Overridden ? OverriddenReason : MonthSafe ? null : UnsafeReason;
 
     /// <summary>Режим читання з конфігурації потоку.</summary>
     /// <param name="sourceQuery">Збережений запит потоку (порожній — типовий запит вʼюхи).</param>
@@ -56,7 +60,7 @@ public sealed record StreamQueryMode(
             own,
             rangeColumn,
             overridden,
-            own is null ? QuerySplitVerdict.Yes : SourceQuerySplit.Analyze(own, rangeColumn),
+            own is null || SyncQueryBounds.IsMonthSplittable(own, rangeColumn),
             overridden || (own is null ? withColumn : hasModified),
             own is not null && !overridden && withColumn && !hasModified);
     }

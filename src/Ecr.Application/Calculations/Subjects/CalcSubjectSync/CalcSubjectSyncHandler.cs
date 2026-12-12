@@ -215,11 +215,14 @@ public sealed partial class CalcSubjectSyncHandler(
         var ownQuery = mode.OwnQuery;
 
         // ✎ PERF-3 / integ-pi-sync-chunked: типовий запит (межі — та сама колонка часу, «>= початок AND < кінець») ділиться на
-        // місяці без втрат: кожна подія потрапляє рівно в один шматок.
-        // ✎ integ-pi-sync-own-query: власний запит — теж, коли аналізатор (SourceQuerySplit) бачить у КОЖНІЙ гілці ту саму
-        // пару меж на колонці діапазону. Перевизначення сервера й запит, якого аналізатор не розпізнав (умова на кшталт
-        // «StartTime >= @PeriodStart AND EndTime < @PeriodEnd» загубила б події на межі шматків, і звірка видалила б їх), —
-        // читаються цілими інтервалами проєктів, як раніше.
+        // місяці без втрат: кожна подія потрапляє рівно в один шматок. Власний запит і перевизначення сервера — ні: умова на
+        // кшталт «StartTime >= @PeriodStart AND EndTime < @PeriodEnd» загубила б події на межі шматків, і звірка видалила б їх —
+        // такий потік читається цілими інтервалами, як раніше.
+        // ✎ integ-pi-sync-own-query-months (live b66: UNION 4 вʼюх одним запитом на 2 роки — 7 важких запитів PIFD, тайм-аут
+        // 300 с): власний запит, чиї межі — лише «<колонка діапазону> >= @PeriodStart AND … < @PeriodEnd» у кожній гілці
+        // (SyncQueryBounds), ділиться так само. Перевизначення сервера — ні: його текст тут невідомий.
+        // ✎ integ-pi-sync-own-query: те саме рішення (SyncQueryBounds + перевизначення) — у StreamQueryMode: ним користується і стан
+        // потоку (CalcSubjectStreamService), тож адміністратор бачить той самий режим читання, яким іде синк.
         var splittable = mode.Splittable;
 
         // ✎ integ-pi-sync-chunked: незавершений помісячний синк того ж діапазону продовжується з першого незаписаного шматка
@@ -255,15 +258,14 @@ public sealed partial class CalcSubjectSyncHandler(
         // можна лише здешевити, не рідше й не частково. ✎ integ-pi-sync-chunked: помісячно (і після «зараз»), кожен місяць — під
         // тайм-аутом шматка; продовжений синк теж звіряє весь період. Хоч один місяць обрізаний стелею — інтервал «обрізаний», і
         // його видалення пропускаються (SyncPlan.ReconcileIntervals): неповний перелік ID ніколи не стає видаленнями.
-        // ✎ integ-pi-sync-own-query: повні рядки з читань звірки (коли проєкції ID немає) тримаються для дельти того самого
-        // шматка — у межах стелі рядків (FullReadBudget), решта перечитується. Місяць, спільний для інтервалів кількох проєктів
-        // (хвости сусідніх років перекриваються), читається один раз.
+        // ✎ integ-pi-sync-own-query: повне читання інтервалу НЕДІЛИМОГО запиту тримається для дельти того самого інтервалу —
+        // у межах стелі рядків (FullReadBudget), решта перечитується.
         var fullReads = new Dictionary<SyncInterval, ExternalTable>();
         var keptRows = 0;
         var idReads = new List<IntervalIds>();
         var monthIds = new List<(SyncInterval Month, HashSet<string> Ids, bool Truncated)>();
-        var monthReads = new Dictionary<SyncInterval, (HashSet<string> Ids, bool Truncated)>();
         var projectIntervals = ProjectIntervals(config.Projects);
+        var monthReads = new Dictionary<SyncInterval, (HashSet<string> Ids, bool Truncated)>();
         var cappedInterval = false;
         var reads = 0;
         foreach (var (interval, zone) in projectIntervals)
@@ -276,24 +278,34 @@ public sealed partial class CalcSubjectSyncHandler(
                 truncated = false;
                 foreach (var month in SyncRange.Months(interval, zone))
                 {
-                    if (!monthReads.TryGetValue(month, out var known))
+                    // ✎ integ-pi-sync-own-query: місяць, спільний для інтервалів кількох проєктів (хвости сусідніх років
+                    // перекриваються), читається один раз — його ID і ознака обрізання служать обом інтервалам.
+                    if (monthReads.TryGetValue(month, out var known))
                     {
-                        await PauseAsync(reads++, ct).ConfigureAwait(false);
-                        var part = await ReadChunkAsync(table, subject, queryKey, idQuery ?? fullQuery, month, NoWatermark, ct).ConfigureAwait(false);
-                        known = (EventIds(part, stream.EventIdColumn, subject.Code), part.Truncated);
-                        monthReads[month] = known;
-                        // ✎ огляд fb14c5c18 LOW: ID у тій самій формі, що в нас (обрізаний до довжини колонки), — інакше задовгий ID
-                        // ніколи не «наш» і щосинку тягнув би повне читання свого місяця.
-                        monthIds.Add((month, [.. known.Ids.Select(id => Trim(id, CalcSubjectSourceRow.MaxEventIdLength))], part.Truncated));
-                        if (idQuery is null && keptRows + part.Rows.Count <= FullReadBudget)
-                        {
-                            fullReads[month] = part;
-                            keptRows += part.Rows.Count;
-                        }
+                        ids.UnionWith(known.Ids);
+                        truncated |= known.Truncated;
+                        continue;
                     }
 
-                    ids.UnionWith(known.Ids);
-                    truncated |= known.Truncated;
+                    await PauseAsync(reads++, ct).ConfigureAwait(false);
+                    var part = await ReadChunkAsync(table, subject, queryKey, idQuery ?? fullQuery, month, NoWatermark, ct).ConfigureAwait(false);
+                    var partIds = EventIds(part, stream.EventIdColumn, subject.Code);
+                    monthReads[month] = (partIds, part.Truncated);
+                    ids.UnionWith(partIds);
+                    // ✎ огляд fb14c5c18 LOW: ID у тій самій формі, що в нас (обрізаний до довжини колонки), — інакше задовгий ID
+                    // ніколи не «наш» і щосинку тягнув би повне читання свого місяця.
+                    monthIds.Add((month, [.. partIds.Select(id => Trim(id, CalcSubjectSourceRow.MaxEventIdLength))], part.Truncated));
+                    truncated |= part.Truncated;
+
+                    // ✎ integ-pi-sync-own-query-months: без проєкції ID (власний запит) і без водяного знаку місяць звірки — це
+                    // рівно читання дельти того ж місяця: дельта бере його, а не читає джерело вдруге.
+                    // ✎ integ-pi-sync-own-query: те саме — коли знак є, а власний запит за @Modified не фільтрує (deltaFiltered):
+                    // читання зі знаком повертає ті самі рядки. У межах стелі рядків (FullReadBudget), решта перечитується.
+                    if (idQuery is null && !deltaFiltered && keptRows + part.Rows.Count <= FullReadBudget)
+                    {
+                        fullReads[month] = part;
+                        keptRows += part.Rows.Count;
+                    }
                 }
             }
             else
@@ -374,11 +386,9 @@ public sealed partial class CalcSubjectSyncHandler(
                         movedOut.AddRange(here.Where(h => !chunkIds.Contains(h.EventId) && sourceIds.Contains(h.EventId)));
                     }
 
-                    // ✎ integ-pi-sync-own-query: читання звірки цього ж місяця — ті самі рядки (повний запит без знаку), коли
-                    // дельта не вужча за нього; друге читання джерела не потрібне.
-                    if ((newOnly || !deltaFiltered) && fullReads.Remove(chunk, out var kept))
+                    if (!deltaFiltered && fullReads.Remove(chunk, out var month))
                     {
-                        result = kept;
+                        result = month;
                     }
                     else
                     {
@@ -528,8 +538,36 @@ public sealed partial class CalcSubjectSyncHandler(
     /// ✎ integ-pi-sync-chunked: читання одного шматка з власним тайм-аутом (<see cref="CalcSubjectSyncOptions.ChunkTimeout"/>) —
     /// на всі спроби адаптера разом. Скасування доходить до команди джерела; читання, що на нього не відповіло, покидається.
     /// </summary>
-    /// <exception cref="EcrException">Шматок не прочитано вчасно (<see cref="ErrorCodes.SourceUnavailable"/>).</exception>
+    /// <remarks>
+    /// ✎ integ-pi-sync-own-query-months: шматок, що не вклався в тайм-аут, повторюється РІВНО один раз; другий тайм-аут —
+    /// <see cref="SourceReadTimeoutException"/>, і фонова задача синку цілим потоком не повторюється (скасоване читання AF
+    /// дочитує саме — live b66 — і повтори накопичували б запити на сервері AF).
+    /// </remarks>
+    /// <exception cref="SourceReadTimeoutException">Шматок не прочитано вчасно і після повтору (<see cref="ErrorCodes.SourceUnavailable"/>).</exception>
     private async Task<ExternalTable> ReadChunkAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval chunk, DateTime? modified,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await ReadChunkOnceAsync(table, subject, queryKey, query, chunk, modified, ct).ConfigureAwait(false);
+        }
+        catch (SourceReadTimeoutException) when (!ct.IsCancellationRequested)
+        {
+            if (logger is not null)
+            {
+                LogChunkRetry(logger, subject.Code, chunk.FromUtc, chunk.ToUtc);
+            }
+
+            return await ReadChunkOnceAsync(table, subject, queryKey, query, chunk, modified, ct).ConfigureAwait(false);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Потік {Code}: шматок {FromUtc:o}..{ToUtc:o} не прочитано вчасно — один повтор.")]
+    private static partial void LogChunkRetry(ILogger logger, string code, DateTime fromUtc, DateTime toUtc);
+
+    /// <summary>Одна спроба читання шматка під тайм-аутом шматка.</summary>
+    private async Task<ExternalTable> ReadChunkOnceAsync(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval chunk, DateTime? modified,
         CancellationToken ct)
     {
@@ -557,7 +595,7 @@ public sealed partial class CalcSubjectSyncHandler(
                 TaskScheduler.Default);
 
             // Власний виняток продукту (SafeErrorText показує його текст): у тексті лише код потоку й межі шматка.
-            throw new EcrException(
+            throw new SourceReadTimeoutException(
                 ErrorCodes.SourceUnavailable,
                 string.Create(
                     CultureInfo.InvariantCulture,

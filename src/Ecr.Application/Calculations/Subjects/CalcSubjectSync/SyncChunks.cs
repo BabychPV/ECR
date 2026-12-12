@@ -135,8 +135,12 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// <summary>Ключ паузи між шматками, мілісекунд.</summary>
     public const string ChunkPauseMillisecondsKey = "PiSqlClient:SyncChunkPauseMilliseconds";
 
-    /// <summary>Типовий тайм-аут шматка — 120 с (місяць подій; повний діапазон років одним запитом не вміщався у 15 хв).</summary>
-    public const int DefaultChunkTimeoutSeconds = 120;
+    /// <summary>
+    /// Типовий тайм-аут шматка — 300 с (місяць подій; повний діапазон років одним запитом не вміщався у 15 хв).
+    /// ✎ integ-pi-sync-own-query-months: було 120 с; live 12.12 — одна вʼюха подій ≈ 40 с на місяць, а власний запит тіньових
+    /// потоків — UNION чотирьох вʼюх (≈ 160 с); 300 с = типовий тайм-аут читання подій адаптера (<c>PiSqlClient:EventQueryTimeoutSeconds</c>).
+    /// </summary>
+    public const int DefaultChunkTimeoutSeconds = 300;
 
     /// <summary>✎ огляд #1139 LOW: найдовший тайм-аут шматка — година (більше означало б «без межі» для одного місяця).</summary>
     public const int MaxChunkTimeoutSeconds = 3600;

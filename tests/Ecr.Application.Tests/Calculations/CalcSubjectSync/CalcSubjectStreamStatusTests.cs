@@ -91,7 +91,7 @@ public sealed class CalcSubjectStreamStatusTests
     [InlineData(null, null)]
     [InlineData(Query + " AND Modified >= @Modified", StreamQueryMode.MonthlyNote)]
     [InlineData("SELECT TOP 10 ID AS EFID, StartTime, Modified FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Modified >= @Modified",
-        StreamQueryMode.WholeNote + " (uses TOP)")]
+        StreamQueryMode.WholeNote + " (" + StreamQueryMode.UnsafeReason + ")")]
     public async Task Ділимість_запиту_в_стані_потоку(string? query, string? expected)
     {
         var (service, _, _) = Create(query);
