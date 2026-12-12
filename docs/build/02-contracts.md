@@ -5604,7 +5604,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
 | `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
 | `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
-| `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
+| `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` і `Calculation.ManageSourceBinding` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
