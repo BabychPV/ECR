@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { SourceReadError } from './SourceReadError';
 import { dryRunPiSource, type PiDryRun } from '../piWizardApi';
 import { prepareEntity, type EntityInput, type SaveProgress } from './wizardSave';
 
@@ -74,7 +74,7 @@ export function TestReadPanel({
           {t('piWizard.testReadRange', { from: range.fromMonth, to: range.toMonth })}
         </Text>
       </Group>
-      {read.error !== null && <ErrorAlert error={read.error} />}
+      {read.error !== null && <SourceReadError error={read.error} onRetry={() => read.mutate()} />}
       {read.data !== undefined && <DryRunTable result={read.data} />}
       {read.data === undefined && read.error === null && (
         <Text size="xs" c="dimmed">

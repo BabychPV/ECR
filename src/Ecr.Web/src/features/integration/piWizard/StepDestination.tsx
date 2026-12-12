@@ -93,6 +93,7 @@ export function StepDestination({
   state,
   onState,
   lockedStream,
+  canLinkStream,
 }: {
   readonly dataSourceCode: string;
   readonly columns: readonly WizardColumn[];
@@ -100,6 +101,8 @@ export function StepDestination({
   readonly onState: (state: DestinationState) => void;
   /** «Add input from PI» зі сторінки потоку: варіант A з цим потоком, інші — недоступні. */
   readonly lockedStream: number | null;
+  /** Вхід потоку — запис потоку (SRC-4): `Integration.Manage` і `Calculation.ManageSourceBinding`; без них A недоступний. */
+  readonly canLinkStream: boolean;
 }): JSX.Element {
   const cards: readonly { kind: Destination; title: string; hint: string }[] = [
     { kind: 'Calc', title: t('piWizard.destCalc'), hint: t('piWizard.destCalcHint') },
@@ -112,7 +115,8 @@ export function StepDestination({
       <SimpleGrid cols={3} spacing="md">
         {cards.map((card) => {
           const on = state.kind === card.kind;
-          const disabled = lockedStream !== null && card.kind !== 'Calc';
+          const noRight = card.kind === 'Calc' && !canLinkStream;
+          const disabled = (lockedStream !== null && card.kind !== 'Calc') || noRight;
 
           return (
             <UnstyledButton
@@ -137,6 +141,11 @@ export function StepDestination({
               <Text size="xs" c="dimmed">
                 {card.hint}
               </Text>
+              {noRight && (
+                <Text size="xs" c="statusWarning" mt="xs" data-wizard-dest-no-right="">
+                  {t('piWizard.noStreamRight')}
+                </Text>
+              )}
             </UnstyledButton>
           );
         })}

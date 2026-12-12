@@ -30,7 +30,7 @@ import {
   type SourceCatalogItem,
 } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { SourceReadError } from './SourceReadError';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { PreviewTable } from './PreviewTable';
 import { KindBadge } from './KindBadge';
@@ -167,7 +167,7 @@ function CatalogTree({
     retry: false,
   });
 
-  if (catalog.isError) return <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />;
+  if (catalog.isError) return <SourceReadError error={catalog.error} onRetry={() => void catalog.refetch()} />;
   if (catalog.isPending) {
     return (
       <Stack gap="xs" data-wizard-tree-loading="">
@@ -354,7 +354,7 @@ function ViewRows({ dataSourceId, view }: { readonly dataSourceId: number; reado
         {t('piWizard.latestRows')}
       </Title>
       {preview.isError ? (
-        <ErrorAlert error={preview.error} onRetry={() => void preview.refetch()} />
+        <SourceReadError error={preview.error} onRetry={() => void preview.refetch()} />
       ) : preview.isPending ? (
         <Skeleton h={120} data-wizard-preview-loading="" />
       ) : (
@@ -387,7 +387,7 @@ function EventRows({ dataSourceId, template }: { readonly dataSourceId: number; 
         {t('piWizard.latestEvents')}
       </Title>
       {events.isError ? (
-        <ErrorAlert error={events.error} onRetry={() => void events.refetch()} />
+        <SourceReadError error={events.error} onRetry={() => void events.refetch()} />
       ) : events.isPending ? (
         <Skeleton h={120} />
       ) : (
@@ -461,7 +461,7 @@ function SqlPane({
           {t('piWizard.sqlCheck')}
         </Button>
       </Group>
-      {checked !== null && preview.isError && <ErrorAlert error={preview.error} onRetry={() => void preview.refetch()} />}
+      {checked !== null && preview.isError && <SourceReadError error={preview.error} onRetry={() => void preview.refetch()} />}
       {checked !== null && preview.isSuccess && (
         <Stack gap="xs">
           <Badge color="statusSuccess" variant="light" tt="none" style={{ alignSelf: 'flex-start' }} data-wizard-sql-ok="">

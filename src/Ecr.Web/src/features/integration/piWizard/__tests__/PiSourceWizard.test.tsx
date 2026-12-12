@@ -63,6 +63,8 @@ interface Call {
 }
 
 let calls: Call[] = [];
+/** Права сесії; типово — усі потрібні майстру (SRC-4: прив'язка потоку — `Calculation.ManageSourceBinding`). */
+let Permissions: string[] = ['Integration.Manage', 'Calculation.ManageSourceBinding'];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -77,6 +79,9 @@ function stub(): void {
       const method = init?.method ?? 'GET';
       calls.push({ method, path: url.pathname, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
       const p = url.pathname;
+      if (p === '/api/v1/me') {
+        return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: Permissions, simulatedForUserId: null, userId: 1, userName: 't' });
+      }
       if (p.endsWith('/catalog')) return json({ items: Root, nextCursor: null });
       if (p.endsWith('/objects/columns')) return json(Columns);
       if (p.endsWith('/objects/preview')) return json(Preview);
@@ -91,6 +96,7 @@ function stub(): void {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  Permissions = ['Integration.Manage', 'Calculation.ManageSourceBinding'];
 });
 
 async function pickOption(label: RegExp | string, option: RegExp | string): Promise<void> {
@@ -273,5 +279,19 @@ describe('PI wizard — AC-0 людини', () => {
       'POST /api/v1/collection-schedules',
     ]);
     expect(calls.find((call) => call.path === '/api/v1/calc-subjects/9/inputs')?.body).toEqual({ sourceEntityId: 77 });
+  });
+
+  it('без Calculation.ManageSourceBinding: варіант A недоступний з поясненням, типово — довідник', async () => {
+    Permissions = ['Integration.Manage'];
+    stub();
+    renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} onClose={() => undefined} />);
+    fireEvent.click(await found('[data-wizard-item="FlareEventFull_Manual_V"]'));
+    await waitFor(() => expect(next()).toHaveProperty('disabled', false));
+    fireEvent.click(next());
+    await waitFor(() => expect(document.querySelector('[data-wizard-chosen-count="4"]')).not.toBeNull());
+    fireEvent.click(next());
+    await found('[data-wizard-destination="Registry"]');
+    expect(document.querySelector('[data-wizard-dest-card="Calc"]')).toHaveProperty('disabled', true);
+    expect(document.querySelector('[data-wizard-dest-no-right]')).not.toBeNull();
   });
 });

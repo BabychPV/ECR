@@ -1,10 +1,11 @@
-import { useCallback, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SourceEntityStatus } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
+import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Hint } from '@/shared/ui/Hint';
 import { DataSourcesQueryKey } from '../dataSourcesKey';
@@ -48,9 +49,19 @@ export function PiSourceWizard({
   const [step, setStep] = useState(0);
   const [picked, setPickedState] = useState<PickedObject | null>(null);
   const [columns, setColumns] = useState<WizardColumn[] | null>(null);
+  const session = useSession();
+  // SRC-4: вхід потоку — запис потоку; без права прив'язки варіант A недоступний (типово тоді — довідник).
+  const canLinkStream = can(session.data, 'Integration.Manage') && can(session.data, 'Calculation.ManageSourceBinding');
   const [destination, setDestination] = useState<DestinationState>(
     presetStream === null ? EmptyDestination : { ...EmptyDestination, kind: 'Calc', calcSubjectId: presetStream },
   );
+  // Права приходять із сесії: без права прив'язки потоку типовий варіант A змінюється на довідник (B).
+  const sessionLoaded = session.data !== undefined;
+  useEffect(() => {
+    if (sessionLoaded && !canLinkStream && presetStream === null) {
+      setDestination((current) => (current.kind === 'Calc' ? { ...current, kind: 'Registry' } : current));
+    }
+  }, [sessionLoaded, canLinkStream, presetStream]);
   const [schedule, setSchedule] = useState<ScheduleState>(() => defaultSchedule());
   const [progress, setProgress] = useState<SaveProgress>(NoProgress);
   // Колонки змінили після пробного читання — «Create» (чи наступне пробне читання) запише їх знову.
@@ -128,6 +139,7 @@ export function PiSourceWizard({
               state={destination}
               onState={setDestination}
               lockedStream={presetStream}
+              canLinkStream={canLinkStream}
             />
           )}
           {step === 3 && picked !== null && columns !== null && (

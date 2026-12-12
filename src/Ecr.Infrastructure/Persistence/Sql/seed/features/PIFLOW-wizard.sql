@@ -169,7 +169,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.testReadUnmatched', N'en', N'Not matched', 1),
     (N'piWizard.testReadTruncated', N'en', N'first {max} read', 1),
     (N'piWizard.testReadMeta', N'en', N'read in {ms} ms · months by site time zone {zone}', 1),
-    (N'piWizard.sourceLocked', N'en', N'The test read already created the entity for this PI object. To pick another object, close the wizard and start again.', 1)
+    (N'piWizard.sourceLocked', N'en', N'The test read already created the entity for this PI object. To pick another object, close the wizard and start again.', 1),
+    (N'piWizard.sourceBusy', N'en', N'Source busy, try again in a moment', 1),
+    (N'piWizard.noStreamRight', N'en', N'Linking to an external calculation stream needs the Integration.Manage and Calculation.ManageSourceBinding rights.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -512,7 +514,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piWizard.testReadMeta', N'ru', N'прочитано за {ms} мс · месяцы по поясу площадки {zone}'),
     (N'piWizard.testReadMeta', N'kz', N'{ms} мс ішінде оқылды · айлар алаң белдеуі бойынша {zone}'),
     (N'piWizard.sourceLocked', N'ru', N'Пробное чтение уже создало сущность для этого объекта PI. Чтобы выбрать другой объект, закройте мастер и начните заново.'),
-    (N'piWizard.sourceLocked', N'kz', N'Сынақ оқу осы PI нысанына нысанды жасап қойды. Басқа нысанды таңдау үшін шеберді жауып, қайта бастаңыз.')
+    (N'piWizard.sourceLocked', N'kz', N'Сынақ оқу осы PI нысанына нысанды жасап қойды. Басқа нысанды таңдау үшін шеберді жауып, қайта бастаңыз.'),
+    (N'piWizard.sourceBusy', N'ru', N'Источник занят, повторите через минуту'),
+    (N'piWizard.sourceBusy', N'kz', N'Дереккөз бос емес, сәлден кейін қайталаңыз'),
+    (N'piWizard.noStreamRight', N'ru', N'Привязка к потоку внешнего расчёта требует прав Integration.Manage и Calculation.ManageSourceBinding.'),
+    (N'piWizard.noStreamRight', N'kz', N'Сыртқы есеп ағынына байлау үшін Integration.Manage және Calculation.ManageSourceBinding құқықтары қажет.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

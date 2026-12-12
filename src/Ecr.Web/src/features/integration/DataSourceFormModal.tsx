@@ -158,6 +158,8 @@ const FieldOfKey: Readonly<Record<string, FailedField>> = {
   'err.ECR-REQ-0422.dataSourceEndpointSqlLinkLocal': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointSqlForbiddenOption': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointNotConnectionString': 'endpoint',
+  // SRC-1 (#1137): PI SQL Client без `Driver={PI SQL Client}` — текст відмови сам називає драйвер.
+  'err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed': 'endpoint',
   // Поле, якого транспорт не читає: сервер називає його в `field` (`secondaryEndpoint` | `catalog`).
   'err.ECR-REQ-0422.dataSourceFieldNotRead': 'secondaryEndpoint',
   'err.ECR-REQ-0422.dataSourceCodeTaken': 'code',

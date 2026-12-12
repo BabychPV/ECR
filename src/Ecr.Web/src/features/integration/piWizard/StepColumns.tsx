@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { Alert, Checkbox, Group, List, Select, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { SourceReadError } from './SourceReadError';
 import { PreviewTable } from './PreviewTable';
 import { useColumnSource } from './useColumnSource';
 import {
@@ -42,7 +42,7 @@ export function StepColumns({
 
   const roleOptions = useMemo(() => ColumnRoles.map((role) => ({ value: role, label: roleLabel(role) })), []);
 
-  if (source.error !== null) return <ErrorAlert error={source.error} onRetry={source.refetch} />;
+  if (source.error !== null) return <SourceReadError error={source.error} onRetry={source.refetch} />;
   if (columns === null) {
     return (
       <Stack gap="xs" data-wizard-columns-loading="">

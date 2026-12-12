@@ -130,3 +130,15 @@ describe('columnsBody / розклад', () => {
     expect(examples.get('b')).toBe('x');
   });
 });
+
+describe('розклад: не частіше ніж раз на 5 хв (стеля сервера SRC, #1137)', () => {
+  it('кожен варіант майстра — фіксовані секунда й хвилина, тобто не частіше ніж щогодини', () => {
+    for (const every of ['Hourly', 'Daily', 'Manual'] as const) {
+      const cron = cronOf(every);
+      if (cron === null) continue;
+      const [second, minute] = cron.split(' ');
+      expect(second, every).toMatch(/^\d+$/);
+      expect(minute, every).toMatch(/^\d+$/);
+    }
+  });
+});
