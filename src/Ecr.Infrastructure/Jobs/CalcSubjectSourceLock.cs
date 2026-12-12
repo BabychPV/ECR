@@ -1,5 +1,5 @@
 using System.Globalization;
-using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
