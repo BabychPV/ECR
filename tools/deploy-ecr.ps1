@@ -386,7 +386,7 @@
 
 .EXAMPLE
     # Побачити повний план, нічого не роблячи в системі
-    .\tools\deploy-ecr.ps1 -SqlInstance NCATUATV12 -Database ECR `
+    .\tools\deploy-ecr.ps1 -SqlInstance ECRUAT01 -Database ECR `
         -ServiceAccount 'DOMAIN\ecr-svc$' -Version 1.0.0 `
         -DataProtectionThumbprint '<відбиток з Cert:\LocalMachine\My>' `
         -HttpsThumbprint '<відбиток сертифіката HTTPS>' -AppPort 443 -WhatIf
@@ -395,7 +395,7 @@
     # Перше розгортання на чистому сервері (порожня база — потрібен bootstrap)
     $cs = Read-Host -AsSecureString -Prompt 'Рядок підключення'
     $bp = Read-Host -AsSecureString -Prompt 'Пароль bootstrap-адміністратора'
-    .\tools\deploy-ecr.ps1 -SqlInstance NCATUATV12 -Database ECR `
+    .\tools\deploy-ecr.ps1 -SqlInstance ECRUAT01 -Database ECR `
         -ServiceAccount 'DOMAIN\ecr-svc$' -Version 1.0.0 -ConnectionString $cs `
         -DataProtectionThumbprint '<відбиток з Cert:\LocalMachine\My>' `
         -HttpsThumbprint '<відбиток сертифіката HTTPS>' -AppPort 443 `

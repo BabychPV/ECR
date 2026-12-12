@@ -7,7 +7,7 @@
 ## 1. Модель даних PI AF (as-is)
 
 ```
-AF Server (Configuration!B1 = NCATDEVV08)
+AF Server (Configuration!B1 = ECRDEV01)
  └─ AF Database (Configuration!B2 = ECR_01_Air)
      ├─ Elements (дерево об'єктів)
      │   └─ <ElementName>            напр. "Land_07", "Utility_9_05"
