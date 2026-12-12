@@ -35,7 +35,8 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 {
-    private static readonly DateTime Now = new(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc);
+    /// <summary>✎ integ-pi-sync-chunked: синк читає лише до «зараз + доба» — «зараз» після події пільгового вікна (10.01.2027).</summary>
+    private static readonly DateTime Now = new(2027, 2, 1, 9, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -402,6 +403,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
                 : Task.FromResult(new ExternalTable(
                     ["EventId", "StartTime", "Modified", "Field", "Volume"],
                     [.. Rows
+                        .Where(r => (DateTime)r[1]! >= (DateTime)parameters["PeriodStart"]! && (DateTime)r[1]! < (DateTime)parameters["PeriodEnd"]!) // як WHERE вʼюхи
                         .Where(r => !parameters.TryGetValue("Modified", out var mark) || mark is not DateTime m || (DateTime)r[2]! > m)
                         .Select(r => (IReadOnlyList<object?>)r)],
                     false));
