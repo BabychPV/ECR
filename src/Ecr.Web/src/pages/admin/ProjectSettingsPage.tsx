@@ -149,6 +149,8 @@ export function ProjectSettingsPage({
                   // ✎ f5: прев'ю дат — для цього проєкту (його календар уже прочитано вище).
                   calendar={periods.data}
                   projectCode={selected.code}
+                  // ✎ policy-calendar: стани місяців при збереженні перераховуються лише в активному проєкті.
+                  projectActive={selected.status === 'Active'}
                 />
               </Suspense>
             )}

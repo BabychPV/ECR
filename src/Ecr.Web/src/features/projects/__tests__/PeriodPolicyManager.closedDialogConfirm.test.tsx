@@ -31,6 +31,8 @@ async function nextTick(): Promise<void> {
 async function openAndType(): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole('button', { name: /periods\.managePolicies/ }));
   await screen.findByText('MONTHLY_STD');
+  // ✎ policy-calendar: нова політика — тим самим редактором після «New policy».
+  fireEvent.click(screen.getByRole('button', { name: /periods\.policyCalendar\.newPolicy/ }));
   const codes = screen.getAllByRole('textbox', { name: /periods\.policyCode/ });
   const code = codes[codes.length - 1];
   if (code === undefined) throw new Error('поля коду немає');
@@ -68,7 +70,8 @@ describe('B149: PeriodPolicyManager — один запис на дію, жод�
   it('«Save» рядка закритого вікна нічого не шле (рядки зняті разом із вікном)', async () => {
     const server = holdWrites({ read: () => [Policy] });
     renderKeepMounted(<PeriodPolicyManager />);
-    await openAndType();
+    fireEvent.click(screen.getByRole('button', { name: /periods\.managePolicies/ }));
+    await screen.findByText('MONTHLY_STD');
     const save = screen.getByRole('button', { name: /common\.save/ });
     expect(save).toHaveProperty('disabled', false);
 

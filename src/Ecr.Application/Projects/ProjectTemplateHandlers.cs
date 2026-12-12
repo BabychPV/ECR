@@ -34,6 +34,11 @@ namespace Ecr.Application.Projects;
 /// ✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (<c>cfg.Template.IsActive = 0</c>) — майстер нового документа його не
 /// пропонує (створення однаково відмовило б <c>ECR-TMPL-0409</c>), вкладка Templates ховає його за перемикачем. Адитивне.
 /// </param>
+/// <param name="YearEditWindow">
+/// ✎ policy-calendar (12.12): шаблон з прапорцем <c>cfg.Template.YearEditWindow</c> (D-579) — його річні дані відкриті до
+/// кінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог
+/// «Manage policies» малює для такого шаблону одну смугу року. Адитивне.
+/// </param>
 public sealed record ProjectTemplateDto(
     int ProjectTemplateId,
     int TemplateId,
@@ -46,12 +51,13 @@ public sealed record ProjectTemplateDto(
     int DocumentCount,
     bool SingleDocumentPerProject,
     int? MaxDocumentsPerProject = null,
-    bool IsArchived = false)
+    bool IsArchived = false,
+    bool YearEditWindow = false)
 {
     internal static ProjectTemplateDto From(ProjectTemplateRow row) => new(
         row.ProjectTemplateId, row.TemplateId, row.TemplateCode, row.TemplateNameL10n, row.CurrentTemplateVersionId,
         row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject,
-        row.MaxDocumentsPerProject, row.IsArchived);
+        row.MaxDocumentsPerProject, row.IsArchived, row.YearEditWindow);
 }
 
 /// <summary>

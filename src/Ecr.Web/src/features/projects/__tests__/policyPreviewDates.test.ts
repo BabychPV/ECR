@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PeriodCalendarDto } from '@/api/types';
-import {
-  addDays,
-  policyDates,
-  previewPeriods,
-  projectEndOf,
-  samplePeriods,
-  siteDateOf,
-  yearEditsUntil,
-} from '@/features/projects/policyPreviewDates';
+import { calendarPeriods, projectBasis, yearHoldOf } from '@/features/projects/policyCalendarModel';
+import { addDays, policyDates, siteDateOf } from '@/features/projects/policyPreviewDates';
 
 /**
  * Приймання 08.11, f5: прев'ю дат політики рахує РІВНО як сервер.
@@ -55,8 +48,10 @@ describe('прев\'ю дат політики — серверне правил
   });
 
   it('вікно року: 31.12.2026 + 45 → 14.02.2027 включно; від\'ємне — без вікна', () => {
-    expect(yearEditsUntil('2026-12-31', std)).toBe('2027-02-14');
-    expect(yearEditsUntil('2026-12-31', { ...std, yearGraceOffsetDays: -3 })).toBe('2026-12-31');
+    // ✎ policy-calendar: вікно року — `yearHoldOf` моделі календаря (зразок: зміщення чернетки).
+    const sample = { ...projectBasis(calendar, '2026-12-12')!, enforcedYearGrace: null };
+    expect(yearHoldOf(sample, std).until).toBe('2027-02-14');
+    expect(yearHoldOf(sample, { ...std, yearGraceOffsetDays: -3 }).until).toBe('2026-12-31');
   });
 
   it('addDays — календарні доби, лютий високосного року', () => {
@@ -64,35 +59,24 @@ describe('прев\'ю дат політики — серверне правил
     expect(addDays('2027-02-28', 1)).toBe('2027-03-01');
   });
 
-  it('поточний (isCurrent) і наступний період; початок — день після кінця попереднього', () => {
-    expect(previewPeriods(calendar)).toEqual([
+  // ✎ policy-calendar: `previewPeriods` (поточний і наступний) замінив `calendarPeriods` — усі періоди календаря.
+  it('періоди календаря за ключем; початок — день після кінця попереднього', () => {
+    expect(calendarPeriods(calendar).map(({ periodKey, periodStart, periodEnd }) => ({ periodKey, periodStart, periodEnd }))).toEqual([
+      { periodKey: 202609, periodStart: '2026-09-01', periodEnd: '2026-09-30' },
       { periodKey: 202610, periodStart: '2026-10-01', periodEnd: '2026-10-31' },
       { periodKey: 202611, periodStart: '2026-11-01', periodEnd: '2026-11-30' },
+      { periodKey: 202612, periodStart: '2026-12-01', periodEnd: '2026-12-31' },
     ]);
-    expect(projectEndOf(calendar)).toBe('2026-12-31');
+    expect(projectBasis(calendar, '2026-12-12')?.projectEnd).toBe('2026-12-31');
   });
 
   it('початок ПЕРШОГО періоду — дата startsAt за майданчиком мінус зсув відкриття чинної політики', () => {
-    const first = {
-      ...calendar,
-      periods: [{ ...calendar.periods[1]!, isCurrent: true }],
-    } as PeriodCalendarDto;
-
-    expect(previewPeriods(first)).toEqual([{ periodKey: 202609, periodStart: '2026-09-01', periodEnd: '2026-09-30' }]);
+    // 202609: startsAt 30.08 (зсув −2) → календарний початок 01.09.
+    expect(calendarPeriods(calendar)[0]?.periodStart).toBe('2026-09-01');
   });
 
   it('startsAt у UTC (Z) читається поясом майданчика, а не браузера', () => {
     // 31.08 19:00 UTC = 01.09 00:00 у Asia/Atyrau (+05:00).
     expect(siteDateOf('2026-08-31T19:00:00Z', 'Asia/Atyrau')).toBe('2026-09-01');
-  });
-
-  it('зразок без проєкту: місяць сьогодні і наступний, грудень → січень наступного року', () => {
-    expect(samplePeriods('2026-12-09')).toEqual({
-      periods: [
-        { periodKey: 202612, periodStart: '2026-12-01', periodEnd: '2026-12-31' },
-        { periodKey: 202701, periodStart: '2027-01-01', periodEnd: '2027-01-31' },
-      ],
-      projectEnd: '2026-12-31',
-    });
   });
 });

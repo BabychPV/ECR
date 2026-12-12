@@ -21932,6 +21932,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "projectYearGraceOffsetDays": {
+            "description": "✎ policy-calendar (12.12): річне зміщення, яке сервер ЗАСТОСОВУЄ до цього проєкту, — `Project.YearGraceOffsetDays`,\nзнімок політики на мить створення (клон бере значення джерела). Зміна політики його не рухає, тож\n`Policy.YearGraceOffsetDays` може від нього відрізнятися; вікно року, стани періодів і ворота архівації читають саме\nце значення. Адитивне.",
+            "format": "int32",
+            "type": "integer"
+          },
           "timeZoneId": {
             "description": "Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані\nмежі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на\nмомент відповіді і збрехав би на межі переходу на літній час.",
             "type": "string"
@@ -21943,7 +21948,8 @@
           "periodKind",
           "currentPeriodMode",
           "policy",
-          "periods"
+          "periods",
+          "projectYearGraceOffsetDays"
         ],
         "type": "object"
       },
@@ -25535,6 +25541,11 @@
           "version": {
             "description": "Позначення чинної версії.",
             "type": "string"
+          },
+          "yearEditWindow": {
+            "default": false,
+            "description": "✎ policy-calendar (12.12): шаблон з прапорцем `cfg.Template.YearEditWindow` (D-579) — його річні дані відкриті до\nкінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог\n«Manage policies» малює для такого шаблону одну смугу року. Адитивне.",
+            "type": "boolean"
           }
         },
         "required": [

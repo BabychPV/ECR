@@ -120,7 +120,10 @@ public sealed class GetPeriodCalendarHandler(
             policy.HardCloseOffsetDays, policy.YearGraceOffsetDays);
 
         return new PeriodCalendarDto(
-            project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items);
+            project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items,
+
+            // ✎ policy-calendar: зміщення року, яке діє для проєкту (знімок), а не поточне значення політики.
+            project.YearGraceOffsetDays);
     }
 
     /// <summary>UTC → момент у поясі майданчика зі збереженим зсувом.</summary>

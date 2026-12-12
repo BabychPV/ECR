@@ -46940,6 +46940,14 @@ export interface components {
              */
             projectId: number;
             /**
+             * Format: int32
+             * @description ✎ policy-calendar (12.12): річне зміщення, яке сервер ЗАСТОСОВУЄ до цього проєкту, — `Project.YearGraceOffsetDays`,
+             *     знімок політики на мить створення (клон бере значення джерела). Зміна політики його не рухає, тож
+             *     `Policy.YearGraceOffsetDays` може від нього відрізнятися; вікно року, стани періодів і ворота архівації читають саме
+             *     це значення. Адитивне.
+             */
+            projectYearGraceOffsetDays: number;
+            /**
              * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
              *     момент відповіді і збрехав би на межі переходу на літній час.
@@ -48642,6 +48650,13 @@ export interface components {
             templateNameL10n: components["schemas"]["LocalizedText"];
             /** @description Позначення чинної версії. */
             version: string;
+            /**
+             * @description ✎ policy-calendar (12.12): шаблон з прапорцем `cfg.Template.YearEditWindow` (D-579) — його річні дані відкриті до
+             *     кінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог
+             *     «Manage policies» малює для такого шаблону одну смугу року. Адитивне.
+             * @default false
+             */
+            yearEditWindow: boolean;
         };
         /** @description ✎ B155 (C-5): шаблон проєкту і маршрут, що для нього діє в цьому проєкті. */
         ProjectTemplateRouteDto: {

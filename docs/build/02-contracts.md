@@ -5342,9 +5342,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/projects/{id}/settings/current-period/pin` | `Period.Configure` | 3 |
 | `PUT` | `/api/v1/projects/{id}/timezone` | `Project.Manage` | 8 |
 | `PUT` | `/api/v1/projects/{id}/document-access-mode` | `Project.Manage` ∧ `Security.ManageRoles` (грант Manage; обробник) | 8 |
-| `GET` | `/api/v1/projects/{id}/periods` | `Document.View` | 3 |
+| `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
-| `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404) | 8 |
+| `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404; ✎ policy-calendar 12.12: адитивне `yearEditWindow` — прапорець шаблону D-579) | 8 |
 | `POST` | `/api/v1/projects/{id}/templates` | `Project.Manage` + грант Manage (✎ D-576: `{templateVersionId}` → 201; 409 `ECR-PRD-0409` templateAlreadyAttached / projectArchivedTemplates; 422 yearlyProjectNeedsYearLayout) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/templates/{templateId}` | `Project.Manage` + грант Manage (✎ D-576: 204; 409 `ECR-PRD-0409` templateHasDocuments / primaryTemplate / templateHasRoute; 404 `ECR-TMPL-0404` templateNotInProject) | 8 |
 | `POST` | `/api/v1/projects/{id}/recalculate` | `Calculation.Recalculate` | 3 |
