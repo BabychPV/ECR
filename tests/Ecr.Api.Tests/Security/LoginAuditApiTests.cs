@@ -153,11 +153,14 @@ public sealed class LoginAuditApiTests(SqlServerFixture sql)
         var (name, userId) = await ArrangeUserAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var host = WithRemoteIp(app);
-        using var client = Client(host, "198.51.100.14");
 
-        // Політика за замовчуванням: 5 невдалих спроб → блокування; шоста вже на заблокованому записі.
-        for (var i = 0; i < 6; i++)
+        // ✎ WEB-1: запис блокує поріг `AccountLockThreshold` (за замовчуванням 5 × 3 = 15), набраний з КІЛЬКОХ адрес —
+        // одна адреса має лише 5 спроб на ім'я (межа пари). Остання спроба — вже на заблокованому записі, з четвертої.
+        var threshold = Ecr.Application.Security.LoginHandler.AccountLockThreshold(
+            new PasswordPolicy("Default", minLength: 12, maxFailedAttempts: 5));
+        for (var i = 0; i <= threshold; i++)
         {
+            using var client = Client(host, $"198.51.100.{12 + Math.Min(i / 5, 3)}"); // спроба №15 (блокувальна) — з .14
             await LoginAsync(client, name, WrongPassword).ConfigureAwait(true);
         }
 
@@ -169,9 +172,9 @@ public sealed class LoginAuditApiTests(SqlServerFixture sql)
         Assert.Equal("Locked", details.GetProperty("outcome").GetString());
         Assert.Equal("198.51.100.14", details.GetProperty("ip").GetString());
 
-        // Кожна з шести спроб — теж LoginFailed (блокувальна й та, що на вже заблокованому записі).
+        // Кожна спроба — теж LoginFailed (блокувальна й та, що на вже заблокованому записі).
         var failed = await EventsAsync(LoginAuditEventTypes.Failed, name).ConfigureAwait(true);
-        Assert.Equal(6, failed.Count);
+        Assert.Equal(threshold + 1, failed.Count);
         Assert.Contains(failed, r => r.DetailsJson!.Contains("\"LockedOut\"", StringComparison.Ordinal));
     }
 
