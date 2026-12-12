@@ -359,6 +359,35 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
         Assert.Equal(1, await AuditRowsAsync(arranged.PeriodId).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 6, рішення 2-C): перемикач автоповернення не чіпає РУЧНЕ відкриття — закритий
+    /// місяць активного проєкту відкривається до свого строку однаково з увімкненим і з вимкненим перемикачем.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Ручне_відкриття_працює_за_будь_якого_перемикача_автоповернення(bool yearEndAutoReopen)
+    {
+        var arranged = await ArrangeAsync(PeriodState.Closed, activeProject: true).ConfigureAwait(true);
+
+        await using (var db = CreateContext())
+        {
+            await Handler(
+                    new PeriodStore(db), db, new UnitOfWork(db), arranged.ProjectId,
+                    windowDefaults: new Ecr.Application.Projects.FixedProjectWindowDefaults(45, yearEndAutoReopen))
+                .HandleAsync(arranged.PeriodId, "Лист №17", Now.AddDays(3), CancellationToken.None)
+                .ConfigureAwait(true);
+        }
+
+        await using var check = CreateContext();
+        var period = await check.Periods.AsNoTracking().SingleAsync(p => p.Id == arranged.PeriodId).ConfigureAwait(true);
+        Assert.Equal(PeriodState.Grace, period.State);
+        Assert.Equal(Now.AddDays(3), period.ReopenedUntil);
+        Assert.Equal(1, await AuditRowsAsync(arranged.PeriodId).ConfigureAwait(true));
+    }
+
     /// <remarks>
     /// X1-05: доганяння стану — лише для АКТИВНОГО проєкту (як у рішенні про запис): період чернетки
     /// за датами не просувається, і збережений `Grace` лишається «не закритим» — відмова як і була.
@@ -446,7 +475,7 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
     private ReopenPeriodHandler Handler(
         IPeriodStore periods, EcrDbContext db, IUnitOfWork uow, int projectId,
         GrantLevel projectGrant = GrantLevel.Manage, IBackgroundJobScheduler? jobs = null,
-        IMaterializationScheduler? materialization = null)
+        IMaterializationScheduler? materialization = null, IProjectWindowDefaults? windowDefaults = null)
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -459,7 +488,8 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
         user.UserId.Returns(UserId);
 
         return new ReopenPeriodHandler(
-            periods, access, uow, new AuditWriter(db), user, new TestClock(Now), materialization, jobs);
+            periods, access, uow, new AuditWriter(db), user, new TestClock(Now), materialization, jobs,
+            windowDefaults: windowDefaults);
     }
 
     /// <summary>Скільки записів «Reopen» про цей період лежить у журналі.</summary>
