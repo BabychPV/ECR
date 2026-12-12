@@ -20,6 +20,10 @@ namespace Ecr.Application.Documents.EditAssignments;
 /// <c>Document.View</c> і рівнем ≥ <c>Write</c>. Інакше власник, що не може керувати власним документом, — 422
 /// <c>documentOwnerInvalid</c> тим самим текстом, що й для відсутнього (без розкриття існування облікового запису).</item>
 /// <item><b>Блокування:</b> рядок документа під <c>UPDLOCK</c> у транзакції — дві одночасні передачі не перезапишуть одна одну мовчки.</item>
+/// <item><b>✎ BL-3 (аудит, fail-closed):</b> поки хоч один аркуш документа ПОДАНО, власника не змінюють — 409
+/// <c>documentOwnerTransferSubmitted</c>. У режимі власника затверджує власник без маршруту (P-1129-ACCESS-QZ), тож передача
+/// поданого документа собі чи автору подання давала затвердження в обхід того, хто мав погоджувати. Спершу завершити
+/// погодження або відкликати подання. Режим власника не перепроєктовано — лише закрито цей перехід.</item>
 /// </list>
 /// </remarks>
 public sealed class TransferDocumentOwnerHandler(
@@ -30,6 +34,9 @@ public sealed class TransferDocumentOwnerHandler(
     Common.ICurrentUser currentUser,
     Domain.Abstractions.IClock clock)
 {
+    /// <summary>✎ BL-3: ключ відмови передачі власника документа з поданими аркушами.</summary>
+    public const string SubmittedMessageKey = "err.ECR-DOC-0409.documentOwnerTransferSubmitted";
+
     /// <summary>Тип події журналу безпеки: власника документа змінено.</summary>
     public const string TransferredEvent = "DocumentOwnerTransferred";
 
@@ -88,6 +95,21 @@ public sealed class TransferDocumentOwnerHandler(
             if (tracked.CreatedByUserId != document.CreatedByUserId)
             {
                 throw EditAssignmentAccess.Stale(string.Empty);
+            }
+
+            // ✎ BL-3: під блокуванням документа й станів аркушів — подання не проскочить між перевіркою і зміною власника.
+            var submitted = await store.CountSubmittedSheetsForOwnerChangeAsync(documentId, innerCt).ConfigureAwait(false);
+            if (submitted > 0)
+            {
+                throw new ConcurrencyConflictException(
+                    Domain.Errors.ErrorCodes.DocumentSubmitted,
+                    $"Документ має поданих аркушів: {submitted}; власника не змінено — спершу завершіть погодження або відкличте подання.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = SubmittedMessageKey,
+                        ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
+                        ["count"] = submitted.ToString(CultureInfo.InvariantCulture),
+                    });
             }
 
             previousOwnerId = tracked.TransferOwnership(newOwnerId, userId, now);

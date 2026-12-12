@@ -37466,6 +37466,12 @@ export interface components {
             approved: boolean;
             confirmedImpact?: null | components["schemas"]["ConfirmedImpactRequest"];
             /**
+             * @description ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на
+             *     момент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:
+             *     без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
+             */
+            expectedStatusRevision?: null | string;
+            /**
              * Format: int32
              * @description Період.
              */
