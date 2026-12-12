@@ -65,6 +65,54 @@ public sealed class PiSqlClientAddressPolicyTests
         Assert.DoesNotContain("ecr-sql", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// SRC-7: ім'я сервера розв'язується ще раз перед з'єднанням, як у <c>SqlDataSource</c> (L3-05). Збереження перевірило
+    /// ім'я тоді, але DNS міг змінитися (rebinding) — службовий обліковий запис не має піти на link-local/metadata.
+    /// </summary>
+    [Theory]
+    [InlineData("169.254.169.254")]
+    [InlineData("fd00:ec2::254")]
+    [InlineData("0.0.0.0")]
+    public async Task Ім_я_що_розв_язується_у_linklocal_відмова_до_з_єднання(string resolvedTo)
+    {
+        var asked = new List<string>();
+        var adapter = new PiSqlClientDataSource(
+            StoreWith("Driver={PI SQL Client};AF Server=af.rebind.example;AF Database=ECR"), Substitute.For<ISecretProvider>())
+        {
+            Resolve = (host, _) =>
+            {
+                asked.Add(host);
+                return Task.FromResult(new[] { System.Net.IPAddress.Parse(resolvedTo) });
+            },
+        };
+
+        var error = await Assert.ThrowsAsync<SourceNotConfiguredException>(
+            () => adapter.DiscoverAsync(1, CancellationToken.None));
+
+        Assert.Equal("err.ECR-INT-0503.endpointForbidden", error.Details!["messageKey"]);
+        Assert.Equal(["af.rebind.example"], asked);
+        Assert.DoesNotContain("169.254", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Приватна адреса чи ім'я, що не розв'язується, — не відмова політики: з'єднання йде до драйвера (тут — IM002).</summary>
+    [Theory]
+    [InlineData("10.0.0.5")]
+    [InlineData(null)]
+    public async Task Приватна_адреса_чи_нерозв_язане_ім_я_не_відмова_політики(string? resolvedTo)
+    {
+        var adapter = new PiSqlClientDataSource(
+            StoreWith("Driver={PI SQL Client};AF Server=af.corp.example;AF Database=ECR"), Substitute.For<ISecretProvider>())
+        {
+            Resolve = (_, _) => resolvedTo is null
+                ? Task.FromException<System.Net.IPAddress[]>(new System.Net.Sockets.SocketException(11001))
+                : Task.FromResult(new[] { System.Net.IPAddress.Parse(resolvedTo) }),
+        };
+
+        var error = await Record.ExceptionAsync(() => adapter.DiscoverAsync(1, CancellationToken.None));
+
+        Assert.IsNotType<SourceNotConfiguredException>(error);
+    }
+
     private static ICollectionStore StoreWith(string endpoint)
     {
         var store = Substitute.For<ICollectionStore>();
