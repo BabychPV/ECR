@@ -27,8 +27,21 @@ public sealed class CalcSubjectStreamService(
     IBackgroundJobScheduler jobs,
     Domain.Abstractions.IClock clock,
     CalcSubjectViewRefresh? views = null,
-    ICalcSubjectViewGenerator? viewData = null)
+    ICalcSubjectViewGenerator? viewData = null,
+    Integration.SourceCatalogPolicy? catalogPolicy = null,
+    Integration.SourceReadGate? readGate = null)
 {
+    private readonly Integration.SourceCatalogPolicy policy =
+        catalogPolicy ?? new(TimeSpan.FromSeconds(Integration.SourceCatalogPolicy.DefaultTimeoutSeconds));
+
+    private readonly Integration.SourceReadGate gate = readGate ?? Integration.SourceReadGate.Shared;
+
+    /// <summary>✎ SRC-6: перегляд вʼюхи зайнятий — усі місця читання (процесу чи користувача) зайняті.</summary>
+    public const string PreviewBusyKey = "err.ECR-INT-0503.streamPreviewBusy";
+
+    /// <summary>✎ SRC-6: джерело не віддало рядки перегляду/перевірки за межу.</summary>
+    public const string PreviewTimeoutKey = "err.ECR-INT-0503.streamPreviewTimeout";
+
     /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
     public const string ManagePermission = "Integration.Manage";
 
@@ -231,9 +244,9 @@ public sealed class CalcSubjectStreamService(
         var to = toUtc ?? clock.UtcNow;
         var from = fromUtc ?? to.AddDays(-PreviewDays);
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal) { ["PeriodStart"] = from, ["PeriodEnd"] = to };
-        return await table
-            .ReadTableAsync(dataSourceId, "Sql:CalcSubjectPreview", ids.ViewQuery(view, rangeColumn ?? ids.DefaultRangeColumn, null), parameters,
-                PreviewRows, ct)
+        var query = ids.ViewQuery(view, rangeColumn ?? ids.DefaultRangeColumn, null);
+        return await BoundedAsync(
+                dataSourceId, t => table.ReadTableAsync(dataSourceId, "Sql:CalcSubjectPreview", query, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
     }
 
@@ -258,9 +271,41 @@ public sealed class CalcSubjectStreamService(
             ? ids.ViewQuery(view, config.RangeColumn ?? ids.DefaultRangeColumn, null)
             : config.Query.Trim();
         // ✎ огляд #1118 LOW-3: перевіряється ЗБЕРЕЖУВАНИЙ запит, а не перевизначення Sql:CalcSubject:<код> з налаштувань сервера.
-        return await table
-            .ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, ct)
+        return await BoundedAsync(
+                config.DataSourceId, t => table.ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ SRC-6: перегляд і перевірка потоку читали PI напряму — без межі очікування й без стелі одночасних читань, тож кожен
+    /// запит (чи збереження) міг тримати потік пулу, доки драйвер не поверне керування. Тепер — той самий
+    /// <see cref="Integration.SourceReadGate"/>, що майстер «Add PI data» (спільна стеля процесу, стеля на користувача), і та
+    /// сама межа перегляду (не менше <see cref="Integration.SourceObjectCatalogHandler.MinPreviewTimeout"/>). Кодовані й
+    /// некодовані відмови адаптера летять як і раніше — змінюються лише «зайнято» і «не відповіло вчасно» (503).
+    /// </summary>
+    private Task<ExternalTable> BoundedAsync(int dataSourceId, Func<CancellationToken, Task<ExternalTable>> read, CancellationToken ct)
+    {
+        var timeout = policy.Timeout > Integration.SourceObjectCatalogHandler.MinPreviewTimeout
+            ? policy.Timeout
+            : Integration.SourceObjectCatalogHandler.MinPreviewTimeout;
+        return gate.RunAsync(
+            currentUser.UserId,
+            timeout,
+            policy.Time,
+            read,
+            refusal => new BusinessRuleException(
+                ErrorCodes.SourceUnavailable,
+                refusal == Integration.SourceReadRefusal.Busy
+                    ? $"Джерело {dataSourceId}: усі місця читання зайняті попередніми переглядами — спробуйте пізніше."
+                    : $"Джерело {dataSourceId} не віддало рядки за {(int)timeout.TotalSeconds} с.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = refusal == Integration.SourceReadRefusal.Busy ? PreviewBusyKey : PreviewTimeoutKey,
+                    ["dataSourceId"] = dataSourceId,
+                    ["timeoutSeconds"] = (int)timeout.TotalSeconds,
+                }),
+            translateFailures: false,
+            ct);
     }
 
     /// <summary>✎ огляд #1118 LOW-3: позначка «запит перевизначено налаштуваннями сервера» для екрана.</summary>
