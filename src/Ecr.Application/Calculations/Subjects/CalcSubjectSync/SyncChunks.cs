@@ -166,18 +166,24 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// <summary>Типовий тайм-аут шматка — 120 с (місяць подій; повний діапазон років одним запитом не вміщався у 15 хв).</summary>
     public const int DefaultChunkTimeoutSeconds = 120;
 
+    /// <summary>✎ огляд #1139 LOW: найдовший тайм-аут шматка — година (більше означало б «без межі» для одного місяця).</summary>
+    public const int MaxChunkTimeoutSeconds = 3600;
+
     /// <summary>Типова пауза між шматками — 200 мс.</summary>
     public const int DefaultChunkPauseMilliseconds = 200;
 
     /// <summary>Типові налаштування.</summary>
     public static CalcSubjectSyncOptions Default { get; } = From(null, null);
 
-    /// <summary>З конфігурації: тайм-аут не додатний чи відсутній — типовий; пауза відʼємна чи відсутня — типова.</summary>
+    /// <summary>
+    /// З конфігурації: тайм-аут не додатний чи відсутній — типовий, понад <see cref="MaxChunkTimeoutSeconds"/> — найбільший;
+    /// пауза відʼємна чи відсутня — типова.
+    /// </summary>
     /// <param name="timeoutSeconds">Тайм-аут, с.</param>
     /// <param name="pauseMilliseconds">Пауза, мс.</param>
     public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds)
         => new(
-            TimeSpan.FromSeconds(timeoutSeconds is > 0 and var t ? t : DefaultChunkTimeoutSeconds),
+            TimeSpan.FromSeconds(timeoutSeconds is > 0 and var t ? Math.Min(t, MaxChunkTimeoutSeconds) : DefaultChunkTimeoutSeconds),
             TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds));
 }
 

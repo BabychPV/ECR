@@ -36,8 +36,11 @@ public sealed class CalcSubjectSyncHandler(
 {
     private readonly CalcSubjectSyncOptions settings = options ?? CalcSubjectSyncOptions.Default;
 
-    /// <summary>Запас понад тайм-аут шматка, після якого читання, що не відповіло на скасування, покидається.</summary>
-    private static readonly TimeSpan AbandonGrace = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// ✎ огляд #1139 LOW: скільки після тайм-ауту шматка ще чекати, доки скасоване читання завершиться (черга джерела тримається
+    /// весь цей час — наступний синк джерела не стартує поверх ще живого запиту); далі читання покидається, його помилку спостережено.
+    /// </summary>
+    private static readonly TimeSpan AbandonGrace = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається. Для ID-звірки — та сама стеля:
@@ -248,7 +251,12 @@ public sealed class CalcSubjectSyncHandler(
             var reconcile = last ? ReconcileRead(config.Projects, readChunks, heads, approved) : new ReconcilePlan([], [], 0, null);
 
             // 2. Дельта: змінені не раніше водяного знаку (без знаку — усе прочитане).
-            var deltaRows = filterModified ? rows.Where(r => r.ModifiedAt is { } m && m >= deltaMark!.Value).ToList() : rows;
+            // ✎ огляд #1139 HIGH: рядок, якого в нас ще немає, — у дельту завжди, хоч би яким старим був його час зміни. Читання
+            // обрізане до «зараз + доба», а водяний знак рухається за прочитаним: подія з майбутнім часом (10.01) і раннім часом
+            // зміни (01.12) стає видимою лише пізніше, коли знак уже пройшов її зміну, — і загубилась би.
+            var deltaRows = filterModified
+                ? rows.Where(r => !byKey.ContainsKey(r.RowKey) || (r.ModifiedAt is { } m && m >= deltaMark!.Value)).ToList()
+                : rows;
             var delta = SyncPlan.Delta(deltaRows, byKey, approved);
             var readKeys = rows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
             seenKeys.UnionWith(readKeys);
@@ -256,7 +264,11 @@ public sealed class CalcSubjectSyncHandler(
             // Подія прочитана цілком: її слоти, яких більше немає, — видалити (у погодженому періоді — проблема).
             var deltaKeys = deltaRows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
             var deltaEvents = deltaRows.Select(r => r.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var stale = heads.Where(h => deltaEvents.Contains(h.EventId) && !deltaKeys.Contains(h.RowKey)).ToList();
+            // ✎ огляд #1139 MED: лише наші рядки ЦЬОГО місяця — рядки тієї ж події в інших місяцях (багатодобова подія, добові
+            // рядки) читає їхній власний місяць.
+            List<CalcSubjectRowHead> stale = chunk is null
+                ? []
+                : heads.Where(h => chunk.Contains(h.SourceTime) && deltaEvents.Contains(h.EventId) && !deltaKeys.Contains(h.RowKey)).ToList();
             var deletes = reconcile.DeleteKeys
                 .Concat(stale.Where(h => !approved.Contains(h.PeriodKey)).Select(h => h.RowKey))
                 .Where(k => !seenKeys.Contains(k) && !gone.Contains(k))
@@ -306,7 +318,7 @@ public sealed class CalcSubjectSyncHandler(
                     $"in progress: {index + 1}/{chunks.Count} month chunks written up to {chunk!.ToUtc:yyyy-MM-dd HH:mm}Z");
             commit = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(
-                    subject.Id, delta.Upserts, deletes, conflicts, stateSignature, runningMark, last && reconcile.Reconciled, keysAfter.Count,
+                    subject.Id, delta.Upserts, deletes, conflicts, stateSignature, runningMark, last && progress is null && reconcile.Reconciled, keysAfter.Count,
                     reconcile.SkippedDeletes, dropped, message, clock.UtcNow, changed, last ? reopened : null),
                 ct).ConfigureAwait(false);
             conflictCount += commit.Conflicts;
@@ -369,17 +381,24 @@ public sealed class CalcSubjectSyncHandler(
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(settings.ChunkTimeout);
         var token = timeout.Token;
+        var read = Task.Run(
+            () => table.ReadTableAsync(
+                subject.DataSourceId, queryKey, query, QueryParameters(chunk.FromUtc, chunk.ToUtc, NoWatermark), MaxDeltaRows, token),
+            token);
         try
         {
-            return await Task.Run(
-                    () => table.ReadTableAsync(
-                        subject.DataSourceId, queryKey, query, QueryParameters(chunk.FromUtc, chunk.ToUtc, NoWatermark), MaxDeltaRows, token),
-                    token)
-                .WaitAsync(settings.ChunkTimeout + AbandonGrace, ct)
-                .ConfigureAwait(false);
+            return await read.WaitAsync(settings.ChunkTimeout, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && (timeout.IsCancellationRequested || ex is TimeoutException))
         {
+            await timeout.CancelAsync().ConfigureAwait(false);
+
+            // ✎ огляд #1139 LOW: черга джерела тримається, доки скасоване читання не завершиться (до AbandonGrace), а помилку
+            // покинутого читання спостережено — не «необроблений виняток задачі».
+            await Task.WhenAny(read, Task.Delay(AbandonGrace, CancellationToken.None)).ConfigureAwait(false);
+            _ = read.ContinueWith(
+                static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
             throw new TimeoutException(
                 string.Create(
                     CultureInfo.InvariantCulture,

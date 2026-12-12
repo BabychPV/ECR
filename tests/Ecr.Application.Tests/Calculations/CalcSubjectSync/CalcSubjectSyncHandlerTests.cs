@@ -87,6 +87,12 @@ public sealed class CalcSubjectSyncHandlerTests
             ["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 1m],
             ["E2", new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc), 2m],
         ];
+        // Обидва рядки вже є (інакше новий рядок іде в дельту завжди — огляд #1139 HIGH).
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+            new CalcSubjectRowHead("E2", "E2", new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), 202603, "x"),
+        ]);
         var writes = Capture(store);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
@@ -298,10 +304,12 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(old + CalcSubjectSyncHandler.UtcWatermarkMark, signature);
 
         writes.Clear();
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), 202603, "x")]);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.Empty(writes.SelectMany(w => w.Upserts)); // новий підпис — знак діє: E1 змінено до нього
+        Assert.Empty(writes.SelectMany(w => w.Upserts)); // новий підпис — знак діє: наявний E1 змінено до нього
     }
 
     /// <summary>✎ pi-sql-local-time (огляд #1126 LOW): час ТЕКСТОМ без поясу з драйвера — місцевий час клієнта; з поясом — як є.</summary>
@@ -566,6 +574,85 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(["E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(signature, writes[^1].RangeSignature);
         Assert.Equal(Utc(2026, 2, 11, 0), writes[^1].Watermark);
+        Assert.False(writes[^1].Reconciled); // ✎ огляд #1139 LOW: продовжений синк звірив не всі місяці
+    }
+
+    /// <summary>
+    /// ✎ огляд #1139 HIGH: подія з майбутнім часом (10.01) і раннім часом зміни (01.12) не читається, доки її час за межею
+    /// «зараз + доба», а водяний знак тим часом рухається далі. Коли вона стає видимою, її зміна раніша за знак — але рядка в
+    /// нас немає, тож він іде в дельту; наявний незмінений до знаку рядок — ні.
+    /// </summary>
+    /// <remarks>Мутація: дельта лише за часом зміни — E1 губиться.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Новий_рядок_зі_зміною_раніше_за_водяний_знак_потрапляє_в_дельту()
+    {
+        var (handler, store, source, _) = Create();
+        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(signature, Utc(2026, 12, 5, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        source.Rows =
+        [
+            ["E1", Utc(2026, 12, 10, 6), Utc(2026, 12, 1, 0), 1m], // щойно стала видимою, змінена до знаку, у нас її немає
+            ["E2", Utc(2026, 3, 1, 0), Utc(2026, 3, 2, 0), 2m],    // є в нас, змінена до знаку
+        ];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([new CalcSubjectRowHead("E2", "E2", Utc(2026, 3, 1, 0), 202603, "x")]);
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1139 MED: багатодобова подія з добовими рядками в березні й квітні — березневе читання не видаляє її квітневий
+    /// рядок як «зниклий слот».
+    /// </summary>
+    /// <remarks>Мутація: «зниклі слоти» по всіх наших рядках події, а не лише цього місяця — квітневий рядок видаляється.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Рядки_події_в_іншому_місяці_не_видаляються_як_зниклі_слоти()
+    {
+        var (handler, store, source, _) = Create(subject: Subject with { KeyColumns = ["EventId", "StartTime"] });
+        source.Rows = [["EV", Utc(2026, 3, 31, 0), null, 1m], ["EV", Utc(2026, 4, 1, 0), null, 2m]];
+        var writes = Capture(store);
+        await handler.SyncAsync(SubjectId, null, default);
+        var first = writes.SelectMany(w => w.Upserts).ToList();
+        Assert.Equal(2, first.Select(u => u.RowKey).Distinct().Count());
+
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([.. first.Select(u => new CalcSubjectRowHead(u.RowKey, u.EventId, u.SourceTime, u.PeriodKey, "x"))]);
+        writes.Clear();
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Empty(writes.SelectMany(w => w.DeleteKeys));
+        Assert.Equal(2, writes.SelectMany(w => w.Upserts).Count());
+    }
+
+    /// <summary>
+    /// ✎ огляд #1139 LOW: після тайм-ауту місяця черга джерела тримається, доки скасоване читання не завершиться — наступний синк
+    /// джерела не стартує поверх ще живого запиту.
+    /// </summary>
+    /// <remarks>Мутація: без очікування покинутого читання — синк відмовляє, поки читання ще йде.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Після_тайм_ауту_черга_тримається_до_завершення_покинутого_читання()
+    {
+        var (handler, _, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(100), TimeSpan.Zero));
+        var finished = 0;
+        source.BeforeRead = async (interval, _) =>
+        {
+            if (interval.FromUtc.Month == 2)
+            {
+                await Task.Delay(600, CancellationToken.None); // не відповідає на скасування
+                Volatile.Write(ref finished, 1);
+            }
+        };
+
+        await Assert.ThrowsAsync<TimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(1, Volatile.Read(ref finished));
     }
 
     /// <summary>✎ integ-pi-sync-chunked: місяць, що не прочитався за тайм-аут шматка, — синк невдалий, записане лишається.</summary>

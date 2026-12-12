@@ -28,6 +28,17 @@ public sealed class SyncChunksTests
             chunks);
     }
 
+    /// <remarks>✎ огляд #1139 LOW. Мутація: без стелі — 100 000 с проходить як є.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Тайм_аут_шматка_з_конфігурації_має_стелю_і_типове_значення()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(CalcSubjectSyncOptions.MaxChunkTimeoutSeconds), CalcSubjectSyncOptions.From(100_000, null).ChunkTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(300), CalcSubjectSyncOptions.From(300, null).ChunkTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(CalcSubjectSyncOptions.DefaultChunkTimeoutSeconds), CalcSubjectSyncOptions.From(0, -1).ChunkTimeout);
+        Assert.Equal(TimeSpan.FromMilliseconds(CalcSubjectSyncOptions.DefaultChunkPauseMilliseconds), CalcSubjectSyncOptions.From(null, -1).ChunkPause);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Діапазон_у_майбутньому_не_дає_шматків()
