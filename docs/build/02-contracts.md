@@ -5593,8 +5593,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік) | 5 |
-| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна) | 5 |
-| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється) | 5 |
+| `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` (створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна, зокрема `scheduleCron` частіший за раз на 5 хв — SRC-5) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/stream` | `Integration.Manage` (зміна потоку цілком; розклад синку переставляється; правила 422 — як `POST .../streams`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/sync` | `Integration.Manage` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectSyncJob`) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/sync-state` | `Calculation.View` (стан синку: діапазон з проєктів, водяний знак, лічильники запобіжників) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/pipeline` | `Calculation.View` (ланцюг стану: джерело → рядки → по проєктах → поза проєктами → періоди → результати) | 5 |

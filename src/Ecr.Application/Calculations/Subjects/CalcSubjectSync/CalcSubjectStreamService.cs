@@ -42,6 +42,13 @@ public sealed class CalcSubjectStreamService(
     public const string InvalidKey = "err.ECR-CALC-0422.calcSubjectStreamInvalid";
 
     /// <summary>
+    /// SRC-5: найчастіший дозволений розклад синку потоку. Кожен прохід читає зовнішнє джерело службовим обліковим
+    /// записом і ставить перерахунки змінених розрахунків; частіше п'яти хвилин — навантаження на PI й чергу без користі
+    /// (дані джерела подієві, не потокові).
+    /// </summary>
+    public static readonly TimeSpan MinSyncInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// ✎ огляд #1118 LOW-3: ключ читання при перевірці конфігурації — свідомо НЕ <c>Sql:CalcSubject:&lt;код&gt;</c>, щоб
     /// перевизначення з налаштувань сервера не підмінило збережуваний запит. Налаштуванням цей ключ не задається.
     /// </summary>
@@ -305,6 +312,15 @@ public sealed class CalcSubjectStreamService(
         if (config.ScheduleCron is { Length: > 0 } cron && !jobs.IsValidCron(cron, out var cronError))
         {
             throw Invalid($"Розклад «{cron}» неправильний: {cronError}", "scheduleCron");
+        }
+
+        // SRC-5: Quartz приймає й «* * * * * ?» — синк щосекунди читав би джерело й ставив перерахунки без упину.
+        if (config.ScheduleCron is { Length: > 0 } frequent
+            && jobs.ShortestCronInterval(frequent.Trim()) is { } shortest && shortest < MinSyncInterval)
+        {
+            throw Invalid(
+                $"Розклад «{frequent}» спрацьовує кожні {shortest.TotalSeconds:0} с — частіше ніж раз на {MinSyncInterval.TotalMinutes:0} хв.",
+                "scheduleCron");
         }
 
         if (await admin.CodeTakenAsync(config.Code.Trim(), id, ct).ConfigureAwait(false))

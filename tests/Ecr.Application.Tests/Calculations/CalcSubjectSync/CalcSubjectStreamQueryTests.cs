@@ -142,12 +142,56 @@ public sealed class CalcSubjectStreamQueryTests
         Assert.Empty(chain.Steps);
     }
 
+    /// <summary>
+    /// SRC-5: розклад синку потоку не частіший за <see cref="CalcSubjectStreamService.MinSyncInterval"/> — кожен прохід
+    /// читає зовнішнє джерело й ставить перерахунки; Quartz сам приймав і «* * * * * ?» (щосекунди).
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(1)]
+    [InlineData(299)]
+    public async Task Розклад_частіший_за_мінімум_відхиляється_з_полем(int seconds)
+    {
+        var jobs = Scheduler(TimeSpan.FromSeconds(seconds));
+        var (service, admin, _) = Create(jobs);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => service.CreateAsync(Config(Query) with { ScheduleCron = "* * * * * ?" }, default));
+
+        Assert.Equal("scheduleCron", error.Details!["field"]);
+        Assert.Equal(CalcSubjectStreamService.InvalidKey, error.Details["messageKey"]);
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+        await jobs.DidNotReceiveWithAnyArgs().ScheduleAsync<ICalcSubjectSyncJob>(default!, default, default);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(300)]
+    [InlineData(86400)]
+    public async Task Розклад_не_частіший_за_мінімум_приймається(int seconds)
+    {
+        var (service, admin, _) = Create(Scheduler(TimeSpan.FromSeconds(seconds)));
+
+        await service.CreateAsync(Config(Query) with { ScheduleCron = "0 0/5 * * * ?" }, default);
+
+        await admin.ReceivedWithAnyArgs(1).SaveAsync(default, default!, default);
+    }
+
+    private static IBackgroundJobScheduler Scheduler(TimeSpan shortest)
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.IsValidCron(Arg.Any<string>(), out Arg.Any<string?>()).Returns(true);
+        jobs.ShortestCronInterval(Arg.Any<string>()).Returns(shortest);
+        return jobs;
+    }
+
     private static CalcSubjectStreamDto Config(string? query)
         => new(
             null, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
             "None", null, null, false, null, [], [], [], [], [], query);
 
-    private static (CalcSubjectStreamService Service, ICalcSubjectStreamAdminStore Admin, FakeView View) Create()
+    private static (CalcSubjectStreamService Service, ICalcSubjectStreamAdminStore Admin, FakeView View) Create(
+        IBackgroundJobScheduler? jobs = null)
     {
         var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
         admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
@@ -165,7 +209,7 @@ public sealed class CalcSubjectStreamQueryTests
         clock.UtcNow.Returns(new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc));
         var view = new FakeView();
         var service = new CalcSubjectStreamService(
-            admin, Substitute.For<ICalcSubjectSyncStore>(), [view], [view], access, user, Substitute.For<IBackgroundJobScheduler>(), clock);
+            admin, Substitute.For<ICalcSubjectSyncStore>(), [view], [view], access, user, jobs ?? Substitute.For<IBackgroundJobScheduler>(), clock);
         return (service, admin, view);
     }
 
