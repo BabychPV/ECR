@@ -969,7 +969,7 @@ powershell -File tools\smoke.ps1 -Server localhost -Database EcrSmokeX -Port 509
 доповнити вручну.
 
 **Маршрути екранів** (`routes.ts`): `/` — документи; `/admin/templates`,
-`/admin/registries`, `/admin/methodologies`, `/admin/expressions`,
+`/admin/registries`, `/admin/methodologies`,
 `/admin/units`, `/admin/security`, `/projects`, `/admin/sources`,
 `/admin/mapping`, `/admin/jobs`, `/admin/snapshots`, `/admin/campaign`,
 `/admin/audit`, `/admin/consistency`, `/admin/ui-strings`,
