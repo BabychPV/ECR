@@ -24,3 +24,24 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- COLL:sec-aud-authz ── кінець секції ──
+
+-- COLL:sec-aud-authz ── ru/kz: AZ-2 право адміністратора всього не додається ролі з призначеннями з областю ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-REQ-0422.administratorRoleHasScopedAssignments', N'ru', N'Роль «{code}» назначена с областью действия ({count}). Право Document.AdministerAll сняло бы с этих назначений область и сделало бы их администраторами всей системы. Сначала снимите область с назначений или выдайте отдельную роль без области.'),
+    (N'err.ECR-REQ-0422.administratorRoleHasScopedAssignments', N'kz', N'«{code}» рөлі әрекет аясымен тағайындалған ({count}). Document.AdministerAll құқығы бұл тағайындаулардан аясын алып тастап, оларды бүкіл жүйенің әкімшісі етер еді. Алдымен тағайындаулардан аясын алып тастаңыз немесе аясыз бөлек рөл беріңіз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- COLL:sec-aud-authz ── кінець секції ──
+
+-- COLL:sec-aud-authz ── en; ru/kz - порцією вище ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-REQ-0422.administratorRoleHasScopedAssignments', N'en', N'Role "{code}" is assigned with a scope ({count}). The Document.AdministerAll permission would drop the scope of those assignments and make them administrators of the whole system. Remove the scope from the assignments first, or grant a separate role without a scope.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- COLL:sec-aud-authz ── кінець секції ──

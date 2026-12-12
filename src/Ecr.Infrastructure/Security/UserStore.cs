@@ -601,6 +601,10 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             await db.PeriodAccessRules.CountAsync(r => r.RoleId == roleId, ct).ConfigureAwait(false));
 
     /// <inheritdoc />
+    public Task<int> CountScopedAssignmentsAsync(int roleId, CancellationToken ct)
+        => db.RoleAssignments.CountAsync(a => a.RoleId == roleId && a.ScopeJson != null, ct);
+
+    /// <inheritdoc />
     public async Task RenameRoleAsync(
         int roleId, string code, IReadOnlyDictionary<string, string>? name, CancellationToken ct)
     {
