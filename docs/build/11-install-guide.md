@@ -373,7 +373,9 @@ $bp = Read-Host -AsSecureString -Prompt 'Пароль bootstrap-адмініст
 
 ✎ OPS-5 (аудит 2026-12): `-AgentJobOwner` — логін-власник завдань SQL Agent (`14-agent-jobs.sql`), **не**
 sysadmin; права й причина — [2.3 «Власник завдань SQL Agent»](#2-3-власник-agent). Без параметра завдання **не
-створюються** (жовте попередження), решта розгортання йде далі; майстер `EcrSetup.exe` його поки не передає.
+створюються** (жовте попередження), решта розгортання йде далі. Майстер `EcrSetup.exe` у режимі «First deployment»
+має на кроці «Database» обов'язкове поле «Job owner login» і передає його як `-AgentJobOwner` (обходу sysadmin у
+майстрі немає).
 
 ✎ R11-F5/F5-06: `-CreateDatabaseIfMissing` — щоб на чистому сервері (бази `ECR` ще немає, розділ 0)
 скрипт створив її сам. Без нього `-FirstDeployment` зупиняється на кроці 1 повідомленням
@@ -554,7 +556,8 @@ DENY INSERT, UPDATE, DELETE ON SCHEMA::arc TO [<SERVICE_ACCOUNT>];
 `arc` (`db_owner`, `db_ddladmin` бази ECR). Власник-sysadmin (раніше — той, хто запускав `14-agent-jobs.sql`)
 робив із адміністратора БАЗИ адміністратора ІНСТАНСУ: правка процедури виконувалась би щомісяця з правами sysadmin.
 
-- `deploy-ecr.ps1 -FirstDeployment -AgentJobOwner '<логін>'` передає логін скрипту (змінна sqlcmd
+- Майстер (крок «Database», поле «Job owner login», обов'язкове на першому розгортанні) або
+  `deploy-ecr.ps1 -FirstDeployment -AgentJobOwner '<логін>'` передає логін скрипту (змінна sqlcmd
   `EcrAgentJobOwner`). Скрипт до будь-якої зміни в `msdb` відхиляє логін, якого немає на інстансі, і логін із роллю
   `sysadmin` (або той, чиє членство не визначити). Свідомий виняток DBA — `-AllowSysadminAgentJobOwner`
   (`EcrAllowSysadminJobOwner=1`); тоді скрипт друкує попередження.
