@@ -45,3 +45,13 @@
 спільна стеля — 4 одночасні читання на процес, 2 на одного користувача. Понад стелю чи за межею — 503
 (`streamPreviewBusy` / `streamPreviewTimeout`, у майстрі — як і раніше `catalogUnavailable` / `catalogTimeout`). Дій
 адміністратора не потрібно.
+
+## SRC-4 / AZ-4. Потік розрахунку: запис і синк — ще й з правом прогону; запит потоку — лише з правом інтеграції
+
+- Створення, зміна потоку розрахунку з PI і ручний синк (`POST /api/v1/calc-subjects/streams`,
+  `PUT /api/v1/calc-subjects/{id}/stream`, `POST /api/v1/calc-subjects/{id}/sync`) тепер вимагають, крім
+  `Integration.Manage`, права `Calculation.Recalculate`: конфігурація задає методологію, правила й проєкти розрахунку, а
+  синк ставить перерахунки. **Дія адміністратора:** користувачам, що ведуть потоки, але не мають `Calculation.Recalculate`,
+  додати роль із цим правом (інакше — 403 при збереженні/синку). Плановий синк за розкладом не змінюється.
+- `GET /api/v1/calc-subjects/{id}/stream` для користувача лише з `Calculation.View` повертає `query: null` і
+  `queryOverridden: false`; текст запиту бачать власники `Integration.View` чи `Integration.Manage`.

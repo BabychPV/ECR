@@ -185,13 +185,73 @@ public sealed class CalcSubjectStreamQueryTests
         return jobs;
     }
 
+    /// <summary>
+    /// ✎ SRC-4/AZ-4: потік задає методологію, правила й проєкти розрахунку, а синк ставить перерахунки — одного
+    /// <c>Integration.Manage</c> мало: потрібне ще право прогону розрахунку (<c>Calculation.Recalculate</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Запис_і_синк_без_права_прогону_розрахунку_403()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var (service, admin, view) = Create(jobs, CalcSubjectStreamService.ManagePermission, CalcSubjectService.ViewPermission);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.CreateAsync(Config(Query), default));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.UpdateAsync(11, Config(Query), default));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.StartSyncAsync(11, default));
+
+        Assert.Empty(view.Calls);
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectSyncJob>(default!, default, default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Право_прогону_без_права_інтеграції_теж_403()
+    {
+        var (service, admin, _) = Create(null, CalcSubjectService.ViewPermission, CalcSubjectService.RunPermission);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.CreateAsync(Config(Query), default));
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+    }
+
+    /// <summary>✎ SRC-4/AZ-4: <c>Calculation.View</c> бачить конфігурацію розрахунку, але не текст запиту до джерела.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(false, CalcSubjectService.ViewPermission)]
+    [InlineData(true, CalcSubjectService.ViewPermission, CalcSubjectStreamService.IntegrationViewPermission)]
+    [InlineData(true, CalcSubjectService.ViewPermission, CalcSubjectStreamService.ManagePermission)]
+    public async Task Запит_потоку_бачить_лише_право_інтеграції(bool seesQuery, params string[] permissions)
+    {
+        var (service, _, view) = Create(null, permissions);
+        view.Overrides.Add(RunCalcSubjectHandler.QueryKeyPrefix + "S_A");
+
+        var stream = await service.GetAsync(11, default);
+
+        Assert.Equal(seesQuery ? Query : null, stream.Query);
+        Assert.Equal(seesQuery, stream.QueryOverridden);
+        Assert.Equal("S_A", stream.Code);
+        Assert.Equal("EFID", stream.EventIdColumn);
+    }
+
+    private static AccessProfile Profile(IEnumerable<string> permissions)
+    {
+        var builder = new AccessBuilder { UserId = UserId };
+        foreach (var permission in permissions)
+        {
+            builder = builder.Permission(permission);
+        }
+
+        return builder.Build();
+    }
+
     private static CalcSubjectStreamDto Config(string? query)
         => new(
             null, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
             "None", null, null, false, null, [], [], [], [], [], query);
 
     private static (CalcSubjectStreamService Service, ICalcSubjectStreamAdminStore Admin, FakeView View) Create(
-        IBackgroundJobScheduler? jobs = null)
+        IBackgroundJobScheduler? jobs = null, params string[] permissions)
     {
         var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
         admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
@@ -202,7 +262,9 @@ public sealed class CalcSubjectStreamQueryTests
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectStreamService.ManagePermission).Permission(CalcSubjectService.ViewPermission).Build());
+            .Returns(Profile(permissions.Length > 0
+                ? permissions
+                : [CalcSubjectStreamService.ManagePermission, CalcSubjectService.ViewPermission, CalcSubjectService.RunPermission]));
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
         var clock = Substitute.For<IClock>();

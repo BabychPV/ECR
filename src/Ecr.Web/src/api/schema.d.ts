@@ -1850,7 +1850,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ✎ integ-calc-pi-1: створює потік (`Integration.Manage`); колонки перевіряються на перших рядках вʼюхи. */
+        /** ✎ integ-calc-pi-1: створює потік (`Integration.Manage` + `Calculation.Recalculate`, SRC-4); колонки перевіряються на перших рядках вʼюхи. */
         post: {
             parameters: {
                 query?: never;
@@ -2302,7 +2302,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** ✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`). */
+        /** ✎ integ-calc-pi-1: конфігурація потоку з PI (`Calculation.View`; текст запиту — лише з `Integration.View`/`Integration.Manage`, SRC-4). */
         get: {
             parameters: {
                 query?: never;
@@ -2350,7 +2350,7 @@ export interface paths {
                 };
             };
         };
-        /** ✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage`). */
+        /** ✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage` + `Calculation.Recalculate`, SRC-4). */
         put: {
             parameters: {
                 query?: never;
@@ -2443,7 +2443,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage`): 202 з `jobId`. */
+        /** ✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage` + `Calculation.Recalculate`, SRC-4): 202 з `jobId`. */
         post: {
             parameters: {
                 query?: never;

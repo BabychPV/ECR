@@ -14,8 +14,10 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// вʼюхи), постановка синку, стан синку, ланцюг стану й перегляд вʼюхи.
 /// </summary>
 /// <remarks>
-/// Права: запис, синк і перегляд вʼюхи — <see cref="ManagePermission"/>; читання конфігурації, стану й ланцюга —
-/// <see cref="CalcSubjectService.ViewPermission"/>. ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
+/// Права: перегляд вʼюхи — <see cref="ManagePermission"/>; запис і синк — <see cref="ManagePermission"/> І
+/// <see cref="CalcSubjectService.RunPermission"/> (✎ SRC-4/AZ-4); читання конфігурації, стану й ланцюга —
+/// <see cref="CalcSubjectService.ViewPermission"/>, запит потоку в конфігурації — лише з правом інтеграції.
+/// ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
 /// </remarks>
 public sealed class CalcSubjectStreamService(
     ICalcSubjectStreamAdminStore admin,
@@ -45,6 +47,9 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
     public const string ManagePermission = "Integration.Manage";
 
+    /// <summary>✎ SRC-4/AZ-4: право перегляду джерел — відкриває текст запиту потоку в <see cref="GetAsync"/>.</summary>
+    public const string IntegrationViewPermission = "Integration.View";
+
     /// <summary>Рядків перевірки/перегляду вʼюхи.</summary>
     public const int PreviewRows = 20;
 
@@ -73,10 +78,19 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Конфігурація потоку.</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ✎ SRC-4/AZ-4: <see cref="CalcSubjectService.ViewPermission"/> відкриває сторінку розрахунку, але не джерело: текст
+    /// запиту потоку (імена вʼюх, шляхи AF, умови) бачать лише власники <see cref="IntegrationViewPermission"/> чи
+    /// <see cref="ManagePermission"/> — як решту адміністрування джерел. Решта полів (колонки, правила, проєкти) —
+    /// опис самого розрахунку, їх показує екран потоку.
+    /// </remarks>
     public async Task<CalcSubjectStreamDto> GetAsync(int id, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
-        return await WithOverrideAsync(await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id), ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
+        var dto = await WithOverrideAsync(await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id), ct).ConfigureAwait(false);
+        return PermissionCheck.IsGranted(profile, IntegrationViewPermission) || PermissionCheck.IsGranted(profile, ManagePermission)
+            ? dto
+            : dto with { Query = null, QueryOverridden = false };
     }
 
     /// <summary>Створює потік.</summary>
@@ -84,7 +98,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<CalcSubjectStreamDto> CreateAsync(CalcSubjectStreamDto config, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await RequireWriteAsync(ct).ConfigureAwait(false);
         await ValidateAsync(null, config, ct).ConfigureAwait(false);
         var id = await admin.SaveAsync(null, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);
@@ -98,7 +112,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<CalcSubjectStreamDto> UpdateAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
         await ValidateAsync(id, config, ct).ConfigureAwait(false);
         await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
@@ -112,7 +126,7 @@ public sealed class CalcSubjectStreamService(
     /// <param name="ct">Скасування.</param>
     public async Task<string> StartSyncAsync(int id, CancellationToken ct)
     {
-        var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        var profile = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
         return await jobs
             .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
@@ -274,6 +288,20 @@ public sealed class CalcSubjectStreamService(
         return await BoundedAsync(
                 config.DataSourceId, t => table.ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ SRC-4/AZ-4 (аудит джерел 2026-12): потік — не лише з'єднання з джерелом. Конфігурація задає методологію, правила
+    /// рядків, дозволи й проєкти розрахунку, а синк ставить перерахунки змінених періодів (<c>ICalcSubjectRunJob</c>) —
+    /// тобто робить те саме, що ручний прогін. Тому запис і синк вимагають, крім <see cref="ManagePermission"/>, права
+    /// прогону <see cref="CalcSubjectService.RunPermission"/>: адміністратор інтеграцій сам по собі не перевизначає й не
+    /// перераховує розрахунки. Рішенням як навмисне розмежування це ніде не записано (D-202 — про синк реєстру).
+    /// </summary>
+    private async Task<AccessProfile> RequireWriteAsync(CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
+        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.RunPermission, ct).ConfigureAwait(false);
+        return profile;
     }
 
     /// <summary>

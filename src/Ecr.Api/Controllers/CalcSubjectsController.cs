@@ -19,7 +19,7 @@ namespace Ecr.Api.Controllers;
 public sealed class CalcSubjectsController(
     CalcSubjectService service, ExportCalcSubjectResultsHandler export, CalcSubjectStreamService streams) : ControllerBase
 {
-    /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>).</summary>
+    /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>; текст запиту — лише з <c>Integration.View</c>/<c>Integration.Manage</c>, SRC-4).</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("{id:int}/stream")]
@@ -29,7 +29,7 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> GetStream(int id, CancellationToken ct)
         => Ok(await streams.GetAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c>); колонки перевіряються на перших рядках вʼюхи.</summary>
+    /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c> + <c>Calculation.Recalculate</c>, SRC-4); колонки перевіряються на перших рядках вʼюхи.</summary>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
     [HttpPost("streams")]
@@ -43,7 +43,7 @@ public sealed class CalcSubjectsController(
         return Created($"/api/v1/calc-subjects/{created.Id}/stream", created);
     }
 
-    /// <summary>✎ integ-calc-pi-1: змінює потік цілком (<c>Integration.Manage</c>).</summary>
+    /// <summary>✎ integ-calc-pi-1: змінює потік цілком (<c>Integration.Manage</c> + <c>Calculation.Recalculate</c>, SRC-4).</summary>
     /// <param name="id">Потік.</param>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
@@ -56,7 +56,7 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> UpdateStream(int id, [FromBody] CalcSubjectStreamDto body, CancellationToken ct)
         => Ok(await streams.UpdateAsync(id, body, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: ставить синк потоку (<c>Integration.Manage</c>): 202 з <c>jobId</c>.</summary>
+    /// <summary>✎ integ-calc-pi-1: ставить синк потоку (<c>Integration.Manage</c> + <c>Calculation.Recalculate</c>, SRC-4): 202 з <c>jobId</c>.</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
     [HttpPost("{id:int}/sync")]
