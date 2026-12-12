@@ -120,8 +120,10 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         {
             await using (var db = s.Builder.CreateContext())
             {
+                // Зміщення вікна — найбільше дозволене: сервер тесту живе за справжнім годинником, а проєкт будівника —
+                // 2026 рік; з типовим зміщенням (45 днів) тест почервонів би сам собою після 14.02.2027.
                 await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {s.Document.ProjectId};")
+                    $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active}, WindowOffsetDays = {Ecr.Domain.Entities.Documents.Project.MaxWindowOffsetDays} WHERE Id = {s.Document.ProjectId};")
                     .ConfigureAwait(true);
                 var version = await VersionAsync(db).ConfigureAwait(true);
                 await SetStateAsync(db, s.Document, Anchor, PeriodState.Closed).ConfigureAwait(true);
@@ -526,7 +528,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
 
         // ✎ recalc-window: тест вікна активує проєкт — у спільній базі активним він не лишається.
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {s.Document.ProjectId} AND Status = {(int)ProjectStatus.Active};")
+            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft}, WindowOffsetDays = NULL WHERE Id = {s.Document.ProjectId} AND Status = {(int)ProjectStatus.Active};")
             .ConfigureAwait(true);
     }
 
