@@ -751,7 +751,9 @@ B79, саме на подані аркуші (найбільше — перед 
 змінюється без перезапуску — `admin-guide.md` п. 8.1).
 
 SQL Server Agent (`14-agent-jobs.sql`) ставиться лише з `deploy-ecr.ps1
--FirstDeployment`. На Express скрипт задач не створює (друкує «SQL Server Express: SQL
+-FirstDeployment -AgentJobOwner '<логін без sysadmin>'` (✎ OPS-5, аудит 2026-12: власник-sysadmin відхиляється, без
+`-AgentJobOwner` завдання не створюються; права власника — `docs/build/11-install-guide.md` §2.3 «Власник завдань SQL
+Agent»). На Express скрипт задач не створює (друкує «SQL Server Express: SQL
 Server Agent немає — завдання обслуговування НЕ створено», розгортання не падає) —
 обслуговування тоді виконують вручну (п. 5, п. 7.4):
 
