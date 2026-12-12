@@ -20,7 +20,7 @@ namespace Ecr.Application.Workflow;
 /// <param name="TemplateId">Шаблон; <c>null</c> — усі шаблони.</param>
 /// <remarks>
 /// (проєкт, шаблон) — виняток проєкту; (–, шаблон) — маршрут шаблону в усіх проєктах; (–, –) — типовий маршрут
-/// майданчика. (проєкт, –) — наявний маршрут проєкту, його веде <see cref="ReplaceApprovalRouteHandler"/>.
+/// майданчика. (проєкт, –) — маршрут проєкту (<see cref="ReplaceApprovalRouteHandler"/> делегує заміну сюди, BL-2).
 /// </remarks>
 public sealed record ApprovalRouteScope(int? ProjectId, int? TemplateId)
 {
@@ -200,8 +200,14 @@ public static class ApprovalRouteScopeAccess
                 return (await PermissionCheck.RequireAsync(access, currentUser, permissions.Default, ct).ConfigureAwait(false),
                     null, true);
 
+            // ✎ BL-2: маршрут проєкту (проєкт, –) — права ті самі, що у винятку проєкту: `Project.Manage` у проєкті + грант
+            // Manage (Q-179, S17). HTTP-маршрути областей (проєкт, –) не будують — лише `PUT /projects/{id}/approval-route`.
+            case { ProjectId: { } projectId, TemplateId: null }:
+                return (await RequireProjectManageAsync(access, currentUser, permissions.Project, projectId, ct)
+                    .ConfigureAwait(false), null, true);
+
             default:
-                throw new ArgumentException("Маршрут проєкту без шаблону веде ReplaceApprovalRouteHandler.", nameof(scope));
+                throw new ArgumentException($"Невідома область маршруту {scope}.", nameof(scope));
         }
     }
 
