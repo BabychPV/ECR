@@ -49,7 +49,6 @@ const Ledger: Readonly<Record<string, number>> = {
   'features/notifications/RulesMatrixPanel.tsx': 1,
   'features/projects/ApprovalRouteEditor.tsx': 1,
   'features/projects/CreateProjectModal.tsx': 1,
-  'features/projects/PeriodPolicyManager.tsx': 2,
   'features/registries/CreateRegistryModal.tsx': 1,
   'features/registries/RegistryExternalKeysPanel.tsx': 1,
   // ✎ client debt (D-132): діалог перемикання master винесено в лінивий чанк — те саме місце, інший файл.

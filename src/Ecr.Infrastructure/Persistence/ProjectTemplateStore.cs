@@ -53,6 +53,9 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
             {
                 // ✎ fx-live-leftovers-2 (AC-1): архівний шаблон майстер документа не пропонує.
                 IsArchived = !t.IsActive,
+
+                // ✎ policy-calendar: смуга «вікно року» замість місячного правила в календарі політики.
+                YearEditWindow = t.YearEditWindow,
             };
     }
 

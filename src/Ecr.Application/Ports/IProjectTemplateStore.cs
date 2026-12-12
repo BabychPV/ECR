@@ -33,6 +33,12 @@ public sealed record ProjectTemplateRow(
 {
     /// <summary>✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (<c>cfg.Template.IsActive = 0</c>).</summary>
     public bool IsArchived { get; init; }
+
+    /// <summary>
+    /// ✎ policy-calendar (12.12): прапорець шаблону <c>cfg.Template.YearEditWindow</c> (D-579) — річні дані живуть за вікном
+    /// року, а не за місячною політикою; календар політики в діалозі «Manage policies» малює для нього смугу року.
+    /// </summary>
+    public bool YearEditWindow { get; init; }
 }
 
 /// <summary>Стан проєкту, прочитаний під блоком його рядка (B74 P3).</summary>

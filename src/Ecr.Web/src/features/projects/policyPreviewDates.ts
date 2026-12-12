@@ -1,4 +1,3 @@
-import type { PeriodCalendarDto } from '@/api/types';
 import { zoneClock } from '@/shared/siteMoment';
 
 /*
@@ -92,65 +91,4 @@ export function policyDates(period: PreviewPeriod, offsets: PolicyOffsets): Prev
     lateFrom: addDays(period.periodEnd, offsets.graceOffsetDays),
     locksOn: addDays(period.periodEnd, offsets.hardCloseOffsetDays),
   };
-}
-
-/** Останній день правок після кінця року, включно — `YearGraceWindow.For` (`LastDay`). */
-export function yearEditsUntil(projectEnd: string, offsets: PolicyOffsets): string {
-  return addDays(projectEnd, Math.max(0, offsets.yearGraceOffsetDays));
-}
-
-/**
- * Поточний і наступний періоди проєкту з календаря.
- *
- * ⚠ `PeriodDto` не має `PeriodStart`. Періоди календаря суміжні (`PeriodCalendar.Bounds`), тож початок — день після
- * кінця попереднього; початок ПЕРШОГО — дата `startsAt` (`ComputedOpenAt`) мінус зсув відкриття ЧИННОЇ політики
- * проєкту, яким сервер її й рахував (`calendar.policy`).
- * Поточний — `isCurrent` (D-77); без нього — перший незакритий, інакше останній.
- */
-export function previewPeriods(calendar: PeriodCalendarDto): PreviewPeriod[] {
-  const sorted = [...calendar.periods].sort((a, b) => a.periodKey - b.periodKey);
-  if (sorted.length === 0) return [];
-
-  const startOf = (index: number): string | null => {
-    if (index > 0) return addDays(sorted[index - 1]!.periodEnd, 1);
-    const opened = siteDateOf(sorted[0]!.startsAt, calendar.timeZoneId);
-    return opened === null ? null : addDays(opened, -calendar.policy.openOffsetDays);
-  };
-
-  let current = sorted.findIndex((period) => period.isCurrent);
-  if (current < 0) current = sorted.findIndex((period) => period.state !== 'Closed');
-  if (current < 0) current = sorted.length - 1;
-
-  const result: PreviewPeriod[] = [];
-
-  for (const index of [current, current + 1]) {
-    const period = sorted[index];
-    const start = period === undefined ? null : startOf(index);
-    if (period !== undefined && start !== null) {
-      result.push({ periodKey: period.periodKey, periodStart: start, periodEnd: IsoDate.exec(period.periodEnd)?.[0] ?? period.periodEnd });
-    }
-  }
-
-  return result;
-}
-
-/** Кінець року проєкту — кінець останнього періоду календаря (`PeriodCalendar.Bounds` обрізає його `Project.PeriodEnd`). */
-export function projectEndOf(calendar: PeriodCalendarDto): string | null {
-  const last = [...calendar.periods].sort((a, b) => a.periodKey - b.periodKey).at(-1);
-  return last === undefined ? null : (IsoDate.exec(last.periodEnd)?.[0] ?? null);
-}
-
-/** Зразок без проєкту: місяць, у якому `today` (`yyyy-MM-dd`), і наступний; кінець року — 31.12. */
-export function samplePeriods(today: string): { readonly periods: PreviewPeriod[]; readonly projectEnd: string } {
-  const at = utcMidnight(today) ?? new Date(Date.UTC(2026, 0, 1));
-  const year = at.getUTCFullYear();
-  const month = at.getUTCMonth();
-
-  const monthOf = (y: number, m: number): PreviewPeriod => {
-    const first = new Date(Date.UTC(y, m, 1));
-    const last = new Date(Date.UTC(y, m + 1, 0));
-    return { periodKey: first.getUTCFullYear() * 100 + first.getUTCMonth() + 1, periodStart: toIso(first), periodEnd: toIso(last) };
-  };
-
-  return { periods: [monthOf(year, month), monthOf(year, month + 1)], projectEnd: `${pad(year, 4)}-12-31` };
 }
