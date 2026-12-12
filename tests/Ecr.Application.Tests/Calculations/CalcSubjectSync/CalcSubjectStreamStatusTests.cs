@@ -1,0 +1,163 @@
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations.CalcSubjectSync;
+
+/// <summary>
+/// ✎ integ-pi-sync-own-query (план «вікно проєкту» §4 п. 3, 5, 6): стан потоку, який бачить адміністратор, — «діапазон змінився»
+/// рахується тим самим підписом, що пише синк, а режим читання запиту й попередження про <c>@Modified</c> видно одразу після
+/// збереження (з конфігурації, без синку).
+/// </summary>
+/// <remarks>
+/// Мутації (докази): підпис служби без мітки UTC і відбитка (як до правки) — «змінився» істина одразу після синку; без
+/// приміток режиму — червоніють перевірки повідомлення стану й кроку «Джерело».
+/// </remarks>
+public sealed class CalcSubjectStreamStatusTests
+{
+    private const int UserId = 3;
+    private const int Id = 11;
+    private const string Query = "SELECT ID AS EFID, StartTime, Modified FROM [Master].[Category].[V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+
+    private static readonly CalcSubjectProjectLink Project = new(
+        1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
+
+    private static readonly TimeZoneInfo Client = TimeZoneInfo.CreateCustomTimeZone("Test +2", TimeSpan.FromHours(2), "Test +2", "Test +2");
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-3")]
+    public async Task Діапазон_не_змінився_коли_стан_записано_підписом_синку()
+    {
+        var (service, sync, view) = Create(Query);
+        view.DriverZone = Client; // транспорт із міткою UTC: до правки «змінився» було істиною завжди
+        var setup = await SyncSignature.ForAsync(Config(Query), [view], [view], default);
+        var signature = setup.Signature(SyncRange.Union([Project]));
+        Assert.Contains(CalcSubjectSyncHandler.UtcWatermarkMark + SyncSignature.ConfigMark, signature, StringComparison.Ordinal);
+        State(sync, signature);
+
+        Assert.False((await service.SyncStateAsync(Id, default)).RangeChanged);
+
+        // Незавершений помісячний синк того самого підпису — не зміна.
+        State(sync, new SyncProgress(new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc), null).ToSignature(signature));
+        Assert.False((await service.SyncStateAsync(Id, default)).RangeChanged);
+
+        // Підпис старого формату (без відбитка) і підпис іншої конфігурації — наступний синк читатиме повністю.
+        State(sync, SyncRange.Signature(SyncRange.Union([Project])) + CalcSubjectSyncHandler.UtcWatermarkMark);
+        Assert.True((await service.SyncStateAsync(Id, default)).RangeChanged);
+        view.Overrides.Add(RunCalcSubjectHandler.QueryKeyPrefix + "S_A");
+        State(sync, signature);
+        Assert.True((await service.SyncStateAsync(Id, default)).RangeChanged);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-4")]
+    public async Task Режим_читання_запиту_і_попередження_про_Modified_видно_в_стані_до_синку()
+    {
+        var (service, sync, view) = Create(Query);
+
+        var never = await service.SyncStateAsync(Id, default);
+        var chain = await service.PipelineAsync(Id, default);
+
+        Assert.Equal("Never", never.LastStatus);
+        Assert.Equal(StreamQueryMode.MonthlyNote + "; " + StreamQueryMode.MissingModifiedWarning, never.Message);
+        Assert.Equal(never.Message, chain.Steps.Single(s => s.Step == "source").Message);
+
+        // Після синку — примітки конфігурації перед повідомленням синку.
+        State(sync, "sig", "3 rows unchanged");
+        Assert.Equal(
+            StreamQueryMode.MonthlyNote + "; " + StreamQueryMode.MissingModifiedWarning + "; 3 rows unchanged",
+            (await service.SyncStateAsync(Id, default)).Message);
+
+        // Перевизначення на сервері — цілими інтервалами; про @Modified перевизначеного тексту нічого не відомо.
+        view.Overrides.Add(RunCalcSubjectHandler.QueryKeyPrefix + "S_A");
+        var overridden = StreamQueryMode.WholeNote + " (" + StreamQueryMode.OverriddenReason + "); 3 rows unchanged";
+        Assert.Equal(overridden, (await service.SyncStateAsync(Id, default)).Message);
+        Assert.Equal(overridden, (await service.PipelineAsync(Id, default)).Steps.Single(s => s.Step == "source").Message);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-1")]
+    [InlineData(null, null)]
+    [InlineData(Query + " AND Modified >= @Modified", StreamQueryMode.MonthlyNote)]
+    [InlineData("SELECT TOP 10 ID AS EFID, StartTime, Modified FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Modified >= @Modified",
+        StreamQueryMode.WholeNote + " (uses TOP)")]
+    public async Task Ділимість_запиту_в_стані_потоку(string? query, string? expected)
+    {
+        var (service, _, _) = Create(query);
+
+        Assert.Equal(expected, (await service.SyncStateAsync(Id, default)).Message);
+        Assert.Equal(expected, (await service.PipelineAsync(Id, default)).Steps.Single(s => s.Step == "source").Message);
+    }
+
+    private static void State(ICalcSubjectSyncStore sync, string signature, string? message = null)
+        => sync.FindSyncStateAsync(Id, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(signature, null, null, null, "Succeeded", 0, 0, 0, 0, 0, message));
+
+    private static CalcSubjectStreamConfig Config(string? query)
+        => new(
+            new CalcSubjectInfo(
+                Id, "S_A", "Stream A", 2, "SRC", ExternalTransport.PiSqlClient, query ?? string.Empty, ["EFID"], "StartTime", 4, "M",
+                CalcSubjectGrain.Event, null, true) { SourceEntityId = 9 },
+            "V",
+            new CalcSubjectStreamSettings(9, "EFID", "Modified", "StartTime", null, null, null, CalcSubjectUnpackKind.None, null, null, false, null),
+            [],
+            [Project]);
+
+    private static (CalcSubjectStreamService Service, ICalcSubjectSyncStore Sync, FakeView View) Create(string? query)
+    {
+        var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
+        admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
+        admin.LoadAsync(Id, Arg.Any<CancellationToken>()).Returns(new CalcSubjectStreamDto(
+            Id, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
+            "None", null, null, false, null, [], [], [], [], [], query));
+        admin.ProjectsAsync(Id, Arg.Any<CancellationToken>()).Returns([Project]);
+        admin.ReadAllRowsAsync(Id, Arg.Any<CancellationToken>()).Returns([]);
+        admin.PeriodCountsAsync(Id, Arg.Any<CancellationToken>()).Returns(new CalcSubjectPeriodCounts(0, 0, 0, 0, 0));
+        var sync = Substitute.For<ICalcSubjectSyncStore>();
+        sync.FindStreamAsync(Id, Arg.Any<CancellationToken>()).Returns(Config(query));
+
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission).Build());
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(UserId);
+        var view = new FakeView();
+        var service = new CalcSubjectStreamService(
+            admin, sync, [view], [view], access, user, Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IClock>());
+        return (service, sync, view);
+    }
+
+    private sealed class FakeView : IExternalTableSource, IExternalEventIdSource
+    {
+        public ExternalTransport Transport => ExternalTransport.PiSqlClient;
+
+        public TimeZoneInfo? DriverZone { get; set; }
+
+        public string DefaultRangeColumn => "StartTime";
+
+        public HashSet<string> Overrides { get; } = new(StringComparer.Ordinal);
+
+        public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<ExternalTable> ReadTableAsync(
+            int dataSourceId, string queryKey, string? fallbackQuery, IReadOnlyDictionary<string, object?> parameters, int maxRows,
+            CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "VIEW " + view;
+
+        public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(Overrides.Contains(queryKey));
+    }
+}
