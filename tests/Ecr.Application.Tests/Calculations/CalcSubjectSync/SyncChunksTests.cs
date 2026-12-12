@@ -1,0 +1,55 @@
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Ports;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations.CalcSubjectSync;
+
+/// <summary>✎ integ-pi-sync-chunked: помісячні шматки синку потоку і стан незавершеного синку в підписі діапазону.</summary>
+public sealed class SyncChunksTests
+{
+    private static DateTime Utc(int year, int month, int day, int hour = 0) => new(year, month, day, hour, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Шматки_покривають_діапазон_без_пропусків_і_перекриттів_до_межі()
+    {
+        var site = new CalcSubjectProjectLink(1, "P", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var intervals = SyncRange.Union([site]);
+
+        var chunks = SyncChunks.Plan(intervals, [site], Utc(2026, 3, 15, 6));
+
+        Assert.Equal(
+            [
+                new SyncInterval(Utc(2025, 12, 31, 19), Utc(2026, 1, 31, 19)),
+                new SyncInterval(Utc(2026, 1, 31, 19), Utc(2026, 2, 28, 19)),
+                new SyncInterval(Utc(2026, 2, 28, 19), Utc(2026, 3, 15, 6)),
+            ],
+            chunks);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Діапазон_у_майбутньому_не_дає_шматків()
+    {
+        var future = new CalcSubjectProjectLink(1, "P", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), "UTC", 0, 0, 0, []);
+
+        Assert.Empty(SyncChunks.Plan(SyncRange.Union([future]), [future], Utc(2026, 12, 11)));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Стан_незавершеного_синку_читається_лише_для_того_самого_діапазону()
+    {
+        const string signature = "2026-01-01T00:00:00..2027-01-01T00:00:00;tz=utc;";
+        var progress = new SyncProgress(Utc(2026, 4, 1), Utc(2026, 2, 3, 4));
+        var stored = progress.ToSignature(signature);
+
+        Assert.Equal(progress, SyncProgress.Parse(stored, signature));
+        Assert.Equal(new SyncProgress(Utc(2026, 4, 1), null), SyncProgress.Parse(new SyncProgress(Utc(2026, 4, 1), null).ToSignature(signature), signature));
+        Assert.Null(SyncProgress.Parse(stored, "2025-01-01T00:00:00..2027-01-01T00:00:00;tz=utc;"));
+        Assert.Null(SyncProgress.Parse(signature, signature));
+        Assert.Null(SyncProgress.Parse(null, signature));
+        Assert.NotEqual(signature, stored);
+    }
+}

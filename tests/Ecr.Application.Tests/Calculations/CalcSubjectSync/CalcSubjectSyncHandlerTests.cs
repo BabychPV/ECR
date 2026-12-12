@@ -55,14 +55,13 @@ public sealed class CalcSubjectSyncHandlerTests
             ["E2", new DateTime(2026, 2, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc), 2m],
             ["E3", new DateTime(2026, 4, 5, 0, 0, 0, DateTimeKind.Utc), null, 3m],
         ];
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         var result = await handler.SyncAsync(SubjectId, 7, default);
 
-        Assert.NotNull(written);
-        Assert.Equal(["E1", "E3"], written!.Upserts.Select(u => u.RowKey)); // E2 — погоджений лютий: лише проблема
-        Assert.Equal("E2", Assert.Single(written.Conflicts).RowKey);
+        var written = writes[^1];
+        Assert.Equal(["E1", "E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey)); // E2 — погоджений лютий: лише проблема
+        Assert.Equal("E2", Assert.Single(writes.SelectMany(w => w.Conflicts)).RowKey);
         Assert.Equal(new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc), written.Watermark);
         Assert.Equal(SyncRange.Signature(SyncRange.Union([Project2026])), written.RangeSignature);
         Assert.Equal([202603, 202604], result.EnqueuedPeriods);
@@ -70,11 +69,10 @@ public sealed class CalcSubjectSyncHandlerTests
             CalcSubjectService.TargetKey(SubjectId, 202603), Arg.Any<CalcSubjectRunRequest>(), Arg.Any<CancellationToken>(), 7);
         await jobs.DidNotReceive().EnqueueCoalescedAsync<ICalcSubjectRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202602), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
-        Assert.Equal(new SyncInterval(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
-            new SyncInterval((DateTime)source.LastParameters!["PeriodStart"]!, (DateTime)source.LastParameters["PeriodEnd"]!));
-        // Першого синку — без водяного знаку: дельта бере повне читання ID-звірки того ж інтервалу (один запит, не два).
-        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters["Modified"]);
-        Assert.Single(source.Calls);
+        // ✎ integ-pi-sync-chunked: помісячно, кінець — «зараз + доба», а не кінець проєкту; один запит на місяць (і звірка, і дельта).
+        Assert.Equal(12, source.Calls.Count);
+        Assert.Equal(new SyncInterval(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), Now + SyncChunks.FutureMargin), source.Interval(^1));
+        Assert.All(source.Calls, c => Assert.Equal(CalcSubjectSyncHandler.NoWatermark, c.Parameters["Modified"]));
     }
 
     [Fact]
@@ -84,16 +82,24 @@ public sealed class CalcSubjectSyncHandlerTests
         var (handler, store, source, _) = Create();
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 1m],
+            ["E2", new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc), 2m],
+        ];
+        var writes = Capture(store);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
 
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.Equal(mark, source.LastParameters!["Modified"]);
+        Assert.Equal(["E2"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey)); // E1 змінено до знаку — поза дельтою
 
+        writes.Clear();
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo("other-range", mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters!["Modified"]);
+        Assert.Equal(["E1", "E2"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        Assert.All(source.Calls, c => Assert.Equal(CalcSubjectSyncHandler.NoWatermark, c.Parameters["Modified"]));
     }
 
     [Fact]
@@ -113,12 +119,12 @@ public sealed class CalcSubjectSyncHandlerTests
             new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x"),
             new CalcSubjectRowHead("OLD", "E0", new DateTime(2020, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202005, "x"), // поза діапазоном
         ]);
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         var result = await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(["E9"], written!.DeleteKeys);
+        var written = writes[^1];
+        Assert.Equal(["E9"], writes.SelectMany(w => w.DeleteKeys));
         Assert.True(written.Reconciled);
         Assert.Equal(2, written.SourceRows);
         Assert.Equal([202603, 202605], result.EnqueuedPeriods); // березень — змінений хеш E1/E2, травень — видалений E9
@@ -151,20 +157,17 @@ public sealed class CalcSubjectSyncHandlerTests
         var (handler, store, source, _) = Create(links: [p2025, Project2026]);
         var y2025 = Enumerable.Range(0, 900).Select(i => $"A{i}").ToList();
         var y2026 = Enumerable.Range(0, 1000).Select(i => $"B{i}").ToList();
-        source.RowsFor = (from, to) => from.Year == 2025 && to.Year == 2026
-            ? []
-            : [.. y2026.Select(id => new object?[] { id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), null, 1m })];
+        source.Rows = [.. y2026.Select(id => new object?[] { id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), null, 1m })];
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
             [.. y2025.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202506, "x")),
              .. y2026.Select(id => new CalcSubjectRowHead(id, id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 202606, "x"))]);
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Empty(written!.DeleteKeys);
-        Assert.Equal(900, written.SkippedDeletes);
-        Assert.False(written.Reconciled);
+        Assert.Empty(writes.SelectMany(w => w.DeleteKeys));
+        Assert.Equal(900, writes.Sum(w => w.SkippedDeletes));
+        Assert.False(writes[^1].Reconciled);
     }
 
     [Fact]
@@ -183,17 +186,17 @@ public sealed class CalcSubjectSyncHandlerTests
             ["E1", new DateTime(2026, 1, 31, 21, 0, 0, DateTimeKind.Utc), null, 1m],
             ["E2", new DateTime(2026, 1, 31, 21, 0, 0, DateTimeKind.Utc), null, 99m],
         ];
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(202601, written!.Upserts.Single(u => u.RowKey == "E1").PeriodKey);
-        Assert.Equal(202602, written.Upserts.Single(u => u.RowKey == "E2").PeriodKey); // бачать обидва — пояс меншого Id
+        var upserts = writes.SelectMany(w => w.Upserts).ToList();
+        Assert.Equal(202601, upserts.Single(u => u.RowKey == "E1").PeriodKey);
+        Assert.Equal(202602, upserts.Single(u => u.RowKey == "E2").PeriodKey); // бачать обидва — пояс меншого Id
 
         // ✎ огляд #1112 №4: місцевий день рядка (за ним — вікно дозволу) — той самий пояс, що й період.
-        Assert.Equal(new DateTime(2026, 1, 31), written.Upserts.Single(u => u.RowKey == "E1").LocalDate);
-        Assert.Equal(new DateTime(2026, 2, 1), written.Upserts.Single(u => u.RowKey == "E2").LocalDate);
+        Assert.Equal(new DateTime(2026, 1, 31), upserts.Single(u => u.RowKey == "E1").LocalDate);
+        Assert.Equal(new DateTime(2026, 2, 1), upserts.Single(u => u.RowKey == "E2").LocalDate);
     }
 
     /// <summary>
@@ -214,12 +217,11 @@ public sealed class CalcSubjectSyncHandlerTests
         [
             ["E1", new DateTime(2025, 12, 31, 21, 0, 0), null, 1m, new DateTime(2026, 1, 1, 21, 0, 0), new DateTime(2026, 3, 5)],
         ];
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
         Assert.Equal((202601, (DateTime?)new DateTime(2026, 1, 1), new DateTime(2026, 1, 1)), (row.PeriodKey, row.RowDate, row.LocalDate));
         Assert.Equal(new DateTime(2025, 12, 31, 21, 0, 0), row.SourceTime);   // час події для діапазонів — UTC, як був
         var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
@@ -264,13 +266,12 @@ public sealed class CalcSubjectSyncHandlerTests
             new CalcSubjectRowHead("E2", "E2", sourceTime, 202611, Hash("E2", new DateTime(2026, 11, 10, 2, 0, 0), 2m)),  // #1123
             new CalcSubjectRowHead("E3", "E3", sourceTime, 202611, Hash("E3", new DateTime(2026, 11, 10, 2, 0, 0), 9m)),  // справжня зміна
         ]);
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal("E3", Assert.Single(written!.Conflicts).RowKey);
-        Assert.Empty(written.Upserts);
+        Assert.Equal("E3", Assert.Single(writes.SelectMany(w => w.Conflicts)).RowKey);
+        Assert.Empty(writes.SelectMany(w => w.Upserts));
     }
 
     /// <summary>
@@ -284,21 +285,23 @@ public sealed class CalcSubjectSyncHandlerTests
     {
         var (handler, store, source, _) = Create();
         source.DriverZone = Client;
+        source.Rows = [["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 1m]];
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var old = SyncRange.Signature(SyncRange.Union([Project2026]));
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(old, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.LastParameters!["Modified"]);
-        Assert.Equal(old + CalcSubjectSyncHandler.UtcWatermarkMark, written!.RangeSignature);
+        Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey)); // старий знак не діє: повне читання
+        var signature = writes[^1].RangeSignature;
+        Assert.Equal(old + CalcSubjectSyncHandler.UtcWatermarkMark, signature);
 
+        writes.Clear();
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectSyncStateInfo(written.RangeSignature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            .Returns(new CalcSubjectSyncStateInfo(signature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         await handler.SyncAsync(SubjectId, null, default);
-        Assert.Equal(mark, source.LastParameters!["Modified"]);
+        Assert.Empty(writes.SelectMany(w => w.Upserts)); // новий підпис — знак діє: E1 змінено до нього
     }
 
     /// <summary>✎ pi-sql-local-time (огляд #1126 LOW): час ТЕКСТОМ без поясу з драйвера — місцевий час клієнта; з поясом — як є.</summary>
@@ -331,12 +334,11 @@ public sealed class CalcSubjectSyncHandlerTests
         var start = new DateTime(2026, 11, 30, 19, 0, 0, DateTimeKind.Utc);
         var end = new DateTime(2026, 12, 1, 19, 0, 0, DateTimeKind.Utc);
         source.Rows = [["E1", start, null, 1m, end]];
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
         Assert.Equal((202612, (DateTime?)new DateTime(2026, 12, 1), new DateTime(2026, 12, 1)), (row.PeriodKey, row.RowDate, row.LocalDate));
         Assert.Equal(start, row.SourceTime);
         var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
@@ -361,12 +363,11 @@ public sealed class CalcSubjectSyncHandlerTests
         source.Transport = ExternalTransport.Sql;
         source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime"];
         source.Rows = [["E1", new DateTime(2026, 1, 31, 22, 0, 0), null, 1m, new DateTime(2026, 2, 1, 1, 0, 0)]];
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var row = written!.Upserts.Single(u => u.RowKey == "E1");
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
         Assert.Equal((202601, (DateTime?)new DateTime(2026, 1, 31)), (row.PeriodKey, row.RowDate));
         var values = CalcSubjectValues.FromJson(row.ValuesJson).ToDictionary(v => v.Key, v => v.Value);
         Assert.Equal(new DateTime(2026, 1, 31, 22, 0, 0), values["StartTime"]);
@@ -407,8 +408,8 @@ public sealed class CalcSubjectSyncHandlerTests
     [Trait("Requirement", "CALC-STREAMS-LIVE-AC-2")]
     public async Task Звірка_і_дельта_йдуть_власним_запитом_потоку_і_не_видаляють_подій_інших_вʼюх_запиту()
     {
-        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Auto_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
-                             + " UNION ALL SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Manual_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Auto_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Modified >= @Modified"
+                             + " UNION ALL SELECT ID AS EventId, StartTime, Modified, V AS Value FROM Manual_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Modified >= @Modified";
         var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = query });
         source.Columns = ["Value", "StartTime", "Modified", "EventId"]; // ID — не перша колонка
         source.Rows =
@@ -425,17 +426,15 @@ public sealed class CalcSubjectSyncHandlerTests
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
             SyncRange.Signature(SyncRange.Union([Project2026])), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
-        CalcSubjectSyncWrite? written = null;
-        await store.CommitSyncAsync(Arg.Do<CalcSubjectSyncWrite>(w => written = w), Arg.Any<CancellationToken>());
+        var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(["E9"], written!.DeleteKeys);   // E1/E5 не змінені після знаку (дельта порожня) — лишаються за звіркою ID
-        Assert.Empty(written.Upserts);
+        Assert.Equal(["E9"], writes.SelectMany(w => w.DeleteKeys));   // E1/E5 не змінені після знаку (дельта порожня) — лишаються за звіркою ID
+        Assert.Empty(writes.SelectMany(w => w.Upserts));
         Assert.All(source.Calls, c => Assert.Equal((RunCalcSubjectHandler.QueryKeyPrefix + "STREAM_A", query), (c.QueryKey, c.Fallback)));
-        Assert.Equal(2, source.Calls.Count);
-        Assert.Equal(CalcSubjectSyncHandler.NoWatermark, source.Calls[0].Parameters["Modified"]); // звірка — без водяного знаку
-        Assert.Equal(mark, source.Calls[1].Parameters["Modified"]); // дельта — з водяним знаком
+        // ✎ integ-pi-sync-chunked: одне читання на місяць без водяного знаку — і звірка, і дельта (знак застосовано до прочитаного).
+        Assert.All(source.Calls, c => Assert.Equal(CalcSubjectSyncHandler.NoWatermark, c.Parameters["Modified"]));
     }
 
     /// <summary>✎ fx-calc-streams-live-ready (AC-2): результат запиту без колонки ID потоку — синк невдалий, нічого не видалено.</summary>
@@ -466,38 +465,238 @@ public sealed class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(["SELECT * FROM View_A", "SELECT * FROM View_A WHERE Modified"], source.Calls.Select(c => c.Fallback));
+        Assert.All(source.Calls, c => Assert.Equal("SELECT * FROM View_A", c.Fallback)); // знак — до прочитаного, не другим запитом
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-chunked: місячні шматки ріжуться на межі місяця МІСЦЕВОГО часу обʼєкта — подія 01.02 00:30 Атирау
+    /// (31.01 19:30Z) читається лютневим запитом і лягає в лютий, 31.01 23:30 Атирау — січневим.
+    /// </summary>
+    /// <remarks>Мутація: межі місяців UTC — червоніють межі запитів і склад записів.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Шматки_ріжуться_на_межі_місяця_місцевого_часу_обʼєкта()
+    {
+        var site = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [site]);
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 1, 31, 18, 30, 0, DateTimeKind.Utc), null, 1m],
+            ["E2", new DateTime(2026, 1, 31, 19, 30, 0, DateTimeKind.Utc), null, 2m],
+        ];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(new SyncInterval(Utc(2025, 12, 31, 19), Utc(2026, 1, 31, 19)), source.Interval(0));
+        Assert.Equal(new SyncInterval(Utc(2026, 1, 31, 19), Utc(2026, 2, 28, 19)), source.Interval(1));
+        var january = Assert.Single(writes[0].Upserts);
+        var february = Assert.Single(writes[1].Upserts);
+        Assert.Equal(("E1", 202601), (january.RowKey, january.PeriodKey));
+        Assert.Equal(("E2", 202602), (february.RowKey, february.PeriodKey));
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-chunked: діапазон проєкту до 2029 читається лише до «зараз + доба»; підпис діапазону — повний (не
+    /// залежить від дати синку, тож водяний знак не скидається щодня).
+    /// </summary>
+    /// <remarks>Мутація: кінець — кінець проєкту — червоніють кількість і кінець запитів.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Кінець_читання_обрізано_до_зараз_а_не_до_кінця_проєкту()
+    {
+        var years = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 1, 1), new DateOnly(2029, 6, 17), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [years]);
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, source.Calls.Count);
+        Assert.Equal(Now + SyncChunks.FutureMargin, source.Interval(^1).ToUtc);
+        Assert.All(source.Calls.Select((_, i) => source.Interval(i)), i => Assert.True(i.ToUtc <= Now + SyncChunks.FutureMargin));
+        Assert.Equal(SyncRange.Signature(SyncRange.Union([years])), writes[^1].RangeSignature);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-chunked: збій посередині лишає записані місяці; повтор продовжує з невдалого місяця тим самим знаком
+    /// дельти, з яким синк почався (а не проміжним), і лише з останнім місяцем пише чистий підпис і новий знак.
+    /// </summary>
+    /// <remarks>
+    /// Мутації: без продовження (завжди з першого місяця) — червоніє перший запит повтору; дельта від проміжного знаку — губиться E3.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Збій_посередині_зберігає_записане_і_повтор_продовжує_з_невдалого_місяця()
+    {
+        var (handler, store, source, _) = Create();
+        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var start = Utc(2026, 1, 1, 0);
+        source.Rows =
+        [
+            ["E1", Utc(2026, 2, 10, 0), Utc(2026, 2, 11, 0), 1m],
+            ["E3", Utc(2026, 6, 5, 0), Utc(2026, 2, 5, 0), 3m], // змінено після знаку синку, але раніше за проміжний знак
+        ];
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(signature, start, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        var failing = true;
+        source.BeforeRead = (interval, _) => failing && interval.FromUtc.Month == 4
+            ? throw new InvalidOperationException("Command timeout has expired")
+            : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(3, writes.Count); // січень, лютий, березень записано
+        Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        var progress = SyncProgress.Parse(writes[^1].RangeSignature, signature);
+        Assert.Equal(new SyncProgress(Utc(2026, 4, 1, 0), start), progress);
+        Assert.Equal(Utc(2026, 2, 11, 0), writes[^1].Watermark);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, "Command timeout has expired", Now, Arg.Any<CancellationToken>());
+
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            writes[^1].RangeSignature, writes[^1].Watermark, null, null, "Failed", 0, 0, 0, 0, 0, null));
+        failing = false;
+        source.Calls.Clear();
+        writes.Clear();
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(Utc(2026, 4, 1, 0), source.Interval(0).FromUtc);
+        Assert.Equal(9, source.Calls.Count);
+        Assert.Equal(["E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        Assert.Equal(signature, writes[^1].RangeSignature);
+        Assert.Equal(Utc(2026, 2, 11, 0), writes[^1].Watermark);
+    }
+
+    /// <summary>✎ integ-pi-sync-chunked: місяць, що не прочитався за тайм-аут шматка, — синк невдалий, записане лишається.</summary>
+    /// <remarks>Мутація: без переведення скасування за тайм-аутом у TimeoutException — невдачу не записано.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Місяць_довший_за_тайм_аут_шматка_зупиняє_синк_без_втрати_записаного()
+    {
+        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(200), TimeSpan.Zero));
+        source.BeforeRead = (interval, ct) => interval.FromUtc.Month == 2 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, SyncRange.Signature(SyncRange.Union([Project2026])));
+        Assert.Equal(Utc(2026, 2, 1, 0), progress!.DoneUntilUtc);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, Arg.Any<string>(), Now, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-chunked: синки двох потоків ОДНОГО джерела не читають джерело одночасно — другий чекає першого.
+    /// </summary>
+    /// <remarks>Мутація: без черги джерела — два читання одночасно.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Один_синк_за_раз_на_джерело()
+    {
+        var (handler, _, source, _) = Create();
+        source.BeforeRead = (_, ct) => Task.Delay(5, ct);
+
+        await Task.WhenAll(handler.SyncAsync(SubjectId, null, default), handler.SyncAsync(SubjectId + 1, null, default));
+
+        Assert.Equal(24, source.Calls.Count);
+        Assert.Equal(1, source.MaxConcurrent);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-chunked: ID-звірка — по проєкту на всіх прочитаних місяцях, не по місяцю: травень, у якому зникли всі
+    /// події, не вважається «порожнім читанням» (E9 видаляється), а подія, що переїхала з травня в березень, не видаляється.
+    /// </summary>
+    /// <remarks>Мутація: звірка кожного місяця окремо — E9 пропущено запобіжником «джерело порожнє».</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Звірка_видалень_через_межі_місяців()
+    {
+        var (handler, store, source, _) = Create();
+        source.Rows =
+        [
+            ["M1", Utc(2026, 3, 1, 0), null, 1m],
+            ["MV", Utc(2026, 3, 20, 0), null, 2m], // у нас — травень
+        ];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("M1", "M1", Utc(2026, 3, 1, 0), 202603, "x"),
+            new CalcSubjectRowHead("MV", "MV", Utc(2026, 5, 3, 0), 202605, "x"),
+            new CalcSubjectRowHead("E9", "E9", Utc(2026, 6, 1, 0), 202606, "x"),
+        ]);
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(["E9"], writes.SelectMany(w => w.DeleteKeys));
+        Assert.Contains("MV", writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        Assert.True(writes[^1].Reconciled);
+        Assert.Equal(0, writes.Sum(w => w.SkippedDeletes));
+    }
+
+    private static DateTime Utc(int year, int month, int day, int hour) => new(year, month, day, hour, 0, 0, DateTimeKind.Utc);
+
+    private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
+    {
+        var writes = new List<CalcSubjectSyncWrite>();
+        store.When(s => s.CommitSyncAsync(Arg.Any<CalcSubjectSyncWrite>(), Arg.Any<CancellationToken>()))
+            .Do(ci => writes.Add(ci.Arg<CalcSubjectSyncWrite>()));
+        return writes;
     }
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
-        IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null)
+        IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null, CalcSubjectSyncOptions? options = null)
     {
         var store = Substitute.For<ICalcSubjectSyncStore>();
-        store.FindStreamAsync(SubjectId, Arg.Any<CancellationToken>())
-            .Returns(new CalcSubjectStreamConfig(subject ?? Subject, "View_A", Stream, [], links ?? [Project2026]));
-        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns([]);
-        store.ApprovedPeriodsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
+        store.FindStreamAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new CalcSubjectStreamConfig((subject ?? Subject) with { Id = ci.ArgAt<int>(0) }, "View_A", Stream, [], links ?? [Project2026]));
+        store.ListRowHeadsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.ApprovedPeriodsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
+
+        // Як сховище: брудні періоди накопичуються в стані між записами й знімаються після постановки прогону.
+        var dirty = new SortedSet<int>();
         store.CommitSyncAsync(Arg.Any<CalcSubjectSyncWrite>(), Arg.Any<CancellationToken>())
-            .Returns(ci => ci.Arg<CalcSubjectSyncWrite>() is { } w
-                ? new CalcSubjectSyncCommit(w.ChangedPeriods ?? [], w.Conflicts.Count, [])
-                : new CalcSubjectSyncCommit([], 0, []));
+            .Returns(ci =>
+            {
+                if (ci.Arg<CalcSubjectSyncWrite>() is not { } w)
+                {
+                    return new CalcSubjectSyncCommit([], 0, []);
+                }
+
+                dirty.UnionWith(w.ChangedPeriods ?? []);
+                return new CalcSubjectSyncCommit([.. dirty], w.Conflicts.Count, []);
+            });
+        store.When(s => s.ClearDirtyPeriodsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<int>>(), Arg.Any<CancellationToken>()))
+            .Do(ci => dirty.ExceptWith(ci.ArgAt<IReadOnlyList<int>>(1)));
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(Now);
         var source = new FakeView();
-        return (new CalcSubjectSyncHandler(store, [source], [source], jobs, clock), store, source, jobs);
+        var handler = new CalcSubjectSyncHandler(
+            store, [source], [source], jobs, clock, null, options ?? new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+            new CalcSubjectSyncGate());
+        return (handler, store, source, jobs);
     }
 
-    /// <summary>Вʼюха-підробка: колонки EventId, StartTime, Modified, Value (типово); кожен виклик записано.</summary>
+    /// <summary>
+    /// Вʼюха-підробка: колонки EventId, StartTime, Modified, Value (типово); кожен виклик записано; як джерело — віддає лише рядки,
+    /// чий StartTime у межах запиту [@PeriodStart; @PeriodEnd).
+    /// </summary>
     private sealed class FakeView : IExternalTableSource, IExternalEventIdSource
     {
+        private readonly Lock gate = new();
+        private int concurrent;
+
         public IReadOnlyList<string> Columns { get; set; } = ["EventId", "StartTime", "Modified", "Value"];
 
         public IReadOnlyList<object?[]> Rows { get; set; } = [];
 
         public Func<DateTime, DateTime, IReadOnlyList<object?[]>>? RowsFor { get; set; }
 
+        public Func<SyncInterval, CancellationToken, Task>? BeforeRead { get; set; }
+
         public Exception? Failure { get; set; }
+
+        public int MaxConcurrent { get; private set; }
 
         public List<(string QueryKey, string? Fallback, IReadOnlyDictionary<string, object?> Parameters)> Calls { get; } = [];
 
@@ -509,29 +708,59 @@ public sealed class CalcSubjectSyncHandlerTests
 
         public string DefaultRangeColumn => "StartTime";
 
+        public SyncInterval Interval(Index call)
+            => new((DateTime)Calls[call].Parameters["PeriodStart"]!, (DateTime)Calls[call].Parameters["PeriodEnd"]!);
+
         public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<ExternalTable> ReadTableAsync(
+        public async Task<ExternalTable> ReadTableAsync(
             int dataSourceId, string queryKey, string? fallbackQuery, IReadOnlyDictionary<string, object?> parameters, int maxRows,
             CancellationToken ct)
         {
-            Calls.Add((queryKey, fallbackQuery, parameters));
-            if (Failure is not null)
+            var from = (DateTime)parameters["PeriodStart"]!;
+            var to = (DateTime)parameters["PeriodEnd"]!;
+            lock (gate)
             {
-                throw Failure;
+                Calls.Add((queryKey, fallbackQuery, parameters));
+                MaxConcurrent = Math.Max(MaxConcurrent, ++concurrent);
             }
 
-            var rows = RowsFor?.Invoke((DateTime)parameters["PeriodStart"]!, (DateTime)parameters["PeriodEnd"]!) ?? Rows;
-
-            // Як джерело: з водяним знаком повертаються лише рядки, змінені після нього (без колонки Modified — усі).
-            var modified = Columns.ToList().FindIndex(c => string.Equals(c, "Modified", StringComparison.OrdinalIgnoreCase));
-            if (modified >= 0 && parameters.TryGetValue("Modified", out var mark) && mark is DateTime m && m > CalcSubjectSyncHandler.NoWatermark)
+            try
             {
-                rows = [.. rows.Where(r => r[modified] is DateTime t && t > m)];
-            }
+                if (BeforeRead is not null)
+                {
+                    await BeforeRead(new SyncInterval(from, to), ct);
+                }
 
-            return Task.FromResult(new ExternalTable([.. Columns], [.. rows], false));
+                if (Failure is not null)
+                {
+                    throw Failure;
+                }
+
+                var rows = RowsFor?.Invoke(from, to) ?? Rows;
+                var range = Columns.ToList().FindIndex(c => string.Equals(c, "StartTime", StringComparison.OrdinalIgnoreCase));
+                if (range >= 0)
+                {
+                    rows = [.. rows.Where(r => r[range] is not DateTime t || (t.Ticks >= from.Ticks && t.Ticks < to.Ticks))];
+                }
+
+                // Як джерело: з водяним знаком повертаються лише рядки, змінені після нього (без колонки Modified — усі).
+                var modified = Columns.ToList().FindIndex(c => string.Equals(c, "Modified", StringComparison.OrdinalIgnoreCase));
+                if (modified >= 0 && parameters.TryGetValue("Modified", out var mark) && mark is DateTime m && m > CalcSubjectSyncHandler.NoWatermark)
+                {
+                    rows = [.. rows.Where(r => r[modified] is DateTime t && t > m)];
+                }
+
+                return new ExternalTable([.. Columns], [.. rows], false);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    concurrent--;
+                }
+            }
         }
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn)

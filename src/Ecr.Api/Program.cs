@@ -78,6 +78,10 @@ builder.Services.AddPiAfAdapters(
             builder.Configuration[Ecr.Adapters.PiAf.PiSqlClientOptions.TimestampZoneKey], ignoreCase: true, out var piSqlZone)
             ? piSqlZone
             : Ecr.Adapters.PiAf.PiSqlClientTimestampZone.ClientLocal));
+// ✎ integ-pi-sync-chunked: синк потоку читає джерело помісячно — тайм-аут місяця і пауза між місяцями.
+builder.Services.AddSingleton(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.From(
+    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkTimeoutSecondsKey),
+    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkPauseMillisecondsKey)));
 // ⚠ Окремим викликом, а не всередині AddPiAfAdapters: SQL-джерело (FLERT,
 // ФВ-11.8) — не PI, і зібрати їх в одну реєстрацію означало б повторити в
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало
