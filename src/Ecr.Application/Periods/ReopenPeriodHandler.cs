@@ -168,6 +168,9 @@ public sealed partial class ReopenPeriodHandler(
             var now = clock.UtcNow;
             var deadline = until ?? EndOfSiteDay(now, project.TimeZoneId);
 
+            // ✎ Аудит BL-5: строк — не далі за стелю (366 діб), до зміни стану й аудиту.
+            ReopenDeadlineLimit.Ensure(deadline, now);
+
             // Closed → Grace, а не → Open: правки після закриття лишаються
             // ПІЗНІМИ і мають позначатися IsLateEdit (D-70). Відкриття «як було»
             // стерло б різницю між роботою в строк і після нього.

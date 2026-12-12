@@ -380,6 +380,42 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
         Assert.Equal("err.ECR-PRD-0409.reopenOnlyClosed", error.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// ✎ аудит BL-5: строк відкриття закритого періоду обмежений <see cref="ReopenDeadlineLimit.MaxDays"/> діб — тією ж
+    /// стелею, що й строк передачі (<c>EditAssignment.MaxLifetimeDays</c>). Доти приймався будь-який майбутній момент
+    /// (9999 рік), і «тимчасове» відкриття закритого періоду фактично ставало постійним.
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>ReopenDeadlineLimit.Ensure</c> з обробника — період відкривається, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "BL-5")]
+    public async Task BL_5_строк_відкриття_далі_за_366_діб_відхиляється_і_період_лишається_закритим()
+    {
+        var arranged = await ArrangeAsync(PeriodState.Closed).ConfigureAwait(true);
+
+        await using var db = CreateContext();
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler(new PeriodStore(db), db, new UnitOfWork(db), arranged.ProjectId)
+                .HandleAsync(arranged.PeriodId, "уточнення", new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None))
+            .ConfigureAwait(true);
+
+        Assert.Equal("ECR-PRD-0422", error.ErrorCode);
+        Assert.Equal("err.ECR-PRD-0422.reopenUntilTooFar", error.Details!["messageKey"]);
+        Assert.Equal(0, await AuditRowsAsync(arranged.PeriodId).ConfigureAwait(true));
+
+        await using var check = CreateContext();
+        Assert.Equal(
+            PeriodState.Closed,
+            await check.Periods.Where(p => p.Id == arranged.PeriodId).Select(p => p.State).FirstAsync().ConfigureAwait(true));
+
+        // На межі — проходить.
+        await using var again = CreateContext();
+        await Handler(new PeriodStore(again), again, new UnitOfWork(again), arranged.ProjectId)
+            .HandleAsync(arranged.PeriodId, "уточнення", Now.AddDays(ReopenDeadlineLimit.MaxDays), CancellationToken.None)
+            .ConfigureAwait(true);
+    }
+
     private ReopenPeriodHandler Handler(
         IPeriodStore periods, EcrDbContext db, IUnitOfWork uow, int projectId,
         GrantLevel projectGrant = GrantLevel.Manage, IBackgroundJobScheduler? jobs = null,
