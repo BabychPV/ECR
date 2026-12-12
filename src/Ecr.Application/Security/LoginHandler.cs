@@ -146,6 +146,18 @@ public sealed partial class LoginHandler(
 
         var now = clock.UtcNow;
 
+        // ⛔ WEB-2 (аудит 2026-12): пароль довший за стелю хешера (PasswordPolicyCheck.MaxLength) не може бути паролем
+        // ЖОДНОГО запису — його не приймає ні створення, ні зміна пароля. Відхиляється ДО пошуку запису: хешер на такий
+        // пароль не робить PBKDF2 ні для запису, ні для приманки, і час відповіді визначали б самі звернення до бази —
+        // у наявного локального імені їх більше, ніж у невідомого (перелічувач імен). Тут — та сама 401, жодного
+        // звернення до запису і жодної невдачі на чийсь лічильник; у журнал — лише категорія, ім'я усічене до колонки.
+        if (password is { Length: > PasswordPolicyCheck.MaxLength })
+        {
+            var journalName = userName.Length > UserNameMaxLength ? userName[..UserNameMaxLength] : userName;
+            await FailAsync(journalName, "PasswordTooLong", ipAddress, now, ct).ConfigureAwait(false);
+            throw InvalidCredentials();
+        }
+
         // ⛔ L1-12: ім'я довше за колонку (LoginAttempt.UserName, User.UserName — 200) не може належати
         // жодному запису; без межі запис спроби в журнал давав truncation і 500 замість 401. Відповідь і
         // час — як на невідоме ім'я; у журнал іде усічене ім'я.
