@@ -20,7 +20,12 @@ import { LazyPiSourceWizard, supportsPiWizard } from './LazyPiSourceWizard';
  */
 export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JSX.Element | null {
   const session = useSession();
-  const canManage = can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true;
+  // Вхід потоку — запис потоку: те саме право, що й редагування й синк потоку (SRC-4: Integration.Manage і
+  // Calculation.ManageSourceBinding); у режимі «від імені» — лише перегляд.
+  const canManage =
+    can(session.data, 'Integration.Manage') &&
+    can(session.data, 'Calculation.ManageSourceBinding') &&
+    session.data?.isSimulation !== true;
   const [adding, setAdding] = useState(false);
 
   // ⛔ `/stream` — лише для справжнього потоку (непорожній ланцюг): інакше 404 у консолі (кеш ланцюга — той самий, що в шторці).
