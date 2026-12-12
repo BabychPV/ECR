@@ -40,14 +40,33 @@ public sealed partial class PiSqlClientDataSource
 
     /// <summary>Атрибути запиту за шаблоном із ролей: обрані колонки-атрибути (ключ — атрибутом, якщо це не <c>ID</c>).</summary>
     /// <param name="roles">Ролі.</param>
-    public static IReadOnlyList<SourceEventAttributeRef> TemplateAttributes(SourceRoleRead roles)
+    /// <param name="mapped">✎ огляд #1144 MED-1: атрибути мапінгів подій (поля, звуження) — читаються разом з ролями.</param>
+    public static IReadOnlyList<SourceEventAttributeRef> TemplateAttributes(
+        SourceRoleRead roles, IReadOnlyList<SourceEventAttributeRef>? mapped = null)
     {
         ArgumentNullException.ThrowIfNull(roles);
-        return [.. roles.Columns
+        var own = roles.Columns
             .Where(c => IsAttributeRole(c.Role)
                         || (c.Role == SourceColumnRole.Key
                             && !string.Equals(c.ColumnName, Domain.Entities.External.SourceEntity.RowIdColumn, StringComparison.OrdinalIgnoreCase)))
-            .Select(c => new SourceEventAttributeRef(c.ColumnName, SourceEventAttributeScope.Event))];
+            .Select(c => new SourceEventAttributeRef(c.ColumnName, SourceEventAttributeScope.Event));
+        return [.. own.Concat(mapped ?? []).DistinctBy(a => (a.Name.ToUpperInvariant(), a.Scope))];
+    }
+
+    /// <summary>
+    /// Атрибути події за ролями: колонки Dimension/Value/Text (область події) і атрибути мапінгів (✎ огляд #1144 MED-1 —
+    /// поля й звуження наявних SourceEventMap; область — як у мапінгу), без повторів.
+    /// </summary>
+    /// <param name="roles">Ролі.</param>
+    /// <param name="mapped">Атрибути мапінгів.</param>
+    public static IReadOnlyList<SourceEventAttributeRef> RoleAttributes(
+        SourceRoleRead roles, IReadOnlyList<SourceEventAttributeRef>? mapped)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        return [.. roles.Columns.Where(c => IsAttributeRole(c.Role))
+            .Select(c => new SourceEventAttributeRef(c.ColumnName, SourceEventAttributeScope.Event))
+            .Concat(mapped ?? [])
+            .DistinctBy(a => (a.Name.ToUpperInvariant(), a.Scope))];
     }
 
     /// <summary>
@@ -61,8 +80,10 @@ public sealed partial class PiSqlClientDataSource
     /// <exception cref="BusinessRuleException">
     /// <c>ECR-INT-0422</c>: запит не SELECT, без меж періоду, параметр без значення; вʼюха без колонки Start.
     /// </exception>
+    /// <param name="mapped">✎ огляд #1144 MED-1: атрибути мапінгів — вʼюха читає і ці колонки.</param>
     public static (string Text, IReadOnlyList<object?> Values) RoleEventCommand(
-        string name, SourceRoleRead roles, DateTime fromUtc, DateTime toUtc, int maxEvents)
+        string name, SourceRoleRead roles, DateTime fromUtc, DateTime toUtc, int maxEvents,
+        IReadOnlyList<SourceEventAttributeRef>? mapped = null)
     {
         ArgumentNullException.ThrowIfNull(roles);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEvents);
@@ -111,7 +132,11 @@ public sealed partial class PiSqlClientDataSource
                 new Dictionary<string, object?> { ["messageKey"] = RoleColumnMissingKey, ["column"] = "Start" });
         }
 
-        var columns = string.Join(", ", roles.Columns.Select(c => QuoteName(c.ColumnName)).Distinct(StringComparer.OrdinalIgnoreCase));
+        var columns = string.Join(
+            ", ",
+            roles.Columns.Select(c => c.ColumnName).Concat((mapped ?? []).Select(a => a.Name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(QuoteName));
         var startColumn = QuoteName(start);
         var sql = new StringBuilder()
             .Append("SELECT TOP ").Append((maxEvents + 1).ToString(CultureInfo.InvariantCulture)).Append(' ').Append(columns)
@@ -149,22 +174,28 @@ public sealed partial class PiSqlClientDataSource
     /// <param name="roles">Ролі.</param>
     /// <param name="maxEvents">Стеля подій.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="mapped">✎ огляд #1144 MED-1: атрибути мапінгів подій (поля, звуження) — теж колонки відповіді.</param>
     public static async Task<SourceEventResult> ReadRoleRowsAsync(
-        DbDataReader reader, string dataSource, string template, SourceRoleRead roles, int maxEvents, CancellationToken ct)
+        DbDataReader reader, string dataSource, string template, SourceRoleRead roles, int maxEvents, CancellationToken ct,
+        IReadOnlyList<SourceEventAttributeRef>? mapped = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(roles);
 
+        var attributes = RoleAttributes(roles, mapped);
         var names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (roles.Columns.FirstOrDefault(c => !names.Contains(c.ColumnName)) is { } absent)
+        var expected = roles.Columns.Select(c => c.ColumnName).Concat(attributes.Select(a => a.Name));
+        if (expected.FirstOrDefault(c => !names.Contains(c)) is { } absent)
         {
+            // ⛔ Колонки ролі чи поля/звуження мапінгу немає у відповіді — відмова з іменем, а не тихе «невідомо» для кожної
+            // події (огляд #1144 MED-1).
             throw new BusinessRuleException(
                 IExternalDataSource.QueryRefusedCode,
-                $"Відповідь джерела {dataSource} для «{template}» не має обраної колонки «{absent.ColumnName}».",
+                $"Відповідь джерела {dataSource} для «{template}» не має колонки «{absent}» (обраної чи потрібної мапінгу).",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = RoleColumnMissingKey,
-                    ["column"] = absent.ColumnName,
+                    ["column"] = absent,
                     ["dataSource"] = dataSource,
                 });
         }
@@ -175,7 +206,6 @@ public sealed partial class PiSqlClientDataSource
                     ?? throw new ArgumentException("Події читаються за роллю Start.", nameof(roles));
         var end = roles.ColumnOf(SourceColumnRole.End);
         var changed = roles.ColumnOf(SourceColumnRole.ChangedAt);
-        var attributes = roles.Columns.Where(c => IsAttributeRole(c.Role)).Select(c => c.ColumnName).ToList();
 
         var folder = new SourceEventFolder(template, maxEvents);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -198,12 +228,15 @@ public sealed partial class PiSqlClientDataSource
             var endUtc = end is null ? null : EventTime(Column(row, end), dataSource, id, end, required: false);
             var modifiedUtc = changed is null ? null : EventTime(Column(row, changed), dataSource, id, changed, required: false);
 
-            SourceEventRow Make(string? attribute, object? value)
-                => new(id, null, null, startUtc, endUtc, modifiedUtc, null, null, null, attribute, value, null);
+            SourceEventRow Make(SourceEventAttributeRef? attribute, object? value)
+                => new(
+                    id, null, null, startUtc, endUtc, modifiedUtc, null, null,
+                    attribute is null ? null : attribute.Scope == SourceEventAttributeScope.PrimaryElement ? "P" : "E",
+                    attribute?.Name, value, null);
 
             var rowsOfEvent = attributes.Count == 0
                 ? [Make(null, null)]
-                : attributes.Select(a => Make(a, Column(row, a))).ToList();
+                : attributes.Select(a => Make(a, Column(row, a.Name))).ToList();
             foreach (var eventRow in rowsOfEvent)
             {
                 if (!folder.Add(eventRow))
@@ -224,10 +257,10 @@ public sealed partial class PiSqlClientDataSource
         if (roles.Method == SourceReadMethod.Template)
         {
             return ReadEventRowsFromViewOrTemplateAsync(
-                source, query with { Attributes = TemplateAttributes(roles), Roles = null }, from, to, ct);
+                source, query with { Attributes = TemplateAttributes(roles, query.Attributes), Roles = null }, from, to, ct);
         }
 
-        var (text, values) = RoleEventCommand(query.Template, roles, from, to, query.MaxEvents);
+        var (text, values) = RoleEventCommand(query.Template, roles, from, to, query.MaxEvents, query.Attributes);
         var view = roles.Method == SourceReadMethod.View ? query.Template : null;
         return WithConnectionAsync(
             source,
@@ -241,7 +274,7 @@ public sealed partial class PiSqlClientDataSource
                 }
 
                 using var reader = await ExecuteNamedAsync(command, source.Code, view, ct).ConfigureAwait(false);
-                return await ReadRoleRowsAsync(reader, source.Code, query.Template, roles, query.MaxEvents, ct).ConfigureAwait(false);
+                return await ReadRoleRowsAsync(reader, source.Code, query.Template, roles, query.MaxEvents, ct, query.Attributes).ConfigureAwait(false);
             },
             ct);
     }

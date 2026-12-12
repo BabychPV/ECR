@@ -133,7 +133,8 @@ public sealed class CollectionJob(
                 .ConfigureAwait(false))
         {
             // ✎ integ-pi-source-wizard lane 3: плановий прогін сутності з роллю «час зміни» — дельтою від межі, але
-            // перший прогін доби — повне читання (`CollectionSchedule.DeltaSince`, до `SaveRunAsync`, що рухає LastRunAt).
+            // поки сьогодні не було УСПІШНОГО повного читання — повне (`CollectionSchedule.DeltaSince`: доказ — межа, яку ставить
+            // сам синк після успіху, а не LastRunAt постановки в чергу; огляд #1144 MED-2).
             var delta = request is { Manual: not true, FromUtc: null, ToUtc: null } && schedule is not null
                 ? schedule.DeltaSince(now)
                 : null;

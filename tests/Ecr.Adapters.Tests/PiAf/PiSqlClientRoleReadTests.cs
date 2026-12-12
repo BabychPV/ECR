@@ -202,6 +202,51 @@ public sealed class PiSqlClientRoleReadTests
             query with { Roles = new SourceRoleRead(SourceReadMethod.View, null, ViewColumns) }, CancellationToken.None));
     }
 
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public async Task Ролі_разом_із_полями_й_звуженням_мапінгів_читаються_з_їхньою_областю()
+    {
+        // ✎ огляд #1144 MED-1: наявні SourceEventMap (поле Pressure, звуження Unit області первинного елемента) на
+        // сутності з ролями — ці атрибути читаються разом з ролями, з власною областю; інакше звуження давало «невідомо».
+        IReadOnlyList<SourceEventAttributeRef> mapped =
+        [
+            new("Pressure", SourceEventAttributeScope.Event),
+            new("Unit", SourceEventAttributeScope.PrimaryElement),
+            new("Volume", SourceEventAttributeScope.Event), // уже роль — без повтору
+        ];
+        var roles = new SourceRoleRead(SourceReadMethod.View, null, ViewColumns);
+
+        var (text, _) = PiSqlClientDataSource.RoleEventCommand("FlareEventFull_Manual_V", roles, From, To, 10, mapped);
+        Assert.StartsWith(
+            "SELECT TOP 11 [ID], [StartTime], [EndTime], [Modified], [Flare], [Volume], [Reason], [Pressure], [Unit] FROM",
+            text);
+
+        using var table = Table("ID", "Modified", "StartTime", "EndTime", "Flare", "Volume", "Reason", "Pressure", "Unit");
+        table.Rows.Add("e1", Mark, From, From.AddHours(1), "FL-101", 3m, "trip", 4.5m, "U-7");
+        using (var reader = table.CreateDataReader())
+        {
+            var ev = Assert.Single((await PiSqlClientDataSource.ReadRoleRowsAsync(
+                reader, "S", "V", roles, 10, CancellationToken.None, mapped)).Events);
+            Assert.Equal(
+                ["Flare/Event", "Volume/Event", "Reason/Event", "Pressure/Event", "Unit/PrimaryElement"],
+                ev.Attributes.Select(a => $"{a.Name}/{a.Scope}"));
+            Assert.Equal("U-7", ev.Attributes.Single(a => a.Name == "Unit").ValueString);
+        }
+
+        // Колонки мапінгу немає у відповіді власного запиту — відмова з іменем, а не тихе «невідомо».
+        using var without = Table("ID", "Modified", "StartTime", "EndTime", "Flare", "Volume", "Reason", "Pressure");
+        using var withoutReader = without.CreateDataReader();
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => PiSqlClientDataSource.ReadRoleRowsAsync(
+            withoutReader, "S", "V", roles with { Method = SourceReadMethod.Sql, Sql = "x" }, 10, CancellationToken.None, mapped));
+        Assert.Equal((PiSqlClientDataSource.RoleColumnMissingKey, "Unit"), (refusal.Details!["messageKey"], refusal.Details["column"]));
+
+        // Шаблон: обрані атрибути ∪ атрибути мапінгів.
+        Assert.Equal(
+            ["Flare/Event", "Volume/Event", "Reason/Event", "Pressure/Event", "Unit/PrimaryElement"],
+            PiSqlClientDataSource.TemplateAttributes(roles with { Method = SourceReadMethod.Template }, mapped)
+                .Select(a => $"{a.Name}/{a.Scope}"));
+    }
+
     private static (string Text, IReadOnlyList<object?> Values) Sql(string text, DateTime? changedSince = null)
         => PiSqlClientDataSource.RoleEventCommand(
             "ignored", new SourceRoleRead(SourceReadMethod.Sql, text, ViewColumns, changedSince), From, To, 10);

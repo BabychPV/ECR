@@ -11,7 +11,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// ✎ integ-pi-source-wizard lane 3 (AC-3c): синк сутності з ролями колонок — запит за ролями; дельта не визначає зниклих
-/// (подія поза дельтою лишається Synced); повне читання просуває межу розкладу до найпізнішого часу зміни.
+/// (подія поза дельтою лишається Synced); повне читання просуває межу розкладу до свого моменту (мінус запас), дельта — ні (огляд #1144 MED-2).
 /// </summary>
 public sealed partial class SourceEventSyncJobTests
 {
@@ -48,7 +48,8 @@ public sealed partial class SourceEventSyncJobTests
         Assert.Equal(SourceReadMethod.Sql, source.LastQuery.Roles!.Method);
         Assert.Null(source.LastQuery.Roles.ChangedSinceUtc);
         Assert.Equal(2, (await LinksAsync(stand)).Count);
-        Assert.Equal(mark, await WatermarkAsync(stand));
+        var fullMark = Now - Ecr.Infrastructure.Jobs.SourceEventSyncJob.FullReadClockMargin;
+        Assert.Equal(fullMark, await WatermarkAsync(stand));
 
         // Дельта бачить лише змінену E2: E1 не зникла — лише не змінювалась.
         source.Result = new SourceEventResult([e2 with { ModifiedUtc = mark.AddMinutes(5) }], false, null);
@@ -58,13 +59,13 @@ public sealed partial class SourceEventSyncJobTests
         var afterDelta = await LinksAsync(stand);
         Assert.Equal(["E1", "E2"], afterDelta.Select(l => l.SourceEventId).Order(StringComparer.Ordinal));
         Assert.All(afterDelta, l => Assert.Equal(SourceEventLinkStatus.Synced, l.Status));
-        Assert.Equal(mark.AddMinutes(5), await WatermarkAsync(stand));
+        Assert.Equal(fullMark, await WatermarkAsync(stand)); // дельта не доводить повноти — межу не рухає
 
         // Повне читання без E1 — тепер зникла (рядок без правок людини знято разом зі зв'язком).
         source.Result = new SourceEventResult([e2], false, null);
         await RunAsync(stand, source);
         Assert.Equal(["E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId));
-        Assert.Equal(mark.AddMinutes(5), await WatermarkAsync(stand)); // назад не рухається
+        Assert.Equal(fullMark, await WatermarkAsync(stand)); // той самий момент — назад не рухається
     }
 
     private async Task<DateTime?> WatermarkAsync(Stand stand)
