@@ -55,8 +55,11 @@ public sealed class SourceObjectCatalogHandler(
     IEnumerable<ISourceObjectCatalog> catalogs,
     SourceCatalogPolicy policy,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    SourceReadGate? readGate = null)
 {
+    private readonly SourceReadGate gate = readGate ?? SourceReadGate.Shared;
+
     /// <summary>Типова кількість рядків перегляду (макет: «5 latest»).</summary>
     public const int DefaultRows = 5;
 
@@ -240,98 +243,32 @@ public sealed class SourceObjectCatalogHandler(
     }
 
     /// <summary>
-    /// Стеля одночасних читань PI з майстра на процес (огляд #1121 LOW3). Читання, що повисло в драйвері після межі, тримає
-    /// своє місце, доки драйвер справді не поверне керування, — повислі потоки не накопичуються без меж.
+    /// Стеля одночасних читань PI з майстра на процес (огляд #1121 LOW3) — ✎ SRC-6: тепер у <see cref="SourceReadGate"/>,
+    /// спільна з переглядом і перевіркою потоку розрахунку.
     /// </summary>
-    public const int MaxConcurrentReads = 4;
-
-    private static readonly SemaphoreSlim Reads = new(MaxConcurrentReads, MaxConcurrentReads);
-
-    /// <summary>Вільних місць читання зараз (для тестів).</summary>
-    internal static int FreeReads => Reads.CurrentCount;
+    public const int MaxConcurrentReads = SourceReadGate.DefaultMaxReads;
 
     /// <summary>
-    /// Читання з межею очікування, яка діє і тоді, коли драйвер токена не слухає (огляд #1121 MED1): ODBC PI SQL Client на
-    /// напіввідкритому сокеті ігнорує і токен, і <c>CommandTimeout</c> (<c>CollectionRunner</c>). Тому читання — на пулі
-    /// потоків, очікування — <c>WaitAsync</c>; після межі відповідь — <c>503</c>, а повисле читання лишається сиротою, чию
-    /// відмову спостережено і чиє місце в <see cref="Reads"/> звільняється, коли драйвер поверне керування (той самий прийом,
-    /// що перевірка з'єднання в <c>DataSourceHandlers</c>).
+    /// Читання з межею очікування й стелею (<see cref="SourceReadGate"/>): відмови транспорту — <c>503</c> ключами каталогу,
+    /// кодовані відмови адаптера — як є.
     /// </summary>
     private Task<T> BoundedAsync<T>(DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
-        => BoundedReadAsync(policy.Time, source, timeout, read, ct);
-
-    /// <summary>
-    /// Те саме обмежене читання для інших читань майстра (✎ lane 4: пробне читання) — спільна стеля <see cref="MaxConcurrentReads"/>.
-    /// </summary>
-    internal static async Task<T> BoundedReadAsync<T>(
-        TimeProvider time, DataSource source, TimeSpan timeout, Func<CancellationToken, Task<T>> read, CancellationToken ct)
-    {
-        if (!await Reads.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
-        {
-            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "зайняте попередніми читаннями");
-        }
-
-        var released = 0;
-        void Release()
-        {
-            if (Interlocked.Exchange(ref released, 1) == 0)
+        => gate.RunAsync(
+            currentUser.UserId,
+            timeout,
+            policy.Time,
+            read,
+            refusal => refusal switch
             {
-                Reads.Release();
-            }
-        }
-
-        using var deadline = new CancellationTokenSource(timeout, time);
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        var token = bounded.Token;
-        var running = Task.Run(() => read(token), CancellationToken.None);
-
-        try
-        {
-            return await running.WaitAsync(bounded.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!running.IsCompleted)
-        {
-            Abandon(running, Release);
-            if (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-
-            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно");
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно");
-        }
-
-        // Кодовані відмови (вʼюхи немає, не SELECT, автентифікація) — як є; «джерело лежить» від транспорту — 503.
-        catch (Exception e) when (e is not EcrException and not OperationCanceledException and not ArgumentException
-                                  || e is BusinessRuleException { ErrorCode: ErrorCodes.SourceUnavailable })
-        {
-            throw Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "недоступне");
-        }
-        finally
-        {
-            if (running.IsCompleted)
-            {
-                Release();
-            }
-        }
-    }
-
-    /// <summary>Сирота: відмову спостережено (інакше <c>UnobservedTaskException</c>), місце звільняється, коли драйвер поверне керування.</summary>
-    private static void Abandon<T>(Task<T> running, Action release)
-        => _ = running.ContinueWith(
-            finished =>
-            {
-                release();
-                _ = finished.Exception;
+                SourceReadRefusal.Busy => Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "зайняте попередніми читаннями"),
+                SourceReadRefusal.TimedOut => Unavailable(source, timeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно"),
+                _ => Unavailable(source, timeout, "err.ECR-INT-0503.catalogUnavailable", "недоступне"),
             },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+            translateFailures: true,
+            ct);
 
-    private static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
+    /// <summary>Відмова «джерело недоступне / не відповіло» ключами каталогу (✎ lane 4: і для пробного читання).</summary>
+    internal static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
         => new(
             ErrorCodes.SourceUnavailable,
             $"Джерело «{source.Code}» {what}: перегляд не прочитано.",

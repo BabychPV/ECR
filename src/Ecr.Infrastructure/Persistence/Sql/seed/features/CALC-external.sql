@@ -128,12 +128,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'extcalc.calc.rejected', N'kz', N'Қабылданбаған жолдар'),
     (N'extcalc.calc.results', N'ru', N'Строк результатов'),
     (N'extcalc.calc.results', N'kz', N'Нәтиже жолдары'),
-    (N'extcalc.rows.input', N'ru', N'Вход'),
-    (N'extcalc.rows.input', N'kz', N'Кіріс'),
     (N'extcalc.rows.calculated', N'ru', N'Рассчитано'),
     (N'extcalc.rows.calculated', N'kz', N'Есептелген'),
-    (N'extcalc.rows.permit', N'ru', N'Разрешение'),
-    (N'extcalc.rows.permit', N'kz', N'Рұқсат'),
     (N'extcalc.rows.filter', N'ru', N'Фильтр строк'),
     (N'extcalc.rows.filter', N'kz', N'Жолдар сүзгісі'),
     (N'extcalc.rows.filterPlaceholder', N'ru', N'Ключ строки или код выхода'),
@@ -154,8 +150,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'extcalc.rows.inReportDatasets', N'kz', N'Есептік жиындардағы жолдар'),
     (N'extcalc.rows.showMore', N'ru', N'Показать ещё'),
     (N'extcalc.rows.showMore', N'kz', N'Тағы көрсету'),
-    (N'extcalc.rows.notAvailable', N'ru', N'Колонки «Вход» и «Разрешение» появятся, когда сервер начнёт отдавать строки с входом и разрешением.'),
-    (N'extcalc.rows.notAvailable', N'kz', N'«Кіріс» және «Рұқсат» бағандары сервер кіріс пен рұқсаты бар жолдарды бергенде пайда болады.'),
     (N'extcalc.saved', N'ru', N'Поток «{name}» сохранён.'),
     (N'extcalc.saved', N'kz', N'«{name}» ағыны сақталды.'),
     (N'extcalc.save.incomplete', N'ru', N'Укажите код, название, источник, представление и методику.'),
@@ -434,9 +428,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'extcalc.calc.approved', N'en', N'Approved periods', 1),
     (N'extcalc.calc.rejected', N'en', N'Rejected rows', 1),
     (N'extcalc.calc.results', N'en', N'Result rows', 1),
-    (N'extcalc.rows.input', N'en', N'Input', 1),
     (N'extcalc.rows.calculated', N'en', N'Calculated', 1),
-    (N'extcalc.rows.permit', N'en', N'Permit', 1),
     (N'extcalc.rows.filter', N'en', N'Filter rows', 1),
     (N'extcalc.rows.filterPlaceholder', N'en', N'Row key or output code', 1),
     (N'extcalc.rows.noMatch', N'en', N'No rows match the filter', 1),
@@ -447,7 +439,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'extcalc.datasets.view', N'en', N'View for report datasets', 1),
     (N'extcalc.rows.inReportDatasets', N'en', N'Rows in Report datasets', 1),
     (N'extcalc.rows.showMore', N'en', N'Show more', 1),
-    (N'extcalc.rows.notAvailable', N'en', N'The "Input" and "Permit" columns will appear once the server returns rows with the input and the permit.', 1),
     (N'extcalc.saved', N'en', N'Stream "{name}" is saved.', 1),
     (N'extcalc.save.incomplete', N'en', N'Enter the code, the name, the source, the view and the methodology.', 1),
     (N'extcalc.save.noChanges', N'en', N'No changes.', 1),
@@ -552,6 +543,24 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'extcalc.cron.hourly', N'en', N'Every hour at minute {minute}', 1),
     (N'extcalc.cron.custom', N'en', N'Custom schedule: {cron}', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- CALC:external ── кінець секції ──
+
+-- CALC:external ── прибрані ключі: колонок «Вхід» і «Дозвіл» у рядках розрахунку клієнт не показує, ці рядки ніхто не просить ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'extcalc.rows.input', N'en', N'Input'),
+    (N'extcalc.rows.input', N'ru', N'Вход'),
+    (N'extcalc.rows.input', N'kz', N'Кіріс'),
+    (N'extcalc.rows.permit', N'en', N'Permit'),
+    (N'extcalc.rows.permit', N'ru', N'Разрешение'),
+    (N'extcalc.rows.permit', N'kz', N'Рұқсат'),
+    (N'extcalc.rows.notAvailable', N'en', N'The "Input" and "Permit" columns will appear once the server returns rows with the input and the permit.'),
+    (N'extcalc.rows.notAvailable', N'ru', N'Колонки «Вход» и «Разрешение» появятся, когда сервер начнёт отдавать строки с входом и разрешением.'),
+    (N'extcalc.rows.notAvailable', N'kz', N'«Кіріс» және «Рұқсат» бағандары сервер кіріс пен рұқсаты бар жолдарды бергенде пайда болады.')
+       ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO
 -- CALC:external ── кінець секції ──

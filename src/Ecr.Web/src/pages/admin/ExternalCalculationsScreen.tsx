@@ -30,12 +30,15 @@ export function StreamScreen({
   panelKey,
   canRun,
   canApprove,
+  canWrite,
   drafts,
 }: {
   readonly subject: CalcSubject;
   readonly panelKey: string;
   readonly canRun: boolean;
   readonly canApprove: boolean;
+  /** ✎ SRC-4: запис і синк потоку — `Integration.Manage` і `Calculation.ManageSourceBinding`. */
+  readonly canWrite: boolean;
   readonly drafts: DraftApi;
 }): JSX.Element {
   const [tab, setTab] = useState<StreamTab>('chain');
@@ -51,7 +54,7 @@ export function StreamScreen({
         <Tabs.Tab value="settings">{t('extcalc.tab.settings')}</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="chain">
-        <StreamPipeline subjectId={subject.id} canRun={canRun} onOpen={go} />
+        <StreamPipeline subjectId={subject.id} canSync={canWrite} onOpen={go} />
       </Tabs.Panel>
       <Tabs.Panel value="periods">
         <Suspense fallback={<Fallback />}>
@@ -65,7 +68,7 @@ export function StreamScreen({
       </Tabs.Panel>
       <Tabs.Panel value="settings">
         <Suspense fallback={<Fallback />}>
-          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} />
+          <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} canSave={canWrite} />
         </Suspense>
       </Tabs.Panel>
     </Tabs>

@@ -2,6 +2,8 @@ using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
@@ -46,6 +48,17 @@ public sealed partial class PiSqlClientDataSource(
     private readonly int eventQueryTimeoutSeconds = options?.EventQueryTimeoutSeconds is > 0 and var eventSeconds
         ? eventSeconds
         : PiSqlClientOptions.DefaultEventQueryTimeoutSeconds;
+
+    /// <summary>
+    /// SRC-7: розв'язання імені сервера перед з'єднанням (шов для тестів; типово — системний DNS, як у <c>SqlDataSource</c>).
+    /// </summary>
+    internal Func<string, CancellationToken, Task<IPAddress[]>> Resolve { get; init; } = Dns.GetHostAddressesAsync;
+
+    /// <summary>SRC-1: драйвери ODBC понад <c>PI SQL Client</c>, дозволені конфігурацією.</summary>
+    private readonly IReadOnlyList<string> allowedDrivers = options?.AllowedDrivers ?? [];
+
+    /// <summary>SRC-1: системні DSN, дозволені конфігурацією.</summary>
+    private readonly IReadOnlyList<string> allowedDsns = options?.AllowedDsns ?? [];
 
     /// <summary>Чинний тайм-аут команди тега/каталогу, с (для тестів налаштування).</summary>
     internal int CommandTimeoutSeconds => commandTimeoutSeconds;
@@ -1142,12 +1155,51 @@ public sealed partial class PiSqlClientDataSource(
     /// ⛔ Як <c>SqlDataSource.RequireAllowedAddressAsync</c> (L3-05): збереження перевіряє лише НОВІ
     /// адреси (D-245), тож джерело, збережене до появи політики, інакше ходило б службовим обліковим
     /// записом на link-local/metadata без перевірки. Рядок перевіряється ДО підстановки пароля.
-    /// ⚠ Лише літерали й відомі metadata-імена: ім'я, що розв'язується на link-local, ловить
-    /// збереження (є `INetworkResolver`); повторного розв'язання тут немає — залишковий ризик DNS-rebinding.
+    /// ✎ SRC-7: ~~лише літерали й відомі metadata-імена; повторного розв'язання тут немає~~ — кожне ім'я сервера рядка
+    /// розв'язується ще раз перед з'єднанням і перевіряється тим самим правилом, що при збереженні й у
+    /// <c>SqlDataSource</c> (<see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/> з
+    /// <see cref="DataSourceEndpointPolicy.IsLinkLocal"/>): DNS міг змінитися після збереження (rebinding). Ім'я, що не
+    /// розв'язується, — не відмова політики: драйвер впаде сам, своєю зрозумілою помилкою. ⚠ Залишковий ризик —
+    /// проміжок між цим розв'язанням і розв'язанням у драйвері — названо прямо, як у <c>SqlDataSource</c>.
+    /// <para>
+    /// ⛔ SRC-1: та сама повна перевірка, що при збереженні (<see cref="DataSourceEndpointPolicy.CheckPiSqlClientConnectionString"/>)
+    /// — білий список драйвера/DSN і небезпечні ключі. Рядок, збережений до білого списку
+    /// (<c>Driver={SQL Server};…;Trusted_Connection=Yes</c>), менеджер драйверів ODBC не отримає: відмова окремим ключем
+    /// <see cref="DriverNotAllowedKey"/>, щоб адміністратор бачив, що виправити (поле Endpoint джерела).
+    /// </para>
     /// </remarks>
-    private static void RequireAllowedAddress(string sourceCode, string endpoint)
+    private async Task RequireAllowedAddressAsync(string sourceCode, string endpoint, CancellationToken ct)
     {
-        var verdict = DataSourceEndpointPolicy.CheckSqlServerAddress(endpoint);
+        var verdict = DataSourceEndpointPolicy.CheckPiSqlClientConnectionString(endpoint, allowedDrivers, allowedDsns);
+
+        if (verdict == EndpointVerdict.Allowed)
+        {
+            foreach (var host in DataSourceEndpointPolicy.SqlHostsOf(endpoint) ?? [])
+            {
+                if (host.Length == 0 || IPAddress.TryParse(host, out _))
+                {
+                    continue;
+                }
+
+                IPAddress[] resolved;
+
+                try
+                {
+                    resolved = await Resolve(host, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is SocketException or ArgumentException)
+                {
+                    // Ім'я не розв'язується (чи це не ім'я DNS) — з'єднання впаде саме, своєю зрозумілою помилкою.
+                    continue;
+                }
+
+                if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, DataSourceEndpointPolicy.IsLinkLocal))
+                {
+                    verdict = EndpointVerdict.HostForbidden;
+                    break;
+                }
+            }
+        }
 
         if (verdict == EndpointVerdict.Allowed)
         {
@@ -1161,11 +1213,14 @@ public sealed partial class PiSqlClientDataSource(
             $"Адресу джерела {sourceCode} відхилено політикою адреси ({verdict}): збір не з'єднується.",
             new Dictionary<string, object?>
             {
-                // Той самий ключ, що SqlDataSource.cs: той самий факт («адресу відхилено політикою»).
-                ["messageKey"] = "err.ECR-INT-0503.endpointForbidden",
+                // Той самий ключ, що SqlDataSource.cs: той самий факт («адресу відхилено політикою»); драйвер — окремий факт.
+                ["messageKey"] = verdict == EndpointVerdict.DriverNotAllowed ? DriverNotAllowedKey : "err.ECR-INT-0503.endpointForbidden",
                 ["dataSource"] = sourceCode,
             });
     }
+
+    /// <summary>SRC-1: ключ відмови з'єднання — драйвер ODBC чи DSN збереженого джерела поза білим списком.</summary>
+    public const string DriverNotAllowedKey = "err.ECR-INT-0503.endpointDriverNotAllowed";
 
     /// <summary>Відкриває з'єднання під службовим обліковим записом.</summary>
     /// <remarks>
@@ -1308,7 +1363,8 @@ public sealed partial class PiSqlClientDataSource(
                 });
         }
 
-        RequireAllowedAddress(source.Code, endpoint);
+        // SRC-1: перевіряється НОРМАЛІЗОВАНИЙ рядок — саме він (з дублікатами ключів, зведеними до останнього) іде драйверу.
+        await RequireAllowedAddressAsync(source.Code, builder.ConnectionString, ct).ConfigureAwait(false);
 
         // ⛔ R-24: розшифрування — ПІСЛЯ політики адреси: відхилена адреса пароля не бачить. R-05: UserPassword
         // ігнорує секрет середовища; перевірка з форми не підставляє його ніколи.

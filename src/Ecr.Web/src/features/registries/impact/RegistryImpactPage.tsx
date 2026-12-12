@@ -21,11 +21,6 @@ import { recalculateImpacted, registryImpact, type RegistryImpactItem, type Regi
 /** Право, якого вимагає `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
 export const RecalculatePermission = 'Calculation.Recalculate';
 
-/** Адреса сторінки впливу довідника. */
-export function registryImpactPath(code: string): string {
-  return `/admin/registries/${encodeURIComponent(code)}/impact`;
-}
-
 /** Код методології з позначки `methodology:<код>`; інша позначка — як є. */
 export function viaLabel(via: string): string {
   return via.startsWith('methodology:') ? via.slice('methodology:'.length) : via;

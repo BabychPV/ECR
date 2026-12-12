@@ -56,9 +56,6 @@ public sealed class SourceStreamFromRolesHandler(
     /// <summary>Вид колонки вигляду, яку дають ролі.</summary>
     public const string InputKind = "Input";
 
-    /// <summary>Друге право на зміну потоку (як у зв'язку джерела з документом).</summary>
-    public const string SourceBindingPermission = "Calculation.ManageSourceBinding";
-
     /// <summary>Конфігурація потоку з ролей сутності (без запису).</summary>
     /// <param name="sourceEntityId">Сутність збору.</param>
     /// <param name="ct">Скасування.</param>
@@ -77,7 +74,7 @@ public sealed class SourceStreamFromRolesHandler(
         ArgumentNullException.ThrowIfNull(request);
         await PermissionCheck.RequireAsync(access, currentUser, CreateSourceEntityHandler.Permission, ct).ConfigureAwait(false);
         // ⛔ Створення/зміна потоку — Integration.Manage І Calculation.ManageSourceBinding (#1137 SRC-4; там же — у UpdateAsync).
-        await PermissionCheck.RequireAsync(access, currentUser, SourceBindingPermission, ct).ConfigureAwait(false);
+        await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectStreamService.SourceBindingPermission, ct).ConfigureAwait(false);
 
         var roles = FromRoles(await FindAsync(request.SourceEntityId, ct).ConfigureAwait(false));
         var current = await streams.GetAsync(calcSubjectId, ct).ConfigureAwait(false);

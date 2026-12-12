@@ -5,6 +5,7 @@ import { t } from '@/shared/i18n';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { useUrlNumber } from '@/shared/ui/useUrlState';
+import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /**
  * Огляд звітної кампанії (`BE-22`): «хто затримує кампанію періоду».
@@ -43,15 +44,4 @@ export function CampaignOverviewPage(): JSX.Element {
       <CampaignOverview periodKey={periodKey} />
     </Stack>
   );
-}
-
-/**
- * Поточний період як `Year*100 + Sequence` — лише початкове значення поля,
- * той самий дефолт, що й у `DocumentPage`: справжній поточний період задає
- * календар проєкту, і людина бачить число й може його змінити.
- */
-function currentPeriodKey(): number {
-  const now = new Date();
-
-  return now.getUTCFullYear() * 100 + (now.getUTCMonth() + 1);
 }

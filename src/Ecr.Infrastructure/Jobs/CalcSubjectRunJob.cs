@@ -55,3 +55,19 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
                ?? throw new InvalidOperationException("Завдання прогону розрахунку не розбирається: невідома форма payload.");
     }
 }
+
+/// <summary>
+/// ✎ PERF-1 (аудит calc-perf): задача прогону ПОТОКУ (<see cref="ICalcSubjectStreamRunJob"/>) — той самий прогін, що
+/// <see cref="CalcSubjectRunJob"/>, але в лейні <c>recalc</c>: під стелею важких перерахунків і в пулі воркера.
+/// </summary>
+/// <remarks>
+/// ⛔ Окремий клас, а не другий маркер на <see cref="CalcSubjectRunJob"/>: межа Quartz (<see cref="QuartzJobTypeLimiter"/>) і
+/// лейн питають <see cref="JobLaneMap.Of(Type)"/> за типом ЕКЗЕМПЛЯРА — клас з обома маркерами потрапив би в лейн recalc і
+/// для суб'єкта без потоку, якого воркер виконати не може (адаптерів джерел там немає).
+/// </remarks>
+public sealed class CalcSubjectStreamRunJob(RunCalcSubjectHandler handler) : ICalcSubjectStreamRunJob
+{
+    /// <inheritdoc />
+    public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+        => new CalcSubjectRunJob(handler).ExecuteAsync(payload, progress, ct);
+}

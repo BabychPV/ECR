@@ -58,7 +58,7 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Catalog });
-    if (url.endsWith('/api/v1/me')) return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Calculation.View'], simulatedForUserId: null, userId: 1, userName: 'tester' });
+    if (url.endsWith('/api/v1/me')) return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Calculation.View', 'Integration.Manage', 'Calculation.ManageSourceBinding'], simulatedForUserId: null, userId: 1, userName: 'tester' });
     if (url.endsWith('/api/v1/calc-subjects')) return json({ items: [Subject], canRun: true, canApprove: true });
     if (options.notStream === true && (url.endsWith('/calc-subjects/7/pipeline') || url.endsWith('/calc-subjects/7/stream'))) {
       return json({ title: 'Not found', status: 404, errorCode: 'ECR-X' }, 404);

@@ -1,6 +1,6 @@
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
-import { fileNameOf } from '@/features/audit/fileName';
+import { fileNameOf } from '@/shared/download/fileName';
 
 /** Завантажений пакет шаблону: тіло й ім'я, яке запропонував сервер (або `null`). */
 export interface TemplatePackageFile {

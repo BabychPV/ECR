@@ -84,7 +84,7 @@ public sealed record SourceDryRunUnmatchedDto(string ColumnName, string EcrName,
 /// ⛔ Межа навантаження PI (12.12: п'ять одночасних синків перевантажили PIFD): читається ПО ОДНОМУ місяцю, послідовно;
 /// кожен місяць — вікно [початок, кінець) за Start і стеля <see cref="MaxEventsPerMonth"/> (вʼюха — <c>TOP n+1</c> на боці PI,
 /// власний запит — обов'язкові межі періоду і зупинка читача); місяців не більше <see cref="MaxMonths"/>; кожне читання —
-/// під спільною стелею одночасних читань майстра і межею очікування (<see cref="SourceObjectCatalogHandler"/>). Читає ТИМ
+/// під спільною стелею одночасних читань <see cref="SourceReadGate"/> (зі стелею користувача) і межею очікування. Читає ТИМ
 /// САМИМ шляхом, що синк (<see cref="SourceRoleRead"/>), — пробне читання доводить справжнє.
 /// </remarks>
 public sealed class SourceDryRunHandler(
@@ -93,8 +93,11 @@ public sealed class SourceDryRunHandler(
     IEnumerable<IExternalDataSource> adapters,
     SourceCatalogPolicy policy,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    SourceReadGate? readGate = null)
 {
+    private readonly SourceReadGate gate = readGate ?? SourceReadGate.Shared;
+
     /// <summary>Найбільше місяців одного пробного читання.</summary>
     public const int MaxMonths = 12;
 
@@ -222,9 +225,24 @@ public sealed class SourceDryRunHandler(
                 dataSource.Id, entity.Id, entity.Code, fromUtc, toUtc, [], MaxEventsPerMonth, entity.Kind, roles);
             try
             {
-                var read = await SourceObjectCatalogHandler
-                    .BoundedReadAsync(
-                        policy.Time, dataSource, remaining < timeout ? remaining : timeout, t => adapter.ReadEventsAsync(query, t), ct)
+                // ✎ #1137 SRC-6: кожен місяць — окремо через спільну стелю читань (SourceReadGate) зі стелею користувача.
+                var monthTimeout = remaining < timeout ? remaining : timeout;
+                var read = await gate.RunAsync(
+                        currentUser.UserId,
+                        monthTimeout,
+                        policy.Time,
+                        t => adapter.ReadEventsAsync(query, t),
+                        refusal => refusal switch
+                        {
+                            SourceReadRefusal.Busy => SourceObjectCatalogHandler.Unavailable(
+                                dataSource, monthTimeout, "err.ECR-INT-0503.catalogUnavailable", "зайняте попередніми читаннями"),
+                            SourceReadRefusal.TimedOut => SourceObjectCatalogHandler.Unavailable(
+                                dataSource, monthTimeout, "err.ECR-INT-0503.catalogTimeout", "не відповіло вчасно"),
+                            _ => SourceObjectCatalogHandler.Unavailable(
+                                dataSource, monthTimeout, "err.ECR-INT-0503.catalogUnavailable", "недоступне"),
+                        },
+                        translateFailures: true,
+                        ct)
                     .ConfigureAwait(false);
                 result.Add(Summarize(month, read, entity, known));
             }
