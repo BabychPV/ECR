@@ -17,7 +17,7 @@ import { isEmptyChain, isNotStream } from '@/features/calcSubjects/streamModel';
 import { MiniChain } from '@/features/calcSubjects/MiniChain';
 import type { DraftApi } from './ExternalCalculationsScreen';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';

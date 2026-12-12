@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { saveBlob } from '@/features/piData/saveBlob';
+import { saveBlob } from '@/shared/download/saveBlob';
 import { showApiError } from '@/shared/ui/notify';
 import { testTheme } from '@/test/render';
 import { TemplateExportButton } from '../TemplateExportButton';
@@ -14,7 +14,7 @@ import { useTemplateImport } from '../TemplateImportLauncher';
  * Права на кнопки пакета шаблону: «Експорт» — `Template.View`, «Імпортувати шаблон» — `Template.Import`; відмова експорту
  * (`403 templateExportRegistries`) показується повідомленням сервера, файл не віддається.
  */
-vi.mock('@/features/piData/saveBlob', () => ({ saveBlob: vi.fn() }));
+vi.mock('@/shared/download/saveBlob', () => ({ saveBlob: vi.fn() }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showApiError: vi.fn(),
