@@ -228,6 +228,18 @@ public interface ITemplateVersionStore
     public Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ project-window (етап 2, рішення координатора A): перемикач «вікно року» картки шаблону веде правило вже приєднаного
+    /// шаблону в МІСЯЧНИХ неархівованих проєктах — увімкнено: «як у проєкті» (0) → «усе вікно — річні дані» (2), вимкнено:
+    /// навпаки. Правила 1 і 3 (задані окремо) не чіпаються. Та сама транзакція, що й прапорець.
+    /// </summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="enabled">Нове значення прапорця.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки рядків <c>doc.ProjectTemplate</c> змінено.</returns>
+    /// <remarks>За замовчуванням — нічого (сховища-підміни в тестах).</remarks>
+    public Task<int> SyncYearEditWindowRuleAsync(int templateId, bool enabled, CancellationToken ct) => Task.FromResult(0);
+
+    /// <summary>
     /// ВІДСТЕЖУВАНИЙ шаблон для правки; <c>null</c> — такого немає.
     /// </summary>
     /// <remarks>

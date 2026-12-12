@@ -162,7 +162,75 @@ public sealed class AccessDecisionYearScopedTableTests(SqlServerFixture sql) : I
         Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, AfterWindow)).Reason);
     }
 
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Перемикач_картки_веде_правило_вже_приєднаного_шаблону_як_на_main()
+    {
+        // ✎ project-window (рішення координатора A): до появи правил шаблону в UI перемикач «вікно року» діє на наявний проєкт.
+        var w = await ArrangeAsync(window: false, novState: PeriodState.Closed, decState: PeriodState.Closed);
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, InYear)).Reason);
+
+        await using (var db = w.Builder.CreateContext())
+        {
+            await PolicyHandler(db).HandleAsync(w.Doc.TemplateId, single: false, yearEditWindow: true, CancellationToken.None);
+        }
+
+        Assert.True((await DecideAsync(w, InYear)).IsAllowed);
+        Assert.Equal(ProjectTemplateRuleKind.WholeWindowYearData, await RuleKindAsync(w));
+
+        await using (var db = w.Builder.CreateContext())
+        {
+            await PolicyHandler(db).HandleAsync(w.Doc.TemplateId, single: false, yearEditWindow: false, CancellationToken.None);
+        }
+
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, InYear)).Reason);
+        Assert.Equal(ProjectTemplateRuleKind.Inherit, await RuleKindAsync(w));
+
+        // Правило, задане окремо (3 «усе вікно — всі дані»), перемикач не чіпає.
+        await SetRuleAsync(w, ProjectTemplateRuleKind.WholeWindowAll, windowOffsetDays: null);
+        await using (var db = w.Builder.CreateContext())
+        {
+            await PolicyHandler(db).HandleAsync(w.Doc.TemplateId, single: false, yearEditWindow: true, CancellationToken.None);
+        }
+
+        Assert.Equal(ProjectTemplateRuleKind.WholeWindowAll, await RuleKindAsync(w));
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_рядка_шаблону_проєкту_діє_прапорець_шаблону_як_на_main()
+    {
+        // ✎ project-window (рішення координатора B): рядка doc.ProjectTemplate немає (фікстура, DBA, старий білд) — типове
+        // правило з прапорця шаблону, а не «як у проєкті».
+        var w = await ArrangeAsync(window: true, novState: PeriodState.Closed, decState: PeriodState.Closed);
+        await using (var db = w.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM doc.ProjectTemplate WHERE ProjectId = {w.Doc.ProjectId} AND TemplateId = {w.Doc.TemplateId}");
+        }
+
+        Assert.True((await DecideAsync(w, InYear)).IsAllowed);
+        Assert.True((await DecideAsync(w, YearGrace)).IsAllowed);
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, AfterWindow)).Reason);
+
+        await using (var db = w.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE cfg.Template SET YearEditWindow = 0 WHERE Id = {w.Doc.TemplateId}");
+        }
+
+        Assert.Equal(EditDenyReason.PeriodClosed, (await DecideAsync(w, InYear)).Reason);
+    }
+
     // ─────────────────────────────── допоміжне ───────────────────────────────
+
+    private static async Task<ProjectTemplateRuleKind> RuleKindAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.ProjectTemplates.AsNoTracking()
+            .Where(pt => pt.ProjectId == w.Doc.ProjectId && pt.TemplateId == w.Doc.TemplateId)
+            .Select(pt => pt.RuleKind)
+            .SingleAsync();
+    }
 
     private static async Task SetRuleAsync(World w, ProjectTemplateRuleKind kind, int? windowOffsetDays)
     {

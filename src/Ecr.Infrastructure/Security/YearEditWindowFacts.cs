@@ -61,6 +61,13 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectW
                                                  : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey)))))
                         .Select(pt => new { pt.RuleKind, pt.WindowOffsetDays })
                         .FirstOrDefault(),
+                    // ✎ project-window (етап 2, рішення координатора B): рядка doc.ProjectTemplate немає — прапорець шаблону, як на main
+                    // (та сама умова шаблону, що доти); типове правило — ProjectTemplate.DefaultRuleKind (місячність перевіряє Decide).
+                    YearWindowFlag = db.Templates.Any(t => t.YearEditWindow
+                        && db.TemplateVersions.Any(v => v.TemplateId == t.Id
+                            && v.Id == (d.TemplateId == null
+                                ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
+                                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey)))),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -68,7 +75,7 @@ public sealed class YearEditWindowFacts(EcrDbContext db, IClock clock, IProjectW
         return facts is null
             ? null
             : Decide(
-                facts.Rule?.RuleKind ?? ProjectTemplateRuleKind.Inherit, facts.Status, facts.PeriodKind, facts.WindowOffsetDays,
+                facts.Rule?.RuleKind ?? ProjectTemplate.DefaultRuleKind(facts.YearWindowFlag, facts.PeriodKind), facts.Status, facts.PeriodKind, facts.WindowOffsetDays,
                 systemDefaultOffsetDays, facts.TimeZoneId, year, nowUtc, facts.Rule?.WindowOffsetDays);
     }
 

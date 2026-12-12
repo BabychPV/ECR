@@ -3037,6 +3037,13 @@ public sealed class AccessDecisionService(
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
                             })
                         .FirstOrDefault(),
+                    // ✎ project-window (етап 2, рішення координатора B): рядка doc.ProjectTemplate немає — прапорець шаблону, як на main
+                    // (та сама умова шаблону, що доти); типове правило — ProjectTemplate.DefaultRuleKind (місячність перевіряє Decide).
+                    YearWindowFlag = db.Templates.Any(t => t.YearEditWindow
+                        && db.TemplateVersions.Any(v => v.TemplateId == t.Id
+                            && v.Id == (d.TemplateId == null
+                                ? EcrDbContext.VersionOf(d.ProjectId, anchorKey)
+                                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, anchorKey)))),
 
                     // Приймальна 08.11 (i): місяці року, відкриті лише для ЦЬОГО документа, — тим самим запитом.
                     Reopened = db.DocumentPeriodReopens
@@ -3084,7 +3091,8 @@ public sealed class AccessDecisionService(
 
         // ✎ b14 (D-579, огляд H-2): вікно року — тим самим помічником, що й перерахунок (RecalculationJob, кнопка).
         var yearWindow = YearEditWindowFacts.Decide(
-            project.Rule?.Kind ?? Domain.Entities.Documents.ProjectTemplateRuleKind.Inherit, project.Status, project.PeriodKind,
+            project.Rule?.Kind ?? Domain.Entities.Documents.ProjectTemplate.DefaultRuleKind(project.YearWindowFlag, project.PeriodKind),
+            project.Status, project.PeriodKind,
             project.WindowOffsetDays, systemDefault, project.TimeZoneId, instancePeriod.Year, now, project.Rule?.WindowOffsetDays);
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);

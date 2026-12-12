@@ -215,6 +215,12 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 }
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+                // ✎ project-window (етап 2): до появи правил шаблону в UI перемикач діє на вже приєднаний шаблон, як на main.
+                if (yearEditWindow is { } changed && changed != windowBefore)
+                {
+                    await templates.SyncYearEditWindowRuleAsync(templateId, changed, innerCt).ConfigureAwait(false);
+                }
+
                 // ✎ Порція 4: ліміт з'явився або знизився — документів у жодному проєкті не має бути більше за нього. Ліміт 1 —
                 // рівно колишня відмова B151 (той самий ключ і деталі).
                 if (limitAfter is { } max && (limitBefore is null || max < limitBefore))
