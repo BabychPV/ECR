@@ -823,7 +823,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // їде за документом, ні Move, ні Reverse не пишуть: шапка, індекс пошуку, позначка читання, результат перевірки, журнали
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",
-        ["itg.JobProgress"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
+        ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
 
         // архів незмінний (B69): будь-який рядок документа — відмова перенесення
         ["arc.AuditCellChange"] = "Archive", ["arc.CalculationResult"] = "Archive", ["arc.CalculationStep"] = "Archive",

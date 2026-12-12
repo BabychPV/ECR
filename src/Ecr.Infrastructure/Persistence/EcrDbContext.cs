@@ -321,6 +321,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<NotificationOutboxItem> NotificationOutbox => Set<NotificationOutboxItem>();
     public DbSet<JobProgress> JobProgresses => Set<JobProgress>();
 
+    /// <summary>Завершені запуски задач — джерело статистики продуктивності.</summary>
+    public DbSet<JobRunHistory> JobRunHistory => Set<JobRunHistory>();
+
     /// <summary>✎ D-582: відкладені постановки Quartz, що чекають старту (див. <see cref="PendingDelayedJob"/>).</summary>
     public DbSet<PendingDelayedJob> PendingDelayedJobs => Set<PendingDelayedJob>();
 

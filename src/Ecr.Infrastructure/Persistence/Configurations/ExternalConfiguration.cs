@@ -640,6 +640,37 @@ public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgr
 }
 
 /// <summary>
+/// Конфігурація <see cref="JobRunHistory"/> — завершених запусків для статистики продуктивності.
+/// </summary>
+/// <remarks>
+/// ⚠ Кластерний індекс — за <c>(FinishedAt, Id)</c>, первинний ключ некластерний: статистика читає ВІКНО часу цілком,
+/// і це послідовний діапазон без INCLUDE-копії рядка; вставки йдуть у кінець (час завершення зростає), ретенція
+/// зрізає початок.
+/// </remarks>
+public sealed class JobRunHistoryConfiguration : IEntityTypeConfiguration<JobRunHistory>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<JobRunHistory> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("JobRunHistory", "itg");
+
+        builder.HasKey(x => x.Id).HasName("PK_JobRunHistory").IsClustered(false);
+        builder.Property(x => x.Id).UseIdentityColumn();
+        builder.Property(x => x.JobId).HasMaxLength(100).IsRequired();
+        builder.Property(x => x.JobCode).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.State).HasMaxLength(32).IsRequired();
+        builder.Property(x => x.StartedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.FinishedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.CreatedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.TargetKey).HasMaxLength(JobProgress.MaxTargetKeyLength);
+
+        builder.HasIndex(x => new { x.FinishedAt, x.Id }, "CIX_JobRunHistory_FinishedAt").IsClustered();
+    }
+}
+
+/// <summary>
 /// Конфігурація <see cref="NotificationOutboxItem"/> — черги сповіщень.
 /// </summary>
 /// <remarks>
