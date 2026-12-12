@@ -40,6 +40,16 @@ public static class SyncQueryBounds
         "TOP", "LIMIT", "OFFSET", "FETCH", "OVER", "GROUP", "HAVING", "EXCEPT", "INTERSECT", "MINUS", "WITH", "BETWEEN",
     };
 
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: агрегатні функції. Без <c>GROUP BY</c> (його відсіює <see cref="Refused"/>) агрегат дає ОДИН рядок
+    /// на читання: цілий інтервал — один рядок, помісячно — по рядку на місяць.
+    /// </summary>
+    private static readonly HashSet<string> Aggregates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "COUNT", "COUNT_BIG", "SUM", "AVG", "MIN", "MAX", "STDEV", "STDEVP", "VAR", "VARP", "STRING_AGG", "CHECKSUM_AGG",
+        "APPROX_COUNT_DISTINCT", "GROUPING",
+    };
+
     /// <summary>Чи можна читати власний запит помісячно (див. зауваження до типу).</summary>
     /// <param name="query">Текст запиту.</param>
     /// <param name="rangeColumn">Колонка діапазону потоку (час події).</param>
@@ -68,6 +78,11 @@ public static class SyncQueryBounds
             if (t.Kind == Kind.Param && !KnownParameters.Contains(t.Text))
             {
                 return false;
+            }
+
+            if (t.Kind == Kind.Word && Aggregates.Contains(t.Text) && i + 1 < tokens.Count && tokens[i + 1].Is("("))
+            {
+                return false; // агрегат без GROUP BY: один рядок на читання, а не на подію
             }
 
             if (t.Is("("))
@@ -171,6 +186,13 @@ public static class SyncQueryBounds
         }
 
         var clause = block[(where + 1)..order];
+
+        // ✎ integ-pi-sync-own-query: CASE в умові — «ні»: його AND не розділяє умови верхнього рівня, і межа всередині
+        // «CASE WHEN … StartTime >= @PeriodStart … THEN 0 ELSE 1 END = 1» виглядала б як умова запиту, не будучи нею.
+        if (clause.Any(t => t.IsWord("CASE")))
+        {
+            return false;
+        }
         var conjuncts = new List<List<Token>>();
         var conjunct = new List<Token>();
         depth = 0;
@@ -255,7 +277,12 @@ public static class SyncQueryBounds
         {
             List<Token> expression;
             Token? alias;
-            if (i.Count >= 3 && i[^2].IsWord("AS") && i[^1].IsName)
+            if (i.Count >= 3 && i[0].IsName && i[1].Is("="))
+            {
+                // ✎ integ-pi-sync-own-query: форма T-SQL «псевдонім = вираз» (StartTime = EndTime) — той самий псевдонім.
+                (expression, alias) = (i[2..], i[0]);
+            }
+            else if (i.Count >= 3 && i[^2].IsWord("AS") && i[^1].IsName)
             {
                 (expression, alias) = (i[..^2], i[^1]);
             }
