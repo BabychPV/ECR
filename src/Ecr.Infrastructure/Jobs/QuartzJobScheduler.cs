@@ -1369,6 +1369,17 @@ public sealed partial class QuartzJobScheduler(
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ BL-4: payload із деталі задачі (<see cref="PayloadKey"/>) — та сама деталь, яку повторює <see cref="RestartAsync"/>.</remarks>
+    public async Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        var instance = await Scheduler(jobId).GetScheduler(ct).ConfigureAwait(false);
+        var detail = await instance.GetJobDetail(new JobKey(jobId), ct).ConfigureAwait(false);
+        return detail is not null && detail.JobDataMap.ContainsKey(PayloadKey) ? detail.JobDataMap.GetString(PayloadKey) : null;
+    }
+
+    /// <inheritdoc />
     public async Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
