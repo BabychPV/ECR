@@ -187,11 +187,11 @@ public sealed class CalcSubjectStreamQueryTests
 
     /// <summary>
     /// ✎ SRC-4/AZ-4: потік задає методологію, правила й проєкти розрахунку, а синк ставить перерахунки — одного
-    /// <c>Integration.Manage</c> мало: потрібне ще право прогону розрахунку (<c>Calculation.Recalculate</c>).
+    /// <c>Integration.Manage</c> мало: потрібне ще право прив'язки джерел (<c>Calculation.ManageSourceBinding</c>).
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Запис_і_синк_без_права_прогону_розрахунку_403()
+    public async Task Запис_і_синк_без_права_прив_язки_джерел_403()
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var (service, admin, view) = Create(jobs, CalcSubjectStreamService.ManagePermission, CalcSubjectService.ViewPermission);
@@ -207,9 +207,9 @@ public sealed class CalcSubjectStreamQueryTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Право_прогону_без_права_інтеграції_теж_403()
+    public async Task Право_прив_язки_без_права_інтеграції_теж_403()
     {
-        var (service, admin, _) = Create(null, CalcSubjectService.ViewPermission, CalcSubjectService.RunPermission);
+        var (service, admin, _) = Create(null, CalcSubjectService.ViewPermission, CalcSubjectStreamService.SourceBindingPermission);
 
         await Assert.ThrowsAsync<AccessDeniedException>(() => service.CreateAsync(Config(Query), default));
         await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
@@ -264,7 +264,7 @@ public sealed class CalcSubjectStreamQueryTests
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(Profile(permissions.Length > 0
                 ? permissions
-                : [CalcSubjectStreamService.ManagePermission, CalcSubjectService.ViewPermission, CalcSubjectService.RunPermission]));
+                : [CalcSubjectStreamService.ManagePermission, CalcSubjectService.ViewPermission, CalcSubjectStreamService.SourceBindingPermission]));
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
         var clock = Substitute.For<IClock>();

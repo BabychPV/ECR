@@ -89,7 +89,7 @@ public sealed class CalcSubjectStreamPreviewBoundTests
             .Returns(new AccessBuilder { UserId = UserId }
                 .Permission(CalcSubjectStreamService.ManagePermission)
                 .Permission(CalcSubjectService.ViewPermission)
-                .Permission(CalcSubjectService.RunPermission)
+                .Permission(CalcSubjectStreamService.SourceBindingPermission)
                 .Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);

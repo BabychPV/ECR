@@ -15,7 +15,7 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// </summary>
 /// <remarks>
 /// Права: перегляд вʼюхи — <see cref="ManagePermission"/>; запис і синк — <see cref="ManagePermission"/> І
-/// <see cref="CalcSubjectService.RunPermission"/> (✎ SRC-4/AZ-4); читання конфігурації, стану й ланцюга —
+/// <see cref="SourceBindingPermission"/> (✎ SRC-4/AZ-4); читання конфігурації, стану й ланцюга —
 /// <see cref="CalcSubjectService.ViewPermission"/>, запит потоку в конфігурації — лише з правом інтеграції.
 /// ⛔ Жодного імені потоку в коді: усе — з цієї конфігурації.
 /// </remarks>
@@ -46,6 +46,12 @@ public sealed class CalcSubjectStreamService(
 
     /// <summary>Право запису конфігурації, синку й перегляду вʼюхи.</summary>
     public const string ManagePermission = "Integration.Manage";
+
+    /// <summary>
+    /// ✎ SRC-4/AZ-4 (рішення власника 12.12): право прив'язки джерел до розрахунків — друге, крім
+    /// <see cref="ManagePermission"/>, для запису й синку потоку.
+    /// </summary>
+    public const string SourceBindingPermission = "Calculation.ManageSourceBinding";
 
     /// <summary>✎ SRC-4/AZ-4: право перегляду джерел — відкриває текст запиту потоку в <see cref="GetAsync"/>.</summary>
     public const string IntegrationViewPermission = "Integration.View";
@@ -293,14 +299,15 @@ public sealed class CalcSubjectStreamService(
     /// <summary>
     /// ✎ SRC-4/AZ-4 (аудит джерел 2026-12): потік — не лише з'єднання з джерелом. Конфігурація задає методологію, правила
     /// рядків, дозволи й проєкти розрахунку, а синк ставить перерахунки змінених періодів (<c>ICalcSubjectRunJob</c>) —
-    /// тобто робить те саме, що ручний прогін. Тому запис і синк вимагають, крім <see cref="ManagePermission"/>, права
-    /// прогону <see cref="CalcSubjectService.RunPermission"/>: адміністратор інтеграцій сам по собі не перевизначає й не
-    /// перераховує розрахунки. Рішенням як навмисне розмежування це ніде не записано (D-202 — про синк реєстру).
+    /// тобто прив'язує джерело до розрахунку. Тому запис і синк вимагають, крім <see cref="ManagePermission"/>, права
+    /// <see cref="SourceBindingPermission"/> (рішення власника 12.12: те саме право, що прив'язки джерел документів):
+    /// адміністратор інтеграцій сам по собі не перевизначає розрахунки. Раніше рішенням як навмисне це не записано (D-202 —
+    /// про синк реєстру).
     /// </summary>
     private async Task<AccessProfile> RequireWriteAsync(CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);
-        _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.RunPermission, ct).ConfigureAwait(false);
+        _ = await PermissionCheck.RequireAsync(access, currentUser, SourceBindingPermission, ct).ConfigureAwait(false);
         return profile;
     }
 

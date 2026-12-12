@@ -197,12 +197,7 @@ public sealed class ProjectPermissionCheckTests
             "Calculation.Recalculate",
             "integ-calc-subject: прогін розрахунку без документа — проєкту немає (суб'єкт поза doc.Project); роль з "
             + "областю права не дає.",
-            [
-                "Ecr.Application.Calculations.Subjects.CalcSubjectService::StartRunAsync",
-                // ✎ SRC-4/AZ-4: запис потоку PI і його синк ставлять перерахунки суб'єкта поза doc.Project — те саме право
-                // прогону, глобально (запис/синк/створення/зміна через CalcSubjectStreamService.RequireWriteAsync).
-                "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::RequireWriteAsync",
-            ]),
+            ["Ecr.Application.Calculations.Subjects.CalcSubjectService::StartRunAsync"]),
         (
             "Document.ApproveAny",
             "integ-calc-subject: погодження періоду розрахунку без документа — проєкту немає; лише глобальна роль "

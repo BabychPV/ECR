@@ -46333,7 +46333,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "✎ integ-calc-pi-1: створює потік (`Integration.Manage` + `Calculation.Recalculate`, SRC-4); колонки перевіряються на перших рядках вʼюхи.",
+        "summary": "✎ integ-calc-pi-1: створює потік (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4); колонки перевіряються на перших рядках вʼюхи.",
         "tags": [
           "CalcSubjects"
         ]
@@ -47115,7 +47115,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage` + `Calculation.Recalculate`, SRC-4).",
+        "summary": "✎ integ-calc-pi-1: змінює потік цілком (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4).",
         "tags": [
           "CalcSubjects"
         ]
@@ -47198,7 +47198,7 @@
             "description": "Not Found"
           }
         },
-        "summary": "✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage` + `Calculation.Recalculate`, SRC-4): 202 з `jobId`.",
+        "summary": "✎ integ-calc-pi-1: ставить синк потоку (`Integration.Manage` + `Calculation.ManageSourceBinding`, SRC-4): 202 з `jobId`.",
         "tags": [
           "CalcSubjects"
         ]
