@@ -514,6 +514,12 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodStateAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(state);
 
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий місяць відмовляє автоперерахунку лише
+        // ПОЗА вікном проєкту — «закритий» у тестах цього класу означає «закритий, вікно закінчилось» (у вікні він
+        // ставиться, як відкритий: CalculationTriggerTests).
+        periods.FindRecalculationWindowAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(state == PeriodState.Closed ? RecalculationWindowState.Ended : RecalculationWindowState.Open);
+
         var workflow = Substitute.For<IWorkflowStore>();
         workflow.GetSheetsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<ApprovalState>());

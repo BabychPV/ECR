@@ -249,48 +249,52 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         Assert.Equal([Period(Anchor), Period(9)], await PeriodsHoldingAsync(world, world.CalcMonth[4]));
     }
 
-    // ── B24 / L1b (D-NEW-3): закритий січень, відкритий рік ──────────────
+    // ── Закритий січень (якір) і вікно проєкту ───────────────────────────
+    // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 5): виняток «закритий якір року пише лише
+    // не-місячні цілі» (B24, D-NEW-3) ПРИБРАНО. Тести «B24_річна_розкладка_закритий_січень_якір_пише_неmісячний_підсумок_…»,
+    // «B24_річний_нічний_прогін_рахує_відкриті_місяці_і_підсумок_закритого_якоря» і «B74_якір_року_документа_другого_шаблону_…»
+    // перевіряли саме його й замінені двома тестами правила вікна нижче; контролі відмови лишились (проєкт-чернетка
+    // вікна не має — закритий відмовляє, як доти).
 
     /// <summary>
-    /// B24: річна розкладка, якір (січень) Closed, решта року Open. Перерахунок якоря не відмовляє через закритий січень,
-    /// а пише НЕ-МІСЯЧНІ цілі (підсумок <c>TOT</c> = CM9 власника) під агрегатним станом року; місячна <c>CM1</c> січня
-    /// лишається недоторканою, а прогону методологій за закритий січень немає.
+    /// Річна розкладка, якір (січень) закритий для вводу, проєкт активний і вікно відкрите: січень перераховується ЦІЛИМ —
+    /// і підсумок <c>TOT</c> (= CM9 власника), і місячна <c>CM1</c> січня.
     /// </summary>
     /// <remarks>
-    /// ⛔ Мутація (локально, не комітити): у <c>RecalculationJob.AnnualOnlyAnchorsAsync</c> повернути порожньо одразу —
-    /// задача відмовляє <c>ECR-CALC-4221 periodClosed</c>, тест червоніє; контролі зелені.
+    /// ⛔ Червоне без зміни: до рішення писався лише підсумок, <c>CM1</c> лишалась −1. Мутація: у
+    /// <c>RecalculationWritePolicy.Check</c> відмовляти закритому й у вікні — задача відмовляє <c>ECR-CALC-4221</c>.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_річна_розкладка_закритий_січень_якір_пише_неmісячний_підсумок_під_агрегатом_року()
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_річна_розкладка_закритий_січень_у_вікні_проєкту_рахується_цілим()
     {
         var world = await ArrangeAsync();
         await SeedInputsAsync(world);
         await SetCellAsync(world, 9, world.CalcMonth[9], 9 * Input, calculated: true);   // CM9 власника
         await SetCellAsync(world, Anchor, world.Total, 0m, calculated: true);             // застарілий підсумок
-        await SetCellAsync(world, Anchor, world.CalcMonth[Anchor], -1m, calculated: true); // CM1 закритого січня
+        await SetCellAsync(world, Anchor, world.CalcMonth[Anchor], -1m, calculated: true); // застаріла CM1 закритого січня
         await SetLayoutAsync(world, TemplateLayout.YearWithMonthColumns);
+        await ActivateAsync(world);
         await CloseAsync(world, Anchor);
 
         await RunJobAsync(world, periodKey: Period(Anchor));
 
         Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
-        Assert.Equal(-1m, await PhysicalAsync(world, Anchor, world.CalcMonth[Anchor]));
-        Assert.Equal(0, await RunsOfPeriodAsync(world, Period(Anchor)));
+        Assert.Equal(Anchor * Input, await PhysicalAsync(world, Anchor, world.CalcMonth[Anchor]));
     }
 
     /// <summary>
-    /// B24, нічний прогін (весь рік): закритий якір у скоупі лише заради не-місячних цілей; відкриті місяці рахуються як
-    /// завжди (CM9 = 9 × IN у власнику), підсумок якоря — під агрегатом. CM9 власника вже порахований попереднім
-    /// прогоном: якір іде першим (за зростанням), а пізнішого читача підхоплює fan-out (тут його немає).
+    /// Прогін на весь рік у вікні проєкту: закритий для вводу січень рахується поряд із відкритими місяцями (CM1, CM4,
+    /// CM9 і підсумок якоря).
     /// </summary>
+    /// <remarks>⛔ Червоне без зміни: закритий січень ішов у скоуп лише заради підсумку, <c>CM1</c> лишалась −1.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_річний_нічний_прогін_рахує_відкриті_місяці_і_підсумок_закритого_якоря()
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_прогін_на_рік_у_вікні_проєкту_рахує_і_закритий_для_вводу_січень()
     {
         var world = await ArrangeAsync();
         await SeedInputsAsync(world);
@@ -298,6 +302,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         await SetCellAsync(world, 4, world.CalcMonth[4], -4m, calculated: true);          // застаріле у відкритому квітні
         await SetCellAsync(world, Anchor, world.CalcMonth[Anchor], -1m, calculated: true);
         await SetLayoutAsync(world, TemplateLayout.YearWithMonthColumns);
+        await ActivateAsync(world);
         await CloseAsync(world, Anchor);
 
         await RunJobAsync(world, periodKey: null);
@@ -305,8 +310,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         Assert.Equal(4 * Input, await PhysicalAsync(world, 4, world.CalcMonth[4]));
         Assert.Equal(9 * Input, await PhysicalAsync(world, 9, world.CalcMonth[9]));
         Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
-        Assert.Equal(-1m, await PhysicalAsync(world, Anchor, world.CalcMonth[Anchor]));
-        Assert.Equal(0, await RunsOfPeriodAsync(world, Period(Anchor)));
+        Assert.Equal(Anchor * Input, await PhysicalAsync(world, Anchor, world.CalcMonth[Anchor]));
     }
 
     /// <summary>Контроль: версія <c>PerMonthCopies</c> — закритий січень відмовляє, як до B24; підсумок не пишеться.</summary>
@@ -382,6 +386,15 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
     private async Task SetLayoutAsync(World world, TemplateLayout layout)
         => await ExecuteAsync(
             $"UPDATE cfg.TemplateVersion SET Layout = {(int)layout} WHERE Id = {world.Doc.TemplateVersionId};");
+
+    /// <summary>✎ recalc-window: проєкт активний — вікно проєкту відкрите (рік проєкту 2026, мить задачі — січень 2026).</summary>
+    private static async Task ActivateAsync(World world)
+    {
+        await using var setup = world.Builder.CreateContext();
+        var project = await setup.Projects.SingleAsync(p => p.Id == world.Doc.ProjectId);
+        project.Activate(JobNow.AddDays(-1));
+        await setup.SaveChangesAsync();
+    }
 
     private static async Task CloseAsync(World world, int month)
     {

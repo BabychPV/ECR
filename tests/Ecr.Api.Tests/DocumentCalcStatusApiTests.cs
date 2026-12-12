@@ -104,20 +104,25 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): застарілий ЗАКРИТИЙ якір відкритого року річної розкладки — правку якоря
-    /// дозволено (B24), отже й перерахунок: «перерахується», без причини, банер є (кнопка ставить місяць цілим).
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 9): застарілий місяць, ЗАКРИТИЙ ДЛЯ ВВОДУ, у
+    /// вікні активного проєкту — «перерахується», без причини, банер є. Замінює
+    /// <c>AC3_закритий_якір_відкритого_року_перераховується</c>: виняток якоря року (B24, <c>ClosedYearAnchorRule</c>)
+    /// прибрано, те саме твердження тепер тримає вікно проєкту (проєкт-чернетка вікна не має — тест L3_1 вище).
     /// </summary>
-    /// <remarks>Мутація (локально): у <c>DocumentStaleMonths</c> не питати <c>ClosedYearAnchorRule</c> — червоний.</remarks>
+    /// <remarks>Мутація (локально): у <c>DocumentStaleMonths</c> не читати вікно (вважати <c>Ended</c>) — червоний.</remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
-    public async Task AC3_закритий_якір_відкритого_року_перераховується()
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_застарілий_місяць_закритий_для_вводу_у_вікні_проєкту_перераховується()
     {
         var s = await ArrangeAsync(yearLayout: true).ConfigureAwait(true);
         try
         {
             await using (var db = s.Builder.CreateContext())
             {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {s.Document.ProjectId};")
+                    .ConfigureAwait(true);
                 var version = await VersionAsync(db).ConfigureAwait(true);
                 await SetStateAsync(db, s.Document, Anchor, PeriodState.Closed).ConfigureAwait(true);
                 await SetStateAsync(db, s.Document, Month, PeriodState.Open).ConfigureAwait(true);
@@ -517,6 +522,11 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         // Document.ViewAll (OwnerScopedProjectIds — по всій базі) і ламав би контроль HiddenSheetRouteMatrixTests у шарді.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.Legacy} WHERE Id = {s.Document.ProjectId};")
+            .ConfigureAwait(true);
+
+        // ✎ recalc-window: тест вікна активує проєкт — у спільній базі активним він не лишається.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {s.Document.ProjectId} AND Status = {(int)ProjectStatus.Active};")
             .ConfigureAwait(true);
     }
 

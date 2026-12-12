@@ -168,6 +168,7 @@ public sealed partial class YearLayoutTailSqlTests
             await SeedInputsAsync(world);
             await SetCellAsync(world, 9, world.CalcMonth[9], 9 * Input, calculated: true);
             await SetCellAsync(world, Anchor, world.Total, 0m, calculated: true);
+            await ActivateAsync(world);
             await CloseAsync(world, Anchor);
             await SubmitAsync(world, 3);
 

@@ -111,6 +111,15 @@ public sealed partial class YearLayoutTailSqlTests(SqlServerFixture sql)
 
     // ── допоміжне ────────────────────────────────────────────────────────
 
+    /// <summary>✎ recalc-window: проєкт активний — вікно проєкту відкрите на мить задачі (рік проєкту 2026, задача — листопад 2026).</summary>
+    private static async Task ActivateAsync(World world)
+    {
+        await using var setup = world.Builder.CreateContext();
+        var project = await setup.Projects.SingleAsync(p => p.Id == world.Doc.ProjectId);
+        project.Activate(JobNow.AddDays(-1));
+        await setup.SaveChangesAsync();
+    }
+
     private static int Period(int month) => (Year * 100) + month;
 
     private static PeriodKey Key(int month) => new(Period(month));
@@ -257,13 +266,19 @@ public sealed partial class YearLayoutTailSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>Порт періодів: ефективні стани — зі словника (за замовчуванням Open), межі — січень.</summary>
-    private static IPeriodStore Periods(World world, Dictionary<int, PeriodState> states)
+    private static IPeriodStore Periods(World world, Dictionary<int, PeriodState> states, bool windowEnded = false)
     {
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodBoundsAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new PeriodBounds(new DateOnly(Year, 1, 1), new DateOnly(Year, 1, 31)));
         periods.FindPeriodStateAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(c => Task.FromResult<PeriodState?>(states.GetValueOrDefault(c.ArgAt<int>(1), PeriodState.Open)));
+
+        // ✎ recalc-window: вікно проєкту відкрите (типове підміни), якщо тест не каже інакше.
+        periods.FindRecalculationWindowAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(windowEnded
+                ? Ecr.Application.Calculations.RecalculationWindowState.Ended
+                : Ecr.Application.Calculations.RecalculationWindowState.Open);
         return periods;
     }
 
@@ -393,6 +408,8 @@ public sealed partial class YearLayoutTailSqlTests(SqlServerFixture sql)
             $"UPDATE calc.CalculationRun SET Status = N'Superseded' " +
             $"WHERE ProjectId = {world.Doc.ProjectId} AND Status <> N'{Ecr.Domain.Entities.Calculations.CalculationRun.SupersededStatus}';");
         await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {world.Doc.DocumentId};");
+        await ExecuteAsync(
+            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {world.Doc.ProjectId} AND Status <> {(int)ProjectStatus.Draft};");
         await ExecuteAsync($"DELETE FROM calc.FormulaError WHERE DocumentId = {world.Doc.DocumentId};");
         await ExecuteAsync(
             $"UPDATE doc.Period SET State = {(int)PeriodState.Open} " +
