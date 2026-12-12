@@ -101,6 +101,7 @@ public static class JobRetryPolicy
     public static bool IsWorthRetrying(Exception ex) => ex switch
     {
         SourceResponseTooLargeException => false,
+        SourceReadTimeoutException => false, // ✎ integ-pi-sync-own-query-months: шматок уже мав повтор; AF не звільняє скасоване
         InsufficientExecutionStackException => false,
         BusinessRuleException rule => TransientRuleCodes.Contains(rule.ErrorCode),
         ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) => false,

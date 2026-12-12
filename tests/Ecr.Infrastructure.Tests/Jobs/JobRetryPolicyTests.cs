@@ -38,6 +38,19 @@ public sealed class JobRetryPolicyTests
         Assert.Equal(QuartzJobAdapter.MaxRetryAttempts, JobRetryPolicy.MaxRetryAttempts);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query-months: шматок синку потоку, що не прочитався й після свого одного повтору, не повторює задачу
+    /// цілим потоком (AF дочитує скасовані запити — повтори їх накопичували); той самий код без цього типу — повторюється.
+    /// </summary>
+    /// <remarks>Мутація: прибрати арм <see cref="SourceReadTimeoutException"/> — червоне.</remarks>
+    [Fact]
+    public void Тайм_аут_шматка_синку_не_повторює_задачу()
+    {
+        Assert.False(JobRetryPolicy.ShouldRetry(0, new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "шматок")));
+        Assert.True(JobRetryPolicy.ShouldRetry(0, new EcrException(ErrorCodes.SourceUnavailable, "шматок")));
+        Assert.Equal(ErrorCodes.SourceUnavailable, JobRetryPolicy.ErrorCodeOf(new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "x")));
+    }
+
     [Fact]
     public void Вердикти_і_втрачена_оренда_не_повторюються_транзієнтні_так()
     {
