@@ -177,6 +177,30 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 principalTable: "PeriodPolicy",
                 principalColumn: "Id",
                 onDelete: ReferentialAction.Restrict);
+
+            // ✎ Етап 2 (§14, рішення 24-A): разове заповнення власника наявних проєктів. Творець записаний лише в
+            // aud.SecurityEvent (ResourceGrantsReplaced, причина CreateProjectOwnership / CloneProjectOwnership,
+            // DetailsJson.projectId — ProjectOwnershipGrant). Береться НАЙРАНІША така подія; лише де OwnerUserId IS NULL
+            // і користувач досі існує; зіпсований JSON пропускається (ISJSON). ⚠ aud.SecurityEvent створюють Sql-скрипти,
+            // не EF: у базі лише з міграцій таблиці немає — тоді заповнювати нема з чого. Ідемпотентно.
+            migrationBuilder.Sql(
+                """
+                IF OBJECT_ID(N'aud.SecurityEvent', N'U') IS NOT NULL
+                    EXEC(N'UPDATE p
+                              SET p.OwnerUserId = src.ChangedByUserId
+                             FROM doc.Project AS p
+                            CROSS APPLY (
+                                   SELECT TOP (1) e.ChangedByUserId
+                                     FROM aud.SecurityEvent AS e
+                                    WHERE e.EventType = N''ResourceGrantsReplaced''
+                                      AND ISJSON(e.DetailsJson) = 1
+                                      AND JSON_VALUE(e.DetailsJson, ''$.reason'') IN (N''CreateProjectOwnership'', N''CloneProjectOwnership'')
+                                      AND TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, ''$.projectId'')) = p.Id
+                                    ORDER BY e.ChangedAt, e.Id
+                                  ) AS src
+                            WHERE p.OwnerUserId IS NULL
+                              AND EXISTS (SELECT 1 FROM sec.[User] AS u WHERE u.Id = src.ChangedByUserId);');
+                """);
         }
 
         /// <inheritdoc />

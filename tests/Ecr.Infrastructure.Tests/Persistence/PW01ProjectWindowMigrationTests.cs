@@ -100,6 +100,76 @@ public sealed class PW01ProjectWindowMigrationTests(SqlServerFixture sql)
         await ExecuteAsync(cs, $"UPDATE doc.Project SET WindowOffsetDays = NULL WHERE Code = N'A{tag}'");
     }
 
+    /// <summary>
+    /// ✎ Етап 2 (§14, рішення 24-A): Up заповнює власника з найранішої події <c>ResourceGrantsReplaced</c> з причиною
+    /// <c>CreateProjectOwnership</c>/<c>CloneProjectOwnership</c> для проєкту — лише живий користувач, зіпсований JSON
+    /// пропускається. Без <c>aud.SecurityEvent</c> (база лише з міграцій) міграція проходить, власник лишається NULL — це
+    /// перевіряє тест вище.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): прибрати <c>ORDER BY e.ChangedAt</c> — власник з пізнішої події (червоне A); прибрати
+    /// <c>EXISTS … sec.[User]</c> — FK на видаленого (червоне падіння міграції); прибрати <c>ISJSON</c> — JSON_VALUE падає на
+    /// зіпсованому рядку.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Власник_заповнюється_з_найранішої_події_власності_лише_живим_користувачем()
+    {
+        await using var database = await OwnDatabaseBeforeMigrationAsync();
+        var cs = database.ConnectionString;
+        var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        // Таблиця аудиту — форма з 11-audit-tables.sql (без секціонування: тут важливі лише колонки).
+        await ExecuteAsync(cs, $$"""
+            IF SCHEMA_ID(N'aud') IS NULL EXEC(N'CREATE SCHEMA aud');
+            CREATE TABLE aud.SecurityEvent
+            (
+                Id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                ChangedAt datetime2(3) NOT NULL, EventType nvarchar(64) NOT NULL, TargetUserId int NULL,
+                TargetRoleId int NULL, DetailsJson nvarchar(max) NULL, ChangedByUserId int NOT NULL,
+                CorrelationId nvarchar(64) NULL
+            );
+            ALTER TABLE doc.Project NOCHECK CONSTRAINT ALL;
+            DECLARE @first int, @second int, @v int, @a int, @b int, @c int, @d int;
+            INSERT sec.[User] (UserName, DisplayName, Provider, WindowsSid, SecurityStamp, CreatedAt)
+            VALUES (N'pw1-{{tag}}', N'First', 0, N'S-1-5-21-pw1{{tag}}', N'pw1{{tag}}', SYSUTCDATETIME()); SET @first = SCOPE_IDENTITY();
+            INSERT sec.[User] (UserName, DisplayName, Provider, WindowsSid, SecurityStamp, CreatedAt)
+            VALUES (N'pw2-{{tag}}', N'Second', 0, N'S-1-5-21-pw2{{tag}}', N'pw2{{tag}}', SYSUTCDATETIME()); SET @second = SCOPE_IDENTITY();
+            INSERT cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId, YearEditWindow)
+            VALUES (N'PWO{{tag}}', N'{"en":"O"}', '2026-01-01', 1, 0);
+            INSERT cfg.TemplateVersion (TemplateId, Version, Status, PublishedAt, PublishedByUserId, CreatedAt, CreatedByUserId)
+            VALUES (SCOPE_IDENTITY(), N'1.0.0', 1, '2026-01-01', 1, '2026-01-01', 1); SET @v = SCOPE_IDENTITY();
+            INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, PeriodKind, PeriodPolicyId, Status, TemplateVersionId, TimeZoneId, YearGraceOffsetDays)
+            VALUES (N'OA{{tag}}', N'{"en":"A"}', '2026-01-01', '2026-12-31', 0, 1, 1, @v, N'Asia/Atyrau', 45); SET @a = SCOPE_IDENTITY();
+            INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, PeriodKind, PeriodPolicyId, Status, TemplateVersionId, TimeZoneId, YearGraceOffsetDays)
+            VALUES (N'OB{{tag}}', N'{"en":"B"}', '2026-01-01', '2026-12-31', 0, 1, 1, @v, N'Asia/Atyrau', 45); SET @b = SCOPE_IDENTITY();
+            INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, PeriodKind, PeriodPolicyId, Status, TemplateVersionId, TimeZoneId, YearGraceOffsetDays)
+            VALUES (N'OC{{tag}}', N'{"en":"C"}', '2026-01-01', '2026-12-31', 0, 1, 1, @v, N'Asia/Atyrau', 45); SET @c = SCOPE_IDENTITY();
+            INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, PeriodKind, PeriodPolicyId, Status, TemplateVersionId, TimeZoneId, YearGraceOffsetDays)
+            VALUES (N'OD{{tag}}', N'{"en":"D"}', '2026-01-01', '2026-12-31', 0, 1, 1, @v, N'Asia/Atyrau', 45); SET @d = SCOPE_IDENTITY();
+
+            -- A: найраніша — створення першим; пізніше клон-подія другого (не бере). Зіпсований JSON — пропускається.
+            -- B: лише подія видаленого користувача (Id, якого немає) — NULL. C: інша причина — NULL. D: клон другим.
+            INSERT aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId)
+            VALUES ('2026-02-01', N'ResourceGrantsReplaced', N'{not json', @second),
+                   ('2026-02-02', N'ResourceGrantsReplaced', CONCAT(N'{"role":"r","reason":"CreateProjectOwnership","projectId":', @a, N'}'), @first),
+                   ('2026-03-01', N'ResourceGrantsReplaced', CONCAT(N'{"role":"r","reason":"CloneProjectOwnership","projectId":', @a, N'}'), @second),
+                   ('2026-02-01', N'ResourceGrantsReplaced', CONCAT(N'{"role":"r","reason":"CreateProjectOwnership","projectId":', @b, N'}'), 2147483000),
+                   ('2026-02-01', N'ResourceGrantsReplaced', CONCAT(N'{"role":"r","reason":"ManualGrant","projectId":', @c, N'}'), @first),
+                   ('2026-02-01', N'ResourceGrantsReplaced', CONCAT(N'{"role":"r","reason":"CloneProjectOwnership","projectId":', @d, N'}'), @second);
+            """);
+
+        await MigrateAsync(cs, UnderTest);
+
+        Assert.Equal("First", await ScalarAsync<string>(cs,
+            $"SELECT u.DisplayName FROM doc.Project p JOIN sec.[User] u ON u.Id = p.OwnerUserId WHERE p.Code = N'OA{tag}'"));
+        Assert.Null(await ScalarAsync<int?>(cs, $"SELECT OwnerUserId FROM doc.Project WHERE Code = N'OB{tag}'"));
+        Assert.Null(await ScalarAsync<int?>(cs, $"SELECT OwnerUserId FROM doc.Project WHERE Code = N'OC{tag}'"));
+        Assert.Equal("Second", await ScalarAsync<string>(cs,
+            $"SELECT u.DisplayName FROM doc.Project p JOIN sec.[User] u ON u.Id = p.OwnerUserId WHERE p.Code = N'OD{tag}'"));
+    }
+
     /// <summary>Своя база (з видаленням у кінці), зупинена на міграції перед PW01.</summary>
     private async Task<OwnDatabase> OwnDatabaseBeforeMigrationAsync()
     {
