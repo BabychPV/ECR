@@ -95,7 +95,7 @@ function alreadyRunning(jobId: string | undefined): JobReply {
   return {
     status: 409,
     body: {
-      type: 'https://ecr.ncoc.kz/errors/ECR-JOB-0409',
+      type: 'https://ecr.example.com/errors/ECR-JOB-0409',
       title: 'Conflict',
       status: 409,
       detail: 'A consistency check is already in progress.',

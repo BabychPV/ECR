@@ -200,10 +200,10 @@ Failover: `Configuration!B3` (primary) / `B12` (secondary), TTL кешу виб�
 
 | Комірка | Ім'я | Значення в шаблоні |
 |---------|------|--------------------|
-| `B1` | SERVER | `NCATDEVV08` |
+| `B1` | SERVER | `ECRDEV01` |
 | `B2` | DB | `ECR_01_Air` |
 | `B3` | BASE_URL (primary) | `=CONCATENATE("https://",B1,"/piwebapi/")` |
-| `B12` | SECONDARY_URL | `https://ncatdevv08/piwebapi/` |
+| `B12` | SECONDARY_URL | `https://ecrdev01/piwebapi/` |
 | `B13` | TTL | `60000` |
 | `B4` | TEMPLATE | порожньо -> береться з `Configuration.bas` |
 | `B5` | ELEMENT_TEMPLATE | порожньо |
@@ -238,7 +238,7 @@ Failover: `Configuration!B3` (primary) / `B12` (secondary), TTL кешу виб�
 
 ## 8. Правила доступу та блокувань (як зараз)
 
-Ролей немає. Є **пароль на аркуші** `"1qazxcde3"` (у відкритому коді) і кнопка
+Ролей немає. Є **пароль на аркуші** `<redacted>` (у відкритому коді) і кнопка
 `Protection.ToggleProtection`, яка:
 
 1. Запитує пароль через `frmPassword` + «день відсічення» (cutoff day);

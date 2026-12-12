@@ -594,7 +594,7 @@ public static class LoginRateLimiting
             Title = await ResolveAsync(
                 context, UiStringResolver.ErrorKeyPrefix + code, code).ConfigureAwait(false),
             Detail = await ResolveAsync(context, detailKey, detailFallback).ConfigureAwait(false),
-            Type = $"https://ecr.ncoc.kz/errors/{code}",
+            Type = $"https://ecr.example.com/errors/{code}",
             Instance = context.Request.Path,
             ErrorCode = code,
             CorrelationId = correlationId,
