@@ -26,12 +26,17 @@ public interface ISourceEventSyncJob : IBackgroundJob;
 /// понад ліміт — лише в цих мапінгах і лише коли кандидатів не більше; без переліку <see cref="ConfirmRemoval"/> нічого
 /// не відкриває (звичайні межі).
 /// </param>
+/// <param name="ChangedSinceUtc">
+/// ✎ integ-pi-source-wizard lane 3: межа дельти (сутність з роллю «час зміни»): читаються лише змінені рядки, зниклих
+/// прогін не визначає; <c>null</c> — повне читання. Ставить лише плановий збір (<c>CollectionSchedule.DeltaSince</c>).
+/// </param>
 public sealed record SourceEventSyncRequest(
     int SourceEntityId,
     DateTime? FromUtc = null,
     DateTime? ToUtc = null,
     bool ConfirmRemoval = false,
-    IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmedRemovals = null)
+    IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmedRemovals = null,
+    DateTime? ChangedSinceUtc = null)
 {
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);

@@ -187,6 +187,32 @@ public sealed class CollectionSchedule : Entity<int>
         }
     }
 
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3 (огляд #1144 MED-2): межа дельти сутності з роллю «час зміни» — момент УСПІШНОГО
+    /// ПОВНОГО читання (мінус запас на розбіжність годинників), який ставить сам синк подій після читання, а не постановка
+    /// в чергу. Лише вперед, як і <see cref="MarkRun"/>; час прогону не чіпає.
+    /// </summary>
+    /// <param name="watermark">Момент повного читання мінус запас, UTC.</param>
+    public void AdvanceWatermark(DateTime watermark)
+    {
+        if (Watermark is null || watermark > Watermark)
+        {
+            Watermark = watermark;
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3: чи може плановий прогін читати дельтою — сьогодні (UTC) уже було УСПІШНЕ повне
+    /// читання (межа — його момент, <see cref="AdvanceWatermark"/>). Інакше — повне читання вікна: лише воно доводить
+    /// відсутність (видалені в джерелі події). ✎ огляд #1144 MED-2: доказ — межа, яку ставить синк після успіху, а не
+    /// <see cref="LastRunAt"/>, що ставиться при постановці в чергу (збій чи злиття повного читання робили б решту доби
+    /// дельтою і зниклі не визначались би).
+    /// </summary>
+    /// <param name="utcNow">Поточний момент.</param>
+    /// <returns>Межа дельти або <c>null</c> — читати повністю.</returns>
+    public DateTime? DeltaSince(DateTime utcNow)
+        => Watermark is { } mark && mark >= utcNow.Date && mark <= utcNow ? mark : null;
+
     /// <summary>Змінює cron розкладу.</summary>
     /// <param name="cronExpression">Новий вираз.</param>
     /// <remarks>

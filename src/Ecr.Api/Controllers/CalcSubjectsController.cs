@@ -17,8 +17,28 @@ namespace Ecr.Api.Controllers;
 [Route("api/v1/calc-subjects")]
 [Authorize]
 public sealed class CalcSubjectsController(
-    CalcSubjectService service, ExportCalcSubjectResultsHandler export, CalcSubjectStreamService streams) : ControllerBase
+    CalcSubjectService service,
+    ExportCalcSubjectResultsHandler export,
+    CalcSubjectStreamService streams,
+    Ecr.Application.Sources.SourceStreamFromRolesHandler inputs) : ControllerBase
 {
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
+    /// ID події, ключ, діапазон, дата, водяний знак і колонки вигляду <c>Input</c> — з ролей; решта конфігурації без змін).
+    /// Право <c>Integration.Manage</c>; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
+    /// </summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="body">Сутність збору.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/inputs")]
+    [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> AddInput(
+        int id, [FromBody] Ecr.Application.Sources.AddCalcSubjectInputRequest body, CancellationToken ct)
+        => Ok(await inputs.AddInputAsync(id, body, ct).ConfigureAwait(false));
+
     /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>; текст запиту — лише з <c>Integration.View</c>/<c>Integration.Manage</c>, SRC-4).</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>

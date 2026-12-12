@@ -21,8 +21,46 @@ public sealed class SourcesController(
     Ecr.Application.Sources.BindSourceEntityRegistryHandler bindRegistry,
     Ecr.Application.Sources.SetSourceEntityRegistryPolicyHandler registryPolicy,
     Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute,
-    Ecr.Application.Sources.SetSourceEntityColumnsHandler columns) : ControllerBase
+    Ecr.Application.Sources.SetSourceEntityColumnsHandler columns,
+    Ecr.Application.Sources.SourceDryRunHandler dryRun,
+    Ecr.Application.Sources.SourceStreamFromRolesHandler streamFromRoles) : ControllerBase
 {
+    /// <summary>
+    /// Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі
+    /// Value, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Сутність збору з ролями колонок.</param>
+    /// <param name="request">Місяці <c>yyyy-MM</c> (не більше 12), проєкт для поясу, словники колонок Dimension.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⚠ Місяць події — за роллю Start у поясі майданчика. PI читається по одному місяцю, зі стелею подій на місяць
+    /// (<c>truncated</c>) і межею очікування (<c>503 ECR-INT-0503</c>). Без ролей — <c>422</c> (<c>dryRunNoColumns</c>);
+    /// неправильні місяці чи словники — <c>422</c> (<c>dryRunInvalid</c>).
+    /// </remarks>
+    [HttpPost("{id:int}/dry-run")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceDryRunDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> DryRun(
+        int id, [FromBody] Ecr.Application.Sources.SourceDryRunRequest request, CancellationToken ct)
+        => Ok(await dryRun.HandleAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Поля потоку розрахунку з ролей колонок сутності (призначення A майстра PI; integ-pi-source-wizard lane 5): ID події,
+    /// ключ, діапазон, дата, водяний знак, запит, колонки вигляду. Без запису. Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/stream-config")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceStreamFromRolesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> StreamConfig(int id, CancellationToken ct)
+        => Ok(await streamFromRoles.GetAsync(id, ct).ConfigureAwait(false));
+
     /// <summary>
     /// Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).
     /// Право <c>Integration.Manage</c>.

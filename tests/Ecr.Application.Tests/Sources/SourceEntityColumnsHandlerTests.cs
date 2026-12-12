@@ -101,11 +101,27 @@ public sealed class SourceEntityColumnsHandlerTests
     {
         var dto = await Handler().HandleAsync(
             EntityId,
-            new SetSourceEntityColumnsCommand(SourceReadMethod.Sql, "SELECT ID, StartTime, Modified, Volume FROM [Master].[Category].[V] WHERE StartTime >= @PeriodStart", Flare),
+            new SetSourceEntityColumnsCommand(SourceReadMethod.Sql, "SELECT ID, StartTime, Modified, Volume FROM [Master].[Category].[V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd", Flare),
             default);
 
         Assert.Equal(SourceReadMethod.Sql, dto.ReadMethod);
         Assert.StartsWith("SELECT ID", dto.SourceSql, StringComparison.Ordinal);
+    }
+
+    /// <summary>✎ lane 3: запит без обох меж періоду читав би все джерело PI — відмова до збереження.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("SELECT ID, StartTime FROM [Master].[Category].[V] WHERE StartTime >= @PeriodStart")]
+    [InlineData("SELECT ID, StartTime FROM [Master].[Category].[V]")]
+    [InlineData("SELECT ID FROM [Master].[Category].[V] -- @PeriodStart @PeriodEnd")]
+    public async Task Запит_без_обох_меж_періоду_422_до_збереження(string sql)
+    {
+        var error = await Assert.ThrowsAsync<DomainException>(() => Handler().HandleAsync(
+            EntityId, new SetSourceEntityColumnsCommand(SourceReadMethod.Sql, sql, Flare), default));
+
+        Assert.Equal(SetSourceEntityColumnsHandler.PeriodBoundsKey, error.Details!["messageKey"]);
+        Assert.Null(_entity.ReadMethod);
+        await _sources.DidNotReceiveWithAnyArgs().SaveSourceEntityAsync(default!, default);
     }
 
     [Fact]

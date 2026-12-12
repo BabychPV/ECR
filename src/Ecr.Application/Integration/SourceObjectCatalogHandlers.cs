@@ -267,7 +267,8 @@ public sealed class SourceObjectCatalogHandler(
             translateFailures: true,
             ct);
 
-    private static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
+    /// <summary>Відмова «джерело недоступне / не відповіло» ключами каталогу (✎ lane 4: і для пробного читання).</summary>
+    internal static BusinessRuleException Unavailable(DataSource source, TimeSpan timeout, string messageKey, string what)
         => new(
             ErrorCodes.SourceUnavailable,
             $"Джерело «{source.Code}» {what}: перегляд не прочитано.",

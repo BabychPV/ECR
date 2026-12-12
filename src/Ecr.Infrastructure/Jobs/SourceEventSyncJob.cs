@@ -198,10 +198,12 @@ public sealed partial class SourceEventSyncJob(
         // D-464: читання — одним запитом на вікно або помісячно (`PiSqlClient:EventQueryChunk`).
         SourceEventResult read;
         EventsTruncation? truncatedAfterPaging;
+        // ✎ integ-pi-source-wizard lane 3: сутність з ролями колонок читається за ролями; дельта — лише з межею від розкладу.
+        var roles = SourceRoleRead.Of(entity, request.ChangedSinceUtc);
         try
         {
             (read, truncatedAfterPaging) = await ReadEventWindowAsync(
-                    adapter, QueryOf(entity, dataSource.Id, from, to, AttributesOf(maps)), ct)
+                    adapter, QueryOf(entity, dataSource.Id, from, to, AttributesOf(maps), roles), ct)
                 .ConfigureAwait(false);
         }
         catch (BusinessRuleException failure) when (SourceViewMissingEvent.IsViewMissing(failure, out var view))
@@ -215,8 +217,9 @@ public sealed partial class SourceEventSyncJob(
         // судить про зниклі (як обрізане читання).
         // ⛔ Огляд #1104 (MED-1): події з одним значенням ключа відкинуто всі (вони в keyMissing — читання неповне);
         // кожен дубль — подія покриття з ключем і ID AF.
+        // ✎ integ-pi-source-wizard lane 3: вʼюха / запит за ролями вже дає ID = значення колонки Key — повторно не ключуємо.
         var beforeRekey = read.Events;
-        (read, var keyMissing, var duplicates) = SourceRowKeys.RekeyEvents(read, entity.KeyAttribute);
+        (read, var keyMissing, var duplicates) = SourceRowKeys.RekeyEvents(read, KeyAttributeOf(entity, roles));
         foreach (var duplicate in duplicates)
         {
             await RecordKeyDuplicateAsync(entity, duplicate, ct).ConfigureAwait(false);
@@ -252,7 +255,8 @@ public sealed partial class SourceEventSyncJob(
         // Q-1: подія з шаблоном `…_Day` у відповіді (перевизначений запит подій може об'єднувати view) — копія, не пишеться.
         var own = new SourceEventResult(
             [.. read.Events.Where(e => !sibling.Outranked.Contains(e.EventId) && !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
-            read.Truncated || sibling.Incomplete || keyMissing > 0,
+            // ✎ integ-pi-source-wizard lane 3: дельта бачить лише змінене — відсутності не доводить (як обрізане читання).
+            read.Truncated || sibling.Incomplete || keyMissing > 0 || roles?.IsDelta == true,
             read.ErrorCode);
 
         // ⛔ F13-p192 (P3): ID, які у відповіді є ЛИШЕ як копія `…_Day`, — поза звіркою: подія не додається (вище), а її
@@ -273,6 +277,8 @@ public sealed partial class SourceEventSyncJob(
         {
             await SyncMapAsync(map, own, sibling, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct).ConfigureAwait(false);
         }
+
+        await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)
         {
@@ -447,8 +453,16 @@ public sealed partial class SourceEventSyncJob(
     /// Запит подій сутності: вид (PI-FLOW-C2 — вʼюха чи запит за шаблоном) і атрибут ключа серед атрибутів (AC-8).
     /// </summary>
     internal static SourceEventQuery QueryOf(
-        SourceEntity entity, int dataSourceId, DateTime from, DateTime to, List<SourceEventAttributeRef> attributes)
+        SourceEntity entity, int dataSourceId, DateTime from, DateTime to, List<SourceEventAttributeRef> attributes,
+        SourceRoleRead? roles = null)
     {
+        if (roles is not null)
+        {
+            // ✎ integ-pi-source-wizard lane 3: атрибути — з ролей (обрані колонки) І з полів/звуження мапінгів (огляд #1144
+            // MED-1: без них наявні SourceEventMap тихо отримували «невідомо»); адаптер читає обидва набори.
+            return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind, Roles: roles);
+        }
+
         if (entity.KeyAttribute is { } key
             && attributes.Count > 0
             && !attributes.Any(a => string.Equals(a.Name, key, StringComparison.OrdinalIgnoreCase)))
@@ -457,6 +471,51 @@ public sealed partial class SourceEventSyncJob(
         }
 
         return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3: атрибут ключа для повторного ключування подій — вʼюха й запит за ролями вже дали
+    /// ID = значення колонки Key (<c>null</c>); шаблон за ролями й наявні сутності — <see cref="SourceEntity.KeyAttribute"/>.
+    /// </summary>
+    internal static string? KeyAttributeOf(SourceEntity entity, SourceRoleRead? roles)
+        => roles?.Method is SourceReadMethod.View or SourceReadMethod.Sql ? null : entity.KeyAttribute;
+
+    /// <summary>Запас на розбіжність годинників PI і ECR: межа дельти — момент повного читання мінус запас.</summary>
+    internal static readonly TimeSpan FullReadClockMargin = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// ✎ integ-pi-source-wizard lane 3 (огляд #1144 MED-2): нова межа дельти — момент початку УСПІШНОГО ПОВНОГО читання
+    /// мінус <see cref="FullReadClockMargin"/>: усе, змінене раніше, це читання бачило. Лише коли читання не дельта, повне
+    /// за стелею й гортанням, без відмови і з визначеними зниклими (<paramref name="read"/> — власний результат із
+    /// позначками братніх шаблонів і ключів); <c>null</c> — не рухати (наступний плановий прогін теж читає повністю).
+    /// </summary>
+    internal static DateTime? NextWatermark(SourceRoleRead? roles, SourceEventResult read, bool pagingTruncated, DateTime readStartedUtc)
+        => roles?.ColumnOf(SourceColumnRole.ChangedAt) is not null
+           && !roles.IsDelta
+           && !read.Truncated && !pagingTruncated && read.ErrorCode is null
+            ? readStartedUtc - FullReadClockMargin
+            : null;
+
+    /// <summary>Просуває межу дельти в розкладі сутності (<see cref="NextWatermark"/>); розкладу немає — нічого.</summary>
+    private async Task AdvanceWatermarkAsync(
+        int sourceEntityId, SourceRoleRead? roles, SourceEventResult read, EventsTruncation? truncated, DateTime readStartedUtc,
+        CancellationToken ct)
+    {
+        if (NextWatermark(roles, read, truncated is not null, readStartedUtc) is not { } mark)
+        {
+            return;
+        }
+
+        var schedule = await db.CollectionSchedules
+            .FirstOrDefaultAsync(s => s.SourceEntityId == sourceEntityId, ct)
+            .ConfigureAwait(false);
+        if (schedule is null)
+        {
+            return;
+        }
+
+        schedule.AdvanceWatermark(mark);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Атрибути для запиту: усі поля мапінгів і атрибути звуження, без зарезервованих.</summary>

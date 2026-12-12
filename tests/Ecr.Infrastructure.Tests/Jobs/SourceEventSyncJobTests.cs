@@ -1822,7 +1822,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         DateTime? from = null, DateTime? to = null, IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         bool clearTrackerOnWrite = false,
         Func<Task>? afterRemovalDecision = null, ICellPatcher? patcherOverride = null,
-        Application.Permits.Groups.ILookupTargetResolver? groups = null)
+        Application.Permits.Groups.ILookupTargetResolver? groups = null, DateTime? changedSince = null)
     {
         // ⚠ Метадані таблиці кешуються в контейнері: зміна стелі рядків у базі видна лише новому контейнеру.
         await using var fresh = freshContainer ? BuildProvider() : null;
@@ -1854,7 +1854,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             groups);
 
         await job.ExecuteAsync(
-            new SourceEventSyncRequest(entityId ?? stand.EntityId, from ?? From, to ?? Now, confirm is { Count: > 0 }, confirm),
+            new SourceEventSyncRequest(entityId ?? stand.EntityId, from ?? From, to ?? Now, confirm is { Count: > 0 }, confirm, ChangedSinceUtc: changedSince),
             Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }
