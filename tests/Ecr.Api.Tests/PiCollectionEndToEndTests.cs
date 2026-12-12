@@ -258,6 +258,47 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8): запис PI у чужий місяць-власник відсіюється за ЧИННИМ
+    /// станом місяця для документа (правило шаблону, виняток «місяць відкрито для документа»), а не за збереженим станом
+    /// періоду проєкту: якір року в проєкті ЗАКРИТИЙ, але для цього документа відкритий винятком — колонка якоря
+    /// пишеться (обробник запису її приймає), події «пропущено: період закрито» немає.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Червоне без зміни: <c>ClosedOwnersAsync</c> читав <c>doc.Period.State = Closed</c> і знімав комірку з батча —
+    /// колонка якоря лишалась порожньою, а в журналі покриття була подія. Парний тест
+    /// <see cref="Закритий_якір_року_колонка_місяця_пишеться_колонка_якоря_ні_і_є_подія"/> (без винятку) лишається зеленим.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Якір_закритий_у_проєкті_але_відкритий_для_документа_колонка_якоря_пишеться_без_події()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+        pi.Set("E1|Plain", october, 9m);
+
+        var stand = await ArrangeAsync(pi, routing: true, closedAnchor: true);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.ReopenForDocumentAsync(202601);
+            await stand.CollectAsync(
+                new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc));
+
+            Assert.Equal([(202610, 3m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
+            Assert.Empty(await stand.CoverageEventsAsync(Ecr.Domain.Entities.Integration.CollectionCoverage.SkippedPeriodClosed));
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// ✎ D-462 (річний період, рішення власника продукту): ручний збір за РІК → комірка (сума року) → результат;
     /// аркуш подано — виправлення й видалення з PI до комірки не доходять; аркуш відкликано — комірка наздоганяє
     /// сирий шар за ВЕСЬ рік, перерахунок дає новий результат.
@@ -508,6 +549,16 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
         {
             await RunJobAsync(typeof(ICollectionJob), new CollectionJobRequest(entityId, from, to, Manual: true));
             await PumpAsync();
+        }
+
+        /// <summary>Виняток «місяць відкрито для документа» (B69) — на добу від зараз.</summary>
+        public async Task ReopenForDocumentAsync(int periodKey)
+        {
+            await using var db = builder.CreateContext();
+            var userId = await db.Users.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+                doc.DocumentId, periodKey, DateTime.UtcNow.AddDays(1), "recalc-window test", userId, DateTime.UtcNow));
+            await db.SaveChangesAsync();
         }
 
         public async Task<decimal?> CellAsync(int columnDefId)
