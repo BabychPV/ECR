@@ -111,6 +111,20 @@ public sealed class ImportDiffBuilder
             .Where(t => t.RowKey is not null)
             .ToHashSet();
 
+        // ⛔ CNT-1: УСІ комірки, куди експорт пише формулу (`ExcelExporter.WriteFormulas`: кожна неудалена формула з
+        // колонкою — колонкова на всі рядки, інша — на свій рядок), включно з формулами D-461. Формула без збереженого
+        // результату саме там — наша власна, а не значення людини (див. гілку в циклі нижче).
+        var systemFormulas = table.Formulas.Where(f => !f.IsDeleted && f.ColumnDefId is not null).ToList();
+        var systemFormulaColumns = systemFormulas
+            .Where(f => f.Scope == FormulaScope.Column)
+            .Select(f => f.ColumnDefId!.Value)
+            .ToHashSet();
+        var systemFormulaCells = systemFormulas
+            .Where(f => f.Scope != FormulaScope.Column)
+            .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
+            .Where(t => t.RowKey is not null)
+            .ToHashSet();
+
         // ⛔ Y5-01 (аудит 7): карта тримає ПОЗИЦІЇ рядків і колонок. Сортування,
         // вставка чи видалення рядка або колонки в Excel їх зсуває, і значення лягли б
         // у чужі рядки — зміною, що виглядає як звичайна правка. Розбіжність підпису
@@ -185,7 +199,11 @@ public sealed class ImportDiffBuilder
                 // (записати в приховану колонку однаково не можна).
                 if (canReadColumn is not null && !canReadColumn(definition.Id))
                 {
-                    if (!cell.IsEmpty() && cell.GetString().Trim().Length > 0)
+                    // ⛔ CNT-1: без обчислення формули — формула без збереженого результату вважається вписаним (вона
+                    // і є вписаним у книгу; доти `GetString()` обчислював її, щоб дізнатися, чи результат порожній).
+                    if (!cell.IsEmpty()
+                        && (ImportCellReader.IsFormulaWithoutResult(cell)
+                            || ImportCellReader.Value(cell).ToString(CultureInfo.CurrentCulture).Trim().Length > 0))
                     {
                         rejected.Add(new ImportRejection(
                             row.RowKey, column.Code, "ECR-ACCS-0403",
@@ -207,6 +225,27 @@ public sealed class ImportDiffBuilder
                 if (cell.HasFormula
                     && (IsCalculated(definition) || formulaCells.Contains((row.RowKey, column.ColumnDefId))))
                 {
+                    continue;
+                }
+
+                // ⛔ CNT-1 (аудит 2026-12): формула без збереженого результату НЕ обчислюється (`ImportCellReader`).
+                // Стоїть там, де формулу кладе система (D-461: формула з ручним значенням у вхідній колонці; експорт
+                // пише її без результату), — це не значення людини, як і `V-10` вище: пропуск, систему перерахує сама.
+                // Деінде — відмова комірки: Excel результат зберігає завжди, тож таку книгу писала програма, а
+                // прочитати порожнечу як «стерти» означало б мовчки записати не те, що людина бачила у файлі.
+                if (ImportCellReader.IsFormulaWithoutResult(cell))
+                {
+                    if (systemFormulaColumns.Contains(column.ColumnDefId)
+                        || systemFormulaCells.Contains((row.RowKey, column.ColumnDefId)))
+                    {
+                        continue;
+                    }
+
+                    rejected.Add(new ImportRejection(
+                        row.RowKey, column.Code, "ECR-CELL-0422",
+                        "The cell holds a formula without a saved result: open the file in Excel, save it and import again.",
+                        table.Code, table.NameL10n, ImportMessageKeys.FormulaWithoutResult, excelCell));
+
                     continue;
                 }
 
@@ -641,7 +680,11 @@ public sealed class ImportDiffBuilder
             return null;
         }
 
-        var raw = cell.GetString();
+        // ⛔ CNT-1: далі — лише значення з файлу (`ImportCellReader`), ні `GetString()`, ні `TryGetValue`, ні `DataType`
+        // самої комірки: кожен із них обчислює формулу без збереженого результату. Текст — те саме, що давав
+        // `GetString()` (поточна культура процесу), для комірки без формули — побайтно (`ClosedXmlFormulaEvaluationTests`).
+        var value = ImportCellReader.Value(cell);
+        var raw = value.ToString(CultureInfo.CurrentCulture);
         var text = raw.Trim();
 
         switch (definition.DataType)
@@ -661,7 +704,7 @@ public sealed class ImportDiffBuilder
                     return integer;
                 }
 
-                return ReadNumber(cell, text, culture) is { } whole && decimal.Truncate(whole) == whole
+                return ReadNumber(value, text, culture) is { } whole && decimal.Truncate(whole) == whole
                     ? (whole is >= int.MinValue and <= int.MaxValue ? (object)(int)whole : whole)
                     : text;
 
@@ -683,7 +726,7 @@ public sealed class ImportDiffBuilder
                 // (`RoundToColumnScale`, ФВ-9.16b). Округлене значення
                 // видно в прев'ю як «нове», і воно ж — те, що буде записано й
                 // потрапить у журнал.
-                return ReadNumber(cell, text, culture) is { } number
+                return ReadNumber(value, text, culture) is { } number
                     ? decimal.Round(number, CellValueReader.StorageScale, MidpointRounding.AwayFromZero)
                     : text;
 
@@ -700,7 +743,7 @@ public sealed class ImportDiffBuilder
                 // отримував тихо неправильну дату без попередження — а це дата
                 // виміру, що визначає період звітності. Те саме виправлено в
                 // `CellValueReader`: один розбір на обидва шляхи введення.
-                return cell.TryGetValue(out DateTime date)
+                return value.TryConvert(out DateTime date)
                     ? date
                     : Ecr.Domain.Services.CellDateParser.TryParse(text, out var parsed)
                         ? parsed
@@ -721,7 +764,7 @@ public sealed class ImportDiffBuilder
                 // інваріантним записом, а не `GetString()`: той форматує
                 // `double` поточною культурою СЕРВЕРА, і на uk-UA «1.5» ставало
                 // «1,5» — коду, якого в довіднику немає.
-                var code = LookupCode(cell, text);
+                var code = LookupCode(value, text);
 
                 return definition.LookupRegistryDefId is { } registryId
                        && lookups.TryGetValue(registryId, out var entries)
@@ -754,16 +797,16 @@ public sealed class ImportDiffBuilder
                 // «12.50») — інваріантним найкоротшим записом, як код у `LookupCode`, а не
                 // `GetString()`: той форматує double культурою СЕРВЕРА, і на ru/uk/kk-сервері
                 // у базу йшло «12,5», а на en — «12.5». Значення не залежить від машини API.
-                if (cell.DataType == XLDataType.Number)
+                if (value.Type == XLDataType.Number)
                 {
-                    return LookupCode(cell, text);
+                    return LookupCode(value, text);
                 }
 
                 // ⛔ Z3-05 (хвіст Y5-06): набране в текстовій колонці `1.04.2024` чи `2024-04-01` Excel перетворює на
                 // ДАТУ, а `GetString()` форматує її культурою процесу СЕРВЕРА (`01.04.2024 00:00:00` на ru/kk,
                 // `4/1/2024 12:00:00 AM` на en): у базу йшов довгий рядок із часом, залежний від машини API. Дата -
                 // інваріантним записом, як число вище: день без часу - `yyyy-MM-dd`, з часом - `yyyy-MM-dd HH:mm:ss`.
-                if (cell.DataType == XLDataType.DateTime && cell.TryGetValue(out DateTime typed))
+                if (value.Type == XLDataType.DateTime && value.TryConvert(out DateTime typed))
                 {
                     return typed.TimeOfDay == TimeSpan.Zero
                         ? typed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -791,11 +834,11 @@ public sealed class ImportDiffBuilder
     /// <c>NumberStyles.Number</c> додано <c>AllowExponent</c>: «1E-05», набране
     /// текстом, — однозначне число, а відмова на ньому — хибна.
     /// </remarks>
-    private static decimal? ReadNumber(IXLCell cell, string text, CultureInfo culture)
+    private static decimal? ReadNumber(XLCellValue value, string text, CultureInfo culture)
     {
-        if (cell.DataType == XLDataType.Number)
+        if (value.Type == XLDataType.Number)
         {
-            var raw = cell.GetDouble();
+            var raw = value.GetNumber();
 
             return double.IsFinite(raw)
                    && decimal.TryParse(
@@ -818,14 +861,14 @@ public sealed class ImportDiffBuilder
     /// Текст комірки для коду запису довідника й текстової колонки (Y5-06): число —
     /// інваріантним записом, текст — як є.
     /// </summary>
-    private static string LookupCode(IXLCell cell, string text)
+    private static string LookupCode(XLCellValue value, string text)
     {
-        if (cell.DataType != XLDataType.Number)
+        if (value.Type != XLDataType.Number)
         {
             return text;
         }
 
-        var raw = cell.GetDouble();
+        var raw = value.GetNumber();
 
         return double.IsFinite(raw) ? raw.ToString("R", CultureInfo.InvariantCulture) : text;
     }
@@ -1153,6 +1196,12 @@ public static class ImportMessageKeys
 
     /// <summary>Значення з книги не читається як число (F-06).</summary>
     public const string ExpectsNumber = "err.ECR-CELL-0422.importExpectsNumber";
+
+    /// <summary>
+    /// У комірці формула без збереженого результату: імпорт формул не обчислює (CNT-1), а Excel результат зберігає
+    /// завжди — файл треба відкрити й зберегти в Excel.
+    /// </summary>
+    public const string FormulaWithoutResult = "err.ECR-CELL-0422.importFormulaWithoutResult";
 
     /// <summary>Значення з книги не читається як true/false.</summary>
     public const string ExpectsBoolean = "err.ECR-CELL-0422.importExpectsBoolean";

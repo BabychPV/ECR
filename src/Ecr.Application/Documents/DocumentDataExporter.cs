@@ -396,9 +396,12 @@ public sealed class DocumentDataExporter(
                 // і зіпсував би від'ємне число. Число в інваріантній культурі
                 // формулою бути не може.
                 // Текстовий результат Formula/Calculated не парситься як число — іде через захист поля.
+                // ⛔ CNT-5 (аудит 2026-12): лише СТРОГИЙ інваріантний запис (знак, цифри, крапка — рівно те, що дає
+                // `Number`). `NumberStyles.Number` приймав розряди й пробіли по краях: текстовий результат формули
+                // «1,000» ішов сирим і зсував колонки, «7\r\n» рвав рядок файлу.
                 var raw = IsNumeric(column)
                     && (value is null || decimal.TryParse(
-                        value, NumberStyles.Number, CultureInfo.InvariantCulture, out _));
+                        value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _));
                 text.Append(',').Append(raw ? value : CsvFormat.Field(value));
             }
 
