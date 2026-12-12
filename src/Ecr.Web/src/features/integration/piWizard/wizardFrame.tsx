@@ -108,6 +108,8 @@ export function useWizardFrame(): WizardFrame {
   const contentStyle = {
     width,
     maxWidth: MaxWidthCss,
+    // Mantine дає вікну lex: 0 0 var(--modal-size) — без цього ширина з width ігнорується.
+    flex: 'none',
     height,
     display: 'flex',
     flexDirection: 'column',

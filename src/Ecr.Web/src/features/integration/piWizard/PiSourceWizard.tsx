@@ -155,9 +155,9 @@ export function PiSourceWizard({
   const nextLabels = [t('piWizard.nextAttributes'), t('piWizard.nextWhere'), t('piWizard.nextSchedule'), t('piWizard.create')];
 
   return (
-    <Modal.Root opened onClose={requestClose} closeOnClickOutside={false} data-pi-wizard={dataSourceId}>
+    <Modal.Root opened onClose={requestClose} closeOnClickOutside={false} data-pi-wizard={dataSourceId} styles={{ content: frame.contentStyle }}>
       <Modal.Overlay />
-      <Modal.Content style={frame.contentStyle}>
+      <Modal.Content>
         <Modal.Header>
           <Modal.Title>
             <Text fw={500} size="lg" component="span">{title}</Text>
