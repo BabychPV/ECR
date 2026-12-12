@@ -5375,7 +5375,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/validation` | `Document.View` | 2 |
 | `POST` | `/api/v1/documents/{id}/recalculate` | `Document.View` | 2 |
 | `POST` | `/api/v1/documents/{id}/submit` | — | 3 |
-| `POST` | `/api/v1/documents/{id}/approve` | — | 3 |
+| `POST` | `/api/v1/documents/{id}/approve` | — (✎ аудит BL-1: необов'язкове `expectedStatusRevision` — `statusRevision` з `GET …/changes`, яку бачив погоджувач; інша в транзакції рішення — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.approvalStateChanged` з поточною `statusRevision`; без поля — не порівнюється) | 3 |
 | `POST` | `/api/v1/documents/{id}/reopen` | `Document.Reopen` (✎ b31: аркуш уже в `Draft` → `409 ECR-DOC-0409 reopenWrongState`, а не `403`; без права — `403 permission` першим) | 3 |
 | `POST` | `/api/v1/documents/{id}/source-impact/recalculate-approved` | `Calculation.RecalculateApprovedDependents` (✎ B80 N5, D-554, рішення людини 19.11: адміністратор явно просить перерахувати й ЗАТВЕРДЖЕНІ залежні після правки джерела; тіло `{ sheetDefId, periodKey, hash, reason }`; без права — 403, без причини — 422 `ECR-SRC-0422`, застарілий відбиток — 409 `ECR-SRC-0409`; → 200 `{ queued, approvedDependents }`; подія безпеки `ApprovedDependentsRecalculationRequested`) | 5 |
 | `GET` | `/api/v1/documents/{id}/source-impact` | `Document.View` (✎ B80 N5, D-554: вплив затвердження / повернення із затвердженого аркуша документа-джерела на залежні документи; невидимий документ чи аркуш — 404) | 5 |
