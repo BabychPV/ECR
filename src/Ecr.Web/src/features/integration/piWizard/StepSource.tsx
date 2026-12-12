@@ -100,7 +100,7 @@ export function StepSource({
                 onChange={(event) => setSearch(event.currentTarget.value)}
                 data-wizard-search=""
               />
-              <ScrollArea.Autosize mah="52vh" type="auto" offsetScrollbars>
+              <ScrollArea.Autosize mah="var(--pi-wizard-pane-h, 52vh)" type="auto" offsetScrollbars>
                 <CatalogTree
                   dataSourceId={dataSourceId}
                   debouncedTerm={debouncedTerm}
