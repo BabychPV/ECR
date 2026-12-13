@@ -444,6 +444,12 @@ public sealed class UnitTable
         table.Add("t_per_h", dimension: 8, factorToBase: 0.277777777777777778m);
         table.Add("mg_per_l", dimension: 11, factorToBase: 0.001m);
 
+        // LAND:units-ef-scale — seed/00-prelude.sql, секція LAND:units-ef-scale (коефіцієнти C05_03, C11_15).
+        table.Add("min_per_h", dimension: 7, factorToBase: 0.016666666666666667m);
+        table.Add("g_per_min", dimension: 8, factorToBase: 0.000016666666666667m);
+        table.Add("mg_per_s", dimension: 8, factorToBase: 0.000001m);
+        table.Add("g_per_t", dimension: 9, factorToBase: 0.000001m);
+
         // Похідні одиниці сіду: чисельник і знаменник (колонки `NumCode`/`DenCode` секцій сіду; Z2-05).
         table.AddRate("g_per_s", "g", "s");
         table.AddRate("t_per_year", "t", "year");
@@ -471,6 +477,9 @@ public sealed class UnitTable
         table.AddRate("kg_per_h", "kg", "h");
         table.AddRate("t_per_h", "t", "h");
         table.AddRate("mg_per_l", "mg", "l");
+        table.AddRate("g_per_min", "g", "min");
+        table.AddRate("mg_per_s", "mg", "s");
+        table.AddRate("g_per_t", "g", "t");
 
         return table;
     }

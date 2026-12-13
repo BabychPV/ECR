@@ -58,6 +58,7 @@ function Invoke-Sql([string]$sql, [hashtable]$p = @{}) {
         $rd.Close(); return $rows
     } finally { $cn.Close() }
 }
+. (Join-Path $here 'LandScriptPackage.Lib.ps1')
 function Get-TextSha([string]$text) {
     # як ScriptCompiler.Hash сервера: CRLF/CR -> LF, UTF-8 без BOM
     $n = $text.Replace("`r`n", "`n").Replace("`r", "`n")
@@ -96,7 +97,11 @@ foreach ($it in $items) {
     $sha = Get-TextSha $body
     $row = @(Invoke-Sql 'SELECT v.Id, v.Version, v.Status, LOWER(CONVERT(varchar(64), v.ScriptHash, 2)) AS Hash FROM calc.MethodologyVersion v JOIN calc.Methodology m ON m.Id = v.MethodologyId WHERE m.Code = @c AND v.Id = @id' @{ '@c' = $code; '@id' = [int]$it.live.versionId })
     if ($row.Count -ne 1) { throw "${code}: версії live.versionId=$($it.live.versionId) у $Database немає (копія не з того live?)." }
-    $identity = ($sha -eq ([string]$it.sha256).ToLowerInvariant()) -and ($sha -eq [string]$row[0].Hash) -and ([int]$row[0].Status -eq 1)
+    # ✎ §4c (в): текст може відрізнятися від live лише оголошеними одиницями констант (маніфест unitChanges); тотожність -
+    # текст без них = ScriptHash live. Значення порівнюються з текстом репозиторію (як він є).
+    $changes = if ($it.PSObject.Properties['unitChanges']) { @($it.unitChanges) } else { @() }
+    $liveSha = Get-TextSha (Undo-LandScriptUnitChanges -Text $body -Changes $changes)
+    $identity = ($sha -eq ([string]$it.sha256).ToLowerInvariant()) -and ($liveSha -eq [string]$row[0].Hash) -and ([int]$row[0].Status -eq 1)
     # Оракул: найпізніша версія рівня Configuration, народжена ФОРМУЛЬНОЮ (створена до перенесення P-1124-2, -FormulaEraBefore)
     # і з формулами. Версії, створені вже на Script (hse400-direct-ref 01.12, na-not-applicable 03.12, Block 04.12, b59c 08.12),
     # несуть успадковані рядки формул, але склад виходів матеріалізовано зі скрипта (IsPerSubstance = 0) - старий рушій на них

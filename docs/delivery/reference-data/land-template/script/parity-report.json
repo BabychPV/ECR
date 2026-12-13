@@ -123,7 +123,7 @@
                           },
                           {
                               "code":  "ECW_C05_03",
-                              "scriptSha256":  "60ab7a9267b28f85a79c1ae849963663f69a7649e89b80b99e8e8e57a653b2af",
+                              "scriptSha256":  "869704d4624aeb28baabc0b74e4339e46e14ee276125d42c2b251e5a19373a17",
                               "proof":  "formula-oracle",
                               "versionId":  4,
                               "version":  "V1",

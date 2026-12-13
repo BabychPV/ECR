@@ -9,7 +9,7 @@ rows from T9a_21a
 const a_ECW_C11_15_ : one = 300;
 const b_ECW_C11_15_ : one = 110;
 const v_ECW_C11_15_ : one = 3.5;
-const C_ECW_C11_15_ : one = 0.013;
+const C_ECW_C11_15_ : mg_per_s = 0.013;
 const k_ECW_C11_15_ : one = 0.001;
 const k4_ECW_C11_15_ : one = 1000;
 const H2S_ECW_C11_15_ : one = 3;

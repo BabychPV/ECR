@@ -16,11 +16,28 @@ Describe 'Land script-live manifest' {
         }
     }
 
-    It 'every text matches its manifest SHA and the live ScriptHash' {
+    It 'every text matches its manifest SHA and the live ScriptHash (declared constant units aside)' {
+        . (Join-Path $root 'tools/land/LandScriptPackage.Lib.ps1')
         foreach ($m in @($manifest.methodologies)) {
-            $sha = Get-Sha ([IO.File]::ReadAllText((Join-Path $dir ([string]$m.file)), [Text.Encoding]::UTF8))
-            $sha | Should -Be ([string]$m.sha256) -Because ([string]$m.file)
-            $sha | Should -Be ([string]$m.live.scriptHash) -Because "$($m.code): text must stay the live text"
+            $text = [IO.File]::ReadAllText((Join-Path $dir ([string]$m.file)), [Text.Encoding]::UTF8)
+            Get-Sha $text | Should -Be ([string]$m.sha256) -Because ([string]$m.file)
+            # ✎ §4c (в): лише оголошені одиниці констант (unitChanges) можуть відрізняти текст від live; без них - рівно live.
+            $changes = if ($m.PSObject.Properties['unitChanges']) { @($m.unitChanges) } else { @() }
+            Get-Sha (Undo-LandScriptUnitChanges -Text $text -Changes $changes) | Should -Be ([string]$m.live.scriptHash) -Because "$($m.code): text must stay the live text"
+        }
+    }
+
+    It 'tests.json covers every manifest methodology with golden tests; documents and records are portable codes' {
+        . (Join-Path $root 'tools/land/LandScriptPackage.Lib.ps1')
+        $tests = Read-LandScriptLiveTests -Dir $dir
+        foreach ($m in @($manifest.methodologies)) {
+            $t = $tests[[string]$m.code]
+            $t | Should -Not -BeNullOrEmpty -Because "$($m.code) must be in tests.json"
+            @($t.Tests).Count | Should -BeGreaterThan 0 -Because "$($m.code): publishing needs a golden set"
+            foreach ($tc in @($t.Tests)) {
+                $tc.input.PSObject.Properties['documentId'] | Should -BeNullOrEmpty -Because "$($m.code)/$($tc.code): no stand Id"
+                @($tc.input.arguments | Where-Object { $_.PSObject.Properties['entryId'] }) | Should -BeNullOrEmpty -Because "$($m.code)/$($tc.code): no record Id"
+            }
         }
     }
 
