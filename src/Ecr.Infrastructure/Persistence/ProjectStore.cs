@@ -16,7 +16,7 @@ public sealed class ProjectStore(
     /// </summary>
     private sealed record ListRow(
         ProjectSummary Summary, string? PurgeJson, DateOnly PeriodStart, DateOnly PeriodEnd, int? WindowOffsetDays,
-        int? OwnerUserId, string? OwnerDisplayName);
+        int? OwnerUserId, string? OwnerDisplayName, Ecr.Domain.Enums.StreamEnforcement StreamEnforcement);
 
     /// <inheritdoc />
     public Task<PagedResult<ProjectSummary>> ListAsync(
@@ -67,7 +67,8 @@ public sealed class ProjectStore(
                 p.PeriodEnd,
                 p.WindowOffsetDays,
                 p.OwnerUserId,
-                db.Users.Where(u => u.Id == p.OwnerUserId).Select(u => u.DisplayName).FirstOrDefault()))
+                db.Users.Where(u => u.Id == p.OwnerUserId).Select(u => u.DisplayName).FirstOrDefault(),
+                p.StreamEnforcement))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -91,6 +92,7 @@ public sealed class ProjectStore(
                 WindowOffsetSource = window.Source,
                 EffectiveWindowOffsetDays = window.OffsetDays,
                 WindowEndsAtUtc = window.EndsAtUtc,
+                StreamEnforcement = r.StreamEnforcement,
             });
         }
 

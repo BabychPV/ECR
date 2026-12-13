@@ -105,7 +105,163 @@ public static class SyncQueryBounds
         }
 
         var blocks = Blocks(tokens);
-        return blocks.Count > 0 && blocks.All(b => IsSafeBlock(b, rangeColumn));
+        return blocks.Count > 0 && blocks.All(b => IsSafeBlock(b, rangeColumn)) && SamePosition(blocks, rangeColumn);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: гілки <c>UNION ALL</c> безпечного запиту (<see cref="IsMonthSplittable"/>) — щоб читати їх ПО ОДНІЙ
+    /// (AF виконує гілки одного запиту паралельними запитами до своєї бази; live b67 — 4 одночасні важкі запити на PIFD).
+    /// Текст гілки — підрядок оригіналу без <c>ORDER BY</c> і <c>;</c>; результати гілок разом (у тому ж порядку, з іменами колонок
+    /// першої) — рівно результат цілого запиту: семантика <c>UNION ALL</c> позиційна, а порядок рядків синк не використовує.
+    /// </summary>
+    /// <returns>Гілки; <c>null</c> — запит не безпечний, одна гілка, або хоч одне зʼєднання — <c>UNION</c> без <c>ALL</c>
+    /// (зняття дублікатів між гілками конкатенація не повторює).</returns>
+    /// <param name="query">Текст запиту.</param>
+    /// <param name="rangeColumn">Колонка діапазону потоку.</param>
+    public static IReadOnlyList<string>? UnionAllBranches(string? query, string? rangeColumn)
+    {
+        if (!IsMonthSplittable(query, rangeColumn))
+        {
+            return null;
+        }
+
+        var tokens = Tokenize(query!);
+        if (tokens.Count > 0 && tokens[^1].Is(";"))
+        {
+            tokens.RemoveAt(tokens.Count - 1);
+        }
+
+        var spans = new List<(int From, int To)>();
+        var start = 0;
+        var depth = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            depth += tokens[i].Is("(") ? 1 : tokens[i].Is(")") ? -1 : 0;
+            if (depth != 0 || !tokens[i].IsWord("UNION"))
+            {
+                continue;
+            }
+
+            if (i + 1 >= tokens.Count || !tokens[i + 1].IsWord("ALL"))
+            {
+                return null;
+            }
+
+            spans.Add((start, i));
+            start = i + 2;
+            i++;
+        }
+
+        spans.Add((start, tokens.Count));
+        if (spans.Count < 2)
+        {
+            return null;
+        }
+
+        var branches = new List<string>(spans.Count);
+        foreach (var (from, to) in spans)
+        {
+            var end = to;
+            depth = 0;
+            for (var i = from; i < to; i++)
+            {
+                depth += tokens[i].Is("(") ? 1 : tokens[i].Is(")") ? -1 : 0;
+                if (depth == 0 && tokens[i].IsWord("ORDER"))
+                {
+                    end = i;
+                    break;
+                }
+            }
+
+            branches.Add(query![tokens[from].Start..tokens[end - 1].End]);
+        }
+
+        return branches;
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load (огляд #1149 MED): у результаті <c>UNION</c> колонка діапазону — за ПОЗИЦІЄЮ першої гілки; у кожній
+    /// іншій гілці на цій позиції має стояти саме колонка діапазону (інакше під її іменем прийде інша колонка, а фільтр — за
+    /// колонкою діапазону). <c>*</c> у запиті з кількома гілками позицію не дає — «ні».
+    /// </summary>
+    private static bool SamePosition(List<List<Token>> blocks, string rangeColumn)
+    {
+        if (blocks.Count < 2)
+        {
+            return true;
+        }
+
+        var lists = blocks.Select(SelectItems).ToList();
+        if (lists.Any(l => l.Any(i => i.Count > 0 && i[^1].Is("*"))) || lists.Any(l => l.Count != lists[0].Count))
+        {
+            return false;
+        }
+
+        var position = lists[0].FindIndex(i => Named(i, rangeColumn));
+        return position >= 0 && lists.All(l => IsColumn(Expression(l[position]), rangeColumn));
+    }
+
+    /// <summary>Елементи списку колонок гілки (між <c>SELECT [DISTINCT|ALL]</c> і <c>FROM</c> верхнього рівня).</summary>
+    private static List<List<Token>> SelectItems(List<Token> block)
+    {
+        var depth = 0;
+        var from = block.Count;
+        for (var i = 0; i < block.Count; i++)
+        {
+            depth += block[i].Is("(") ? 1 : block[i].Is(")") ? -1 : 0;
+            if (depth == 0 && block[i].IsWord("FROM"))
+            {
+                from = i;
+                break;
+            }
+        }
+
+        var list = block[1..from];
+        if (list.Count > 0 && (list[0].IsWord("DISTINCT") || list[0].IsWord("ALL")))
+        {
+            list = list[1..];
+        }
+
+        var items = new List<List<Token>>();
+        var item = new List<Token>();
+        depth = 0;
+        foreach (var t in list)
+        {
+            depth += t.Is("(") ? 1 : t.Is(")") ? -1 : 0;
+            if (depth == 0 && t.Is(","))
+            {
+                items.Add(item);
+                item = [];
+                continue;
+            }
+
+            item.Add(t);
+        }
+
+        items.Add(item);
+        return items;
+    }
+
+    /// <summary>Вираз елемента списку без псевдоніма.</summary>
+    private static List<Token> Expression(List<Token> item)
+        => IsEqualsAlias(item) ? item[2..]
+            : item.Count >= 3 && item[^2].IsWord("AS") && item[^1].IsName ? item[..^2]
+            : item.Count >= 2 && item[^1].IsName && !item[^2].Is(".") ? item[..^1]
+            : item;
+
+    /// <summary>Форма T-SQL «псевдонім = вираз» елемента списку колонок.</summary>
+    private static bool IsEqualsAlias(List<Token> item) => item.Count >= 3 && item[0].IsName && item[1].Is("=");
+
+    /// <summary>Чи має елемент результату ім'я колонки діапазону (псевдонім або сама колонка).</summary>
+    private static bool Named(List<Token> item, string rangeColumn)
+    {
+        if (IsEqualsAlias(item))
+        {
+            return item[0].Matches(rangeColumn);
+        }
+
+        var expression = Expression(item);
+        return expression.Count < item.Count ? item[^1].Matches(rangeColumn) : IsColumn(item, rangeColumn);
     }
 
     /// <summary>Гілки <c>UNION [ALL]</c> верхнього рівня.</summary>
@@ -198,6 +354,7 @@ public static class SyncQueryBounds
         depth = 0;
         foreach (var t in clause)
         {
+            // CASE в умові відкинуто вище — тут лише дужки.
             depth += t.Is("(") ? 1 : t.Is(")") ? -1 : 0;
             if (depth == 0 && t.IsWord("OR"))
             {
@@ -217,6 +374,7 @@ public static class SyncQueryBounds
         conjuncts.Add(conjunct);
 
         int starts = 0, ends = 0;
+        var qualifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in conjuncts)
         {
             if (!c.Any(IsPeriodParameter))
@@ -230,6 +388,7 @@ public static class SyncQueryBounds
                 return false;
             }
 
+            qualifiers.Add(Qualifier(c[..^2]));
             var op = c[^2];
             if (string.Equals(c[^1].Text, PeriodStart, StringComparison.OrdinalIgnoreCase) && op.Is(">="))
             {
@@ -245,8 +404,35 @@ public static class SyncQueryBounds
             }
         }
 
-        return starts > 0 && ends > 0;
+        if (starts == 0 || ends == 0)
+        {
+            return false;
+        }
+
+        // ✎ integ-pi-sync-live-load (огляд #1149 MED): кілька джерел у FROM (JOIN, кома) — межі й колонка діапазону результату з
+        // ОДНОГО джерела: «SELECT a.StartTime … WHERE b.StartTime» — фільтр не за тією колонкою, що в результаті.
+        var sources = block[(from + 1)..where];
+        depth = 0;
+        var joined = false;
+        foreach (var t in sources)
+        {
+            depth += t.Is("(") ? 1 : t.Is(")") ? -1 : 0;
+            joined |= depth == 0 && (t.IsWord("JOIN") || t.Is(","));
+        }
+
+        if (!joined)
+        {
+            return true;
+        }
+
+        var item = SelectItems(block).Find(i => Named(i, rangeColumn));
+        return item is not null && qualifiers.Count == 1 && qualifiers.First().Length > 0
+               && string.Equals(Qualifier(Expression(item)), qualifiers.First(), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Кваліфікатор ланцюжка <c>[a.][b.]колонка</c> (без колонки, без дужок, через крапку); порожній — без нього.</summary>
+    private static string Qualifier(List<Token> chain)
+        => string.Join('.', chain.SkipLast(1).Where(t => t.IsName).Select(t => t.Text));
 
     /// <summary>Колонка діапазону в результаті гілки — саме ця колонка джерела, не вираз і не інша колонка під її іменем.</summary>
     private static bool IsSafeSelectList(List<Token> list, string rangeColumn)
@@ -275,9 +461,22 @@ public static class SyncQueryBounds
         items.Add(item);
         foreach (var i in items)
         {
+            // ✎ integ-pi-sync-live-load (огляд #1149 MED): «=» верхнього рівня поза формою «псевдонім = вираз» (її розбирає гілка
+            // нижче, integ-pi-sync-own-query) — ім'я не там, де його шукає розбір, тож «ні».
+            var level = 0;
+            for (var k = IsEqualsAlias(i) ? 2 : 0; k < i.Count; k++)
+            {
+                var t = i[k];
+                level += t.Is("(") || t.IsWord("CASE") ? 1 : t.Is(")") || t.IsWord("END") ? -1 : 0;
+                if (level == 0 && t.Is("="))
+                {
+                    return false;
+                }
+            }
+
             List<Token> expression;
             Token? alias;
-            if (i.Count >= 3 && i[0].IsName && i[1].Is("="))
+            if (IsEqualsAlias(i))
             {
                 // ✎ integ-pi-sync-own-query: форма T-SQL «псевдонім = вираз» (StartTime = EndTime) — той самий псевдонім.
                 (expression, alias) = (i[2..], i[0]);
@@ -342,12 +541,12 @@ public static class SyncQueryBounds
             {
                 if (c == '\'')
                 {
-                    tokens.Add(new Token(Kind.Literal, text[i..skip]));
+                    tokens.Add(new Token(Kind.Literal, text[i..skip], i, skip));
                 }
                 else if (c is '[' or '"')
                 {
                     var close = c == '[' ? "]" : "\"";
-                    tokens.Add(new Token(Kind.Quoted, text[(i + 1)..(skip - 1)].Replace(close + close, close, StringComparison.Ordinal)));
+                    tokens.Add(new Token(Kind.Quoted, text[(i + 1)..(skip - 1)].Replace(close + close, close, StringComparison.Ordinal), i, skip));
                 }
 
                 i = skip; // коментар — як пробіл
@@ -368,7 +567,7 @@ public static class SyncQueryBounds
                     end++;
                 }
 
-                tokens.Add(c == '@' ? new Token(Kind.Param, text[(i + 1)..end]) : new Token(Kind.Word, text[i..end]));
+                tokens.Add(c == '@' ? new Token(Kind.Param, text[(i + 1)..end], i, end) : new Token(Kind.Word, text[i..end], i, end));
                 i = end;
                 continue;
             }
@@ -376,12 +575,12 @@ public static class SyncQueryBounds
             var two = i + 1 < text.Length ? text.Substring(i, 2) : string.Empty;
             if (two is ">=" or "<=" or "<>" or "!=" or "!<" or "!>")
             {
-                tokens.Add(new Token(Kind.Symbol, two));
+                tokens.Add(new Token(Kind.Symbol, two, i, i + 2));
                 i += 2;
                 continue;
             }
 
-            tokens.Add(new Token(Kind.Symbol, c.ToString()));
+            tokens.Add(new Token(Kind.Symbol, c.ToString(), i, i + 1));
             i++;
         }
 
@@ -397,7 +596,7 @@ public static class SyncQueryBounds
         Symbol,
     }
 
-    private readonly record struct Token(Kind Kind, string Text)
+    private readonly record struct Token(Kind Kind, string Text, int Start, int End)
     {
         /// <summary>Ім'я (слово чи ім'я в дужках/лапках).</summary>
         public bool IsName => Kind is Kind.Word or Kind.Quoted;
