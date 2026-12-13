@@ -2230,6 +2230,10 @@
             "description": "Може погоджувати період.",
             "type": "boolean"
           },
+          "canReopen": {
+            "description": "✎ project-window (етап 4, §7.6): може повертати погоджений місяць у роботу (`Calculation.ReopenSubjectPeriod`).",
+            "type": "boolean"
+          },
           "canRun": {
             "description": "Може запускати прогін.",
             "type": "boolean"
@@ -5683,6 +5687,34 @@
         },
         "required": [
           "offsetDays",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ChangeStreamEnforcementRequest": {
+        "description": "Запит зміни правил потоків на проєкті.",
+        "properties": {
+          "level": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StreamEnforcement",
+                "description": "Новий рівень."
+              }
+            ]
+          },
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "level",
           "reason"
         ],
         "type": "object"
@@ -25772,6 +25804,142 @@
           "Archived"
         ]
       },
+      "ProjectStreamEnforcementPreview": {
+        "description": "Перегляд перед перемиканням правил потоків на проєкті.",
+        "properties": {
+          "canEnable": {
+            "description": "Суворі правила можна ввімкнути: порушень немає.",
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/StreamEnforcement",
+            "description": "Чинний рівень."
+          },
+          "monthsWithoutOwner": {
+            "description": "ДОВІДКА (не блокує): скільки місяців потоків проєкту зі збереженими рядками не мають єдиного проєкту-власника\n(набір 4 звіту перед-перевірки).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWithoutOwner": {
+            "description": "ДОВІДКА (не блокує): скільки збережених рядків у цих місяцях.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalViolations": {
+            "description": "Скільки порушень усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "violations": {
+            "description": "Порушення (до int ProjectStreamEnforcementPlan.MaxViolations).",
+            "items": {
+              "$ref": "#/components/schemas/ProjectStreamEnforcementViolation"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projectId",
+          "level",
+          "violations",
+          "totalViolations",
+          "canEnable",
+          "monthsWithoutOwner",
+          "rowsWithoutOwner"
+        ],
+        "type": "object"
+      },
+      "ProjectStreamEnforcementView": {
+        "description": "Правила потоків на проєкті після зміни.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/StreamEnforcement",
+            "description": "Рівень."
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "level"
+        ],
+        "type": "object"
+      },
+      "ProjectStreamEnforcementViolation": {
+        "description": "Порушення «один потік — один об'єкт», яке зачіпає проєкт.",
+        "properties": {
+          "calcSubjectId": {
+            "description": "Потік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StreamBindingViolationKind",
+            "description": "Вид: перетин дат або різні пояси."
+          },
+          "otherPeriodEnd": {
+            "description": "Останній день іншого проєкту.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPeriodStart": {
+            "description": "Перший день іншого проєкту.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherProjectCode": {
+            "description": "Код іншого проєкту; `null` — викликач його не бачить.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherProjectId": {
+            "description": "Інший проєкт потоку; `null` — викликач його не бачить.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "otherTimeZoneId": {
+            "description": "Пояс іншого проєкту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streamCode": {
+            "description": "Код потоку.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calcSubjectId",
+          "streamCode",
+          "kind",
+          "otherProjectId",
+          "otherProjectCode",
+          "otherPeriodStart",
+          "otherPeriodEnd",
+          "otherTimeZoneId"
+        ],
+        "type": "object"
+      },
       "ProjectSummary": {
         "description": "Проєкт у переліку.",
         "properties": {
@@ -25845,6 +26013,10 @@
           "status": {
             "$ref": "#/components/schemas/ProjectStatus",
             "description": "Стан проєкту."
+          },
+          "streamEnforcement": {
+            "$ref": "#/components/schemas/StreamEnforcement",
+            "description": "✎ project-window (етап 4): правила потоків PI на проєкті (`Legacy` — як доти, `Enforced` — суворі)."
           },
           "timeZoneId": {
             "description": "Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`).",
@@ -30077,6 +30249,22 @@
         },
         "required": [
           "validTo"
+        ],
+        "type": "object"
+      },
+      "ReopenCalcSubjectPeriodRequest": {
+        "description": "Запит повернення погодженого місяця в роботу.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -38518,6 +38706,20 @@
           "reason"
         ],
         "type": "object"
+      },
+      "StreamBindingViolationKind": {
+        "description": "Вид порушення правила прив'язок потоку.",
+        "enum": [
+          "DatesOverlap",
+          "TimeZonesDiffer"
+        ]
+      },
+      "StreamEnforcement": {
+        "description": "✎ project-window (план 12.12, етап 4, M2): рівень правил потоків PI на проєкті (`doc.Project.StreamEnforcement`).",
+        "enum": [
+          "Legacy",
+          "Enforced"
+        ]
       },
       "StringSegment": {
         "properties": {
@@ -48404,6 +48606,161 @@
           }
         },
         "summary": "Погоджує період: після цього результати незмінні.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Суб'єкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Період РРРРММ.",
+            "in": "path",
+            "name": "periodKey",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenCalcSubjectPeriodRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenCalcSubjectPeriodRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenCalcSubjectPeriodRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPeriodDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPeriodDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectPeriodDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) з обов'язковою причиною. Право\n`Calculation.ReopenSubjectPeriod`; 409 — період не погоджено, місяць не має єдиного проєкту-власника, власник\nпоза вікном проєкту або в архіві; 422 — причини немає. Запис — у журнал структурних змін.",
         "tags": [
           "CalcSubjects"
         ]
@@ -77490,6 +77847,233 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/stream-enforcement": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStreamEnforcementRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStreamEnforcementRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStreamEnforcementRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Перемикає правила потоків на проєкті з обов'язковою причиною. Увімкнення (`Enforced`) відмовляє\n`409 streamEnforcementViolations`, поки є порушення; вимкнення (`Legacy`) порушень не перевіряє. Архівований\nпроєкт — 409. Запис — у журнал структурних змін.",
+        "tags": [
+          "ProjectStreamEnforcement"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/stream-enforcement/preview": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStreamEnforcementPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Перегляд перед перемиканням: чинний рівень і порушення — потоки проєкту (крім довідкових), прив'язані ще й до проєкту\nз перетином дат або в іншому часовому поясі. Нічого не змінює.",
+        "tags": [
+          "ProjectStreamEnforcement"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/template-routes": {
       "get": {
         "parameters": [
@@ -98468,6 +99052,9 @@
     },
     {
       "name": "Projects"
+    },
+    {
+      "name": "ProjectStreamEnforcement"
     },
     {
       "name": "ProjectWindow"

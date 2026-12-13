@@ -691,10 +691,15 @@ if ($Documents -gt 0 -or $Upgrade) {
         if ($seedLines.Count -eq 0) { Write-Host "  (рядків «Seed: …» у журналі старту немає; лог: $log)" }
     }
     else {
-        Write-Host "Генерую $Documents документ(ів)…"
+        # ⚠ Рік проєкту стенда — від годинника, у поясі проєкту DataGen (`Asia/Aqtau`, UTC+5 без переходів на
+        # літній час; зсув числом, бо Windows PowerShell 5.1 не знає ідентифікаторів IANA). Тут стояло `2026`:
+        # із січня 2027 у проєкті минулого року не лишилося б відкритого періоду, а `e2e-stand.ps1` і `smoke.ps1`
+        # беруть саме перший відкритий.
+        $standYear = [DateTime]::UtcNow.AddHours(5).Year
+        Write-Host "Генерую $Documents документ(ів), рік $standYear…"
         Invoke-NativeStep "Ecr.DataGen" {
             dotnet run --project (Join-Path $root 'tools/Ecr.DataGen') --no-build -- `
-                --documents $Documents --fill 90 --year 2026 --connection $connection | Out-Null
+                --documents $Documents --fill 90 --year $standYear --connection $connection | Out-Null
         }
     }
 }

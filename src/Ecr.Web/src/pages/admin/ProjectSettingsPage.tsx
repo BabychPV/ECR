@@ -8,6 +8,7 @@ import { projectsQuery } from '@/features/projects/allProjects';
 import { CurrentPeriodSetting } from '@/features/projects/CurrentPeriodSetting';
 import { ProjectWindowSection } from '@/features/projects/ProjectWindowSection';
 import { SettingsAction } from '@/features/projects/SettingsAction';
+import { StreamEnforcementSection } from '@/features/projects/StreamEnforcementSection';
 import { timeZones } from '@/features/projects/timeZones';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -161,6 +162,14 @@ export function ProjectSettingsPage({
           canListUsers={can(session.data, 'Security.ManageUsers')}
         />
       </Section>
+
+      {/* ✎ project-window (етап 4, рішення 13.12): суворі правила потоків PI — стан і перемикання з переглядом порушень.
+          Старіший сервер без поля `streamEnforcement` — розділу немає. */}
+      {selected.streamEnforcement !== undefined && (
+        <Section id="stream-rules" title={t('projects.streamRules.title')}>
+          <StreamEnforcementSection project={selected} canManage={managesProject} />
+        </Section>
+      )}
 
       {/* Політика закриття місяців (T6/#37): зміна одразу оновлює стани місяців на вкладці Periods (рядок e1). */}
       {manages && (

@@ -125,8 +125,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // seed/features/TPLPKG-template-package.sql).
   // ✎ 2026-12-04: +4 — `ReportDataset.View`, `ReportDataset.Edit`, `ReportDataset.Publish`, `ReportDataset.PreviewData`
   // (звітні набори, D-595; назви ru/kz/en — seed/features/RDS-report-datasets.sql). Разом 60.
-  it('у каталозі 60 прав — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(60);
+  // ✎ 2026-12-13: 61-ше — `Calculation.ReopenSubjectPeriod` (project-window, етап 4, §7.6: повернення погодженого місяця
+  // потоку; назви ru/kz/en — seed/features/CALCSUBJ-period-reopen.sql).
+  it('у каталозі 61 право — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(61);
   });
 
   it('кожне право має назву в каталозі рядків', () => {
