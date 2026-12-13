@@ -227,17 +227,19 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
       const before = await widthOf();
       await shot(page, `normal-${String(viewport.width)}`);
 
-      // Кут: тягнемо вправо-вниз — вікно по центру, тож ширина росте на подвоєне зміщення, висота — на зміщення.
+      // Кут: тягнемо вліво-вгору — вікно по центру, тож ширина зменшується на подвоєне зміщення (1280 → ~1080 px, < 90 % екрана), висота — на зміщення.
       const box = (await dialog.boundingBox())!;
       const corner = (await dialog.locator('[data-wizard-resize="se"]').boundingBox())!;
       await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
       await page.mouse.down();
-      await page.mouse.move(corner.x + 100, corner.y + 40, { steps: 5 });
+      await page.mouse.move(corner.x - 100, corner.y - 40, { steps: 5 });
       await page.mouse.up();
-      expect(await widthOf()).toBeGreaterThan(before);
-      expect((await dialog.boundingBox())!.height).toBeGreaterThanOrEqual(box.height);
+      const dragged = await widthOf();
+      expect(dragged).toBeLessThan(before - 100);
+      expect(dragged).toBeLessThan(viewport.width * 0.9);
+      expect((await dialog.boundingBox())!.height).toBeLessThan(box.height);
 
-      // Розгорнути: ≥ 90 % екрана, без горизонтального скролу сторінки; повернення — назад до розміру за замовчуванням.
+      // Розгорнути: ≥ 90 % екрана, без горизонтального скролу сторінки; повернення — до протягнутого розміру.
       await dialog.locator('[data-wizard-maximize]').click();
       expect(await widthOf()).toBeGreaterThanOrEqual(viewport.width * 0.9);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -250,6 +252,8 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
       await expect(dialog).toBeVisible({ timeout: 30_000 });
       expect(await widthOf()).toBeGreaterThanOrEqual(viewport.width * 0.9);
       await dialog.locator('[data-wizard-maximize]').click();
+      // «Повернути» — до розміру, який був до розгортання (протягнутого), а не до типового.
+      expect(Math.abs((await widthOf()) - dragged)).toBeLessThanOrEqual(2);
       expect(await widthOf()).toBeLessThan(viewport.width * 0.9);
     });
   }
