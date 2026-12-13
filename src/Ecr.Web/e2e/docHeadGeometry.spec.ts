@@ -711,8 +711,19 @@ test('docHeadGeometry: hint → grid ≤ 12 px and document header → sheet car
         const gap = (above: Element | null | undefined, below: Element | null | undefined): number =>
           above == null || below == null ? Number.NaN : below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
 
-        return { hintToGrid: gap(hint, grid), headToCard: gap(head, card) };
+        const r = (element: Element | null | undefined): string => {
+          if (element == null) return 'null';
+          const rect = element.getBoundingClientRect();
+
+          return `${element.tagName.toLowerCase()}.${String(element.className).slice(0, 30)} y${rect.top.toFixed(1)} h${rect.height.toFixed(1)}`;
+        };
+        const row = hint?.parentElement;
+        const between: string[] = [];
+        for (let node = row?.nextElementSibling ?? null; node !== null && !node.contains(grid ?? null); node = node.nextElementSibling) between.push(r(node));
+
+        return { hintToGrid: gap(hint, grid), headToCard: gap(head, card), diag: `hint ${r(hint)} | row ${r(row)} | grid ${r(grid)} | gridParent ${r(grid?.parentElement)} | between ${between.join(' ; ')}` };
       });
+      console.log(`[docHead] b64 AC-3 diag ${String(width)}: ${gaps.diag}`);
       console.log(`[docHead] b64 AC-3 ${String(width)}: hint→grid ${gaps.hintToGrid.toFixed(1)} px; header→card ${gaps.headToCard.toFixed(1)} px`);
       await shots(page, `hint-grid-gap-${String(width)}`);
       expect.soft(gaps.hintToGrid, `${String(width)} px: від підказки до сітки`).toBeLessThanOrEqual(12);
