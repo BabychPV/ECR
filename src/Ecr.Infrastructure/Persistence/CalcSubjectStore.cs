@@ -369,13 +369,28 @@ public sealed class CalcSubjectStore(
             .Select(p => p.PeriodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var latestRun = await db.CalculationRuns.AsNoTracking()
+        // ✎ огляд #1174 MED-1: прогін Running уже має Id, але ще не Current — його завершення не міняє «макс. Id». Тому в відбитку
+        // ще й кількість Running і макс. Id Current, а при Running «чисто» не запам'ятовується взагалі.
+        var runs = await db.CalculationRuns.AsNoTracking()
             .Where(run => run.CalcSubjectId == subjectId)
-            .Select(run => (int?)run.Id)
-            .MaxAsync(ct)
-            .ConfigureAwait(false) ?? 0;
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Latest = g.Max(x => x.Id),
+                Running = g.Count(x => x.Status == "Running"),
+                CurrentMax = g.Where(x => x.Status == CalculationRun.CurrentStatus).Max(x => (long?)x.Id) ?? 0L,
+            })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        var inFlight = runs?.Running ?? 0;
         var fingerprint = string.Join(
-            '|', superseded.Count, superseded.Max(), mark, latestRun, string.Join(',', openKeys.Order()));
+            '|',
+            string.Join(',', superseded.Order()),
+            mark,
+            runs?.Latest ?? 0,
+            runs?.CurrentMax ?? 0,
+            inFlight,
+            string.Join(',', openKeys.Order()));
         if (openKeys.Count == 0 || _supersededMemo.IsClean(subjectId, fingerprint))
         {
             return new CalcSubjectSupersededPeriods(new HashSet<int>(), mark);
@@ -391,7 +406,7 @@ public sealed class CalcSubjectStore(
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (periods.Count == 0)
+        if (periods.Count == 0 && inFlight == 0)
         {
             _supersededMemo.MarkClean(subjectId, fingerprint);
         }
