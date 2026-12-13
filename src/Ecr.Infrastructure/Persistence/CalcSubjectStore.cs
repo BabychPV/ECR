@@ -270,6 +270,52 @@ public sealed class CalcSubjectStore(
         });
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectOwnerProject>> OwnerProjectsAsync(int subjectId, CancellationToken ct)
+        => await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.CalcSubjectId == subjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                orderby p.Id
+                select new CalcSubjectOwnerProject(
+                    p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.WindowOffsetDays, p.Status, p.IsArchiving))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectReopenedPeriod?> ReopenPeriodAsync(
+        int subjectId, int periodKey, int userId, string reason, DateTime utcNow, CancellationToken ct)
+    {
+        _ = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException(
+                "ReopenPeriodAsync викликано поза транзакцією: блок рядка періоду звільнився б одразу.");
+
+        // Той самий блок, що в погодженні й записі прогону: повернення серіалізується з ними на рядку періоду.
+        var period = await db.CalcSubjectPeriods
+            .FromSql($"""
+                SELECT * FROM calc.CalcSubjectPeriod WITH (UPDLOCK, HOLDLOCK)
+                 WHERE CalcSubjectId = {subjectId} AND PeriodKey = {periodKey}
+                """)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (period is null)
+        {
+            return null;
+        }
+
+        // Відстежений раніше екземпляр міг застаріти — стан беремо з бази під блоком.
+        await db.Entry(period).ReloadAsync(ct).ConfigureAwait(false);
+        if (!period.IsApproved)
+        {
+            return null;
+        }
+
+        var before = new CalcSubjectReopenedPeriod(period.ApprovedAt, period.ApprovedByUserId);
+        period.Reopen(userId, utcNow, reason);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return before;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(
         int subjectId, int periodKey, int maxRows, CancellationToken ct)
     {

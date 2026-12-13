@@ -205,6 +205,28 @@ public interface ICalcSubjectStore
     /// <returns>Результат дії.</returns>
     public Task<CalcSubjectApproveOutcome> ApproveAsync(int subjectId, int periodKey, int userId, DateTime utcNow, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.6): проєкти прив'язок суб'єкта з датами, вікном і станом — з них рахується власник
+    /// місяця (<c>StreamOwner.OwnerOf</c>) і перевіряється «власник у вікні й не архівний».
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectOwnerProject>> OwnerProjectsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) під блокуванням рядка періоду.
+    /// </summary>
+    /// <remarks>⛔ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>: зміну зберігає сам, комітить викликач.</remarks>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="userId">Хто.</param>
+    /// <param name="reason">Причина (обрізана, непорожня).</param>
+    /// <param name="utcNow">Коли.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Що було до повернення; <c>null</c> — період не погоджено (або його немає), нічого не змінено.</returns>
+    public Task<CalcSubjectReopenedPeriod?> ReopenPeriodAsync(
+        int subjectId, int periodKey, int userId, string reason, DateTime utcNow, CancellationToken ct);
+
     /// <summary>Результати актуального прогону суб'єкта за період (для екрана й перевірок).</summary>
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="periodKey">Період.</param>
@@ -575,6 +597,30 @@ public enum CalcSubjectCompleteOutcome
     /// </summary>
     NewerRunCurrent,
 }
+
+/// <summary>✎ project-window (етап 4, §7.6): проєкт прив'язки суб'єкта для власника місяця.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="PeriodStart">Перший день проєкту.</param>
+/// <param name="PeriodEnd">Останній день проєкту.</param>
+/// <param name="TimeZoneId">Пояс проєкту.</param>
+/// <param name="WindowOffsetDays">Власне зміщення вікна; <c>null</c> — «як у системі».</param>
+/// <param name="Status">Стан проєкту.</param>
+/// <param name="IsArchiving">Проєкт архівується.</param>
+public sealed record CalcSubjectOwnerProject(
+    int ProjectId,
+    string ProjectCode,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    string TimeZoneId,
+    int? WindowOffsetDays,
+    ProjectStatus Status,
+    bool IsArchiving);
+
+/// <summary>✎ project-window (етап 4, §7.6): погодження, яке зняло повернення періоду в роботу, — для журналу.</summary>
+/// <param name="ApprovedAt">Коли було погоджено.</param>
+/// <param name="ApprovedByUserId">Хто погоджував.</param>
+public sealed record CalcSubjectReopenedPeriod(DateTime? ApprovedAt, int? ApprovedByUserId);
 
 /// <summary>Результат погодження періоду.</summary>
 public enum CalcSubjectApproveOutcome

@@ -31,6 +31,7 @@ export function StreamScreen({
   panelKey,
   canRun,
   canApprove,
+  canReopen = false,
   canWrite,
   drafts,
 }: {
@@ -38,6 +39,8 @@ export function StreamScreen({
   readonly panelKey: string;
   readonly canRun: boolean;
   readonly canApprove: boolean;
+  /** ✎ project-window (§7.6): право повертати погоджений місяць у роботу. */
+  readonly canReopen?: boolean;
   /** ✎ SRC-4: запис і синк потоку — `Integration.Manage` і `Calculation.ManageSourceBinding`. */
   readonly canWrite: boolean;
   readonly drafts: DraftApi;
@@ -68,6 +71,7 @@ export function StreamScreen({
               subject={subject}
               canRun={canRun}
               canApprove={canApprove}
+              canReopen={canReopen}
               reportDatasetsPath={routes.adminReportDatasets.path}
             />
           </Suspense>

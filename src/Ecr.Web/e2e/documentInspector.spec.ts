@@ -296,7 +296,8 @@ test.describe('Water lock (UAT 08.11)', () => {
     await page.locator('[data-inspector-triggers]').getByRole('button').first().click();
 
     const empty = page.getByRole('complementary').locator('.ecr-insp-empty');
-    await expect(empty).toContainText(/Checked at [^.]*2026[^.]*\d{1,2}:\d{2}/);
+    // Рік — будь-який (час перевірки бере годинник стенда): літерал «2026» зламав би прогін із січня 2027.
+    await expect(empty).toContainText(/Checked at [^.]*\b20\d{2}\b[^.]*\d{1,2}:\d{2}/);
     expect(stored.at(-1)?.validatedAt, 'GET …/validation без validatedAt').toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 

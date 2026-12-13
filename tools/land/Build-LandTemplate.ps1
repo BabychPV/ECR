@@ -80,7 +80,9 @@
 
 .PARAMETER BaseUrl            Адреса API (за замовчуванням http://localhost:5094).
 .PARAMETER ModelPath          land-template.model.json.
-.PARAMETER AfPackage          Пакет методологій AF (JSON ecr-methodology-package).
+.PARAMETER ScriptDir          Тексти методологій ECR Script + маніфест паритету parity-verified.json (за замовчуванням
+                              docs/delivery/reference-data/land-template/script). ✎ integ-ms-builders-script: пакет AF
+                              (af-land-package.json) збирач більше не імпортує - тексти з нього отримано конвертером з паритетом.
 .PARAMETER AccountsFile       Файл «користувач<TAB>пароль<TAB>роль» (створюється/доповнюється; поза репозиторієм).
                               Без параметра - `<корінь репозиторію>\.sync-local\land-accounts.local.txt` (каталог у .gitignore).
 .PARAMETER BootstrapPassword  Пароль bootstrap, якщо його ще немає в -AccountsFile (SecureString).
@@ -101,7 +103,7 @@
 param(
     [string]$BaseUrl = $(if ($env:ECR_BASE_URL) { $env:ECR_BASE_URL } else { 'http://localhost:5094' }),
     [string]$ModelPath,
-    [string]$AfPackage,
+    [string]$ScriptDir,
     # -Stage LegacyRules: пакет правил рядків ecr-methodology-rules (tools/Ecr.MethodologyImport export --sql ... --rules-out), лише поза репозиторієм.
     [string]$LegacyRules,
     # -Stage LegacyPublish: рядок підключення до ЛОКАЛЬНОЇ копії старої системи (лише читання) - джерело одного реального рядка для золотого знімка.
@@ -167,8 +169,8 @@ $repo = (Resolve-Path (Join-Path $here '..\..')).Path
 if ([string]::IsNullOrWhiteSpace($AccountsFile)) { $AccountsFile = Join-Path $repo '.sync-local\land-accounts.local.txt' }
 $modelFile = $ModelPath
 if (-not $modelFile) { $modelFile = Join-Path $repo 'docs\delivery\reference-data\land-template\land-template.model.json' }
-$afFile = $AfPackage
-if (-not $afFile) { $afFile = Join-Path $repo 'docs\delivery\reference-data\land-template\af-land-package.json' }
+$LandScriptDir = $ScriptDir
+if (-not $LandScriptDir) { $LandScriptDir = Join-Path $repo 'docs\delivery\reference-data\land-template\script' }
 . (Join-Path $here 'EcrApi.ps1')
 . (Join-Path $here 'Land-CfRules.ps1')
 . (Join-Path $here 'Land-RowCellDefaults.ps1')
@@ -180,6 +182,7 @@ if (-not $afFile) { $afFile = Join-Path $repo 'docs\delivery\reference-data\land
 . (Join-Path $here 'LandLegacyRules.Lib.ps1')
 . (Join-Path $here 'LandLegacyPublish.Lib.ps1')
 . (Join-Path $here 'LandT7bStatus.Lib.ps1')
+. (Join-Path $here 'LandScriptPackage.Lib.ps1')
 Set-StrictMode -Off
 
 # Безпека стенда: лише локальні API і SQL (база з іменем EcrLand*); мутації лише з явним
@@ -1522,6 +1525,12 @@ function Items($j) {
     if ($j.PSObject.Properties['items']) { return @($j.items) }
     return @($j)
 }
+# Коди виходів версії на ECR Script - зі структури скрипта (GET …/script, outline.outputs): формульні дії formulas/outputs
+# збирач не кличе (integ-ms-builders-script).
+function Get-ScriptOutputCodes([int]$methodologyId, [int]$versionId) {
+    $sc = (Api GET "/api/v1/methodologies/$methodologyId/versions/$versionId/script").Json
+    return @(@($sc.outline.outputs) | ForEach-Object { [string]$_.code } | Where-Object { $_ } | Sort-Object -Unique)
+}
 function Set-RoleGrants([string]$roleCode, [object[]]$wanted) {
     $roles = Items (Api GET '/api/v1/roles').Json
     $role = $roles | Where-Object { $_.code -eq $roleCode } | Select-Object -First 1
@@ -1561,7 +1570,9 @@ function Stage-Project {
     $S.VersionId = [int]$pub.id
     $projs = Items (Api GET '/api/v1/projects').Json
     $p = $projs | Where-Object { $_.code -eq $ProjectCode } | Select-Object -First 1
+    $projectCreated = $false
     if ($null -eq $p) {
+        $projectCreated = $true
         $c = Api POST '/api/v1/projects' @{ code = $ProjectCode; nameL10n = @{ en = "Land UI acceptance $Year" }; timeZoneId = 'Asia/Atyrau'; periodKind = 'Monthly'; year = $Year
             templateVersionId = $S.VersionId; periodPolicyId = [int]$pol.id; customPeriodCount = $null }
         $projs = Items (Api GET '/api/v1/projects').Json
@@ -1583,6 +1594,13 @@ function Stage-Project {
     $ar = $roles | Where-Object { $_.code -eq 'LandApprover' } | Select-Object -First 1
     $rr = Invoke-Ecr -Method PUT -Path "/api/v1/projects/$pid_/approval-route" -Body @{ roleIds = @([int]$ar.id) }
     Log "  маршрут погодження: HTTP $($rr.Status)"
+    if ($projectCreated) {
+        # ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів); «year grace» політики на нього
+        # не діє. Широке вікно задає явна дія «вікно проєкту» - до активації, тим самим числом днів, що й політика LAND_OPEN;
+        # під $BuildUser після грантів (потрібен грант Manage на проєкт). Наявний проєкт не чіпаємо.
+        $null = Api PUT "/api/v1/projects/$pid_/window" @{ offsetDays = 900; reason = 'Land builder: wide project window' }
+        Log '  вікно проєкту: 900 днів'
+    }
     $ac = Invoke-Ecr -Method POST -Path "/api/v1/projects/$pid_/activate"
     Log "  активація: HTTP $($ac.Status) $(Get-EcrErrorCode $ac)"
     $cal = (Api GET "/api/v1/projects/$pid_/periods").Json
@@ -1627,9 +1645,11 @@ function ColId([string]$shortTable, [string]$col) {
 }
 
 # ==================== Methodologies ====================
+# ✎ integ-ms-builders-script (огляд L HIGH-1): ECW_C07_07_01 (T5_08, HCL) і ECW_C07_16 (T5_22) — тексти з live (Script,
+# Id записів -> entry()), опубліковані й прив'язані так само, як решта.
 $AF_TABLE = @{ ECW_C05_01 = 'T3_00'; ECW_C05_02 = 'T3_00'; ECW_C05_03 = 'T3_00'; ECW_C05_04 = 'T3_00'; ECW_C05_05 = 'T3_00'; ECW_C06_01 = 'T4_01'
-    ECW_C07_07 = 'T5_08'; ECW_C07_08 = 'T5_09'; ECW_C07_21 = 'T5_27' }
-$PublishList = @('ECW_C05_01', 'ECW_C05_02', 'ECW_C05_03', 'ECW_C05_04', 'ECW_C05_05', 'ECW_C06_01', 'ECW_C07_07', 'ECW_C07_08', 'ECW_C07_21')
+    ECW_C07_07 = 'T5_08'; ECW_C07_07_01 = 'T5_08'; ECW_C07_08 = 'T5_09'; ECW_C07_16 = 'T5_22'; ECW_C07_21 = 'T5_27' }
+$PublishList = @('ECW_C05_01', 'ECW_C05_02', 'ECW_C05_03', 'ECW_C05_04', 'ECW_C05_05', 'ECW_C06_01', 'ECW_C07_07', 'ECW_C07_07_01', 'ECW_C07_08', 'ECW_C07_16', 'ECW_C07_21')
 
 function Stage-Methodologies {
     Log '== Methodologies =='
@@ -1640,68 +1660,24 @@ function Stage-Methodologies {
     $S.ProjectId = [int]$pr.id
     $S.Units = @{}
     foreach ($u in @((Api GET '/api/v1/units').Json)) { $S.Units[[string]$u.code] = [int]$u.id }
-    # 1. імпорт пакета AF (чернетки)
+    # 1. ✎ integ-ms-builders-script (P-1124-1, людина 13.12 варіант A): методології - одразу на ECR Script, пакетом
+    #    ecr-methodology-package v2 з текстів маніфесту паритету ($LandScriptDir, LandScriptPackage.Lib.ps1). Формульних дій
+    #    (import AF, formulas/outputs/rules/category-rule) і ключа FormulaEngineAuthoring збирач не потребує: правила рядків,
+    #    правило категорії, виходи й типи результатів - у тексті скрипта (вивід конвертера вікна для старого шляху збирача;
+    #    паритет - `parity`, 0 розбіжностей). Тести золотого набору - нижче ($Tests), Id документа й записів довідників - цього стенда.
     $ms = Items (Api GET '/api/v1/methodologies').Json
-    if (-not ($ms | Where-Object { $_.code -eq 'ECW_C05_01' })) {
-        $pkg = Get-Content -LiteralPath $afFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        # P-1124-1: імпорт пакета AF заводить формульні чернетки, а формульний авторинг у продукті вимкнено -
-        # стенд збирання має бути піднятий з ECR_Calculations__FormulaEngineAuthoring__Enabled=true.
-        $probe = Invoke-Ecr -Method POST -Path '/api/v1/methodologies/import?dryRun=true&timeZone=Asia%2FAtyrau' -Body $pkg
-        if ([string]$probe.Text -match 'formulaEngineRetired') {
-            throw 'Стенд відхиляє формульний авторинг (err.ECR-CALC-0422.formulaEngineRetired): підніміть API з ECR_Calculations__FormulaEngineAuthoring__Enabled=true для збирання Land з AF.'
-        }
-        $dry = Api POST '/api/v1/methodologies/import?dryRun=true&timeZone=Asia%2FAtyrau' $pkg
-        Log ("  dry-run імпорту: outcome={0}" -f $dry.Json.outcome)
-        $imp = Api POST '/api/v1/methodologies/import?dryRun=false&timeZone=Asia%2FAtyrau' $pkg
-        Log ("  імпорт: outcome={0}" -f $imp.Json.outcome)
-        $ms = Items (Api GET '/api/v1/methodologies').Json
-    }
     $mid = @{}
     foreach ($m in $ms) { $mid[[string]$m.code] = [int]$m.id }
-    $running = RegEntryId 'LAND_GENERIC_EQUIPSTATUS' 'Running'
-    function Rule([string]$tbl, [hashtable]$conds) {
-        $h = [ordered]@{}
-        foreach ($k in $conds.Keys) { $h[[string](ColId $tbl $k)] = [string]$conds[$k] }
-        $h[[string](ColId $tbl 'Land_Status')] = [string]$running
-        return ($h | ConvertTo-Json -Compress)
-    }
-    $eqReg = 'LAND_STATIONARY_TYPE_OF_EQUIPMENT'; $fuReg = 'LAND_STATIONARY_TYPE_OF_FUEL'
-    function E3([string]$eq, [string]$fu) { return Rule 'T3_00' @{ Land_TypeEquipment = (RegEntryId $eqReg $eq); Land_TypeFuel = (RegEntryId $fuReg $fu) } }
-    function Pairs($a, $b) { $o = @(); foreach ($x in $a) { foreach ($y in $b) { $o += , @($x, $y) } }; return $o }
-    $rules = @{}
-    $rules['ECW_C05_01'] = @(Pairs @('Compressor', 'Pump', 'Generator') @('Diesel', 'Kerosene') | ForEach-Object { E3 $_[0] $_[1] })
-    $rules['ECW_C05_02'] = @(Pairs @('Compressor', 'Generator') @('Gasoline') | ForEach-Object { E3 $_[0] $_[1] })
-    $rules['ECW_C05_03'] = @(E3 'Gasoline blow torch' 'Gasoline')
-    $rules['ECW_C05_04'] = @(Pairs @('Heater-Blower', 'Hot-water boiler', 'Asphalt heater') @('Diesel', 'Kerosene') | ForEach-Object { E3 $_[0] $_[1] })
-    $rules['ECW_C05_05'] = @(Pairs @('Steam boiler', 'Hot-water boiler') @('Makat Gas', 'Fuel gas (HMB)', 'LPG (HMB)', 'Fuel gas (Export)', 'Fuel gas (Internal)') | ForEach-Object { E3 $_[0] $_[1] })
-    $rules['ECW_C06_01'] = @('Diesel', 'Gasoline' | ForEach-Object { Rule 'T4_01' @{ Land_TypeFuel = (RegEntryId 'LAND_GENERIC_TYPE_OF_FUEL' $_) } })
-    $rules['ECW_C07_07'] = @('Bilge water', 'Diesel', 'Gasoline', 'Jet fuel', 'Lubricant', 'Recovered oil', 'Solvent' | ForEach-Object { Rule 'T5_08' @{ Land_TypeStorMaterial = (RegEntryId 'LAND_OTHER_TANKFARM' $_) } })
-    $desc = RegEntryId 'LAND_OTHER_PETROLSTATION_DESCRIPTION_OF_EQUIPMENT' 'Petrol station'
-    $rules['ECW_C07_08'] = @(Pairs @('Ground level tank', 'Undergound tank') @('Diesel', 'Gasoline', 'Jet fuel', 'Lubricant') | ForEach-Object {
-            Rule 'T5_09' @{ Land_DescriptionEquipment = $desc; Land_TypePetrStationRef = (RegEntryId 'LAND_OTHER_PETROLSTATION_TYPE' $_[0]); Land_TypePumpedLiquid = (RegEntryId 'LAND_OTHER_PETROLSTATION' $_[1]) } })
-    $rules['ECW_C07_21'] = @('LPG', 'Diesel', 'Gasoline', 'Propane' | ForEach-Object { Rule 'T5_27' @{ Land_TypeBurnFuelRef = (RegEntryId 'LAND_OTHER_STATIONARY_TYPEOFSTREAMS' $_) } })
-
     function NameOf([string]$reg, [string]$pre) {
         $r = @($Mdl.registries) | Where-Object { $_.code -eq $reg } | Select-Object -First 1
         foreach ($e in @($r.entries)) { if ([string]$e.en -like "$pre*" -or [string]$e.name -like "$pre*") { return [string]$e.name } }
         throw "Немає значення '$pre' у довіднику $reg"
     }
-    $fd = NameOf 'LAND_STATIONARY_TYPE_OF_FUEL' 'Diesel'; $fk = NameOf 'LAND_STATIONARY_TYPE_OF_FUEL' 'Kerosene'
-    $mfd = NameOf 'LAND_GENERIC_TYPE_OF_FUEL' 'Diesel'; $mfg = NameOf 'LAND_GENERIC_TYPE_OF_FUEL' 'Gasoline'
-    # ✎ 2026-10-14 (LAND-5094, діагноз Е): 'Jet fuel' і 'Solvent' -> Kerosene (ECW_C07_07.cs:104-114); 'Fuel oil' -> Fuel
-    # (:140-144) лише коли такий запис є в довіднику (у LAND_OTHER_TANKFARM його немає - гілку не додаємо).
-    $sm = @{}; foreach ($n in 'Diesel', 'Gasoline', 'Bilge water', 'Lubricant', 'Recovered oil', 'Jet fuel', 'Solvent') { $sm[$n] = NameOf 'LAND_OTHER_TANKFARM' $n }
-    $smFuelTail = "''"
-    try { $smFuel = NameOf 'LAND_OTHER_TANKFARM' 'Fuel oil'; $smFuelTail = "if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$smFuel', 'Fuel', '')" } catch { }
-    $pl = @{}; foreach ($n in 'Diesel', 'Gasoline', 'Jet fuel', 'Lubricant') { $pl[$n] = NameOf 'LAND_OTHER_PETROLSTATION' $n }
-    $CAT = @{
-        ECW_C05_02 = '!ECW_Category'
-        ECW_C05_04 = "if(REGFIELD(@Land_TypeFuel,'NAME') = '$fd', 'Diesel', if(REGFIELD(@Land_TypeFuel,'NAME') = '$fk', 'Kerosene', ''))"
-        ECW_C06_01 = "if(REGFIELD(@Land_TypeFuel,'NAME') = '$mfd', 'Diesel', if(REGFIELD(@Land_TypeFuel,'NAME') = '$mfg', 'Gasoline', ''))"
-        ECW_C07_07 = "if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm.Diesel)', 'Diesel', if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm.Gasoline)', 'Gasoline', if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm['Bilge water'])' or REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm.Lubricant)', 'Base', if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm['Recovered oil'])', 'Recovered', if(REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm['Jet fuel'])' or REGFIELD(@Land_TypeStorMaterial,'NAME') = '$($sm.Solvent)', 'Kerosene', $smFuelTail)))))"
-        ECW_C07_08 = "if(REGFIELD(@Land_TypePumpedLiquid,'NAME') = '$($pl.Diesel)', 'Diesel', if(REGFIELD(@Land_TypePumpedLiquid,'NAME') = '$($pl.Gasoline)', 'Gasoline', if(REGFIELD(@Land_TypePumpedLiquid,'NAME') = '$($pl['Jet fuel'])', 'Kerosene', if(REGFIELD(@Land_TypePumpedLiquid,'NAME') = '$($pl.Lubricant)', 'MineralOil', ''))))"
-        ECW_C07_21 = '!ECW_Category'
-    }
+    # Назви записів довідників - лише для аргументів тестів золотого набору (правила категорії тепер у тексті скрипта).
+    $fd = NameOf 'LAND_STATIONARY_TYPE_OF_FUEL' 'Diesel'
+    $mfd = NameOf 'LAND_GENERIC_TYPE_OF_FUEL' 'Diesel'
+    $sm = @{ Diesel = (NameOf 'LAND_OTHER_TANKFARM' 'Diesel') }
+    $pl = @{ Diesel = (NameOf 'LAND_OTHER_PETROLSTATION' 'Diesel') }
     $docId = 0
     if ($S.ProjectId) { $docId = [int]((Items (Api GET "/api/v1/documents?projectId=$($S.ProjectId)&limit=5").Json | Select-Object -First 1).id) }
     # B5: документ потрібен лише golden-тестам НЕопублікованих методологій; на стенді з опублікованими (YearMonths лише
@@ -1735,6 +1711,37 @@ function Stage-Methodologies {
         ECW_C07_08 = @{ case = 'OT021'; tol = '0.000000001'; inp = @{ Land_Measure_QuantFuel = 897.045; Land_ERG_Vsl = 45; Land_ERG_DurationAVGdischarge = 3600; Winter = 0
                 Land_TypePetrStation = 'Ground level tank - Наземный резервуар'; Land_TypePumpedLiquid = @{ reg = 'LAND_OTHER_PETROLSTATION'; name = $pl.Diesel } }
             exp = @{ ECW_EC_tons_333 = 0.0001566508652414; ECW_EC_gsec_333 = 0.00007875; ECW_EC_tons_2754 = 0.0557900867209655; ECW_EC_gsec_2754 = 0.02804625 } }
+        # HCL 36.6 %: k7 0.366, k4 0.1, k12 0.7 (рядок A07 tools/land-test-doc); очікування пораховано вручну за текстом.
+        ECW_C07_07_01 = @{ case = 'HCL36'; tol = '0.000000001'; inp = @{ Land_ERG_ExpFactor = 0.7; Land_ERG_MaximumVolume = 5; Land_Measure_OperTime = 600
+                Land_TypeStorMaterial = @{ reg = 'LAND_OTHER_TANKFARM'; name = 'code:HYDROGENCHLORIDE366' } }
+            exp = @{ ECW_EC_gsec_316_HCL15 = 0.000744079207920792; ECW_EC_gsec_316_HCL36 = 0.0000744079207920792; ECW_EC_tons_316_HCL15 = 0.00158983154314721; ECW_EC_tons_316_HCL36 = 0.000158983154314721 } }
+        # Літо (червень): k4 173.6775, k2 24, k3 3600, k1 1e6 (рядок A10 tools/land-test-doc).
+        ECW_C07_16 = @{ case = 'SUMMER'; tol = '0.000000001'; inp = @{ CalculationMonth = 6; Land_Measure_DurationStorPurWater = 30 }
+            exp = @{ ECW_EC_gsec_2704 = 0.006633515625; ECW_EC_tons_2704 = 0.0171940725; ECW_EC_gsec_2902 = 0.0413087109375; ECW_EC_tons_2902 = 0.10707217875 } }
+    }
+    if (-not $mid['ECW_C05_01']) {
+        if (-not $docId) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }
+        $items = Read-LandScriptManifest -Dir $LandScriptDir
+        $pkgTests = @{}
+        foreach ($name in @($Tests.Keys)) {
+            $te = $Tests[$name]
+            $args_ = @()
+            foreach ($a in $te.inp.Keys) {
+                $val = $te.inp[$a]
+                if ($val -is [hashtable] -and $val.reg) { $val = @{ entryId = (RegEntryId $val.reg $val.name) } }
+                $args_ += (Arg $a $val)
+            }
+            $pkgTests[$name] = @(@{ code = "GOLD_$($te.case)"; input = @{ documentId = $docId; periodKey = @{ value = ($Year * 100 + 6) }; arguments = $args_ }; expected = $te.exp; tolerance = [decimal]$te.tol })
+        }
+        $pkg = New-LandScriptPackage -Items $items -Tests $pkgTests
+        $dry = Api POST '/api/v1/methodologies/package/import?dryRun=true' @{ package = $pkg; select = $null; planHash = $null }
+        Log ("  план імпорту Script-пакета: outcome={0}, нових методологій {1}, заблоковано {2}" -f $dry.Json.outcome, $dry.Json.totals.methodologiesToCreate, $dry.Json.totals.blocked)
+        foreach ($it in @($dry.Json.items)) { foreach ($b in @($it.blockers)) { Log "  ! $($it.code): $($b.code) $($b.detail)" } }
+        if ([int]$dry.Json.totals.blocked -gt 0) { throw 'Script-пакет методологій заблоковано (див. рядки вище); нічого не записано.' }
+        $imp = Api POST '/api/v1/methodologies/package/import?dryRun=false' @{ package = $pkg; select = $null; planHash = [string]$dry.Json.planHash }
+        Log ("  імпорт Script-пакета: outcome={0}" -f $imp.Json.outcome)
+        $ms = Items (Api GET '/api/v1/methodologies').Json
+        foreach ($m in $ms) { $mid[[string]$m.code] = [int]$m.id }
     }
     foreach ($name in $PublishList) {
         $m = $mid[$name]
@@ -1748,9 +1755,8 @@ function Stage-Methodologies {
             # (раніше гілка лише пропускала методологію - місячні колонки аркушів 3-5 лишались би без джерела).
             if ($script:YearMonthsPlan) {
                 $tbP = @($Mdl.sheets | ForEach-Object { $_.tables } | Where-Object { $_.code -eq $tbl }) | Select-Object -First 1
-                $fxP = Items (Api GET "/api/v1/methodologies/$m/versions/$([int]$v.id)/formulas").Json
                 $want = @()
-                foreach ($c in @($fxP | ForEach-Object { [string]$_.code } | Where-Object { $_ -match '^ECW_EC_' } | Sort-Object -Unique)) {
+                foreach ($c in @(Get-ScriptOutputCodes $m ([int]$v.id) | Where-Object { $_ -match '^ECW_EC_' })) {
                     foreach ($colCode in (Get-LandResultColumnCodes -Table $tbP -Output $c)) {
                         $cid = $S.Cols[$S.ShortTable[$tbl]][$colCode]
                         if (-not $cid) { Log "  ! немає колонки $tbl/$colCode"; continue }
@@ -1764,23 +1770,7 @@ function Stage-Methodologies {
             continue
         }
         $vid = [int]$v.id
-        $fx = Items (Api GET "/api/v1/methodologies/$m/versions/$vid/formulas").Json
-        $codes = @($fx | ForEach-Object { [string]$_.code } | Where-Object { $_ -match '^ECW_EC_' } | Sort-Object -Unique)
-        $o = 1
-        foreach ($c in $codes) {
-            $u = if ($c -match '_tons_') { $S.Units['t'] } else { $S.Units['g_per_s'] }
-            $null = Api PUT "/api/v1/methodologies/$m/versions/$vid/outputs/$c" @{ ordinal = $o++; unitId = $u }
-        }
-        foreach ($f in @($fx | Where-Object { $_.code -notmatch '^ECW_EC_' -and $_.code -match '^ECW_(Category|RepairStatus|Location)' })) {
-            $r = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body @{ argumentsCsv = $f.argumentsCsv; expression = $f.expression; outputUnitId = $null; resultType = 'Text' }
-            if ($r.Status -ne 200) { Log "  ! формула $($f.code): HTTP $($r.Status)" }
-        }
-        $k = 0
-        foreach ($mj in @($rules[$name])) {
-            $k++
-            $r = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/rules/R_$($name -replace '^ECW_','')_$('{0:00}' -f $k)" -Body @{ isActive = $true; matchJson = $mj; priority = $k * 10 }
-            if ($r.Status -ne 200) { Log "  ! рул ${name}: HTTP $($r.Status) $(Get-EcrErrorCode $r)" }
-        }
+        $codes = @(Get-ScriptOutputCodes $m $vid | Where-Object { $_ -match '^ECW_EC_' })
         $bn = 0
         # LAND-YEAR L4: після -Stage YearMonths вихід $c прив'язується до 12 місячних колонок <вихід>_Mmm
         $tbM = @($Mdl.sheets | ForEach-Object { $_.tables } | Where-Object { $_.code -eq $tbl }) | Select-Object -First 1
@@ -1792,30 +1782,13 @@ function Stage-Methodologies {
                 if ($r.Status -eq 200) { $bn++ } else { Log "  ! прив'язка ${name}/${colCode}/${c}: HTTP $($r.Status) $(Get-EcrErrorCode $r)" }
             }
         }
-        if ($CAT.ContainsKey($name)) {
-            $r = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/category-rule" -Body @{ expression = $CAT[$name] }
-            if ($r.Status -ne 200) { Log "  ! category-rule ${name}: HTTP $($r.Status) $(Get-EcrErrorCode $r)" }
-        }
-        $te = $Tests[$name]
-        $pubStatus = 'no test'
-        if ($te) {
-            $args_ = @()
-            foreach ($a in $te.inp.Keys) {
-                $val = $te.inp[$a]
-                if ($val -is [hashtable] -and $val.reg) { $val = @{ entryId = (RegEntryId $val.reg $val.name) } }
-                $args_ += (Arg $a $val)
-            }
-            $inputJson = @{ documentId = $docId; periodKey = @{ value = ($Year * 100 + 6) }; arguments = $args_ } | ConvertTo-Json -Depth 8 -Compress
-            $expJson = $te.exp | ConvertTo-Json -Compress
-            $tr = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/tests/GOLD_$($te.case)" -Body @{ inputJson = $inputJson; expectedJson = $expJson; tolerance = $te.tol }
-            $pubStatus = "test HTTP $($tr.Status) $(Get-EcrErrorCode $tr)"
-        }
+        $pubStatus = if ($Tests[$name]) { "test GOLD_$($Tests[$name].case) (у пакеті)" } else { 'no test' }
         LoginAs 'land-reviewer'
-        $p = Invoke-Ecr -Method POST -Path "/api/v1/methodologies/$m/versions/$vid/publish" -Body @{ changeReason = 'Land UI base: AF import (original) + golden set'; effectiveFrom = '2024-01-01' }
+        $p = Invoke-Ecr -Method POST -Path "/api/v1/methodologies/$m/versions/$vid/publish" -Body @{ changeReason = 'Land UI base: ECR Script from AF (parity-verified texts) + golden set'; effectiveFrom = '2024-01-01' }
         $tx = [string]$p.Text
         $res = 'OK'
         if ($p.Status -ne 200 -and $p.Status -ne 204) { $res = $tx.Substring(0, [Math]::Min(1200, $tx.Length)) }
-        Log ("  {0}: рулів {1}, прив'язок {2}/{3}, {4}, публікація HTTP {5} {6}" -f $name, $k, $bn, $codes.Count, $pubStatus, $p.Status, $res)
+        Log ("  {0}: прив'язок {1}/{2}, {3}, публікація HTTP {4} {5}" -f $name, $bn, $codes.Count, $pubStatus, $p.Status, $res)
         LoginAs $BuildUser
         if ($p.Status -ne 200 -and $p.Status -ne 204) {
             # неопублікована методологія з активною прив'язкою валить усі перерахунки документа: вимикаємо прив'язки
@@ -1880,9 +1853,8 @@ function Bind-ResultColumns($mid) {
                     $vers = Items (Api GET "/api/v1/methodologies/$m/versions").Json
                     $v = $vers | Sort-Object id -Descending | Select-Object -First 1
                     $codes = @{}
-                    foreach ($f in @(Items (Api GET "/api/v1/methodologies/$m/versions/$([int]$v.id)/formulas").Json)) { $codes[[string]$f.code] = $true }
-                    # ✎ P-1124-2: версія на ECR Script формул не має — виходи беруться з матеріалізованого складу (outputs) версії.
-                    foreach ($f in @(Items (Api GET "/api/v1/methodologies/$m/versions/$([int]$v.id)/outputs").Json)) { $codes[[string]$f.code] = $true }
+                    # ✎ integ-ms-builders-script: версії лише на ECR Script - виходи зі структури скрипта.
+                    foreach ($c in @(Get-ScriptOutputCodes $m ([int]$v.id))) { $codes[$c] = $true }
                     # B5: наявні прив'язки - одним GET; PUT лише відсутніх/змінених (8 тис. місячних прив'язок YearMonths, повтор - 0 PUT)
                     $have = @{}
                     foreach ($b in @(Items (Api GET "/api/v1/methodologies/$m/bindings").Json)) { $have["$([int]$b.columnDefId)|$([string]$b.outputCode)"] = $b }
