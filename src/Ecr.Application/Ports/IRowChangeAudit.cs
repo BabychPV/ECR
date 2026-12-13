@@ -51,6 +51,7 @@ public sealed record RowChangeRecord(
 /// <param name="Origin">Походження.</param>
 /// <param name="TableCode">Код таблиці; <c>null</c> — таблиці вже немає.</param>
 /// <param name="TableNameL10n">Назва таблиці.</param>
+/// <param name="TableInstanceId">Екземпляр таблиці запису: за ним журнал аркуша рахує номер рядка на екрані; <c>null</c> — невідомий.</param>
 public sealed record RowChangeView(
     long Id,
     DateTime ChangedAt,
@@ -61,7 +62,8 @@ public sealed record RowChangeView(
     string? ChangedByDisplayName,
     string Origin,
     string? TableCode,
-    LocalizedText? TableNameL10n);
+    LocalizedText? TableNameL10n,
+    long? TableInstanceId = null);
 
 /// <summary>Фільтр журналу рядків одного документа за період, найновіші першими.</summary>
 /// <param name="From">Початок вікна (UTC, включно) — відсікає партиції.</param>

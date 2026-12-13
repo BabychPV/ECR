@@ -7,6 +7,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { isOpaqueRowKey } from '@/features/grid/rowKeyText';
 import { addressChip } from './inspectorModel';
 
 /** Аркуш, чий журнал показує панель. */
@@ -153,7 +154,8 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
       rowKey: item.rowKey ?? '',
       rowLabelL10n: item.rowLabelL10n ?? null,
       rowOrdinal: item.rowOrdinal ?? null,
-      rowAddedByUser: item.rowAddedByUser ?? null,
+      // ✎ fx-b48-meds AC-2: запис журналу рядків без номера на екрані (рядок видалено, старий запис) — службовий ключ не показуємо.
+      rowAddedByUser: item.rowAddedByUser ?? isOpaqueRowKey(item.rowKey ?? ''),
     }),
   ]
     .filter((part) => part.length > 0)

@@ -341,7 +341,7 @@ public sealed class SheetActivityQuery(
                 ct)
             .ConfigureAwait(false);
 
-        return [.. items.Select(r => new Row(r.ChangedAt, RowTag, r.Id, new SheetActivityItem(
+        var views = items.Select(r => (r.TableInstanceId, Item: new SheetActivityItem(
             SheetActivityKinds.RowChange, r.ChangedAt,
             !Documents.CellChangeOrigins.IsHuman(r.Origin)
                 ? SystemActor
@@ -354,7 +354,12 @@ public sealed class SheetActivityQuery(
                 RowChangeAction.Deleted => SheetActivityKinds.RowDeleted,
                 _ => SheetActivityKinds.RowRestored,
             },
-            FromState: null, ToState: null, Reason: null)))];
+            FromState: null, ToState: null, Reason: null))).ToList();
+
+        // ✎ fx-b48-meds AC-2: номер рядка на екрані (як у правок комірок), а не службовий ключ.
+        var placed = await CellChangeRowPositions.WithScreenPositionsAsync(views, rowStore, metadata, ct).ConfigureAwait(false);
+
+        return [.. items.Select((r, i) => new Row(r.ChangedAt, RowTag, r.Id, placed[i]))];
     }
 
     private sealed record Row(DateTime At, int Tag, long Id, SheetActivityItem Item);
