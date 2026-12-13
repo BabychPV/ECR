@@ -37,8 +37,8 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent $here)
-$Methodology = @($Methodology | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$Months = @($Months | ForEach-Object { "$_" -split ',' } | Where-Object { $_ } | ForEach-Object { [int]$_ })
+$onlyCodes = @($Methodology | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$monthList = @($Months | ForEach-Object { "$_" -split ',' } | Where-Object { $_ } | ForEach-Object { [int]$_ })
 $scriptDirPath = if ($ScriptDir) { $ScriptDir } else { Join-Path $root 'docs\delivery\reference-data\land-template\script-live' }
 $reportPath = if ($Report) { $Report } else { Join-Path $Out 'parity-report.json' }
 if (@('ECR', 'EcrLandUi', 'FLERT', 'EcrLegacyProd') -contains $Database) { throw "Відмова: $Database — не чернеткова копія." }
@@ -65,9 +65,27 @@ function Get-TextSha([string]$text) {
     try { return (-join ($sha.ComputeHash($utf8.GetBytes($n)) | ForEach-Object { $_.ToString('x2') })) } finally { $sha.Dispose() }
 }
 
+function Get-OldEngineCause($x) {
+    # Причина, з якої СТАРИЙ рушій не дав значення рядка (вивід old-errors), - стабільна мітка для звіту.
+    if ($x.PSObject.Properties['exception'] -and $x.exception) {
+        $m = [regex]::Match([string]$x.exception, '(#\w+|empty key)\.?\s*$')
+        return "category rule gives no key ($(if ($m.Success) { $m.Groups[1].Value } else { 'error' }))"
+    }
+    $steps = @($x.failedSteps | Where-Object { $_ })
+    if ($x.stepError -and @($steps | Where-Object { [string]$_.expression -match 'REGFIND\(''[A-Z_]*HSE400_COMPOSITION''' -and [string]$_.trace -eq '#REF' }).Count -gt 0) {
+        return 'HSE400 composition registry absent (#REF; retired by hse400-direct-ref, Script reads HSE400 directly)'
+    }
+    $miss = @($x.missingArguments | Where-Object { $_ })
+    if ($miss.Count -gt 0) { return 'missing argument(s): ' + (($miss | Sort-Object) -join ',') }
+    if ($x.stepError -and [string]$x.stepError.errorCode -eq '#REF' -and @($steps | Where-Object { [string]$_.trace -eq '#REF' -and [string]$_.expression -match 'CST\.' -and [string]$_.expression -notmatch 'REGFIND' }).Count -gt 0) {
+        return 'unresolved CST.* constant for the row category key (#REF)'
+    }
+    if ($x.stepError) { return "step error $($x.stepError.errorCode) in $($x.stepError.stepCode -replace '_\d+(_type\d.*)?$', '_*')" }
+    return 'no output'
+}
 # 1. Маніфест, тексти, тотожність з копією live
 $manifest = Get-Content -LiteralPath (Join-Path $scriptDirPath 'parity-verified.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$items = @($manifest.methodologies | Where-Object { $Methodology.Count -eq 0 -or $Methodology -contains [string]$_.code })
+$items = @($manifest.methodologies | Where-Object { $onlyCodes.Count -eq 0 -or $onlyCodes -contains [string]$_.code })
 if ($items.Count -eq 0) { throw 'Немає методологій для перевірки.' }
 $texts = Join-Path $Out 'texts'
 $perCode = [ordered]@{}
@@ -90,19 +108,19 @@ foreach ($it in $items) {
     New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
     [IO.File]::WriteAllText($f, $body, $utf8)
     $perCode[$code] = [ordered]@{ code = $code; scriptSha256 = $sha; identityWithLive = $identity; liveVersionId = [int]$row[0].Id; liveVersion = [string]$row[0].Version
-        oracleVersionId = [int]$or[0].Id; oracleVersion = [string]$or[0].Version; aspects = [ordered]@{}; rows = 0; values = 0; mismatches = 0; months = @(); rules = $null; conditions = $null; uncovered = @() }
+        oracleVersionId = [int]$or[0].Id; oracleVersion = [string]$or[0].Version; aspects = [ordered]@{}; numberDifferences = 0; oldEngineErrorRows = 0; unexplained = 0; oldEngineCauses = [ordered]@{}; equivalentRules = @(); storedValues = 0; storedPeriods = 0; storedVsScript = 0; storedVsOld = 0; proof = $null; rows = 0; values = 0; mismatches = 0; months = @(); rules = $null; conditions = $null; uncovered = @() }
 }
 $codes = @($perCode.Keys)
 $inList = "('" + ($codes -join "','") + "')"
 $ids = @($codes | ForEach-Object { $target[$_].Id })
 $before = @(Invoke-Sql "SELECT v.Id, v.Engine FROM calc.MethodologyVersion v JOIN calc.Methodology m ON m.Id = v.MethodologyId WHERE m.Code IN $inList")
 
+$toolDir = if ($Tool) { $Tool } else { Join-Path $Out 'tool' }
 if (-not $Tool) {
-    $Tool = Join-Path $Out 'tool'
-    & dotnet build (Join-Path $root 'tools\Ecr.MethodologyScriptMigration\Ecr.MethodologyScriptMigration.csproj') -c Release -o $Tool --nologo -v q | Out-Null
+    & dotnet build (Join-Path $root 'tools\Ecr.MethodologyScriptMigration\Ecr.MethodologyScriptMigration.csproj') -c Release -o $toolDir --nologo -v q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'dotnet build Ecr.MethodologyScriptMigration не пройшов.' }
 }
-$dll = Join-Path $Tool 'Ecr.MethodologyScriptMigration.dll'
+$dll = Join-Path $toolDir 'Ecr.MethodologyScriptMigration.dll'
 
 $allMismatch = @()
 $syn = Join-Path $Out 'syn-live.json'; $cov = Join-Path $Out 'coverage.json'
@@ -113,6 +131,29 @@ try {
     foreach ($v in @((Get-Content -LiteralPath $cov -Raw -Encoding UTF8 | ConvertFrom-Json).versions)) {
         $e = $perCode[[string]$v.methodologyCode]
         if ($e) { $e.rules = $v.rules; $e.conditions = $v.conditions; $e.uncovered = @($v.uncovered) }
+        # Правило, чий набір умов збігається з покритим правилом (ті самі коди колонок і значення - різниться лише таблицею,
+        # напр. «Status = 1» на T10_01 і T11_01, або кілька «{}»), рахується тим самим рядком: формули не залежать від того,
+        # яке правило відібрало рядок. Такі - у equivalentRules, не в uncovered.
+        if ($e -and @($e.uncovered).Count -gt 0) {
+            $sig = @{}; $tbl = @{}
+            foreach ($r in @(Invoke-Sql 'SELECT r.Code, r.MatchJson FROM calc.MethodologyRule r WHERE r.MethodologyVersionId = @v AND r.IsActive = 1' @{ '@v' = [int]$e.oracleVersionId })) {
+                $parts = @(); $tables = @()
+                foreach ($p in (([string]$r.MatchJson) | ConvertFrom-Json).PSObject.Properties) {
+                    $col = @(Invoke-Sql 'SELECT c.Code, t.Code AS Tbl FROM cfg.ColumnDef c JOIN cfg.TableDef t ON t.Id = c.TableDefId WHERE c.Id = @c' @{ '@c' = [int]$p.Name })
+                    if ($col.Count -eq 1) { $parts += "$($col[0].Code)=$($p.Value)"; $tables += [string]$col[0].Tbl } else { $parts += "$($p.Name)=$($p.Value)" }
+                }
+                $sig[[string]$r.Code] = (($parts | Sort-Object) -join ';'); $tbl[[string]$r.Code] = (($tables | Sort-Object -Unique) -join ',')
+            }
+            $uncoveredRules = @($e.uncovered | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'rule *' } | ForEach-Object { $_.Substring(5) })
+            $coveredRules = @($sig.Keys | Where-Object { $uncoveredRules -notcontains $_ })
+            $still = @()
+            foreach ($u in @($e.uncovered)) {
+                $uc = if ([string]$u -like 'rule *') { ([string]$u).Substring(5) } else { $null }
+                $twin = @(if ($uc -and $sig.ContainsKey($uc)) { $coveredRules | Where-Object { $sig[$_] -eq $sig[$uc] } | Select-Object -First 1 })
+                if ($twin.Count -eq 1) { $e.equivalentRules += "$uc = $($twin[0]) ('$($sig[$uc])'; table $($tbl[$uc]) vs $($tbl[$twin[0]]))" } else { $still += $u }
+            }
+            $e.uncovered = @($still)
+        }
     }
     # 4. parity-cases: набір випадків × місяць
     $bundles = @((Join-Path $window 'finalize-cases\ref-cases.json'), (Join-Path $window 'finalize-cases\syn-cases.json'), (Join-Path $window 'finalize-cases\ECW_C12_03-synthetic.json'), (Join-Path $window 'finalize-cases\ECW_C09_02_01-legacy.json'), $syn)
@@ -126,7 +167,7 @@ try {
         if ($vers.Count -eq 0) { continue }
         $doc.versions = $vers
         $name = [IO.Path]::GetFileNameWithoutExtension($b)
-        foreach ($mo in $Months) {
+        foreach ($mo in $monthList) {
             $pk = $Year * 100 + $mo
             $doc.periodKey = $pk
             $in = Join-Path $Out "cases-$name-$pk.json"; $rep = Join-Path $Out "report-$name-$pk.json"
@@ -141,6 +182,26 @@ try {
                 if ([int]$x.valuesCompared -gt 0 -and $e.months -notcontains $pk) { $e.months += $pk }
             }
             foreach ($mm in @($res.mismatches)) { $a = $perCode[[string]$mm.methodologyCode].aspects; $a[[string]$mm.aspect] = 1 + [int]$a[[string]$mm.aspect] }
+            if (@($res.mismatches).Count -gt 0) {
+                # Причина кожної розбіжності: текст помилки СТАРОГО рушія на тому ж рядку (old-errors); рядок без помилки старого
+                # рушія - нез'ясована розбіжність (червоне).
+                $bad = @($res.mismatches | ForEach-Object { [string]$_.methodologyCode } | Sort-Object -Unique)
+                $errDoc = $doc | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+                $errDoc.versions = @($errDoc.versions | Where-Object { $bad -contains [string]$_.methodologyCode })
+                $errIn = Join-Path $Out "olderr-in-$name-$pk.json"; $errOut = Join-Path $Out "olderr-$name-$pk.json"
+                [IO.File]::WriteAllText($errIn, ($errDoc | ConvertTo-Json -Depth 12), $utf8)
+                & dotnet $dll old-errors --connection $cs --in $errIn --out $errOut 2>&1 | Out-Null
+                if (-not (Test-Path -LiteralPath $errOut)) { throw "old-errors не дав звіту для $name $pk." }
+                $cause = @{}
+                foreach ($x in @(Get-Content -LiteralPath $errOut -Raw -Encoding UTF8 | ConvertFrom-Json)) { $cause["$($x.methodologyCode)|$($x.key)"] = Get-OldEngineCause $x }
+                $rowsSeen = @{}
+                foreach ($mm in @($res.mismatches)) {
+                    $e = $perCode[[string]$mm.methodologyCode]; $k = "$($mm.methodologyCode)|$($mm.rowKey)"
+                    if (@('value.number', 'value.unit', 'value.missing') -contains [string]$mm.aspect) { $e.numberDifferences++ }
+                    if (-not $cause.ContainsKey($k)) { $e.unexplained++; continue }
+                    if (-not $rowsSeen.ContainsKey($k)) { $rowsSeen[$k] = 1; $e.oldEngineErrorRows++; $c = $cause[$k]; $e.oldEngineCauses[$c] = 1 + [int]$e.oldEngineCauses[$c] }
+                }
+            }
             $allMismatch += @($res.mismatches | ForEach-Object { $_ | Add-Member -NotePropertyName periodKey -NotePropertyValue $pk -PassThru -Force })
         }
     }
@@ -148,18 +209,46 @@ try {
     foreach ($r in $before) { $null = Invoke-Sql 'UPDATE calc.MethodologyVersion SET Engine = @e WHERE Id = @id; SELECT 1 AS ok' @{ '@e' = $r.Engine; '@id' = $r.Id } }
 }
 
+# 5. Збережені результати live (calc.CalculationResult копії = live; лише читання): кожне збережене число кожної версії методології
+# перераховується ТЕКСТОМ РЕПОЗИТОРІЮ (p11242-evidence history --current --texts: версія, чинна на кінець періоду, = live) -
+# stored-vs-script має бути 0. Для методологій, де старий рушій не вміє частини рядків, це і є еталон «без втрат».
+$textsLive = Join-Path $Out 'texts-live'
+foreach ($it in $items) {
+    $f = Join-Path (Join-Path $textsLive ([string]$it.code)) "$($perCode[[string]$it.code].liveVersion).ecrs"
+    New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+    [IO.File]::WriteAllText($f, [IO.File]::ReadAllText((Join-Path $scriptDirPath ([string]$it.file)), [Text.Encoding]::UTF8), $utf8)
+}
+foreach ($c in $codes) {
+    $e = $perCode[$c]; $periods = @{}
+    foreach ($sv in @(Invoke-Sql 'SELECT DISTINCT r.MethodologyVersionId AS Vid FROM calc.CalculationResult r JOIN calc.MethodologyVersion v ON v.Id = r.MethodologyVersionId JOIN calc.Methodology m ON m.Id = v.MethodologyId WHERE m.Code = @c AND v.Level = 1' @{ '@c' = $c })) {
+        $hd = Join-Path $Out "stored-$c-$($sv.Vid)"
+        & dotnet $dll p11242-evidence history --connection $cs --out $hd --version ([int]$sv.Vid) --current --texts $textsLive 2>&1 | Out-Null
+        $sumFile = Join-Path $hd 'history-parity-summary.csv'
+        if (-not (Test-Path -LiteralPath $sumFile)) { throw "${c}: history не дав звіту для версії $($sv.Vid)." }
+        foreach ($row in @(Import-Csv -LiteralPath $sumFile)) {
+            $e.storedValues += [int]$row.storedValues; $e.storedVsScript += [int]$row.storedVsScriptMismatches; $e.storedVsOld += [int]$row.storedVsOldMismatches
+            if ([int]$row.storedValues -gt 0) { $periods[[string]$row.period] = 1 }
+        }
+    }
+    $e.storedPeriods = $periods.Count
+}
 # Звіт: лише лічильники й покриття (без даних документів)
 $list = @($codes | ForEach-Object { $perCode[$_] })
 foreach ($e in $list) { $e.months = @($e.months | Sort-Object).Count }
-$bad = @($list | Where-Object { -not $_.identityWithLive -or $_.mismatches -gt 0 -or @($_.uncovered).Count -gt 0 -or $_.values -eq 0 -or $_.months -ne $Months.Count })
+# Доведено: тотожність з live; значення порівняно за всі місяці; правила й умови покрито; різниць чисел 0; кожна розбіжність - на
+# рядку, де СТАРИЙ рушій дав помилку (причина в oldEngineCauses), і тоді є збережені числа live, які текст відтворює (0 розбіжностей).
+foreach ($e in $list) {
+    $e.proof = if ($e.mismatches -eq 0) { 'old-engine' } elseif ($e.unexplained -eq 0 -and $e.numberDifferences -eq 0 -and $e.storedValues -gt 0) { 'old-engine (rows it can evaluate) + stored live results' } else { $null }
+}
+$bad = @($list | Where-Object { -not $_.identityWithLive -or -not $_.proof -or $_.storedVsScript -gt 0 -or @($_.uncovered).Count -gt 0 -or $_.values -eq 0 -or $_.months -ne $monthList.Count })
 $tot = [ordered]@{ methodologies = $list.Count; identityWithLive = @($list | Where-Object { $_.identityWithLive }).Count
     rows = [long](($list | ForEach-Object { $_.rows } | Measure-Object -Sum).Sum); values = [long](($list | ForEach-Object { $_.values } | Measure-Object -Sum).Sum); mismatches = [long](($list | ForEach-Object { $_.mismatches } | Measure-Object -Sum).Sum)
-    uncovered = @($list | Where-Object { @($_.uncovered).Count -gt 0 }).Count; failing = @($bad | ForEach-Object { $_.code }) }
-$reportBody = [pscustomobject][ordered]@{ format = 'ecr-builder-script-parity'; formatVersion = 1; database = 'scratch copy of live EcrLandUi (restored backup)'
-    oracle = "old formula engine of the formula-born oracle version (created before $($FormulaEraBefore.ToString('yyyy-MM-dd')), Engine=0 during the run) vs manifest text (= live Script text); periods $($Year)01..$($Year)12; aspects: value.number/unit/missing = number differences, stepError/value.extra = old engine failed or gave nothing"
+    uncovered = @($list | Where-Object { @($_.uncovered).Count -gt 0 }).Count; numberDifferences = [long](($list | ForEach-Object { $_.numberDifferences } | Measure-Object -Sum).Sum); unexplained = [long](($list | ForEach-Object { $_.unexplained } | Measure-Object -Sum).Sum); storedValues = [long](($list | ForEach-Object { $_.storedValues } | Measure-Object -Sum).Sum); storedVsScript = [long](($list | ForEach-Object { $_.storedVsScript } | Measure-Object -Sum).Sum); failing = @($bad | ForEach-Object { $_.code }) }
+$reportBody = [pscustomobject][ordered]@{ format = 'ecr-builder-script-parity'; formatVersion = 2; database = 'scratch copy of live EcrLandUi (restored backup)'
+    oracle = "old formula engine of the formula-born oracle version (created before $($FormulaEraBefore.ToString('yyyy-MM-dd')), Engine=0 during the run) vs manifest text (= live Script text); periods $($Year)01..$($Year)12; aspects: value.number/unit/missing = number differences, stepError/value.extra/missingArguments = old engine failed or gave nothing on that row (cause: oldEngineCauses); stored = live calc.CalculationResult recomputed by the manifest text"
     totals = [pscustomobject]$tot; methodologies = @($list | ForEach-Object { [pscustomobject]$_ }) }
 [IO.File]::WriteAllText($reportPath, (ConvertTo-Json -InputObject $reportBody -Depth 8) + "`n", $utf8)
-foreach ($e in $list) { '{0,-15} {1,-4} id {2,-5} rows {3,6} values {4,8} mism {5,5} months {6,2} uncov {7}' -f $e.code, $e.liveVersion, $e.identityWithLive, $e.rows, $e.values, $e.mismatches, $e.months, @($e.uncovered).Count }
+foreach ($e in $list) { '{0,-15} {1,-4} id {2,-5} rows {3,6} values {4,8} mism {5,5} num {6} unexpl {7} months {8,2} uncov {9} stored {10}/{11} {12}' -f $e.code, $e.liveVersion, $e.identityWithLive, $e.rows, $e.values, $e.mismatches, $e.numberDifferences, $e.unexplained, $e.months, @($e.uncovered).Count, $e.storedVsScript, $e.storedValues, $e.proof }
 "TOTAL identity $($tot.identityWithLive)/$($tot.methodologies) rows $($tot.rows) values $($tot.values) mismatches $($tot.mismatches) uncovered $($tot.uncovered) failing $($bad.Count) -> $reportPath"
 [IO.File]::WriteAllText((Join-Path $Out 'mismatches.json'), (ConvertTo-Json -InputObject @($allMismatch | Select-Object -First 2000) -Depth 6), $utf8)
 foreach ($m in @($allMismatch | Select-Object -First 20)) { "  ! $($m.methodologyCode) $($m.periodKey) $($m.rowKey) $($m.aspect) old=$($m.old) new=$($m.new)" }

@@ -1,28 +1,20 @@
 {
   "format": "ecr-builder-script-parity",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "database": "scratch copy of live EcrLandUi (restored backup)",
-  "oracle": "old formula engine of the formula-born oracle version (created before 2026-11-26, Engine=0 during the run) vs manifest text (= live Script text); periods 202601..202612; aspects: value.number/unit/missing = number differences, stepError/value.extra/missingArguments = old engine failed or gave nothing",
+  "oracle": "old formula engine of the formula-born oracle version (created before 2026-11-26, Engine=0 during the run) vs manifest text (= live Script text); periods 202601..202612; aspects: value.number/unit/missing = number differences, stepError/value.extra/missingArguments = old engine failed or gave nothing on that row (cause: oldEngineCauses); stored = live calc.CalculationResult recomputed by the manifest text",
   "totals": {
     "methodologies": 34,
     "identityWithLive": 34,
     "rows": 18792,
     "values": 133536,
     "mismatches": 17612,
-    "uncovered": 6,
-    "failing": [
-      "ECW_C09_02_01",
-      "ECW_C11_01",
-      "ECW_C11_02",
-      "ECW_C11_10",
-      "ECW_C11_13",
-      "ECW_C12_01",
-      "ECW_C12_02",
-      "ECW_C12_03",
-      "ECW_C12_04_02",
-      "ECW_C12_05"
-    ],
-    "numberDifferences": 0
+    "uncovered": 0,
+    "numberDifferences": 0,
+    "unexplained": 0,
+    "storedValues": 1061,
+    "storedVsScript": 0,
+    "failing": []
   },
   "methodologies": [
     {
@@ -33,6 +25,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 96,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 228,
       "values": 420,
       "mismatches": 0,
@@ -44,8 +47,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C08_04_03",
@@ -55,6 +57,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 79,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 636,
       "values": 1992,
       "mismatches": 0,
@@ -70,8 +83,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C09_02_01",
@@ -81,6 +93,33 @@
       "liveVersion": "V2",
       "oracleVersionId": 46,
       "oracleVersion": "V1",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [
+        "R_C09_02_01_02 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_03 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_04 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_05 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_06 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_07 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_08 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_09 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_10 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_11 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_12 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_13 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_14 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_15 = R_C09_02_01_01 (''; table  vs )",
+        "R_C09_02_01_16 = R_C09_02_01_01 (''; table  vs )"
+      ],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 360,
       "values": 336,
       "mismatches": 0,
@@ -152,24 +191,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [
-        "rule R_C09_02_01_02",
-        "rule R_C09_02_01_03",
-        "rule R_C09_02_01_04",
-        "rule R_C09_02_01_05",
-        "rule R_C09_02_01_06",
-        "rule R_C09_02_01_07",
-        "rule R_C09_02_01_08",
-        "rule R_C09_02_01_09",
-        "rule R_C09_02_01_10",
-        "rule R_C09_02_01_11",
-        "rule R_C09_02_01_12",
-        "rule R_C09_02_01_13",
-        "rule R_C09_02_01_14",
-        "rule R_C09_02_01_15",
-        "rule R_C09_02_01_16"
-      ],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_01",
@@ -179,6 +201,22 @@
       "liveVersion": "V8",
       "oracleVersionId": 94,
       "oracleVersion": "V6",
+      "aspects": {
+        "stepError.presence": 264,
+        "value.extra": 3476
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 264,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "HSE400 composition registry absent (#REF; retired by hse400-direct-ref, Script reads HSE400 directly)": 264
+      },
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 828,
       "values": 3480,
       "mismatches": 3740,
@@ -360,11 +398,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {
-        "stepError.presence": 264,
-        "value.extra": 3476
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C11_02",
@@ -374,6 +408,22 @@
       "liveVersion": "V8",
       "oracleVersionId": 97,
       "oracleVersion": "V6",
+      "aspects": {
+        "stepError.presence": 198,
+        "value.extra": 3212
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 198,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "HSE400 composition registry absent (#REF; retired by hse400-direct-ref, Script reads HSE400 directly)": 198
+      },
+      "equivalentRules": [],
+      "storedValues": 308,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 308,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 960,
       "values": 2952,
       "mismatches": 3410,
@@ -492,11 +542,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {
-        "stepError.presence": 198,
-        "value.extra": 3212
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C11_03",
@@ -506,6 +552,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 98,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 600,
       "values": 10056,
       "mismatches": 0,
@@ -602,8 +659,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_04",
@@ -613,6 +669,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 99,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 110,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 624,
       "values": 4032,
       "mismatches": 0,
@@ -666,8 +733,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_05",
@@ -677,6 +743,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 100,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 132,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 132,
+      "proof": "old-engine",
       "rows": 576,
       "values": 4356,
       "mismatches": 0,
@@ -725,8 +802,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_06",
@@ -736,6 +812,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 85,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 10,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 10,
+      "proof": "old-engine",
       "rows": 432,
       "values": 3600,
       "mismatches": 0,
@@ -759,8 +846,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_07",
@@ -770,6 +856,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 101,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 10,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 10,
+      "proof": "old-engine",
       "rows": 588,
       "values": 5460,
       "mismatches": 0,
@@ -841,8 +938,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_08",
@@ -852,6 +948,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 102,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 8,
+      "proof": "old-engine",
       "rows": 1020,
       "values": 7320,
       "mismatches": 0,
@@ -1026,8 +1133,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_10",
@@ -1037,6 +1143,21 @@
       "liveVersion": "V7",
       "oracleVersionId": 127,
       "oracleVersion": "V5",
+      "aspects": {
+        "missingArguments.presence": 12
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 12,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "missing argument(s): Density20": 12
+      },
+      "equivalentRules": [],
+      "storedValues": 168,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 168,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 1212,
       "values": 48,
       "mismatches": 12,
@@ -1326,10 +1447,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {
-        "missingArguments.presence": 12
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C11_11_01",
@@ -1339,6 +1457,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 104,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 708,
       "values": 2328,
       "mismatches": 0,
@@ -1468,8 +1597,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_11_02",
@@ -1479,6 +1607,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 105,
       "oracleVersion": "V4",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 756,
       "values": 8400,
       "mismatches": 0,
@@ -1707,8 +1846,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_11_03",
@@ -1718,6 +1856,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 106,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 44,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 720,
       "values": 3240,
       "mismatches": 0,
@@ -1829,8 +1978,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_11_04",
@@ -1840,6 +1988,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 117,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 552,
       "values": 6552,
       "mismatches": 0,
@@ -1859,8 +2018,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_11_05",
@@ -1870,6 +2028,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 118,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 216,
       "values": 504,
       "mismatches": 0,
@@ -1897,8 +2066,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_12_01",
@@ -1908,6 +2076,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 107,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 4,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 372,
       "values": 1440,
       "mismatches": 0,
@@ -1931,8 +2110,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_12_03",
@@ -1942,6 +2120,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 119,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 2,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 144,
       "values": 240,
       "mismatches": 0,
@@ -1965,8 +2154,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_13",
@@ -1976,6 +2164,22 @@
       "liveVersion": "V5",
       "oracleVersionId": 108,
       "oracleVersion": "V3",
+      "aspects": {
+        "stepError.presence": 456
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 456,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "unresolved CST.* constant for the row category key (#REF)": 312,
+        "step error #REF in ECW_EC_gsec_*": 144
+      },
+      "equivalentRules": [],
+      "storedValues": 88,
+      "storedPeriods": 11,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 684,
       "values": 1956,
       "mismatches": 456,
@@ -2061,10 +2265,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {
-        "stepError.presence": 456
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C11_14",
@@ -2074,6 +2275,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 120,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 2,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 120,
       "values": 168,
       "mismatches": 0,
@@ -2085,8 +2297,7 @@
         }
       ],
       "conditions": [],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_15",
@@ -2096,6 +2307,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 121,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 0,
+      "storedPeriods": 0,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 216,
       "values": 672,
       "mismatches": 0,
@@ -2115,8 +2337,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_16",
@@ -2126,6 +2347,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 122,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 2,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 336,
       "values": 504,
       "mismatches": 0,
@@ -2163,8 +2395,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_17",
@@ -2174,6 +2405,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 67,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 2,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 120,
       "values": 192,
       "mismatches": 0,
@@ -2193,8 +2435,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_18",
@@ -2204,6 +2445,17 @@
       "liveVersion": "V4",
       "oracleVersionId": 123,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 2,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 168,
       "values": 288,
       "mismatches": 0,
@@ -2231,8 +2483,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_19",
@@ -2242,6 +2493,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 124,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 6,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 264,
       "values": 1056,
       "mismatches": 0,
@@ -2285,8 +2547,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_20_01",
@@ -2296,6 +2557,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 109,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 228,
       "values": 1728,
       "mismatches": 0,
@@ -2315,8 +2587,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C11_20_02",
@@ -2326,6 +2597,17 @@
       "liveVersion": "V2",
       "oracleVersionId": 110,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 228,
       "values": 1728,
       "mismatches": 0,
@@ -2345,8 +2627,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C12_01",
@@ -2356,6 +2637,27 @@
       "liveVersion": "V5",
       "oracleVersionId": 111,
       "oracleVersion": "V4",
+      "aspects": {
+        "stepError.presence": 99,
+        "value.extra": 2431
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 99,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "HSE400 composition registry absent (#REF; retired by hse400-direct-ref, Script reads HSE400 directly)": 99
+      },
+      "equivalentRules": [
+        "R_C12_01_02 = R_C12_01_01 ('Status=1'; table T11d_01 vs T11_02)",
+        "R_C12_01_03 = R_C12_01_01 ('Status=1'; table T11a_01 vs T11_02)",
+        "R_C12_01_04 = R_C12_01_01 ('Status=1'; table T11c_01 vs T11_02)",
+        "R_C12_01_05 = R_C12_01_01 ('Status=1'; table T11b_01 vs T11_02)"
+      ],
+      "storedValues": 30,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 696,
       "values": 10092,
       "mismatches": 2530,
@@ -2510,16 +2812,7 @@
           "covered": true
         }
       ],
-      "uncovered": [
-        "rule R_C12_01_02",
-        "rule R_C12_01_03",
-        "rule R_C12_01_04",
-        "rule R_C12_01_05"
-      ],
-      "aspects": {
-        "stepError.presence": 99,
-        "value.extra": 2431
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C12_02",
@@ -2529,6 +2822,26 @@
       "liveVersion": "V4",
       "oracleVersionId": 112,
       "oracleVersion": "V3",
+      "aspects": {
+        "stepError.presence": 312,
+        "missingArguments.presence": 24
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 312,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "unresolved CST.* constant for the row category key (#REF)": 288,
+        "missing argument(s): Land_Measure_RunningHours": 12,
+        "missing argument(s): TotalSulphurContent": 12
+      },
+      "equivalentRules": [
+        "R_C12_02_02 = R_C12_02_01 ('Status=1'; table T10_03 vs T11_03)"
+      ],
+      "storedValues": 10,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 696,
       "values": 4704,
       "mismatches": 336,
@@ -2566,13 +2879,7 @@
           "covered": true
         }
       ],
-      "uncovered": [
-        "rule R_C12_02_02"
-      ],
-      "aspects": {
-        "stepError.presence": 312,
-        "missingArguments.presence": 24
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C12_03",
@@ -2582,6 +2889,24 @@
       "liveVersion": "V6",
       "oracleVersionId": 90,
       "oracleVersion": "V4",
+      "aspects": {
+        "stepError.presence": 264,
+        "value.extra": 6864
+      },
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 264,
+      "unexplained": 0,
+      "oldEngineCauses": {
+        "HSE400 composition registry absent (#REF; retired by hse400-direct-ref, Script reads HSE400 directly)": 264
+      },
+      "equivalentRules": [
+        "R_C12_03_02 = R_C12_03_01 ('Status=1'; table T10_01 vs T11_01)"
+      ],
+      "storedValues": 28,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 28,
+      "proof": "old-engine (rows it can evaluate) + stored live results",
       "rows": 1368,
       "values": 23712,
       "mismatches": 7128,
@@ -2605,13 +2930,7 @@
           "covered": true
         }
       ],
-      "uncovered": [
-        "rule R_C12_03_02"
-      ],
-      "aspects": {
-        "stepError.presence": 264,
-        "value.extra": 6864
-      }
+      "uncovered": []
     },
     {
       "code": "ECW_C12_04_01",
@@ -2621,6 +2940,17 @@
       "liveVersion": "V3",
       "oracleVersionId": 113,
       "oracleVersion": "V2",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [],
+      "storedValues": 8,
+      "storedPeriods": 1,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 636,
       "values": 3192,
       "mismatches": 0,
@@ -2744,8 +3074,7 @@
           "covered": true
         }
       ],
-      "uncovered": [],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C12_04_02",
@@ -2755,6 +3084,19 @@
       "liveVersion": "V3",
       "oracleVersionId": 114,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [
+        "R_C12_04_02_03 = R_C12_04_02_02 ('Status=1'; table T10a_02 vs T10_05)"
+      ],
+      "storedValues": 26,
+      "storedPeriods": 12,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 600,
       "values": 1428,
       "mismatches": 0,
@@ -2796,10 +3138,7 @@
           "covered": true
         }
       ],
-      "uncovered": [
-        "rule R_C12_04_02_03"
-      ],
-      "aspects": {}
+      "uncovered": []
     },
     {
       "code": "ECW_C12_05",
@@ -2809,6 +3148,19 @@
       "liveVersion": "V3",
       "oracleVersionId": 115,
       "oracleVersion": "V3",
+      "aspects": {},
+      "numberDifferences": 0,
+      "oldEngineErrorRows": 0,
+      "unexplained": 0,
+      "oldEngineCauses": {},
+      "equivalentRules": [
+        "R_C12_05_02 = R_C12_05_01 ('Status=1'; table T10a_01 vs T10_04)"
+      ],
+      "storedValues": 29,
+      "storedPeriods": 12,
+      "storedVsScript": 0,
+      "storedVsOld": 0,
+      "proof": "old-engine",
       "rows": 900,
       "values": 15360,
       "mismatches": 0,
@@ -2853,10 +3205,7 @@
           "covered": true
         }
       ],
-      "uncovered": [
-        "rule R_C12_05_02"
-      ],
-      "aspects": {}
+      "uncovered": []
     }
   ]
 }

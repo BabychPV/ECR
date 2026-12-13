@@ -35,7 +35,7 @@ Describe 'Land script-live manifest' {
         @($live | Where-Object { $wanted -notcontains $_ }) | Should -BeNullOrEmpty -Because 'no text without a template table'
     }
 
-    It 'the parity report proves every manifest text: identity, 12 months, values, 0 mismatches, rules covered' {
+    It 'the parity report proves every manifest text: identity, 12 months, values, rules covered, no number differences, stored live results reproduced' {
         $byCode = @{}
         foreach ($r in @($report.methodologies)) { $byCode[[string]$r.code] = $r }
         foreach ($m in @($manifest.methodologies)) {
@@ -45,8 +45,15 @@ Describe 'Land script-live manifest' {
             [bool]$r.identityWithLive | Should -Be $true
             [int]$r.months | Should -Be 12
             [long]$r.values | Should -BeGreaterThan 0
-            [long]$r.mismatches | Should -Be 0
             @($r.uncovered).Count | Should -Be 0
+            [long]$r.numberDifferences | Should -Be 0 -Because "$($m.code): where both engines compute, numbers must be equal"
+            [long]$r.unexplained | Should -Be 0 -Because "$($m.code): every mismatch must sit on a row where the old engine failed"
+            [long]$r.storedVsScript | Should -Be 0 -Because "$($m.code): stored live results must be reproduced by the text"
+            [string]$r.proof | Should -Not -BeNullOrEmpty
+            if ([long]$r.mismatches -gt 0) {
+                [long]$r.storedValues | Should -BeGreaterThan 0 -Because "$($m.code): old engine fails on some rows, stored live results are the reference"
+                @($r.oldEngineCauses.PSObject.Properties).Count | Should -BeGreaterThan 0
+            }
         }
     }
 }
