@@ -223,7 +223,8 @@ test('fx-cell-commit-3-requests: formula document — commit is ≤ 3 requests, 
     page.on('request', onRequest);
     await page.keyboard.type(value);
     await page.keyboard.press('Enter');
-    await expect(cellAt(page, 0, 0)).toHaveText(value, { timeout: 10_000 });
+    // Колонка A — Decimal зі scale 2: «7» показується як «7.00».
+    await expect(cellAt(page, 0, 0)).toHaveText(new RegExp(`^${value}([.,]0+)?$`), { timeout: 10_000 });
     // Перераховане значення формули — на екрані без перезавантаження (з відповіді settle).
     await expect(cellAt(page, 1, 0)).toHaveText(expected, { timeout: 20_000 });
     await page.waitForTimeout(6_000);
