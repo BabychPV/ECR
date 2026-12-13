@@ -33,9 +33,12 @@ RESULT_TABLE = {
     'FLERT_TOX_SG_M': 'CalcResult_FlaringThermaloxidizer',
     'FLERT_TOX_FG': 'CalcResult_FlaringThermaloxidizerDaily',
     'FLERT_TOX_FG_M': 'CalcResult_FlaringThermaloxidizer',
+    'FLERT_TOX_AGR': 'CalcResult_FlaringThermaloxidizerDaily',
+    'FLERT_TOX_AGR_M': 'CalcResult_FlaringThermaloxidizer',
 }
 # Thermal oxidizer tables hold sour (IsSour 1), fuel gas (0) and aggregate (2) rows; the row key is EFID;day;type;DataForJoin.
-TOX_SOUR = {'FLERT_TOX_SG': 1, 'FLERT_TOX_SG_M': 1, 'FLERT_TOX_FG': 0, 'FLERT_TOX_FG_M': 0}
+TOX_SOUR = {'FLERT_TOX_SG': 1, 'FLERT_TOX_SG_M': 1, 'FLERT_TOX_FG': 0, 'FLERT_TOX_FG_M': 0,
+            'FLERT_TOX_AGR': 2, 'FLERT_TOX_AGR_M': 2}
 
 
 def legacy_key(subject, r):
@@ -210,6 +213,7 @@ def main():
             columns, types, values, rows = subject_rows(args, subject, month)
             if subject['code'] in ('FLERT_INT_SG', 'FLERT_TOX_SG'):
                 streams |= {int(r['StreamId']) for r in rows if r.get('StreamId') is not None}
+            streams |= {int(v) for r in rows for k, v in r.items() if k.startswith('Sid_') and v is not None}   # TOX_AGR
             fixture['subjects'].append({
                 'code': subject['code'], 'columns': columns, 'types': types, 'rows': values,
                 'expected': legacy_results(args, subject, rows, month)})
