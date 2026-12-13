@@ -46,6 +46,8 @@ concurrency:
   group: evidence-${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') && github.sha || (github.event.pull_request.number || github.ref) }}
   # ✎ 2026-09-29 (пряме рішення людини): на dev/integration — не скасовувати,
   # щоб кожен пуш отримав власний вердикт; на lane/** — скасовувати, як і раніше.
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): прогін lane — лише PR, група `evidence-<номер PR>`,
+  # тож новий пуш скасовує лише попередній прогін ЦЬОГО PR.
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') }}
 
 env:
