@@ -150,6 +150,13 @@ public sealed class CalcSubjectStreamService(
         var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
         var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);
         var range = SyncRange.Union(links);
+
+        // ✎ integ-pi-sync-own-query: той самий підпис, що пише синк (SyncSignature: діапазон + мітка UTC транспорту + відбиток
+        // конфігурації). Раніше тут збирався лише діапазон — для транспорту з міткою UTC «змінився» було істиною завжди.
+        // Незавершений помісячний синк того ж підпису — не зміна. Примітки режиму читання запиту (ділиться на місяці чи ні,
+        // немає @Modified) рахуються з конфігурації й видно одразу після збереження, ще до синку.
+        var stream = await syncStore.FindStreamAsync(id, ct).ConfigureAwait(false);
+        var setup = stream is null ? null : await SyncSignature.ForAsync(stream, tables, eventIds, ct).ConfigureAwait(false);
         return new CalcSubjectSyncStateDto(
             config.Id ?? id,
             state?.LastStatus ?? "Never",
@@ -157,13 +164,13 @@ public sealed class CalcSubjectStreamService(
             state?.LastReconcileAt,
             state?.WatermarkModified,
             [.. range.Select(r => new CalcSubjectRangeDto(r.FromUtc, r.ToUtc))],
-            state is not null && !string.Equals(state.RangeSignature, SyncRange.Signature(range), StringComparison.Ordinal),
+            state is not null && setup is not null && !SyncSignature.IsCurrent(state.RangeSignature, setup.Signature(range)),
             state?.SourceRows ?? 0,
             state?.DeletedRows ?? 0,
             state?.SkippedDeletes ?? 0,
             state?.DroppedSlots ?? 0,
             state?.ApprovedConflicts ?? 0,
-            state?.Message,
+            setup is null ? state?.Message : setup.Mode.WithNotes(state?.Message),
             state?.DirtyPeriods ?? [],
             state?.DeferredPeriods ?? []);
     }
@@ -177,10 +184,14 @@ public sealed class CalcSubjectStreamService(
     {
         _ = await PermissionCheck.RequireAsync(access, currentUser, CalcSubjectService.ViewPermission, ct).ConfigureAwait(false);
         // ✎ fx-live-b64-meds (AC-2): розрахунок без потоку — 200 з порожнім ланцюгом, а не 404 (клієнт питає по кожному рядку списку).
-        if (await admin.LoadAsync(id, ct).ConfigureAwait(false) is null)
+        if (await admin.LoadAsync(id, ct).ConfigureAwait(false) is not { } config)
         {
             return new CalcSubjectPipelineDto(id, []);
         }
+
+        // ✎ integ-pi-sync-own-query: крок «Джерело» показує режим читання запиту (ділиться на місяці чи ні) і попередження про
+        // @Modified — з конфігурації, тож одразу після збереження потоку.
+        var mode = await QueryModeAsync(config, ct).ConfigureAwait(false);
 
         var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
         var rows = await admin.ReadAllRowsAsync(id, ct).ConfigureAwait(false);
@@ -212,7 +223,7 @@ public sealed class CalcSubjectStreamService(
         return new CalcSubjectPipelineDto(
             id,
             [
-                new CalcSubjectPipelineStepDto("source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", state?.Message),
+                new CalcSubjectPipelineStepDto("source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(state?.Message)),
                 new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
                 .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
                 new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
@@ -341,6 +352,16 @@ public sealed class CalcSubjectStreamService(
                 }),
             translateFailures: false,
             ct);
+    }
+
+    /// <summary>✎ integ-pi-sync-own-query: режим читання запиту потоку з його конфігурації (як у синку — <see cref="SyncSignature.ForAsync"/>).</summary>
+    private async Task<StreamQueryMode> QueryModeAsync(CalcSubjectStreamDto dto, CancellationToken ct)
+    {
+        var view = await admin.FindViewAsync(dto.DataSourceId, dto.SourceEntityId, ct).ConfigureAwait(false);
+        var ids = view is { } found ? eventIds.FirstOrDefault(t => t.Transport == found.Transport) : null;
+        var overridden = ids is not null
+                         && await ids.HasQueryOverrideAsync(dto.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + dto.Code, ct).ConfigureAwait(false);
+        return StreamQueryMode.Of(dto.Query, dto.RangeColumn ?? ids?.DefaultRangeColumn ?? string.Empty, dto.ModifiedColumn, overridden);
     }
 
     /// <summary>✎ огляд #1118 LOW-3: позначка «запит перевизначено налаштуваннями сервера» для екрана.</summary>

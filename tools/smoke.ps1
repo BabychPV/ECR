@@ -51,6 +51,14 @@
     пароль, який сам цей сценарій ставить bootstrap на свіжій базі
     (крок «зміна разового пароля»), тобто база після звичайного прогону.
 
+.PARAMETER WindowsAdmin
+    Лише з `-ExistingDatabase`: вхід адміністратора НЕ через `bootstrap`, а Windows-обліковкою, під якою
+    запущено скрипт (`POST /api/v1/login/windows`, Negotiate). Потрібен для копії live, де `bootstrap`
+    вимкнено (з'явився доменний адміністратор), а пароль невідомий. Обліковка мусить бути в ECR
+    користувачем із `Security.ManageUsers` і `Security.ManageRoles`. Сценарій штатним `POST /users`
+    створює тимчасовий акаунт `test-smoke-<мітка>` із ВИПАДКОВИМ паролем (лише в цільовій базі, без
+    прямого запису хешу), працює під ним, а наприкінці блокує його (`POST /users/{id}/lock`).
+
 .PARAMETER Login
     SQL-логін замість інтегрованої автентифікації; передається й у
     `setup-dev-db.ps1`. Пароль — `-SqlPassword` або змінна `ECR_SQL_PASSWORD`,
@@ -88,6 +96,7 @@ param(
     # сама, що й до його появи.
     [switch] $ExistingDatabase,
     [string] $AdminPassword = 'Smoke-Real-2026!',
+    [switch] $WindowsAdmin,
 
     # Див. `.PARAMETER Login`/`SmallFiles`/`StartupTimeoutSec`. Без них
     # поведінка рівно та сама, що й до їх появи.
@@ -148,6 +157,10 @@ $step = 0
 # Тому імена й значення унікальні на прогін: повторне створення дало б 409, а
 # «читання назад» знайшло б СТАРЕ число навіть тоді, коли запис не пройшов.
 $roleCode = 'SmokeOperator'
+$opIssued = 'Smk-Operator-2026!'
+$opWork = 'Smk-Work-2026!'
+$adminSession = $null
+$operatorUserId = $null
 $operatorName = 'smoke'
 $writtenNumber = [decimal] 4242.42
 $writtenText = 'наскрізна перевірка'
@@ -155,6 +168,7 @@ if ($ExistingDatabase) {
     $stamp = (Get-Date).ToString('yyMMddHHmmss')
     $roleCode = "SmokeOperator$stamp"
     $operatorName = "smoke$stamp"
+    if ($WindowsAdmin) { $operatorName = "test-smoke-$stamp" }
     $writtenNumber = [decimal] ('{0}.{1:D2}' -f (Get-Random -Minimum 1000 -Maximum 9999), (Get-Random -Minimum 1 -Maximum 99))
     $writtenText = "наскрізна перевірка $stamp"
 
@@ -226,6 +240,18 @@ function Call {
     if ($response.Content) { return $response.Content | ConvertFrom-Json }
 
     return $null
+}
+
+if ($WindowsAdmin) {
+    if (-not $ExistingDatabase) { Write-Error '-WindowsAdmin має сенс лише з -ExistingDatabase.'; exit 1 }
+
+    # Випадкові паролі тимчасового акаунта: не лежать у скрипті й не повторюються між прогонами.
+    function New-SmokePassword {
+        $chars = (48..57) + (65..90) + (97..122) | ForEach-Object { [char] $_ }
+        'Aa1-' + (-join (1..20 | ForEach-Object { $chars | Get-Random }))
+    }
+    $opIssued = New-SmokePassword
+    $opWork = New-SmokePassword
 }
 
 Write-Host ''
@@ -371,7 +397,18 @@ try {
     if (-not $ready) { Fail "застосунок не піднявся; лог: $log" }
 
     # ── Первинне налаштування ────────────────────────────────────────────
-    if ($ExistingDatabase) {
+    if ($WindowsAdmin) {
+        Step 'вхід адміністратора Windows-обліковкою (bootstrap на копії live вимкнено)'
+        try {
+            Invoke-WebRequest -Uri "$base/api/v1/login/windows" -Method POST -UseDefaultCredentials `
+                -WebSession $session -UseBasicParsing -TimeoutSec 120 | Out-Null
+        }
+        catch { Fail "POST /api/v1/login/windows повернув $($_.Exception.Response.StatusCode.value__): обліковка $env:USERNAME не є користувачем ECR з Security.ManageUsers/ManageRoles?" }
+        Call GET '/api/v1/me' | Out-Null
+        $adminSession = $session
+        foreach ($skipped in 'зміна разового пароля', 'вхід новим паролем одразу після зміни') { Skip $skipped }
+    }
+    elseif ($ExistingDatabase) {
         # ⚠ Разовий пароль bootstrap змінено ще першим прогоном: вхід — чинним
         # паролем, і саме він доводить, що оновлення не зламало облікові записи.
         Step 'вхід bootstrap чинним паролем'
@@ -438,26 +475,27 @@ try {
     if (-not $roleId) { Fail 'роль не створилася' }
 
     Step 'іменований користувач'
-    Call POST '/api/v1/users' @{
+    $created = Call POST '/api/v1/users' @{
         userName        = $operatorName
         provider        = 'Local'
         sid             = $null
         displayName     = 'Smoke operator'
-        initialPassword = 'Smk-Operator-2026!'
+        initialPassword = $opIssued
         roleCodes       = @($roleCode)
-    } | Out-Null
+    }
+    $operatorUserId = $created.userId
 
     # ⚠ Далі все робить ОПЕРАТОР. Bootstrap має рівно два права (`D-121`): він
     # передає систему людям і більше нічого не вміє — спроба створити ним
     # проєкт дає 403, і це правильно.
     Step 'вхід оператором і зміна разового пароля'
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = 'Smk-Operator-2026!' } | Out-Null
+    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = $opIssued } | Out-Null
     Call POST '/api/v1/auth/change-password' `
-        @{ currentPassword = 'Smk-Operator-2026!'; newPassword = 'Smk-Work-2026!' } | Out-Null
+        @{ currentPassword = $opIssued; newPassword = $opWork } | Out-Null
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = 'Smk-Work-2026!' } | Out-Null
+    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = $opWork } | Out-Null
 
     # ⛔ Без гранта перелік порожній для всіх, включно з власником усіх прав
     # (`A7-22`). Оператор має `Security.ManageRoles` і видає грант своїй ролі.
@@ -475,7 +513,7 @@ try {
     # ⚠ Грант прокручує штамп безпеки носіям ролі (`A7-23`) — сеанс треба
     # перевидати, як це зробить браузер, отримавши 401.
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = 'Smk-Work-2026!' } | Out-Null
+    Call POST '/api/v1/login/local' @{ userName = $operatorName; password = $opWork } | Out-Null
 
     Step 'проєкт видно у переліку'
     $projects = Call GET '/api/v1/projects'
@@ -689,6 +727,17 @@ try {
     Write-Host 'Наскрізний сценарій пройдено.' -ForegroundColor Green
 }
 finally {
+    # Тимчасовий акаунт `-WindowsAdmin` вимикається штатним блокуванням (best-effort, поки API ще живе).
+    if ($WindowsAdmin -and $operatorUserId -and $adminSession -and $api -and -not $api.HasExited) {
+        try {
+            Invoke-WebRequest -Uri "$base/api/v1/users/$operatorUserId/lock" -Method POST -WebSession $adminSession `
+                -UseBasicParsing -TimeoutSec 60 -ContentType 'application/json; charset=utf-8' `
+                -Body ([System.Text.Encoding]::UTF8.GetBytes('{"reason":"smoke temp account finished"}')) | Out-Null
+            Write-Host "      тимчасовий акаунт $operatorName заблоковано"
+        }
+        catch { Write-Warning "акаунт $operatorName НЕ заблоковано (id $operatorUserId): заблокуй вручну" }
+    }
+
     if ($api -and -not $api.HasExited) {
         # ⚠ Дерево процесів (.NET Core): інакше `Ecr.Api` під `dotnet run`
         # переживає сценарій. У Windows PowerShell 5.1 такого перевантаження немає.

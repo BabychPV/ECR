@@ -279,6 +279,7 @@ export function PeriodPolicyManager({
         onClose={() => setOpened(false)}
         title={t('periods.managePolicies')}
         size="xl"
+        classNames={{ content: 'ecr-policy-modal-content', body: 'ecr-policy-modal-body' }}
       >
         {/* ✎ policy-calendar: «New policy» — поза `AsyncBoundary`, як і раніше форма створення: її стан (заблокована на
             невдалому переліку, `Q-254`) мусить бути досяжним і тоді, коли перелік не прочитався. */}

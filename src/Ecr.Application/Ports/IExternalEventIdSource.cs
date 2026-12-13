@@ -50,4 +50,15 @@ public interface IExternalEventIdSource
     /// <param name="queryKey">Ключ налаштувань.</param>
     /// <param name="ct">Скасування.</param>
     public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: відбиток перевизначеного запиту (<see cref="HasQueryOverrideAsync"/>) для підпису конфігурації
+    /// синку — зміна тексту перевизначення змінює відбиток, і синк перечитує діапазон повністю. <c>null</c> — не перевизначено.
+    /// Типово — сама ознака перевизначення (адаптер, що знає текст, віддає його хеш; сам текст порт не покидає).
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="queryKey">Ключ налаштувань.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<string?> QueryOverrideStampAsync(int dataSourceId, string queryKey, CancellationToken ct)
+        => await HasQueryOverrideAsync(dataSourceId, queryKey, ct).ConfigureAwait(false) ? "set" : null;
 }

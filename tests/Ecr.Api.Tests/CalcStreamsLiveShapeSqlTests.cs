@@ -288,6 +288,29 @@ public sealed partial class CalcStreamsLiveShapeSqlTests(SqlServerFixture sql)
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: усі вісім запитів каталогу робочої форми аналізатор визнає ділимими — синк читає їх помісячно
+    /// (інакше два-три прив'язані роки впираються в стелю рядків). Паритет помісячного читання з legacy — тест вище.
+    /// </summary>
+    /// <remarks>Мутація: аналізатор відхиляє дужки з OR чи псевдонім ID — червоніє відповідний потік із причиною.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-1")]
+    public async Task Запити_каталогу_робочої_форми_ділимі_помісячно()
+    {
+        using var catalog = System.Text.Json.JsonDocument.Parse(
+            await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tests", "Ecr.Api.Tests", "CalcStreams", "live-shape-streams.json")));
+        var streams = catalog.RootElement.GetProperty("streams").EnumerateArray().ToList();
+
+        Assert.Equal(8, streams.Count);
+        Assert.All(streams, stream =>
+        {
+            Assert.True(
+                SyncQueryBounds.IsMonthSplittable(stream.GetProperty("query").GetString(), stream.GetProperty("rangeColumn").GetString()),
+                stream.GetProperty("code").GetString());
+        });
+    }
+
     private async Task<Dictionary<string, (string Action, string Message)>> ApplyCatalogAsync(Fixture f)
     {
         var catalog = (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tests", "Ecr.Api.Tests", "CalcStreams", "live-shape-streams.json")))

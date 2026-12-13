@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalcSubject } from '@/features/calcSubjects/api';
 import type { SourceEntityStatus } from '@/api/types';
-import { connectionGroups, writesTo } from '../ConnectionCards';
+import { connectionGroups, isDraftEntity, writesTo } from '../ConnectionCards';
 import type { DataSource } from '../dataSourceApi';
 
 /** integ-pi-wizard-6, екран 1: колонка «Writes to» і групування сутностей за з'єднаннями. */
@@ -39,5 +39,19 @@ describe('connectionGroups', () => {
 
   it('з’єднання без сутностей лишається карткою (у ній — «+ Add PI data»)', () => {
     expect(connectionGroups([connection], [])).toHaveLength(1);
+  });
+});
+
+describe('isDraftEntity', () => {
+  const none = { kind: 'None' as const, label: '', detail: null };
+
+  it('сутність без розкладу, без читань і без призначення — чернетка', () => {
+    expect(isDraftEntity({ lastRun: null }, none, undefined)).toBe(true);
+  });
+
+  it('є розклад, читання чи призначення — не чернетка', () => {
+    expect(isDraftEntity({ lastRun: null }, none, { id: 1 } as never)).toBe(false);
+    expect(isDraftEntity({ lastRun: { status: 'Success' } as never }, none, undefined)).toBe(false);
+    expect(isDraftEntity({ lastRun: null }, { kind: 'Registry', label: 'x', detail: null }, undefined)).toBe(false);
   });
 });

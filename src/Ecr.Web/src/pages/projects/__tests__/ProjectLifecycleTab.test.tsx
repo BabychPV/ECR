@@ -303,3 +303,27 @@ describe('ProjectLifecycleTab: дії з видимими причинами (c2
     Slow,
   );
 });
+
+describe('ProjectLifecycleTab: права після клону', () => {
+  it(
+    'fx-activate-after-clone: після клону профіль /me перечитується — грант на новий проєкт з’являється (staleTime 30 с його не ховає)',
+    async () => {
+      const state = respond('Active', { periods: [period(1, 'Closed')] });
+      const fetchMock = vi.mocked(fetch);
+      const meCalls = (): number => fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/v1/me')).length;
+      const user = userEvent.setup();
+      show(new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }));
+
+      await user.click(await screen.findByRole('button', { name: '⟦projects.lifecycle.clone⟧' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByRole('textbox'), 'CLONE1');
+      const before = meCalls();
+      await user.click(within(dialog).getByRole('button', { name: '⟦periods.clone⟧' }));
+
+      await waitFor(() => expect(state.posts).toContain('/api/v1/projects/7/clone'));
+      // ⛔ Мутація «clone.onSuccess без invalidate(me)» лишає 0 нових запитів /me: новий проєкт без гранта → Activate вимкнена.
+      await waitFor(() => expect(meCalls()).toBeGreaterThan(before));
+    },
+    Slow,
+  );
+});

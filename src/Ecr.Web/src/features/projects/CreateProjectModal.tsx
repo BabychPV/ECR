@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Group, Modal, MultiSelect, NumberInput, Select, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MeQueryKey } from '@/shared/session/useSession';
 import { apiFetch } from '@/api/client';
 import { templatesListQuery } from '@/features/templates/templateQueries';
 import { versionsOfTemplatesQuery } from '@/features/templates/versionsOfTemplates';
@@ -327,6 +328,8 @@ export function CreateProjectModal({
       versionTouched.current = false;
       setPolicyId(null);
       setCustomPeriodCount(null);
+      // ⚠ fx-activate-after-clone: грант на новий проєкт — лише з /me (staleTime 30 с).
+      await queryClient.invalidateQueries({ queryKey: MeQueryKey });
       onClose();
       await onCreated(result.projectId);
     },
