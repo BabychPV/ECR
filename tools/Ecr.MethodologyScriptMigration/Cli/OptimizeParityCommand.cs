@@ -60,7 +60,7 @@ public static class OptimizeParityCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        string? connection = null, outPath = null, methodology = null, textsOut = null;
+        string? connection = null, outPath = null, methodology = null, textsOut = null, candidates = null;
         var cases = new List<string>();
         var fuzz = 1000;
         var seed = 20261208;
@@ -75,6 +75,9 @@ public static class OptimizeParityCommand
                 case "--methodology" when i + 1 < args.Length: methodology = args[++i]; break;
                 case "--cases" when i + 1 < args.Length: cases.Add(args[++i]); break;
                 case "--texts-out" when i + 1 < args.Length: textsOut = args[++i]; break;
+                // ✎ integ-ms-builders-script: текст-кандидат (<тека>/<Код>/<Версія>.ecrs) замість виводу оптимізатора — той самий
+                // доказ «текст бази = кандидат» (напр. текст збирача з entry() замість Id записів проти live-тексту на копії).
+                case "--candidate" when i + 1 < args.Length: candidates = args[++i]; break;
                 case "--fuzz" when i + 1 < args.Length: fuzz = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--seed" when i + 1 < args.Length: seed = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--all-versions": allVersions = true; break;
@@ -89,7 +92,7 @@ public static class OptimizeParityCommand
         {
             await error.WriteLineAsync(
                 "optimize-parity потребує: --connection <копія> --out <report.json> [--methodology <код>] [--fuzz 1000] [--seed n] "
-                + "[--cases ref-cases.json]… [--all-versions] [--texts-out <тека>] [--mutate WhereFactorDropsValue|ConstInlineAltersNumber|RepeatedExpressionIgnoresBranches]")
+                + "[--cases ref-cases.json]… [--all-versions] [--texts-out <тека>] [--candidate <тека>] [--mutate WhereFactorDropsValue|ConstInlineAltersNumber|RepeatedExpressionIgnoresBranches]")
                 .ConfigureAwait(false);
             return MigrationCli.UsageOrEnvironment;
         }
@@ -122,6 +125,30 @@ public static class OptimizeParityCommand
             ct.ThrowIfCancellationRequested();
             var optimized = ScriptOptimizer.Optimize(v.Text, OptimizeCommand.OptionsFor(v, mutation));
             var rules = optimized.Rewrites.GroupBy(r => r.Rule).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            if (candidates is not null)
+            {
+                var candidatePath = ScriptFiles.PathOf(candidates, v.Code, v.Version);
+                if (!File.Exists(candidatePath))
+                {
+                    continue;
+                }
+
+                var candidateText = (await File.ReadAllTextAsync(candidatePath, ct).ConfigureAwait(false)).Replace("\r\n", "\n", StringComparison.Ordinal);
+                var candidateResult = await CompareAsync(provider, meta, v, candidateText, new Dictionary<string, int>(StringComparer.Ordinal) { ["candidate"] = 1 },
+                    referenceCases, fuzz, seed, ct).ConfigureAwait(false);
+                mismatchTotal += candidateResult.Mismatches;
+                results.Add(candidateResult);
+                await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
+                    $"{v.Code,-18} {v.Version,-8} {candidateResult.Status,-12} candidate: rows real {candidateResult.RealRows} cases {candidateResult.CaseRows} fuzz {candidateResult.FuzzRows} values {candidateResult.ValuesCompared} mism {candidateResult.Mismatches}"))
+                    .ConfigureAwait(false);
+                foreach (var s in candidateResult.Samples.Take(5))
+                {
+                    await output.WriteLineAsync("    " + s).ConfigureAwait(false);
+                }
+
+                continue;
+            }
+
             if (textsOut is not null)
             {
                 await File.WriteAllTextAsync(ScriptFiles.PathOf(textsOut, v.Code, v.Version).EnsureDirectory(), optimized.Text, new UTF8Encoding(false), ct)

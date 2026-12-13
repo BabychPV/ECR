@@ -1636,9 +1636,11 @@ function ColId([string]$shortTable, [string]$col) {
 }
 
 # ==================== Methodologies ====================
+# ✎ integ-ms-builders-script (огляд L HIGH-1): ECW_C07_07_01 (T5_08, HCL) і ECW_C07_16 (T5_22) — тексти з live (Script,
+# Id записів -> entry()), опубліковані й прив'язані так само, як решта.
 $AF_TABLE = @{ ECW_C05_01 = 'T3_00'; ECW_C05_02 = 'T3_00'; ECW_C05_03 = 'T3_00'; ECW_C05_04 = 'T3_00'; ECW_C05_05 = 'T3_00'; ECW_C06_01 = 'T4_01'
-    ECW_C07_07 = 'T5_08'; ECW_C07_08 = 'T5_09'; ECW_C07_21 = 'T5_27' }
-$PublishList = @('ECW_C05_01', 'ECW_C05_02', 'ECW_C05_03', 'ECW_C05_04', 'ECW_C05_05', 'ECW_C06_01', 'ECW_C07_07', 'ECW_C07_08', 'ECW_C07_21')
+    ECW_C07_07 = 'T5_08'; ECW_C07_07_01 = 'T5_08'; ECW_C07_08 = 'T5_09'; ECW_C07_16 = 'T5_22'; ECW_C07_21 = 'T5_27' }
+$PublishList = @('ECW_C05_01', 'ECW_C05_02', 'ECW_C05_03', 'ECW_C05_04', 'ECW_C05_05', 'ECW_C06_01', 'ECW_C07_07', 'ECW_C07_07_01', 'ECW_C07_08', 'ECW_C07_16', 'ECW_C07_21')
 
 function Stage-Methodologies {
     Log '== Methodologies =='
@@ -1700,6 +1702,13 @@ function Stage-Methodologies {
         ECW_C07_08 = @{ case = 'OT021'; tol = '0.000000001'; inp = @{ Land_Measure_QuantFuel = 897.045; Land_ERG_Vsl = 45; Land_ERG_DurationAVGdischarge = 3600; Winter = 0
                 Land_TypePetrStation = 'Ground level tank - Наземный резервуар'; Land_TypePumpedLiquid = @{ reg = 'LAND_OTHER_PETROLSTATION'; name = $pl.Diesel } }
             exp = @{ ECW_EC_tons_333 = 0.0001566508652414; ECW_EC_gsec_333 = 0.00007875; ECW_EC_tons_2754 = 0.0557900867209655; ECW_EC_gsec_2754 = 0.02804625 } }
+        # HCL 36.6 %: k7 0.366, k4 0.1, k12 0.7 (рядок A07 tools/land-test-doc); очікування пораховано вручну за текстом.
+        ECW_C07_07_01 = @{ case = 'HCL36'; tol = '0.000000001'; inp = @{ Land_ERG_ExpFactor = 0.7; Land_ERG_MaximumVolume = 5; Land_Measure_OperTime = 600
+                Land_TypeStorMaterial = @{ reg = 'LAND_OTHER_TANKFARM'; name = 'code:HYDROGENCHLORIDE366' } }
+            exp = @{ ECW_EC_gsec_316_HCL15 = 0.000744079207920792; ECW_EC_gsec_316_HCL36 = 0.0000744079207920792; ECW_EC_tons_316_HCL15 = 0.00158983154314721; ECW_EC_tons_316_HCL36 = 0.000158983154314721 } }
+        # Літо (червень): k4 173.6775, k2 24, k3 3600, k1 1e6 (рядок A10 tools/land-test-doc).
+        ECW_C07_16 = @{ case = 'SUMMER'; tol = '0.000000001'; inp = @{ CalculationMonth = 6; Land_Measure_DurationStorPurWater = 30 }
+            exp = @{ ECW_EC_gsec_2704 = 0.006633515625; ECW_EC_tons_2704 = 0.0171940725; ECW_EC_gsec_2902 = 0.0413087109375; ECW_EC_tons_2902 = 0.10707217875 } }
     }
     if (-not $mid['ECW_C05_01']) {
         if (-not $docId) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }

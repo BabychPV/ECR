@@ -69,7 +69,7 @@ public sealed partial class BuilderScriptManifestTests
                 .Select(f => $"{relative}/{f}: текст поза маніфестом паритету"));
         }
 
-        Assert.True(total >= 10, $"У маніфестах підозріло мало текстів: {total}.");
+        Assert.True(total >= 12, $"У маніфестах підозріло мало текстів: {total}.");
         Assert.True(
             problems.Count == 0,
             "Тексти методологій збирачів не збігаються з маніфестом паритету (новий текст - новий доказ `parity`, "
@@ -95,6 +95,90 @@ public sealed partial class BuilderScriptManifestTests
         Assert.True(offenders.Count == 0, "Формульні дії у шляху збирання методологій:\n" + string.Join("\n", offenders));
         Assert.Contains("/methodologies/package/import", FunctionBody(land, "Stage-Methodologies"), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Огляд L (HIGH-1, MED-1): кожна методологія маніфесту Land з <c>publish = true</c> є в <c>$PublishList</c> і
+    /// <c>$AF_TABLE</c> збирача (інакше на свіжому стенді колонки результатів її таблиці лишаються без джерела, як було з
+    /// ECW_C07_07_01 / ECW_C07_16), а звіт <c>parity-report.json</c> (<c>Test-LandScriptParity.ps1</c>) покриває рівно ці
+    /// тексти з тими самими SHA, без розбіжностей. Мутації: прибрати ECW_C07_16 з <c>$PublishList</c> — червоне; змінити
+    /// текст без нового звіту — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "P-1124-1")]
+    public void Кожна_опублікована_методологія_маніфесту_Land_є_у_списку_збирача_і_у_звіті_паритету()
+    {
+        var dir = Path.Combine(SolutionRoot(), "docs", "delivery", "reference-data", "land-template", "script");
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "parity-verified.json")));
+        var published = manifest.RootElement.GetProperty("methodologies").EnumerateArray()
+            .Where(i => i.GetProperty("publish").GetBoolean())
+            .ToDictionary(i => i.GetProperty("code").GetString()!, i => i.GetProperty("sha256").GetString()!.ToLowerInvariant(), StringComparer.Ordinal);
+        var land = File.ReadAllText(Path.Combine(SolutionRoot(), "tools", "land", "Build-LandTemplate.ps1"));
+        var publishList = Regex.Match(land, @"(?m)^\$PublishList = @\(([^)]*)\)");
+        var tables = Regex.Match(land, @"(?ms)^\$AF_TABLE = @\{(.*?)\}");
+        Assert.True(publishList.Success && tables.Success, "Немає $PublishList / $AF_TABLE у Build-LandTemplate.ps1.");
+        var listed = Regex.Matches(publishList.Groups[1].Value, @"'(\w+)'").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var mapped = Regex.Matches(tables.Groups[1].Value, @"(\w+) = 'T\w+'").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+
+        var problems = new List<string>();
+        problems.AddRange(published.Keys.Where(c => !listed.Contains(c)).Select(c => $"{c}: publish = true, але немає в $PublishList"));
+        problems.AddRange(listed.Where(c => !published.ContainsKey(c)).Select(c => $"{c}: є в $PublishList, але немає тексту з publish = true"));
+        problems.AddRange(published.Keys.Where(c => !mapped.Contains(c)).Select(c => $"{c}: немає таблиці в $AF_TABLE"));
+
+        using var report = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "parity-report.json")));
+        var proven = report.RootElement.GetProperty("methodologies").EnumerateArray().ToDictionary(
+            i => i.GetProperty("code").GetString()!, i => i, StringComparer.Ordinal);
+        foreach (var (code, sha) in published)
+        {
+            if (!proven.TryGetValue(code, out var entry))
+            {
+                problems.Add($"{code}: немає у parity-report.json");
+                continue;
+            }
+
+            if (!string.Equals(entry.GetProperty("scriptSha256").GetString(), sha, StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add($"{code}: звіт паритету для іншого тексту (SHA) — перезапустіть Test-LandScriptParity.ps1");
+            }
+
+            if (entry.GetProperty("mismatches").GetInt32() != 0 || entry.GetProperty("values").GetInt32() == 0)
+            {
+                problems.Add($"{code}: у звіті паритету розбіжності або 0 порівняних значень");
+            }
+        }
+
+        Assert.True(problems.Count == 0, "Маніфест Land, список збирача і звіт паритету розійшлися:\n" + string.Join("\n", problems));
+    }
+
+    /// <summary>
+    /// Огляд L (HIGH-1): тексти збирача не порівнюють колонку-довідник із числовим Id запису (Id різні на кожному стенді;
+    /// live-текст C07_07_01 мав <c>key(row.Land_TypeStorMaterial) == 55</c>) — лише <c>entry("РЕЄСТР", "КОД")</c>.
+    /// Мутація: повернути <c>== 55</c> у ECW_C07_07_01-V1.ecrs — червоне (разом із SHA).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "P-1124-1")]
+    public void Тексти_збирача_не_порівнюють_довідник_з_числовим_Id_запису()
+    {
+        var offenders = new List<string>();
+        foreach (var relative in ManifestDirs)
+        {
+            var dir = Path.Combine(SolutionRoot(), relative.Replace('/', Path.DirectorySeparatorChar));
+            foreach (var file in Directory.GetFiles(dir, "*.ecrs"))
+            {
+                offenders.AddRange(File.ReadAllLines(file)
+                    .Where(l => HardEntryId().IsMatch(l))
+                    .Select(l => $"{Path.GetFileName(file)}: {l.Trim()}"));
+            }
+        }
+
+        Assert.True(offenders.Count == 0, "Числовий Id запису довідника в тексті збирача (замініть на entry(...)):\n" + string.Join("\n", offenders));
+    }
+
+    [GeneratedRegex(@"key\(row\.\w+\??\)\s*(==|!=)\s*\d|row\.Land_Type\w*\??\s*(==|!=)\s*\d", RegexOptions.CultureInvariant)]
+    private static partial Regex HardEntryId();
 
     private static string FunctionBody(string text, string name)
     {

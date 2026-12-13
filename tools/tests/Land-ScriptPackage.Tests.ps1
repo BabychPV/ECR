@@ -60,7 +60,7 @@ Describe 'LandScriptPackage.Lib' {
         . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
         $land = Read-LandScriptManifest -Dir (Join-Path $root 'docs/delivery/reference-data/land-template/script')
-        if (@($land | Where-Object { $_.Publish }).Count -ne 9) { throw "Land: опублікованих текстів $(@($land | Where-Object { $_.Publish }).Count), очікувалось 9" }
+        if (@($land | Where-Object { $_.Publish }).Count -ne 11) { throw "Land: опублікованих текстів $(@($land | Where-Object { $_.Publish }).Count), очікувалось 11" }
         if (@($land)[0].Kind -ne 'Library') { throw 'Land: бібліотека Common має йти першою' }
     }
 }
