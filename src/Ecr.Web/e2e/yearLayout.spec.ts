@@ -138,6 +138,12 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
     }),
     'проєкт',
   );
+  // ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів) — «year grace» політики на нього не
+  // діє; широке вікно для минулого року задає дія «вікно проєкту».
+  await ok(
+    await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }),
+    'вікно проєкту',
+  );
   await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація');
 
   const structure = await ok<{ layout: string; sheets: { id: number; code: string }[] }>(await request.get(`${base}/structure`), 'структура');

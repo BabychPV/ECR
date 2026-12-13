@@ -92,6 +92,17 @@ public interface ICalcSubjectStore
     public IDisposable ShareRegistryTokens() => NoScope.Instance;
 
     /// <summary>
+    /// ✎ fx-low-followups-1312: чи читає суб'єкт (методології й правила потоку, ребра <c>cfg.RegistryUse</c> і <c>REG*</c> скриптів)
+    /// хоч один із довідників. Типово — так (невідомо → не пропускати); реалізація в базі міряє справді.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="registryIds">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — читає хоч один.</returns>
+    public Task<bool> ReadsAnyRegistryAsync(int subjectId, IReadOnlyCollection<int> registryIds, CancellationToken ct)
+        => Task.FromResult(true);
+
+    /// <summary>
     /// ✎ огляд #1111 №1: остання зміна входів, які читає прогін кожного періоду (записи довідників, чинні в місяці, — момент
     /// системної історії; документи-джерела року — момент останньої правки), UTC. Для періодів зі штампом старого формату: зміна
     /// пізніша за прогін — період застарів, а не «вихідна точка».
@@ -101,6 +112,21 @@ public interface ICalcSubjectStore
     /// <param name="ct">Скасування.</param>
     /// <returns>Період → момент; періоду без відомого моменту в словнику немає.</returns>
     public Task<IReadOnlyDictionary<int, DateTime>> LastInputChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (AC-2): періоди, чиї актуальні результати пораховано ЗАМІЩЕНОЮ версією методології — виведеною з
+    /// обігу (<c>Deprecated</c>), коли від тієї самої дати вже опубліковано нову (нова версія замість старої тексту). Такий
+    /// період застарів, хоч входи (штамп) не змінилися.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKeys">Періоди РРРРММ.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>
+    /// Періоди на заміщених версіях і позначка поточного набору версій; немає таких версій у методологій суб'єкта — порожньо без
+    /// читання результатів.
+    /// </returns>
+    public Task<CalcSubjectSupersededPeriods> PeriodsOnSupersededVersionsAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
@@ -133,6 +159,15 @@ public interface ICalcSubjectStore
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Скасування.</param>
     public Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (MED-1): позначка версій (<see cref="CalcSubjectSupersededPeriods.VersionMark"/>) НАЙНОВІШОГО
+    /// прогону суб'єкта × періоду, якщо той прогін упав; інакше (чи прогін до позначок) <c>null</c>.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<int?> FailedAttemptVersionMarkAsync(int subjectId, int periodKey, CancellationToken ct);
 
     /// <summary>
     /// ✎ integ-flert-ui: рядки експорту результатів розрахунків-суб'єктів за період з <c>rpt.v_FlaringResults</c> (той самий
@@ -612,3 +647,12 @@ public sealed record CalcSubjectEvaluation(
 /// <param name="Reason">Причина: умова <c>reject when</c> або причина <c>registry as of</c>.</param>
 /// <param name="RowNumber">✎ AC-7: номер рядка в результаті запиту джерела, з 1; 0 — невідомо.</param>
 public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0);
+
+/// <summary>✎ fx-flert-fg-new-version (AC-2, MED-1): періоди на заміщених версіях і позначка набору версій суб'єкта.</summary>
+/// <param name="Periods">Відкриті й погоджені періоди, чиї актуальні результати — на заміщеній версії.</param>
+/// <param name="VersionMark">Найбільший Id опублікованої версії методологій суб'єкта: нова версія — нова позначка.</param>
+public sealed record CalcSubjectSupersededPeriods(IReadOnlySet<int> Periods, int VersionMark)
+{
+    /// <summary>Немає заміщених версій.</summary>
+    public static CalcSubjectSupersededPeriods None { get; } = new(new HashSet<int>(), 0);
+}

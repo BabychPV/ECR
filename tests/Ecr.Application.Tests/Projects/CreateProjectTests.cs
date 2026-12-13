@@ -77,9 +77,8 @@ public sealed class CreateProjectTests
         _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
 
-        // ⛔ T6/#37: обробник тепер ЗАВАНТАЖУЄ політику (щоб узяти
-        // `YearGraceOffsetDays`), а не лише перевіряє, що ідентифікатор
-        // додатний. Без цього стаба кожен тест, що доходить до
+        // ⛔ T6/#37: обробник ЗАВАНТАЖУЄ політику, а не лише перевіряє, що
+        // ідентифікатор додатний. Без цього стаба кожен тест, що доходить до
         // `new Project(...)`, падав би `NullReferenceException`.
         _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
             .Returns(new PeriodPolicy(EcrCode.Create("STD"), 0, 15, 45, yearGraceOffsetDays: 45));
@@ -193,31 +192,12 @@ public sealed class CreateProjectTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-1.8")]
-    public async Task Річний_грейс_береться_з_обраної_політики_а_не_з_45_T6_37()
+    public async Task Новий_проєкт_успадковує_системне_вікно_хоч_яке_число_в_політиці()
     {
-        // ⛔ T6/#37: дві політики з різним `YearGraceOffsetDays` мають давати проєктам РІЗНИЙ результат.
-        // ✎ project-window (FIX 12.12): доки клієнт показує «Year grace» політики, число політики, відмінне від
-        // системного типового, стає ВЛАСНИМ зміщенням проєкту — чинне 90, джерело «проєкт».
+        // ✎ project-window (рішення 13.12): «Year grace» політики на вікно нового проєкту не впливає — власне число
+        // лишається NULL, чинне — системне типове, джерело «система». Мутація: брати число політики — червоне (90).
         _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
             .Returns(new PeriodPolicy(EcrCode.Create("LONG"), 0, 15, 60, yearGraceOffsetDays: 90));
-
-        var project = await CreatedProjectAsync();
-
-        Assert.Equal(90, project.WindowOffsetDays);
-        var window = ProjectWindowResolver.Instance.Resolve(ProjectWindowFacts.Of(project), 45);
-        Assert.Equal(90, window.OffsetDays);
-        Assert.Equal(ProjectWindowSource.Project, window.Source);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait("Requirement", "ФВ-1.8")]
-    public async Task Політика_з_числом_системного_типового_дає_проєкт_як_у_системі()
-    {
-        // ✎ project-window (FIX 12.12): 45 політики при типовому 45 — NULL, проєкт іде за системним налаштуванням.
-        // Мутація: завжди зберігати число політики власним — червоне.
-        _periods.GetPolicyAsync(PolicyId, Arg.Any<CancellationToken>())
-            .Returns(new PeriodPolicy(EcrCode.Create("STD"), 0, 15, 45, yearGraceOffsetDays: 45));
 
         var project = await CreatedProjectAsync();
 

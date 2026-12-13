@@ -917,8 +917,8 @@ public sealed class RegistrySyncJob(
             .ConfigureAwait(false);
         if (rows is not null)
         {
-            var fromRows = RegistrySyncRows.Snapshot(
-                rows.Rows.Select(r => (r, (string?)null)),
+            var fromRows = RegistrySyncRows.SnapshotOfViewRows(
+                rows.Rows,
                 rows.IsComplete && (rows.Rows.Count > 0 || !hasLinks),
                 entity.KeyAttribute);
             return new Snapshot(

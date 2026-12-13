@@ -9549,6 +9549,12 @@ export interface paths {
          *     `GET /jobs/{jobId}` і `calc-status`.
          * @description Не дочекався — відповідь із поточним станом задачі (`Queued`/`Running`), клієнт питає знову. Задачі немає —
          *     `404`, як і `GET /jobs/{jobId}`.
+         *
+         *     ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): те, що сторінка перечитувала ОКРЕМИМИ запитами по кінцю задачі
+         *     (зрізи, проблеми розрахунку, стан таблиць), — у цій самій відповіді, прочитане ПІСЛЯ кінця задачі тими самими
+         *     обробниками (ті самі права: таблиці, якої людина не бачить, у відповіді просто немає). Лише коли задача завершилась і
+         *     щось записала (`writtenCount` ≠ 0 або невідомо): нічого не записано — клієнт нічого й не перечитує. Читання без
+         *     побічних дій — тому лишається `GET`.
          */
         get: {
             parameters: {
@@ -9557,6 +9563,19 @@ export interface paths {
                     periodKey?: number;
                     /** @description Скільки чекати кінця (0..20000); 0 — відповісти одразу. */
                     waitMs?: number;
+                    /**
+                     * @description ✎ fx-cell-commit-3-requests: екземпляри таблиць, чиї зрізи сітка перечитала б по кінцю задачі (≤ int DocumentAfterSaveController.MaxSettleTables,
+                     *     решта відкидається) — тоді вони в IReadOnlyList&lt;CompactTableSliceDto&gt;? JobSettleResponse.Slices (компактна форма, як `GET …/tables/{id}/compact`).
+                     */
+                    tables?: number[];
+                    /** @description Віддати й проблеми розрахунку (як `GET …/calculation-issues` з sheetCopyId і year). */
+                    issues?: boolean;
+                    /** @description Копія аркуша для issues; `null` — оригінал. */
+                    sheetCopyId?: number;
+                    /** @description Проблеми всіх місяців року (документ «рік»), як `calculation-issues?year=true`. */
+                    year?: boolean;
+                    /** @description Віддати й стан таблиць за період (як `GET …/tables/status`). */
+                    tableStatus?: boolean;
                 };
                 header?: never;
                 path: {
@@ -44734,8 +44753,16 @@ export interface components {
         JobSettleResponse: {
             /** @description Стан розрахунку документа за період — той самий, що `calc-status`, прочитаний після задачі. */
             calcStatus: components["schemas"]["DocumentCalcStatusDto"];
+            calculationIssues?: null | components["schemas"]["CalculationIssuesDto"];
             /** @description Стан задачі — той самий, що `GET /jobs/{jobId}`. */
             job: components["schemas"]["JobStatus"];
+            /**
+             * @description ✎ fx-cell-commit-3-requests: зрізи названих у запиті таблиць (`tables`), прочитані після кінця задачі, — лише коли вона
+             *     завершилась і щось записала; інакше `null`. Таблиці, якої людина не бачить, тут немає.
+             */
+            slices?: null | components["schemas"]["CompactTableSliceDto"][];
+            /** @description Стан таблиць за період (запит `tableStatus=true`) після кінця задачі; інакше `null`. */
+            tableStatus?: null | components["schemas"]["TableStatusDto"][];
         };
         /** @description Статистика продуктивності фонових задач за вікно часу (екран «Jobs», вкладка «Statistics»). */
         JobStatistics: {

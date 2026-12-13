@@ -887,6 +887,8 @@ public sealed class ConsistencyCheckJob(
     /// прогін того самого документа або прогін усього проєкту) і стартований раніше за
     /// <c>SupersededPurgeOptions.FailedRunGrace</c> до межі. Новіший за актуальний <c>Failed</c> прибирання свідомо
     /// лишає — і знахідкою він не є.
+    /// ✎ fx-calc-issues-purge AC-1: вісь власника — і <c>CalcSubjectId</c> (прогін суб'єкта без проєкту): порівняння EF з
+    /// C#-семантикою NULL інакше зводило прогони РІЗНИХ суб'єктів (у обох <c>ProjectId</c> NULL).
     /// </remarks>
     private IQueryable<long> SettledNonCurrentRuns(DateTime cutoff)
     {
@@ -898,12 +900,14 @@ public sealed class ConsistencyCheckJob(
                           && db.CalculationRuns.Any(current =>
                               current.Status == CalculationRun.CurrentStatus
                               && current.ProjectId == run.ProjectId
+                              && current.CalcSubjectId == run.CalcSubjectId
                               && current.Id > run.Id
                               && current.PeriodKey == run.PeriodKey
                               && (current.DocumentId == run.DocumentId || current.DocumentId == null))))
                      && (run.FinishedAt ?? run.StartedAt) < cutoff
                      && !db.CalculationRuns.Any(newer =>
                          newer.ProjectId == run.ProjectId
+                         && newer.CalcSubjectId == run.CalcSubjectId
                          && newer.PeriodKey == run.PeriodKey
                          && newer.Id > run.Id
                          && newer.FinishedAt != null

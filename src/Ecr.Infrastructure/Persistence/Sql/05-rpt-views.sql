@@ -3266,6 +3266,29 @@ SELECT i.Id AS IssueId, d.ProjectId, pr.Code AS ProjectCode, i.DocumentId, d.Bus
   JOIN cfg.TableDef          AS td  ON td.Id = i.TableDefId
   LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId;
 GO
+-- ✎ fx-calc-issues-purge AC-3 (review L #1102): problems of calculations WITHOUT a document (calc subjects, e.g. rows the
+-- methodology script rejected). rpt.v_CalculationIssue joins doc.Document and cfg.TableDef, so these rows (DocumentId and
+-- TableDefId NULL, owner CalcSubjectId, cause in Reason) never appear there — here they do, like rpt.v_FlaringResults next
+-- to rpt.v_CalculationResult. Rows of the subject's CURRENT run of the period, and of a Failed run NEWER than it (the last
+-- attempt, e.g. every row rejected: the period keeps its previous numbers, the cause is here). RunStatus says which.
+-- A subject belongs to no project (ProjectId/Code NULL). Columns are only appended at the end (D-53).
+CREATE OR ALTER VIEW rpt.v_CalcSubjectIssue
+AS
+SELECT i.Id AS IssueId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
+       i.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, i.PeriodKey, i.RowKey, i.RowNumber, i.Kind,
+       i.Reason, i.MethodologyId, m.Code AS MethodologyCode, i.ErrorCode, i.StepCode, i.DetectedAt,
+       i.CalculationRunId, run.Status AS RunStatus
+  FROM calc.CalculationIssue AS i
+  JOIN calc.CalculationRun   AS run ON run.Id = i.CalculationRunId AND run.CalcSubjectId = i.CalcSubjectId
+  JOIN calc.CalcSubject      AS s   ON s.Id = i.CalcSubjectId
+  LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId
+ WHERE i.CalcSubjectId IS NOT NULL
+   AND (run.Status = N'Current'
+        OR (run.Status = N'Failed'
+            AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
+                             WHERE nx.CalcSubjectId = run.CalcSubjectId AND nx.PeriodKey = run.PeriodKey
+                               AND nx.Id > run.Id AND nx.Status IN (N'Current', N'Failed'))));
+GO
 -- ✎ R3 row-active-condition F2 (AC-9, human 29.11 Q2): «Calculation status» of each row of the current run, from what the
 -- run stored (calc.CalculationRowStatus) — the same source as the row inspector and the results export. Inactive rows are
 -- kept (status «Not calculated — …»); a row no methodology selects (no rule) is not here (rpt.v_CalculationIssue).
