@@ -197,6 +197,23 @@ function Set-Hse400Bindings {
     return $true
 }
 
+function Disable-Hse400DraftBindings {
+    <# ✎ огляд L LOW-1: відкат прив'язок, увімкнених перед публікацією Script-чернетки (-BeforeScriptPublish), якщо публікація
+       впала. Лише коли опублікованої версії немає (свіжий стенд): інакше прив'язки належать опублікованій версії і лишаються.
+       Активна прив'язка до неопублікованої версії валить перерахунок документів шаблону. Повертає кількість вимкнених. #>
+    param([Parameter(Mandatory)]$MethodologyId, [Parameter(Mandatory)]$VersionId)
+    if (@(Get-Hse400MethodologyVersions $MethodologyId | Where-Object { [string]$_.status -eq 'Published' }).Count) { return 0 }
+    $anchors = Get-Hse400AnchorColumnIds -Structure (Get-Hse400Structure $VersionId) -Model $model
+    $off = 0
+    foreach ($b in $plan.Bindings) {
+        if (-not $anchors.ContainsKey($b.Table)) { continue }
+        $r = Invoke-Hse400 -Method PUT -Path ("/api/v1/methodologies/{0}/bindings/{1}/{2}" -f $MethodologyId, $anchors[$b.Table], $b.OutputCode) -Body (New-Hse400BindingBody -Active $false)
+        if (@(200, 201, 204) -contains $r.Status) { $off++ }
+    }
+    Write-Hse400Log ("Прив'язки {0} вимкнено після невдалої публікації: {1} з {2}." -f $plan.Namespace, $off, $plan.Bindings.Count)
+    return $off
+}
+
 function Write-Hse400GoldenInputs {
     <# Пише ввід золотих тестів у золотий документ (повтор - ті самі значення поверх наявних рядків). #>
     param([Parameter(Mandatory)]$Gold, [Parameter(Mandatory)]$Tests)
@@ -384,7 +401,8 @@ if ($Stage -in 'Template', 'All') {
             Write-Hse400Log ("Чернетка методології: скрипт {0} (SHA {1}), тестів {2}." -f $plan.Version, $scriptItem.Sha.Substring(0, 12), $plan.Tests.Count)
             if ($plan.Ready) {
                 [void](Set-Hse400Bindings -MethodologyId $mid -VersionId $vid -BeforeScriptPublish)
-                Invoke-Hse400Ok -Method POST -Path ("{0}/publish" -f $base) -Body (New-Hse400MethodologyPublishBody $model) | Out-Null
+                try { Invoke-Hse400Ok -Method POST -Path ("{0}/publish" -f $base) -Body (New-Hse400MethodologyPublishBody $model) | Out-Null }
+                catch { [void](Disable-Hse400DraftBindings -MethodologyId $mid -VersionId $vid); throw }
                 Write-Hse400Log "Версію методології $($plan.Version) опубліковано."
             }
             else {
