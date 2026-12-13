@@ -87,6 +87,9 @@ public sealed class ProjectRolloverHandlers(
     /// <summary>Операція журналу структурних змін: зміна налаштувань переходу року на проєкті.</summary>
     public const string SettingsAuditOperation = "ChangeRollover";
 
+    /// <summary>Тип сутності журналу структурних змін (той самий, що в <see cref="ProjectSuccessorFactory.AuditEntityType"/>).</summary>
+    public const string SettingsAuditEntityType = "Project";
+
     /// <summary>Попередження перед активацією: до проєкту не приєднано жодного шаблону.</summary>
     public const string WarningNoTemplates = "noTemplates";
 
@@ -161,7 +164,7 @@ public sealed class ProjectRolloverHandlers(
                     clock.UtcNow,
                     // ⚠ Нуль, як у зміні вікна: налаштування проєкту, не версії шаблону (B74).
                     TemplateVersionId: 0,
-                    EntityType: ProjectSuccessorFactory.AuditEntityType,
+                    EntityType: SettingsAuditEntityType,
                     EntityId: project.Id,
                     ChangeClass: ChangeClass.Safe,
                     Operation: SettingsAuditOperation,

@@ -352,6 +352,8 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
                 WHERE pf.name = N'pf_ByPeriodKey'
                 GROUP BY pf.function_id
                 """)
+            .OrderBy(v => v)
+            .Take(1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
