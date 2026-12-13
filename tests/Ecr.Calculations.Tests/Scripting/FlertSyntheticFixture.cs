@@ -78,6 +78,8 @@ internal static class FlertSyntheticFixture
             IntFg(catalog, random, first, v2025, hse400, nitrogen: true),
             ContSg(catalog, random, first, v2025, registry),
             ContFg(catalog, random, first, v2025, hse400),
+            ToxSg(catalog, random, first, registry, monthly: false),
+            ToxSg(catalog, random, first, registry, monthly: true),
         };
         return new FlertParityTests.FixtureData(month, parts, hse400, registry.Entries);
     }
@@ -170,6 +172,93 @@ internal static class FlertSyntheticFixture
             ("EC_SO2_tonn", total * density * h2s * so2 / 1000),
             ("EC_CO_tonn", co * total * density / 1000));
     }
+
+    // ─── TOX: термоокислювач, кислі потоки ───────────────────────────────────
+
+    /// <summary>Ex_ToCO2Factor вигаданого каталогу за категорією TO&lt;цифра поїзда&gt;_&lt;режим&gt;.</summary>
+    private static readonly Dictionary<string, double> ToCo2Factor = new(StringComparer.Ordinal)
+    {
+        ["TO1_Normal"] = 2.5, ["TO1_Bypass"] = 2.75, ["TO2_Normal"] = 3, ["TO2_Bypass"] = 3.25,
+    };
+
+    /// <summary>
+    /// TOX_SG (день або місяць): потоки 9301 (звичайний), 9302 («481»: H2S = 100 − решта), 9303 (лише SOR-кейс — рядок EOR
+    /// відхилено), 9999 (немає — відхилено). Склад завжди з SOR-кейсу, FCID_SG — кейс типу рядка (L1).
+    /// </summary>
+    private static FlertParityTests.FixtureSubject ToxSg(FlertCatalog catalog, Random random, DateOnly first, Registry registry, bool monthly)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        (string Stream, int Id)[] streams = [("S1", 9301), ("481X", 9302), ("S3", 9303), ("S9", 9999)];
+        for (var day = 1; day <= (monthly ? 1 : 3); day++)
+        {
+            var date = first.AddDays(day - 1).ToDateTime(TimeOnly.MinValue);
+            foreach (var (train, mode, type) in new[] { ("Train 1", "Normal", "SOR"), ("Train 2", "Bypass", "EOR"), ("Train 2", "Normal", "SOR") })
+            {
+                for (var n = 0; n < streams.Length; n++)
+                {
+                    var (stream, id) = streams[n];
+                    var volume = n == 0 && day == 1 ? 0m : Amount(random, 100, 90000);
+                    var operTime = volume == 0 ? 0m : (monthly ? 600 : 24);
+                    var join = $"{train};{mode};{stream};";
+                    var category = $"TO{train[^1]}_{mode}";
+                    var dayKey = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    rows.Add(new()
+                    {
+                        ["EFID"] = "EX-TOX-01", ["Day"] = date, ["DayKey"] = dayKey, ["Train"] = train, ["Mode"] = mode, ["Type"] = type,
+                        ["Category"] = category, ["Stream"] = stream, ["StreamId"] = id, ["Is481"] = stream.StartsWith("481", StringComparison.Ordinal) ? 1 : 0,
+                        ["NumCol"] = n + 7, ["Volume"] = volume, ["OperTime"] = operTime, ["DataForJoin"] = join,
+                    });
+                    if (id == 9999 || (id == 9303 && type == "EOR"))
+                    {
+                        continue;
+                    }
+
+                    var sor = registry.Case(id, "Unit SOR Example");
+                    var h2s = stream == "481X" ? 100 - (sor.Methane + sor.Ethane + sor.Co) : sor.H2S;
+                    var molar = ((sor.Methane * 16) + (sor.Ethane * 30) + (sor.Co * 28) + (h2s * 34)) / 100;
+                    var density = molar / 22.4;
+                    var values = Values(
+                        ("IsSour", 1), ("NumCol", n + 7), ("Volume", (double)volume), ("OperTime", (double)operTime),
+                        ("FCID_SG", registry.Case(id, $"Unit {type} Example").LegacyId), ("MolecularWeight", molar), ("Density0", density),
+                        ("H2S_mass", h2s * 34 / molar), ("CalculateMethodResult", (double)volume * density),
+                        ("CO2_tonne", (double)volume * density * ToCo2Factor[category] / (type == "SOR" ? 1000 : 500)));
+                    foreach (var component in ToxComponents)
+                    {
+                        values[component] = (decimal)(component switch
+                        {
+                            "Methane" => sor.Methane, "Ethane" => sor.Ethane, "CO" => sor.Co, "H2S" => h2s, _ => 0,
+                        });
+                    }
+
+                    foreach (var zero in ToxZero)
+                    {
+                        values[zero] = 0;
+                    }
+
+                    expected[$"EX-TOX-01;{dayKey};{type};{join}"] = values;
+                }
+            }
+        }
+
+        return Part(catalog, monthly ? "FLERT_TOX_SG_M" : "FLERT_TOX_SG", rows, expected);
+    }
+
+    /// <summary>Склад рядка TOX_SG старої таблиці (<c>TOX_COMPONENTS</c> генератора) — усі колонки, ненульові лише вигадані 4.</summary>
+    private static readonly string[] ToxComponents =
+    [
+        "Nitrogen", "CO2", "H2S", "Methane", "Ethane", "Propane", "IC4_1", "NC4_1", "IC5_1", "NC5_1", "C6_1", "Benzene", "C7_1", "Toluene",
+        "C8_1", "pXylene", "EBenzene", "C9_1", "C10_1", "C11_1", "C12_1", "C13_1", "C14_1", "CN1_2", "CN2_2", "CN3_1", "MMercaptan",
+        "EMercaptan", "nPMercaptan", "nBMercaptan", "CS2", "COS", "H2O", "SO2", "O2", "NH3", "H2", "Helium", "CO", "C2H7NO", "Sulfur",
+        "C2H6S", "C2H6S2", "C3H8S2", "C4H10S2", "Methanol",
+    ];
+
+    /// <summary>Колонки, які CLR пише 0 у кислих рядках TOX (<c>TOX_SG_ZERO</c> генератора).</summary>
+    private static readonly string[] ToxZero =
+    [
+        "MonthlyAvgNitrogen", "MonthlyAvgSO2", "TotalFlowStack", "EC_NO2_tonn", "EC_NO_tonn", "EC_SO2_tonn", "EC_CO_tonn", "EC_CH4_tonn",
+        "EC_NO2_gsec", "EC_NO_gsec", "EC_SO2_gsec", "EC_CO_gsec", "EC_CH4_gsec",
+    ];
 
     // ─── FG: склад із HSE400 ─────────────────────────────────────────────────
 
@@ -353,6 +442,12 @@ internal static class FlertSyntheticFixture
                 Entries.Add(new(i + 1, "COMPONENT", components[i], null, null, new Dictionary<string, object?>()));
             }
 
+            // TOX_SG читає весь склад (46 колонок): решта компонентів ECR є в довіднику, але без мольних часток — 0 (Id 5000+: не перетинаються з потоками 11…).
+            foreach (var other in Ecr.Application.Registries.Flert.FlertCompositionSchema.Components.Except(components, StringComparer.Ordinal))
+            {
+                Entries.Add(new(5000 + Entries.Count, "COMPONENT", other, null, null, new Dictionary<string, object?>()));
+            }
+
             var streams = new (int Legacy, bool Onshore, (string Name, double T)[] Cases)[]
             {
                 (9001, true, [("SOR Example", 20)]),
@@ -361,6 +456,9 @@ internal static class FlertSyntheticFixture
                 (9103, false, [("Summer Example", 29), ("Winter Example", 4)]),
                 (9201, true, [("Case A", 15), ("Case B", 18)]),
                 (9202, false, [("Case A", 25), ("Case Dry", 10)]),
+                (9301, true, [("Unit SOR Example", 30), ("Unit EOR Example", 31)]),
+                (9302, true, [("Unit SOR Example", 32), ("Unit EOR Example", 33)]),
+                (9303, true, [("Unit SOR Example", 34)]),
             };
             long streamId = 10, caseId = 100, compositionId = 1000, legacyComposition = 500;
             foreach (var (legacy, onshore, list) in streams)
