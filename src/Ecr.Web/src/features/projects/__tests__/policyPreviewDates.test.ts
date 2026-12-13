@@ -48,10 +48,10 @@ describe('прев\'ю дат політики — серверне правил
   });
 
   it('вікно року: 31.12.2026 + 45 → 14.02.2027 включно; від\'ємне — без вікна', () => {
-    // ✎ policy-calendar: вікно року — `yearHoldOf` моделі календаря (зразок: зміщення чернетки).
-    const sample = { ...projectBasis(calendar, '2026-12-12')!, enforcedYearGrace: null };
-    expect(yearHoldOf(sample, std).until).toBe('2027-02-14');
-    expect(yearHoldOf(sample, { ...std, yearGraceOffsetDays: -3 }).until).toBe('2026-12-31');
+    // ✎ project-window: вікно — `yearHoldOf` моделі календаря за зміщенням вікна проєкту (зразок — типове 45).
+    const sample = { ...projectBasis(calendar, '2026-12-12')!, windowOffsetDays: null };
+    expect(yearHoldOf(sample).until).toBe('2027-02-14');
+    expect(yearHoldOf(sample, -3).until).toBe('2026-12-31');
   });
 
   it('addDays — календарні доби, лютий високосного року', () => {

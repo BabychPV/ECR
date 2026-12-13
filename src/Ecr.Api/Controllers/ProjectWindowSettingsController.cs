@@ -7,7 +7,7 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>
 /// ✎ project-window (етап 2): системне типове зміщення вікна проєктів і перемикач автоповернення місяців після кінця року.
-/// Право <c>Security.ManageUsers</c> — як інших системних налаштувань.
+/// Право — глобальне <c>Project.Manage</c> (як створення проєктів і політик періодів).
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/project-window")]

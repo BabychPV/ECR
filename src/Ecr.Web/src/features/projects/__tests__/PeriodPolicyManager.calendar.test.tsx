@@ -13,8 +13,8 @@ import { readSeedEnCatalog } from '@/test/seedSql';
  * поля зсувів живцем, попередження про наслідки збереження. Тексти — справжній en-каталог сіду; коди — нейтральні зразки.
  *
  * ⛔ Мутаційні докази (перевірено локально): без `onChange` чернетки в `PolicyEditor` — червоний «живцем»; без
- * `yearEditWindow` у `templateLanes` — червоний «доріжка на шаблон»; без `enforcedYearGrace` (вікно за політикою) —
- * червоний «власне зміщення року»; без гілки `period.state === 'Closed'` у `projectedPhase` — червоний модельний тест.
+ * `ruleKindOf` у `templateLanes` — червоний «доріжка на шаблон»; вікно за числом політики замість вікна проєкту —
+ * червоний «вікно проєкту»; без гілки `period.state === 'Closed'` у `projectedPhase` — червоний модельний тест.
  */
 
 const Catalog: Record<string, string> = {};
@@ -38,6 +38,7 @@ function calendarOf(policy: typeof Std, projectYearGrace: number): PeriodCalenda
     timeZoneId: 'Asia/Atyrau',
     policy,
     projectYearGraceOffsetDays: projectYearGrace,
+    effectiveWindowOffsetDays: projectYearGrace,
     periods: Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
       const mm = String(month).padStart(2, '0');
@@ -70,7 +71,9 @@ interface Sent {
   readonly body: unknown;
 }
 
-function serve(options: { readonly policies?: readonly unknown[]; readonly templatesFail?: boolean } = {}): Sent[] {
+function serve(
+  options: { readonly policies?: readonly unknown[]; readonly templates?: readonly unknown[]; readonly templatesFail?: boolean } = {},
+): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
     'fetch',
@@ -89,7 +92,7 @@ function serve(options: { readonly policies?: readonly unknown[]; readonly templ
       if (url.includes('/templates')) {
         return options.templatesFail === true
           ? json({ title: 'Down', status: 503, errorCode: 'ECR-SYS-0503' }, 503)
-          : json(Templates);
+          : json(options.templates ?? Templates);
       }
       return json(null);
     }),
@@ -150,8 +153,8 @@ describe('PeriodPolicyManager — календар політики', () => {
     expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('Late edits');
 
     await screen.findByRole('button', { name: 'Emissions (EMI)' });
-    expect(lane(/Emissions/).querySelector('[data-policy-calendar-pill]')?.textContent).toBe('monthly rule');
-    expect(lane(/Water balance/).querySelector('[data-policy-calendar-pill]')?.textContent).toBe('year window');
+    expect(lane(/Emissions/).querySelector('[data-policy-calendar-pill]')?.textContent).toBe('As in the project');
+    expect(lane(/Water balance/).querySelector('[data-policy-calendar-pill]')?.textContent).toBe('Whole window: year data');
     expect(lane(/Emissions/).querySelector('[data-policy-calendar-summary]')?.textContent).toBe(
       `On time: Nov, Dec · Late edits: Oct · next: Oct locks ${formatDate(new Date(Date.UTC(2026, 11, 15)), { day: 'numeric', month: 'short', timeZone: 'UTC' })}`,
     );
@@ -221,23 +224,52 @@ describe('PeriodPolicyManager — календар політики', () => {
     expect(sent[0]?.body).toEqual({ openOffsetDays: 0, graceOffsetDays: 10, hardCloseOffsetDays: 40, yearGraceOffsetDays: 45 });
   });
 
-  it('власне зміщення року проєкту (політика 60, проєкт 45): вікно року — за проєктом, з приміткою; у впливі його немає', async () => {
+  it('вікно проєкту (політика 60, проєкт 45): доріжка «усе вікно» — за вікном проєкту; поля «Year grace» немає', async () => {
     serve({ policies: [{ ...Std, yearGraceOffsetDays: 60 }, Other] });
     await open({ calendar: calendarOf({ ...Std, yearGraceOffsetDays: 60 }, 45), projectCode: 'PRJ' });
     await screen.findByRole('button', { name: 'Water balance (WAT)' });
 
     const yearBar = (): string =>
       lane(/Water balance/).querySelector('[data-policy-calendar-year] [role="img"]')?.getAttribute('aria-label') ?? '';
+    // 31.12.2026 + 45 днів вікна проєкту, а не 60 політики.
     expect(yearBar()).toContain(`late edits until ${shown(2027, 2, 14)} inclusive`);
-    expect(lane(/Water balance/).querySelector('[data-policy-calendar-own-year-grace]')?.textContent).toBe(
-      'PRJ keeps its own year grace: 45 days, set when it was created. The policy value applies to projects created later.',
+    const water = screen.getByRole('button', { name: 'Water balance (WAT)' });
+    if (water.getAttribute('aria-expanded') !== 'true') fireEvent.click(water);
+    expect(lane(/Water balance/).querySelector('[data-policy-calendar-year-note]')?.textContent).toBe(
+      'Year data can be edited until the template window ends, regardless of closed months. Monthly data follows the period policy of the project.',
     );
-    expect(screen.getByText('Applies to projects created after the change; existing projects keep their own year grace.')).toBeDefined();
 
-    fireEvent.change(input('Year grace, after year end'), { target: { value: '90' } });
-    await waitFor(() => expect(document.querySelector('[data-policy-impact-none]')).not.toBeNull());
-    expect(yearBar()).toContain(`late edits until ${shown(2027, 2, 14)} inclusive`);
-    expect(document.querySelector('[data-policy-impact-none]')?.textContent).toBe('No period of PRJ changes state today.');
+    // Політика має три числа: «Year grace» з редактора прибрано, приміток про «свій річний запас» немає.
+    expect(screen.queryByRole('textbox', { name: /Year grace/ })).toBeNull();
+    expect(document.querySelector('[data-policy-calendar-own-year-grace]')).toBeNull();
+    expect(document.querySelectorAll('.ecr-polcal-inputs input')).toHaveLength(3);
+    // Без права на правила доріжка правило лише показує.
+    expect(document.querySelector('[data-policy-calendar-rule-edit]')).toBeNull();
+  });
+
+  it('доріжка шаблону за його правилом: власне вікно 10 днів; «Change rule» відкриває редактор правила', async () => {
+    serve({
+      templates: [
+        { ...Templates[0], projectTemplateId: 11, ruleKind: 'Inherit', periodPolicyId: null, windowOffsetDays: null, yearEndAutoReopen: null },
+        { ...Templates[1], projectTemplateId: 12, ruleKind: 'WholeWindowAll', periodPolicyId: null, windowOffsetDays: 10, yearEndAutoReopen: null },
+      ],
+    });
+    await open({ calendar: calendarOf(Std, 45), projectCode: 'PRJ', canEditRules: true });
+    await screen.findByRole('button', { name: 'Water balance (WAT)' });
+
+    expect(lane(/Water balance/).querySelector('[data-policy-calendar-pill]')?.textContent).toBe('Whole window: all data');
+    // Власне вікно шаблону: 31.12.2026 + 10 днів, а не 45 проєкту.
+    expect(
+      lane(/Water balance/).querySelector('[data-policy-calendar-year] [role="img"]')?.getAttribute('aria-label') ?? '',
+    ).toContain(`late edits until ${shown(2027, 1, 10)} inclusive`);
+
+    // Вісь тягнеться до кінця вікна проєкту: 12 місяців року і січень–лютий наступного.
+    expect(Number(document.querySelector('[data-policy-calendar-months]')?.getAttribute('data-policy-calendar-months'))).toBe(14);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change the rule of template WAT' }));
+    const editor = await screen.findByRole('dialog', { name: 'Rule of template WAT' });
+    expect(within(editor).getByRole('textbox', { name: 'Rule' })).toHaveProperty('value', 'Whole window: all data');
+    expect(within(editor).getByText('From 0 to 45: not longer than the project window.')).toBeDefined();
   });
 
   it('чужа політика — на зразковому році з узагальненими доріжками', async () => {
