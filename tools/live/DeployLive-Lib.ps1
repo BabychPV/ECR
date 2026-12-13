@@ -99,11 +99,61 @@ function New-DeployLiveShaLine([string]$Sha, [datetime]$At, [string]$App, [int]$
 }
 
 # Current and previous build from LIVE-SHA (newest line first): previous = the first older line with another SHA.
+# After a rollback X -> Y the newest line is 'Y ... ROLLBACK from X': the build before Y is the one before Y's OWN
+# deploy line, never the X that was rolled back (review L2).
 function Get-DeployLiveHistory([string[]]$Lines) {
     $p = @($Lines | ForEach-Object { ConvertFrom-DeployLiveShaLine $_ } | Where-Object { $_ })
     if (-not $p.Count) { return [pscustomobject]@{ Current = $null; Previous = $null } }
-    $prev = @($p | Select-Object -Skip 1 | Where-Object { $_.Sha -ne $p[0].Sha } | Select-Object -First 1)
+    $from = 1
+    if ($p[0].Rollback) {
+        $own = -1; for ($i = 1; $i -lt $p.Count; $i++) { if ($p[$i].Sha -eq $p[0].Sha -and -not $p[$i].Rollback) { $own = $i; break } }
+        $from = if ($own -ge 0) { $own + 1 } else { $p.Count }
+    }
+    $prev = @($p | Select-Object -Skip $from | Where-Object { $_.Sha -ne $p[0].Sha } | Select-Object -First 1)
     [pscustomobject]@{ Current = $p[0]; Previous = $(if ($prev.Count) { $prev[0] } else { $null }) }
+}
+
+# Live downtime budget (review M1): a step that starts the downtime (Backup, Stop) is allowed only when
+# [Start, Start + BudgetSec] does not touch 02:00-02:45 or 03:15-04:15 - so live is never stopped and then left
+# half-updated because a quiet window began. Worst measured Stop -> Verify OK on the copy: 883 s (Upgrade 608 s).
+function Test-DeployDowntimeFits([datetime]$Start, [int]$BudgetSec) {
+    $end = $Start.AddSeconds([Math]::Max(0, $BudgetSec))
+    foreach ($d in @($Start.Date.AddDays(-1), $Start.Date, $Start.Date.AddDays(1))) {
+        foreach ($w in @(@(120, 165), @(195, 255))) {
+            $a = $d.AddMinutes($w[0]); $b = $d.AddMinutes($w[1])
+            if ($Start -lt $b -and $end -gt $a) { return $false }
+        }
+    }
+    $true
+}
+
+function Assert-DeployDowntimeFits([datetime]$Start, [int]$BudgetSec, [string]$What = 'the downtime') {
+    if (-not (Test-DeployDowntimeFits $Start $BudgetSec)) {
+        throw "REFUSED: $What from $($Start.ToString('HH:mm')) + budget $BudgetSec s would reach 02:00-02:45 or 03:15-04:15 - nothing stopped; start later"
+    }
+}
+
+# Resume guard (review H1): a run that does not include Backup but includes a downtime step needs the verified
+# backup of THIS deploy (backup.json written by the Backup step of the same SHA folder).
+function Test-DeployNeedsBackupProof([string[]]$Steps) {
+    if ($Steps -contains 'Backup') { return $false }
+    @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
+}
+
+function Assert-DeployBackupRecord($Record, [string]$Sha, [bool]$FileExists, [string]$ActualSha256) {
+    if (-not $Record) { throw 'REFUSED: no verified backup of this deploy (backup.json) - run from -From Backup (or earlier); never migrate without a backup' }
+    if ([string]$Record.sha -ne $Sha) { throw "REFUSED: backup.json belongs to $($Record.sha), not $Sha" }
+    if (-not $FileExists) { throw "REFUSED: backup file $($Record.file) is gone" }
+    if ([string]$Record.sha256 -ne $ActualSha256) { throw "REFUSED: backup file $($Record.file) changed since the Backup step (sha256 differs)" }
+}
+
+# Migration script vs plan (review M3): after a half-applied run the pending list shrinks; the idempotent script made
+# from the original 'From' still covers it (each migration is guarded by its history row). Accept when every pending
+# migration is in the script and the script holds only migrations of this SHA.
+function Test-DeployMigScriptCovers([string[]]$ScriptIds, [string[]]$Pending, [string[]]$Tree) {
+    $missing = @($Pending | Where-Object { $ScriptIds -notcontains $_ })
+    $foreign = @($ScriptIds | Where-Object { $Tree -notcontains $_ })
+    [pscustomobject]@{ Ok = (-not $missing.Count -and -not $foreign.Count); Missing = $missing; Foreign = $foreign }
 }
 
 # GRANTs of the service account for the SHA = the generated block of docs/build/11-install-guide.md
@@ -112,10 +162,14 @@ function Get-DeployLiveHistory([string[]]$Lines) {
 function Get-DeployGrantStatements([string]$Markdown, [string]$Principal) {
     $m = [regex]::Match($Markdown, '(?s)<!-- generated:grants -->(.*?)<!-- /generated:grants -->')
     if (-not $m.Success) { throw 'REFUSED: no <!-- generated:grants --> block in docs/build/11-install-guide.md' }
-    if ($Principal -match '[\]\[;]') { throw "REFUSED: bad principal name '$Principal'" }
+    if ($Principal -match "[\]\[;']") { throw "REFUSED: bad principal name '$Principal'" }
     $out = @(foreach ($l in ($m.Groups[1].Value -split "`r?`n")) {
             $x = $l.Trim()
-            if ($x -match '^(GRANT|DENY)\s' -or $x -match '^ALTER ROLE \w+ ADD MEMBER ') { $x.Replace('<SERVICE_ACCOUNT>', $Principal) }
+            if ($x -match '^(GRANT|DENY)\s' -or $x -match '^ALTER ROLE \w+ ADD MEMBER ') {
+                # one statement per line in the generated block; a statement split over lines would be cut here (review L6)
+                if (-not $x.EndsWith(';')) { throw "REFUSED: grants line without ';' (multi-line statement?): $x" }
+                $x.Replace('<SERVICE_ACCOUNT>', $Principal)
+            }
         })
     if (-not $out.Count) { throw 'REFUSED: the grants block has no GRANT statements' }
     , $out

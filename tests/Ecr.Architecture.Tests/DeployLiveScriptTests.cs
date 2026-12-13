@@ -144,6 +144,142 @@ public sealed class DeployLiveScriptTests
         Assert.DoesNotContain("<SERVICE_ACCOUNT>", output, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("01:29", 1800, true)]
+    [InlineData("01:31", 1800, false)]
+    [InlineData("02:30", 60, false)]
+    [InlineData("02:50", 1800, false)]
+    [InlineData("02:46", 1500, true)]
+    [InlineData("04:15", 1800, true)]
+    [InlineData("23:59", 1800, true)]
+    public void DL_09_бюджет_простою_не_заходить_у_тихий_час(string hhmm, int budget, bool fits)
+    {
+        var output = RunLib($"if (Test-DeployDowntimeFits ([datetime]'2026-12-13T{hhmm}:00') {budget}) {{ 'FITS' }} else {{ 'NOFIT' }}");
+        Assert.Contains(fits ? "FITS" : "NOFIT", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_10_продовження_з_кроку_простою_лише_з_перевіреним_бекапом_цього_деплою()
+    {
+        const string sha = "1fb9a1589d82b1753d0f98b14f22994548703f16";
+        var output = RunLib($$"""
+            foreach ($x in @(@('Migrate'), @('Stop', 'WorkerStop'), @('Backup', 'Stop'), @('Account', 'Verify'), @('Guard', 'Publish'))) { "NEED $($x -join '+') $(Test-DeployNeedsBackupProof $x)" }
+            $ok = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA' }
+            foreach ($c in @(@($null, $true, 'AA', 'none'), @($ok, $true, 'AA', 'good'), @($ok, $false, 'AA', 'gone'), @($ok, $true, 'BB', 'changed'))) {
+              try { Assert-DeployBackupRecord $c[0] '{{sha}}' $c[1] $c[2]; "REC $($c[3]) OK" } catch { "REC $($c[3]) NO" } }
+            try { Assert-DeployBackupRecord $ok '09d88b4edc2ea90dcec536a2e2bfbf345cd46978' $true 'AA'; 'REC othersha OK' } catch { 'REC othersha NO' }
+            """);
+        Assert.Contains("NEED Migrate True", output, StringComparison.Ordinal);
+        Assert.Contains("NEED Stop+WorkerStop True", output, StringComparison.Ordinal);
+        Assert.Contains("NEED Backup+Stop False", output, StringComparison.Ordinal);
+        Assert.Contains("NEED Account+Verify False", output, StringComparison.Ordinal);
+        Assert.Contains("NEED Guard+Publish False", output, StringComparison.Ordinal);
+        Assert.Contains("REC good OK", output, StringComparison.Ordinal);
+        foreach (var bad in new[] { "none", "gone", "changed", "othersha" })
+        {
+            Assert.Contains($"REC {bad} NO", output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void DL_11_повтор_Migrate_після_часткового_застосування_приймає_той_самий_скрипт()
+    {
+        var output = RunLib("""
+            $tree = @('20261201000000_A', '20261202000000_B', '20261203000000_C')
+            "HALF $((Test-DeployMigScriptCovers @('20261202000000_B', '20261203000000_C') @('20261203000000_C') $tree).Ok)"
+            "FULL $((Test-DeployMigScriptCovers @('20261202000000_B', '20261203000000_C') @('20261202000000_B', '20261203000000_C') $tree).Ok)"
+            "MISS $((Test-DeployMigScriptCovers @('20261203000000_C') @('20261202000000_B', '20261203000000_C') $tree).Ok)"
+            "FOREIGN $((Test-DeployMigScriptCovers @('20261203000000_C', '20261209000000_Z') @('20261203000000_C') $tree).Ok)"
+            """);
+        Assert.Contains("HALF True", output, StringComparison.Ordinal);
+        Assert.Contains("FULL True", output, StringComparison.Ordinal);
+        Assert.Contains("MISS False", output, StringComparison.Ordinal);
+        Assert.Contains("FOREIGN False", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_12_після_відкату_попередня_збірка_не_та_що_відкочена()
+    {
+        var output = RunLib("""
+            $h = Get-DeployLiveHistory @(
+              '1fb9a1589d82b1753d0f98b14f22994548703f16 1fb9a1589 13.12 21:07 app-1fb9a1589 api 2 (ROLLBACK from 09d88b4ed in 88 s; worker-1fb9a1589; Deploy-Live.ps1 -Rollback)',
+              '09d88b4edc2ea90dcec536a2e2bfbf345cd46978 09d88b4ed 13.12 20:56 app-09d88b4ed api 1 (0 migrations; worker-09d88b4ed)',
+              '1fb9a1589d82b1753d0f98b14f22994548703f16 b68 13.12 12:31 app-b68 api 46156 (0 migrations; worker-b68 EcrWorker)',
+              '1030a9aee792d4ec47122d1b9943d33680775023 b67 13.12 04:26 app-b67 api 48860 (1 migration PW01; worker-b67 EcrWorker)')
+            "PREV $($h.Previous.App) $($h.Previous.Worker)"
+            """);
+        Assert.Contains("PREV app-b67 worker-b67", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_13_Deploy_Live_на_Live_відмовляє_без_точного_слова_і_з_чужим_принципалом()
+    {
+        var script = Path.Combine(LiveDir, "Deploy-Live.ps1");
+        var (exit, output) = RunFile(script, "-Sha", "1fb9a1589", "-ConfirmLive", "LIVE:EcrLandUi:b68:1fb9a1589", "-DryRun");
+        Assert.NotEqual(0, exit);
+        Assert.Contains("REFUSED: -ConfirmLive must be exactly 'LIVE:EcrLandUi:1fb9a1589'", output, StringComparison.Ordinal);
+
+        (exit, output) = RunFile(script, "-Sha", "1fb9a1589", "-ConfirmLive", "LIVE:EcrLandUi:1fb9a1589", "-GrantPrincipal", "public", "-DryRun");
+        Assert.NotEqual(0, exit);
+        Assert.Contains("REFUSED: Live grants go to NT SERVICE\\EcrWorker only", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_14_сторожі_підключені_в_Deploy_Live_тихий_час_бекап_відкат()
+    {
+        // Чисті функції перевірено вище; тут — що Deploy-Live.ps1 їх справді викликає там, де треба (огляд L, M4).
+        var script = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{script}}', [ref]$null, [ref]$null)
+            foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+              $f = $c.Parent; while ($f -and -not ($f -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $f = $f.Parent }
+              "CALL $(if ($f) { $f.Name } else { '<main>' }):$($c.GetCommandName())" }
+            foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+              if ($f.Name -in 'Invoke-Rollback', 'Assert-StepTime') { "BODY $($f.Name) " + ($f.Body.Extent.Text -replace '\s+', ' ') } }
+            """);
+        foreach (var pair in new[]
+                 {
+                     "<main>:Assert-StepTime", "Assert-StepTime:Assert-DeployQuietTime", "Assert-StepTime:Assert-DeployDowntimeFits",
+                     "Step-Guard:Assert-DeployQuietTime", "<main>:Test-DeployNeedsBackupProof", "<main>:Assert-BackupProof",
+                     "Assert-BackupProof:Assert-DeployBackupRecord", "Step-Migrate:Confirm-WorkerStopped", "Step-Upgrade:Confirm-WorkerStopped",
+                     "Invoke-Rollback:Assert-DeployQuietTime", "Invoke-Rollback:Get-DeployRollbackPlan", "<main>:Assert-DeployConfirm",
+                     "<main>:Step-Finish",
+                 })
+        {
+            Assert.Contains("CALL " + pair, output, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("if (-not $rb.Allowed) { throw $rb.Reason }", output, StringComparison.Ordinal);
+        Assert.Contains("if ($Step -in @('Backup', 'Stop')) { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits", output, StringComparison.Ordinal);
+    }
+
+    private static (int Exit, string Output) RunFile(string file, params string[] args)
+    {
+        var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell())
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file }.Concat(args))
+        {
+            start.ArgumentList.Add(a);
+        }
+
+        using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell не запустився");
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(TimeSpan.FromMinutes(1)))
+        {
+            p.Kill(entireProcessTree: true);
+            throw new TimeoutException("PowerShell не завершився за 1 хв");
+        }
+
+        return (p.ExitCode, stdout.Result + stderr.Result);
+    }
+
     private static string RunLib(string body)
     {
         var dir = Directory.CreateTempSubdirectory("ecr-deploy-live-").FullName;
