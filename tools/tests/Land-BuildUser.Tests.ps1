@@ -29,7 +29,7 @@ Describe 'Build-LandTemplate: -BuildUser' {
         $bad = @($calls | Where-Object { $_.CommandElements[1].Extent.Text -eq "'land-owner'" -or $_.CommandElements[1].Extent.Text -eq '"land-owner"' })
         if ($bad.Count) { throw ('LoginAs land-owner літералом: рядки ' + (($bad | ForEach-Object { $_.Extent.StartLineNumber }) -join ', ')) }
         $mine = @($calls | Where-Object { $_.CommandElements[1].Extent.Text -eq '$BuildUser' })
-        if ($mine.Count -ne 25) { throw "LoginAs `$BuildUser: $($mine.Count), очікувалось 25 (усі колишні land-owner + Stage-BranchGate + Stage-RequiredInputs + Stage-T7bStatus + публікація script-live; етапи Legacy* прибрано)" }
+        if ($mine.Count -ne 15) { throw "LoginAs `$BuildUser: $($mine.Count), очікувалось 15 (усі колишні land-owner + Stage-RequiredInputs + Stage-T7bStatus + публікація script-live; формульні етапи прибрано)" }
         $text = [IO.File]::ReadAllText((Join-Path $repo 'tools/land/Build-LandTemplate.ps1'))
         foreach ($s in 'Import-ContractDictionaries.ps1', 'Apply-ContractHeader.ps1') {
             $line = ($text -split "`n") | Where-Object { $_ -like "*$s'*" -and $_ -like '*-User*' }

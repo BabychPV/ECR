@@ -19,22 +19,6 @@
       Project       політика періодів, проєкт, ролі-гранти, маршрут погодження, відкриття періодів
       Methodologies ECR Script-пакет (script/ + script-live/), прив'язки виходів, golden-тести, публікація другою особою
       Documents     документи з даними (синтетика + -GoldenDir)
-      ParityBranch  (лише явно, в All не входить; запускати ПІСЛЯ Methodologies і CompositionMass) у ЧЕРНЕТЦІ ECW_C12_02
-                    формули type2 компонентів 301/304/330/337 (ECW_EC_tons|gsec_<код>_type2) обгортаються
-                    if(@Land_Measure_Component_<код> = NULL, <вираз>, NULL): за наявного значення компонента виходить лише
-                    type1 (як у старому коді), інакше лише type2; код 415 і type1 не чіпаються; аргумент додається до
-                    списку формули. Публікації не робить; повтор - 0 змін
-      OptionalArguments (лише явно, в All не входить; запускати ПІСЛЯ Methodologies, CompositionMass, ParityBranch) у
-                    ЧЕРНЕТКАХ методологій з моделі (argumentBridges.optionalArguments: C11_10, C11_11_03, C11_16, D-397) у
-                    списку аргументів формул елемент аргументу, якого старий код не передає для частини таблиць, отримує
-                    маркер `?` (`@Land_Measure_OperatingTime?`): ECR-CALC-0438 колонки не вимагає, відсутня комірка = null.
-                    NULL-мости не будуються. Публікації не робить; повтор - 0 змін
-      ArgumentSuffix (лише явно, в All не входить; запускати ПІСЛЯ Methodologies, CompositionMass, ParityBranch і ПЕРЕД
-                    OptionalArguments) K1: у ЧЕРНЕТКАХ методологій з моделі (argumentBridges.argumentSuffixes: C11_01,
-                    C11_02, C11_11_02) токен аргументу (`@Land_Measure_OperatingTime`) у виразі й списку аргументів формул
-                    замінюється суфіксованим (`@Land_Measure_OperatingTime__ECW_C11_01`), кінцевий `?` і чужі елементи
-                    списку зберігаються; у PARITY_1 додається суфіксований аргумент з тим самим значенням. Публікації
-                    не робить; повтор - 0 змін
       RequiredInputs (лише явно, в All не входить) у ЧЕРНЕТКАХ методологій з LandRequiredInputs.Lib.ps1 реєструє
                     обов'язкові входи (колонки, без яких методологія не рахує; чотири колонки T3_00 для C05_01..05 - людина
                     10.11) з рівнем -RequiredInputSeverity (Warn типово, Block після репетиції). Чернетку V(n+1) створює лише
@@ -74,7 +58,7 @@
                               ⚠ Не на першій чернетці після publish: Prune до migrate-version (tableRenames T9a_03/06/07 -> T9a_17a/21a/21b)
                               блокує перенос документів (dataLoss). Порядок - README, «Порядок етапів стенда» (RC32 F1/F2).
 .PARAMETER KnownStaleTables   Коди "АРКУШ/ТАБЛИЦЯ" (або лише код таблиці), які не вважати застарілими.
-.PARAMETER OnlyMethodology    Етапи RowFilter, NaeType, LookupCompare, BranchGate, RequiredInputs: обробити лише ці коди методологій
+.PARAMETER OnlyMethodology    Етапи RowFilter, RequiredInputs: обробити лише ці коди методологій
                               (напр. ECW_C12_03). Порожньо - усі методології етапу (як раніше).
 .PARAMETER DryRun             Лише читання й підрахунок.
 #>
@@ -97,7 +81,7 @@ param(
     [switch]$SyncFormulaUnits,
     [securestring]$BootstrapPassword,
     [string]$GoldenDir,
-    [ValidateSet('Accounts', 'Units', 'Registries', 'Contract', 'Template', 'Project', 'Documents', 'Methodologies', 'RowFilter', 'T7bStatus', 'SubstanceApplicability', 'ParityBranch', 'OptionalArguments', 'ArgumentSuffix', 'LookupCompare', 'NaeType', 'BranchGate', 'RequiredInputs', 'YearMonths', 'Data', 'MassFraction', 'LandParity', 'CompositionMass', 'All')]
+    [ValidateSet('Accounts', 'Units', 'Registries', 'Contract', 'Template', 'Project', 'Documents', 'Methodologies', 'RowFilter', 'T7bStatus', 'RequiredInputs', 'YearMonths', 'Data', 'All')]
     [string[]]$Stage = @('All'),
     [ValidateSet('Sql', 'Api')][string]$StructureMode = 'Sql',
     [string]$SqlConnection,
@@ -112,9 +96,7 @@ param(
     [switch]$PruneStaleTables,
     [string[]]$KnownStaleTables = @(),
     [string[]]$OnlyMethodology = @(),
-    # -Stage BranchGate (AN-171/172): створити чернетку V(n+1) з опублікованої версії, якщо чернетки немає.
-    [switch]$BranchGateCreateDrafts,
-    # -Stage BranchGate: перевести еталонні тести чернетки на наявний документ/період (старий документ 1 видалено 10.11).
+    # -Stage RequiredInputs: перевести еталонні тести чернетки на наявний документ/період (старий документ 1 видалено 10.11).
     [long]$GoldenTestDocumentId = 0,
     [int]$GoldenTestPeriodKey = 0,
     # -Stage RequiredInputs: рівень вимоги (Warn - попередження, Block - відмова збереження людині) і дозвіл створити
@@ -1936,276 +1918,6 @@ function Stage-T7bStatus {
         $tot.Docs, $tot.Instances, $tot.Write, $tot.Written, $tot.Kept, $tot.Missing, $tot.EmptyRows, $tot.EmptyWithValue, $(if ($DryRun) { ' [DryRun: нічого не записано]' } else { '' }))
 }
 
-function Stage-OptionalArguments {
-    Log '== OptionalArguments =='
-    . (Join-Path $here 'LandOptionalArguments.Lib.ps1')
-    LoginAs $BuildUser
-    $plan = Get-LandOptionalArguments -Model $Mdl
-    if ($plan.Count -eq 0) { throw 'У моделі немає argumentBridges.optionalArguments: перегенеруйте модель (model-gen).' }
-    $ms = Items (Api GET '/api/v1/methodologies').Json
-    $mid = @{}
-    foreach ($m in $ms) { $mid[[string]$m.code] = [int]$m.id }
-    $changed = 0
-    foreach ($name in $plan.Keys) {
-        $m = $mid[$name]
-        if (-not $m) { Log "  ${name}: методології на сервері немає - пропущено"; continue }
-        $vers = Items (Api GET "/api/v1/methodologies/$m/versions").Json
-        $v = $vers | Sort-Object id -Descending | Select-Object -First 1
-        if ([string]$v.status -eq 'Published') { Log "  ${name}: остання версія опублікована - не чіпаю"; continue }
-        $vid = [int]$v.id
-        $n = 0
-        $declared = @{}
-        foreach ($f in @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/formulas").Json)) {
-            $r = Convert-LandOptionalArgumentsCsv -ArgumentsCsv $f.argumentsCsv -Arguments @($plan[$name])
-            foreach ($a in @($plan[$name])) { if ($r.Missing -notcontains $a) { $declared[$a] = $true } }
-            if (-not $r.Changed) { continue }
-            $body = @{ expression = $f.expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $r.ArgumentsCsv }
-            if ($null -ne $f.scope) { $body.scope = $f.scope }
-            $put = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body $body
-            if ($put.Status -eq 200) { $n++ } else { Log "  ! ${name}/$($f.code): HTTP $($put.Status) $(Get-EcrErrorCode $put)" }
-        }
-        $changed += $n
-        $absent = @($plan[$name] | Where-Object { -not $declared.ContainsKey($_) })
-        if ($absent.Count -gt 0) { Log "  ! ${name}: аргументи з переліку не оголошено в жодній формулі версії $vid (перевірте модель/AF-пакет): $($absent -join ', ')" }
-        Log "  ${name}: формул із маркером ? - $n"
-    }
-    Log "  змінено формул: $changed"
-}
-
-# ==================== ArgumentSuffix (K1: аргументи з суфіксом методології, клас K з D-8) ====================
-# Лише явно: -Stage ArgumentSuffix. Для методологій з моделі (argumentBridges.argumentSuffixes.methodologies:
-# ECW_C11_01, ECW_C11_02, ECW_C11_11_02) в ЧЕРНЕТЦІ токен аргументу у виразах і списках аргументів формул замінюється
-# суфіксованим (LandArgumentSuffix.Lib.ps1): колонки-мости з такими кодами будує model-gen. PARITY_1 отримує
-# суфіксований аргумент з тим самим значенням (без нього simulate дає #ARG). Правило категорії й константи не чіпаються
-# (вони цих аргументів не читають). Опубліковану версію не чіпаємо; повтор - 0 змін.
-function Stage-ArgumentSuffix {
-    Log '== ArgumentSuffix =='
-    . (Join-Path $here 'LandArgumentSuffix.Lib.ps1')
-    LoginAs $BuildUser
-    $plan = Get-LandArgumentSuffixes -Model $Mdl
-    if ($plan.Count -eq 0) { throw 'У моделі немає argumentBridges.argumentSuffixes: перегенеруйте модель (model-gen).' }
-    $ms = Items (Api GET '/api/v1/methodologies').Json
-    $mid = @{}
-    foreach ($m in $ms) { $mid[[string]$m.code] = [int]$m.id }
-    $changed = 0
-    foreach ($name in $plan.Keys) {
-        $m = $mid[$name]
-        if (-not $m) { Log "  ${name}: методології на сервері немає - пропущено"; continue }
-        $vers = Items (Api GET "/api/v1/methodologies/$m/versions").Json
-        $v = $vers | Sort-Object id -Descending | Select-Object -First 1
-        if ([string]$v.status -eq 'Published') { Log "  ${name}: остання версія опублікована - не чіпаю"; continue }
-        $vid = [int]$v.id
-        $n = 0
-        $suffixes = @($plan[$name])
-        foreach ($f in @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/formulas").Json)) {
-            $r = Convert-LandArgumentSuffixFormula -Expression $f.expression -ArgumentsCsv $f.argumentsCsv -Suffixes $suffixes
-            if (-not $r.Changed) { continue }
-            $body = @{ expression = $r.Expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $r.ArgumentsCsv }
-            if ($null -ne $f.scope) { $body.scope = $f.scope }
-            $put = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body $body
-            if ($put.Status -eq 200) { $n++ } else { Log "  ! ${name}/$($f.code): HTTP $($put.Status) $(Get-EcrErrorCode $put)" }
-        }
-        $changed += $n
-        Log "  ${name}: формул із суфіксованим аргументом - $n"
-
-        # PARITY_1: суфіксований аргумент зі значенням оригіналу (повтор - 0 змін).
-        $tests = @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/tests").Json)
-        $t = $tests | Where-Object { [string]$_.code -eq 'PARITY_1' } | Select-Object -First 1
-        if (-not $t) { Log "  ${name}: тест-кейсу PARITY_1 немає - суфіксовані аргументи не додано"; continue }
-        $inp = [string]$t.inputJson | ConvertFrom-Json
-        $merged = Add-LandArgumentSuffixTestArguments -Existing @($inp.arguments) -Suffixes $suffixes
-        if ($merged.Missing.Count -gt 0) { Log "  ! ${name}: у PARITY_1 немає оригіналів аргументів: $($merged.Missing -join ', ')" }
-        if ($merged.Added.Count -eq 0) { continue }
-        $newInput = [ordered]@{ documentId = $inp.documentId; periodKey = $inp.periodKey; arguments = @($merged.Arguments) }
-        $body = @{ inputJson = ($newInput | ConvertTo-Json -Depth 8 -Compress); expectedJson = [string]$t.expectedJson; tolerance = [string]$t.tolerance }
-        $pt = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/tests/PARITY_1" -Body $body
-        if ($pt.Status -eq 200) { $changed++; Log "  ${name}: PARITY_1 + суфіксовані аргументи: $($merged.Added -join ',')" }
-        else { Log "  ! ${name}: PARITY_1 HTTP $($pt.Status) $(Get-EcrErrorCode $pt)" }
-    }
-    Log "  змінено: $changed"
-}
-
-# ==================== LookupCompare (LAND-5094 DIAG-A: порівняння Lookup-аргументу з текстом довідника) ====================
-# Лише явно: -Stage LookupCompare. Колонка-Lookup і колонка-міст Formula над Lookup віддають у формулу НОМЕР запису
-# довідника, тож `@Land_Measure_ReleaseColdVent = 'No - Нет'` ніколи не істинне (C12_03: 1 248 клітинок). У ЧЕРНЕТЦІ
-# вираз переписується на `REGFIELD(@X, 'NAME') = 'No - Нет'` (LandLookupCompare.Lib.ps1; перелік аргументів - з моделі,
-# літерал має бути ім'ям запису довідника цього аргументу). PARITY_1 отримує числове value (id запису) для аргументів,
-# які читає REGFIELD. Опубліковану версію не чіпаємо; нову версію чи публікацію етап не робить; повтор - 0 змін;
-# маркер `?` у списку аргументів не змінюється. -OnlyMethodology обмежує перелік методологій.
-function Stage-LookupCompare {
-    Log '== LookupCompare =='
-    . (Join-Path $here 'LandLookupCompare.Lib.ps1')
-    LoginAs $BuildUser
-    Load-Registries
-    $lcPlan = Get-LandLookupCompareArguments -Model $Mdl
-    if ($lcPlan.Count -eq 0) { throw 'У моделі немає Lookup-колонок: перегенеруйте модель (model-gen).' }
-    $resolve = { param($resReg, $resName) RegEntryId $resReg $resName }
-    $ms = Items (Api GET '/api/v1/methodologies').Json
-    $changed = 0
-    foreach ($lcMeth in $ms) {
-        $lcCode = [string]$lcMeth.code
-        if ($OnlyMethodology.Count -gt 0 -and $OnlyMethodology -notcontains $lcCode) { continue }
-        $m = [int]$lcMeth.id
-        $vers = Items (Api GET "/api/v1/methodologies/$m/versions").Json
-        $v = $vers | Sort-Object id -Descending | Select-Object -First 1
-        if (-not $v) { continue }
-        $vid = [int]$v.id
-        $n = 0
-        $replaced = New-Object System.Collections.Generic.HashSet[string]
-        $formulas = @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/formulas").Json)
-        $hits = @($formulas | Where-Object { (Convert-LandLookupCompareExpression -Expression $_.expression -Plan $lcPlan).Changed })
-        if ($hits.Count -eq 0) { continue }
-        if ([string]$v.status -eq 'Published') { Log "  ${lcCode}: остання версія опублікована - не чіпаю (формул із порівнянням: $($hits.Count)); потрібна нова чернетка"; continue }
-        foreach ($f in $hits) {
-            $r = Convert-LandLookupCompareExpression -Expression $f.expression -Plan $lcPlan
-            foreach ($c in $r.Replaced) { [void]$replaced.Add($c) }
-            $body = @{ expression = $r.Expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $f.argumentsCsv }
-            if ($null -ne $f.scope) { $body.scope = $f.scope }
-            $put = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body $body
-            if ($put.Status -eq 200) { $n++ } else { Log "  ! ${lcCode}/$($f.code): HTTP $($put.Status) $(Get-EcrErrorCode $put)" }
-        }
-        $changed += $n
-        Log "  ${lcCode}: формул із REGFIELD(@X,'NAME') - $n"
-
-        # PARITY_1: числове value (id запису) для аргументів, які тепер читає REGFIELD.
-        $tests = @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/tests").Json)
-        $t = $tests | Where-Object { [string]$_.code -eq 'PARITY_1' } | Select-Object -First 1
-        if (-not $t) { Log "  ${lcCode}: тест-кейсу PARITY_1 немає - value аргументів не виставлено"; continue }
-        $inp = [string]$t.inputJson | ConvertFrom-Json
-        $merged = Set-LandLookupCompareTestArguments -Existing @($inp.arguments) -Codes @($replaced) -Plan $lcPlan -Resolve $resolve
-        if ($merged.Missing.Count -gt 0) { Log "  ! ${lcCode}: у PARITY_1 немає числового значення (id запису) для: $($merged.Missing -join ', ')" }
-        if ($merged.Updated.Count -eq 0) { continue }
-        $newInput = [ordered]@{ documentId = $inp.documentId; periodKey = $inp.periodKey; arguments = @($merged.Arguments) }
-        $body = @{ inputJson = ($newInput | ConvertTo-Json -Depth 8 -Compress); expectedJson = [string]$t.expectedJson; tolerance = [string]$t.tolerance }
-        $pt = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/tests/PARITY_1" -Body $body
-        if ($pt.Status -eq 200) { $changed++; Log "  ${lcCode}: PARITY_1 value id запису: $($merged.Updated -join ',')" }
-        else { Log "  ! ${lcCode}: PARITY_1 HTTP $($pt.Status) $(Get-EcrErrorCode $pt)" }
-    }
-    Log "  змінено: $changed"
-}
-
-# ==================== NaeType (D-423, C11_10: вибір type1/type2/type3 за NAE) ====================
-# Лише явно: -Stage NaeType. У ЧЕРНЕТЦІ методологій з LandNaeType.Lib.ps1 (ECW_C11_10) вираз кожного типу обгортається
-# `if(in(@Land_NAE, '<NAE типу>', ...), <вираз>, NULL)`: старий код рахує ЛИШЕ тип, обраний за NAE (ECW_C11_10.cs:180-184,
-# :305-311), а в ECR усі три типи - виходи, тож у T9_02/T9_11 (лише NAE type1) type2/type3 давали ненульові константи.
-# Аргумент `@Land_NAE` додається в список формули. Опубліковану версію не чіпаємо; нову версію чи публікацію етап не робить;
-# повтор - 0 змін. Порядок: після ArgumentSuffix/LookupCompare, ПЕРЕД OptionalArguments.
-# D-435 (C11_13): методологія з Get-LandNaeOutputGroups обгортається за КОДОМ виходу (EC перетин catTons; gsec без type;
-# порожній перелік -> вираз NULL; обидва написання `(003)`), а не за регулярним виразом типу.
-function Stage-NaeType {
-    Log '== NaeType =='
-    . (Join-Path $here 'LandNaeType.Lib.ps1')
-    LoginAs $BuildUser
-    $ntPlan = Get-LandNaeTypeGroups
-    $ntOut = Get-LandNaeOutputGroups   # D-435 (C11_13): перелік NAE за кодом виходу (EC перетин type), NULL-вираз для порожнього
-    $ntMeth = Items (Api GET '/api/v1/methodologies').Json
-    $ntChanged = 0
-    foreach ($ntItem in $ntMeth) {
-        $ntCode = [string]$ntItem.code
-        if (-not $ntPlan.Contains($ntCode) -and -not $ntOut.Contains($ntCode)) { continue }
-        if ($OnlyMethodology.Count -gt 0 -and $OnlyMethodology -notcontains $ntCode) { continue }
-        $ntId = [int]$ntItem.id
-        $ntVers = Items (Api GET "/api/v1/methodologies/$ntId/versions").Json
-        $ntLast = $ntVers | Sort-Object id -Descending | Select-Object -First 1
-        if (-not $ntLast) { continue }
-        if ([string]$ntLast.status -eq 'Published') { Log "  ${ntCode}: остання версія опублікована - не чіпаю"; continue }
-        $ntVid = [int]$ntLast.id
-        $ntN = 0
-        foreach ($ntF in @(Items (Api GET "/api/v1/methodologies/$ntId/versions/$ntVid/formulas").Json)) {
-            if ($ntOut.Contains($ntCode)) {
-                if (-not $ntOut[$ntCode].Contains([string]$ntF.code)) { continue }
-                $ntR = Convert-LandNaeOutputFormula -Expression ([string]$ntF.expression) -ArgumentsCsv $ntF.argumentsCsv -Naes @($ntOut[$ntCode][[string]$ntF.code])
-            } else {
-                $ntType = Get-LandNaeTypeOfFormula -FormulaCode ([string]$ntF.code)
-                if ($null -eq $ntType -or -not $ntPlan[$ntCode].Contains($ntType)) { continue }
-                $ntR = Convert-LandNaeTypeFormula -Expression ([string]$ntF.expression) -ArgumentsCsv $ntF.argumentsCsv -Naes @($ntPlan[$ntCode][$ntType])
-            }
-            if (-not $ntR.Changed) { continue }
-            $ntBody = @{ expression = $ntR.Expression; resultType = $ntF.resultType; outputUnitId = $ntF.outputUnitId; argumentsCsv = $ntR.ArgumentsCsv }
-            if ($null -ne $ntF.scope) { $ntBody.scope = $ntF.scope }
-            $ntPut = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$ntId/versions/$ntVid/formulas/$($ntF.code)" -Body $ntBody
-            if ($ntPut.Status -eq 200) { $ntN++ } else { Log "  ! ${ntCode}/$($ntF.code): HTTP $($ntPut.Status) $(Get-EcrErrorCode $ntPut)" }
-        }
-        $ntChanged += $ntN
-        Log "  ${ntCode}: формул, обгорнутих за NAE - $ntN"
-    }
-    Log "  змінено формул: $ntChanged"
-}
-
-# ==================== BranchGate (AN-171/AN-172: одна гілка _typeN; склад речовин) ====================
-# Лише явно: -Stage BranchGate. У ЧЕРНЕТЦІ методологій з LandBranchGate.Lib.ps1 (C11_01, C11_02, C11_11_02, C11_11_03,
-# C11_11_04, C11_16, C12_01) вираз гілки обгортається `if(<умова гілки>, <вираз>, NULL)` за NAE / потоком / CURRENT_SUBSTANCE(): легасі
-# пише одну гілку на (рядок, речовину, tons|gsec), а в ECR кожна гілка - вихід (подвійний облік або невдалі кроки, doc 96).
-# Методологіям зі списку Get-LandBranchGateSubstances (C11_11_04, C11_12_03, C11_16, C11_17, C11_18) задається склад речовин
-# з плоского polCodeList легасі (довідник LAND_AIR_SUBSTANCE, код E<код>). Опубліковану версію не чіпаємо; нову версію чи
-# публікацію етап не робить; повтор - 0 змін. C11_01 (AN-165): легасі вибирає гілку через string.Contains по тексту NAE і
-# потоку - умова складається з функції діалекту CONTAINS(текст, фрагмент) над @Land_NAE і @Land_TypeFuelOrStream.
-function Stage-BranchGate {
-    Log '== BranchGate =='
-    . (Join-Path $here 'LandBranchGate.Lib.ps1')
-    LoginAs $BuildUser
-    $bgSubst = Get-LandBranchGateSubstances
-    $bgNames = @(@(Get-LandBranchGateMethodologies) + @($bgSubst.Keys) | Sort-Object -Unique)
-    $bgAir = @{}
-    $bgToday = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-    $bgAirResp = Invoke-Ecr -Method GET -Path "/api/v1/registries/LAND_AIR_SUBSTANCE/entries?asOf=$bgToday"
-    if ($bgAirResp.Status -eq 200) { foreach ($e in @($bgAirResp.Json)) { $bgAir[[string]$e.code] = [int64]$e.id } }
-    else { Log "  ! довідника LAND_AIR_SUBSTANCE немає: склад речовин не задається" }
-    $bgMid = @{}
-    foreach ($m in @(Items (Api GET '/api/v1/methodologies').Json)) { $bgMid[[string]$m.code] = [int]$m.id }
-    $bgChanged = 0
-    foreach ($bgCode in $bgNames) {
-        if ($OnlyMethodology.Count -gt 0 -and $OnlyMethodology -notcontains $bgCode) { continue }
-        $bgId = $bgMid[$bgCode]
-        if (-not $bgId) { Log "  ${bgCode}: методології на сервері немає - пропущено"; continue }
-        $bgLast = @(Items (Api GET "/api/v1/methodologies/$bgId/versions").Json) | Sort-Object id -Descending | Select-Object -First 1
-        if (-not $bgLast) { continue }
-        if ([string]$bgLast.status -eq 'Published') {
-            if (-not $BranchGateCreateDrafts) { Log "  ${bgCode}: остання версія опублікована - не чіпаю (спершу чернетка або -BranchGateCreateDrafts)"; continue }
-            $bgNext = 'V' + ([int](([string]$bgLast.versionNumber).TrimStart('V', 'v')) + 1)
-            $bgNew = Invoke-Ecr -Method POST -Path "/api/v1/methodologies/$bgId/versions" -Body @{ versionNumber = $bgNext; copyFromVersionId = [int]$bgLast.id; level = $bgLast.level }
-            if ($bgNew.Status -ne 200) { Log "  ! ${bgCode}: чернетка $bgNext - HTTP $($bgNew.Status) $(Get-EcrErrorCode $bgNew)"; continue }
-            Log "  ${bgCode}: чернетка $bgNext (id $($bgNew.Json.id)) з версії $($bgLast.id), дата дії при публікації - $(([datetime]$bgLast.effectiveFrom).AddDays(1).ToString('yyyy-MM-dd'))"
-            $bgLast = $bgNew.Json
-        }
-        $bgVid = [int]$bgLast.id
-
-        $bgChanged += Set-LandDraftGoldenTests -Code $bgCode -MethodologyId $bgId -VersionId $bgVid
-
-        if ($bgSubst.Contains($bgCode) -and $bgAir.Count -gt 0) {
-            $ids = @(); $missing = @()
-            foreach ($c in $bgSubst[$bgCode]) { if ($bgAir.ContainsKey("E$c")) { $ids += $bgAir["E$c"] } else { $missing += $c } }
-            if ($missing.Count -gt 0) { Log "  ! ${bgCode}: у довіднику LAND_AIR_SUBSTANCE немає кодів: $($missing -join ',') - склад не змінено" }
-            else {
-                $cur = @((Api GET "/api/v1/methodologies/$bgId/versions/$bgVid/substances").Json.items | ForEach-Object { [int64]$_.substanceEntryId })
-                $same = ($cur.Count -eq $ids.Count) -and (@($ids | Where-Object { $cur -notcontains $_ }).Count -eq 0)
-                if (-not $same) {
-                    $null = Api PUT "/api/v1/methodologies/$bgId/versions/$bgVid/substances" @{ substanceEntryIds = @($ids) }
-                    $bgChanged++
-                    Log "  ${bgCode}: склад речовин = $($ids.Count) ($($bgSubst[$bgCode] -join ','))"
-                }
-            }
-        }
-
-        $selector = Get-LandBranchGateSelector -Methodology $bgCode
-        if ($null -eq $selector) { continue }
-        $n = 0
-        foreach ($f in @(Items (Api GET "/api/v1/methodologies/$bgId/versions/$bgVid/formulas").Json)) {
-            $gate = Get-LandBranchGateValues -Methodology $bgCode -FormulaCode ([string]$f.code)
-            if ($null -eq $gate) { continue }
-            $r = Convert-LandBranchGateFormula -Expression ([string]$f.expression) -ArgumentsCsv $f.argumentsCsv -Selector $selector -Values @($gate.Values) -Methodology $bgCode
-            if (-not $r.Changed) { continue }
-            $body = @{ expression = $r.Expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $r.ArgumentsCsv }
-            if ($null -ne $f.scope) { $body.scope = $f.scope }
-            $put = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$bgId/versions/$bgVid/formulas/$($f.code)" -Body $body
-            if ($put.Status -eq 200) { $n++ } else { Log "  ! ${bgCode}/$($f.code): HTTP $($put.Status) $(Get-EcrErrorCode $put)" }
-        }
-        $bgChanged += $n
-        Log "  ${bgCode}: формул з вибором гілки - $n"
-    }
-    Log "  змінено: $bgChanged"
-}
-
 # ==================== RequiredInputs (обов'язкові входи методологій Land; людина 10.11, координатор 11.11) ====================
 # Лише явно: -Stage RequiredInputs. Реєструє в ЧЕРНЕТЦІ методологій з LandRequiredInputs.Lib.ps1 обов'язкові колонки
 # (PUT .../required-inputs/{columnDefId}) з рівнем -RequiredInputSeverity (типово Warn; Block - після репетиції).
@@ -2310,63 +2022,6 @@ function Stage-RequiredInputs {
     Log "  змінено: $riChanged; лишилось: $riPending"
 }
 
-# ==================== ParityBranch (C12_02: вибір type1/type2 за наявністю компонента) ====================
-# Лише явно: -Stage ParityBranch. У ЧЕРНЕТЦІ методології з LandParityBranch.Lib.ps1 формули type2 компонентів
-# обгортаються `if(@Land_Measure_Component_<код> = NULL, <вираз>, NULL)`: старий код C12_02 рахує для компонента лише
-# type1, якщо значення є, інакше лише type2 (415 - завжди type2), а в ECR обидві гілки - виходи. Опубліковану версію не
-# чіпаємо; нову версію чи публікацію етап не робить. Повторний запуск - 0 змін.
-# D-397: елементи `Land_Measure_Component_*` у списку аргументів цих формул отримують `?` (міст GTU не зберігає комірку
-# за порожньої множини -> інакше #ARG); уже обгорнуту чернетку без `?` етап лише позначає, обгортку не повторює.
-function Stage-ParityBranch {
-    Log '== ParityBranch =='
-    . (Join-Path $here 'LandParityBranch.Lib.ps1')
-    LoginAs $BuildUser
-    $ms = Items (Api GET '/api/v1/methodologies').Json
-    $mid = @{}
-    foreach ($m in $ms) { $mid[[string]$m.code] = [int]$m.id }
-    $changed = 0
-    $plan = Get-LandParityBranchMethodologies
-    $nullPlan = Get-LandParityBranchNullType1Methodologies
-    foreach ($name in $plan.Keys) {
-        $m = $mid[$name]
-        if (-not $m) { Log "  ${name}: методології на сервері немає - пропущено"; continue }
-        $vers = Items (Api GET "/api/v1/methodologies/$m/versions").Json
-        $v = $vers | Sort-Object id -Descending | Select-Object -First 1
-        if ([string]$v.status -eq 'Published') { Log "  ${name}: остання версія опублікована - не чіпаю"; continue }
-        $vid = [int]$v.id
-        $n = 0
-        $nn = 0
-        $nullCodes = if ($nullPlan.Contains($name)) { @($nullPlan[$name]) } else { @() }
-        foreach ($f in @(Items (Api GET "/api/v1/methodologies/$m/versions/$vid/formulas").Json)) {
-            # Код 415: type1 у старому коді не існує - вираз `NULL` (вихід без числа не пишеться); type2 не чіпаємо.
-            if ($nullCodes.Count -gt 0) {
-                $nullComponent = Get-LandParityBranchNullType1Component -FormulaCode ([string]$f.code) -Components $nullCodes
-                if ($null -ne $nullComponent) {
-                    $rn = Convert-LandParityBranchNullFormula -Expression ([string]$f.expression)
-                    if ($rn.Changed) {
-                        $nbody = @{ expression = $rn.Expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $f.argumentsCsv }
-                        if ($null -ne $f.scope) { $nbody.scope = $f.scope }
-                        $nput = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body $nbody
-                        if ($nput.Status -eq 200) { $nn++ } else { Log "  ! ${name}/$($f.code): HTTP $($nput.Status) $(Get-EcrErrorCode $nput)" }
-                    }
-                    continue
-                }
-            }
-            $component = Get-LandParityBranchComponent -FormulaCode ([string]$f.code) -Components @($plan[$name])
-            if ($null -eq $component) { continue }
-            $r = Convert-LandParityBranchFormula -Expression ([string]$f.expression) -ArgumentsCsv $f.argumentsCsv -Component $component
-            if (-not $r.Changed) { continue }
-            $body = @{ expression = $r.Expression; resultType = $f.resultType; outputUnitId = $f.outputUnitId; argumentsCsv = $r.ArgumentsCsv }
-            if ($null -ne $f.scope) { $body.scope = $f.scope }
-            $put = Invoke-Ecr -Method PUT -Path "/api/v1/methodologies/$m/versions/$vid/formulas/$($f.code)" -Body $body
-            if ($put.Status -eq 200) { $n++ } else { Log "  ! ${name}/$($f.code): HTTP $($put.Status) $(Get-EcrErrorCode $put)" }
-        }
-        $changed += $n + $nn
-        Log "  ${name}: type1 без числа (код 415, вираз NULL) - $nn"
-        Log "  ${name}: формул type2 обгорнуто - $n"
-    }
-    Log "  змінено формул: $changed"
-}
 function Stage-Documents {
     Log '== Documents =='
     LoginAs $BuildUser
@@ -2656,41 +2311,13 @@ function Fill-FullDocument([int]$docId) {
     if (Want 'Template') { Stage-Template }
     if (Want 'Project') { Stage-Project }
     if (Want 'Documents') { Stage-Documents }
-    # D1: LandParity ПЕРЕД Methodologies (див. нижче).
-    if ($Stage -contains 'LandParity') { Stage-LandParity }
     if (Want 'Methodologies') { Stage-Methodologies }
     # D-425: ПІСЛЯ Methodologies (методології мають існувати й бути опублікованими); не створює версій.
     if (Want 'RowFilter') { Stage-RowFilter }
     # B26: лише явно; ПІСЛЯ Template і RowFilter (колонка статусу в документах, прапорець методології).
     if ($Stage -contains 'T7bStatus') { Stage-T7bStatus }
     if (Want 'Data') { Stage-Data }
-    # LP-07: LandParity лише явно (-Stage LandParity); у 'All' не входить, бо потребує імпортованих C11/C12 і LAND_AIR_SUBSTANCE.
-    # ⚠ D1 (RC E): LandParity виконується ПЕРЕД Methodologies. Methodologies створює прив'язки колонок результатів (LP-08,
-    # у т.ч. вимкнені), а перевірка правила категорії (R16-4) звіряє @-аргументи з колонками ВСІХ прив'язок методології:
-    # після них PUT category-rule дає 422 ECR-CALC-0422 categoryRuleUnknownArgument.
-    # LP-10: лише явно (-Stage CompositionMass); у 'All' не входить, бо потребує імпортованих C11/C12.
-    if ($Stage -contains 'CompositionMass') { Stage-CompositionMass }
-# 2026-10-13: лише явно (-Stage SubstanceApplicability); у 'All' не входить, бо потребує правил LandParity й довідника.
-if ($Stage -contains 'SubstanceApplicability') { Stage-SubstanceApplicability }
-    # LP-10: Land_MassFraction - той самий клас підстановки; лише явно (-Stage MassFraction або разом із CompositionMass).
-    if ($Stage -contains 'MassFraction' -or $Stage -contains 'CompositionMass') { Stage-MassFraction }
-    # C12_02: вибір type1/type2 - лише явно (-Stage ParityBranch); у 'All' не входить; ПІСЛЯ Methodologies (створює формули).
-    if ($Stage -contains 'ParityBranch') { Stage-ParityBranch }
-    # K1: аргументи з суфіксом методології - лише явно (-Stage ArgumentSuffix); ПЕРЕД OptionalArguments (той лишається
-    # останнім), після CompositionMass/SubstanceApplicability/ParityBranch (токени цих етапів з K1 не перетинаються).
-    if ($Stage -contains 'ArgumentSuffix') { Stage-ArgumentSuffix }
-    # LAND-5094 DIAG-A: порівняння Lookup-аргументу з текстом довідника - лише явно (-Stage LookupCompare); після ArgumentSuffix
-    # (токени аргументів уже суфіксовані), ПЕРЕД OptionalArguments (маркер `?` ставиться на готовий список).
-    if ($Stage -contains 'LookupCompare') { Stage-LookupCompare }
-    # D-423: вибір type1/type2/type3 за NAE (C11_10) - лише явно (-Stage NaeType); ПЕРЕД OptionalArguments.
-    if ($Stage -contains 'NaeType') { Stage-NaeType }
-    # AN-171/AN-172: одна гілка _typeN за NAE/потоком/речовиною + склад речовин - лише явно (-Stage BranchGate); ПЕРЕД
-    # OptionalArguments.
-    if ($Stage -contains 'BranchGate') { Stage-BranchGate }
     # Обов'язкові входи методологій - лише явно (-Stage RequiredInputs); формул не чіпає, тож порядок щодо сусідів довільний.
     if ($Stage -contains 'RequiredInputs') { Stage-RequiredInputs }
-    # D-397: маркер `?` необов'язкових аргументів - лише явно (-Stage OptionalArguments); ОСТАННІМ: попередні етапи
-    # переписують списки аргументів і зберігають чужі елементи як є, тож маркер ставиться на готовий список.
-    if ($Stage -contains 'OptionalArguments') { Stage-OptionalArguments }
 }
 Log 'Готово.'
