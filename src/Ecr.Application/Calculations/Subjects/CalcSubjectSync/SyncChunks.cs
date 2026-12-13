@@ -220,11 +220,12 @@ public sealed class CalcSubjectSyncGate
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="read">Скасоване читання.</param>
     /// <param name="limit">Межа очікування.</param>
+    /// <param name="ct">Скасування синку: читання все одно памʼятається як покинуте, далі — <see cref="OperationCanceledException"/>.</param>
     /// <returns>Чи завершилось.</returns>
-    public async Task<bool> AbandonAsync(int dataSourceId, Task read, TimeSpan limit)
+    public async Task<bool> AbandonAsync(int dataSourceId, Task read, TimeSpan limit, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(read);
-        if (await Task.WhenAny(read, Task.Delay(limit, CancellationToken.None)).ConfigureAwait(false) == read)
+        if (await Task.WhenAny(read, Task.Delay(limit, ct)).ConfigureAwait(false) == read)
         {
             return true;
         }
@@ -233,6 +234,7 @@ public sealed class CalcSubjectSyncGate
         _ = read.ContinueWith(
             t => abandoned.TryRemove(KeyValuePair.Create(dataSourceId, t)), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+        ct.ThrowIfCancellationRequested();
         return false;
     }
 

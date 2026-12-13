@@ -667,7 +667,7 @@ public sealed partial class CalcSubjectSyncHandler(
             _ = read.ContinueWith(
                 static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
-            if (!await Gate.AbandonAsync(subject.DataSourceId, read, settings.AbandonLimit).ConfigureAwait(false))
+            if (!await Gate.AbandonAsync(subject.DataSourceId, read, settings.AbandonLimit, ct).ConfigureAwait(false))
             {
                 throw Abandoned(subject);
             }
