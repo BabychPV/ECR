@@ -208,6 +208,55 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
     });
   }
 
+  for (const viewport of [
+    { width: 1366, height: 768 },
+    { width: 1600, height: 900 },
+  ]) {
+    test(`piWizard: вікно розтягується за кут і розгортається — ${String(viewport.width)} px`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      await mockPi(page);
+      await signIn(page);
+      await page.goto('/admin/sources');
+      await page.locator(`[data-add-pi-data="${Connection}"]`).click({ timeout: 30_000 });
+      const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-wizard-steps]') });
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      await dialog.locator(`[data-wizard-item="${View}"]`).click();
+      await expect(dialog.locator('[data-wizard-preview] tbody tr')).toHaveCount(5);
+      const widthOf = async (): Promise<number> => (await dialog.boundingBox())?.width ?? 0;
+      const before = await widthOf();
+      await shot(page, `normal-${String(viewport.width)}`);
+
+      // Кут: тягнемо вліво-вгору — вікно по центру, тож ширина зменшується на подвоєне зміщення (1280 → ~1080 px, < 90 % екрана), висота — на зміщення.
+      const box = (await dialog.boundingBox())!;
+      const corner = (await dialog.locator('[data-wizard-resize="se"]').boundingBox())!;
+      await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(corner.x - 100, corner.y - 40, { steps: 5 });
+      await page.mouse.up();
+      const dragged = await widthOf();
+      expect(dragged).toBeLessThan(before - 100);
+      expect(dragged).toBeLessThan(viewport.width * 0.9);
+      expect((await dialog.boundingBox())!.height).toBeLessThan(box.height);
+
+      // Розгорнути: ≥ 90 % екрана, без горизонтального скролу сторінки; повернення — до протягнутого розміру.
+      await dialog.locator('[data-wizard-maximize]').click();
+      expect(await widthOf()).toBeGreaterThanOrEqual(viewport.width * 0.9);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, `maximized-${String(viewport.width)}`);
+
+      // Розмір живе в сесії: після повторного відкриття вікно лишається розгорнутим.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-wizard-steps]')).toHaveCount(0);
+      await page.locator(`[data-add-pi-data="${Connection}"]`).click();
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      expect(await widthOf()).toBeGreaterThanOrEqual(viewport.width * 0.9);
+      await dialog.locator('[data-wizard-maximize]').click();
+      // «Повернути» — до розміру, який був до розгортання (протягнутого), а не до типового.
+      expect(Math.abs((await widthOf()) - dragged)).toBeLessThanOrEqual(2);
+      expect(await widthOf()).toBeLessThan(viewport.width * 0.9);
+    });
+  }
   test('piWizard: сторінка сутності — ланцюг і повноширинна таблиця подій (екран 6)', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1366, height: 768 });
