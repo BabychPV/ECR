@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -95,9 +96,17 @@ public sealed class FlertParityTests(ITestOutputHelper log)
         var catalog = synthetic ? FlertCatalogs.Example : FlertCatalogs.Local;
         var data = synthetic ? FlertSyntheticFixture.Build(catalog, fixture[SyntheticPrefix.Length..]) : Load(fixture);
         var problems = new List<string>();
+        IReadOnlyList<ParityDeviation> deviations = synthetic ? [] : LoadDeviations(catalog.Directory);
         foreach (var subject in catalog.Subjects)
         {
             var part = data.Subjects.Single(s => s.Code == subject.Code);
+            var (deviated, deviatedRows) = ApplyDeviations(deviations, subject.Code, part.Expected);
+            if (deviatedRows > 0)
+            {
+                part = part with { Expected = deviated };
+                log.WriteLine($"{data.Month} {subject.Code}: {deviatedRows} legacy rows read through documented deviations "
+                              + string.Join(", ", deviations.Where(d => d.Subjects.Contains(subject.Code)).Select(d => d.Decision)));
+            }
             if (part.Rows.Count == 0 && part.Expected.Count == 0 && subject.Code.StartsWith("FLERT_TOX_", StringComparison.Ordinal))
             {
                 // ✎ integ-flert-tox: лише TOX — місяць, де ні запит, ні стара система нічого не мають (напр. 2025-03: TOX у legacy — з 2026-01).
@@ -157,6 +166,92 @@ public sealed class FlertParityTests(ITestOutputHelper log)
         }
 
         Assert.True(problems.Count == 0, $"{data.Month}:{Environment.NewLine}" + string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Відхилення_від_legacy_переписує_ключ_і_значення_лише_своїх_рядків()
+    {
+        ParityDeviation[] deviations =
+        [
+            new("D-601", ["FLERT_TOX_SG"], ";Train 1;(Normal|Bypass);481B;$", ";Train 1;$1;481A;",
+                new Dictionary<string, IReadOnlyDictionary<string, decimal>> { ["FCID_SG"] = new Dictionary<string, decimal> { ["2046"] = 2048 } }),
+        ];
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal)
+        {
+            ["E;2026-03-01;SOR;Train 1;Normal;481B;"] = new Dictionary<string, decimal> { ["FCID_SG"] = 2046.0000m, ["H2S"] = 5 },
+            ["E;2026-03-01;SOR;Train 2;Normal;481B;"] = new Dictionary<string, decimal> { ["FCID_SG"] = 2046m, ["H2S"] = 5 },
+        };
+
+        var (sg, rows) = ApplyDeviations(deviations, "FLERT_TOX_SG", expected);
+        var (other, none) = ApplyDeviations(deviations, "FLERT_TOX_AGR", expected);
+
+        Assert.Equal(1, rows);
+        Assert.Equal(2048m, sg["E;2026-03-01;SOR;Train 1;Normal;481A;"]["FCID_SG"]);
+        Assert.Equal(5m, sg["E;2026-03-01;SOR;Train 1;Normal;481A;"]["H2S"]);
+        Assert.Equal(2046m, sg["E;2026-03-01;SOR;Train 2;Normal;481B;"]["FCID_SG"]);
+        Assert.Equal(0, none);
+        Assert.Same(expected, other);
+    }
+
+    /// <summary>
+    /// Свідоме відхилення від старої системи (рішення <c>D-nnn</c> у <c>docs/tz/10-decisions.md</c>): ключ рядка legacy, що відповідає
+    /// <see cref="KeyPattern"/>, переписується на <see cref="KeyReplace"/>, а значення колонок — за мапою «legacy → ECR». Решта колонок і
+    /// рядків порівнюється як і раніше. Файл <c>parity-deviations.json</c> лежить у теці каталогу (реальний — поза git, як і витяги).
+    /// </summary>
+    internal sealed record ParityDeviation(
+        string Decision,
+        IReadOnlyList<string> Subjects,
+        string KeyPattern,
+        string KeyReplace,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> Values);
+
+    private static readonly JsonSerializerOptions DeviationJson = new() { PropertyNameCaseInsensitive = true };
+
+    internal static IReadOnlyList<ParityDeviation> LoadDeviations(string directory)
+    {
+        var path = Path.Combine(directory, "parity-deviations.json");
+        return File.Exists(path)
+            ? JsonSerializer.Deserialize<List<ParityDeviation>>(File.ReadAllText(path), DeviationJson) ?? []
+            : [];
+    }
+
+    internal static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> Expected, int Rows) ApplyDeviations(
+        IReadOnlyList<ParityDeviation> deviations, string subject, IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> expected)
+    {
+        var own = deviations.Where(d => d.Subjects.Contains(subject)).ToList();
+        if (own.Count == 0)
+        {
+            return (expected, 0);
+        }
+
+        var result = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        var rows = 0;
+        foreach (var (key, values) in expected)
+        {
+            var newKey = key;
+            var newValues = values;
+            foreach (var deviation in own.Where(d => Regex.IsMatch(key, d.KeyPattern, RegexOptions.CultureInvariant)))
+            {
+                rows++;
+                newKey = Regex.Replace(newKey, deviation.KeyPattern, deviation.KeyReplace, RegexOptions.CultureInvariant);
+                var copy = newValues.ToDictionary(StringComparer.Ordinal);
+                foreach (var (column, map) in deviation.Values)
+                {
+                    if (copy.TryGetValue(column, out var legacy)
+                        && map.FirstOrDefault(m => decimal.Parse(m.Key, CultureInfo.InvariantCulture) == legacy) is { Key: not null } hit)
+                    {
+                        copy[column] = hit.Value;
+                    }
+                }
+
+                newValues = copy;
+            }
+
+            result[newKey] = newValues;
+        }
+
+        return (result, rows);
     }
 
     // ─── Прогін суб'єкта на витягу ────────────────────────────────────────────
