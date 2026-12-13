@@ -141,7 +141,9 @@ function Branch({ branch }: { readonly branch: ColumnChainBranch }): JSX.Element
                 <List size="sm" withPadding spacing="xs">
                   {m.inputs.map((input) => (
                     <List.Item key={input.fieldCode} data-chain-input={input.fieldCode}>
-                      {input.collectedBy.length === 0
+                      {input.fieldCode === '*'
+                        ? t('piflow.chainInputAll')
+                        : input.collectedBy.length === 0
                         ? t('piflow.chainInputEntered', { field: input.fieldCode })
                         : `${t('piflow.chainReads', { field: input.fieldCode })} ← ${input.collectedBy.map(collectorText).join('; ')}`}
                     </List.Item>

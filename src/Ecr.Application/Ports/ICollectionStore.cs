@@ -290,6 +290,16 @@ public interface ICollectionStore
 
     /// <summary>Сутності з'єднання, на які посилається <c>ext.SourceEventMap</c> (шаблони подій, AC-R).</summary>
     public Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1092 LOW): сутності з'єднання, чия ОСТАННЯ структурна зміна в журналі — операція
+    /// <paramref name="operation"/> (перекласифікація). Зворотний хід повертає лише їх: рядок, створений чи змінений новим
+    /// інтерфейсом після перекласифікації (наприклад <c>TemplateAttribute</c>), у журналі має іншу операцію і лишається.
+    /// </summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="operation">Операція журналу (<c>ReclassifySourceEntity</c>).</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<int>> ListEntityIdsLastChangedByOperationAsync(int dataSourceId, string operation, CancellationToken ct);
 }
 
 /// <summary>Сутність збору разом зі станом останнього прогону.</summary>
