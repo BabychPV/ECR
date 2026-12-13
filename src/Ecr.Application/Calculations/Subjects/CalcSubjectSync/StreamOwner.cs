@@ -129,7 +129,7 @@ public static class StreamOwner
     /// <remarks>
     /// ⛔ Жодної зміни поведінки в день викочування: власник під старими правилами, або місяць без власника, коли хоч одна
     /// прив'язка під старими (чи прив'язок немає зовсім), — <c>false</c>, як доти. SQL-відповідник —
-    /// <c>rpt.fn_CalcSubjectMonthScope</c> (<c>05-rpt-views.sql</c>); тотожність тримає тест <c>CalcSubjectMonthScopeSqlTests</c>.
+    /// <c>rpt.fn_CalcSubjectMonthScope</c> (<c>05-rpt-views.sql</c>); тотожність тримає тест <c>CalcSubjectRowViewTests</c>.
     /// Довідковий потік (без методології) цим правилом зі звітів не ховається — це рішає викликач.
     /// </remarks>
     /// <param name="periodKey">Місяць (YYYYMM).</param>

@@ -1099,7 +1099,7 @@ BEGIN
     SET @sql = CONCAT(N'SELECT TOP (@top) q.* FROM (
 ', @body, N'
 ) AS q
- WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3) спільний для проєктів
+ WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
  ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]
@@ -1857,7 +1857,7 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
        z.PermitTypeCode, z.PermitFormValue, z.PermitRuleOrdinal, z.PermitFlagField, z.PermitId, z.PermitNumber,
        z.PermitValidFrom, z.PermitValidTo, COALESCE(z.PermitLabel, N'Unknown permit') AS PermitLabel,
        CAST(CASE WHEN z.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
-       z.CalculationRunId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
+       z.CalculationRunId, z.ProjectId, z.ProjectCode
   FROM (SELECT b.*, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo, w.PermitLabel,
                -- ✎ PERF-6 (аудит calc-perf): PeriodKey у PARTITION BY — фільтр звіту за періодом (WHERE PeriodKey = …) проходить
                -- крізь ROW_NUMBER до calc.CalcSubjectSourceRow, а не після нумерації всіх рядків потоку. Розбиття те саме: ключ
@@ -1866,9 +1866,13 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
           FROM (SELECT r.CalcSubjectId, s.Code AS SubjectCode, r.RowKey, r.EventId, r.SourceTime, r.RowDate, r.PeriodKey,
                        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus, r.ValuesJson, s.PermitTypeCode,
                        fv.FormValue AS PermitFormValue, pr.Ordinal AS PermitRuleOrdinal, pr.PermitFlagField,
-                       run.Id AS CalculationRunId, COALESCE(r.LocalDate, CAST(COALESCE(r.RowDate, r.SourceTime) AS date)) AS MatchDate   -- місцевий день (огляд #1112 №4)
+                       run.Id AS CalculationRunId, COALESCE(r.LocalDate, CAST(COALESCE(r.RowDate, r.SourceTime) AS date)) AS MatchDate,   -- місцевий день (огляд #1112 №4)
+                       sc.ProjectId, sc.ProjectCode
                   FROM calc.CalcSubjectSourceRow AS r
                   JOIN calc.CalcSubject AS s ON s.Id = r.CalcSubjectId
+                 -- ✎ project-window (етап 4d, §7.5): проєкт-власник місяця рядка; рядок «без проєкту» під новими правилами
+                 -- потоків у звіт не йде (05-rpt-views.sql, rpt.fn_CalcSubjectMonthScope). Довідковий потік — завжди.
+                 CROSS APPLY rpt.fn_CalcSubjectMonthScope(r.CalcSubjectId, r.PeriodKey) AS sc
                   LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = r.CalcSubjectId AND p.PeriodKey = r.PeriodKey
                  OUTER APPLY (SELECT TOP (1) x.Id
                                 FROM calc.CalculationRun AS x
@@ -1882,6 +1886,7 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
                                 FROM rpt.fn_CalcSubjectPermitRule(r.CalcSubjectId, fv.FormValue) AS x
                                WHERE s.PermitTypeCode IS NOT NULL) AS pr
                  WHERE s.SourceEntityId IS NOT NULL
+                   AND sc.IsReported = 1
                    -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI — не у звітні рядки.
                    AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS sb WHERE s.Code = sb.Code + N'_PI')) AS b
           LEFT JOIN rpt.v_CalcSubjectPermitWindow AS w
@@ -1892,7 +1897,10 @@ GO
 
 -- rpt.usp_GenerateCalcSubjectViews(@CalcSubjectId) — вʼюха rpt.cs_<Code> кожного потоку (NULL — усіх; тоді й прибирає
 -- rpt.cs_*, для яких потоку з таким кодом більше немає). Колонки — рівно видимі рядки calc.CalcSubjectViewColumn за
--- Ordinal, ПІСЛЯ службових: _RowKey, _PeriodKey, _PeriodStatus, _PermitId, ProjectId (NULL), ProjectCode (NULL).
+-- Ordinal, ПІСЛЯ службових: _RowKey, _PeriodKey, _PeriodStatus, _PermitId, ProjectId, ProjectCode.
+-- ✎ project-window (етап 4d, §7.5): ProjectId/ProjectCode — проєкт-власник місяця рядка під новими правилами потоків
+-- (rpt.fn_CalcSubjectMonthScope; під старими й у довідкового потоку — NULL, як доти); рядок «без проєкту» під новими
+-- правилами у вʼюху не йде. Наявні rpt.cs_* перегенеровуються наприкінці цього скрипта.
 --   Kind 1 Input   — значення колонки рядка (ключ ValuesJson без регістру); Kind 2 Output — вихід методології (OutputCode,
 --   без речовини) поточного прогону періоду рядка; Kind 3 Permit — поле зіставлення з rpt.v_CalcSubjectRow (PermitNumber,
 --   PermitValidFrom, PermitValidTo, PermitLabel, PermitFlagField, PermitUnknown, PermitFormValue); Kind 4 Service —
@@ -2029,14 +2037,15 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
   FROM (SELECT b.*, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo,
                COALESCE(w.PermitLabel, N''Unknown permit'') AS PermitLabel,
                CAST(CASE WHEN w.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
-               CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
                ROW_NUMBER() OVER (PARTITION BY b.PeriodKey, b.RowKey ORDER BY w.ValidFrom DESC) AS [_n]
           FROM (SELECT x.CalcSubjectId, s.Code AS SubjectCode, x.RowKey, x.EventId, x.SourceTime, x.RowDate, x.PeriodKey,
                        CASE p.Status WHEN 1 THEN N''Approved'' ELSE N''Open'' END AS PeriodStatus, s.PermitTypeCode,
                        i.[_f] AS PermitFormValue, pr.PermitFlagField, run.Id AS CalculationRunId,
-                       COALESCE(x.LocalDate, CAST(COALESCE(x.RowDate, x.SourceTime) AS date)) AS [_d], i.*
+                       COALESCE(x.LocalDate, CAST(COALESCE(x.RowDate, x.SourceTime) AS date)) AS [_d],
+                       sc.ProjectId, sc.ProjectCode, i.*
                   FROM calc.CalcSubjectSourceRow AS x
                   JOIN calc.CalcSubject AS s ON s.Id = x.CalcSubjectId
+                 CROSS APPLY rpt.fn_CalcSubjectMonthScope(x.CalcSubjectId, x.PeriodKey) AS sc
                   LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = x.CalcSubjectId AND p.PeriodKey = x.PeriodKey
                  OUTER APPLY (SELECT TOP (1) q.Id FROM calc.CalculationRun AS q
                                WHERE q.CalcSubjectId = x.CalcSubjectId AND q.PeriodKey = x.PeriodKey AND q.Status = N''Current''
@@ -2044,7 +2053,7 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
                  OUTER APPLY (SELECT ' + STUFF(@inputs, 1, 2, N'') + N' FROM OPENJSON(x.ValuesJson) AS j) AS i
                  OUTER APPLY (SELECT f.PermitFlagField FROM rpt.fn_CalcSubjectPermitRule(x.CalcSubjectId, i.[_f]) AS f
                                WHERE s.PermitTypeCode IS NOT NULL) AS pr
-                 WHERE x.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N') AS b
+                 WHERE x.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND sc.IsReported = 1) AS b
           LEFT JOIN rpt.v_CalcSubjectPermitWindow AS w
             ON w.PermitTypeCode = b.PermitTypeCode AND w.PermitFlagField = b.PermitFlagField
            AND w.ValidFrom <= b.[_d] AND w.ValidTo > b.[_d]) AS r'
@@ -2090,4 +2099,16 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
 
     SELECT CalcSubjectId, ViewName, Action, Message FROM @result ORDER BY ViewName, Action;
 END;
+GO
+
+-- ✎ project-window (етап 4d, §7.5): тіло rpt.cs_<Code> змінилось (проєкт-власник місяця, рядки «без проєкту» під новими
+-- правилами потоків не показуються) — наявні вʼюхи потоків перегенеровуються при оновленні, а не чекають наступного
+-- збереження конфігурації потоку. Лише коли згенеровані вʼюхи вже є (свіжа база — нічого); ідемпотентно; збій однієї
+-- вʼюхи — рядок Failed у результаті, скрипт не падає (повтор — збереження потоку чи EXEC rpt.usp_GenerateCalcSubjectViews).
+IF EXISTS (SELECT 1
+             FROM sys.views AS v
+             JOIN sys.extended_properties AS ep ON ep.class = 1 AND ep.major_id = v.[object_id] AND ep.minor_id = 0
+                                                 AND ep.name = N'Ecr_CalcSubjectId'
+            WHERE v.[schema_id] = SCHEMA_ID(N'rpt'))
+    EXEC rpt.usp_GenerateCalcSubjectViews;
 GO
