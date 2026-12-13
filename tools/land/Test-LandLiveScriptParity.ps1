@@ -90,7 +90,7 @@ foreach ($it in $items) {
     New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
     [IO.File]::WriteAllText($f, $body, $utf8)
     $perCode[$code] = [ordered]@{ code = $code; scriptSha256 = $sha; identityWithLive = $identity; liveVersionId = [int]$row[0].Id; liveVersion = [string]$row[0].Version
-        oracleVersionId = [int]$or[0].Id; oracleVersion = [string]$or[0].Version; rows = 0; values = 0; mismatches = 0; months = @(); rules = $null; conditions = $null; uncovered = @() }
+        oracleVersionId = [int]$or[0].Id; oracleVersion = [string]$or[0].Version; aspects = [ordered]@{}; rows = 0; values = 0; mismatches = 0; months = @(); rules = $null; conditions = $null; uncovered = @() }
 }
 $codes = @($perCode.Keys)
 $inList = "('" + ($codes -join "','") + "')"
@@ -140,6 +140,7 @@ try {
                 $e.rows += [int]$x.rows; $e.values += [int]$x.valuesCompared; $e.mismatches += [int]$x.mismatchCount
                 if ([int]$x.valuesCompared -gt 0 -and $e.months -notcontains $pk) { $e.months += $pk }
             }
+            foreach ($mm in @($res.mismatches)) { $a = $perCode[[string]$mm.methodologyCode].aspects; $a[[string]$mm.aspect] = 1 + [int]$a[[string]$mm.aspect] }
             $allMismatch += @($res.mismatches | ForEach-Object { $_ | Add-Member -NotePropertyName periodKey -NotePropertyValue $pk -PassThru -Force })
         }
     }
@@ -155,7 +156,7 @@ $tot = [ordered]@{ methodologies = $list.Count; identityWithLive = @($list | Whe
     rows = [long](($list | ForEach-Object { $_.rows } | Measure-Object -Sum).Sum); values = [long](($list | ForEach-Object { $_.values } | Measure-Object -Sum).Sum); mismatches = [long](($list | ForEach-Object { $_.mismatches } | Measure-Object -Sum).Sum)
     uncovered = @($list | Where-Object { @($_.uncovered).Count -gt 0 }).Count; failing = @($bad | ForEach-Object { $_.code }) }
 $reportBody = [pscustomobject][ordered]@{ format = 'ecr-builder-script-parity'; formatVersion = 1; database = 'scratch copy of live EcrLandUi (restored backup)'
-    oracle = "old formula engine of the live version (Engine=0 during the run) vs manifest text (= live Script text); periods $($Year)01..$($Year)12"
+    oracle = "old formula engine of the formula-born oracle version (created before $($FormulaEraBefore.ToString('yyyy-MM-dd')), Engine=0 during the run) vs manifest text (= live Script text); periods $($Year)01..$($Year)12; aspects: value.number/unit/missing = number differences, stepError/value.extra = old engine failed or gave nothing"
     totals = [pscustomobject]$tot; methodologies = @($list | ForEach-Object { [pscustomobject]$_ }) }
 [IO.File]::WriteAllText($reportPath, (ConvertTo-Json -InputObject $reportBody -Depth 8) + "`n", $utf8)
 foreach ($e in $list) { '{0,-15} {1,-4} id {2,-5} rows {3,6} values {4,8} mism {5,5} months {6,2} uncov {7}' -f $e.code, $e.liveVersion, $e.identityWithLive, $e.rows, $e.values, $e.mismatches, $e.months, @($e.uncovered).Count }

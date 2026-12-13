@@ -1,0 +1,2862 @@
+{
+  "format": "ecr-builder-script-parity",
+  "formatVersion": 1,
+  "database": "scratch copy of live EcrLandUi (restored backup)",
+  "oracle": "old formula engine of the formula-born oracle version (created before 2026-11-26, Engine=0 during the run) vs manifest text (= live Script text); periods 202601..202612; aspects: value.number/unit/missing = number differences, stepError/value.extra/missingArguments = old engine failed or gave nothing",
+  "totals": {
+    "methodologies": 34,
+    "identityWithLive": 34,
+    "rows": 18792,
+    "values": 133536,
+    "mismatches": 17612,
+    "uncovered": 6,
+    "failing": [
+      "ECW_C09_02_01",
+      "ECW_C11_01",
+      "ECW_C11_02",
+      "ECW_C11_10",
+      "ECW_C11_13",
+      "ECW_C12_01",
+      "ECW_C12_02",
+      "ECW_C12_03",
+      "ECW_C12_04_02",
+      "ECW_C12_05"
+    ],
+    "numberDifferences": 0
+  },
+  "methodologies": [
+    {
+      "code": "ECW_C08_04_02",
+      "scriptSha256": "55643cbf05d630f137e38d8a618c57f6a80a5011b1d30528505b3693872e631a",
+      "identityWithLive": true,
+      "liveVersionId": 96,
+      "liveVersion": "V2",
+      "oracleVersionId": 96,
+      "oracleVersion": "V2",
+      "rows": 228,
+      "values": 420,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C08_04_02_01",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C08_04_03",
+      "scriptSha256": "30e6ad196c1f948664917c90c160875adbd85dc42e197bf3a5deb148e2e64db7",
+      "identityWithLive": true,
+      "liveVersionId": 166,
+      "liveVersion": "V3",
+      "oracleVersionId": 79,
+      "oracleVersion": "V2",
+      "rows": 636,
+      "values": 1992,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C08_04_03_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C08_04_03_02",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C09_02_01",
+      "scriptSha256": "a7a262e16fb5d81805e055930848a49ca73158cd80a9b58c956db8283ae6e060",
+      "identityWithLive": true,
+      "liveVersionId": 126,
+      "liveVersion": "V2",
+      "oracleVersionId": 46,
+      "oracleVersion": "V1",
+      "rows": 360,
+      "values": 336,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C09_02_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C09_02_01_02",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_03",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_04",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_05",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_06",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_07",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_08",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_09",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_10",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_11",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_12",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_13",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_14",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_15",
+          "rows": 0
+        },
+        {
+          "rule": "R_C09_02_01_16",
+          "rows": 0
+        }
+      ],
+      "conditions": [],
+      "uncovered": [
+        "rule R_C09_02_01_02",
+        "rule R_C09_02_01_03",
+        "rule R_C09_02_01_04",
+        "rule R_C09_02_01_05",
+        "rule R_C09_02_01_06",
+        "rule R_C09_02_01_07",
+        "rule R_C09_02_01_08",
+        "rule R_C09_02_01_09",
+        "rule R_C09_02_01_10",
+        "rule R_C09_02_01_11",
+        "rule R_C09_02_01_12",
+        "rule R_C09_02_01_13",
+        "rule R_C09_02_01_14",
+        "rule R_C09_02_01_15",
+        "rule R_C09_02_01_16"
+      ],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_01",
+      "scriptSha256": "436168dc360c8d858cb1f09a712fc877810394146a6039c1e732e081392f8af2",
+      "identityWithLive": true,
+      "liveVersionId": 167,
+      "liveVersion": "V8",
+      "oracleVersionId": 94,
+      "oracleVersion": "V6",
+      "rows": 828,
+      "values": 3480,
+      "mismatches": 3740,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_17",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_18",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_19",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_20",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_21",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_22",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_23",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_01_24",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime__ECW_C11_01 = 0",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'FG')",
+          "true": 28,
+          "false": 16,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'LPG (HMB) - СУГ (МТБ)', 'LPG (Internal) - СУГ (Внутренний)')",
+          "true": 2,
+          "false": 42,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'Makat gas - Макатский газ', 'Fuel gas (Makat) - Топливный газ (Makat)', 'Fuel gas (HMB) - Топливный газ (МТБ)', 'Fuel gas (Export) - Топливный газ (Товарный)', 'Fuel Gas (Internal) - Топливный газ (Внутренний)', 'Fuel gas (Internal) - Топливный газ (Внутренний)')",
+          "true": 5,
+          "false": 39,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, '1-204 sludge - 1-204 шлам')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'spent caustic - отработанный каустик')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'Waste water')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, '401')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, '14')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, '452')",
+          "true": 1,
+          "false": 43,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'Diesel - Дизель', 'Diesel - Дизельное топливо')",
+          "true": 2,
+          "false": 42,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {
+        "stepError.presence": 264,
+        "value.extra": 3476
+      }
+    },
+    {
+      "code": "ECW_C11_02",
+      "scriptSha256": "3b0173232c2b9450e69be5b47f299446c2a4a6eed854ee4caf80137a31b6344e",
+      "identityWithLive": true,
+      "liveVersionId": 168,
+      "liveVersion": "V8",
+      "oracleVersionId": 97,
+      "oracleVersion": "V6",
+      "rows": 960,
+      "values": 2952,
+      "mismatches": 3410,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_02_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_02_10",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime__ECW_C11_02 = 0",
+          "true": 1,
+          "false": 60,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6640', '6641', '6642', '6643', '6644', '6645', '6582(002)', '6582 (002)', '6585(001)', '6585 (001)', '6585(003)', '6585 (003)', '6585(004)', '6585 (004)', '6586(002)', '6586 (002)', '6586(003)', '6586 (003)', '6586(004)', '6586 (004)', '6587(001)', '6587 (001)', '6587(003)', '6587 (003)', '6587(004)', '6587 (004)', '6592(002)', '6592 (002)', '6592(003)', '6592 (003)', '6592(004)', '6592 (004)')",
+          "true": 38,
+          "false": 23,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6783(001)', '6783 (001)', '6786(001)', '6786 (001)', '6787(001)', '6787 (001)', '6789(001)', '6789 (001)')",
+          "true": 22,
+          "false": 39,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, '1-204 sludge - 1-204 шлам')",
+          "true": 52,
+          "false": 9,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6640', '6641', '6642', '6643', '6644', '6645')",
+          "true": 12,
+          "false": 49,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6789(001)', '6789 (001)')",
+          "true": 2,
+          "false": 59,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6586(002)', '6586 (002)', '6586(003)', '6586 (003)')",
+          "true": 4,
+          "false": 57,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6783(001)', '6783 (001)', '6786(001)', '6786 (001)', '6787(001)', '6787 (001)')",
+          "true": 20,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'spent caustic - отработанный каустик')",
+          "true": 1,
+          "false": 60,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'Makat gas - Макатский газ', 'Fuel gas (Makat) - Топливный газ (Makat)', 'Fuel gas (HMB) - Топливный газ (МТБ)', 'Fuel gas (Export) - Топливный газ (Товарный)', 'Fuel Gas (Internal) - Топливный газ (Внутренний)', 'Fuel gas (Internal) - Топливный газ (Внутренний)', 'LPG (HMB) - СУГ (МТБ)', 'LPG (Internal) - СУГ (Внутренний)')",
+          "true": 7,
+          "false": 54,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {
+        "stepError.presence": 198,
+        "value.extra": 3212
+      }
+    },
+    {
+      "code": "ECW_C11_03",
+      "scriptSha256": "54283bf687a882c946861bfd696be386b598214c19bb63e1f792225ff99141ae",
+      "identityWithLive": true,
+      "liveVersionId": 98,
+      "liveVersion": "V3",
+      "oracleVersionId": 98,
+      "oracleVersion": "V3",
+      "rows": 600,
+      "values": 10056,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_03_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_03_15",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_FuelSubstanceConsumptionOrPumpedVolume = 0",
+          "true": 1,
+          "false": 23,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0801', '0926')",
+          "true": 2,
+          "false": 22,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0114', '0116', '0603', '0920', '0921', '0924')",
+          "true": 14,
+          "false": 10,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0662', '0663', '0664', '0660', '0661', '0672', '0673')",
+          "true": 7,
+          "false": 17,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_04",
+      "scriptSha256": "f84b1966f653e790fa9dd34f2b0bbef90ef63eb32b5adf70304fa1326315bc11",
+      "identityWithLive": true,
+      "liveVersionId": 99,
+      "liveVersion": "V3",
+      "oracleVersionId": 99,
+      "oracleVersion": "V3",
+      "rows": 624,
+      "values": 4032,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_04_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_04_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_04_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_04_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_04_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_04_06",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_SubstanceConsumptionKgH = 0",
+          "true": 1,
+          "false": 25,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 25,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuelOrStream, 'LPG (HMB) - СУГ (МТБ)', 'LPG (Internal) - СУГ (Внутренний)')",
+          "true": 25,
+          "false": 1,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_05",
+      "scriptSha256": "6bbabc099793f670337f87d2eefe48daa5abb883d92576bd9a7c81a3cfbd3fed",
+      "identityWithLive": true,
+      "liveVersionId": 169,
+      "liveVersion": "V4",
+      "oracleVersionId": 100,
+      "oracleVersion": "V3",
+      "rows": 576,
+      "values": 4356,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_05_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_05_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_05_03",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_SubstanceConsumptionSm3H = 0",
+          "true": 1,
+          "false": 21,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 21,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuel, 'LPG (HMB) - СУГ (МТБ)', 'LPG (Internal) - СУГ (Внутренний)')",
+          "true": 20,
+          "false": 2,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeFuel, 'Fuel gas (HMB) - Топливный газ (МТБ)')",
+          "true": 1,
+          "false": 21,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_06",
+      "scriptSha256": "a9c18e88478918662d3c57e76bb4569185af3c8e4cf07d94102610a7f81bef95",
+      "identityWithLive": true,
+      "liveVersionId": 170,
+      "liveVersion": "V3",
+      "oracleVersionId": 85,
+      "oracleVersion": "V2",
+      "rows": 432,
+      "values": 3600,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_06_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_06_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_06_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_06_04",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_07",
+      "scriptSha256": "ee6e5b3da8dacb250423a80bba379ee2b15f259a494534cfe4560f6a302fe654",
+      "identityWithLive": true,
+      "liveVersionId": 171,
+      "liveVersion": "V3",
+      "oracleVersionId": 101,
+      "oracleVersion": "V2",
+      "rows": 588,
+      "values": 5460,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_07_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_07_07",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_SubstanceConsumption = 0",
+          "true": 1,
+          "false": 22,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 22,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0900(002)', '0900 (002)', '0901(002)', '0901 (002)', '0902(002)', '0902 (002)')",
+          "true": 14,
+          "false": 9,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0904(001)', '0904 (001)', '0904(002)', '0904 (002)')",
+          "true": 4,
+          "false": 19,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0906(002)', '0906 (002)', '0907(002)', '0907 (002)')",
+          "true": 4,
+          "false": 19,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_08",
+      "scriptSha256": "4089a4f28f04cd1b84d036114023db1d2fc394ea9d4a2ba1e962f7a5d50d91c5",
+      "identityWithLive": true,
+      "liveVersionId": 172,
+      "liveVersion": "V4",
+      "oracleVersionId": 102,
+      "oracleVersion": "V3",
+      "rows": 1020,
+      "values": 7320,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_08_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_17",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_18",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_19",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_20",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_21",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_22",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_23",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_24",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_25",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_26",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_27",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_28",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_29",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_30",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_08_31",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_GasConsumption = 0",
+          "true": 1,
+          "false": 78,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 78,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0117', '0117(001)', '0117 (001)', '0117(002)', '0117 (002)', '0117(003)', '0117 (003)', '0117(004)', '0117 (004)', '0117(005)', '0117 (005)', '0118', '0118(001)', '0118 (001)', '0118(002)', '0118 (002)', '0118(003)', '0118 (003)', '0118(004)', '0118 (004)', '0118(005)', '0118 (005)', '0119', '0119(001)', '0119 (001)', '0119(002)', '0119 (002)', '0119(003)', '0119 (003)', '0119(004)', '0119 (004)', '0119(005)', '0119 (005)')",
+          "true": 33,
+          "false": 46,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0786', '0786(001)', '0786 (001)', '0786(002)', '0786 (002)', '0786(003)', '0786 (003)', '0786(004)', '0786 (004)', '0786(005)', '0786 (005)', '0787', '0787(001)', '0787 (001)', '0787(002)', '0787 (002)', '0787(003)', '0787 (003)', '0787(004)', '0787 (004)', '0787(005)', '0787 (005)')",
+          "true": 22,
+          "false": 57,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0900(001)', '0900 (001)', '0901(001)', '0901 (001)', '0902(001)', '0902 (001)')",
+          "true": 6,
+          "false": 73,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0906(001)', '0906 (001)', '0907(001)', '0907 (001)')",
+          "true": 16,
+          "false": 63,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_10",
+      "scriptSha256": "1f812b5ebeb29b3c76dc0558a585306729ea1a70aecf72d0429246272d1c1563",
+      "identityWithLive": true,
+      "liveVersionId": 173,
+      "liveVersion": "V7",
+      "oracleVersionId": 127,
+      "oracleVersion": "V5",
+      "rows": 1212,
+      "values": 48,
+      "mismatches": 12,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_10_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_17",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_18",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_19",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_20",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_21",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_22",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_23",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_24",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_25",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_26",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_27",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_28",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_29",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_30",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_31",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_32",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_33",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_34",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_35",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_36",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_37",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_38",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_39",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_40",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_41",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_42",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_43",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_44",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_45",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_46",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_47",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_48",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_49",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_50",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_10_51",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "in(@Land_NAE, '0580', '0581', '0583', '0584', '0586', '0587', '0588', '0646', '0960', '0961', '0962', '0963', '0964', '0965', '0966', '0968', '0970', '0340', '0341', '0342', '0343', '0344', '0345', '0346', '0347', '0362', '0363', '0364', '0365', '0366', '0367', '0368', '0369', '0589')",
+          "true": 43,
+          "false": 36,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0647', '0647 (001-002)', '0648', '0648 (001-002)', '0649', '0649 (001-002)', '0650', '0650 (001-002)', '0651', '0651 (001-002)', '0652', '0652 (001-002)', '0884', '0885', '0886', '0887', '0888', '0889', '0890', '0891', '0892', '0893', '0894', '0895')",
+          "true": 24,
+          "false": 55,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0220', '0221', '0222', '0280', '0281')",
+          "true": 5,
+          "false": 74,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0960', '0961', '0962', '0963')",
+          "true": 4,
+          "false": 75,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0340', '0341', '0344', '0345')",
+          "true": 4,
+          "false": 75,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0342', '0343', '0346', '0347')",
+          "true": 4,
+          "false": 75,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0362', '0364', '0366', '0368')",
+          "true": 4,
+          "false": 75,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0363', '0365', '0367', '0369')",
+          "true": 4,
+          "false": 75,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0647', '0648', '0649', '0650', '0651', '0652', '0647 (001-002)', '0647(001-002)', '0648 (001-002)', '0648(001-002)', '0649 (001-002)', '0649(001-002)', '0650 (001-002)', '0650(001-002)', '0651 (001-002)', '0651(001-002)', '0652 (001-002)', '0652(001-002)')",
+          "true": 18,
+          "false": 61,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0884', '0886', '0888', '0890', '0892', '0894')",
+          "true": 6,
+          "false": 73,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0885', '0887', '0889', '0891', '0893', '0895')",
+          "true": 6,
+          "false": 73,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {
+        "missingArguments.presence": 12
+      }
+    },
+    {
+      "code": "ECW_C11_11_01",
+      "scriptSha256": "8b61f840bc7129f06407e05bb65755c39e842d522749d2e12f8dc30bd214ec7c",
+      "identityWithLive": true,
+      "liveVersionId": 174,
+      "liveVersion": "V3",
+      "oracleVersionId": 104,
+      "oracleVersion": "V2",
+      "rows": 708,
+      "values": 2328,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_11_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_17",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_01_18",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperTimeDays = 0",
+          "true": 1,
+          "false": 32,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Winter = 1",
+          "true": 1,
+          "false": 32,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0667', '0668')",
+          "true": 2,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0674', '0675', '0676', '0677', '0678')",
+          "true": 5,
+          "false": 28,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0669', '0670', '0671')",
+          "true": 3,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0922', '0923')",
+          "true": 16,
+          "false": 17,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0601', '0602')",
+          "true": 2,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_11_02",
+      "scriptSha256": "3315b77dbe9b994722a92a6f327eb8bf05a8311c4f6c97465bdbe119d61a6a05",
+      "identityWithLive": true,
+      "liveVersionId": 105,
+      "liveVersion": "V4",
+      "oracleVersionId": 105,
+      "oracleVersion": "V4",
+      "rows": 756,
+      "values": 8400,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_11_02_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_17",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_18",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_19",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_02_20",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_SubstanceConsumption__ECW_C11_11_02 = 0",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0788', '0789', '0790', '0791', '0788(001)', '0788 (001)', '0789(001)', '0789 (001)', '0790(001)', '0790 (001)', '0791(001)', '0791 (001)', '0560', '0562', '0563', '0561', '0564', '0565', '0903', '0905', '6904', '0793', '0524')",
+          "true": 32,
+          "false": 10,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6975', '6981', '6982', '6983', '6984', '6985', '6986', '6976', '0883')",
+          "true": 9,
+          "false": 33,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Category1 = '0793'",
+          "true": 38,
+          "false": 4,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Category1 = '0560'",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Category1 = '6975'",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Category1 = '0788'",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0788', '0789', '0790', '0791', '0788(001)', '0788 (001)', '0789(001)', '0789 (001)', '0790(001)', '0790 (001)', '0791(001)', '0791 (001)')",
+          "true": 12,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6975', '6981', '6982', '6983', '6984', '6985', '6986')",
+          "true": 7,
+          "false": 35,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6976')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0560')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0562', '0563')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0561')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0564', '0565')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0903')",
+          "true": 10,
+          "false": 32,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0905')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6904')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0793')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0883')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0524')",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_11_03",
+      "scriptSha256": "46ea03f9ab7f935fb610c0c5ed01206eb45141b1aaca34d087fb238bdf15ac84",
+      "identityWithLive": true,
+      "liveVersionId": 175,
+      "liveVersion": "V4",
+      "oracleVersionId": 106,
+      "oracleVersion": "V3",
+      "rows": 720,
+      "values": 3240,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_11_03_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_07",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_08",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_09",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_10",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_11",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_12",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_13",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_14",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_15",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_16",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_03_17",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 42,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0800(001)', '0800 (001)', '0800(002)', '0800 (002)', '0800(003)', '0800 (003)', '0800(004)', '0800 (004)', '0800(005)', '0800 (005)', '0800(006)', '0800 (006)', '0800(007)', '0800 (007)', '6800')",
+          "true": 21,
+          "false": 22,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0782(001)', '0782 (001)', '0782(002)', '0782 (002)', '0782(003)', '0782 (003)', '0782(004)', '0782 (004)', '0782(005)', '0782 (005)', '0782(006)', '0782 (006)', '0782(007)', '0782 (007)', '0782(008)', '0782 (008)', '6784', '0804', '6801', '6802', '6803')",
+          "true": 21,
+          "false": 22,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0782(001)', '0782 (001)', '0782(002)', '0782 (002)', '0782(003)', '0782 (003)', '0782(004)', '0782 (004)', '0782(005)', '0782 (005)', '0782(006)', '0782 (006)', '0782(007)', '0782 (007)', '0782(008)', '0782 (008)', '6784')",
+          "true": 17,
+          "false": 26,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0804', '6801', '6802', '6803')",
+          "true": 4,
+          "false": 39,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_11_04",
+      "scriptSha256": "877380a1f09f70fb4c1095954f849b24f26b6a64d3051e4a147625bef6d03546",
+      "identityWithLive": true,
+      "liveVersionId": 176,
+      "liveVersion": "V4",
+      "oracleVersionId": 117,
+      "oracleVersion": "V3",
+      "rows": 552,
+      "values": 6552,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_11_04_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_04_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_04_03",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_11_05",
+      "scriptSha256": "024c7b4603004ecf811c140f9dc4067cbaa57cabb6fea682358fe3f2d08a5984",
+      "identityWithLive": true,
+      "liveVersionId": 177,
+      "liveVersion": "V3",
+      "oracleVersionId": 118,
+      "oracleVersion": "V2",
+      "rows": 216,
+      "values": 504,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_11_05_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_05_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_05_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_05_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_11_05_05",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_12_01",
+      "scriptSha256": "b68d98747075003c49411003e95f9f855963efc81dd2427eddf1761ef012e748",
+      "identityWithLive": true,
+      "liveVersionId": 178,
+      "liveVersion": "V3",
+      "oracleVersionId": 107,
+      "oracleVersion": "V2",
+      "rows": 372,
+      "values": 1440,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_12_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_12_01_02",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 4,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_12_03",
+      "scriptSha256": "604a068d53c2bf220d1b5cc0ed64c7ae8ac89a1ef9075291b022f4e8affd28a1",
+      "identityWithLive": true,
+      "liveVersionId": 179,
+      "liveVersion": "V4",
+      "oracleVersionId": 119,
+      "oracleVersion": "V3",
+      "rows": 144,
+      "values": 240,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_12_03_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_12_03_02",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTimeDays = 0",
+          "true": 1,
+          "false": 4,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_13",
+      "scriptSha256": "85728b03d8b2055dc2260288ac2bf9d9df101563dd6aaf25739c5af50069d949",
+      "identityWithLive": true,
+      "liveVersionId": 180,
+      "liveVersion": "V5",
+      "oracleVersionId": 108,
+      "oracleVersion": "V3",
+      "rows": 684,
+      "values": 1956,
+      "mismatches": 456,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_13_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_13_07",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6568', '6574', '6575', '6567', '6669', '6671', '6673')",
+          "true": 11,
+          "false": 20,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0500(003)', '0500 (003)', '0501(003)', '0501 (003)', '0502(003)', '0502 (003)', '0503(003)', '0503 (003)', '0520(003)', '0520 (003)', '0521(003)', '0521 (003)', '0522(003)', '0522 (003)', '0523(003)', '0523 (003)')",
+          "true": 16,
+          "false": 15,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6670', '6672', '6674')",
+          "true": 3,
+          "false": 28,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6568', '6574', '6575', '6567')",
+          "true": 8,
+          "false": 23,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6669', '6671', '6673')",
+          "true": 3,
+          "false": 28,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6568', '6574', '6575')",
+          "true": 3,
+          "false": 28,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {
+        "stepError.presence": 456
+      }
+    },
+    {
+      "code": "ECW_C11_14",
+      "scriptSha256": "b74f2e42b97c98c19ce5980740414eba859a7d6989064c4d6dd17e5b662417ff",
+      "identityWithLive": true,
+      "liveVersionId": 120,
+      "liveVersion": "V2",
+      "oracleVersionId": 120,
+      "oracleVersion": "V2",
+      "rows": 120,
+      "values": 168,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_14_01",
+          "rows": 1
+        }
+      ],
+      "conditions": [],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_15",
+      "scriptSha256": "09d17bcddc4e9715defa78c8cef8ab764d31534936f7a2a5e981760275e9b72a",
+      "identityWithLive": true,
+      "liveVersionId": 121,
+      "liveVersion": "V2",
+      "oracleVersionId": 121,
+      "oracleVersion": "V2",
+      "rows": 216,
+      "values": 672,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_15_E01",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_DurationSulfurPlacement = 0",
+          "true": 1,
+          "false": 7,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_16",
+      "scriptSha256": "4ff61055fa5a2607783c69d37650dee03ca3f030b5300f0426cc4e60e436ae2e",
+      "identityWithLive": true,
+      "liveVersionId": 181,
+      "liveVersion": "V4",
+      "oracleVersionId": 122,
+      "oracleVersion": "V3",
+      "rows": 336,
+      "values": 504,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_16_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_16_02",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTime = 0",
+          "true": 1,
+          "false": 12,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6491', '6482(004)', '6482 (004)', '6482(005)', '6482 (005)')",
+          "true": 11,
+          "false": 2,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '6493')",
+          "true": 1,
+          "false": 12,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_17",
+      "scriptSha256": "fd758d71b85cea621a24043082feaafa5ccdcd6f362348aeaeee1ca76b3ad8e7",
+      "identityWithLive": true,
+      "liveVersionId": 67,
+      "liveVersion": "V2",
+      "oracleVersionId": 67,
+      "oracleVersion": "V2",
+      "rows": 120,
+      "values": 192,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_17_01",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTimeDays = 0",
+          "true": 1,
+          "false": 3,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_18",
+      "scriptSha256": "bbc60b4369c95aaac1d4c822cafeffb0fa93f02f431a93f43b48a8f77ba2269f",
+      "identityWithLive": true,
+      "liveVersionId": 182,
+      "liveVersion": "V4",
+      "oracleVersionId": 123,
+      "oracleVersion": "V3",
+      "rows": 168,
+      "values": 288,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_18_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_18_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_18_03",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTimeDays = 0",
+          "true": 1,
+          "false": 5,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_19",
+      "scriptSha256": "bd398178aab6d87320c91f5980c6ad9ae089878c2ae6fe3b7f6a006ecd5194f7",
+      "identityWithLive": true,
+      "liveVersionId": 183,
+      "liveVersion": "V3",
+      "oracleVersionId": 124,
+      "oracleVersion": "V2",
+      "rows": 264,
+      "values": 1056,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_19_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_06",
+          "rows": 1
+        },
+        {
+          "rule": "R_C11_19_07",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_OperatingTimeDays = 0",
+          "true": 1,
+          "false": 9,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_20_01",
+      "scriptSha256": "d830046f6f1e833aa457c8705bf2d30a1756ab56be66778336ebd73f946c7c8d",
+      "identityWithLive": true,
+      "liveVersionId": 109,
+      "liveVersion": "V2",
+      "oracleVersionId": 109,
+      "oracleVersion": "V2",
+      "rows": 228,
+      "values": 1728,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_20_01_01",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_OperTimeDays = 0",
+          "true": 1,
+          "false": 3,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C11_20_02",
+      "scriptSha256": "d43b9d23d969a9ce27a6b93ebc622c4d759ce75cd70f1a6c0dae54e15a8c6d36",
+      "identityWithLive": true,
+      "liveVersionId": 110,
+      "liveVersion": "V2",
+      "oracleVersionId": 110,
+      "oracleVersion": "V2",
+      "rows": 228,
+      "values": 1728,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C11_20_02_01",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_OperTimeDays = 0",
+          "true": 1,
+          "false": 3,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C12_01",
+      "scriptSha256": "61a0833f9cbafee94b7e2f656f696d59cef9dea8903dcb3594f60ef09e14f501",
+      "identityWithLive": true,
+      "liveVersionId": 131,
+      "liveVersion": "V5",
+      "oracleVersionId": 111,
+      "oracleVersion": "V4",
+      "rows": 696,
+      "values": 10092,
+      "mismatches": 2530,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_01_02",
+          "rows": 0
+        },
+        {
+          "rule": "R_C12_01_03",
+          "rows": 0
+        },
+        {
+          "rule": "R_C12_01_04",
+          "rows": 0
+        },
+        {
+          "rule": "R_C12_01_05",
+          "rows": 0
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_MaterialResidence = 0",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Streams <> 'Fuel gas'",
+          "true": 17,
+          "false": 15,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Streams = 'Fuel gas'",
+          "true": 15,
+          "false": 17,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Fuel gas')",
+          "true": 15,
+          "false": 17,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, '1-D1', '1D-1')",
+          "true": 2,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Diesel/arctic diesel', 'Diesel')",
+          "true": 2,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, '1D-114')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Lube oil')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Hydraulic oil', 'Hydraulic Oil')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Seal oil')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'TEGlycol')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Antifoam')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Corrosion inhibitor')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Methanol/Метанол')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Scale inhibitor')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'TEGAntifoam')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'TEG pH Adjuster/')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_Streams, 'Wax inhibitor')",
+          "true": 1,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [
+        "rule R_C12_01_02",
+        "rule R_C12_01_03",
+        "rule R_C12_01_04",
+        "rule R_C12_01_05"
+      ],
+      "aspects": {
+        "stepError.presence": 99,
+        "value.extra": 2431
+      }
+    },
+    {
+      "code": "ECW_C12_02",
+      "scriptSha256": "b7294221eba35d73d66edfc96d8a65d7a83a4c89216b4ae15607f8f3e4656e0d",
+      "identityWithLive": true,
+      "liveVersionId": 136,
+      "liveVersion": "V4",
+      "oracleVersionId": 112,
+      "oracleVersion": "V3",
+      "rows": 696,
+      "values": 4704,
+      "mismatches": 336,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_02_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_02_02",
+          "rows": 0
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "in(@Land_NAE, '0009', '0013', '0019')",
+          "true": 25,
+          "false": 7,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0025', '0029')",
+          "true": 2,
+          "false": 30,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0035', '0037', '0039', '0041')",
+          "true": 4,
+          "false": 28,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [
+        "rule R_C12_02_02"
+      ],
+      "aspects": {
+        "stepError.presence": 312,
+        "missingArguments.presence": 24
+      }
+    },
+    {
+      "code": "ECW_C12_03",
+      "scriptSha256": "34effc77e43541d2697e3e58163f415985fe6744e2f5328e986e78848ca28275",
+      "identityWithLive": true,
+      "liveVersionId": 143,
+      "liveVersion": "V6",
+      "oracleVersionId": 90,
+      "oracleVersion": "V4",
+      "rows": 1368,
+      "values": 23712,
+      "mismatches": 7128,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_03_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_03_02",
+          "rows": 0
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "in(@IDCodeNAEProject, '0026', '0030', '0036', '0038', '0040', '0042')",
+          "true": 12,
+          "false": 1,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [
+        "rule R_C12_03_02"
+      ],
+      "aspects": {
+        "stepError.presence": 264,
+        "value.extra": 6864
+      }
+    },
+    {
+      "code": "ECW_C12_04_01",
+      "scriptSha256": "36551899371af9dd190257b50a0378835b3809457bf348c6b020a0f8cc8a862a",
+      "identityWithLive": true,
+      "liveVersionId": 184,
+      "liveVersion": "V3",
+      "oracleVersionId": 113,
+      "oracleVersion": "V2",
+      "rows": 636,
+      "values": 3192,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_04_01_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_01_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_01_03",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_01_04",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_01_05",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_01_06",
+          "rows": 1
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_QuantityLiquid = 0",
+          "true": 1,
+          "false": 41,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-120-TA-101', 'B4-120-TА-101', 'B4-120-ТA-101', 'B4-120-ТА-101')",
+          "true": 13,
+          "false": 29,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-120-TA-201', 'B4-120-TА-201', 'B4-120-ТA-201', 'B4-120-ТА-201')",
+          "true": 4,
+          "false": 38,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-120-TA-301', 'B4-120-TА-301', 'B4-120-ТA-301', 'B4-120-ТА-301')",
+          "true": 4,
+          "false": 38,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-120-TC-401', 'B4-120-ТC-401')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-120-TC-501', 'B4-120-ТC-501')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-TA-001', 'B4-380-TА-001', 'B4-380-ТA-001', 'B4-380-ТА-001')",
+          "true": 4,
+          "false": 38,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-105', 'B4-380-VА-105')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-106', 'B4-380-VА-106')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-205', 'B4-380-VА-205')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-206', 'B4-380-VА-206')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-305', 'B4-380-VА-305')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_InvNumEqp, 'B4-380-VA-306', 'B4-380-VА-306')",
+          "true": 2,
+          "false": 40,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C12_04_02",
+      "scriptSha256": "4881bab88286b50e02122218ab856c43429bf33b122069466d02fc3a796418c4",
+      "identityWithLive": true,
+      "liveVersionId": 114,
+      "liveVersion": "V3",
+      "oracleVersionId": 114,
+      "oracleVersion": "V3",
+      "rows": 600,
+      "values": 1428,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_04_02_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_02_02",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_04_02_03",
+          "rows": 0
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@CalculationMonth >= 3",
+          "true": 22,
+          "false": 2,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@CalculationMonth <= 8",
+          "true": 23,
+          "false": 1,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_TypeStoredMaterial, 'Diesel - Дизель', 'Diesel - Дизельное топливо')",
+          "true": 23,
+          "false": 1,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [
+        "rule R_C12_04_02_03"
+      ],
+      "aspects": {}
+    },
+    {
+      "code": "ECW_C12_05",
+      "scriptSha256": "b31f92d39193d76d9a93ab7114f43e108ff6a1a21dac5af7b5a0a73cc6da449a",
+      "identityWithLive": true,
+      "liveVersionId": 115,
+      "liveVersion": "V3",
+      "oracleVersionId": 115,
+      "oracleVersion": "V3",
+      "rows": 900,
+      "values": 15360,
+      "mismatches": 0,
+      "months": 12,
+      "rules": [
+        {
+          "rule": "R_C12_05_01",
+          "rows": 1
+        },
+        {
+          "rule": "R_C12_05_02",
+          "rows": 0
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "@Land_Measure_RunningHours = 0",
+          "true": 1,
+          "false": 48,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "@Land_Measure_FuelConsumption = 0",
+          "true": 1,
+          "false": 48,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0061', '0061(001)', '0061 (001)', '0061(002)', '0061 (002)', '0061(003)', '0061 (003)', '0062')",
+          "true": 18,
+          "false": 31,
+          "null": 1,
+          "covered": true
+        },
+        {
+          "condition": "in(@Land_NAE, '0046', '0046(001)', '0046 (001)', '0046(002)', '0046 (002)', '0046(003)', '0046 (003)', '0050', '0050(001)', '0050 (001)', '0050(002)', '0050 (002)', '0050(003)', '0050 (003)', '0050(004)', '0050 (004)', '0050(005)', '0050 (005)', '0050(006)', '0050 (006)', '0053', '0053(001)', '0053 (001)', '0053(002)', '0053 (002)', '0053(003)', '0053 (003)', '0053(004)', '0053 (004)', '0079')",
+          "true": 30,
+          "false": 19,
+          "null": 1,
+          "covered": true
+        }
+      ],
+      "uncovered": [
+        "rule R_C12_05_02"
+      ],
+      "aspects": {}
+    }
+  ]
+}
