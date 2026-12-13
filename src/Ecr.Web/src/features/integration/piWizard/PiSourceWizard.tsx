@@ -20,7 +20,7 @@ import { StepSource } from './StepSource';
 import { MaximizeButton, ResizeHandles, useWizardFrame } from './wizardFrame';
 import { TestReadPanel } from './TestReadPanel';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
-import { createWizardEntity, NoProgress, saveWizard, type SaveProgress } from './wizardSave';
+import { createWizardEntity, NoProgress, prepareEntity, saveWizard, type SaveProgress } from './wizardSave';
 
 /** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
 const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
@@ -102,6 +102,13 @@ export function PiSourceWizard({
 
     return entityPromise.current;
   }, [dataSourceId, picked]);
+  // ✎ integ-pi-wizard-inline-create: «+ New stream» на кроці 3 — потоку потрібна сутність-вхід; заводиться тим самим шляхом
+  // і обліком, що й пробне читання (`prepareEntity`), тож «Create» продовжить з того ж місця.
+  const ensureEntity = useCallback((): Promise<number> => {
+    if (picked === null || columns === null) return Promise.reject(new Error('wizard incomplete'));
+
+    return prepareEntity({ dataSourceId, picked, columns }, progress, setProgress, createEntity);
+  }, [dataSourceId, picked, columns, progress, createEntity]);
   const [readPending, setReadPending] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -184,6 +191,11 @@ export function PiSourceWizard({
               onState={setDestination}
               lockedStream={presetStream}
               canLinkStream={canLinkStream}
+              inline={
+                picked === null
+                  ? undefined
+                  : { suggestedCode: picked.code, suggestedName: picked.displayName ?? picked.code, ensureEntity }
+              }
             />
           )}
           {step === 3 && picked !== null && columns !== null && (
