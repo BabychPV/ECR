@@ -154,8 +154,10 @@ public sealed class CalculationOrchestratorTests
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    public async Task Закритий_період_не_перераховується_шлях_один_Reopen()
+    public async Task Закритий_період_поза_вікном_не_перераховується_шлях_Reopen()
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        WindowEnded();
         States(PeriodState.Closed);
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
@@ -165,7 +167,7 @@ public sealed class CalculationOrchestratorTests
         // регулятору, і робить це без жодного сліду в самих даних (ФВ-9.7).
         // ✎ 07.11 (D-468): винятку «за погодженням» більше немає — відмова називає Reopen.
         Assert.Equal("ECR-CALC-4221", error.ErrorCode);
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
         Assert.Equal("202601", error.Details?["period"]);
         Assert.Contains("Reopen", error.Message, StringComparison.Ordinal);
         await _jobs.DidNotReceive().EnqueueCoalescedAsync<IRecalculationJob>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
@@ -176,6 +178,28 @@ public sealed class CalculationOrchestratorTests
 
         Assert.Equal("job-1", jobId);
     }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1): період, закритий для вводу, у відкритому
+    /// вікні проєкту перераховується — і названий, і в складі року (нічого не вилучається).
+    /// </summary>
+    /// <remarks>Мутація: <c>RecalculationWritePolicy.Check</c> відмовляє за самим <c>Closed</c> — 4221, червоний.</remarks>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Закритий_для_вводу_період_у_вікні_проєкту_перераховується()
+    {
+        States(PeriodState.Closed);
+        Assert.Equal("job-1", await Handler().HandleAsync(Project, Period, CancellationToken.None));
+
+        _periods.GetPeriodStatesAsync(Project, null, Arg.Any<CancellationToken>())
+                .Returns(new List<PeriodStateRef> { new(202601, PeriodState.Closed), new(202603, PeriodState.Open) });
+        var outcome = await Handler().RequestAsync(Project, periodKey: null, CancellationToken.None);
+        Assert.Equal("job-1", outcome.JobId);
+    }
+
+    private void WindowEnded()
+        => _periods.FindProjectRecalculationWindowAsync(Project, Arg.Any<CancellationToken>())
+            .Returns(RecalculationWindowState.Ended);
 
     /// <remarks>
     /// B69 (G1): архівований проєкт не перераховується ні названим періодом, ні роком — задача в чергу не стає. Червоне
@@ -227,6 +251,8 @@ public sealed class CalculationOrchestratorTests
         // ✎ UAT-recalc-ux (e2e 07.11): кнопка Periods — це весь рік; закритий січень раніше давав 422 periodClosed
         // усьому проєкту. Тепер закритий період вилучається (так само, як у задачі), а затверджені аркуші закритого
         // періоду не називаються «пропущеними».
+        // ✎ recalc-window (рішення людини 12.12): вилучається лише закритий період ПОЗА вікном проєкту.
+        WindowEnded();
         _periods.GetPeriodStatesAsync(Project, null, Arg.Any<CancellationToken>())
                 .Returns(new List<PeriodStateRef> { new(202601, PeriodState.Closed), new(202603, PeriodState.Open) });
         var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "S" });
@@ -243,11 +269,11 @@ public sealed class CalculationOrchestratorTests
         Assert.Equal("job-1", outcome.JobId);
         Assert.Equal([202603], outcome.Skipped.Select(s => s.PeriodKey));
 
-        // Названий закритий період — відмова (шлях — Reopen, D-468).
+        // Названий закритий період поза вікном — відмова (шлях — Reopen, D-468, або продовження вікна).
         States(PeriodState.Closed);
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Handler().RequestAsync(Project, Period, CancellationToken.None));
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]

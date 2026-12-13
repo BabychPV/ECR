@@ -283,6 +283,15 @@ public sealed class PeriodStore(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
+        if (row is not null)
+        {
+            // ✎ recalc-window: стан вікна проєкту — з цього ж рядка, у пам'ять екземпляра (нового запиту не буде).
+            await RememberWindowAsync(
+                    documentId, row.Status,
+                    new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId), ct)
+                .ConfigureAwait(false);
+        }
+
         if (row?.Period is not { } period)
         {
             return null;
@@ -397,6 +406,7 @@ public sealed class PeriodStore(
                 .ConfigureAwait(false);
 
         var facts = new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId);
+        await RememberWindowAsync(documentId, row.Status, facts, ct).ConfigureAwait(false);
         foreach (var period in row.Periods)
         {
             var effective = window is not { } resolved
@@ -412,6 +422,73 @@ public sealed class PeriodStore(
         }
 
         return states;
+    }
+
+    /// <summary>✎ recalc-window: стан вікна за документом — на час життя екземпляра сховища (запит чи прогін).</summary>
+    private readonly Dictionary<long, Application.Calculations.RecalculationWindowState> windowOfDocument = [];
+
+    /// <inheritdoc />
+    public async Task<Application.Calculations.RecalculationWindowState> FindRecalculationWindowAsync(
+        long documentId, CancellationToken ct)
+    {
+        if (windowOfDocument.TryGetValue(documentId, out var known))
+        {
+            return known;
+        }
+
+        var row = await (
+                from document in db.Documents.AsNoTracking()
+                where document.Id == documentId
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new { project.Status, project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        return row is null
+            ? Application.Calculations.RecalculationWindowState.Open
+            : await RememberWindowAsync(
+                    documentId, row.Status,
+                    new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId), ct)
+                .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<Application.Calculations.RecalculationWindowState> FindProjectRecalculationWindowAsync(
+        int projectId, CancellationToken ct)
+    {
+        var row = await db.Projects
+            .AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .Select(p => new { p.Status, p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays, p.TimeZoneId })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        return row is null
+            ? Application.Calculations.RecalculationWindowState.Open
+            : await WindowStateAsync(
+                    row.Status, new ProjectWindowFacts(row.PeriodStart, row.PeriodEnd, row.WindowOffsetDays, row.TimeZoneId), ct)
+                .ConfigureAwait(false);
+    }
+
+    private async ValueTask<Application.Calculations.RecalculationWindowState> RememberWindowAsync(
+        long documentId, Ecr.Domain.Enums.ProjectStatus status, ProjectWindowFacts facts, CancellationToken ct)
+        => windowOfDocument[documentId] = await WindowStateAsync(status, facts, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Правило — <c>RecalculationWritePolicy.WindowOf</c>; без годинника (пряме конструювання поза DI) вікна не визначити —
+    /// «закінчилось» (закритий період відмовляє, як до рішення 12.12).
+    /// </summary>
+    private async ValueTask<Application.Calculations.RecalculationWindowState> WindowStateAsync(
+        Ecr.Domain.Enums.ProjectStatus status, ProjectWindowFacts facts, CancellationToken ct)
+    {
+        // Чернетка й архів вікна не мають — без читання налаштування й без арифметики вікна.
+        if (clock is null || status != Ecr.Domain.Enums.ProjectStatus.Active)
+        {
+            return Application.Calculations.RecalculationWindowState.Ended;
+        }
+
+        return Application.Calculations.RecalculationWritePolicy.WindowOf(
+            status, await windowResolver.ResolveAsync(windowDefaults, facts, ct).ConfigureAwait(false), clock.UtcNow);
     }
 
     /// <inheritdoc />

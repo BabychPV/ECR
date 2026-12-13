@@ -22,7 +22,8 @@ namespace Ecr.Application.Tests.Documents;
 /// Мутації (локально, не комітити): (1) <c>SheetMonthState.Classify</c> — «закритий ⇒ свіжо» (перевірка стану) — червоний
 /// <c>AC1_закритий_місяць_зі_свіжою_правкою_застарілий</c>; (2) <c>ValidationCache</c> без <c>CalculatedAt</c> — червоний
 /// <c>AC2_перевірка_старша_за_прогін_застаріла</c>; (3) <c>Reconcile</c> лишає збережене «застаріло» — червоний
-/// <c>AC2_збережене_застаріло_замінює_жива_свіжість</c>; (4) <c>PermitsAfterEdit</c> → <c>Check</c> — червоний AC-3.
+/// <c>AC2_збережене_застаріло_замінює_жива_свіжість</c>. ✎ recalc-window (рішення людини 12.12): <c>PermitsAfterEdit</c>
+/// прибрано — AC-3 тримає саме правило <c>Check</c> (вікно проєкту).
 /// </remarks>
 public sealed class SheetMonthStateTests
 {
@@ -32,16 +33,21 @@ public sealed class SheetMonthStateTests
     private static readonly DateTime RunEnd = RunStart.AddMinutes(1);
     private static readonly DateTime Edit = new(2026, 12, 4, 13, 18, 35, DateTimeKind.Utc);
 
+    /// <remarks>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий місяць «не перерахувати» (причина
+    /// <c>closed</c>) — лише ПОЗА вікном проєкту (<paramref name="windowEnded"/>); у вікні він перераховується без обходу.
+    /// </remarks>
     [Theory]
-    [InlineData(PeriodState.Open, false, true, null)]
-    [InlineData(PeriodState.Closed, false, false, CalcLockedReasons.Closed)]
-    [InlineData(PeriodState.Closed, true, true, null)]
+    [InlineData(PeriodState.Open, false, false, true, null)]
+    [InlineData(PeriodState.Closed, false, true, false, CalcLockedReasons.Closed)]
+    [InlineData(PeriodState.Closed, true, true, true, null)]
+    [InlineData(PeriodState.Closed, false, false, true, null)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
     public async Task AC1_закритий_місяць_зі_свіжою_правкою_застарілий(
-        PeriodState state, bool bypassClosed, bool recalculable, string? reason)
+        PeriodState state, bool bypassClosed, bool windowEnded, bool recalculable, string? reason)
     {
-        var verdict = Assert.Single(await State(state, new CalculationFreshness(RunEnd, Edit))
+        var verdict = Assert.Single(await State(state, new CalculationFreshness(RunEnd, Edit), windowEnded)
             .GetAsync(DocumentId, [Month], tableDefIds: null, bypassClosed, CancellationToken.None));
 
         Assert.Equal(SheetMonthFreshness.Stale, verdict.Freshness);
@@ -57,7 +63,7 @@ public sealed class SheetMonthStateTests
     [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
     public async Task AC1_без_правки_після_прогону_свіжо_або_немає_прогону(bool run, SheetMonthFreshness expected)
     {
-        var verdict = Assert.Single(await State(PeriodState.Closed, new CalculationFreshness(run ? RunEnd : null, null))
+        var verdict = Assert.Single(await State(PeriodState.Closed, new CalculationFreshness(run ? RunEnd : null, null), windowEnded: true)
             .GetAsync(DocumentId, [Month], tableDefIds: null, bypassClosed: false, CancellationToken.None));
 
         Assert.Equal(expected, verdict.Freshness);
@@ -126,25 +132,36 @@ public sealed class SheetMonthStateTests
         Assert.StartsWith("2026-12-04T13:18:35", full.Params!["changedAt"], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1): <c>PermitsAfterEdit</c> прибрано — місяць,
+    /// закритий для вводу, перераховується, доки відкрите вікно проєкту, і без правки в ньому. Інваріант AC-3 («правку
+    /// дозволено ⇒ перерахунок дозволено») тримає саме правило: поза вікном відмовляє лише ЗАКРИТИЙ місяць, а місяць, у
+    /// який ввід відкрито (повторне відкриття, виняток документа), рахується й там.
+    /// Мутація (локально): у <c>Check</c> відмовляти за самим <c>Closed</c> — червоний рядок «закритий у вікні».
+    /// </summary>
     [Theory]
-    [InlineData(PeriodState.Open, false, RecalculationWriteDenial.None)]
-    [InlineData(PeriodState.Grace, false, RecalculationWriteDenial.None)]
-    [InlineData(PeriodState.Closed, false, RecalculationWriteDenial.PeriodClosed)]
-    [InlineData(PeriodState.Closed, true, RecalculationWriteDenial.None)]
+    [InlineData(RecalculationWindowState.Open, PeriodState.Open, RecalculationWriteDenial.None)]
+    [InlineData(RecalculationWindowState.Open, PeriodState.Grace, RecalculationWriteDenial.None)]
+    [InlineData(RecalculationWindowState.Open, PeriodState.Closed, RecalculationWriteDenial.None)]
+    [InlineData(RecalculationWindowState.Ended, PeriodState.Closed, RecalculationWriteDenial.WindowClosed)]
+    [InlineData(RecalculationWindowState.Ended, PeriodState.Grace, RecalculationWriteDenial.None)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
-    public void AC3_правку_дозволено_то_й_перерахунок_дозволено(PeriodState state, bool edited, RecalculationWriteDenial expected)
-        => Assert.Equal(expected, RecalculationWritePolicy.PermitsAfterEdit(state, edited));
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public void Перерахунок_відмовляє_лише_закритому_місяцю_поза_вікном_проєкту(
+        RecalculationWindowState window, PeriodState state, RecalculationWriteDenial expected)
+        => Assert.Equal(expected, RecalculationWritePolicy.Check(window, state, hasSubmittedSheets: false));
 
     private static ValidationMessage StaleMessage(int tableDefId)
         => new(ValidationSeverity.Error, "ECR-SUB-4221", "stale", tableDefId, null, null, BlocksSave: false,
             MessageKey: SubmitBlockChecks.StaleMethodologyMessageKey, Params: new Dictionary<string, string>());
 
-    private static SheetMonthState State(PeriodState state, CalculationFreshness freshness)
+    private static SheetMonthState State(PeriodState state, CalculationFreshness freshness, bool windowEnded = false)
     {
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetCalculationFreshnessAsync(DocumentId, Month, null, Arg.Any<CancellationToken>()).Returns(freshness);
         var periods = Substitute.For<IPeriodStore>();
+        periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(windowEnded ? RecalculationWindowState.Ended : RecalculationWindowState.Open);
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, PeriodState?> { [Month] = state });
         var workflow = Substitute.For<IWorkflowStore>();

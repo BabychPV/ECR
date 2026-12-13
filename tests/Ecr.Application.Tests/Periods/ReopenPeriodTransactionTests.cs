@@ -618,6 +618,14 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
 
         public Task<PeriodEvaluationState?> FindEvaluationStateAsync(long documentId, int periodKey, CancellationToken ct)
             => inner.FindEvaluationStateAsync(documentId, periodKey, ct);
+
+        public Task<Ecr.Application.Calculations.RecalculationWindowState> FindRecalculationWindowAsync(
+            long documentId, CancellationToken ct)
+            => inner.FindRecalculationWindowAsync(documentId, ct);
+
+        public Task<Ecr.Application.Calculations.RecalculationWindowState> FindProjectRecalculationWindowAsync(
+            int projectId, CancellationToken ct)
+            => inner.FindProjectRecalculationWindowAsync(projectId, ct);
     }
 
     /// <summary>

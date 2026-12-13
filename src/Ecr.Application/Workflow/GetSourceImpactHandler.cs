@@ -20,13 +20,14 @@ namespace Ecr.Application.Workflow;
 /// <param name="Sheets">Аркуші залежного документа за період: які буде, а які не буде перераховано (затверджені пропускаються).</param>
 /// <param name="SkipReason">
 /// Чому не буде перераховано: <c>approved</c> — затверджений період перерахунок пропускає (D-493/D-510); <c>dependentsOff</c> —
-/// зв'язка не перераховує залежних; <c>notWritable</c> — у період писати не можна; інакше <c>null</c>.
+/// зв'язка не перераховує залежних; <c>notWritable</c> — у період писати не можна; <c>closed</c> — період закритий, а вікно
+/// проєкту закінчилось чи проєкт в архіві (закритий для вводу місяць У ВІКНІ перераховується); інакше <c>null</c>.
 /// </param>
 /// <param name="Reason">
 /// ✎ Чому період у переліку: <c>sourceMonth</c> — володіє зміненим місяцем джерела; <c>sourceYear</c> — зміну не звужено до
 /// місяців (<see cref="SourceImpactDto.WholeYearReason"/>); <c>readsYear</c> — шаблон читає джерело за рік; <c>crossMonth</c> —
-/// формули читають обчислені числа місяця <paramref name="ReadsPeriodKey"/>; <c>annualAnchor</c> — закритий якір року (річні
-/// значення); <c>readerPass</c> — методологія читає числа перерахованого місяця.
+/// формули читають обчислені числа місяця <paramref name="ReadsPeriodKey"/>; <c>readerPass</c> — методологія читає числа
+/// перерахованого місяця.
 /// </param>
 /// <param name="ReadsPeriodKey">Для <c>crossMonth</c> — місяць, числа якого читає період; інакше <c>null</c>.</param>
 public sealed record SourceImpactConsumerDto(
