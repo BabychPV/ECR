@@ -31,6 +31,15 @@ export function fetchPiStreamFromRoles(sourceEntityId: number): Promise<PiStream
   return apiFetch<PiStreamFromRoles>(`/api/v1/sources/${sourceEntityId}/stream-config`);
 }
 
+/**
+ * ✎ integ-pi-wizard-inline-create: «+ New stream» на кроці 3 — той самий `POST …/streams`, що й редактор потоків.
+ * ⚠ Тут, а не імпорт з `features/calcSubjects/api`: інакше спільний модуль виносився окремим чанком у статичний граф
+ * маршруту ExternalCalculationsPage (бюджет D-132).
+ */
+export function createPiStream(body: CalcSubjectStream): Promise<CalcSubjectStream> {
+  return apiFetch<CalcSubjectStream>('/api/v1/calc-subjects/streams', { method: 'POST', body: JSON.stringify(body) });
+}
+
 /** «Add input from PI»: сутність стає входом потоку; решта конфігурації потоку без змін. */
 export function addPiInputToStream(calcSubjectId: number, sourceEntityId: number): Promise<CalcSubjectStream> {
   return apiFetch<CalcSubjectStream>(`/api/v1/calc-subjects/${calcSubjectId}/inputs`, {

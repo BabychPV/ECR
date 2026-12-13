@@ -93,4 +93,17 @@ public sealed record PeriodCalendarDto(
     CurrentPeriodMode CurrentPeriodMode,
     PeriodPolicyDto Policy,
     IReadOnlyList<PeriodDto> Periods,
-    int ProjectYearGraceOffsetDays);
+    int ProjectYearGraceOffsetDays)
+{
+    /// <summary>✎ project-window (етап 2): власне зміщення вікна; <c>null</c> — «як у системі».</summary>
+    public int? WindowOffsetDays { get; init; }
+
+    /// <summary>✎ project-window (етап 2): звідки чинне зміщення.</summary>
+    public Ports.ProjectWindowSource WindowOffsetSource { get; init; }
+
+    /// <summary>✎ project-window (етап 2): чинне зміщення вікна, днів (те саме число, що <see cref="ProjectYearGraceOffsetDays"/>).</summary>
+    public int EffectiveWindowOffsetDays { get; init; }
+
+    /// <summary>✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.</summary>
+    public DateTime WindowEndsAtUtc { get; init; }
+}

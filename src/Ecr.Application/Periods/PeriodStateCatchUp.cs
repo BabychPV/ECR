@@ -79,7 +79,7 @@ public static class PeriodStateCatchUp
 
         // ⚠ ФВ-1.8: те саме річне вікно, що в задачі станів і в рішенні про запис.
         var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-            .ConfigureAwait(false)).Grace;
+            .ConfigureAwait(false)).PeriodGrace;
 
         var advanced = new List<Advanced>();
 
@@ -90,9 +90,7 @@ public static class PeriodStateCatchUp
             // ⛔ F13 e1 (09.11): відпущена політика (15/45 після 3/20) лишала жовтень «Late», хоча за нею він Open
             // — `Effective` веде лише вперед. Незаблокований і неперевідкритий місяць тепер отримує стан, який
             // політика дає ЗАРАЗ, в обидва боки; `Closed` і перевідкритий — як і раніше, лише вперед.
-            var target = period.AcceptsPolicyRederive
-                ? States.Calculate(period, utcNow, TimeZoneInfo.Utc, yearGrace)
-                : States.Effective(period, utcNow, yearGrace);
+            var target = TargetState(period, utcNow, yearGrace);
 
             if (target == before)
             {
@@ -125,6 +123,22 @@ public static class PeriodStateCatchUp
         }
 
         return advanced;
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 2): цільовий стан періоду для наздоганяння — те саме правило, що в <see cref="ApplyAsync"/>;
+    /// за ним і попередній перегляд дії «змінити вікно проєкту» (перегляд = те, що потім зробить збереження).
+    /// </summary>
+    /// <param name="period">Період.</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <param name="yearGrace">Вікно року для станів (<c>ProjectWindow.PeriodGrace</c>).</param>
+    public static PeriodState TargetState(Period period, DateTime utcNow, YearGraceWindow? yearGrace)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+
+        return period.AcceptsPolicyRederive
+            ? States.Calculate(period, utcNow, TimeZoneInfo.Utc, yearGrace)
+            : States.Effective(period, utcNow, yearGrace);
     }
 
     /// <summary>Періоди, переходи яких потребують матеріалізації (відкриття), — як у задачі станів.</summary>

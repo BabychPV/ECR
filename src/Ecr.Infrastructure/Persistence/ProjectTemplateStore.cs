@@ -56,6 +56,12 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
 
                 // ✎ policy-calendar: смуга «вікно року» замість місячного правила в календарі політики.
                 YearEditWindow = t.YearEditWindow,
+
+                // ✎ project-window (етап 2): правило шаблону в проєкті.
+                RuleKind = pt.RuleKind,
+                PeriodPolicyId = pt.PeriodPolicyId,
+                WindowOffsetDays = pt.WindowOffsetDays,
+                YearEndAutoReopen = pt.YearEndAutoReopen,
             };
     }
 

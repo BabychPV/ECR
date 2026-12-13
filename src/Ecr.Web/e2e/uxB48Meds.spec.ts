@@ -40,6 +40,8 @@ async function shot(page: Page, name: string): Promise<void> {
   if (shotsDir !== '') await page.screenshot({ path: `${shotsDir}/${name}.png` });
 }
 
+const net_me = (...lists: string[][]): string[] => lists.flat().filter((line) => /^GET \/api\/v1\/me$/.test(line));
+
 test('ux-b48-meds: committing one cell sends at most 3 API requests (AC-1)', async ({ page, browser }) => {
   await withDocument(page, browser, async (arranged) => {
     await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
@@ -70,8 +72,10 @@ test('ux-b48-meds: committing one cell sends at most 3 API requests (AC-1)', asy
 ${second.join(NL)}`);
     await shot(page, 'ux-b48-meds-commit-1366');
     // 1-й коміт нового документа — 4: PATCH, calc-status, settle + зведення переліку (перехід «застаріло», AN-108); далі — 3.
-    // Разові на сесію (`source-impact` — перша правка екрана, `me`) і періодичне опитування «моїх задач» в шапці (`GET /jobs`) у стелю не входять: це не «коміт комірки».
-    const perCommit = (list: string[]): string[] => list.filter((line) => !/source-impact|\/api\/v1\/me$|GET \/api\/v1\/jobs$/.test(line));
+    // Разова на сесію `source-impact` (перша правка аркуша, інформаційний діалог впливу - BL-1) і періодичне опитування «моїх задач» в шапці
+    // (`GET /jobs`) у стелю не входять. ✎ fx-b48-meds AC-1: `GET /me` більше НЕ виключення - профіль свіжий, на коміт його не читають.
+    const perCommit = (list: string[]): string[] => list.filter((line) => !/source-impact|GET \/api\/v1\/jobs$/.test(line));
+    expect(net_me(first, second), 'GET /me на коміт комірки').toEqual([]);
     // Заміри (локальний стенд, 1366): до 8 і 6 (разом 14), після 5 і 3-4. Картка документа не перечитується на правку.
     const net = [...perCommit(first), ...perCommit(second)];
     expect(net.filter((line) => /^GET \/api\/v1\/documents\/\d+$/.test(line)), 'картка документа перечитана після коміту').toEqual([]);

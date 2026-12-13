@@ -122,6 +122,35 @@ public sealed class LookupValueLabelsTests
         Assert.Null(Assert.Single(unknown).RowOrdinal);
     }
 
+    /// <summary>
+    /// ✎ fx-b48-meds AC-2 (live, 06.12 запис «Row added»): журнал додавання/видалення рядків показував «Row 7ddd46c4…» - номера
+    /// на екрані сервер для цього джерела не віддавав. Тепер - як для правок комірок (порядок зрізу); рядка вже немає - номера немає.
+    /// Мутація: не рахувати позицію в <c>ReadRowsOfAsync</c> - червоний.
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task Журнал_рядків_несе_номер_рядка_на_екрані()
+    {
+        const long Instance = 77;
+        var (rowStore, metadata) = SliceOf(Instance);
+        var audit = Substitute.For<IAuditReader>();
+        audit.ReadCellChangesAsync(Arg.Any<CellChangeFilter>(), Arg.Any<CursorRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<CellChangeView>([], null, null));
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetHistoryAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ApprovalEventRecord>>([]));
+        var rowChanges = Substitute.For<IRowChangeAudit>();
+        RowChangeView Added(long id, string key, RowChangeAction action = RowChangeAction.Added)
+            => new(id, At, 202606, key, action, 7, "User 7", "UserEdit", "T3", null, Instance);
+        rowChanges.ReadRowChangesAsync(Arg.Any<RowChangeFilter>(), Arg.Any<int>(), Arg.Any<(DateTime, long)?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<RowChangeView>>([Added(3, "p1-T3_00-0020"), Added(2, "gone", RowChangeAction.Deleted)]));
+        var query = new SheetActivityQuery(audit, workflow, rowChanges: rowChanges, rowStore: rowStore, metadata: metadata);
+
+        var page = await query.ReadAsync(
+            new SheetActivityScope(1, 202606, "S1", [3], IncludeSystem: true, VisibleTableIds: [3]), 50, null, CancellationToken.None);
+
+        Assert.Equal([4, null], page.Items.Select(i => i.RowOrdinal));
+    }
+
     /// <summary>Екземпляр 77: шаблон T-A (Ordinal 2), T-B (Ordinal 5); додані людиною …0020 (Id 41) і …0019 (Id 40), Ordinal 0.</summary>
     private static (IRowStore Rows, IMetadataCache Metadata) SliceOf(long instance)
     {

@@ -17,9 +17,10 @@ import { StepColumns } from './StepColumns';
 import { destinationReady, EmptyDestination, StepDestination, type DestinationState } from './StepDestination';
 import { defaultSchedule, StepSchedule, type ScheduleState } from './StepSchedule';
 import { StepSource } from './StepSource';
+import { MaximizeButton, ResizeHandles, useWizardFrame } from './wizardFrame';
 import { TestReadPanel } from './TestReadPanel';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
-import { createWizardEntity, NoProgress, saveWizard, type SaveProgress } from './wizardSave';
+import { createWizardEntity, NoProgress, prepareEntity, saveWizard, type SaveProgress } from './wizardSave';
 
 /** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
 const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
@@ -101,6 +102,13 @@ export function PiSourceWizard({
 
     return entityPromise.current;
   }, [dataSourceId, picked]);
+  // ✎ integ-pi-wizard-inline-create: «+ New stream» на кроці 3 — потоку потрібна сутність-вхід; заводиться тим самим шляхом
+  // і обліком, що й пробне читання (`prepareEntity`), тож «Create» продовжить з того ж місця.
+  const ensureEntity = useCallback((): Promise<number> => {
+    if (picked === null || columns === null) return Promise.reject(new Error('wizard incomplete'));
+
+    return prepareEntity({ dataSourceId, picked, columns }, progress, setProgress, createEntity);
+  }, [dataSourceId, picked, columns, progress, createEntity]);
   const [readPending, setReadPending] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -149,18 +157,24 @@ export function PiSourceWizard({
           ? columns !== null && destinationReady(destination, columns)
           : true;
 
+  const frame = useWizardFrame();
   const title = t('piWizard.title', { name: step === 0 || picked === null ? dataSourceCode : picked.code });
   const nextLabels = [t('piWizard.nextAttributes'), t('piWizard.nextWhere'), t('piWizard.nextSchedule'), t('piWizard.create')];
 
   return (
-    <Modal
-      opened
-      onClose={requestClose}
-      title={<Text fw={500} size="lg">{title}</Text>}
-      size="min(1280px, 96vw)"
-      closeOnClickOutside={false}
-      data-pi-wizard={dataSourceId}
-    >
+    <Modal.Root opened onClose={requestClose} closeOnClickOutside={false} data-pi-wizard={dataSourceId} styles={{ content: frame.contentStyle }}>
+      <Modal.Overlay />
+      <Modal.Content>
+        <Modal.Header>
+          <Modal.Title>
+            <Text fw={500} size="lg" component="span">{title}</Text>
+          </Modal.Title>
+          <Group gap="xs" wrap="nowrap">
+            <MaximizeButton frame={frame} />
+            <Modal.CloseButton />
+          </Group>
+        </Modal.Header>
+        <Modal.Body style={{ flex: 1, overflow: 'auto' }}>
       <Stack gap="md">
         <StepsBar step={step} />
 
@@ -177,6 +191,11 @@ export function PiSourceWizard({
               onState={setDestination}
               lockedStream={presetStream}
               canLinkStream={canLinkStream}
+              inline={
+                picked === null
+                  ? undefined
+                  : { suggestedCode: picked.code, suggestedName: picked.displayName ?? picked.code, ensureEntity }
+              }
             />
           )}
           {step === 3 && picked !== null && columns !== null && (
@@ -271,7 +290,10 @@ export function PiSourceWizard({
           </Group>
         </Stack>
       </Modal>
-    </Modal>
+        </Modal.Body>
+        <ResizeHandles frame={frame} />
+      </Modal.Content>
+    </Modal.Root>
   );
 }
 

@@ -6,6 +6,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
@@ -39,6 +40,11 @@ namespace Ecr.Application.Projects;
 /// кінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог
 /// «Manage policies» малює для такого шаблону одну смугу року. Адитивне.
 /// </param>
+/// <param name="RuleKind">✎ project-window (етап 2): вид правила шаблону в проєкті. Адитивне.</param>
+/// <param name="PeriodPolicyId">✎ project-window (етап 2): набір зсувів помісячного правила; інакше <c>null</c>.</param>
+/// <param name="WindowOffsetDays">✎ project-window (етап 2): власне зміщення вікна шаблону; <c>null</c> — «як у проєкті».</param>
+/// <param name="YearEndAutoReopen">✎ project-window (етап 2): перевизначення автоповернення; <c>null</c> — «як у системі».</param>
+/// <param name="TemplateWindowEndsAtUtc">✎ project-window (етап 2): чинний кінець вікна шаблону (виключно), UTC.</param>
 public sealed record ProjectTemplateDto(
     int ProjectTemplateId,
     int TemplateId,
@@ -52,12 +58,20 @@ public sealed record ProjectTemplateDto(
     bool SingleDocumentPerProject,
     int? MaxDocumentsPerProject = null,
     bool IsArchived = false,
-    bool YearEditWindow = false)
+    bool YearEditWindow = false,
+    ProjectTemplateRuleKind RuleKind = ProjectTemplateRuleKind.Inherit,
+    int? PeriodPolicyId = null,
+    int? WindowOffsetDays = null,
+    bool? YearEndAutoReopen = null,
+    DateTime? TemplateWindowEndsAtUtc = null)
 {
-    internal static ProjectTemplateDto From(ProjectTemplateRow row) => new(
+    internal static ProjectTemplateDto From(ProjectTemplateRow row) => From(row, null);
+
+    internal static ProjectTemplateDto From(ProjectTemplateRow row, DateTime? templateWindowEndsAtUtc) => new(
         row.ProjectTemplateId, row.TemplateId, row.TemplateCode, row.TemplateNameL10n, row.CurrentTemplateVersionId,
         row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject,
-        row.MaxDocumentsPerProject, row.IsArchived, row.YearEditWindow);
+        row.MaxDocumentsPerProject, row.IsArchived, row.YearEditWindow, row.RuleKind, row.PeriodPolicyId,
+        row.WindowOffsetDays, row.YearEndAutoReopen, templateWindowEndsAtUtc);
 }
 
 /// <summary>
@@ -65,7 +79,12 @@ public sealed record ProjectTemplateDto(
 /// проєкті й видимий проєкт; невидимий — той самий <c>404</c>, що й неіснуючий (S17).
 /// </summary>
 public sealed class ListProjectTemplatesHandler(
-    IProjectTemplateStore store, IAccessDecisionService access, ICurrentUser currentUser)
+    IProjectTemplateStore store,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IProjectWindowStore? windows = null,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Право перегляду.</summary>
     public const string Permission = "Document.View";
@@ -88,7 +107,24 @@ public sealed class ListProjectTemplatesHandler(
         var rows = profile.SeesDocumentsOf(projectId)
             ? await store.ListAsync(projectId, ct).ConfigureAwait(false)
             : await store.ListAsync(projectId, profile.UserId, ct).ConfigureAwait(false);
-        return [.. rows.Select(ProjectTemplateDto.From)];
+
+        // ✎ project-window (етап 2): чинний кінець вікна шаблону — для показу правила.
+        var facts = windows is null ? null : await windows.FindFactsAsync(projectId, ct).ConfigureAwait(false);
+        if (facts is null)
+        {
+            return [.. rows.Select(r => ProjectTemplateDto.From(r))];
+        }
+
+        var result = new List<ProjectTemplateDto>(rows.Count);
+        foreach (var row in rows)
+        {
+            var window = await windowResolver
+                .ResolveTemplateAsync(windowDefaults, facts, row.WindowOffsetDays, ct)
+                .ConfigureAwait(false);
+            result.Add(ProjectTemplateDto.From(row, window.EndsAtUtc));
+        }
+
+        return result;
     }
 }
 

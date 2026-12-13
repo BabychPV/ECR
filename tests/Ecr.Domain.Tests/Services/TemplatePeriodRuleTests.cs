@@ -151,6 +151,21 @@ public sealed class TemplatePeriodRuleTests
         Assert.Equal(PeriodState.Closed, Monthly(PeriodState.Grace, rule, march, window, Utc(2027, 2, 14, 19)));
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 5): автоповернення вимкнено (перемикач системи чи шаблону) — у вікні року місяці
+    /// не тримаються в Grace; поза вікном року — як було.
+    /// </summary>
+    [Fact]
+    public void Помісячне_без_автоповернення_у_вікні_року_не_тримає_Grace()
+    {
+        var rule = new TemplateRule(ProjectTemplateRuleKind.Monthly, Policy) { YearEndHold = false };
+        var march = new TemplateRulePeriod(new(2026, 3, 1), new(2026, 3, 31));
+        var window = Window(2026, 45);
+
+        Assert.Equal(PeriodState.Closed, Monthly(PeriodState.Closed, rule, march, window, Utc(2026, 12, 31, 19)));
+        Assert.Equal(PeriodState.Closed, Monthly(PeriodState.Closed, rule, march, window, Utc(2027, 1, 20)));
+    }
+
     [Fact]
     public void Помісячне_обрізається_кінцем_вікна()
     {

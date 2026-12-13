@@ -74,6 +74,12 @@ public sealed partial class PeriodStateJob(
     /// </summary>
     public const int SystemUserId = 0;
 
+    /// <summary>✎ project-window (етап 2): операція в журналі — системне відкриття вікном року закрито (перемикач вимкнено).</summary>
+    public const string YearReopenClosedOperation = "CloseYearReopen";
+
+    /// <summary>✎ project-window (етап 2): причина в журналі для <see cref="YearReopenClosedOperation"/>.</summary>
+    public const string YearReopenClosedReason = "Year-end auto-reopen switched off (Projects.YearEndAutoReopen)";
+
     /// <summary><c>CorrelationId</c> записів аудиту задачі — за ним їх видно в журналі.</summary>
     public const string AuditCorrelationId = "period-state:year-grace";
 
@@ -446,8 +452,10 @@ public sealed partial class PeriodStateJob(
             // ⚠ ФВ-1.8: річне вікно проєкту — те саме, що передають рішення про
             // запис (`AccessDecisionService`) і активація: інакше задача закрила б
             // грудень, а запис його ще дозволяв би (або навпаки).
-            var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
-                .ConfigureAwait(false)).Grace;
+            // ✎ project-window (етап 2, §5.2 п. 6): автоповернення вимкнено — вікно року станів не тримає (PeriodGrace = null).
+            var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
+                .ConfigureAwait(false);
+            var yearGrace = window.PeriodGrace;
             var plan = calculator.PlanTransitions(periods, utcNow, zone, yearGrace);
             skipped.AddRange(plan.Skipped);
 
@@ -495,6 +503,8 @@ public sealed partial class PeriodStateJob(
             // ⚠ Аудит — у ЦІЙ транзакції (`AuditWriter` пише тим самим
             // підключенням), як у `ReopenPeriodHandler`: журнал не має
             // розходитися з тим, що він описує.
+            // Мітка версії в журналі періодів — одне читання на обидва записи нижче (системне відкриття і його закриття).
+            var journalVersionId = project.TemplateVersionId;
             foreach (var reopen in plan.YearReopens)
             {
                 var period = reopen.Period;
@@ -505,7 +515,7 @@ public sealed partial class PeriodStateJob(
                 await _audit.WriteStructureChangeAsync(
                     new StructureChangeRecord(
                         utcNow,
-                        TemplateVersionId: project.TemplateVersionId,
+                        TemplateVersionId: journalVersionId,
                         EntityType: "Period",
                         EntityId: period.Id,
                         ChangeClass: ChangeClass.Guarded,
@@ -523,6 +533,35 @@ public sealed partial class PeriodStateJob(
                 if (PeriodMaterializationTrigger.Requires(before, period.State))
                 {
                     toMaterialize.Add(period.PeriodKeyValue);
+                }
+            }
+
+            // ✎ project-window (етап 2, рішення людини 6): автоповернення вимкнено — місяці, вже відкриті СИСТЕМОЮ вікном
+            // року, закриваються цим прогоном, із записом у журнал (як і системне відкриття). Ручні відкриття — ні.
+            if (!window.YearEndAutoReopen)
+            {
+                foreach (var period in periods)
+                {
+                    var until = period.ReopenedUntil;
+                    if (!period.CloseSystemYearReopen(utcNow))
+                    {
+                        continue;
+                    }
+
+                    await _audit.WriteStructureChangeAsync(
+                        new StructureChangeRecord(
+                            utcNow,
+                            TemplateVersionId: journalVersionId,
+                            EntityType: "Period",
+                            EntityId: period.Id,
+                            ChangeClass: ChangeClass.Guarded,
+                            Operation: YearReopenClosedOperation,
+                            OldJson: JsonSerializer.Serialize(new { state = nameof(PeriodState.Grace), until }),
+                            NewJson: JsonSerializer.Serialize(new { state = period.State.ToString() }),
+                            ChangeReason: YearReopenClosedReason,
+                            ChangedByUserId: SystemUserId,
+                            CorrelationId: AuditCorrelationId),
+                        innerCt).ConfigureAwait(false);
                 }
             }
 
@@ -703,7 +742,7 @@ public sealed partial class PeriodStateJob(
             try
             {
                 var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-                    .ConfigureAwait(false)).Grace;
+                    .ConfigureAwait(false)).PeriodGrace;
                 var periods = await db.Periods
                     .AsNoTracking()
                     .Where(p => p.ProjectId == project.Id)

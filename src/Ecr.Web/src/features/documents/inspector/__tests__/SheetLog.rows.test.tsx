@@ -83,4 +83,16 @@ describe('SheetLog: додавання й видалення рядків', () =
     const where = await screen.findByText(/^T1 · .*4$/);
     expect(where.textContent).not.toContain('a3f9c2d1e0b74c58');
   });
+  it('додано рядок, номера немає (старий запис журналу) - не hex-ключ, а «Row (added by a user)» (fx-b48-meds AC-2)', async () => {
+    mount([{ ...RowItem, rowKey: '7ddd46c4a3f9c2d1e0b74c58aa11bb22', rowOrdinal: null }]);
+
+    const where = await screen.findByText(/^T1 · ⟦grid\.rowLabelHeader⟧ ⟦row\.addedByUser⟧$/);
+    expect(where.textContent).not.toContain('7ddd46c4');
+  });
+
+  it('додано рядок із номером на екрані від сервера - «Row 1» (fx-b48-meds AC-2)', async () => {
+    mount([{ ...RowItem, rowKey: '7ddd46c4a3f9c2d1e0b74c58aa11bb22', rowOrdinal: 1 }]);
+
+    expect((await screen.findByText(/^T1 · /)).textContent).toBe('T1 · ⟦grid.rowLabelHeader⟧ 1');
+  });
 });

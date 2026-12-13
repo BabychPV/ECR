@@ -370,6 +370,12 @@ public readonly record struct YearGraceWindow(DateTime YearEndUtc, DateTime Ends
         return Contains(utcNow) && period.PeriodEnd <= ProjectEnd;
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 2): початок причини системного Reopen «вікно року» — за ним задача станів розпізнає місяці,
+    /// відкриті системою (не людиною), коли автоповернення вимкнено.
+    /// </summary>
+    public const string ReopenReasonPrefix = "Вікно року (ФВ-1.8, D-204)";
+
     /// <summary>Причина системного Reopen «вікно року» — у <c>Period.ReopenReason</c> і в аудит.</summary>
     public string ReopenReason
         => string.Create(

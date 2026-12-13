@@ -437,6 +437,27 @@ public sealed class Project : Entity<int>
         }
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 4): нове власне зміщення вікна (<c>null</c> — «як у системі»). Перевірки «шаблон
+    /// ширший», архів і журнал — в обробнику дії; тут — межі числа.
+    /// </summary>
+    /// <param name="days">Нове зміщення.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Поза 0…<see cref="MaxWindowOffsetDays"/>.</exception>
+    public void ChangeWindowOffset(int? days) => WindowOffsetDays = EnsureWindowOffset(days);
+
+    /// <summary>✎ project-window (етап 2, рішення 24-A): власник проєкту; <c>null</c> — зняти.</summary>
+    /// <param name="userId">Користувач.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Id не додатний.</exception>
+    public void AssignOwner(int? userId)
+    {
+        if (userId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(userId), userId, "Id власника має бути додатним.");
+        }
+
+        OwnerUserId = userId;
+    }
+
     /// <summary>Власне зміщення вікна — у межах <c>0…3660</c> або <c>null</c>.</summary>
     /// <param name="days">Значення.</param>
     /// <exception cref="ArgumentOutOfRangeException">Поза межами (вхід перевіряє обробник; тут — інваріант).</exception>

@@ -190,6 +190,11 @@ public static class DependencyInjection
         services.AddScoped<Registries.Deletion.RegistryDeletionHandler>(); // ✎ 29.11: архів і видалення довідника (Registry.Delete)
         services.AddScoped<Documents.PurgeDocumentHandler>(); // ✎ 29.11: видалення документа з даними (Project.DeleteWithData)
         services.AddScoped<Projects.ChangeProjectTimeZoneHandler>();
+        services.AddScoped<Projects.PreviewProjectWindowHandler>();       // project-window (етап 2)
+        services.AddScoped<Projects.ChangeProjectWindowHandler>();
+        services.AddScoped<Projects.SetProjectTemplateRuleHandler>();
+        services.AddScoped<Projects.SetProjectOwnerHandler>();
+        services.AddScoped<Projects.ProjectWindowSettingsHandlers>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
 
         // Документи і комірки (модуль 1.8)
