@@ -315,7 +315,14 @@ public sealed record CalcSubjectProjectLink(
     int YearGraceOffsetDays,
     short OffsetBeforeDays,
     short OffsetAfterDays,
-    IReadOnlyList<CalcSubjectRuleInfo> Filter);
+    IReadOnlyList<CalcSubjectRuleInfo> Filter)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4b): проєкт під новими правилами потоків (<c>doc.Project.StreamEnforcement = 1</c>). Типово
+    /// <c>false</c> — старі правила, жодної зміни поведінки.
+    /// </summary>
+    public bool Enforced { get; init; }
+}
 
 /// <summary>Стан синку.</summary>
 /// <param name="RangeSignature">Підпис діапазону.</param>

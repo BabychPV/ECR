@@ -646,6 +646,13 @@ public sealed partial class CalcSubjectSyncHandler(
             var localLookup = RowUnpacker.Lookup(local);
             var rowDate = subject.DateColumn is { } dc ? AsDate(localLookup.GetValueOrDefault(dc)) : null;
             var day = rowDate ?? TimeZoneInfo.ConvertTimeFromUtc(sourceTime.Value, zone);
+
+            // ✎ project-window (етап 4b, §7.2): під новими правилами потоків місяць рядка — місцевий час ПОЧАТКУ події (колонка
+            // діапазону), а колонка дати — лише дата «станом на» (RowDate, LocalDate — як доти). Транспорт із мітками UTC —
+            // початок у поясі проєкту; решта вже віддає місцевий час — як є, без другого зсуву.
+            var localStart = utcSource
+                ? TimeZoneInfo.ConvertTimeFromUtc(sourceTime.Value, zone)
+                : DateTime.SpecifyKind(sourceTime.Value, DateTimeKind.Unspecified);
             var json = CalcSubjectValues.ToJson(local);
             // Огляд #1123 MED2: хеш колишньої (UTC) форми — щоб погоджений період не отримав «змінено після погодження» лише
             // через перехід на місцевий час.
@@ -654,7 +661,7 @@ public sealed partial class CalcSubjectSyncHandler(
                 Trim(row.RowKey, CalcSubjectSourceRow.MaxRowKeyLength),
                 Trim(eventId, CalcSubjectSourceRow.MaxEventIdLength),
                 sourceTime.Value,
-                (day.Year * 100) + day.Month,
+                StreamOwner.RowPeriodKey(localStart, day, config.Projects),
                 rowDate,
                 modified,
                 json,

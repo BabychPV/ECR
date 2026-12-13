@@ -70,6 +70,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
                     YearGraceOffsetDays = p.WindowOffsetDays ?? systemDefault,
                     l.OffsetBeforeDays,
                     l.OffsetAfterDays,
+                    p.StreamEnforcement,
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -80,7 +81,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .ConfigureAwait(false);
         return [.. links.Select(l => new CalcSubjectProjectLink(
             l.ProjectId, l.Code, l.PeriodStart, l.PeriodEnd, l.TimeZoneId, l.YearGraceOffsetDays, l.OffsetBeforeDays, l.OffsetAfterDays,
-            [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleInfo(f.Ordinal, f.Column, f.Op, f.Value))]))];
+            [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleInfo(f.Ordinal, f.Column, f.Op, f.Value))])
+        {
+            Enforced = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced,
+        })];
     }
 
     /// <inheritdoc />

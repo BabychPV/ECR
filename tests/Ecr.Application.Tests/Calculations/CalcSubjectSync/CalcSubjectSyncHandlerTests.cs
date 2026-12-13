@@ -922,6 +922,99 @@ public sealed partial class CalcSubjectSyncHandlerTests
             utc,
             SyncSignature.ConfigHash(new CalcSubjectStreamConfig(subject ?? Subject, "View_A", stream ?? Stream, [], links), "StartTime", overrideStamp));
 
+    /// <summary>
+    /// ✎ project-window (етап 4b, §7.2): під новими правилами потоків місяць рядка — місцевий час ПОЧАТКУ події (колонка
+    /// діапазону), а колонка дати лишається датою «станом на» (<c>RowDate</c>, <c>LocalDate</c>). Подія через північ 31.12
+    /// (початок 23:30 місцевого, колонка дати — день кінця) цілком у грудні року початку; під старими правилами той самий
+    /// рядок, як і доти, — у місяці колонки дати.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): у <see cref="StreamOwner.RowPeriodKey"/> завжди старе правило — червоний випадок <c>true</c>;
+    /// завжди нове — червоний <c>false</c>; місяць початку за UTC замість місцевого — червоний «місцевий початок 1 січня».
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(true, 202612)]
+    [InlineData(false, 202701)]
+    public async Task Місяць_рядка_під_новими_правилами_за_місцевим_початком_події_а_не_колонкою_дати(bool enforced, int expected)
+    {
+        var p2026 = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 45, 0, 0, [])
+        {
+            Enforced = enforced,
+        };
+        var (handler, store, source, _) = Create(
+            links: [p2026], subject: Subject with { DateColumn = "EndTime" }, now: () => new DateTime(2027, 1, 10, 0, 0, 0, DateTimeKind.Utc));
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "EndTime"];
+        var start = new DateTime(2026, 12, 31, 18, 30, 0, DateTimeKind.Utc);   // 31.12 23:30 Атирау
+        var end = new DateTime(2026, 12, 31, 20, 0, 0, DateTimeKind.Utc);      // 01.01 01:00 Атирау
+        source.Rows = [["E1", start, null, 1m, end]];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
+        Assert.Equal(expected, row.PeriodKey);
+
+        // Дата «станом на» — колонка дати, за будь-яких правил.
+        Assert.Equal(((DateTime?)new DateTime(2027, 1, 1), (DateTime?)new DateTime(2027, 1, 1)), (row.RowDate, row.LocalDate));
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4b): початок 31.12 19:30 UTC — це вже 1 січня 00:30 місцевого: під новими правилами рядок у січні
+    /// (місцевий час, не UTC), хоч колонка дати каже «грудень».
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    public async Task Місяць_рядка_під_новими_правилами_рахується_в_місцевому_часі_початку()
+    {
+        var p2026 = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 45, 0, 0, [])
+        {
+            Enforced = true,
+        };
+        var p2027 = new CalcSubjectProjectLink(2, "P27", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), "Asia/Atyrau", 45, 0, 0, [])
+        {
+            Enforced = true,
+        };
+        var (handler, store, source, _) = Create(
+            links: [p2026, p2027], subject: Subject with { DateColumn = "Day" }, now: () => new DateTime(2027, 1, 10, 0, 0, 0, DateTimeKind.Utc));
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "Day"];
+        source.Rows = [["E1", new DateTime(2026, 12, 31, 19, 30, 0, DateTimeKind.Utc), null, 1m, "2026-12-31"]];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
+        Assert.Equal((202701, (DateTime?)new DateTime(2026, 12, 31)), (row.PeriodKey, row.RowDate));
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4b): джерело, що вже віддає місцевий час (SQL), під новими правилами не зсувається вдруге —
+    /// подія 31.01 22:00 лишається в січні.
+    /// </summary>
+    /// <remarks>Мутація: переведення початку в пояс для будь-якого транспорту — лютий, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    public async Task Місяць_рядка_джерела_місцевого_часу_під_новими_правилами_без_другого_зсуву()
+    {
+        var atyrau = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, [])
+        {
+            Enforced = true,
+        };
+        var (handler, store, source, _) = Create(links: [atyrau], subject: Subject with { DateColumn = "Day", Transport = ExternalTransport.Sql });
+        source.Transport = ExternalTransport.Sql;
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "Day"];
+        source.Rows = [["E1", new DateTime(2026, 1, 31, 22, 0, 0), null, 1m, new DateTime(2026, 2, 1)]];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var row = writes.SelectMany(w => w.Upserts).Single(u => u.RowKey == "E1");
+        Assert.Equal((202601, (DateTime?)new DateTime(2026, 2, 1)), (row.PeriodKey, row.RowDate));
+    }
+
     private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
     {
         var writes = new List<CalcSubjectSyncWrite>();
