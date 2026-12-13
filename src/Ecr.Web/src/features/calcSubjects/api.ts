@@ -89,6 +89,16 @@ export const runCalcSubjectPeriod = (id: number, periodKey: number): Promise<Acc
 export const approveCalcSubjectPeriod = (id: number, periodKey: number): Promise<CalcSubjectPeriod> =>
   apiFetch<CalcSubjectPeriod>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/approve`, { method: 'POST' });
 
+/**
+ * «Повернути в роботу» (✎ project-window, етап 4, §7.6): погоджений місяць знову відкритий; причина обов'язкова. Право
+ * `Calculation.ReopenSubjectPeriod`; 409 — місяць не має проєкту-власника, вікно проєкту закрите або проєкт в архіві.
+ */
+export const reopenCalcSubjectPeriod = (id: number, periodKey: number, reason: string): Promise<CalcSubjectPeriod> =>
+  apiFetch<CalcSubjectPeriod>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/reopen`, {
+    method: 'POST',
+    body: JSON.stringify({ reason } satisfies components['schemas']['ReopenCalcSubjectPeriodRequest']),
+  });
+
 /** Книга вивантаження. */
 export interface CalcSubjectExportFile {
   readonly blob: Blob;
