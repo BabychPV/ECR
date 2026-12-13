@@ -197,3 +197,15 @@ public sealed class CalcSubjectSyncGate
         }
     }
 }
+
+/// <summary>
+/// ✎ integ-pi-sync-own-query: джерело синхронізує ІНШИЙ інстанс застосунку (лок бази <see cref="Ports.ICalcSubjectSourceLock"/>
+/// зайнятий). Не збій: задача синку відкладається й повторюється, стан потоку не змінюється.
+/// </summary>
+/// <param name="dataSourceId">Джерело.</param>
+public sealed class CalcSubjectSourceBusyException(int dataSourceId)
+    : Exception(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Джерело {dataSourceId} синхронізує інший інстанс; синк відкладено."))
+{
+    /// <summary>Джерело.</summary>
+    public int DataSourceId { get; } = dataSourceId;
+}

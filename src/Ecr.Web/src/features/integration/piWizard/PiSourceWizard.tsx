@@ -140,9 +140,15 @@ export function PiSourceWizard({
   });
   const saveLoading = usePendingLoading(save.isPending);
   // Сутність уже заведена (пробним читанням чи невдалим «Create»), а майстер не завершено: закриття її не прибирає.
+  // ⛔ Сутність, заведену пробним читанням, треба показати на «Sources» одразу: без оновлення переліку вона «зникала» до
+  // перезавантаження сторінки (b67 MED).
+  const leave = (): void => {
+    if (progress.entityId !== null) void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
+    onClose();
+  };
   const requestClose = (): void => {
     if (progress.entityId !== null && !save.isSuccess) setConfirmClose(true);
-    else onClose();
+    else leave();
   };
   const duplicate = isEntityDuplicate(save.error) ? existing.find((entity) => entity.code === picked?.code) : undefined;
 
@@ -284,7 +290,7 @@ export function PiSourceWizard({
             <Button variant="default" onClick={() => setConfirmClose(false)} data-wizard-close-stay="">
               {t('piWizard.closeStay')}
             </Button>
-            <Button onClick={onClose} data-wizard-close-leave="">
+            <Button onClick={leave} data-wizard-close-leave="">
               {t('piWizard.closeLeave')}
             </Button>
           </Group>

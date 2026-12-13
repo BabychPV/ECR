@@ -80,6 +80,30 @@ describe('PI-FLOW-B: ColumnChainModal', () => {
     expect(constant?.querySelector('[data-chain-column]')).toBeNull();
   });
 
+  // fx-low-followups-1312 (огляд #1101 LOW): «*» (скрипт не проаналізовано) — «читає всі поля», а не «Reads *».
+  it('вхід «*» показується як «читає всі поля»', async () => {
+    fetchMock.mockResolvedValue({
+      ...chain,
+      branches: [
+        {
+          ...chain.branches[0],
+          columns: [
+            {
+              ...(chain.branches[0] as { columns: Record<string, unknown>[] }).columns[0],
+              writtenBy: [{ id: 3, code: 'FLARE_M', outputCode: 'tons', inputs: [{ fieldCode: '*', collectedBy: [] }] }],
+            },
+          ],
+        },
+      ],
+    });
+    render(<Modal />);
+
+    await screen.findByText((_, el) => el?.getAttribute('data-chain-column') === 'TONS');
+    const all = document.querySelector('[data-chain-input="*"]');
+    expect(all?.textContent).toMatch(/piflow\.chainInputAll|all fields/i);
+    expect(all?.textContent).not.toMatch(/chainReads|chainInputEntered|Reads \*/);
+  });
+
   // integ-calc-pi-3 AC-4: гілка джерела «Зовнішній розрахунок» — потік, його методологія і звідки колонка вʼюхи потоку.
   it('гілка потоку розрахунку: потік, методологія і вид колонки вʼюхи', async () => {
     fetchMock.mockResolvedValue({

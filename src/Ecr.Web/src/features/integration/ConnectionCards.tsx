@@ -53,6 +53,15 @@ export function writesTo(
   return { kind: 'None', label: '', detail: null };
 }
 
+/** Чернетка: сутність заведена (напр. пробним читанням майстра), але розкладу, читань і призначення ще немає. */
+export function isDraftEntity(
+  entity: Pick<SourceEntityStatus, 'lastRun'>,
+  target: WritesTo,
+  schedule: CollectionSchedule | undefined,
+): boolean {
+  return entity.lastRun === null && target.kind === 'None' && schedule === undefined;
+}
+
 /** Розклад людською мовою; немає — «лише вручну». */
 export function scheduleText(schedule: CollectionSchedule | undefined): string {
   if (schedule === undefined) return t('piWizard.byHand');
@@ -208,6 +217,11 @@ export function ConnectionCards({
                               >
                                 {sourceEntityLabel(entity)}
                               </Anchor>
+                              {isDraftEntity(entity, target, schedule) && (
+                                <Badge size="xs" variant="light" color="statusWarning" tt="none" data-entity-draft={entity.code}>
+                                  {t('sources.cards.draft')}
+                                </Badge>
+                              )}
                               {!entity.isActive && (
                                 <Badge size="xs" variant="outline" color="gray">
                                   {t('sources.inactive')}

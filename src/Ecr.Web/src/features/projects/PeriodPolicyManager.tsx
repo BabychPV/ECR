@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { Suspense, lazy, useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack, Table, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -26,8 +26,19 @@ import {
   type PolicyDraft,
 } from './policyCalendarModel';
 import { fetchProjectTemplates, projectTemplatesKey, type ProjectTemplateDto } from './projectTemplatesApi';
+import { ruleKindHint, ruleKindOf, ruleLabel } from './windowModel';
 
-/** Нова політика стартує з типових зсувів — тих самих, що й до календаря. */
+/* ✎ project-window: редактор правила шаблону — за `import()`: потрібен лише після кліку на доріжці. */
+const TemplateRuleEditor = lazy(async () => ({
+  default: (await import('./TemplateRuleEditor')).TemplateRuleEditor,
+}));
+
+/**
+ * Нова політика стартує з типових зсувів — тих самих, що й до календаря.
+ *
+ * ⚠ `yearGraceOffsetDays` — поля в редакторі більше немає (✎ project-window, етап 2: вікно задає проєкт), але `POST` і
+ * `PUT` політики його досі вимагають: нова політика шле давнє типове 45, наявна — своє збережене число без змін.
+ */
 const NewPolicyDefaults: PolicyDraft = {
   openOffsetDays: 0,
   graceOffsetDays: 15,
@@ -53,16 +64,52 @@ function genericLanes(basis: CalendarBasis): LaneSpec[] {
   ];
 }
 
+/** Що доріжкам шаблонів потрібно знати про редактор, у якому вони намальовані. */
+interface LaneContext {
+  /** Політика, яку зараз редагують: її доріжки йдуть за чернеткою, решта — за збереженими зсувами своєї політики. */
+  readonly editedPolicyId: number;
+  /** Політика проєкту — за нею живуть шаблони з правилом «як у проєкті». */
+  readonly projectPolicy: PeriodPolicyDto;
+  readonly policies: readonly PeriodPolicyDto[];
+  /** Відкрити редактор правила шаблону; без нього доріжка лише показує правило. */
+  readonly onEdit: ((template: ProjectTemplateDto) => void) | undefined;
+}
+
 /**
- * Доріжка на кожен шаблон проєкту. ⚠ Вікно року діє лише в МІСЯЧНОМУ проєкті (`YearEditWindowFacts.Decide`) — у
- * квартальному чи річному шаблон з прапорцем живе за правилом періоду, і доріжка це й показує.
+ * ✎ project-window (етап 2, §5.3): доріжка на кожен шаблон проєкту — за ЙОГО правилом у проєкті:
+ *   - «як у проєкті» — стан проєкту за політикою проєкту;
+ *   - «помісячно» — власний набір зсувів, лише за датами, обрізаний вікном шаблону;
+ *   - «усе вікно» (річні дані або всі дані) — одна смуга: відкрито до кінця року проєкту, пізні правки до кінця вікна.
+ * Підпис доріжки — назва правила; `onEdit` робить її місцем редагування правила.
+ *
+ * ⚠ Старіший сервер без `ruleKind`: діє давній прапорець шаблону, і лише в МІСЯЧНОМУ проєкті (`ruleKindOf`).
  */
-function templateLanes(templates: readonly ProjectTemplateDto[], basis: CalendarBasis): LaneSpec[] {
-  return templates.map((template) => ({
-    key: `t${String(template.templateId)}`,
-    name: `${localized(template.templateNameL10n)} (${template.templateCode})`,
-    rule: template.yearEditWindow && basis.kind === 'Monthly' ? 'year' : 'periodic',
-  }));
+function templateLanes(templates: readonly ProjectTemplateDto[], basis: CalendarBasis, context: LaneContext): LaneSpec[] {
+  const monthly = basis.kind === 'Monthly';
+
+  return templates.map((template) => {
+    const kind = ruleKindOf(template, monthly);
+    const rulePolicy = kind === 'Monthly' ? context.policies.find((policy) => policy.id === template.periodPolicyId) : undefined;
+    // Чиї зсуви малює доріжка: власного набору помісячного правила або політики проєкту.
+    const policy = kind === 'Monthly' ? rulePolicy : context.projectPolicy;
+    const followsDraft = policy === undefined || policy.id === context.editedPolicyId;
+    const onEdit = context.onEdit;
+
+    return {
+      key: `t${String(template.templateId)}`,
+      name: `${localized(template.templateNameL10n)} (${template.templateCode})`,
+      rule: kind === 'WholeWindowYearData' || kind === 'WholeWindowAll' ? 'year' : 'periodic',
+      pill: ruleLabel(template, rulePolicy?.code, monthly),
+      offsets: followsDraft ? undefined : draftOffsets(draftOf(policy)),
+      own: kind === 'Monthly',
+      windowOffsetDays: template.windowOffsetDays ?? undefined,
+      // Перевизначення автоповернення діє лише на помісячне правило; «як у системі» — малюємо типове (увімкнено).
+      hold: kind === 'Monthly' ? (template.yearEndAutoReopen ?? true) : true,
+      note: kind === 'Inherit' ? undefined : ruleKindHint(kind),
+      onEdit: onEdit === undefined ? undefined : () => onEdit(template),
+      editLabel: t('projects.rule.editOf', { template: template.templateCode }),
+    };
+  });
 }
 
 /**
@@ -83,6 +130,9 @@ function templateLanes(templates: readonly ProjectTemplateDto[], basis: Calendar
  * (вибір; політика проєкту обрана одразу й позначена «Used by …») і редактор обраної: поля зсувів над календарем з
  * доріжкою на кожен шаблон проєкту, смуги живцем за чернеткою, і попередження про наслідки ДО збереження. Політика не
  * цього проєкту і нова політика — на зразковому році. Запити й тіла — ті самі, що й до календаря.
+ *
+ * ✎ project-window (етап 2, §5.3): поля й колонки «Year grace» немає (вікно задає проєкт; число політики йде в `PUT`
+ * незмінним); доріжка шаблону показує його правило в проєкті й відкриває редактор правила (`canEditRules`).
  */
 export function PeriodPolicyManager({
   openerLabel,
@@ -90,6 +140,7 @@ export function PeriodPolicyManager({
   calendar,
   projectCode,
   projectActive = true,
+  canEditRules = false,
 }: {
   /** ✎ UAT project-settings: повна назва кнопки-відкривача; без неї — «Manage policies». */
   readonly openerLabel?: string;
@@ -104,6 +155,8 @@ export function PeriodPolicyManager({
   readonly projectCode?: string | undefined;
   /** ✎ policy-calendar: збереження перераховує стани лише активного проєкту (`PeriodStateCatchUp`). */
   readonly projectActive?: boolean;
+  /** ✎ project-window: `Project.Manage` + грант Manage і не архівний проєкт — доріжка шаблону редагує його правило. */
+  readonly canEditRules?: boolean;
 } = {}): JSX.Element {
   const queryClient = useQueryClient();
   const [opened, setOpened] = useState(false);
@@ -114,6 +167,10 @@ export function PeriodPolicyManager({
 
   // Обрана політика: id, «нова» або `null` — тоді політика цього проєкту (інакше перша в переліку).
   const [selection, setSelection] = useState<number | 'new' | null>(null);
+
+  // ✎ project-window: шаблон, правило якого редагується з доріжки; редактор монтується з першим відкриттям.
+  const [ruleRow, setRuleRow] = useState<ProjectTemplateDto | null>(null);
+  const [ruleOpened, setRuleOpened] = useState(false);
 
   const policies = useQuery({
     queryKey: ['period-policies'],
@@ -210,19 +267,43 @@ export function PeriodPolicyManager({
   const hasEditor =
     selection === 'new' || (opened && !policies.error && policies.data !== undefined && selectedOf(policies.data) !== undefined);
 
-  /** Редактор наявної політики: календар проєкту — лише для його ВЛАСНОЇ політики; інша — на зразковому році. */
-  const existingEditor = (policy: PeriodPolicyDto): JSX.Element => {
-    const ofProject = policy.id === projectPolicyId && ownBasis !== null;
+  // ✎ project-window: чинне зміщення вікна проєкту — стеля власного зміщення шаблону; старіший сервер його не віддає,
+  // і тоді доріжка правило лише показує.
+  const projectOffsetDays = calendar?.effectiveWindowOffsetDays;
+  const editRule =
+    canEditRules && projectOffsetDays !== undefined
+      ? (template: ProjectTemplateDto): void => {
+          setRuleRow(template);
+          setRuleOpened(true);
+        }
+      : undefined;
+
+  /**
+   * Редактор наявної політики: календар проєкту — для його ВЛАСНОЇ політики й для набору зсувів, який у цьому проєкті
+   * вживає правило шаблону; інша політика — на зразковому році.
+   */
+  const existingEditor = (policy: PeriodPolicyDto, all: readonly PeriodPolicyDto[]): JSX.Element => {
+    const isProjectPolicy = policy.id === projectPolicyId;
+    const usedByRule = (templates.data ?? []).some(
+      (template) => template.ruleKind === 'Monthly' && template.periodPolicyId === policy.id,
+    );
+    const ofProject = (isProjectPolicy || usedByRule) && ownBasis !== null;
     const basis = ofProject ? ownBasis : sample;
     const fromTemplates = ofProject && templates.data !== undefined && templates.data.length > 0;
     const draft = draftFor(policy);
     const busy = update.isPending && update.variables.id === policy.id;
 
     let note: JSX.Element | null = null;
-    if (policy.id === projectPolicyId && projectCode !== undefined) {
+    if (isProjectPolicy && projectCode !== undefined) {
       note = (
         <Text size="xs" c="dimmed" data-policy-used-by="">
           {t('periods.policyPreview.usedBy', { project: projectCode })}
+        </Text>
+      );
+    } else if (ofProject && projectCode !== undefined) {
+      note = (
+        <Text size="xs" c="dimmed" data-policy-used-by-rules="">
+          {t('projects.rule.policyUsedByRules', { project: projectCode })}
         </Text>
       );
     } else if (projectCode !== undefined) {
@@ -246,8 +327,18 @@ export function PeriodPolicyManager({
         saved={draftOffsets(draftOf(policy))}
         onChange={(patch) => setEditing((all) => ({ ...all, [policy.id]: { ...draftFor(policy), ...patch } }))}
         basis={basis}
-        lanes={fromTemplates ? templateLanes(templates.data, basis) : genericLanes(basis)}
+        lanes={
+          fromTemplates && calendar !== undefined
+            ? templateLanes(templates.data, basis, {
+                editedPolicyId: policy.id,
+                projectPolicy: all.find((each) => each.id === projectPolicyId) ?? calendar.policy,
+                policies: all,
+                onEdit: editRule,
+              })
+            : genericLanes(basis)
+        }
         projectCode={ofProject ? projectCode : undefined}
+        impactsProject={isProjectPolicy}
         footer={
           <Group gap="xs" wrap="nowrap">
             <Button
@@ -279,6 +370,7 @@ export function PeriodPolicyManager({
         onClose={() => setOpened(false)}
         title={t('periods.managePolicies')}
         size="xl"
+        classNames={{ content: 'ecr-policy-modal-content', body: 'ecr-policy-modal-body' }}
       >
         {/* ✎ policy-calendar: «New policy» — поза `AsyncBoundary`, як і раніше форма створення: її стан (заблокована на
             невдалому переліку, `Q-254`) мусить бути досяжним і тоді, коли перелік не прочитався. */}
@@ -326,7 +418,6 @@ export function PeriodPolicyManager({
                       <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
                       <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
                       <Table.Th>{t('periods.policyHardClose')}</Table.Th>
-                      <Table.Th>{t('periods.policyYearGrace')}</Table.Th>
                       {/* ⚠ `X-29`: колонка дій — з назвою для читалки, а не порожня клітинка. */}
                       <Table.Th>
                         <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
@@ -347,7 +438,6 @@ export function PeriodPolicyManager({
                         <Table.Td>{policy.openOffsetDays}</Table.Td>
                         <Table.Td>{policy.graceOffsetDays}</Table.Td>
                         <Table.Td>{policy.hardCloseOffsetDays}</Table.Td>
-                        <Table.Td>{policy.yearGraceOffsetDays}</Table.Td>
                         <Table.Td>
                           <Button
                             size="xs"
@@ -363,7 +453,7 @@ export function PeriodPolicyManager({
                     ))}
                   </Table.Tbody>
                 </Table>
-                {selected !== undefined && existingEditor(selected)}
+                {selected !== undefined && existingEditor(selected, all)}
               </Stack>
             );
           }}
@@ -422,6 +512,21 @@ export function PeriodPolicyManager({
           </Group>
         )}
       </Modal>
+
+      {/* ✎ project-window: редактор правила шаблону — поверх «Manage policies», той самий, що на вкладці Templates. */}
+      {ruleRow !== null && projectId !== undefined && projectOffsetDays !== undefined && calendar !== undefined && (
+        <Suspense fallback={null}>
+          <TemplateRuleEditor
+            opened={ruleOpened && opened}
+            onClose={() => setRuleOpened(false)}
+            projectId={projectId}
+            row={ruleRow}
+            projectOffsetDays={projectOffsetDays}
+            timeZoneId={calendar.timeZoneId}
+            monthlyProject={calendar.periodKind === 'Monthly'}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

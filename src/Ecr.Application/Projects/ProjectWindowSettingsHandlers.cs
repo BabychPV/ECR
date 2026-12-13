@@ -60,7 +60,7 @@ public sealed record ProjectWindowSettingsPreview(
 
 /// <summary>
 /// ✎ project-window (етап 2, §5.2 пп. 5, 6): системне типове зміщення вікна (<c>Projects.WindowOffsetDays</c>) і перемикач
-/// <c>Projects.YearEndAutoReopen</c>. Право — те саме, що й системних налаштувань сеансу (<c>Security.ManageUsers</c>).
+/// <c>Projects.YearEndAutoReopen</c>. Право — глобальне <c>Project.Manage</c> (рішення 13.12): те саме, що створює проєкти й політики періодів.
 /// </summary>
 /// <remarks>
 /// Зміна зміщення: (а) шаблон із власним зміщенням, ширшим за нове вікно проєкту «як у системі», — відмова з переліком
@@ -80,7 +80,7 @@ public sealed class ProjectWindowSettingsHandlers(
     IProjectWindowResolver? windowResolver = null)
 {
     /// <summary>Право.</summary>
-    public const string Permission = "Security.ManageUsers";
+    public const string Permission = "Project.Manage";
 
     /// <summary>Тип події журналу безпеки.</summary>
     public const string UpdatedEventType = "ProjectWindowSettingsUpdated";

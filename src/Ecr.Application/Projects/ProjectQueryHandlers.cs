@@ -522,10 +522,7 @@ public sealed class CreateProjectHandler(
     IRepository<Domain.Entities.Configuration.TemplateVersion, int>? templateVersions = null,
 
     // ✎ B74 P3 (D-576): шаблон кожної додаткової версії (архівований шаблон не приєднується). `null` — без перевірки.
-    ITemplateVersionStore? templateStore = null,
-
-    // ✎ project-window (етап 2, FIX): системне типове зміщення вікна; `null` (тести) — 45.
-    IProjectWindowDefaults? windowDefaults = null)
+    ITemplateVersionStore? templateStore = null)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -553,8 +550,8 @@ public sealed class CreateProjectHandler(
     /// починається з «роль відкриває всі документи»). Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
     /// </param>
     /// <param name="windowOffsetDays">
-    /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — число обраної політики (власним, якщо воно
-    /// відрізняється від системного типового <c>Projects.WindowOffsetDays</c>, інакше «як у системі»).
+    /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — «як у системі»: проєкт успадковує
+    /// системне типове <c>Projects.WindowOffsetDays</c> (рішення 13.12; число політики на вікно не впливає).
     /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
@@ -647,17 +644,10 @@ public sealed class CreateProjectHandler(
         // а `GetPolicyAsync` віддає `ECR-PRD-0422` заздалегідь.
         var policy = await periods.GetPolicyAsync(periodPolicyId, ct).ConfigureAwait(false);
 
-        // ✎ project-window (етап 2, FIX координатора 12.12): доки клієнт показує поле «Year grace» політики, створення
-        // працює як доти — чинне зміщення нового проєкту = число обраної політики (T6/#37). Зберігається ВЛАСНИМ лише коли
-        // воно відрізняється від системного типового; рівне типовому — NULL («як у системі»), щоб проєкт ішов за системою.
-        // Явне `windowOffsetDays` викликача має перевагу.
-        if (windowOffsetDays is null)
-        {
-            var systemDefault = await ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
-            windowOffsetDays = policy.YearGraceOffsetDays == systemDefault
-                ? null
-                : Math.Clamp(policy.YearGraceOffsetDays, ProjectWindowSettings.MinOffsetDays, ProjectWindowSettings.MaxOffsetDays);
-        }
+        // ✎ project-window (етап 2, рішення 13.12): новий проєкт УСПАДКОВУЄ системне типове зміщення вікна — без явного
+        // `windowOffsetDays` викликача власне число лишається NULL («як у системі»). «Year grace» політики на вікно нового
+        // проєкту більше не впливає (поле з UI політик прибрано); наявні проєкти ця зміна не чіпає. Клон передає сюди
+        // «власне/як у системі» джерела — джерело, що успадковує, дає клон, який теж успадковує.
 
         // ⛔ D-474 (4): річний проєкт має ОДИН період на рік, а розкладка «копія на місяць» вимагає дванадцяти —
         // місячні копії не мали б куди лягти. Відмова тут, а не порожній документ потім.
