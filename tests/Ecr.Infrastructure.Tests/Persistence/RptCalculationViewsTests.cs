@@ -172,7 +172,7 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
     [Trait("Requirement", "ФВ-10.12")]
     public async Task Проблеми_суб_єкта_видно_у_вʼюсі_суб_єкта_актуальний_і_остання_спроба()
     {
-        var f = await PurgeKit.ArrangeAsync(sql, 202605);
+        var f = await PurgeKit.ArrangeAsync(sql, 202804); // свій період: не ділить партицію з «Межі_пакета» (202605)
         int subject;
         long failedOld, current, failedNew;
         await using (var db = f.Builder.CreateContext())

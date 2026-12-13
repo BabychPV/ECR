@@ -601,6 +601,50 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         Assert.False(await HasNonCurrentIssueAsync(data.Stand, purgeEnabled: true));
     }
 
+    /// <remarks>
+    /// ✎ fx-calc-issues-purge AC-1 (огляд #1173, MED): прогони суб'єктів не мають проєкту (<c>ProjectId</c> NULL), і EF з
+    /// C#-семантикою NULL зводив <c>ProjectId == ProjectId</c> у «так» для БУДЬ-ЯКИХ двох суб'єктів: <c>Failed</c> суб'єкта A
+    /// вважався витісненим актуальним прогоном суб'єкта B — хибна знахідка (прибирання його не чіпає). Той самий суб'єкт —
+    /// справжня знахідка. Мутація: прибрати <c>CalcSubjectId == CalcSubjectId</c> у <c>SettledNonCurrentRuns</c> — червоніє.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-calc-issues-purge AC-1")]
+    public async Task Перевірка_узгодженості_не_зводить_прогони_різних_суб_єктів()
+    {
+        // Чиста база (прохід глобальний) і свій період без документних прогонів.
+        SupersededSweepOutcome normalized;
+        do
+        {
+            normalized = await RunAsync(PurgeKit.On(batch: 500));
+        }
+        while (!normalized.Complete);
+
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, 202705);
+        int subjectA, subjectB;
+        await using (var db = stand.Builder.CreateContext())
+        {
+            subjectA = await PurgeKit.AddSubjectAsync(db, stand);
+            subjectB = await PurgeKit.AddSubjectAsync(db, stand);
+            await PurgeKit.AddSubjectRunAsync(db, stand, subjectA, "Failed", T0.AddHours(-1), results: 2, issues: 0);
+            await PurgeKit.AddSubjectRunAsync(db, stand, subjectB, "Current", T0, results: 1, issues: 0);
+        }
+
+        await AddCompletedSweepAsync(stand, T0.AddDays(20));
+
+        // Актуальний лише в іншого суб'єкта: Failed суб'єкта A — остання спроба свого ланцюга, не знахідка.
+        Assert.False(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+
+        // Той самий суб'єкт має новіший актуальний — рядки Failed уже неактуальні: знахідка.
+        await using (var db = stand.Builder.CreateContext())
+        {
+            await PurgeKit.AddSubjectRunAsync(db, stand, subjectA, "Current", T0.AddMinutes(30), results: 1, issues: 0);
+        }
+
+        Assert.True(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+    }
+
     /// <summary>Запускає перевірку узгодженості й каже, чи є ВІДКРИТА знахідка NON_CURRENT_RUN_ROWS періоду стенду.</summary>
     /// <param name="stand">Стенд.</param>
     /// <param name="purgeEnabled">Значення <c>Calculations:SupersededPurge:Enabled</c>.</param>
