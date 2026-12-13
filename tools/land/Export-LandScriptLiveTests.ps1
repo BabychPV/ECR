@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LandScriptPackage.Lib.ps1')
 if ($Server -notin @('localhost', '.', '(local)') -and -not $Server.StartsWith('localhost\')) { throw "Лише локальний сервер (отримано '$Server')." }
 if ($Database -notmatch '^[A-Za-z0-9_]+$') { throw "Недопустиме ім'я бази '$Database'." }
-if (-not $OutFile) { $OutFile = Join-Path $Dir 'tests.json' }
+$outPath = if ($OutFile) { $OutFile } else { Join-Path $Dir 'tests.json' }
 
 $items = Read-LandScriptManifest -Dir $Dir
 $conn = New-Object System.Data.SqlClient.SqlConnection("Data Source=$Server;Initial Catalog=$Database;Integrated Security=True;ApplicationIntent=ReadOnly;TrustServerCertificate=True;Application Name=Export-LandScriptLiveTests")
@@ -97,5 +97,5 @@ JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId WHERE s.MethodologyVersionId = 
 finally { $conn.Dispose() }
 
 $json = $out | ConvertTo-Json -Depth 32
-[IO.File]::WriteAllText($OutFile, $json.Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
-Write-Host "Записано $OutFile"
+[IO.File]::WriteAllText($outPath, $json.Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
+Write-Host "Записано $outPath"

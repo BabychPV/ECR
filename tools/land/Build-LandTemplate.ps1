@@ -1713,7 +1713,7 @@ function Stage-Methodologies {
         foreach ($it in @($items | Where-Object { $LiveTests.ContainsKey($_.Code) })) {
             $pkgSubs[$it.Code] = @($LiveTests[$it.Code].Substances)
             $pkgTests[$it.Code] = @(foreach ($tc in @($LiveTests[$it.Code].Tests)) {
-                    ConvertTo-LandStandTestCase -Test $tc -TemplateCode $TemplateCode -DocumentId $docId -Year $Year -ResolveEntry { param($r, $c) RegEntryIdByCode $r $c }
+                    ConvertTo-LandStandTestCase -Test $tc -TemplateCode $TemplateCode -DocumentId $docId -Year $Year -ResolveEntry { param($registryCode, $entryCode) RegEntryIdByCode $registryCode $entryCode }
                 })
         }
         $pkg = New-LandScriptPackage -Items $items -Tests $pkgTests -Substances $pkgSubs

@@ -51,13 +51,14 @@ function Undo-LandScriptUnitChanges {
     кожне `const <ім'я> : <to> =` -> `const <ім'я> : <from> =` рівно один раз; інакше - виняток (зміна не та, що оголошена).
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [object[]]$Changes = @())
+    $result = $Text
     foreach ($c in @($Changes | Where-Object { $null -ne $_ })) {   # `if (...) { @() }` дає $null - це «без змін»
         $to = 'const {0} : {1} =' -f $c.const, $c.to
-        $parts = $Text -split [regex]::Escape($to)
+        $parts = $result -split [regex]::Escape($to)
         if ($parts.Count -ne 2) { throw "Зміна одиниці $($c.const) -> $($c.to) має бути в тексті рівно раз (знайдено $($parts.Count - 1))." }
-        $Text = $parts[0] + ('const {0} : {1} =' -f $c.const, $c.from) + $parts[1]
+        $result = $parts[0] + ('const {0} : {1} =' -f $c.const, $c.from) + $parts[1]
     }
-    return $Text
+    return $result
 }
 
 function New-LandScriptPackage {
