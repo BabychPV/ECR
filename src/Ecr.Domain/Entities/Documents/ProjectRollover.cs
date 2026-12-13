@@ -114,6 +114,20 @@ public sealed class ProjectRollover
         }
     }
 
+    /// <summary>Нагадування про неактивовану чернетку надіслано (§8.3). Повторний виклик моменту не переписує.</summary>
+    /// <param name="at">Момент (UTC).</param>
+    /// <returns><c>true</c> — позначено цим викликом.</returns>
+    public bool MarkReminded(DateTime at)
+    {
+        if (Status != ProjectRolloverStatus.Created || ActivatedAt is not null || RemindedAt is not null)
+        {
+            return false;
+        }
+
+        RemindedAt = at;
+        return true;
+    }
+
     private static string? Trim(string? message)
         => string.IsNullOrWhiteSpace(message)
             ? null

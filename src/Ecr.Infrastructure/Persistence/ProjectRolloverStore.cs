@@ -275,4 +275,126 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
 
         return (copied, taken.Count);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectRolloverCandidate>> ListCandidatesAsync(CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.Status == ProjectStatus.Active
+                        && !db.ProjectRollovers.Any(r => r.PredecessorProjectId == p.Id))
+            .OrderBy(p => p.Id)
+            .Select(p => new ProjectRolloverCandidate(
+                p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.RolloverEnabled, p.RolloverLeadDays))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectRolloverPending>> ListPendingAsync(CancellationToken ct)
+    {
+        var rows = await (
+                from r in db.ProjectRollovers.AsNoTracking()
+                where r.ActivatedAt == null
+                join p in db.Projects.AsNoTracking() on r.PredecessorProjectId equals p.Id
+                orderby r.PredecessorProjectId
+                select new { r.PredecessorProjectId, p.Code, p.TimeZoneId, r.TargetYear, r.Status, r.RemindedAt })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = rows.Select(r => r.PredecessorProjectId).ToList();
+        var successors = await db.Projects.AsNoTracking()
+            .Where(p => p.PredecessorProjectId != null && ids.Contains(p.PredecessorProjectId.Value))
+            .Select(p => new { Predecessor = p.PredecessorProjectId!.Value, p.Id, p.Code, p.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var byPredecessor = successors.ToDictionary(s => s.Predecessor, s => new ProjectRolloverLink(s.Id, s.Code, s.Status));
+
+        return [.. rows.Select(r => new ProjectRolloverPending(
+            r.PredecessorProjectId, r.Code, r.TimeZoneId, r.TargetYear, r.Status, r.RemindedAt,
+            byPredecessor.GetValueOrDefault(r.PredecessorProjectId)))];
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountUnownedStreamRowsAsync(int predecessorProjectId, int year, CancellationToken ct)
+    {
+        var (from, to) = ((year * 100) + 1, (year * 100) + 12);
+        var (first, last) = (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+
+        // Розрахунковий потік (є методологія потоку чи правило рядка) попередника; власник місяця — АКТИВНИЙ проєкт
+        // прив'язки, у дати якого потрапляє рік (проєкти на календарний рік, тож рік цілком).
+        return await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.ProjectId == predecessorProjectId
+                join s in db.CalcSubjects.AsNoTracking() on l.CalcSubjectId equals s.Id
+                where s.MethodologyId != null || db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id)
+                where !db.CalcSubjectProjects.Any(o =>
+                    o.CalcSubjectId == l.CalcSubjectId
+                    && db.Projects.Any(p =>
+                        p.Id == o.ProjectId && p.Status == ProjectStatus.Active && p.PeriodStart <= first && p.PeriodEnd >= last))
+                join row in db.CalcSubjectSourceRows.AsNoTracking() on l.CalcSubjectId equals row.CalcSubjectId
+                where row.PeriodKey >= @from && row.PeriodKey <= to
+                select row.RowKey)
+            .CountAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool?> HasPartitionBoundaryAsync(int periodKey, CancellationToken ct)
+    {
+        // ⚠ Той самий запит, що в PartitionCheckJob: межі pf_ByPeriodKey; немає функції — запасу як поняття немає.
+        var max = await db.Database
+            .SqlQuery<int?>($"""
+                SELECT MAX(CAST(rv.value AS int)) AS Value
+                FROM sys.partition_functions pf
+                LEFT JOIN sys.partition_range_values rv ON rv.function_id = pf.function_id
+                WHERE pf.name = N'pf_ByPeriodKey'
+                GROUP BY pf.function_id
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return max.Count == 0 ? null : max[0] >= periodKey;
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectActivationFacts> ActivationFactsAsync(Project project, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var id = project.Id;
+        var templates = await db.ProjectTemplates.CountAsync(t => t.ProjectId == id, ct).ConfigureAwait(false);
+        var routes = await db.ApprovalRoutes.CountAsync(r => r.ProjectId == id, ct).ConfigureAwait(false);
+        var bindings = await db.CalcSubjectProjects.CountAsync(l => l.ProjectId == id, ct).ConfigureAwait(false);
+        if (project.PredecessorProjectId is not { } predecessorId)
+        {
+            return new ProjectActivationFacts(templates, routes, bindings, 0, 0);
+        }
+
+        var previous = await db.CalcSubjectProjects.CountAsync(l => l.ProjectId == predecessorId, ct).ConfigureAwait(false);
+        var year = (short)project.PeriodStart.Year;
+        var missing = await db.CalcSubjectSourceProjects
+            .CountAsync(
+                s => s.ProjectId == predecessorId
+                     && !db.CalcSubjectSourceProjects.Any(n => n.CalcSubjectId == s.CalcSubjectId && n.Year == year),
+                ct)
+            .ConfigureAwait(false);
+
+        return new ProjectActivationFacts(templates, routes, bindings, previous, missing);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListBoundStreamIdsAsync(int projectId, CancellationToken ct)
+        => await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.ProjectId == projectId
+                join s in db.CalcSubjects.AsNoTracking() on l.CalcSubjectId equals s.Id
+                where s.IsActive
+                orderby s.Id
+                select s.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public void DiscardChanges() => db.ChangeTracker.Clear();
 }

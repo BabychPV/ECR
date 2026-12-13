@@ -902,7 +902,10 @@ public sealed class ActivateProjectHandler(
     INightlyRecalculationRegistrar? nightly = null,
     IAuditWriter? audit = null,
     // ✎ project-window (етап 5, §8.4): момент активації наступника — у рядок переходу року; `null` (тести) — без запису.
-    IProjectRolloverStore? rollovers = null)
+    IProjectRolloverStore? rollovers = null,
+    // ✎ project-window (етап 5b, §8.4): після активації синхронізація прив'язаних потоків ставиться в чергу — місяці, що
+    // отримали власника, синхронізація сама позначає до перерахунку (§7.5); `null` (тести) — без постановки.
+    IBackgroundJobScheduler? jobs = null)
 {
     /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
     public const string ActivatedEventType = "ProjectActivated";
@@ -1161,8 +1164,31 @@ public sealed class ActivateProjectHandler(
     /// перезапуску служби.
     /// </summary>
     /// <remarks>Після коміту: планувальник поза транзакцією бази; постановка ідемпотентна (старт сервера ставить те саме).</remarks>
-    private Task RegisterNightlyAsync(int projectId, CancellationToken ct)
-        => nightly is null ? Task.CompletedTask : nightly.RegisterAsync(projectId, ct);
+    private async Task RegisterNightlyAsync(int projectId, CancellationToken ct)
+    {
+        if (nightly is not null)
+        {
+            await nightly.RegisterAsync(projectId, ct).ConfigureAwait(false);
+        }
+
+        // ✎ project-window (етап 5b, §8.4): проєкт щойно став власником місяців своїх потоків (чернетка власником не
+        // була, §7.5) — синхронізація кожного прив'язаного потоку ставиться одразу, не чекаючи його розкладу. Злиття за
+        // ключем потоку: уже поставлена синхронізація другої не породжує.
+        if (jobs is null || rollovers is null)
+        {
+            return;
+        }
+
+        foreach (var streamId in await rollovers.ListBoundStreamIdsAsync(projectId, ct).ConfigureAwait(false))
+        {
+            await jobs
+                .EnqueueCoalescedAsync<Calculations.Subjects.ICalcSubjectSyncJob>(
+                    Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncHandler.TargetKey(streamId),
+                    new Calculations.Subjects.CalcSubjectSyncRequest(streamId),
+                    ct)
+                .ConfigureAwait(false);
+        }
+    }
 }
 
 /// <summary>

@@ -1,9 +1,12 @@
 // src/Ecr.Application/Projects/Rollover/ProjectRolloverHandlers.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
@@ -30,6 +33,9 @@ public sealed record ProjectRolloverNeighbour(int ProjectId, string Code, Projec
 /// <param name="Eligible">Проєкт на один календарний рік (інакше наступник не створюється).</param>
 /// <param name="SuggestedCode">Код, який отримає наступник за правилом; <c>null</c> — не вміщається в правило коду.</param>
 /// <param name="CanCreate">Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.</param>
+/// <param name="EffectiveRolloverEnabled">Чинний перемикач: проєкту або, якщо не задано, системний.</param>
+/// <param name="EffectiveRolloverLeadDays">Чинне випередження: проєкту або системне.</param>
+/// <param name="ActivationWarnings">Попередження перед активацією чернетки (коди); не відмова.</param>
 public sealed record ProjectRolloverView(
     int ProjectId,
     ProjectRolloverNeighbour? Predecessor,
@@ -44,7 +50,15 @@ public sealed record ProjectRolloverView(
     int? RolloverLeadDays,
     bool Eligible,
     string? SuggestedCode,
-    bool CanCreate);
+    bool CanCreate,
+    bool EffectiveRolloverEnabled,
+    int EffectiveRolloverLeadDays,
+    IReadOnlyList<string> ActivationWarnings);
+
+/// <summary>Налаштування переходу року на проєкті; <c>null</c> — як у системі.</summary>
+/// <param name="Enabled">Чи створювати чернетку наступного року саму.</param>
+/// <param name="LeadDays">За скільки днів до кінця року.</param>
+public sealed record SaveProjectRolloverSettingsRequest(bool? Enabled = null, int? LeadDays = null);
 
 /// <summary>Запит створення чернетки наступного року.</summary>
 /// <param name="Code">Код наступника; <c>null</c> — за правилом (рік у коді замінюється, інакше суфікс <c>_РРРР</c>).</param>
@@ -64,8 +78,105 @@ public sealed class ProjectRolloverHandlers(
     IProjectRolloverStore rollovers,
     ProjectSuccessorFactory factory,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IProjectWindowStore settings,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock)
 {
+    /// <summary>Операція журналу структурних змін: зміна налаштувань переходу року на проєкті.</summary>
+    public const string SettingsAuditOperation = "ChangeRollover";
+
+    /// <summary>Попередження перед активацією: до проєкту не приєднано жодного шаблону.</summary>
+    public const string WarningNoTemplates = "noTemplates";
+
+    /// <summary>Попередження перед активацією: немає маршрутів погодження рівня проєкту.</summary>
+    public const string WarningNoRoutes = "noRoutes";
+
+    /// <summary>Попередження перед активацією: прив'язок потоків менше, ніж у попередника.</summary>
+    public const string WarningStreamBindingsMissing = "streamBindingsMissing";
+
+    /// <summary>Попередження перед активацією: немає запису «проєкт-джерело» на рік проєкту.</summary>
+    public const string WarningYearSourcesMissing = "yearSourcesMissing";
+
+    /// <summary>Попередження перед активацією (§8.4) — попередження, не відмова.</summary>
+    /// <param name="facts">Факти про проєкт.</param>
+    public static IReadOnlyList<string> ActivationWarnings(ProjectActivationFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var warnings = new List<string>();
+        if (facts.Templates == 0)
+        {
+            warnings.Add(WarningNoTemplates);
+        }
+
+        if (facts.Routes == 0)
+        {
+            warnings.Add(WarningNoRoutes);
+        }
+
+        if (facts.StreamBindings < facts.PredecessorStreamBindings)
+        {
+            warnings.Add(WarningStreamBindingsMissing);
+        }
+
+        if (facts.YearSourcesMissing > 0)
+        {
+            warnings.Add(WarningYearSourcesMissing);
+        }
+
+        return warnings;
+    }
+
+    /// <summary>Зберігає налаштування переходу року на проєкті (<c>null</c> — як у системі).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<ProjectRolloverView> SaveSettingsAsync(
+        int projectId, SaveProjectRolloverSettingsRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var profile = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, Permission, projectId, ct)
+            .ConfigureAwait(false);
+
+        if (request.LeadDays is { } days && !ProjectRolloverSettings.InRange(days))
+        {
+            throw ProjectRolloverSettingsHandlers.OutOfRange("leadDays");
+        }
+
+        await uow.ExecuteInTransactionAsync(async token =>
+        {
+            var project = await periods.FindProjectAsync(projectId, token).ConfigureAwait(false)
+                          ?? throw ProjectVisibility.NotFound(projectId);
+            var (oldEnabled, oldDays) = (project.RolloverEnabled, project.RolloverLeadDays);
+            project.ChangeRollover(request.Enabled, (short?)request.LeadDays);
+            if (oldEnabled == project.RolloverEnabled && oldDays == project.RolloverLeadDays)
+            {
+                return;
+            }
+
+            await audit.WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    clock.UtcNow,
+                    // ⚠ Нуль, як у зміні вікна: налаштування проєкту, не версії шаблону (B74).
+                    TemplateVersionId: 0,
+                    EntityType: ProjectSuccessorFactory.AuditEntityType,
+                    EntityId: project.Id,
+                    ChangeClass: ChangeClass.Safe,
+                    Operation: SettingsAuditOperation,
+                    OldJson: JsonSerializer.Serialize(new { rolloverEnabled = oldEnabled, rolloverLeadDays = oldDays }),
+                    NewJson: JsonSerializer.Serialize(new { rolloverEnabled = request.Enabled, rolloverLeadDays = request.LeadDays }),
+                    ChangeReason: null,
+                    ChangedByUserId: profile.UserId,
+                    CorrelationId: currentUser.CorrelationId),
+                token).ConfigureAwait(false);
+            await uow.SaveChangesAsync(token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        return await ReadAsync(profile, projectId, null, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Право.</summary>
     public const string Permission = "Project.Manage";
 
@@ -168,6 +279,12 @@ public sealed class ProjectRolloverHandlers(
             : null;
 
         var eligible = ProjectRolloverNaming.IsSingleCalendarYear(project.PeriodStart, project.PeriodEnd);
+        var defaults = await ProjectRolloverSettings.ReadAsync(settings, ct).ConfigureAwait(false);
+
+        // Попередження мають сенс лише до активації: чернетці ще можна додати шаблони, маршрути й прив'язки.
+        IReadOnlyList<string> warnings = project.Status == ProjectStatus.Draft
+            ? ActivationWarnings(await rollovers.ActivationFactsAsync(project, ct).ConfigureAwait(false))
+            : [];
         return new ProjectRolloverView(
             projectId,
             Neighbour(profile, predecessor, justCreatedId),
@@ -184,7 +301,10 @@ public sealed class ProjectRolloverHandlers(
             eligible ? ProjectRolloverNaming.SuggestCode(project) : null,
 
             // ⚠ За фактом наступника, а не за видимістю: невидимий читачеві наступник теж не дає створити другого.
-            CanCreate: eligible && successor is null);
+            CanCreate: eligible && successor is null,
+            EffectiveRolloverEnabled: project.RolloverEnabled ?? defaults.Enabled,
+            EffectiveRolloverLeadDays: project.RolloverLeadDays ?? defaults.LeadDays,
+            ActivationWarnings: warnings);
     }
 
     /// <summary>⛔ Сусіда, якого читач не бачить, відповідь не називає (існування чужого проєкту — не його факт).</summary>

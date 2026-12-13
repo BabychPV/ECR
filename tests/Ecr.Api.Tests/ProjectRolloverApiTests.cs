@@ -2,6 +2,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Ports;
 using Ecr.Application.Projects.Rollover;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.External;
@@ -14,7 +17,9 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -379,6 +384,130 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         Assert.Single(results, r => r.Outcome == ProjectSuccessorOutcome.SuccessorExists);
         Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
         Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {s.SubjectId} AND ProjectId <> {s.ProjectId}"));
+    }
+
+    /// <summary>
+    /// Етап 5b: системні типові переходу року й налаштування на проєкті (читання колонок, «як у системі»), попередження
+    /// перед активацією чернетки (не відмова) і постановка синхронізації прив'язаного потоку після активації.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Налаштування_переходу_системні_й_на_проєкті_попередження_перед_активацією_і_синхронізація_потоків_після()
+    {
+        var s = await ArrangeAsync(Manager, GrantLevel.Manage);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddSingleton(jobs)));
+        var client = app.CreateClient();
+        var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName = s.UserName, password = Password });
+        Assert.True(login.IsSuccessStatusCode, $"Вхід: {login.StatusCode}: {baseApp.ErrorsText}");
+        var settingsUrl = new Uri("/api/v1/settings/project-rollover", UriKind.Relative);
+        const string Reset = "DELETE FROM sys_ecr.SystemSetting WHERE [Key] LIKE N'Projects.Rollover.%'";
+        await ExecuteAsync(Reset);
+        try
+        {
+            // Рядків налаштувань немає — типові: УВІМКНЕНО (рішення людини 13.12), 60 і 14 днів.
+            var defaults = await JsonAsync(baseApp, await client.GetAsync(settingsUrl));
+            Assert.True(defaults.GetProperty("enabled").GetBoolean());
+            Assert.Equal((60, 14, 1, 366), (
+                defaults.GetProperty("leadDays").GetInt32(), defaults.GetProperty("reminderDays").GetInt32(),
+                defaults.GetProperty("minDays").GetInt32(), defaults.GetProperty("maxDays").GetInt32()));
+
+            // Проєкт сценарію має власні значення (вимкнено, 45): чинні — вони.
+            var own = await JsonAsync(baseApp, await client.GetAsync(Url($"{s.ProjectId}/rollover")));
+            Assert.False(own.GetProperty("effectiveRolloverEnabled").GetBoolean());
+            Assert.Equal(45, own.GetProperty("effectiveRolloverLeadDays").GetInt32());
+            Assert.Empty(own.GetProperty("activationWarnings").EnumerateArray());
+
+            // «Як у системі» — чинні системні; зміна системних одразу видна на проєкті.
+            var inherited = await JsonAsync(baseApp, await client.PutAsJsonAsync(
+                Url($"{s.ProjectId}/rollover/settings"), new { enabled = (bool?)null, leadDays = (int?)null }));
+            Assert.Equal(JsonValueKind.Null, inherited.GetProperty("rolloverEnabled").ValueKind);
+            Assert.True(inherited.GetProperty("effectiveRolloverEnabled").GetBoolean());
+            Assert.Equal(60, inherited.GetProperty("effectiveRolloverLeadDays").GetInt32());
+
+            var saved = await JsonAsync(baseApp, await client.PutAsJsonAsync(settingsUrl, new { enabled = false, leadDays = 30, reminderDays = 7 }));
+            Assert.False(saved.GetProperty("enabled").GetBoolean());
+            Assert.Equal(3L, await ScalarAsync(
+                "SELECT COUNT(*) FROM sys_ecr.SystemSetting WHERE ([Key] = N'Projects.Rollover.Enabled' AND Value = N'0') OR ([Key] = N'Projects.Rollover.LeadDays' AND Value = N'30') OR ([Key] = N'Projects.Rollover.ReminderDays' AND Value = N'7')"));
+            var after = await JsonAsync(baseApp, await client.GetAsync(Url($"{s.ProjectId}/rollover")));
+            Assert.False(after.GetProperty("effectiveRolloverEnabled").GetBoolean());
+            Assert.Equal(30, after.GetProperty("effectiveRolloverLeadDays").GetInt32());
+
+            // Власні значення проєкту — у колонки, із записом у журнал структурних змін.
+            var overridden = await JsonAsync(baseApp, await client.PutAsJsonAsync(
+                Url($"{s.ProjectId}/rollover/settings"), new { enabled = true, leadDays = 10 }));
+            Assert.True(overridden.GetProperty("effectiveRolloverEnabled").GetBoolean());
+            Assert.Equal(10, overridden.GetProperty("rolloverLeadDays").GetInt32());
+            Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE Id = {s.ProjectId} AND RolloverEnabled = 1 AND RolloverLeadDays = 10"));
+            Assert.Equal(2L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {s.ProjectId} AND Operation = N'{ProjectRolloverHandlers.SettingsAuditOperation}' AND ChangedByUserId = {s.UserId}"));
+            Assert.Equal(1L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'{ProjectRolloverSettingsHandlers.UpdatedEventType}' AND ChangedByUserId = {s.UserId} AND JSON_VALUE(DetailsJson, '$.leadDays') = N'30' AND JSON_VALUE(DetailsJson, '$.previousLeadDays') = N'60'"));
+
+            // Числа поза межами — відмова, нічого не збережено.
+            await AssertErrorAsync(
+                await client.PutAsJsonAsync(settingsUrl, new { enabled = true, leadDays = 30, reminderDays = 400 }),
+                HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.rolloverDaysOutOfRange");
+            await AssertErrorAsync(
+                await client.PutAsJsonAsync(Url($"{s.ProjectId}/rollover/settings"), new { enabled = true, leadDays = 0 }),
+                HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.rolloverDaysOutOfRange");
+            Assert.Equal(1L, await ScalarAsync("SELECT COUNT(*) FROM sys_ecr.SystemSetting WHERE [Key] = N'Projects.Rollover.ReminderDays' AND Value = N'7'"));
+        }
+        finally
+        {
+            await ExecuteAsync(Reset);
+        }
+
+        // Чернетка наступного року: усе перенесено — попереджень немає.
+        var created = await JsonAsync(baseApp, await client.PostAsJsonAsync(Url($"{s.ProjectId}/rollover"), new { }));
+        var successorId = created.GetProperty("successor").GetProperty("projectId").GetInt32();
+        var clean = await JsonAsync(baseApp, await client.GetAsync(Url($"{successorId}/rollover")));
+        Assert.Empty(clean.GetProperty("activationWarnings").EnumerateArray());
+
+        // Бракує маршрутів, прив'язок і запису джерела на рік — три попередження; активація все одно проходить.
+        await ExecuteAsync($"""
+            DELETE st FROM wf.ApprovalStep st JOIN wf.ApprovalRoute r ON r.Id = st.ApprovalRouteId WHERE r.ProjectId = {successorId};
+            DELETE FROM wf.ApprovalRoute WHERE ProjectId = {successorId};
+            DELETE FROM calc.CalcSubjectSourceProject WHERE ProjectId = {successorId};
+            """);
+        int secondSubjectId;
+        await using (var db = Context())
+        {
+            // Друга прив'язка лише в попередника: у наступника прив'язок менше.
+            var first = await db.CalcSubjects.AsNoTracking().SingleAsync(c => c.Id == s.SubjectId);
+            var second = new CalcSubject(
+                "RO_2ND_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), "Second", first.DataSourceId,
+                "SELECT EFID, StartTime FROM t WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd",
+                "EFID", "StartTime", first.MethodologyId, CalcSubjectGrain.Event);
+            db.CalcSubjects.Add(second);
+            await db.SaveChangesAsync();
+            db.CalcSubjectProjects.Add(new CalcSubjectProject(second.Id, s.ProjectId, 0, 0));
+            await db.SaveChangesAsync();
+            secondSubjectId = second.Id;
+        }
+
+        var warned = await JsonAsync(baseApp, await client.GetAsync(Url($"{successorId}/rollover")));
+        Assert.Equal(
+            [ProjectRolloverHandlers.WarningNoRoutes, ProjectRolloverHandlers.WarningStreamBindingsMissing, ProjectRolloverHandlers.WarningYearSourcesMissing],
+            warned.GetProperty("activationWarnings").EnumerateArray().Select(w => w.GetString()!).ToArray());
+
+        jobs.ClearReceivedCalls();
+        var activated = await client.PostAsync(Url($"{successorId}/activate"), null);
+        Assert.True(activated.IsSuccessStatusCode, $"{activated.StatusCode}: {await activated.Content.ReadAsStringAsync()}\n{baseApp.ErrorsText}");
+
+        // Після активації: синхронізація потоку, прив'язаного до наступника, — у черзі; чужого (лише попередника) — ні.
+        await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
+            CalcSubjectSyncHandler.TargetKey(s.SubjectId),
+            Arg.Is<object?>(p => p is CalcSubjectSyncRequest && ((CalcSubjectSyncRequest)p).SubjectId == s.SubjectId),
+            Arg.Any<CancellationToken>(), Arg.Any<int?>());
+        await jobs.DidNotReceive().EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
+            CalcSubjectSyncHandler.TargetKey(secondSubjectId), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+
+        // Активний проєкт попереджень не показує.
+        var active = await JsonAsync(baseApp, await client.GetAsync(Url($"{successorId}/rollover")));
+        Assert.Empty(active.GetProperty("activationWarnings").EnumerateArray());
     }
 
     private static Uri Url(string tail) => new($"/api/v1/projects/{tail}", UriKind.Relative);

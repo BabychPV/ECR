@@ -676,7 +676,7 @@ Server Agent ідуть за локальним часом сервера SQL. �
 |---|---|
 | щоночі 02:15 | `PartitionCheckJob`, `ConsistencyCheckJob`, `OrphanScanJob`, `ReportRetentionJob` (P1-08: прогони перевірки документа; ✎ P-1124-3 — зрізи звітності прибрано), `SubmissionSnapshotRetentionJob` (AN-134, за замовчуванням лише dry-run), `SupersededResultsSweepJob` (Q-17 / `D-560`, увімкнено й видаляє за замовчуванням, п. 4.2) |
 | кожні 10 хв, хх:02/12/… | `PeriodStateJob` (також один раз на старті) |
-| щогодини, хх:05 | `NotificationJob`, `RowWindowRefetchJob` (повторне підтягування вікон рядків за пізніми даними PI) |
+| щогодини, хх:05 | `NotificationJob`, `RowWindowRefetchJob` (повторне підтягування вікон рядків за пізніми даними PI), `ProjectRolloverJob` (чернетки проєктів наступного року, нагадування; вимикається `Projects.Rollover.Enabled`) |
 | щоночі 00:30 | ✎ PSS-15 (`D-562`): нічний перерахунок (типово увімкнений; вимикає `Jobs:NightlyRecalculation:Enabled=false`) — поточний рік і попередній у пільговому строку, лише змінені документи; до вікна прибирання 01:00–05:00 і до перевірок 02:15 (нижче) |
 | за cron розкладу сутності | збір даних (`ext.CollectionSchedule`, по одному розкладу на сутність джерела; формат і залежності — `admin-guide.md` §5.1–5.2) |
 | щохвилини / щогодини | прибирання покинутих задач і прогонів збору (`AbandonedWorkSweeper`) / видалення завершених записів `itg.JobProgress` (ретенція: 30 діб; успішні перерахунки формул — через добу, PERF-15, щоб «Мої задачі» не перебирала рутину) — цикл `RecurringScheduleService`, не Quartz |

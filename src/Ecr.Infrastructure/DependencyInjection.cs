@@ -693,6 +693,7 @@ public static class DependencyInjection
         // хук питає його на кожен запис комірок.
         services.AddScoped<IRowWindowFetchJob, Jobs.RowWindowFetchJob>();
         services.AddScoped<Jobs.RowWindowRefetchJob>();
+        services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
         services.AddSingleton<Application.Ports.IRowWindowColumnIndex, Jobs.RowWindowColumnIndex>();
         services.AddScoped<Application.Ports.IRowWindowTrigger, Application.Integration.RowWindowTrigger>();
         // HSE301:A1 — кінець

@@ -224,6 +224,8 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::GetAsync",
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::PreviewAsync",
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::SaveAsync",
+                "Ecr.Application.Projects.Rollover.ProjectRolloverSettingsHandlers::GetAsync", // ✎ етап 5b: системні типові переходу року
+                "Ecr.Application.Projects.Rollover.ProjectRolloverSettingsHandlers::SaveAsync",
             ]),
         (
             "Project.Manage",

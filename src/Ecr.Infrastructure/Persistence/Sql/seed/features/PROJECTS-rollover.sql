@@ -1,4 +1,4 @@
--- PROJECTS:rollover ── ✎ project-window (етап 5, §8.2–8.3): проєкт наступного року — відмови дії й причина в журналі ──
+-- PROJECTS:rollover ── ✎ project-window (етап 5, §8.2–8.3): проєкт наступного року — відмови дії, причина в журналі, назва завдання ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -6,7 +6,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRD-0409.rolloverSuccessorExists', N'en', N'A next-year project already exists for this project.', 1),
     (N'err.ECR-PRD-0409.rolloverCodeTaken',       N'en', N'Code "{code}" is already in use. Enter another code for the next-year project.', 1),
     (N'err.ECR-REQ-0422.rolloverCodeInvalid',     N'en', N'Code "{code}" does not follow the project code rule: a Latin letter first, then letters, digits or underscores, up to 64 characters.', 1),
-    (N'audit.reason.projectRolledOver',           N'en', N'Next-year project ({year}) created from project {code}', 1)
+    (N'audit.reason.projectRolledOver',           N'en', N'Next-year project ({year}) created from project {code}', 1),
+    (N'err.ECR-REQ-0422.rolloverDaysOutOfRange',  N'en', N'The number of days for the year rollover must be between {min} and {max}.', 1),
+    (N'jobs.kind.projectRollover',                N'en', N'Next-year projects', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -22,7 +24,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REQ-0422.rolloverCodeInvalid',     N'ru', N'Код «{code}» не соответствует правилу кода проекта: сначала латинская буква, затем буквы, цифры или подчёркивания, до 64 символов.'),
     (N'err.ECR-REQ-0422.rolloverCodeInvalid',     N'kz', N'«{code}» коды жоба кодының ережесіне сай емес: алдымен латын әрпі, содан кейін әріптер, цифрлар немесе астын сызу, 64 таңбаға дейін.'),
     (N'audit.reason.projectRolledOver',           N'ru', N'Проект следующего года ({year}) создан из проекта {code}'),
-    (N'audit.reason.projectRolledOver',           N'kz', N'Келесі жылдың жобасы ({year}) {code} жобасынан құрылды')
+    (N'audit.reason.projectRolledOver',           N'kz', N'Келесі жылдың жобасы ({year}) {code} жобасынан құрылды'),
+    (N'err.ECR-REQ-0422.rolloverDaysOutOfRange',  N'ru', N'Число дней для перехода года — от {min} до {max}.'),
+    (N'err.ECR-REQ-0422.rolloverDaysOutOfRange',  N'kz', N'Жыл ауысуына арналған күндер саны — {min} мен {max} аралығында.'),
+    (N'jobs.kind.projectRollover',                N'ru', N'Проекты следующего года'),
+    (N'jobs.kind.projectRollover',                N'kz', N'Келесі жылдың жобалары')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

@@ -39,4 +39,16 @@ public sealed class ProjectRolloverController(ProjectRolloverHandlers handlers) 
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Create(int id, [FromBody] CreateNextYearProjectRequest? request, CancellationToken ct)
         => Ok(await handlers.CreateAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>Зберігає налаштування переходу року на проєкті (<c>null</c> — як у системі).</summary>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut("{id:int}/rollover/settings")]
+    [ProducesResponseType<ProjectRolloverView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SaveSettings(int id, [FromBody] SaveProjectRolloverSettingsRequest request, CancellationToken ct)
+        => Ok(await handlers.SaveSettingsAsync(id, request, ct).ConfigureAwait(false));
 }
