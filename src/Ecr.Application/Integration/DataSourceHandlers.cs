@@ -135,7 +135,8 @@ public sealed class ListDataSourcesHandler(
             // ⛔ Саме `is not null`, а не значення: запис віддається клієнтові як
             // є, і будь-яке поле, у яке потрапить `Find(...)`, виїде в перший же
             // `GET` (ФВ-6.11).
-            secrets.Find(source.SecretName) is not null,
+            // Порожнє ім'я (рядок із ручної правки бази) — «секрет не налаштовано», а не виняток на весь перелік.
+            !string.IsNullOrWhiteSpace(source.SecretName) && secrets.Find(source.SecretName) is not null,
             usage.SourceEntities,
             usage.CollectionSchedules,
             Convert.ToBase64String(source.RowVersion),

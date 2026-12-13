@@ -142,9 +142,9 @@ Goal: limit how many documents of this template can be created in one project (y
 1. Open the template card.
 2. In the “Dependent work” block, check how many projects and documents are linked to the version.
 3. In the “Documents per project” field, enter the maximum (for example, “Not more than 1”).
-4. In the “Year data editing” block, choose how annual data is edited: for the whole year of the project or by the state of the month.
+4. In the “Default rule in a project” block, choose the rule a project gets when the template is attached to it: “Whole window: year data” or “As in the project”. Later the rule is changed per project on the “Templates” tab of the project.
 
-![The template card: “Dependent work”, “Documents per project” and “Year data editing”](img/admin-howto/a10-template-card.webp)
+![The template card: “Dependent work”, “Documents per project” and “Default rule in a project”](img/admin-howto/a10-template-card.webp)
 
 **Result:** a project cannot have more documents of this template than the limit. Annual data is edited by the chosen rule.
 

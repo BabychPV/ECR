@@ -96,7 +96,7 @@ public sealed class CurrentPeriodSettingTests(SqlServerFixture sql)
             .ConfigureAwait(true);
         var body = await run.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(run.StatusCode == HttpStatusCode.UnprocessableEntity, $"{run.StatusCode}: {body}");
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
     }
 
     [Fact]

@@ -94,7 +94,7 @@ FG_RESULT = ('EC_NO2_tonn,EC_NO_tonn,EC_Soot_tonn,EC_SO2_tonn,EC_H2S_tonn,EC_CO_
 
 
 def unit_of(column):
-    if column.endswith('_tonn'):
+    if column.endswith(('_tonn', '_tonne')):
         return 't'
     if column.endswith('_gsec'):
         return 'g_per_s'
@@ -281,6 +281,8 @@ class Parser:
                 return ('bool', value.lower())
             if value in ROW_ARGS:
                 return ('arg', value)
+            if value in FORMULAS:
+                return ('ref', value)   # a bare formula name is its result (legacy HSE_TO_SG_SOR_GHG2 is written without '!')
             raise SyntaxError(f'unknown bare name {value!r} in {self.text!r}')
         raise SyntaxError(f'unexpected {value!r} in {self.text!r}')
 
@@ -319,6 +321,7 @@ class Ctx:
         self.args = args            # legacy @Arg name -> script expression
         self.consts = {}            # const name -> script declaration
         self.row_columns = set()
+        self.used_args = set()      # legacy @Arg names the translated formulas read
 
     def const_ref(self, name):
         values = const_values(name, self.when)
@@ -331,6 +334,7 @@ class Ctx:
         return name if ('_GCV_' in name or len(set(values.values())) == 1) else f'{name}[flare]'
 
     def arg_ref(self, name):
+        self.used_args.add(name)
         if name in self.args:
             return self.args[name]
         self.row_columns.add(name)
@@ -620,6 +624,78 @@ def fg_script(code, kind, when, subject):
     return '\n'.join(lines) + '\n'
 
 
+# Thermal oxidizer (TOX, legacy CLR Air_HSE_Thermaloxidizer, MInfo Thermaloxidizer): composition columns of a sour-gas row of
+# CalcResult_FlaringThermaloxidizer[Daily] (the GCV values themselves) and its columns the CLR writes as 0 for sour-gas rows.
+TOX_COMPONENTS = ('Nitrogen,CO2,H2S,Methane,Ethane,Propane,IC4_1,NC4_1,IC5_1,NC5_1,C6_1,Benzene,C7_1,Toluene,C8_1,pXylene,EBenzene,'
+                  'C9_1,C10_1,C11_1,C12_1,C13_1,C14_1,CN1_2,CN2_2,CN3_1,MMercaptan,EMercaptan,nPMercaptan,nBMercaptan,CS2,COS,H2O,'
+                  'SO2,O2,NH3,H2,Helium,CO,C2H7NO,Sulfur,C2H6S,C2H6S2,C3H8S2,C4H10S2,Methanol').split(',')
+TOX_SG_FORMULA_COLUMNS = ['TotalSumComposition', 'SumMCmHn', 'SumNCmHn', 'Summn4CmHn', 'MolecularWeight', 'Density0', 'Density20',
+                          'Vwdg', 'Vog', 'VoH2O', 'Vo', 'Sr', 'ConcNitrogenOxides', 'ConcCarbonMonoxide'] + \
+                         [f'{c}_mass' for c in TOX_COMPONENTS] + \
+                         ['TotalSumComposition_mass', 'GHGEmissionFactor', 'CalculateMethodResult', 'CO2_tonne']
+TOX_SG_ZERO = ['MonthlyAvgNitrogen', 'MonthlyAvgSO2', 'TotalFlowStack'] + \
+              [f'EC_{s}_{u}' for u in ('tonn', 'gsec') for s in ('NO2', 'NO', 'SO2', 'CO', 'CH4')]
+TOX_FORMULA_ALIAS = {'Summn4CmHn': 'SumMNCmHn'}
+
+
+def tox_sg_script(code, when, subject):
+    """TOX_SG: one row = (EFID, day|month, train, mode, type SOR/EOR, sour stream column); HSE_TO_SG_<type>_* formulas."""
+    ctx = Ctx(when, {})
+    types = ('SOR', 'EOR')
+    for t in types:
+        for x in TOX_COMPONENTS + ['TEGlycol', 'C4H11NO2', 'Temperature']:
+            ctx.args[f'GCV_{t}_{x}'] = 'GCV_H2S_x' if x == 'H2S' else f'GCV_{x}'
+    branches = {}
+    for t in types:
+        # A column without a formula in effect is not an output; FlertParityTests compares the output set with the legacy columns.
+        outs = [(c, n) for c, n in ((c, f'HSE_TO_SG_{t}_{TOX_FORMULA_ALIAS.get(c, c)}') for c in TOX_SG_FORMULA_COLUMNS)
+                if any(s <= when <= e for s, e, _ in FORMULAS.get(n, []))]
+        h2s = f'HSE_TO_SG_481_{t}_H2S'
+        if not any(s <= when <= e for s, e, _ in FORMULAS.get(h2s, [])):
+            raise KeyError(f'{code} @ {when}: no formula {h2s}')
+        branches[t] = (chain([h2s], ctx, set()), chain([n for _, n in outs], ctx, set()), outs, h2s)
+    gcv = {a.split('_', 2)[2] for a in ctx.used_args if a.startswith('GCV_')} | set(TOX_COMPONENTS)
+
+    check_columns(code, ctx, subject)
+    lines = header(code, when, [
+        'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type x sour stream column (key EFID;DayKey;Type;DataForJoin).',
+        'Composition: the FLERT stream of the column, its SOR case also for EOR rows (legacy L1, reproduced); FCID_SG = the case of the',
+        'row type. Stream 481: H2S = HSE_TO_SG_481_<type>_H2S. Constants by category TO<train digit>_<mode>. EC_* = 0 as legacy (real',
+        'emissions are in the AGR row). No unique stream/case or an empty composition -> row rejected (D-580), not zero.'])
+    lines.append(f'rows from {code};')
+    lines.append(f'registry as of row.{subject["date"]};')
+    lines += sorted(ctx.consts.values(), key=lambda s: s.split()[1].lower())
+    lines.append('var flare = row.Category;')
+    lines += [
+        'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == row.StreamId) != 1;',
+        'reject when stream_not_found;',
+        'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == row.StreamId);',
+        'var type_fragment = row.Type;',
+        'var type_case_not_found = REGCOUNT("STREAM_CASE", ROW.STREAM == gas_stream && CONTAINS(ROW.CASE_NAME, type_fragment)) != 1;',
+        'reject when type_case_not_found;',
+        'var type_case = REGONE("STREAM_CASE", ROW.STREAM == gas_stream && CONTAINS(ROW.CASE_NAME, type_fragment));',
+    ]
+    lines += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, "SOR")') for g in GUARDS_TAIL]
+    lines = composition_vars(gcv, lines)
+    lines.append('output IsSour : one = 1;')
+    lines.append('output NumCol : one = row.NumCol;')
+    lines.append('output Volume : one = row.Volume;')
+    lines.append('output OperTime : one = row.OperTime;')
+    lines.append('output FCID_SG : one = REGFIELD(type_case, "LEGACY_COMPOSITION_ID");')
+    lines += [f'output {c} : {unit_of(c)} = 0;' for c in TOX_SG_ZERO]
+    for i, t in enumerate(types):
+        pre, steps, outs, h2s = branches[t]
+        lines.append(f'if (row.Type == "{t}") {{' if i == 0 else '} else {')
+        body = [f'var {n} = {x};' for n, x in pre]
+        body.append(f'var GCV_H2S_x = row.Is481 == 1 ? {h2s} : GCV_H2S;')
+        body += [f'var {n} = {x};' for n, x in steps if n not in dict(pre)]
+        body += [f'output {c} : one = {"GCV_H2S_x" if c == "H2S" else "GCV_" + c};' for c in TOX_COMPONENTS]
+        body += [f'output {c} : {unit_of(c)} = {n};' for c, n in outs]
+        lines += block(body, 4)
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
 def check_columns(code, ctx, subject):
     missing = sorted(ctx.row_columns - set(subject['columns']))
     if missing:
@@ -632,6 +708,8 @@ GENERATORS = {
     'FLERT_INT_FG': lambda w, s: fg_script('FLERT_INT_FG', 'Int', w, s),
     'FLERT_INT_FG_N2': lambda w, s: fg_script('FLERT_INT_FG_N2', 'Int', w, s),
     'FLERT_CONT_FG': lambda w, s: fg_script('FLERT_CONT_FG', 'Cont', w, s),
+    'FLERT_TOX_SG': lambda w, s: tox_sg_script('FLERT_TOX_SG', w, s),
+    'FLERT_TOX_SG_M': lambda w, s: tox_sg_script('FLERT_TOX_SG_M', w, s),
 }
 
 

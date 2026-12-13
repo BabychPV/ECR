@@ -56,7 +56,7 @@ public sealed class ClosedPeriodRecalculationTests(SqlServerFixture sql)
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
         var problem = JsonDocument.Parse(body).RootElement;
         Assert.Equal("ECR-CALC-4221", problem.GetProperty("errorCode").GetString());
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", problem.GetProperty("messageKey").GetString());
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", problem.GetProperty("messageKey").GetString());
 
         // Повний рік: закритий січень не відмовляє всьому запиту, а вилучається зі скоупу (UAT-recalc-ux 5549eec1a) —
         // перерахунок року не заходить у закритий місяць, і без Reopen той лишається недоторканим.

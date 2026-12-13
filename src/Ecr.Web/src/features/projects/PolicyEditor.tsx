@@ -9,15 +9,18 @@ import type { PolicyOffsets } from './policyPreviewDates';
 type Field = keyof PolicyDraft;
 
 /**
- * Чотири поля зсувів: людський підпис і ключ кольору тієї фази смуги, яку поле зсуває. Підписи — літералами в `t()`
+ * Три поля зсувів: людський підпис і ключ кольору тієї фази смуги, яку поле зсуває. Підписи — літералами в `t()`
  * (сторож `EndpointCoverageTests`), тому перелік будується під час рендера.
+ *
+ * ✎ project-window (етап 2): поля «Year grace» більше немає — скільки діб після кінця року приймаються пізні правки,
+ * тепер задає вікно проєкту (налаштування проєкту → «Project window»). Число політики лишається в чернетці й іде в `PUT`
+ * незмінним: сервер його досі вимагає.
  */
 function fields(): readonly { readonly field: Field; readonly label: string; readonly phase: Phase; readonly min?: number }[] {
   return [
     { field: 'openOffsetDays', label: t('periods.policyCalendar.input.open'), phase: 'onTime' },
     { field: 'graceOffsetDays', label: t('periods.policyCalendar.input.late'), phase: 'late', min: 0 },
     { field: 'hardCloseOffsetDays', label: t('periods.policyCalendar.input.locks'), phase: 'locked', min: 0 },
-    { field: 'yearGraceOffsetDays', label: t('periods.policyCalendar.input.yearGrace'), phase: 'late', min: 0 },
   ];
 }
 
@@ -78,7 +81,7 @@ function SaveImpact({
 }
 
 /**
- * ✎ policy-calendar (12.12): редактор однієї політики — заголовок і легенда, чотири поля зсувів одним рядком, календар
+ * ✎ policy-calendar (12.12): редактор однієї політики — заголовок і легенда, три поля зсувів одним рядком, календар
  * доріжок і (для наявної політики зі зміненою чернеткою) попередження про наслідки збереження. Той самий редактор — і для
  * нової політики (поле коду — у `codeField`).
  */
@@ -92,6 +95,7 @@ export function PolicyEditor({
   basis,
   lanes,
   projectCode,
+  impactsProject = true,
   footer,
 }: {
   readonly heading: string;
@@ -105,6 +109,11 @@ export function PolicyEditor({
   readonly basis: CalendarBasis;
   readonly lanes: readonly LaneSpec[];
   readonly projectCode: string | undefined;
+  /**
+   * ✎ project-window: чи редагована політика — політика САМОГО проєкту. Якщо її вживає лише правило шаблону, стани
+   * періодів проєкту збереження не рухає, і перелік «місяць: було → стане» не показується.
+   */
+  readonly impactsProject?: boolean;
   readonly footer: ReactNode;
 }): JSX.Element {
   const offsets = draftOffsets(draft);
@@ -136,7 +145,6 @@ export function PolicyEditor({
                 <span>{label}</span>
               </Group>
             }
-            {...(field === 'yearGraceOffsetDays' ? { description: t('periods.policyCalendar.input.yearGraceHint') } : {})}
             value={draft[field] ?? ''}
             onChange={(value) => onChange({ [field]: typeof value === 'number' ? value : null })}
           />
@@ -149,10 +157,10 @@ export function PolicyEditor({
         </Text>
       )}
 
-      <PolicyCalendar basis={basis} offsets={offsets} saved={saved} lanes={lanes} projectCode={projectCode} />
+      <PolicyCalendar basis={basis} offsets={offsets} lanes={lanes} />
 
-      <Group justify="space-between" align="flex-end" wrap="nowrap" gap="md">
-        <div>{dirty && <SaveImpact basis={basis} offsets={offsets} projectCode={projectCode} />}</div>
+      <Group className="ecr-polcal-footer" justify="space-between" align="flex-end" wrap="nowrap" gap="md">
+        <div>{dirty && <SaveImpact basis={basis} offsets={offsets} projectCode={impactsProject ? projectCode : undefined} />}</div>
         {footer}
       </Group>
     </div>

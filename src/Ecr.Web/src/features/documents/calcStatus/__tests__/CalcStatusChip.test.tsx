@@ -53,14 +53,14 @@ function job(over: Partial<CalcActiveJob> = {}): CalcActiveJob {
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false, issuesPending = false): { run: typeof run; calls: () => number } {
+function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false, issuesPending = false, inputClosed = false): { run: typeof run; calls: () => number } {
   let index = 0;
   const fetchMock = vi.fn(async (_input: RequestInfo | URL) => json(responses[Math.min(index++, responses.length - 1)]));
   vi.stubGlobal('fetch', fetchMock);
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} issuesPending={issuesPending} />
+        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} issuesPending={issuesPending} recalculatedAfterInputClosed={inputClosed} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -193,8 +193,22 @@ describe('CalcStatusChip', () => {
   it('Q3: актуально + закриті місяці — сірий «✓ Calculated» і довідка, без дії', async () => {
     show([dto({ staleMonths: [{ periodKey: 202601, since: null, recalculable: false, lockedReason: 'closed' }] })]);
     await waitFor(() => expect(kind()).toBe('upToDate'));
-    expect(screen.getByTestId('calc-status-locked').textContent).toContain('calcStatus.lockedMonths');
+    // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 9): «закритий — не перераховується» тепер лише поза
+    // вікном проєкту, тож довідка каже про вікно (новий ключ тексту).
+    expect(screen.getByTestId('calc-status-locked').textContent).toContain('calcStatus.windowClosedMonths');
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
+  });
+
+  it('✎ recalc-window: чернетку перераховано після закриття вводу — рядок довідки чипа; без факту його немає', async () => {
+    show([dto({})], Idle, vi.fn(), false, false, true);
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    expect(screen.getByTestId('calc-status-locked').textContent).toContain('calcStatus.recalculatedAfterInputClosed');
+  });
+
+  it('✎ recalc-window: без перерахунку після закриття вводу довідки немає', async () => {
+    show([dto({})]);
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    expect(screen.queryByTestId('calc-status-locked')).toBeNull();
   });
 
   // ✎ DOCUX (живий прохід 27.11): чип «✓ Calculated 6:58 PM» поруч із рядком «Calculation not finished…» суперечили одне одному.

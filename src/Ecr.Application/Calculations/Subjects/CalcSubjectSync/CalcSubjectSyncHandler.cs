@@ -34,7 +34,8 @@ public sealed partial class CalcSubjectSyncHandler(
     ICalcSubjectRowSource? rules = null,
     ILogger<CalcSubjectSyncHandler>? logger = null,
     CalcSubjectSyncOptions? options = null,
-    CalcSubjectSyncGate? gate = null)
+    CalcSubjectSyncGate? gate = null,
+    ICalcSubjectSourceLock? sourceLock = null)
 {
     private readonly CalcSubjectSyncOptions settings = options ?? CalcSubjectSyncOptions.Default;
 
@@ -46,6 +47,12 @@ public sealed partial class CalcSubjectSyncHandler(
     /// понад неї перелік неповний, і видалення пропускаються.
     /// </summary>
     public const int MaxDeltaRows = 200_000;
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: скільки рядків повних читань звірки тримається в памʼяті для дельти (щоб не читати той самий
+    /// шматок удруге) — разом на синк, не більше за одне читання під стелею.
+    /// </summary>
+    public const int FullReadBudget = MaxDeltaRows;
 
     /// <summary>Ключ: потоку немає (або суб'єкт не потік).</summary>
     public const string NotStreamKey = "err.ECR-CALC-0404.calcSubjectStream";
@@ -120,6 +127,14 @@ public sealed partial class CalcSubjectSyncHandler(
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
         using var turn = await Gate.EnterAsync(subject.DataSourceId, ct).ConfigureAwait(false);
+
+        // ✎ integ-pi-sync-own-query (D-32, ≥2 інстанси): черга вище — лише в межах процесу. Між інстансами — лок бази на джерело;
+        // зайнято іншим інстансом — задача відкладається (CalcSubjectSourceBusyException → виконавець повертає її в чергу), потік
+        // не чекає. Береться ПІСЛЯ черги процесу й до блоку try: «зайнято» — не збій синку, стан потоку не чіпається.
+        await using var held = sourceLock is null
+            ? null
+            : await sourceLock.TryEnterAsync(subject.DataSourceId, ct).ConfigureAwait(false)
+              ?? throw new CalcSubjectSourceBusyException(subject.DataSourceId);
         try
         {
             return await SyncCoreAsync(config, userId, ct).ConfigureAwait(false);
@@ -154,8 +169,12 @@ public sealed partial class CalcSubjectSyncHandler(
         // ✎ pi-sql-local-time (огляд #1126 MED): водяний знак, записаний до переведення часу драйвера, — місцевий час клієнта з
         // позначкою UTC; пішов би в запит зсунутим на пояс клієнта і загубив би зміни. Мітка в підписі діапазону — підпис
         // старого формату не збігається, перший синк читає повністю (одноразово, без міграції).
-        var driverZone = tables.FirstOrDefault(t => t.Transport == subject.Transport)?.DriverZone;
-        var signature = SyncRange.Signature(intervals) + (driverZone is null ? string.Empty : UtcWatermarkMark);
+        // ✎ integ-pi-sync-own-query: підпис несе ще й відбиток конфігурації потоку (SyncSignature) — зміна запиту, колонок чи
+        // розпакування так само скидає водяний знак; підпис без відбитка (записаний раніше) — одне повне читання.
+        var setup = await SyncSignature.ForAsync(config, tables, eventIds, ct).ConfigureAwait(false);
+        var mode = setup.Mode;
+        var driverZone = setup.DriverZone;
+        var signature = setup.Signature(intervals);
         var state = await store.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false);
         var watermark = state is not null && string.Equals(state.RangeSignature, signature, StringComparison.Ordinal)
             ? state.WatermarkModified
@@ -185,12 +204,12 @@ public sealed partial class CalcSubjectSyncHandler(
 
         var table = tables.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
         var idSource = eventIds.FirstOrDefault(t => t.Transport == subject.Transport) ?? throw NoAdapter(subject);
-        var rangeColumn = stream.RangeColumn ?? idSource.DefaultRangeColumn;
+        var rangeColumn = mode.RangeColumn;
         var queryKey = RunCalcSubjectHandler.QueryKeyPrefix + subject.Code;
 
         // ✎ fx-calc-streams-live-ready (AC-1): запит потоку — збережений у визначенні (SourceQuery); порожній — типовий запит
         // вʼюхи. Ключ налаштувань Sql:CalcSubject:<код> джерела адаптер ставить ПЕРЕД ним — лише перевизначення.
-        var ownQuery = string.IsNullOrWhiteSpace(subject.SourceQuery) ? null : subject.SourceQuery;
+        var ownQuery = mode.OwnQuery;
 
         // ✎ PERF-3 / integ-pi-sync-chunked: типовий запит (межі — та сама колонка часу, «>= початок AND < кінець») ділиться на
         // місяці без втрат: кожна подія потрапляє рівно в один шматок. Власний запит і перевизначення сервера — ні: умова на
@@ -199,8 +218,9 @@ public sealed partial class CalcSubjectSyncHandler(
         // ✎ integ-pi-sync-own-query-months (live b66: UNION 4 вʼюх одним запитом на 2 роки — 7 важких запитів PIFD, тайм-аут
         // 300 с): власний запит, чиї межі — лише «<колонка діапазону> >= @PeriodStart AND … < @PeriodEnd» у кожній гілці
         // (SyncQueryBounds), ділиться так само. Перевизначення сервера — ні: його текст тут невідомий.
-        var splittable = (ownQuery is null || SyncQueryBounds.IsMonthSplittable(ownQuery, rangeColumn))
-                         && !await idSource.HasQueryOverrideAsync(subject.DataSourceId, queryKey, ct).ConfigureAwait(false);
+        // ✎ integ-pi-sync-own-query: те саме рішення (SyncQueryBounds + перевизначення) — у StreamQueryMode: ним користується і стан
+        // потоку (CalcSubjectStreamService), тож адміністратор бачить той самий режим читання, яким іде синк.
+        var splittable = mode.Splittable;
 
         // ✎ integ-pi-sync-chunked: незавершений помісячний синк того ж діапазону продовжується з першого незаписаного шматка
         // з тим самим знаком дельти. Виняток: період, повернений до відкритих після початку, потребує повного
@@ -214,6 +234,10 @@ public sealed partial class CalcSubjectSyncHandler(
         var deltaMark = progress is not null ? progress.DeltaMark : watermark;
         var runningMark = progress is not null ? state!.WatermarkModified : watermark;
         var useModified = deltaMark is not null && stream.ModifiedColumn is not null;
+
+        // ✎ integ-pi-sync-own-query: чи читання дельти справді вужче за повне. Власний запит без @Modified повертає ті самі
+        // рядки з будь-яким знаком (дельту дає хеш рядка) — тоді читання звірки годиться і для дельти, без другого запиту.
+        var deltaFiltered = useModified && mode.FiltersByModified;
         var fullQuery = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, null);
 
         // ✎ PERF-3 (аудит calc-perf): окреме читання ЛИШЕ колонки ID (адаптер, що вміє, — IdQuery; той самий фільтр меж) — лише
@@ -234,12 +258,17 @@ public sealed partial class CalcSubjectSyncHandler(
         // водяного знаку, і за колонкою ID потоку з його результату: сира вʼюха сутності не знає псевдонімів (ID AS EFID) і
         // не бачить рядків інших вʼюх запиту (UNION ручних/добових), які інакше вважались би зниклими.
         // ⛔ Неповний перелік ID ніколи не стає видаленнями (SyncPlan.ReconcileIntervals).
+        // ✎ integ-pi-sync-own-query: повне читання інтервалу НЕДІЛИМОГО запиту тримається для дельти того самого інтервалу —
+        // у межах стелі рядків (FullReadBudget), решта перечитується.
         ReconcilePlan? reconcile = null;
         var fullReads = new Dictionary<SyncInterval, ExternalTable>();
+        var keptRows = 0;
+        var projectIntervals = ProjectIntervals(config.Projects);
+        var cappedInterval = false;
         if (!splittable)
         {
             var idReads = new List<IntervalIds>();
-            foreach (var (interval, _) in ProjectIntervals(config.Projects))
+            foreach (var (interval, _) in projectIntervals)
             {
                 await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
                 var all = await table
@@ -247,11 +276,14 @@ public sealed partial class CalcSubjectSyncHandler(
                     .ConfigureAwait(false);
                 idReads.Add(new IntervalIds(interval, EventIds(all, stream.EventIdColumn, subject.Code), all.Truncated));
 
-                // ✎ PERF-3: повне читання тримається лише тоді, коли дельта його використає (без водяного знаку і той самий
-                // інтервал, що інтервал діапазону); решта — лише ID, таблиця звільняється одразу.
-                if (idQuery is null && !useModified && intervals.Contains(interval))
+                cappedInterval |= all.Truncated;
+
+                // ✎ PERF-3: повне читання тримається лише тоді, коли дельта його використає (те саме читання: без проєкції ID
+                // і без фільтра знаку) і лише в межах стелі рядків; решта — лише ID, таблиця звільняється одразу.
+                if (idQuery is null && !deltaFiltered && keptRows + all.Rows.Count <= FullReadBudget)
                 {
                     fullReads[interval] = all;
+                    keptRows += all.Rows.Count;
                 }
             }
 
@@ -262,13 +294,15 @@ public sealed partial class CalcSubjectSyncHandler(
         // писала; повтор починав з січня): помісячний синк — ОДИН прохід по місяцях місцевого часу обʼєкта до «зараз + доба»
         // (SyncChunks). Кожен місяць читається раз — його ID для звірки беруться з того самого читання — і одразу записується
         // (SyncProgress): збій не відкидає прочитане, повтор продовжує з невдалого місяця. Видалення ID-звірки — з останнім
-        // місяцем, за ID усіх місяців цього проходу (DESIGN fx-pi-sync-reconcile-24-months). Неподільний запит — цілими
-        // інтервалами (повне читання звірки того ж інтервалу використовується ще раз, без другого запиту до джерела).
+        // місяцем, за ID усіх місяців цього проходу (DESIGN fx-pi-sync-reconcile-24-months).
+        // ✎ integ-pi-sync-own-query: неділимий запит — по інтервалу КОЖНОГО проєкту, а не по злитому діапазону (два-три роки одним
+        // читанням били б у стелю рядків); рядок із перекриття хвостів сусідніх інтервалів береться один раз (Overlap). Повне
+        // читання звірки того ж шматка використовується ще раз, без другого запиту до джерела.
         var chunks = splittable
             ? SyncChunks.Plan(intervals, config.Projects, clampUtc)
                 .Where(c => progress is null || c.ToUtc > progress.DoneUntilUtc)
                 .ToList()
-            : [.. intervals];
+            : [.. projectIntervals.Select(p => p.Interval)];
         var deltaQuery = ownQuery ?? idSource.ViewQuery(config.ViewName, rangeColumn, useModified ? stream.ModifiedColumn : null);
         var monthIds = new List<(SyncInterval Month, HashSet<string> Ids, bool Truncated)>();
         var movedCandidates = new List<CalcSubjectRowHead>();
@@ -276,8 +310,10 @@ public sealed partial class CalcSubjectSyncHandler(
         var byKey = heads.ToDictionary(h => h.RowKey, StringComparer.Ordinal);
         var keysAfter = inRange.Select(h => h.RowKey).ToHashSet(StringComparer.Ordinal);
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var seenRows = new Dictionary<string, (string Hash, DateTime? Modified)>(StringComparer.Ordinal);
+        var eventsRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var gone = new HashSet<string>(StringComparer.Ordinal);
-        int read = 0, upserted = 0, deleted = 0, dropped = 0, withoutId = 0, unchanged = 0, conflictCount = 0, reads = 0;
+        int read = 0, upserted = 0, deleted = 0, dropped = 0, withoutId = 0, unchanged = 0, conflictCount = 0, reads = 0, duplicates = 0;
         CalcSubjectSyncCommit? commit = null;
         var saved = new SavedProgress(progress is not null, progress?.DoneUntilUtc);
 
@@ -309,7 +345,9 @@ public sealed partial class CalcSubjectSyncHandler(
                     // фільтром («нова подія або змінена не раніше знаку»), без другого запиту до джерела.
                     var here = heads.Where(h => chunk.Contains(h.SourceTime)).ToList();
                     var hereEvents = here.Select(h => h.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    newOnly = useModified && (idQuery is null || ownIds.Any(id => !hereEvents.Contains(id)));
+                    // ✎ integ-pi-sync-own-query: власний запит, що за @Modified не фільтрує (deltaFiltered = false), повертає ті
+                    // самі рядки з будь-яким знаком — дельту дає хеш рядка, усі прочитані рядки йдуть у звірку дельти.
+                    newOnly = useModified && (idQuery is null ? deltaFiltered : ownIds.Any(id => !hereEvents.Contains(id)));
 
                     // ✎ огляд fb14c5c18 MED: наш рядок, чия подія вже НЕ в цьому місяці, — кандидат на переїзд: видаляється з
                     // останнім місяцем, лише якщо подію прочитано в іншому місяці (зникла звідусіль — справа звірки з її
@@ -333,12 +371,12 @@ public sealed partial class CalcSubjectSyncHandler(
                 }
                 else
                 {
-                    if (useModified || !fullReads.ContainsKey(chunk))
+                    if (deltaFiltered || !fullReads.ContainsKey(chunk))
                     {
                         await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
                     }
 
-                    result = !useModified && fullReads.Remove(chunk, out var cached)
+                    result = !deltaFiltered && fullReads.Remove(chunk, out var cached)
                         ? cached
                         : await table
                             .ReadTableAsync(
@@ -351,7 +389,8 @@ public sealed partial class CalcSubjectSyncHandler(
                 {
                     throw new BusinessRuleException(
                         ErrorCodes.MethodologyInvalid,
-                        $"Потік {subject.Code}: понад {MaxDeltaRows} рядків за інтервал — синк неповний, водяний знак не зрушено.",
+                        $"Потік {subject.Code}: понад {MaxDeltaRows} рядків за інтервал — синк неповний, водяний знак не зрушено."
+                        + (splittable ? string.Empty : $" Запит читається цілими інтервалами проєктів, а не помісячно ({mode.NotSplittableReason})."),
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = DeltaTruncatedKey,
@@ -360,7 +399,11 @@ public sealed partial class CalcSubjectSyncHandler(
                         });
                 }
 
-                rows.AddRange(Unpack(config, rangeColumn, driverZone, result, ref dropped, ref withoutId));
+                var unpacked = Unpack(config, rangeColumn, driverZone, result, ref dropped, ref withoutId, ref duplicates);
+
+                // ✎ integ-pi-sync-own-query: інтервали проєктів перекриваються хвостами — рядок, уже прочитаний попереднім
+                // інтервалом, береться один раз; різні версії — пізніша за часом зміни.
+                rows.AddRange(splittable ? unpacked : Overlap(unpacked, seenRows));
             }
 
             if (last && splittable)
@@ -388,10 +431,17 @@ public sealed partial class CalcSubjectSyncHandler(
             // добові рядки) читає їхній власний місяць.
             var deltaKeys = deltaRows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
             var deltaEvents = deltaRows.Select(r => r.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // ✎ integ-pi-sync-own-query: неділимий запит по інтервалах проєктів — слоти події звіряються з прочитаним УСІМА
+            // інтервалами, з останнім: рядок тієї ж події з іншого інтервалу прочитає його власне читання (інакше він видалявся б
+            // першим інтервалом і вже не повертався: його хеш «без змін»). Один інтервал — як раніше.
+            eventsRead.UnionWith(deltaEvents);
             List<CalcSubjectRowHead> stale = chunk is null
                 ? []
-                : heads.Where(h => (!splittable || chunk.Contains(h.SourceTime)) && deltaEvents.Contains(h.EventId) && !deltaKeys.Contains(h.RowKey))
-                    .ToList();
+                : splittable
+                    ? [.. heads.Where(h => chunk.Contains(h.SourceTime) && deltaEvents.Contains(h.EventId) && !deltaKeys.Contains(h.RowKey))]
+                    : last
+                        ? [.. heads.Where(h => eventsRead.Contains(h.EventId) && !seenKeys.Contains(h.RowKey))]
+                        : [];
 
             // Видалення ID-звірки — з останнім шматком: рядок, що переїхав в інший місяць, не видаляється (його прочитано).
             var deletes = (last ? reconcile!.DeleteKeys.Concat(movedOut.Where(h => !approved.Contains(h.PeriodKey)).Select(h => h.RowKey)) : [])
@@ -434,7 +484,7 @@ public sealed partial class CalcSubjectSyncHandler(
             // останнім шматком.
             var stateSignature = last ? signature : InProgress(signature, chunk!.ToUtc, useModified ? deltaMark : null);
             var message = last
-                ? Message(reconcile!, withoutId, unchanged)
+                ? Message(reconcile!, withoutId, unchanged, duplicates, cappedInterval && !splittable ? mode.NotSplittableReason ?? "not analysed" : null)
                 : string.Create(
                     CultureInfo.InvariantCulture,
                     $"in progress: {index + 1}/{chunks.Count} chunks written up to {chunk!.ToUtc:yyyy-MM-dd HH:mm}Z");
@@ -718,13 +768,15 @@ public sealed partial class CalcSubjectSyncHandler(
 
     /// <summary>Розпаковує результат шматка в рядки до запису (місцевий час проєкту, хеші колишніх форм).</summary>
     private static List<CalcSubjectRowWrite> Unpack(
-        CalcSubjectStreamConfig config, string rangeColumn, TimeZoneInfo? driverZone, ExternalTable result, ref int dropped, ref int withoutId)
+        CalcSubjectStreamConfig config, string rangeColumn, TimeZoneInfo? driverZone, ExternalTable result, ref int dropped, ref int withoutId,
+        ref int duplicates)
     {
         var subject = config.Subject;
         var stream = config.Stream;
         var readRows = new List<CalcSubjectRowWrite>();
         var unpacked = RowUnpacker.Unpack(stream, subject.KeyColumns, config.Slots, result);
         dropped += unpacked.DroppedSlots;
+        duplicates += unpacked.DuplicateKeys;
         foreach (var row in unpacked.Rows)
         {
             var values = RowUnpacker.Lookup(row.Values);
@@ -926,12 +978,54 @@ public sealed partial class CalcSubjectSyncHandler(
 
     private static string Trim(string value, int max) => value.Length <= max ? value : value[..max];
 
-    private static string? Message(ReconcilePlan reconcile, int withoutId, int unchanged)
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: рядки читання інтервалу проєкту без уже взятих попередніми інтервалами цього синку (хвости
+    /// інтервалів перекриваються): той самий рядок (ключ і хеш) — один раз; інша версія — пізніша за часом зміни (без часу
+    /// зміни — пізніше прочитана).
+    /// </summary>
+    private static List<CalcSubjectRowWrite> Overlap(
+        List<CalcSubjectRowWrite> rows, Dictionary<string, (string Hash, DateTime? Modified)> seen)
+    {
+        var fresh = new List<CalcSubjectRowWrite>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (seen.TryGetValue(row.RowKey, out var earlier)
+                && (string.Equals(earlier.Hash, row.ValuesHash, StringComparison.Ordinal)
+                    || (row.ModifiedAt is { } now && earlier.Modified is { } before && now < before)))
+            {
+                continue;
+            }
+
+            seen[row.RowKey] = (row.ValuesHash, row.ModifiedAt);
+            fresh.Add(row);
+        }
+
+        return fresh;
+    }
+
+    /// <summary>Попередження стану: неділимий запит уперся в стелю рядків — видалення пропущено.</summary>
+    /// <param name="reason">Чому запит не читається помісячно.</param>
+    public static string CapWarning(string reason)
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"warning: the source query is read in whole project intervals ({reason}) and an interval returned more than {MaxDeltaRows} rows - deletions are skipped until the query can be read month by month");
+
+    private static string? Message(ReconcilePlan reconcile, int withoutId, int unchanged, int duplicates, string? cappedReason)
     {
         var parts = new List<string>();
         if (reconcile.SkipReason is { } reason)
         {
             parts.Add(reason);
+        }
+
+        if (cappedReason is not null)
+        {
+            parts.Add(CapWarning(cappedReason));
+        }
+
+        if (duplicates > 0)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{duplicates} rows with a repeated row key merged (the last one kept)"));
         }
 
         if (withoutId > 0)

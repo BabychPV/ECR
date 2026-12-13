@@ -66,6 +66,38 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
         Assert.Equal(1, cell.GetProperty("Hops").GetInt32());
     }
 
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1): каскад залежних даних проходить крізь
+    /// місяць, ЗАКРИТИЙ ДЛЯ ВВОДУ, доки відкрите вікно проєкту, — читач 3 (закритий) ставиться поряд із читачем 2.
+    /// </summary>
+    /// <remarks>⛔ Червоне без зміни: закритий читач відсікався за самим станом <c>Closed</c> — у черзі був лише період 2.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Каскад_проходить_крізь_місяць_закритий_для_вводу_поки_відкрите_вікно_проєкту()
+    {
+        var (document, builder) = await ArrangeAsync();
+        Arrange(document, Dep(5, 1));
+        _periods.FindRecalculationWindowAsync(document.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(Ecr.Application.Calculations.RecalculationWindowState.Open);
+
+        await using var db = builder.CreateContext();
+        var fanOut = new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db);
+
+        var count = await fanOut.EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(document.TableDefId, ColumnDefId)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(2, count);
+        Assert.Equal(
+            [
+                FormulaRecalculationTarget.Of(document.DocumentId, 202602, createdByUserId: null),
+                FormulaRecalculationTarget.Of(document.DocumentId, 202603, createdByUserId: null),
+            ],
+            _enqueued.Select(e => e.Target).Order(StringComparer.Ordinal));
+    }
+
     /// <remarks>
     /// ✎ D-575: читач у НЕ ВІДКРИТОМУ періоді активного проєкту не будиться — його формули не обчислюються (прогін
     /// повернув би 0); той самий Scheduled у чернетці (D-575 не діє) — ставиться, як доти.
@@ -513,6 +545,12 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
             .Returns(PeriodState.Open);
         _periods.FindPeriodStateAsync(document.DocumentId, 202603, Arg.Any<CancellationToken>())
             .Returns(PeriodState.Closed);
+
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий читач не будиться лише ПОЗА вікном
+        // проєкту — усі тести цього класу про «закритий період 3 пропущено» стоять на закінченому вікні; читач у вікні —
+        // окремий тест «Каскад_проходить_крізь_місяць_закритий_для_вводу_поки_відкрите_вікно_проєкту».
+        _periods.FindRecalculationWindowAsync(document.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(Ecr.Application.Calculations.RecalculationWindowState.Ended);
 
         _jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
                 Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())

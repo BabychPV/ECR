@@ -909,7 +909,7 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`).** Суб'єкти розрахунку факелів читають події факелів старої
 системи через те саме джерело `FLERT` — таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша —
 `Ecr.MethodologyScriptMigration flert-provision … --legacy-db <база>`). Логіну джерела потрібен `SELECT` саме на ці три
-таблиці (лише читання, нічого іншого):
+таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого):
 
 ```sql
 USE [ECR];   -- база старої системи з AF_Flarings*
@@ -917,6 +917,7 @@ CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
@@ -1107,7 +1108,11 @@ SERVICE_ACCOUNT=<той самий> WORKER_ENABLED=<1 або 0>` (звичайн
 версії до #898 так само офлайн будує два індекси архіву `IX_arc_CellValue_Row` і `IX_arc_TableRow_Instance`
 (`12-archive-tables.sql`; columnstore-таблиці `arc.*` не дозволяють `ONLINE` на жодній редакції): на порожньому
 архіві — секунди, на наповненому — пропорційно до обсягу `arc.CellValue`, вікно — за пробним прогоном (runbook
-§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). А ще раніше `deploy-ecr.ps1`
+§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). ✎ 2026-12-13 (fx-calc-issues-purge AC-5): оновлення на версію з
+міграцією `20261209161815_CalcSubjectStandalone` будує фільтрований індекс `IX_CalculationResult_Subject` на всій
+`calc.CalculationResult`: на Enterprise/Developer — `ONLINE`, **на Standard/Express — офлайн** (читання й запис результатів
+чекають; тривалість ≈ одне читання таблиці) — закладайте у вікно за пробним прогоном. Після вікна, у тихий час, — необов'язковий
+крок довіри CHECK власника (runbook §8.12). А ще раніше `deploy-ecr.ps1`
 вимагає свіжу копію бази (`msdb.dbo.backupset`, не старша за `-BackupMaxAgeHours`,
 типово 24 год; `-SkipBackupCheck` — для автоматизації). Деталі —
 `docs/admin/operations-runbook.md` §8 «Копія і зупинка служб». Конфігурація в `%ProgramData%\ECR\config\`

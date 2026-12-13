@@ -39,7 +39,6 @@ public sealed class SyncQueryBoundsTests
         { "OrInsideParens", "SELECT * FROM V WHERE (A = 1 OR B = 2) AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "Join", "SELECT a.ID, a.StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE a.StartTime >= @PeriodStart AND a.StartTime < @PeriodEnd" },
         { "UnionDistinct", "SELECT ID, StartTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION SELECT ID, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
-        { "OrInsideCase", "SELECT * FROM V WHERE CASE WHEN A = 1 OR B = 2 THEN 1 ELSE 0 END = 1 AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "UnionQualifiedSamePosition", "SELECT ID, v.StartTime FROM A v WHERE v.StartTime >= @PeriodStart AND v.StartTime < @PeriodEnd UNION ALL SELECT ID, [StartTime] FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
     };
 
@@ -77,6 +76,8 @@ public sealed class SyncQueryBoundsTests
         { "UnionOtherPosition", "SELECT ID, StartTime, EndTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION ALL SELECT ID, EndTime, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "UnionStar", "SELECT * FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION ALL SELECT * FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "EqualsAlias", "SELECT ID, StartTime = EndTime FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        // ✎ злиття з integ-pi-sync-own-query: CASE в умові — завжди «ні» (SyncQueryBoundsUnsafeFormsTests), і з OR усередині теж.
+        { "OrInsideCase", "SELECT * FROM V WHERE CASE WHEN A = 1 OR B = 2 THEN 1 ELSE 0 END = 1 AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "JoinOtherQualifier", "SELECT a.ID, a.StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE b.StartTime >= @PeriodStart AND b.StartTime < @PeriodEnd" },
         { "JoinUnqualified", "SELECT a.ID, StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
     };

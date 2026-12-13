@@ -43,8 +43,8 @@ public sealed record SourceImpactConsumer(
     /// Чому період у переліку (код для діалогу): <c>sourceMonth</c> — період володіє зміненим місяцем джерела; <c>sourceYear</c>
     /// — зміну джерела не звужено до місяців (<see cref="SourceImpact.WholeYearReason"/>), будиться увесь рік; <c>readsYear</c> —
     /// шаблон читає джерело за рік чи за будь-який період (обсяг ребра графа), а не за свій місяць; <c>crossMonth</c> — формули
-    /// періоду читають обчислені числа ранішого місяця плану (<see cref="ReadsPeriodKey"/>); <c>annualAnchor</c> — закритий якір
-    /// року (лише річні значення); <c>readerPass</c> — методологія періоду читає числа місяця плану (<c>D-568</c>).
+    /// періоду читають обчислені числа ранішого місяця плану (<see cref="ReadsPeriodKey"/>); <c>readerPass</c> — методологія
+    /// періоду читає числа місяця плану (<c>D-568</c>).
     /// </summary>
     public string Reason { get; init; } = SourceImpactReasons.SourceMonth;
 
@@ -74,16 +74,16 @@ public static class SourceImpactReasons
     /// <summary>Формули читають обчислені числа ранішого місяця плану.</summary>
     public const string CrossMonth = "crossMonth";
 
-    /// <summary>Закритий якір річної розкладки (лише річні значення).</summary>
-    public const string AnnualAnchor = "annualAnchor";
-
     /// <summary>Прохід читача результатів (методологія читає інший місяць).</summary>
     public const string ReaderPass = "readerPass";
 
     /// <summary>Пропуск: затверджено всі аркуші.</summary>
     public const string SkipApproved = "approved";
 
-    /// <summary>Пропуск: період закритий — каскад його не чіпає, затверджені дані в ньому застаріють.</summary>
+    /// <summary>
+    /// Пропуск: період закритий ПОЗА вікном проєкту (чи проєкт в архіві) — каскад його не чіпає, дані в ньому застаріють.
+    /// ✎ recalc-window (рішення людини 12.12): місяць, закритий для вводу, у межах вікна перераховується й сюди не потрапляє.
+    /// </summary>
     public const string SkipClosed = "closed";
 
     /// <summary>Пропуск: у період писати не можна (архівний проєкт, період поза скоупом задачі).</summary>

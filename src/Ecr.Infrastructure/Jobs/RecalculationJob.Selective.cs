@@ -81,11 +81,9 @@ public sealed partial class RecalculationJob
     /// <summary>План кроку ланцюжка: перше рішення, решта плану або перевірка злиття.</summary>
     /// <param name="request">Завдання документа (кроку).</param>
     /// <param name="open">Відкриті періоди скоупу ланцюжка за зростанням (для плану — усі відкриті року).</param>
-    /// <param name="annualOnly">Закриті якорі річної розкладки (лише не-місячні цілі).</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<ChainPlanDecision> PlanChainAsync(
-        RecalculationRequest request, IReadOnlyList<int> open, IReadOnlyDictionary<int, IReadOnlyList<int>> annualOnly,
-        CancellationToken ct)
+        RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct)
     {
         ChainPlanDecision decision;
         IReadOnlyList<int> appended = [];
@@ -95,7 +93,7 @@ public sealed partial class RecalculationJob
             {
                 // ✎ PERF-06 (D-566): каскад від правки джерела — лише періоди, що читають змінені місяці джерела, і їхні
                 // пізніші читачі; решта відкритих місяців не пропускається «як незмінна» (підсумку пропуску немає).
-                var touched = await CascadeMonthsAsync(request, open, cascade, annualOnly, [], request.CascadeSeeds ?? [], ct)
+                var touched = await CascadeMonthsAsync(request, open, cascade, [], request.CascadeSeeds ?? [], ct)
                     .ConfigureAwait(false);
                 decision = new ChainPlanDecision([.. open.Where(touched.Contains)], []);
                 LogPlan(request, decision, appended);
@@ -107,7 +105,7 @@ public sealed partial class RecalculationJob
                 return new ChainPlanDecision(open, []);
             }
 
-            var flagged = await ChangedMonthsAsync(request, open, open, request.ScreenPeriods ?? [], annualOnly, ct)
+            var flagged = await ChangedMonthsAsync(request, open, open, request.ScreenPeriods ?? [], ct)
                 .ConfigureAwait(false);
             decision = new ChainPlanDecision([.. open.Where(flagged.Contains)], [.. open.Where(p => !flagged.Contains(p))]);
         }
@@ -131,7 +129,7 @@ public sealed partial class RecalculationJob
                 // ✎ PERF-06 (D-566): у ланцюжок каскаду злилася нова правка джерела — її періоди дописуються ЗАВЖДИ (і вже
                 // зроблені: їхній крок читав старе джерело) разом із пізнішими читачами, без детектора й без повернення на
                 // перший місяць. Детектор тут хибив би в бік «увесь рік»: гілка джерел B179 у ньому — рівня документа.
-                var touched = await CascadeMonthsAsync(request, candidates, cascadeAppend, annualOnly, rest, request.CascadeSeeds ?? [], ct)
+                var touched = await CascadeMonthsAsync(request, candidates, cascadeAppend, rest, request.CascadeSeeds ?? [], ct)
                     .ConfigureAwait(false);
                 appended = [.. candidates.Where(touched.Contains)];
             }
@@ -142,7 +140,7 @@ public sealed partial class RecalculationJob
                 // ✎ PERF-06: періоди каскаду, що злилися поруч, — завжди (і зроблені).
                 var done = (request.ChainDone ?? []).ToHashSet();
                 var forced = (request.ScreenPeriods ?? []).Where(p => !done.Contains(p)).Concat(cascadeAppend).ToList();
-                var flagged = await ChangedMonthsAsync(request, candidates, open, forced, annualOnly, ct, alsoRecomputed: rest)
+                var flagged = await ChangedMonthsAsync(request, candidates, open, forced, ct, alsoRecomputed: rest)
                     .ConfigureAwait(false);
                 appended = [.. candidates.Where(flagged.Contains)];
             }
@@ -170,14 +168,13 @@ public sealed partial class RecalculationJob
     /// <summary>
     /// ✎ PERF-06 (<c>D-566</c>): які з <paramref name="candidates"/> рахує каскад від правки документа-джерела — періоди каскаду
     /// <paramref name="cascade"/> (їх уже звузило відображення «місяць джерела → періоди споживача»,
-    /// <c>RegistryImpactRecalculationJob</c>), закриті якорі річної розкладки (лише формули, дешево — як у D-564a) і,
+    /// <c>RegistryImpactRecalculationJob</c>) і,
     /// транзитивно, пізніші місяці, що читають ОБЧИСЛЕНІ числа будь-якого з них чи місяців <paramref name="alsoRecomputed"/>
     /// (<see cref="CrossReadsAsync"/>, те саме правило, що в плані кнопки): ворота подання міжмісячної застарілості не бачать.
     /// </summary>
     /// <param name="request">Завдання документа.</param>
     /// <param name="candidates">Місяці, про які вирішуємо (відкриті, поза рештою плану).</param>
     /// <param name="cascade">Періоди каскаду.</param>
-    /// <param name="annualOnly">Закриті якорі (лише не-місячні цілі).</param>
     /// <param name="alsoRecomputed">Місяці, які ланцюжок порахує й так (решта плану).</param>
     /// <param name="seeds">
     /// ✎ Огляд F2: затравки (<see cref="RecalculationRequest.CascadeSeeds"/>) — їх рахує задача «з затвердженими», а пізніших
@@ -186,8 +183,7 @@ public sealed partial class RecalculationJob
     /// <param name="ct">Токен скасування.</param>
     internal async Task<HashSet<int>> CascadeMonthsAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyCollection<int> cascade,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> annualOnly, IReadOnlyCollection<int> alsoRecomputed,
-        IReadOnlyCollection<int> seeds, CancellationToken ct)
+        IReadOnlyCollection<int> alsoRecomputed, IReadOnlyCollection<int> seeds, CancellationToken ct)
     {
         var touched = candidates.Where(p => cascade.Contains(p)).ToHashSet();
         if (touched.Count == 0 && !alsoRecomputed.Any(cascade.Contains) && seeds.Count == 0)
@@ -195,7 +191,6 @@ public sealed partial class RecalculationJob
             return touched;
         }
 
-        touched.UnionWith(candidates.Where(annualOnly.ContainsKey));
         var reads = await CrossReadsAsync(request.DocumentId, ct).ConfigureAwait(false);
         var sources = touched.Concat(alsoRecomputed).Concat(seeds).ToHashSet();
         for (var grew = true; grew;)
@@ -222,16 +217,14 @@ public sealed partial class RecalculationJob
     /// <param name="candidates">Місяці, про які вирішуємо.</param>
     /// <param name="yearOpen">Усі відкриті місяці скоупу (власники результатів для гілки читачів).</param>
     /// <param name="forced">Місяці, що рахуються завжди (місяць на екрані).</param>
-    /// <param name="annualOnly">Закриті якорі — лише формули (дешево): рахуються завжди.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="alsoRecomputed">Місяці, які цей ланцюжок порахує й так (решта плану): їхні пізніші читачі — теж у план.</param>
     internal async Task<HashSet<int>> ChangedMonthsAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> annualOnly, CancellationToken ct,
-        IReadOnlyCollection<int>? alsoRecomputed = null)
+        CancellationToken ct, IReadOnlyCollection<int>? alsoRecomputed = null)
     {
         var reads = await CrossReadsAsync(request.DocumentId, ct).ConfigureAwait(false);
-        var flagged = await ChangedMonthsCoreAsync(request, candidates, yearOpen, forced, annualOnly, reads, ct)
+        var flagged = await ChangedMonthsCoreAsync(request, candidates, yearOpen, forced, reads, ct)
             .ConfigureAwait(false);
 
         // ✎ Огляд H1: місяць, що рахується зараз (чи вже є в плані), міняє числа, які читають ПІЗНІШІ місяці (формули з
@@ -256,10 +249,10 @@ public sealed partial class RecalculationJob
 
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> annualOnly, Func<int, int, bool> reads, CancellationToken ct)
+        Func<int, int, bool> reads, CancellationToken ct)
     {
         var forcedSet = forced.ToHashSet();
-        var flagged = candidates.Where(p => forcedSet.Contains(p) || annualOnly.ContainsKey(p)).ToHashSet();
+        var flagged = candidates.Where(forcedSet.Contains).ToHashSet();
         var measured = candidates.Where(p => !flagged.Contains(p)).ToList();
         if (measured.Count == 0)
         {

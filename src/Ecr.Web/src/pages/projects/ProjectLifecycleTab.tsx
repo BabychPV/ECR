@@ -15,7 +15,7 @@ import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
-import { can, useSession } from '@/shared/session/useSession';
+import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import './projects.css';
@@ -163,6 +163,9 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         body: JSON.stringify({ code: cloneCode.trim() } satisfies CloneProjectRequest),
       }),
     onSuccess: async (result) => {
+      // ⚠ fx-activate-after-clone: грант Manage на НОВИЙ проєкт приходить лише з /me; staleTime профілю 30 с (#1157) без цього лишав
+      // вкладку Lifecycle клону з вимкненою Activate («немає права»).
+      await queryClient.invalidateQueries({ queryKey: MeQueryKey });
       await refresh();
       setCloning(false);
       setCloneCode('');

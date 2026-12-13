@@ -1555,6 +1555,8 @@ issue `SourceChangedAfterApproval` (B69). Ендпоінти — у таблиц
 `…/sync-state`, `…/pipeline`, `GET /api/v1/sources/{id}/views/{name}/preview`). Ключі:
 `err.ECR-INT-0422.querySelectOnly`, `err.ECR-INT-0422.queryParameterMissing`.
 
+✎ 2026-12-13 (integ-pi-sync-own-query, D-32): порт `ICalcSubjectSourceLock` — лок синку потоків одного джерела між інстансами (applock `ecr.calc-subject-sync:source:{Id}`, спроба без очікування; зайнято — задача синку відкладається).
+
 ✎ 2026-12-11 (calc-pi-2b): довідкові потоки в скрипті методології — `STREAMVALUE(потік, колонка, asOf [, ключ, значення …])`
 (до 8 пар; найпізніший збережений рядок потоку з часом `RowDate ?? SourceTime` ≤ asOf за ключами; немає рядка — `#N/A`;
 потік не літералом — `#REF`; без підготовлених потоків — `null`). Порт `ICalcSubjectReferenceRows` (рядки потоків за кодами
@@ -5243,9 +5245,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/session/activity` | — | 7 |
 | `GET` | `/api/v1/security/session-settings` | `Security.ManageUsers` | 7 |
 | `PUT` | `/api/v1/security/session-settings` | `Security.ManageUsers` | 7 |
-| `GET` | `/api/v1/settings/project-window` | `Security.ManageUsers` (✎ project-window: системне типове зміщення вікна проєктів і перемикач автоповернення) | 8 |
-| `POST` | `/api/v1/settings/project-window/preview` | `Security.ManageUsers` (нічого не змінює) | 8 |
-| `PUT` | `/api/v1/settings/project-window` | `Security.ManageUsers` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
+| `GET` | `/api/v1/settings/project-window` | глобальне `Project.Manage` (рішення 13.12; ✎ project-window: системне типове зміщення вікна проєктів і перемикач автоповернення) | 8 |
+| `POST` | `/api/v1/settings/project-window/preview` | глобальне `Project.Manage` (нічого не змінює) | 8 |
+| `PUT` | `/api/v1/settings/project-window` | глобальне `Project.Manage` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
@@ -7751,6 +7753,41 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `MPKG-methodology-package.sql` (**kz — робочий переклад, на звірку**).
 - **Клієнт.** Сторінка «Методології»: кнопки «Експорт…» і «Імпорт…» (`features/methodologies/package/`). Експорт — таблиця з
   прапорцями, пошуком і вибором версії; імпорт — файл → перевірка → вибір → окреме підтвердження → посилання на чернетки.
+
+## ✎ 2026-12-12 Перерахунок у межах вікна проєкту (recalc-window, етап 3; DESIGN-PROJECT-WINDOW-2026-12-12 §1.2, §6)
+
+Змінює правило UAT-recalc-ux «закритий період не перераховується» (розділ 2026-11-07 вище) і прибирає B24.
+
+- **Правило** (`RecalculationWritePolicy.Check(window, state, hasSubmittedSheets)`, одне на всі маршрути: кнопка проєкту й
+  документа, автоперерахунок після правки / збору / шапки, каскад залежних, задача, нічний розклад, чип стану розрахунку):
+  місяць, закритий для вводу (`Closed`), перераховується, доки відкрите вікно проєкту (`IProjectWindowResolver`:
+  активний проєкт, `now < PeriodEnd + зміщення`). Відмова — лише закритому місяцю ПОЗА вікном і архівованому проєкту.
+  Чернетка проєкту вікна не має (закритий період відмовляє, як доти). Місяць, у який ввід відкрито (Reopen періоду,
+  «місяць відкрито для документа»), рахується й поза вікном. Затверджені аркуші не перераховуються, подані —
+  перераховуються з позначкою (без змін).
+- **Відмова**: `422 ECR-CALC-4221`, `messageKey = err.ECR-CALC-4221.windowClosed` (замість `periodClosed`; параметр
+  `period` той самий). Проєкт за весь рік вилучає зі скоупу лише закриті періоди поза вікном.
+- **Позначка чернетки**: аркуш, що НЕ поданий і НЕ затверджений, чиї числа перерахунок змінив у місяці, закритому для
+  вводу, отримує запис `aud.StructureChange` (`EntityType = SheetRecalc`, `Operation = RecalculatedAfterInputClosed`,
+  `EntityId = SheetDefId`, кореляція `sheet-recalc:{documentId}:{sheetDefId}[#{sheetCopyId}]:{periodKey}`) і поле
+  `GET /documents/{id}?periodKey=` → `sheets[].recalculatedAfterInputClosed = true` (`bool`, нове поле
+  `DocumentSheetState`; у переліку документів — `false`). Зникає з поданням аркуша (запис старший за `SubmittedAt`).
+  Схема бази не змінена.
+- **Чип стану розрахунку** (`GET /documents/{id}/calc-status`): `staleMonths[].lockedReason = "closed"` тепер означає
+  «закритий і вікно проєкту закінчилось»; закритий місяць у вікні — `recalculable = true`, `lockedReason = null`.
+- **B24 прибрано**: винятку «закритий якір річної розкладки — лише не-місячні цілі» (`ClosedYearAnchorRule`) немає; у вікні
+  закритий місяць рахується цілим, поза вікном — не рахується.
+- **Нічний перерахунок**: роки — кожен календарний рік проєкту (не пізніший за поточний у поясі майданчика), доки
+  відкрите вікно проєкту (відлік від `Project.PeriodEnd`), замість «поточний рік і попередній до 31.12 + зміщення»; після
+  кінця вікна — жодного. Тригер ставиться і на старті сервера, і в момент активації проєкту
+  (`INightlyRecalculationRegistrar`, той самий cron і payload); активація пише подію безпеки `ProjectActivated`.
+- **Запис PI в чужий місяць-власник** (`IntegrationCellPatcher`): «закритий» — за чинним станом місяця для документа
+  (`IPeriodStore.FindPeriodStatesAsync`: правило шаблону, вікно, виняток документа), а не за `doc.Period.State`.
+- **Оцінка впливу джерела** (`GET /documents/{id}/source-impact`, перевірка в транзакції Approve/Reopen): каже те саме,
+  що зробить задача, — залежний місяць, закритий для вводу, у вікні проєкту має `willRecalculate = true`;
+  `skipReason = "closed"` тепер означає «закритий, а вікно проєкту закінчилось чи проєкт в архіві» (текст
+  `sourceImpact.status.closed` змінено). Причини `reason = "annualAnchor"` більше немає (ключ
+  `sourceImpact.why.annualAnchor` прибрано); прибрано й невживаний `calcStatus.lockedMonths`.
 
 ## ✎ 2026-12-12 Вікно проєкту (project-window, етап 2, основа; DESIGN-PROJECT-WINDOW-2026-12-12 §2, §5)
 

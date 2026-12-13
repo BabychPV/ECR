@@ -58,7 +58,7 @@ export function setProjectOwner(projectId: number, userId: number | null): Promi
   });
 }
 
-/** `GET /api/v1/settings/project-window` — системне типове зміщення й перемикач автоповернення (`Security.ManageUsers`). */
+/** `GET /api/v1/settings/project-window` — системне типове зміщення й перемикач автоповернення (глобальне `Project.Manage`). */
 export function fetchProjectWindowSettings(): Promise<ProjectWindowSettingsView> {
   return apiFetch<ProjectWindowSettingsView>('/api/v1/settings/project-window');
 }

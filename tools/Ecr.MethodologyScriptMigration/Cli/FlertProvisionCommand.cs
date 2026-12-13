@@ -25,7 +25,8 @@ namespace Ecr.MethodologyScriptMigration.Cli;
 /// <remarks>
 /// <list type="bullet">
 /// <item>Ідемпотентно: методологія за кодом, версія — за датою початку й хешем тексту, суб'єкт — за кодом. Наявне не змінюється;
-/// версія з тією самою датою, але ІНШИМ текстом — конфлікт, нічого не записано (нова редакція — нова дата або руками).</item>
+/// версія з тією самою датою, але ІНШИМ текстом — конфлікт, нічого не записано; ✎ fx-flert-fg-new-version: з <c>--new-version</c> (лише FG-суб'єкти каталогу чи названі коди) —
+/// НОВА версія від тієї ж дати (номер — найбільший + 1), попередня лишається з текстом і результатами як <c>Deprecated</c>.</item>
 /// <item>Текст перевіряється тим самим аналізатором, що й редактор, у ЦІЙ базі (довідники складу, одиниці); дозволена лише
 /// діагностика «таблиці <c>rows from</c> немає» — у суб'єкта рядки дає запит джерела, не таблиця шаблону. Решта — відмова.</item>
 /// <item>Виходи й ребра читання довідників пише той самий матеріалізатор, що й збереження скрипта; публікація —
@@ -43,7 +44,7 @@ public static class FlertProvisionCommand
 {
     /// <summary>Рядок використання.</summary>
     public const string Usage =
-        "  Ecr.MethodologyScriptMigration flert-provision --connection <рядок> [--catalog <тека>] [--data-source FLERT] [--hse400-project <id>] [--legacy-db ECR] [--apply]   (типово сухий прогін)";
+        "  Ecr.MethodologyScriptMigration flert-provision --connection <рядок> [--catalog <тека>] [--data-source FLERT] [--hse400-project <id>] [--legacy-db ECR] [--new-version [КОД,КОД…]] [--apply]   (типово сухий прогін)";
 
     /// <summary>Причина публікації версій.</summary>
     public const string Reason = "FLERT flaring methodologies ported from legacy AF_Formulas (integ-flert-methodologies, parity FlertParityTests)";
@@ -63,6 +64,7 @@ public static class FlertProvisionCommand
         var dataSource = "FLERT";
         int? project = null;
         var apply = false;
+        IReadOnlyCollection<string>? newVersion = null;
         string? suffix = null;
         var legacyDb = FlertMethodologies.DefaultLegacyDb;
         string? catalogDirectory = null;
@@ -88,6 +90,11 @@ public static class FlertProvisionCommand
                     break;
                 case "--apply":
                     apply = true;
+                    break;
+                case "--new-version":   // інший звірений текст від тієї ж дати — нова версія (стара — Deprecated); без кодів — лише FG
+                    newVersion = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                        ? args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        : [];
                     break;
                 case "--code-suffix" when i + 1 < args.Length:   // лише тести: коди зі спільної тестової бази
                     suffix = args[++i];
@@ -129,7 +136,7 @@ public static class FlertProvisionCommand
         }
 
         await using var provider = SgfProvisionCommand.Build(connection);
-        var report = await ProvisionAsync(provider, new FlertProvisionOptions(catalog, dataSource, project, apply, suffix, legacyDb), ct).ConfigureAwait(false);
+        var report = await ProvisionAsync(provider, new FlertProvisionOptions(catalog, dataSource, project, apply, suffix, legacyDb, newVersion), ct).ConfigureAwait(false);
         if (report.Refusal is { } refusal)
         {
             await error.WriteLineAsync("flert-provision: REFUSED — nothing written. " + refusal).ConfigureAwait(false);
@@ -215,7 +222,7 @@ public static class FlertProvisionCommand
                     {
                         var code = options.Suffix is null ? subject.Code : $"{subject.Code}_{options.Suffix}";
                         var refusal = await ProvisionSubjectAsync(
-                                db, analyzer, materializer, clock, report, options.Catalog, subject, code, source.Id, subject.UsesHse400 ? project : null, options.LegacyDb, userId, tx)
+                                db, analyzer, materializer, clock, report, options.Catalog, subject, code, source.Id, subject.UsesHse400 ? project : null, options.LegacyDb, options.AllowsNewVersion(subject.Code), userId, tx)
                             .ConfigureAwait(false);
                         if (refusal is not null)
                         {
@@ -251,6 +258,7 @@ public static class FlertProvisionCommand
         int sourceId,
         int? project,
         string legacyDb,
+        bool newVersion,
         int userId,
         CancellationToken ct)
     {
@@ -291,7 +299,15 @@ public static class FlertProvisionCommand
                     continue;
                 }
 
-                return $"{code}: a published version from {script.EffectiveFrom:yyyy-MM-dd} ({same.Version}) has another text; not replaced.";
+                // ✎ fx-flert-fg-new-version (рішення людини 11.12 «нові версії методологій 61/62/64»): інший текст від тієї ж дати —
+                // лише явним --new-version, і тоді НОВА версія, а не заміна: стара лишається з текстом і результатами (Deprecated).
+                // ✎ огляд #1167 LOW: лише FG-суб'єкти (61/62/64) або явно названі коди — не весь каталог.
+                if (!newVersion)
+                {
+                    return $"{code}: a published version from {script.EffectiveFrom:yyyy-MM-dd} ({same.Version}) has another text; not replaced. "
+                           + "Pass --new-version (FG subjects) or --new-version <CODE,…> to publish the parity-verified text as a NEW version "
+                           + "from the same date (the old one is kept, Deprecated).";
+                }
             }
 
             // testsPassed — лише за маніфестом паритету: саме цей текст звірено зі старою системою (FlertParityTests); інакше не публікуємо.
@@ -323,10 +339,18 @@ public static class FlertProvisionCommand
             // ✎ fx-calc-subject-recalc-triggers (AC-1): ребра довідників — як при публікації (без них прохід штампів складу не бачив
             // GAS_COMPOSITION/STREAM_CASE версій 195–199 на live).
             await materializer.WriteRegistryUsesAsync(version.Id, compiled, ct).ConfigureAwait(false);
+
+            // ✎ fx-flert-fg-new-version: попередня версія від тієї ж дати виводиться з обігу ДО публікації (дві опубліковані від однієї
+            // дати домен не дає, ФВ-13.3). Текст, виходи й результати погоджених періодів на ній — незмінні; нові прогони беруть
+            // лише опубліковані версії, тож старшу номером нову (CalcSubjectEvaluator), а прохід штампів сам ставить відкриті періоди.
+            same?.Deprecate();
             methodology.PublishVersion(version, userId, Reason, script.EffectiveFrom, testsPassed: true /* evidence: parity-verified.json */, clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             report.Versions++;
-            report.Lines.Add($"{code} from {script.EffectiveFrom:yyyy-MM-dd}: version {number} published ({compiled.Outputs.Count} outputs; parity: {evidence.Describe()})");
+            report.Lines.Add(same is null
+                ? $"{code} from {script.EffectiveFrom:yyyy-MM-dd}: version {number} published ({compiled.Outputs.Count} outputs; parity: {evidence.Describe()})"
+                : $"{code} from {script.EffectiveFrom:yyyy-MM-dd}: NEW version {number} published, version {same.Version} kept as Deprecated "
+                  + $"({compiled.Outputs.Count} outputs; parity: {evidence.Describe()})");
         }
 
         // ✎ fx-calc-subject-followups AC-13: жодної опублікованої версії (усі SKIPPED) — суб'єкт без методики рахувати нічим; відмова.
@@ -432,8 +456,29 @@ public static class FlertProvisionCommand
 /// <param name="Apply">Записати.</param>
 /// <param name="Suffix">Лише тести: суфікс кодів методологій і суб'єктів.</param>
 /// <param name="LegacyDb">База старої системи з <c>AF_Flarings*</c> (підставляється в запити суб'єктів).</param>
+/// <param name="NewVersion">
+/// ✎ fx-flert-fg-new-version: для яких кодів каталогу інший звірений текст від дати опублікованої версії — нова версія (стара —
+/// Deprecated), а не відмова. <c>null</c> — прапорця немає; порожньо — лише FG-суб'єкти (<see cref="IsFuelGas"/>).
+/// </param>
 public sealed record FlertProvisionOptions(
-    FlertCatalog Catalog, string DataSource, int? Hse400Project, bool Apply, string? Suffix = null, string LegacyDb = FlertMethodologies.DefaultLegacyDb);
+    FlertCatalog Catalog,
+    string DataSource,
+    int? Hse400Project,
+    bool Apply,
+    string? Suffix = null,
+    string LegacyDb = FlertMethodologies.DefaultLegacyDb,
+    IReadOnlyCollection<string>? NewVersion = null)
+{
+    /// <summary>Чи дозволено суб'єкту каталогу нову версію від тієї ж дати.</summary>
+    /// <param name="code">Код суб'єкта в каталозі (без тестового суфікса).</param>
+    public bool AllowsNewVersion(string code)
+        => NewVersion is { } codes && (codes.Count == 0 ? IsFuelGas(code) : codes.Contains(code, StringComparer.Ordinal));
+
+    /// <summary>FG-суб'єкт (паливний газ): сегмент <c>FG</c> у коді (<c>FLERT_CONT_FG</c>, <c>FLERT_INT_FG</c>, <c>FLERT_INT_FG_N2</c>).</summary>
+    /// <param name="code">Код суб'єкта.</param>
+    public static bool IsFuelGas(string code)
+        => code.Split('_').Contains("FG", StringComparer.Ordinal);
+}
 
 /// <summary>Звіт <c>flert-provision</c>.</summary>
 public sealed class FlertProvisionReport

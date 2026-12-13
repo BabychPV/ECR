@@ -32,7 +32,17 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
     /// <summary>Один прохід по всіх активних суб'єктах.</summary>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки поставлено, скільки погоджених зі зміненим складом, скільки збоїв постановки.</returns>
-    public async Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct)
+    public Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct) => RunAsync(null, ct);
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1100 LOW): прохід у межах <paramref name="scope"/> — лише суб'єкти, що читають змінені
+    /// довідники (<see cref="ICalcSubjectStore.ReadsAnyRegistryAsync"/>), і лише періоди в діапазоні правки; <c>null</c> — усі
+    /// (розклад кожні 10 хв лишається повним запобіжником).
+    /// </summary>
+    /// <param name="scope">Межі проходу або <c>null</c>.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Підсумок проходу.</returns>
+    public async Task<CalcSubjectSweepResult> RunAsync(CalcSubjectSweepScope? scope, CancellationToken ct)
     {
         var queued = 0;
         var approvedChanged = 0;
@@ -52,9 +62,15 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             }
 
             var periods = (await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
-                .Where(p => p.LastRunId is not null)
+                .Where(p => p.LastRunId is not null && (scope?.Contains(p.PeriodKey) ?? true))
                 .ToList();
             if (periods.Count == 0)
+            {
+                continue;
+            }
+
+            if (scope is { RegistryIds.Count: > 0 }
+                && !await store.ReadsAnyRegistryAsync(subject.Id, scope.RegistryIds, ct).ConfigureAwait(false))
             {
                 continue;
             }
@@ -73,14 +89,30 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             var changes = legacy.Count == 0
                 ? new Dictionary<int, DateTime>()
                 : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
+
+            // ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (стара — Deprecated) входів не змінює, але
+            // числа відкритих періодів на старій версії застаріли — ставляться так само; погоджені — ні (B69).
+            var superseded = await store
+                .PeriodsOnSupersededVersionsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
             foreach (var period in periods)
             {
+                var onSuperseded = superseded.Periods.Contains(period.PeriodKey);
                 if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {
-                    continue;
+                    if (!onSuperseded || period.Status == CalcSubjectPeriodStatus.Approved)
+                    {
+                        continue;
+                    }
+
+                    verdict = CalcSubjectStampVerdict.Stale;
                 }
 
-                var stamp = stamps[period.PeriodKey];
+                if (!stamps.TryGetValue(period.PeriodKey, out var stamp))
+                {
+                    stamp = period.CompositionStamp ?? string.Empty;
+                }
+
                 if (verdict == CalcSubjectStampVerdict.Baseline)
                 {
                     if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
@@ -118,10 +150,14 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
 
                 // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
                 // (інший штамп) чи кнопка «Перерахувати» спробують знову.
+                // ✎ fx-flert-fg-new-version (MED-1): період на заміщеній версії — так само, але «той самий» означає ще й ту саму
+                // позначку версій: прогін, що впав ДО нової версії, повторюється один раз на кожну нову версію, а не щоразу.
                 if (string.Equals(
                         await store.FailedAttemptStampAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false),
                         stamp,
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal)
+                    && (!onSuperseded
+                        || await store.FailedAttemptVersionMarkAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false) >= superseded.VersionMark))
                 {
                     failedSameStamp++;
                     continue;
@@ -149,6 +185,29 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             SkippedFailedSameStamp = failedSameStamp,
         };
     }
+}
+
+/// <summary>
+/// ✎ fx-low-followups-1312: межі проходу — довідники, що змінились, і діапазон періодів РРРРММ правки (<c>null</c> — без межі).
+/// Межі входять у ціль злиття (<see cref="TargetKey"/>), тож постановки з різними межами не зливаються й не гублять одна одну.
+/// </summary>
+/// <param name="RegistryIds">Змінені довідники; порожньо — без фільтра за довідниками.</param>
+/// <param name="FromPeriod">Перший період правки або <c>null</c>.</param>
+/// <param name="ToPeriod">Останній період правки або <c>null</c> (відкритий кінець).</param>
+public sealed record CalcSubjectSweepScope(IReadOnlyList<int> RegistryIds, int? FromPeriod, int? ToPeriod)
+{
+    /// <summary>Чи потрапляє період у межі.</summary>
+    /// <param name="periodKey">РРРРММ.</param>
+    /// <returns><c>true</c> — період у діапазоні.</returns>
+    public bool Contains(int periodKey)
+        => (FromPeriod is null || periodKey >= FromPeriod) && (ToPeriod is null || periodKey <= ToPeriod);
+
+    /// <summary>Ціль злиття для цих меж: однакові межі — одна задача.</summary>
+    /// <returns>Ключ цілі.</returns>
+    public string TargetKey()
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{CalcSubjectCompositionSweep.Target}:r{string.Join(',', RegistryIds.Distinct().Order())}:{FromPeriod}-{ToPeriod}");
 }
 
 /// <summary>Підсумок проходу перерахунку за зміною складу.</summary>

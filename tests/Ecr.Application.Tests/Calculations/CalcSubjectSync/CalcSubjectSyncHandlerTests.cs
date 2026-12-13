@@ -14,7 +14,7 @@ namespace Ecr.Application.Tests.Calculations.CalcSubjectSync;
 /// ✎ integ-calc-pi-1 (AC-3): синк потоку — діапазон із проєктів, водяний знак лише разом із записом, прогін лише змінених
 /// відкритих періодів.
 /// </summary>
-public sealed class CalcSubjectSyncHandlerTests
+public sealed partial class CalcSubjectSyncHandlerTests
 {
     private const int SubjectId = 5;
     private const string IdText = "SELECT EventId FROM View_A";
@@ -86,7 +86,7 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Equal(["E1", "E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey)); // E2 — погоджений лютий: лише проблема
         Assert.Equal("E2", Assert.Single(writes.SelectMany(w => w.Conflicts)).RowKey);
         Assert.Equal(new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc), written.Watermark);
-        Assert.Equal(SyncRange.Signature(SyncRange.Union([Project2026])), written.RangeSignature);
+        Assert.Equal(Sig([Project2026]), written.RangeSignature);
         Assert.Equal([202603, 202604], result.EnqueuedPeriods);
         await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
             CalcSubjectService.TargetKey(SubjectId, 202603), Arg.Any<CalcSubjectRunRequest>(), Arg.Any<CancellationToken>(), 7);
@@ -106,7 +106,7 @@ public sealed class CalcSubjectSyncHandlerTests
     {
         var (handler, store, source, _) = Create();
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var signature = Sig([Project2026]);
         source.Rows =
         [
             ["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 1m],
@@ -176,7 +176,7 @@ public sealed class CalcSubjectSyncHandlerTests
 
         Assert.Null(source.LastParameters);
         Assert.Empty(written!.DeleteKeys);
-        Assert.Equal(string.Empty, written.RangeSignature);
+        Assert.Equal(Sig([]), written.RangeSignature); // ✎ integ-pi-sync-own-query: діапазону немає — лише відбиток конфігурації
     }
 
     [Fact]
@@ -319,7 +319,7 @@ public sealed class CalcSubjectSyncHandlerTests
         source.DriverZone = Client;
         source.Rows = [["E1", new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 1m]];
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-        var old = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var old = SyncRange.Signature(SyncRange.Union([Project2026])); // підпис старого формату: без мітки UTC і без відбитка конфігурації
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(old, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         var writes = Capture(store);
@@ -327,7 +327,8 @@ public sealed class CalcSubjectSyncHandlerTests
         await handler.SyncAsync(SubjectId, null, default);
         Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey)); // старий знак не діє: повне читання
         var signature = writes[^1].RangeSignature;
-        Assert.Equal(old + CalcSubjectSyncHandler.UtcWatermarkMark, signature);
+        Assert.Equal(Sig([Project2026], utc: true), signature);
+        Assert.StartsWith(old + CalcSubjectSyncHandler.UtcWatermarkMark + SyncSignature.ConfigMark, signature, StringComparison.Ordinal);
 
         writes.Clear();
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
@@ -457,7 +458,7 @@ public sealed class CalcSubjectSyncHandlerTests
         ]);
         var mark = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([Project2026])), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            Sig([Project2026], Subject with { SourceQuery = query }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
@@ -750,7 +751,7 @@ public sealed class CalcSubjectSyncHandlerTests
         var years = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31), "UTC", 0, 0, 0, []);
         var (handler, store, source, _) = Create(links: [years]);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([years])), Utc(2026, 1, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            Sig([years]), Utc(2026, 1, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         source.Rows = [["E1", Utc(2026, 3, 1, 0), Utc(2026, 3, 2, 0), 1m]];
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
         [
@@ -826,7 +827,7 @@ public sealed class CalcSubjectSyncHandlerTests
     {
         var (handler, store, source, _) = Create();
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([Project2026])), Now, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            Sig([Project2026]), Now, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
 
         await handler.SyncAsync(SubjectId, null, default);
 
@@ -884,7 +885,7 @@ public sealed class CalcSubjectSyncHandlerTests
 
         // ✎ integ-pi-sync-live-load (DESIGN fx-pi-sync-reconcile-24-months): звірка ID — за весь період проєкту ДО «зараз + доба»
         // (майбутніх подій у джерелі немає; live b67 — 12 майбутніх місяців по ~200 с кожен).
-        Assert.Equal(SyncRange.Signature(SyncRange.Union([years])), writes[^1].RangeSignature);
+        Assert.Equal(Sig([years]), writes[^1].RangeSignature);
     }
 
     /// <summary>
@@ -899,7 +900,7 @@ public sealed class CalcSubjectSyncHandlerTests
     public async Task Збій_посередині_зберігає_записане_і_повтор_продовжує_з_невдалого_місяця()
     {
         var (handler, store, source, _) = Create();
-        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var signature = Sig([Project2026]);
         var start = Utc(2026, 1, 1, 0);
         source.Rows =
         [
@@ -962,7 +963,7 @@ public sealed class CalcSubjectSyncHandlerTests
     public async Task Новий_рядок_зі_зміною_раніше_за_водяний_знак_потрапляє_в_дельту()
     {
         var (handler, store, source, _) = Create();
-        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var signature = Sig([Project2026]);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, Utc(2026, 12, 5, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         source.Rows =
@@ -1042,7 +1043,7 @@ public sealed class CalcSubjectSyncHandlerTests
         var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
         Assert.Equal(Ecr.Domain.Errors.ErrorCodes.SourceUnavailable, error.ErrorCode);
 
-        var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, SyncRange.Signature(SyncRange.Union([Project2026])));
+        var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, Sig([Project2026]));
         Assert.Equal(Utc(2026, 2, 1, 0), progress!.DoneUntilUtc);
         await store.Received(1).RecordSyncFailureAsync(SubjectId, error.Message, Now, Arg.Any<CancellationToken>()); // власний текст — як є
     }
@@ -1116,7 +1117,7 @@ public sealed class CalcSubjectSyncHandlerTests
         IReadOnlyList<CalcSubjectRowHead> heads = [new CalcSubjectRowHead(old.RowKey, old.EventId, old.SourceTime, old.PeriodKey, "x")];
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(_ => heads);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([years])), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            Sig([years]), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         source.Rows = [["E1", Utc(2027, 1, 10, 0), Utc(2026, 11, 1, 0), 2m]]; // переїхала; зміна — раніше за знак
 
         writes.Clear();
@@ -1151,7 +1152,7 @@ public sealed class CalcSubjectSyncHandlerTests
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns([new CalcSubjectRowHead(march.RowKey, march.EventId, march.SourceTime, march.PeriodKey, march.ValuesHash)]);
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([years])), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+            Sig([years]), Utc(2026, 12, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         source.Rows = [["EV", Utc(2026, 3, 5, 0), Utc(2026, 3, 6, 0), 1m], ["EV", Utc(2027, 1, 10, 0), Utc(2026, 11, 1, 0), 2m]];
 
         writes.Clear();
@@ -1163,6 +1164,18 @@ public sealed class CalcSubjectSyncHandlerTests
     }
 
     private static DateTime Utc(int year, int month, int day, int hour) => new(year, month, day, hour, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: чистий підпис стану синку, як його будує синк (<see cref="SyncSignature"/>): діапазон + мітка UTC
+    /// транспорту + відбиток конфігурації потоку підробки (вʼюха <c>View_A</c>, колонка діапазону <c>StartTime</c>).
+    /// </summary>
+    private static string Sig(
+        IReadOnlyList<CalcSubjectProjectLink> links, CalcSubjectInfo? subject = null, bool utc = false, string? overrideStamp = null,
+        CalcSubjectStreamSettings? stream = null)
+        => SyncSignature.Build(
+            SyncRange.Union(links),
+            utc,
+            SyncSignature.ConfigHash(new CalcSubjectStreamConfig(subject ?? Subject, "View_A", stream ?? Stream, [], links), "StartTime", overrideStamp));
 
     private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
     {
@@ -1184,7 +1197,7 @@ public sealed class CalcSubjectSyncHandlerTests
         var (handler, store, source, _) = Create();
         source.IdQueryText = "SELECT EventId FROM View_A";
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([Project2026])), new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc), null, null,
+            Sig([Project2026]), new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc), null, null,
             "Succeeded", 0, 0, 0, 0, 0, null));
         source.Rows =
         [
@@ -1301,7 +1314,7 @@ public sealed class CalcSubjectSyncHandlerTests
 
         var january = Assert.Single(writes);
         Assert.Empty(january.DeleteKeys);
-        var signature = SyncRange.Signature(SyncRange.Union([Project2026]));
+        var signature = Sig([Project2026]);
         Assert.Equal(Utc(2026, 2, 1, 0), SyncProgress.Parse(january.RangeSignature, signature)!.DoneUntilUtc);
 
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
@@ -1328,7 +1341,7 @@ public sealed class CalcSubjectSyncHandlerTests
         source.IdQueryText = "SELECT EventId FROM View_A";
         source.Overridden = true;
         source.TruncatedFor = (_, _, _) => true;
-        WithWatermark(store);
+        WithWatermark(store, overrideStamp: "set");
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
             [new CalcSubjectRowHead("E9", "E9", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 202605, "x")]);
         CalcSubjectSyncWrite? written = null;
@@ -1341,9 +1354,9 @@ public sealed class CalcSubjectSyncHandlerTests
         Assert.Null(written);
     }
 
-    private static void WithWatermark(ICalcSubjectSyncStore store)
+    private static void WithWatermark(ICalcSubjectSyncStore store, string? overrideStamp = null)
         => store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
-            SyncRange.Signature(SyncRange.Union([Project2026])), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), null, null,
+            Sig([Project2026], overrideStamp: overrideStamp), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), null, null,
             "Succeeded", 0, 0, 0, 0, 0, null));
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(

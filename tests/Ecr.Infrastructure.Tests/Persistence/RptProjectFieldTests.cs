@@ -108,6 +108,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
         "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
         "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue", "v_CalculationRowStatus",
         "v_FlaringResults",  // ✎ integ-flert-ui: calc subjects (no project: ProjectId/Code NULL)
+        "v_CalcSubjectIssue", // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no project)
         "v_DatasetColumn",   // звітні набори (17-rpt-datasets.sql): довідник колонок, спільний для проєктів
         "v_CalcSubjectRow", "v_CalcSubjectPermitWindow",   // ✎ calc-pi-2b: рядки потоків (поза проєктом: ProjectId/Code NULL)
     ];

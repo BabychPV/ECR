@@ -522,10 +522,7 @@ public sealed class CreateProjectHandler(
     IRepository<Domain.Entities.Configuration.TemplateVersion, int>? templateVersions = null,
 
     // ✎ B74 P3 (D-576): шаблон кожної додаткової версії (архівований шаблон не приєднується). `null` — без перевірки.
-    ITemplateVersionStore? templateStore = null,
-
-    // ✎ project-window (етап 2, FIX): системне типове зміщення вікна; `null` (тести) — 45.
-    IProjectWindowDefaults? windowDefaults = null)
+    ITemplateVersionStore? templateStore = null)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -553,8 +550,8 @@ public sealed class CreateProjectHandler(
     /// починається з «роль відкриває всі документи»). Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
     /// </param>
     /// <param name="windowOffsetDays">
-    /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — число обраної політики (власним, якщо воно
-    /// відрізняється від системного типового <c>Projects.WindowOffsetDays</c>, інакше «як у системі»).
+    /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — «як у системі»: проєкт успадковує
+    /// системне типове <c>Projects.WindowOffsetDays</c> (рішення 13.12; число політики на вікно не впливає).
     /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
@@ -647,17 +644,10 @@ public sealed class CreateProjectHandler(
         // а `GetPolicyAsync` віддає `ECR-PRD-0422` заздалегідь.
         var policy = await periods.GetPolicyAsync(periodPolicyId, ct).ConfigureAwait(false);
 
-        // ✎ project-window (етап 2, FIX координатора 12.12): доки клієнт показує поле «Year grace» політики, створення
-        // працює як доти — чинне зміщення нового проєкту = число обраної політики (T6/#37). Зберігається ВЛАСНИМ лише коли
-        // воно відрізняється від системного типового; рівне типовому — NULL («як у системі»), щоб проєкт ішов за системою.
-        // Явне `windowOffsetDays` викликача має перевагу.
-        if (windowOffsetDays is null)
-        {
-            var systemDefault = await ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
-            windowOffsetDays = policy.YearGraceOffsetDays == systemDefault
-                ? null
-                : Math.Clamp(policy.YearGraceOffsetDays, ProjectWindowSettings.MinOffsetDays, ProjectWindowSettings.MaxOffsetDays);
-        }
+        // ✎ project-window (етап 2, рішення 13.12): новий проєкт УСПАДКОВУЄ системне типове зміщення вікна — без явного
+        // `windowOffsetDays` викликача власне число лишається NULL («як у системі»). «Year grace» політики на вікно нового
+        // проєкту більше не впливає (поле з UI політик прибрано); наявні проєкти ця зміна не чіпає. Клон передає сюди
+        // «власне/як у системі» джерела — джерело, що успадковує, дає клон, який теж успадковує.
 
         // ⛔ D-474 (4): річний проєкт має ОДИН період на рік, а розкладка «копія на місяць» вимагає дванадцяти —
         // місячні копії не мали б куди лягти. Відмова тут, а не порожній документ потім.
@@ -906,8 +896,15 @@ public sealed class ActivateProjectHandler(
     IMaterializationScheduler? materialization = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // ✎ recalc-window (план §6 п. 7): нічний тригер перерахунку щойно активованого проєкту й запис журналу про активацію;
+    // `null` (тести, що конструюють обробник вручну) — без тригера й без запису, як доти.
+    INightlyRecalculationRegistrar? nightly = null,
+    IAuditWriter? audit = null)
 {
+    /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
+    public const string ActivatedEventType = "ProjectActivated";
+
     // ⚠ `materialization` необов'язковий лише заради наявних прямих
     // конструювань обробника в тестах; у застосунку порт зареєстровано
     // (`Ecr.Infrastructure.DependencyInjection`), і контейнер його передає.
@@ -1094,20 +1091,45 @@ public sealed class ActivateProjectHandler(
         // `PeriodStateJob`, L2-06). Доти постановка йшла ПІСЛЯ коміту, і її збій
         // лишав проєкт `Active` з відкритими періодами, але без задачі: точки PI,
         // зібрані поки період був `Scheduled`, лишались сирими назавжди.
+        // ✎ recalc-window (план §6 п. 7): запис журналу про активацію — тією ж транзакцією, що й сама активація (доти
+        // активація не лишала в журналі нічого).
+        async Task SaveAsync(CancellationToken token)
+        {
+            await uow.SaveChangesAsync(token).ConfigureAwait(false);
+            if (audit is not null)
+            {
+                await audit.WriteSecurityEventAsync(
+                    new SecurityEventRecord(
+                        now, ActivatedEventType, TargetUserId: null, TargetRoleId: null,
+                        System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            projectId,
+                            code = project.Code,
+                            periods = allPeriods.Count,
+                            nightlyRecalculation = nightly is not null,
+                        }),
+                        profile.UserId,
+                        currentUser.CorrelationId),
+                    token).ConfigureAwait(false);
+            }
+        }
+
         if (materialization is { EnlistsInCallerTransaction: true })
         {
             await uow.ExecuteInTransactionAsync(async innerCt =>
             {
-                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                await SaveAsync(innerCt).ConfigureAwait(false);
                 await materialization
                     .EnqueueAfterTransitionAsync(projectId, toMaterialize, innerCt)
                     .ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
 
+            await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
             return;
         }
 
-        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        await uow.ExecuteInTransactionAsync(SaveAsync, ct).ConfigureAwait(false);
+        await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
 
         // ⛔ Матеріалізація PI для періодів, які перевела сама активація, — ПІСЛЯ
         // коміту, коли черга поза базою (Quartz у пам'яті, не транзакційна).
@@ -1121,6 +1143,15 @@ public sealed class ActivateProjectHandler(
             await materialization.EnqueueAfterTransitionAsync(projectId, toMaterialize, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// ✎ recalc-window (план §6 п. 7): нічний тригер перерахунку — одразу після коміту активації. Доти його ставив лише
+    /// старт сервера (для активних на ту мить проєктів), і проєкт, активований пізніше, не перераховувався вночі до
+    /// перезапуску служби.
+    /// </summary>
+    /// <remarks>Після коміту: планувальник поза транзакцією бази; постановка ідемпотентна (старт сервера ставить те саме).</remarks>
+    private Task RegisterNightlyAsync(int projectId, CancellationToken ct)
+        => nightly is null ? Task.CompletedTask : nightly.RegisterAsync(projectId, ct);
 }
 
 /// <summary>

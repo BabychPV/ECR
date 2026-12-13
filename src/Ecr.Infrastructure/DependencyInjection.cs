@@ -257,6 +257,7 @@ public static class DependencyInjection
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
         services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
+        services.AddSingleton<CalcSubjectSupersededScanMemo>(); // fx-calc-subject-superseded-scan (MED-2 #1167)
         services.AddSingleton<CalcSubjectRegistryFactsCache>(); // ✎ огляд #1111 №2: записи довідників для штампів — раз на зміну
         services.AddScoped<CalcSubjectSyncStore>(); // ✎ integ-calc-pi-1: синк потоку й збережені рядки
         services.AddScoped<ICalcSubjectSyncStore>(sp => sp.GetRequiredService<CalcSubjectSyncStore>());
@@ -677,6 +678,7 @@ public static class DependencyInjection
         // ✎ PERF-1: прогін потоку — окремий маркер лейна recalc (JobLaneMap); резолвиться й у дочірньому процесі воркера.
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectStreamRunJob, Jobs.CalcSubjectStreamRunJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
+        services.AddScoped<ICalcSubjectSourceLock, Jobs.CalcSubjectSourceLock>(); // ✎ integ-pi-sync-own-query (D-32)
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();

@@ -1,6 +1,8 @@
-import { Fragment, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useState, type JSX, type ReactNode } from 'react';
 import { Badge, Button, Group, Modal, Select, Stack, Switch, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from '@/api/client';
+import type { PeriodPolicyDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { templatesListQuery, templateVersionsQuery } from '@/features/templates/templateQueries';
 import { versionsOfTemplatesQuery } from '@/features/templates/versionsOfTemplates';
@@ -20,6 +22,27 @@ import {
   projectTemplatesKey,
   type ProjectTemplateDto,
 } from './projectTemplatesApi';
+import { dayText, ruleKindOf, ruleLabel, windowLastDay } from './windowModel';
+
+/* ✎ project-window: редактор правила — за `import()`: потрібен лише після кліку «Rule». */
+const TemplateRuleEditor = lazy(async () => ({
+  default: (await import('./TemplateRuleEditor')).TemplateRuleEditor,
+}));
+
+/**
+ * ✎ project-window (етап 2, §5.3): правило шаблону в проєкті на рядку таблиці — що потрібно від проєкту, щоб його
+ * показати й редагувати.
+ */
+export interface ProjectTemplateRules {
+  /** Чинне зміщення вікна проєкту — стеля власного зміщення шаблону. */
+  readonly projectOffsetDays: number;
+  /** Пояс майданчика: кінець вікна шаблону показується його датою. */
+  readonly timeZoneId: string;
+  /** Місячний проєкт (для рядка старішого сервера без `ruleKind`). */
+  readonly monthlyProject: boolean;
+  /** `Project.Manage` + грант Manage і не архівний проєкт. */
+  readonly canEdit: boolean;
+}
 
 /**
  * Чому рядок не можна від'єднати — або `null`, якщо можна.
@@ -84,6 +107,7 @@ export function ProjectTemplatesSection({
   readOnly,
   toolbar,
   extension,
+  rules,
 }: {
   readonly projectId: number;
   readonly readOnly: boolean;
@@ -91,6 +115,8 @@ export function ProjectTemplatesSection({
   readonly toolbar?: ReactNode;
   /** ✎ 24.11: колонка погодження, дія «виняток» і рядок-редактор під шаблоном — у ЦІЙ таблиці, а не в другій. */
   readonly extension?: ProjectTemplateExtension | undefined;
+  /** ✎ project-window: колонка правила шаблону й дія «Rule» з редактором. Без пропа колонки немає. */
+  readonly rules?: ProjectTemplateRules | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
 
@@ -108,6 +134,19 @@ export function ProjectTemplatesSection({
   // ✎ fx-live-leftovers-2 (AC-1): архівні шаблони — за перемикачем, за замовчуванням сховано.
   const [showArchived, setShowArchived] = useState(false);
   const [detachError, setDetachError] = useState<unknown>(null);
+
+  // ✎ project-window: рядок, правило якого редагується; редактор монтується з першим відкриттям і лишається.
+  const [ruleRow, setRuleRow] = useState<ProjectTemplateDto | null>(null);
+  const [ruleOpened, setRuleOpened] = useState(false);
+  // Код набору зсувів помісячного правила — з переліку політик; читається лише коли таке правило є.
+  const hasMonthlyRule = rules !== undefined && (templates.data ?? []).some((row) => row.ruleKind === 'Monthly');
+  const policies = useQuery({
+    queryKey: ['period-policies'],
+    queryFn: () => apiFetch<PeriodPolicyDto[]>('/api/v1/projects/period-policies'),
+    enabled: hasMonthlyRule,
+  });
+  const policyCode = (id: number | null | undefined): string | undefined =>
+    (policies.data ?? []).find((policy) => policy.id === id)?.code;
 
   // Каталог шаблонів і версії — ті самі описи запитів, що в діалозі створення проєкту (`templateQueries.ts`).
   const catalog = useQuery({ ...templatesListQuery, enabled: attaching });
@@ -177,8 +216,9 @@ export function ProjectTemplatesSection({
   });
 
   // ✎ 24.11: колонка дій — «Detach» (керує проєктом) і/або дія розширення («виняток» маршруту).
-  const hasActions = !readOnly || extension !== undefined;
-  const columnCount = 3 + (extension === undefined ? 0 : 1) + (hasActions ? 1 : 0);
+  const editsRules = rules?.canEdit === true;
+  const hasActions = !readOnly || extension !== undefined || editsRules;
+  const columnCount = 3 + (rules === undefined ? 0 : 1) + (extension === undefined ? 0 : 1) + (hasActions ? 1 : 0);
 
   return (
     <Stack gap="xs" data-project-templates="">
@@ -222,6 +262,7 @@ export function ProjectTemplatesSection({
                   <Table.Th scope="col">{t('projects.templates.template')}</Table.Th>
                   <Table.Th scope="col">{t('projects.templates.version')}</Table.Th>
                   <Table.Th scope="col">{t('projects.templates.documents')}</Table.Th>
+                  {rules !== undefined && <Table.Th scope="col">{t('projects.rule.column')}</Table.Th>}
                   {extension !== undefined && <Table.Th scope="col">{extension.header}</Table.Th>}
                   {hasActions && (
                     <Table.Th scope="col">
@@ -237,6 +278,7 @@ export function ProjectTemplatesSection({
                   const name = localized(row.templateNameL10n);
                   const blocked = detachBlockedReason(row);
                   const expansion = extension?.expansion(row) ?? null;
+                  const ruleEnd = rules === undefined ? null : windowLastDay(row.templateWindowEndsAtUtc, rules.timeZoneId);
 
                   return (
                     <Fragment key={row.templateId}>
@@ -270,11 +312,37 @@ export function ProjectTemplatesSection({
                         </Table.Td>
                         <Table.Td>{row.version}</Table.Td>
                         <Table.Td data-project-template-documents={row.documentCount}>{row.documentCount}</Table.Td>
+                        {rules !== undefined && (
+                          <Table.Td data-project-template-rule={ruleKindOf(row, rules.monthlyProject)}>
+                            <Text size="sm">{ruleLabel(row, policyCode(row.periodPolicyId), rules.monthlyProject)}</Text>
+                            {ruleEnd !== null && (
+                              <Text size="xs" c="dimmed" data-project-template-window-end="">
+                                {row.windowOffsetDays === null || row.windowOffsetDays === undefined
+                                  ? t('projects.rule.windowUntil', { date: dayText(ruleEnd) })
+                                  : t('projects.rule.windowUntilOwn', { date: dayText(ruleEnd), days: row.windowOffsetDays })}
+                              </Text>
+                            )}
+                          </Table.Td>
+                        )}
                         {extension !== undefined && <Table.Td>{extension.cell(row)}</Table.Td>}
                         {hasActions && (
                           <Table.Td>
                             <Group gap="xs" wrap="wrap">
                               {extension?.action(row)}
+                              {editsRules && (
+                                <Button
+                                  size="xs"
+                                  variant="default"
+                                  aria-label={t('projects.rule.editOf', { template: row.templateCode })}
+                                  onClick={() => {
+                                    setRuleRow(row);
+                                    setRuleOpened(true);
+                                  }}
+                                  data-project-template-rule-edit=""
+                                >
+                                  {t('projects.rule.edit')}
+                                </Button>
+                              )}
                               {!readOnly && (
                                 /* ⚠ `aria-disabled`, а не `disabled`: вимкнена кнопка не отримує ні фокуса, ні наведення,
                                    тож підказка «чому ні» була б недосяжна. */
@@ -392,6 +460,20 @@ export function ProjectTemplatesSection({
           </Group>
         </Stack>
       </Modal>
+
+      {rules !== undefined && ruleRow !== null && (
+        <Suspense fallback={null}>
+          <TemplateRuleEditor
+            opened={ruleOpened}
+            onClose={() => setRuleOpened(false)}
+            projectId={projectId}
+            row={ruleRow}
+            projectOffsetDays={rules.projectOffsetDays}
+            timeZoneId={rules.timeZoneId}
+            monthlyProject={rules.monthlyProject}
+          />
+        </Suspense>
+      )}
 
       <ConfirmModal
         opened={detaching !== null}

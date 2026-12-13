@@ -25,17 +25,13 @@ public sealed class RecalculateDocumentHandler(
     // ✎ F13 p218: копії аркушів (RS) — «рахувати нічого» лише коли затверджені оригінал І всі копії аркуша. Необов'язковий
     // заради тестів, що конструюють обробник вручну (без нього копій немає — як і доти).
     IDocumentSheetCopyStore? sheetCopies = null,
-    // ✎ LAND-YEAR B24: розкладки версій (в пам'яті) і версія періоду — закритий якір річної розкладки у відкритому році не
-    // відмовляє. Без них (тести, що конструюють обробник вручну) — відмова, як доти.
+    // ✎ LAND-YEAR B59: розкладки версій (в пам'яті) і версія періоду — «Перерахувати» річного документа розходиться на рік.
+    // Без них (тести, що конструюють обробник вручну) — названий період.
     ITemplateLayoutRegistry? layouts = null,
     IProjectVersionTimeline? timeline = null,
-    // ✎ b14 (D-579, огляд H-2): «вікно року» шаблону — те саме рішення, що правка й RecalculationJob.
-    IYearEditWindowFacts? yearWindow = null,
-    // ✎ AC-45: слід перерахунку закритого періоду адміністратором; без нього (тести) закритий період відмовляє й адміністратору.
-    Security.AdminBypassRecorder? bypass = null,
-    // ✎ P-1204-ISSUES-ONE-SOURCE (квіз 04.12): закритий якір відкритого року — лише тому, хто може правити аркуш; без правила —
-    // правило без сховищ рядків (закрито за замовчуванням: перерахувати цілим не можна).
-    ClosedYearAnchorRule? anchorRule = null)
+    // ✎ AC-45: слід перерахунку закритого періоду ПОЗА вікном проєкту адміністратором; без нього (тести) такий період
+    // відмовляє й адміністратору.
+    Security.AdminBypassRecorder? bypass = null)
 {
     /// <summary>Право на перерахунок СВОГО документа: лише читання (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -60,7 +56,7 @@ public sealed class RecalculateDocumentHandler(
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="Errors.NotFoundException"><c>ECR-DOC-0404</c> — аркуша немає в складі документа.</exception>
     /// <exception cref="Errors.BusinessRuleException">
-    /// <c>ECR-CALC-4221</c> — період закритий або має поданий аркуш.
+    /// <c>ECR-CALC-4221</c> — період закритий поза вікном проєкту або все затверджено.
     /// </exception>
     /// <remarks>
     /// ⛔ ЗАКРИТІ періоди АВТОМАТИЧНО не перераховуються ніколи (ФВ-9.7), і
@@ -107,7 +103,7 @@ public sealed class RecalculateDocumentHandler(
     /// Задача і пропущені аркуші; <c>JobId = null</c> — подано/затверджено все, що просили перерахувати (аркуш
     /// області чи всі аркуші складу): не помилка, а відповідь із переліком.
     /// </returns>
-    /// <exception cref="Errors.BusinessRuleException"><c>ECR-CALC-4221</c> <c>periodClosed</c> — період закритий.</exception>
+    /// <exception cref="Errors.BusinessRuleException"><c>ECR-CALC-4221</c> <c>windowClosed</c> — період закритий, а вікно проєкту закінчилось.</exception>
     public Task<Calculations.RecalculationRequestOutcome> RequestAsync(
         long documentId, PeriodKey periodKey, int? sheetDefId, CancellationToken ct)
         => RequestAsync(documentId, periodKey, sheetDefId, full: false, ct);
@@ -229,10 +225,12 @@ public sealed class RecalculateDocumentHandler(
         }
 
         // ⛔ Стан періоду і робочого процесу — ДО черги (ФВ-9.7, ФВ-9.17).
-        // ✎ 07.11 (D-468): закритий період не перераховується жодним маршрутом — шлях один, Reopen.
+        // ✎ recalc-window (рішення людини 12.12): закритий для вводу період перераховується, доки відкрите вікно проєкту;
+        // відмова — закритому періоду поза вікном. Вікно — чинне (резолвер), з того самого рядка, що й стан (без запиту).
         var state = await periods
             .FindPeriodStateAsync(documentId, periodKey.Value, ct)
             .ConfigureAwait(false);
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
 
         // ✎ UAT-recalc-ux: перелік пропущених — подані/затверджені аркуші ОБЛАСТІ (аркуш або склад документа). Читач
         // тут бачить усі аркуші області (перевірки видимості вище), тож перелік нічого схованого не називає.
@@ -296,17 +294,17 @@ public sealed class RecalculateDocumentHandler(
                     : sheets.Any(s => IsSubmitted(s.SheetDefId));
             }
 
-            // ✎ UAT-recalc-ux: закритий період — відмова, як і раніше; «подано все» — не відмова, а відповідь без
-            // задачі з переліком (людина бачить, ЩО подано і куди перейти).
+            // ✎ UAT-recalc-ux: «подано все» — не відмова, а відповідь без задачі з переліком (людина бачить, ЩО подано і
+            // куди перейти). ✎ recalc-window: закритий період відмовляє лише поза вікном проєкту.
             var denial = Calculations.RecalculationWritePolicy.Check(
-                periodState, hasSubmittedSheets: false);
+                window, periodState, hasSubmittedSheets: false);
 
-            // ✎ LAND-YEAR B24 (D-NEW-3): закритий ЯКІР річної розкладки у відкритому році — не відмова: задача пише
-            // не-місячні цілі під агрегатом року (`RecalculationJob.AnnualOnlyAnchorsAsync` — справжній гейт, за
-            // ефективними станами й винятками документа; тут — швидка оцінка за збереженими станами).
-            // ✎ AC-45: адміністратор усього рахує й закритий період без перевідкриття (архів вище — ні): задача отримує саме
+            // ✎ recalc-window (рішення людини 12.12, план §6 п. 5): винятку «закритий якір відкритого року» (B24,
+            // `ClosedYearAnchorRule`) більше немає — його вигадали для перерахунку закритого місяця, а той у вікні тепер
+            // рахується цілим і без винятку.
+            // ✎ AC-45: адміністратор усього рахує й закритий період ПОЗА вікном (архів вище — ні): задача отримує саме
             // цей період, подія безпеки — до постановки (постановка комітить сама).
-            if (denial == Calculations.RecalculationWriteDenial.PeriodClosed
+            if (denial == Calculations.RecalculationWriteDenial.WindowClosed
                 && bypass is not null
                 && profile.Bypasses(
                     Security.AdminBypassKind.ClosedPeriod,
@@ -314,19 +312,6 @@ public sealed class RecalculateDocumentHandler(
                     sheetDefId ?? 0,
                     periodKey))
             {
-                adminClosed = [periodKey.Value];
-            }
-            else if (denial == Calculations.RecalculationWriteDenial.PeriodClosed
-                     && await ClosedYearAnchorWritesAsync(documentId, periodKey, ct).ConfigureAwait(false))
-            {
-                // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B; квіз людини 04.12): перерахунок закритого якоря відкритого року
-                // ЦІЛИМ (методології й місячне) — лише тому, хто може правити цей аркуш у цьому місяці (те саме рішення EditRules,
-                // що й PATCH). Читач без права правки — відмова закритим періодом (як доти для закритого місяця).
-                if (!await Anchors().EditorMayRecalculateAsync(profile, documentId, periodKey, sheetDefId, ct).ConfigureAwait(false))
-                {
-                    throw Calculations.RecalculationWritePolicy.Reject(denial, periodKey.Value, documentId);
-                }
-
                 adminClosed = [periodKey.Value];
             }
             else if (denial != Calculations.RecalculationWriteDenial.None)
@@ -372,8 +357,8 @@ public sealed class RecalculateDocumentHandler(
         // ✎ LAND-YEAR B59: документ РІЧНОЇ розкладки — «Перерахувати» розходиться на всі місяці року (одна задача
         // «увесь рік», звужена до цього календарного року: `RecalculationRequest.Year`). Прогін одного місяця писав би
         // лише цілі, якими той володіє (якір — не-місячне + C_M01), і решта C_Mm лишалась би застарілою. Гейт стану на
-        // шляху запису — той самий (`RecalculationJob.RefusedPeriodsAsync`: закриті місяці вилучаються, закритий якір —
-        // лише не-місячне, B24). Поза річною розкладкою — названий період, як доти.
+        // шляху запису — той самий (`RecalculationJob.RefusedPeriodsAsync`; ✎ recalc-window: закриті для вводу місяці у
+        // вікні проєкту рахуються, поза вікном — вилучаються). Поза річною розкладкою — названий період, як доти.
         // ✎ PERF-01 (D-564a, рішення людини 21.11 §6 п. 1; змінює B59): «увесь рік» кнопки — лише місяці, чиї входи змінились після
         // їхнього актуального прогону, і ЗАВЖДИ місяць на екрані (`SkipUnchanged`, `ScreenPeriods`; рішення ухвалює перший крок
         // ланцюжка, `RecalculationJob.PlanChainAsync`). «Повний перерахунок» (`ForceFull`) — усі відкриті місяці, як доти.
@@ -446,7 +431,7 @@ public sealed class RecalculateDocumentHandler(
                 ? [.. Enumerable.Range(1, 12).Select(m => (coveredYear * 100) + m)]
                 : [periodKey.Value];
 
-            // ✎ P-1201-LIMITS: закриті місяці року прогін натискання НЕ рахує — автоперерахунок правки адміністратора в такому
+            // ✎ P-1201-LIMITS: закриті місяці року ПОЗА вікном проєкту прогін натискання НЕ рахує — автоперерахунок правки адміністратора в такому
             // місяці (якщо його поставлено) ним не покритий і лишається (крім місяця, який саме це натискання рахує закритим,
             // AC-45). ⚠ Постановки могло й не бути (важкий документ понад межу, збій постановки): тоді місяць лишається
             // «застарілим, перерахувати не можна» (довідка чипа), і цей прогін його не лікує.
@@ -456,7 +441,10 @@ public sealed class RecalculateDocumentHandler(
             foreach (var key in covered)
             {
                 if (states is not null && states.TryGetValue(key, out var coveredState)
-                    && coveredState == Domain.Enums.PeriodState.Closed && adminClosed?.Contains(key) != true)
+                    && coveredState is { } knownState
+                    && Calculations.RecalculationWritePolicy.Check(window, knownState, hasSubmittedSheets: false)
+                    == Calculations.RecalculationWriteDenial.WindowClosed
+                    && adminClosed?.Contains(key) != true)
                 {
                     continue;
                 }
@@ -470,21 +458,6 @@ public sealed class RecalculateDocumentHandler(
 
         return new Calculations.RecalculationRequestOutcome(jobId, skipped, truncated);
     }
-
-    /// <summary>
-    /// ✎ LAND-YEAR B24: закритий <paramref name="periodKey"/> — якір року (найменший ключ календаря року) документа
-    /// річної розкладки, а рік ще не закритий (<see cref="Security.AnnualPeriodRule.AnchorWritesAnnualTargets"/>).
-    /// </summary>
-    /// <remarks>
-    /// Без реєстру розкладок (чи жодної річної версії) — <c>false</c> без жодного запиту (відмова, як доти). Версія — ПЕРІОДУ
-    /// (<see cref="IProjectVersionTimeline"/>), не «чинна» проєкту. Запити — лише на шляху відмови закритим періодом:
-    /// проєкт документа (кеш доступу), версія періоду (кеш шкали), стани періодів проєкту.
-    /// </remarks>
-    private Task<bool> ClosedYearAnchorWritesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
-        => Anchors().WritesAsync(documentId, periodKey, ct);
-
-    private ClosedYearAnchorRule Anchors()
-        => anchorRule ?? new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, yearWindow);
 
     /// <summary>
     /// ✎ LAND-YEAR B59: рік <paramref name="periodKey"/>, якщо версія ПЕРІОДУ (<see cref="IProjectVersionTimeline"/>) має

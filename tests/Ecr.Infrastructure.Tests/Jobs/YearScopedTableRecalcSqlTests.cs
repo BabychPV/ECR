@@ -44,11 +44,15 @@ public sealed class YearScopedTableRecalcSqlTests(SqlServerFixture sql)
     private const decimal Input = 730m;
 
     [Fact]
-    public async Task Закритий_якір_річної_таблиці_рахується_поки_рік_відкритий_і_довжина_року_як_у_річному_проєкті()
+    public async Task Закритий_якір_річної_таблиці_рахується_поки_відкрите_вікно_проєкту_і_довжина_року_як_у_річному_проєкті()
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 5): виняток B24 «закритий якір, відкритий
+        // рік» прибрано — закритий для вводу січень рахується, доки проєкт активний і його вікно відкрите (було: проєкт-
+        // чернетка, назва «…рахується_поки_рік_відкритий…»).
         var w = await ArrangeAsync(novOpen: true);
         try
         {
+            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {w.Doc.ProjectId};");
             await SetCellAsync(w, w.Input, Input, calculated: false);
             await SetCellAsync(w, w.Total, -1m, calculated: true);
 
@@ -60,6 +64,7 @@ public sealed class YearScopedTableRecalcSqlTests(SqlServerFixture sql)
         }
         finally
         {
+            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft} WHERE Id = {w.Doc.ProjectId};");
             await CleanupAsync(w);
         }
     }

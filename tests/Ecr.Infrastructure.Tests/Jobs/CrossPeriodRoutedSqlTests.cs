@@ -1765,6 +1765,22 @@ public sealed class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
                     .FirstOrDefaultAsync();
             });
 
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): вікно — теж із бази, тим самим правилом, що
+        // справжнє сховище: відкрите лише в АКТИВНОГО проєкту (проєкт тестів — чернетка, доки тест його не активує), тож
+        // «закритий період не перераховується» тут — «закритий, вікна немає».
+        periods.FindRecalculationWindowAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await using var db = world.Builder.CreateContext();
+                var status = await db.Projects
+                    .Where(p => p.Id == world.Doc.ProjectId)
+                    .Select(p => p.Status)
+                    .SingleAsync();
+                return status == ProjectStatus.Active
+                    ? Ecr.Application.Calculations.RecalculationWindowState.Open
+                    : Ecr.Application.Calculations.RecalculationWindowState.Ended;
+            });
+
         return periods;
     }
 

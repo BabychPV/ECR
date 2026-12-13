@@ -38,6 +38,8 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
 {
+    private static readonly System.Text.Json.JsonSerializerOptions WebOptions = new(System.Text.Json.JsonSerializerDefaults.Web);
+
     private static readonly DateTime Now = new(2097, 3, 10, 9, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -77,6 +79,259 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         Assert.Empty(queued);
     }
 
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (як <c>flert-provision --new-version</c>: стара —
+    /// <c>Deprecated</c>) входів не змінює, але прохід сам ставить ВІДКРИТИЙ період, пораханий старою версією; прогін бере нову;
+    /// погоджений період — незмінний, на старій версії; після перерахунку — нічого не ставиться. ⛔ Мутація (локально): у проході
+    /// не дивитися <c>PeriodsOnSupersededVersionsAsync</c> — червоне (0 поставлено); ставити й погоджені — червоне (2).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Нова_версія_від_тієї_ж_дати_перераховує_відкритий_період__погоджений_на_старій_версії()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+
+        var (oldId, newId) = await SupersedeAsync(f);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((1, 0), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Equal(209703, Assert.Single(queued).PeriodKey);
+
+        await RunAsync(f, 209703, userId: null);
+        Assert.Equal(["EF1|200"], await CurrentShapeAsync(f, 209703));
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209704));
+        Assert.Equal([newId], await VersionsOfAsync(f, 209703));
+        Assert.Equal([oldId], await VersionsOfAsync(f, 209704));
+
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+        Assert.Empty(queued);
+    }
+
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (MED-1 огляду #1167): прогін, що впав на тому самому складі ДО нової версії, не блокує перерахунку на
+    /// новій версії — прохід ставить період один раз на кожну нову версію; повторне падіння вже на новій версії не ставиться щоразу.
+    /// ⛔ Доказ: прибрати умову позначки версій у проході — червоне (0 поставлено замість 1).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прогін_що_впав_до_нової_версії__ставиться_раз_на_нову_версію()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209705);
+        f.Source.Fail = true;
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209705, userId: null));
+
+        await SupersedeAsync(f);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+
+        // Прогін на новій версії теж падає (джерело недоступне) — більше не ставиться щоразу.
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209705, userId: null));
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+
+        f.Source.Fail = false;
+        await RunAsync(f, 209705, userId: null);
+        Assert.Equal(["EF1|200"], await CurrentShapeAsync(f, 209705));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-subject-superseded-scan (MED-2 огляду #1167): прохід «період на заміщеній версії» не читає результати вічно. Погоджений
+    /// період на старій версії не читається й не повертається (B69); відкритий — знаходиться; після перерахунку на новій версії
+    /// суб'єкт звірено, і подальші проходи результатів не читають, доки не з'явиться новий прогін.
+    /// ⛔ Мутації (локально): прибрати <c>MarkClean</c> — «звірено» червоне (читань росте); не відсіювати погоджені — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прохід_заміщених_версій_зупиняється_після_звірки__погоджені_не_читаються()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        await SupersedeAsync(f);
+        var memo = new CalcSubjectSupersededScanMemo();
+
+        async Task<IReadOnlyCollection<int>> ScanAsync()
+        {
+            await using var db = f.Builder.CreateContext();
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), supersededMemo: memo);
+            return (await store.PeriodsOnSupersededVersionsAsync(f.SubjectId, [209703, 209704], default)).Periods;
+        }
+
+        // Відкритий на старій версії — знайдено; погоджений (теж на старій) — ні.
+        Assert.Equal([209703], await ScanAsync());
+        Assert.Equal(1, memo.Reads);
+        Assert.Equal([209703], await ScanAsync()); // знайдене застаріле читається знову, не запам'ятовується
+
+        await RunAsync(f, 209703, userId: null);
+        var before = memo.Reads;
+        Assert.Empty(await ScanAsync()); // звірено: одне читання підтвердило
+        Assert.Equal(before + 1, memo.Reads);
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Empty(await ScanAsync());
+        }
+
+        Assert.Equal(before + 1, memo.Reads); // далі — без читання результатів
+
+        // Новий прогін (змінився відбиток) — звірка знову, один раз.
+        await RunAsync(f, 209703, userId: null);
+        Assert.Empty(await ScanAsync());
+        Assert.Empty(await ScanAsync());
+        Assert.Equal(before + 2, memo.Reads);
+    }
+
+    /// <summary>Суб'єкт у стані «звірено»: відкритий 209703 на новій версії, погоджений 209704 на старій; пам'ять уже має «чисто».</summary>
+    private async Task<(Fixture F, CalcSubjectSupersededScanMemo Memo, Func<Task<IReadOnlyCollection<int>>> Scan)> CleanStateAsync()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        await SupersedeAsync(f);
+        await RunAsync(f, 209703, userId: null);
+        var memo = new CalcSubjectSupersededScanMemo();
+        var scan = async () =>
+        {
+            await using var db = f.Builder.CreateContext();
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), supersededMemo: memo);
+            return (IReadOnlyCollection<int>)(await store.PeriodsOnSupersededVersionsAsync(f.SubjectId, [209703, 209704], default)).Periods;
+        };
+        Assert.Empty(await scan());
+        var reads = memo.Reads;
+        Assert.Empty(await scan());
+        Assert.Equal(reads, memo.Reads); // «чисто» запам'ятано
+        return (f, memo, scan);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1174 MED-2: після «чисто» публікація ще однієї версії (набір заміщених змінюється) повертає період, пораханий
+    /// попередньою «новою» версією. ⛔ Мутація «відбиток = лише останній прогін» — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Публікація_після_чисто_повертає_період_на_щойно_заміщеній_версії()
+    {
+        var (f, _, scan) = await CleanStateAsync();
+        await SupersedeAsync(f);
+        Assert.Equal([209703], await scan());
+    }
+
+    /// <summary>✎ огляд #1174 MED-2: Reopen погодженого періоду на старій версії після «чисто» повертає його. ⛔ Мутація «лише останній прогін» — червоне.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Reopen_після_чисто_повертає_період_на_старій_версії()
+    {
+        var (f, _, scan) = await CleanStateAsync();
+        await using (var db = f.Builder.CreateContext())
+        {
+            _ = await db.CalcSubjectPeriods
+                .Where(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209704)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, CalcSubjectPeriodStatus.Open));
+        }
+
+        Assert.Equal([209704], await scan());
+    }
+
+    /// <summary>
+    /// ✎ огляд #1174 MED-1/MED-2: поки в суб'єкта є прогін Running (стартував до публікації, ще не Current), «чисто» не
+    /// запам'ятовується; після завершення — звірка один раз. ⛔ Мутація «лише останній прогін / MarkClean при Running» — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прогін_у_польоті_не_дає_запам_ятати_чисто()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await SupersedeAsync(f);
+        await RunAsync(f, 209703, userId: null);
+
+        long runId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            runId = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
+                .StartRunAsync(f.SubjectId, 209703, null, Now, default);
+        }
+
+        var memo = new CalcSubjectSupersededScanMemo();
+        async Task ScanAsync()
+        {
+            await using var db = f.Builder.CreateContext();
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), supersededMemo: memo);
+            _ = await store.PeriodsOnSupersededVersionsAsync(f.SubjectId, [209703], default);
+        }
+
+        await ScanAsync();
+        await ScanAsync();
+        await ScanAsync();
+        Assert.Equal(3, memo.Reads); // Running — щоразу читаємо, нічого не запам'ятовано
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            _ = await db.CalculationRuns.Where(r => r.Id == runId)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, "Failed"));
+        }
+
+        await ScanAsync();
+        await ScanAsync();
+        Assert.Equal(4, memo.Reads);
+    }
+
+    /// <summary>Нова версія від тієї ж дати (як `flert-provision --new-version`): стара — Deprecated, нова — Y × 10.</summary>
+    private static async Task<(int OldId, int NewId)> SupersedeAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var methodologyId = await db.CalcSubjects.Where(s => s.Id == f.SubjectId).Select(s => s.MethodologyId!.Value).SingleAsync();
+        var old = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == methodologyId && v.Status == TemplateVersionStatus.Published);
+        var text = old.ScriptText!.Replace("row.Volume * factor", "row.Volume * factor * 10", StringComparison.Ordinal);
+        var label = (await db.MethodologyVersions.CountAsync(v => v.MethodologyId == methodologyId) + 1) + ".0";
+        var next = new MethodologyVersion(methodologyId, label, CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        next.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+        next.SetScript(text, ScriptCompiler.Hash(text));
+        old.Deprecate();
+        next.Publish(2, "new version, same date", old.EffectiveFrom!.Value, testsPassed: true, Now);
+        db.MethodologyVersions.Add(next);
+        await db.SaveChangesAsync();
+        var output = new MethodologyOutput(next.Id, EcrCode.Create("Y"), await db.Units.Where(u => u.Code == f.UnitCode).Select(u => u.Id).FirstAsync(), 1);
+        output.SetPerSubstance(false);
+        db.MethodologyOutputs.Add(output);
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(next.Id, "script", f.RegistryId, fieldPath: null));
+        await db.SaveChangesAsync();
+        return (old.Id, next.Id);
+    }
+
+    private static async Task<List<int>> VersionsOfAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var rows = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
+            .ReadResultsAsync(f.SubjectId, periodKey, 100, default);
+        return [.. rows.Select(r => r.MethodologyVersionId).Distinct()];
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -99,6 +354,61 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         var sweep = await SweepAsync(f, queued);
         Assert.Equal(0, sweep.Queued);
         Assert.Empty(queued);
+    }
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1100 LOW, AC-1): прохід у межах правки — суб'єкт, що НЕ читає змінений довідник, і періоди
+    /// поза діапазоном правки не перераховуються й не міряються; межі приходять і з payload черги. Повний прохід (розклад) ловить усе.
+    /// ⛔ Докази: прибрати фільтр <c>scope.Contains</c> або <c>ReadsAnyRegistryAsync</c> у проході — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-1")]
+    public async Task Прохід_у_межах_правки_чіпає_лише_читачів_довідника_і_періоди_діапазону()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209705);
+        await SetFactorAsync(f, 3m);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+            Assert.True(await store.ReadsAnyRegistryAsync(f.SubjectId, [f.RegistryId], default));
+            Assert.False(await store.ReadsAnyRegistryAsync(f.SubjectId, [f.RegistryId + 900_000], default));
+        }
+
+        // Інший довідник — суб'єкт не читає: нічого не ставиться.
+        var queued = new List<CalcSubjectRunRequest>();
+        await SweepAsync(f, queued, new CalcSubjectSweepScope([f.RegistryId + 900_000], 209703, null));
+        Assert.Empty(queued);
+
+        // Свій довідник, але діапазон правки лише 2097-05: січневий-березневий 209703 лишається.
+        await SweepAsync(f, queued, new CalcSubjectSweepScope([f.RegistryId], 209705, 209712));
+        Assert.Equal([209705], queued.Select(r => r.PeriodKey).ToList());
+
+        // Межі з payload черги (JsonElement): діапазон 2097-03…2097-03 — лише 209703.
+        queued.Clear();
+        await SweepAsync(f, queued, new CalcSubjectSweepScope([f.RegistryId], 209703, 209703), viaJobPayload: true);
+        Assert.Equal([209703], queued.Select(r => r.PeriodKey).ToList());
+
+        // Повний прохід (розклад) — обидва.
+        queued.Clear();
+        await SweepAsync(f, queued);
+        Assert.Equal([209703, 209705], queued.Select(r => r.PeriodKey).Order().ToList());
+    }
+
+    /// <summary>Межі проходу — частина цілі злиття: різні межі не зливаються (інакше правка гублена).</summary>
+    [Fact]
+    public void Ціль_злиття_залежить_від_меж()
+    {
+        var a = new CalcSubjectSweepScope([2, 1], 209703, null).TargetKey();
+        Assert.Equal(a, new CalcSubjectSweepScope([1, 2, 2], 209703, null).TargetKey());
+        Assert.NotEqual(a, new CalcSubjectSweepScope([1, 2], 209704, null).TargetKey());
+        Assert.NotEqual(a, new CalcSubjectSweepScope([1, 3], 209703, null).TargetKey());
+        Assert.StartsWith(CalcSubjectCompositionSweep.Target, a, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -146,6 +456,8 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         await RunAsync(f, 209707);
         await RunAsync(f, 209708);
         await ApproveAsync(f, 209708);
+        var approvedAtBefore = await ApprovedAtAsync(f, 209708);
+        Assert.NotNull(approvedAtBefore);
         await using (var db = f.Builder.CreateContext())
         {
             // Як після викатки: прогони до цієї гілки штампа не писали.
@@ -157,6 +469,9 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         var sweep = await SweepAsync(f, queued);
         Assert.Equal((0, 0), (sweep.Queued, sweep.ApprovedChanged));
         Assert.Empty(queued);
+
+        // ✎ fx-low-followups-1312 (огляд #1100 LOW): дозапис вихідного штампа не чіпає погодження.
+        Assert.Equal(approvedAtBefore, await ApprovedAtAsync(f, 209708));
 
         await using (var db = f.Builder.CreateContext())
         {
@@ -377,7 +692,7 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
             .RunAsync(f.SubjectId, periodKey, userId, CancellationToken.None);
     }
 
-    private async Task<CalcSubjectSweepResult> SweepAsync(Fixture f, List<CalcSubjectRunRequest> queued)
+    private async Task<CalcSubjectSweepResult> SweepAsync(Fixture f, List<CalcSubjectRunRequest> queued, CalcSubjectSweepScope? scope = null, bool viaJobPayload = false)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.EnqueueCoalescedAsync<ICalcSubjectRunJob>(default!, default, default, default)
@@ -411,8 +726,22 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
             });
 
         await using var provider = Provider(f.Source, jobs);
-        await using var scope = provider.CreateAsyncScope();
-        var result = await scope.ServiceProvider.GetRequiredService<CalcSubjectCompositionSweep>().RunAsync(CancellationToken.None);
+        await using var scope2 = provider.CreateAsyncScope();
+        var sweepService = scope2.ServiceProvider.GetRequiredService<CalcSubjectCompositionSweep>();
+        CalcSubjectSweepResult result;
+        if (viaJobPayload)
+        {
+            // ✎ fx-low-followups-1312: задача розбирає payload черги (JsonElement) у межі проходу.
+            var payload = System.Text.Json.JsonSerializer.SerializeToElement(
+                scope, WebOptions);
+            await new Ecr.Infrastructure.Jobs.CalcSubjectCompositionJob(sweepService)
+                .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None);
+            result = new CalcSubjectSweepResult(0, 0, 0, null);
+        }
+        else
+        {
+            result = await sweepService.RunAsync(scope, CancellationToken.None);
+        }
 
         // Лічильники — лише свого суб'єкта: прохід бачить і суб'єкти інших тестів спільної бази.
         await using var db = f.Builder.CreateContext();
@@ -425,6 +754,13 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
             .Count(p => p.Status == CalcSubjectPeriodStatus.Approved && p.LastRunId is not null && p.CompositionStamp != stamps[p.PeriodKey]);
         Assert.Equal(0, result.Failed);
         return new CalcSubjectSweepResult(queued.Count, approvedChanged, result.Failed, result.FirstError);
+    }
+
+    private static async Task<DateTime?> ApprovedAtAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        return (await db.CalcSubjectPeriods.AsNoTracking()
+            .SingleAsync(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == periodKey)).ApprovedAt;
     }
 
     private async Task ApproveAsync(Fixture f, int periodKey)

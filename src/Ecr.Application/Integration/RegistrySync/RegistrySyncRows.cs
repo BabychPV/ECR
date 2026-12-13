@@ -17,6 +17,23 @@ public static class RegistrySyncRows
     /// <summary>Ключ відмови «у рядку немає значення атрибута ключа».</summary>
     public const string KeyMissingKey = "err.ECR-INT-0422.sourceRowKeyMissing";
 
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1104 LOW, D-212 (7)): шлях рядка вʼюхи / запиту за шаблоном — ІМʼЯ елемента. PI SQL Client
+    /// адресує елемент іменем (<c>WHERE e.Name = ?</c>), повного шляху AF рядок не несе; а перепривʼязка перествореного елемента
+    /// (новий ID на тому самому шляху) потребує шляху — інакше <c>ExternalPath = null</c> робить її недоступною. Однакове імʼя в
+    /// двох кандидатів планувальник не перепривʼязує (подія «неприв'язаний»), як і для шляху AF.
+    /// </summary>
+    /// <param name="rows">Рядки вʼюхи чи запиту за шаблоном.</param>
+    /// <param name="complete">Чи повний перелік рядків.</param>
+    /// <param name="keyAttribute">Атрибут ключа; <c>null</c> — <c>ID</c>.</param>
+    /// <returns>Елементи, повнота знімка і відмови.</returns>
+    public static (List<RegistrySyncSourceElement> Elements, bool Complete, List<string> Rejections) SnapshotOfViewRows(
+        IEnumerable<SourceRow> rows, bool complete, string? keyAttribute)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return Snapshot(rows.Select(r => (r, string.IsNullOrWhiteSpace(r.Name) ? null : r.Name)), complete, keyAttribute);
+    }
+
     /// <summary>Елементи знімка з рядків.</summary>
     /// <param name="rows">Рядки зі шляхом елемента (<c>null</c> — джерело шляху не дає).</param>
     /// <param name="complete">Чи повний перелік рядків (без стелі, кожен з <c>ID</c>).</param>

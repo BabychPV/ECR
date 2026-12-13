@@ -49,6 +49,28 @@ describe('PI-FLOW-B: збір у графі', () => {
     expect(land?.collectedFrom.map((c) => c.entityId)).toEqual([71]);
   });
 
+  // fx-low-followups-1312 (огляд #1092 LOW): мапи збору — раз на граф, а не на кожен шаблон.
+  // Мутація: повернути `collectedInto(graph, id)` у `buildGraphView` — лічильник читань `nodes` росте разом із числом шаблонів.
+  it('buildGraphView будує мапи збору один раз, хоч би скільки шаблонів', () => {
+    const base = world();
+    const templateIds = Array.from({ length: 30 }, (_, i) => 100 + i);
+    let nodeReads = 0;
+    const counting: DependencyGraph = {
+      ...base,
+      get nodes() {
+        nodeReads += 1;
+        return [...base.nodes, ...templateIds.map((id) => ({ kind: 'template' as const, id, code: `T${String(id)}` }))];
+      },
+      levels: [{ level: 0, templateIds: [1, 2, ...templateIds] }],
+    };
+
+    const view = buildGraphView(counting);
+
+    expect(view.templateCount).toBe(32);
+    expect(nodeReads).toBeLessThanOrEqual(3);
+    expect(view.levels[0]?.templates.find((tpl) => tpl.code === 'HSE400')?.collectedFrom.map((c) => c.entityId)).toEqual([70]);
+  });
+
   it('підпис сутності — «вид · власник › код», без власника — «вид · код»', () => {
     expect(sourceEntityLabel('TemplateAttribute', 'Flare_T', 'Volume')).toMatch(/ · Flare_T › Volume$/);
     expect(sourceEntityLabel('Element', null, '0001')).toMatch(/ · 0001$/);

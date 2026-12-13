@@ -472,8 +472,12 @@ public sealed class MethodologyPublishTests
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "ФВ-9.4")]
-    public async Task Перерахунок_закритого_періоду_лише_після_Reopen()
+    public async Task Перерахунок_закритого_періоду_поза_вікном_проєкту_лише_після_Reopen()
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): правило ФВ-9.4 тепер діє ПОЗА вікном проєкту;
+        // у вікні закритий період перераховується — парний тест нижче.
+        _periods.FindProjectRecalculationWindowAsync(1, Arg.Any<CancellationToken>())
+                .Returns(Ecr.Application.Calculations.RecalculationWindowState.Ended);
         _periods.GetPeriodStatesAsync(1, 202601, Arg.Any<CancellationToken>())
                 .Returns(new List<PeriodStateRef> { new(202601, PeriodState.Closed) });
         _workflow.HasSubmittedSheetsAsync(1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -522,6 +526,41 @@ public sealed class MethodologyPublishTests
         var jobId = await handler.HandleAsync(1, 202601, CancellationToken.None);
 
         Assert.Equal("job-1", jobId);
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): період закритий для вводу, вікно проєкту відкрите
+    /// — перерахунок ставиться без Reopen.
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task Перерахунок_закритого_періоду_у_вікні_проєкту_ставиться_без_Reopen()
+    {
+        _periods.FindProjectRecalculationWindowAsync(1, Arg.Any<CancellationToken>())
+                .Returns(Ecr.Application.Calculations.RecalculationWindowState.Open);
+        _periods.GetPeriodStatesAsync(1, 202601, Arg.Any<CancellationToken>())
+                .Returns(new List<PeriodStateRef> { new(202601, PeriodState.Closed) });
+        _workflow.HasSubmittedSheetsAsync(1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                 .Returns(false);
+        _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new AccessProfile
+        {
+            OwnerScopedProjectIds = new HashSet<int>(),
+            CacheKey = "p",
+            UserId = Reviewer,
+            SecurityStamp = "s",
+            Permissions = new HashSet<string>(StringComparer.Ordinal) { "Calculation.Recalculate" },
+            Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal) { ["Project:1"] = GrantLevel.Read },
+            Denies = new HashSet<string>(),
+            RoleIds = new HashSet<int>(),
+        });
+        _jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                "project1-p202601", Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+             .Returns("job-1");
+
+        var handler = new RunCalculationHandler(
+            _periods, _workflow, _results, _jobs, _uow, _access, _user, _clock);
+
+        Assert.Equal("job-1", await handler.HandleAsync(1, 202601, CancellationToken.None));
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage4)]
