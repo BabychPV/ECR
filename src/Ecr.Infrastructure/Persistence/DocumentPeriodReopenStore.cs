@@ -62,6 +62,7 @@ public sealed class DocumentPeriodReopenStore(
                             {
                                 Kind = pt.RuleKind,
                                 WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
                                 OpenOffsetDays = (int?)pp!.OpenOffsetDays,
                                 GraceOffsetDays = (int?)pp!.GraceOffsetDays,
                                 HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
@@ -83,7 +84,7 @@ public sealed class DocumentPeriodReopenStore(
         PeriodState? state = row.Period is null
             ? null
             : await Security.TemplateRuleFacts.PeriodStateAsync(
-                    active ? PeriodStates.Effective(row.Period, utcNow, window.Grace) : row.Period.State,
+                    active ? PeriodStates.Effective(row.Period, utcNow, window.PeriodGrace) : row.Period.State,
                     row.Rule, row.Period, active, facts, windowResolver, windowDefaults, utcNow, ct)
                 .ConfigureAwait(false);
 

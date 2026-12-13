@@ -6,10 +6,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IProjectStore"/> над <see cref="EcrDbContext"/>.</summary>
-public sealed class ProjectStore(EcrDbContext db) : IProjectStore
+public sealed class ProjectStore(
+    EcrDbContext db, IProjectWindowDefaults? windowDefaults = null, IProjectWindowResolver? windowResolver = null)
+    : IProjectStore
 {
-    /// <summary>Рядок переліку: підсумок і JSON-маркер незавершеного видалення (✎ b29 AC-5).</summary>
-    private sealed record ListRow(ProjectSummary Summary, string? PurgeJson);
+    /// <summary>
+    /// Рядок переліку: підсумок, JSON-маркер незавершеного видалення (✎ b29 AC-5) і поля вікна та власника
+    /// (✎ project-window, етап 2).
+    /// </summary>
+    private sealed record ListRow(
+        ProjectSummary Summary, string? PurgeJson, DateOnly PeriodStart, DateOnly PeriodEnd, int? WindowOffsetDays,
+        int? OwnerUserId, string? OwnerDisplayName);
 
     /// <inheritdoc />
     public Task<PagedResult<ProjectSummary>> ListAsync(
@@ -55,14 +62,37 @@ public sealed class ProjectStore(EcrDbContext db) : IProjectStore
                 // ✎ b29 AC-5: JSON тягнеться лише коли в ньому є маркер «видалення не завершено».
                 p.ExternalSettingsJson != null && p.ExternalSettingsJson.Contains(ProjectPurgeProgress.MarkerProperty)
                     ? p.ExternalSettingsJson
-                    : null))
+                    : null,
+                p.PeriodStart,
+                p.PeriodEnd,
+                p.WindowOffsetDays,
+                p.OwnerUserId,
+                db.Users.Where(u => u.Id == p.OwnerUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var hasMore = rows.Count > page.Limit;
-        var items = rows.Take(page.Limit)
-            .Select(r => r.Summary with { PurgeIncomplete = ProjectPurgeProgress.Parse(r.PurgeJson) })
-            .ToList();
+        var items = new List<ProjectSummary>(Math.Min(rows.Count, page.Limit));
+        foreach (var r in rows.Take(page.Limit))
+        {
+            // ✎ project-window (етап 2): чинне вікно — тим самим резолвером, що й стани періодів.
+            var window = await windowResolver
+                .ResolveAsync(
+                    windowDefaults,
+                    new ProjectWindowFacts(r.PeriodStart, r.PeriodEnd, r.WindowOffsetDays, r.Summary.TimeZoneId),
+                    ct)
+                .ConfigureAwait(false);
+            items.Add(r.Summary with
+            {
+                PurgeIncomplete = ProjectPurgeProgress.Parse(r.PurgeJson),
+                OwnerUserId = r.OwnerUserId,
+                OwnerDisplayName = r.OwnerDisplayName,
+                WindowOffsetDays = r.WindowOffsetDays,
+                WindowOffsetSource = window.Source,
+                EffectiveWindowOffsetDays = window.OffsetDays,
+                WindowEndsAtUtc = window.EndsAtUtc,
+            });
+        }
 
         return new PagedResult<ProjectSummary>(
             items, hasMore ? Cursor.Encode(items[^1].Id) : null, TotalCount: null);

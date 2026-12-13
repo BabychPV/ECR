@@ -244,6 +244,35 @@ public sealed class Period : Entity<int>
     /// </remarks>
     public void AdvanceTo(PeriodState target, DateTime utcNow)
     {
+        AdvanceToCore(target, utcNow);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 6, рішення людини 6): автоповернення після кінця року вимкнено — місяць, який
+    /// відкрила СИСТЕМА вікном року (<see cref="Services.YearGraceWindow.ReopenReasonPrefix"/>), закривається зараз.
+    /// Відкритий людиною (інша причина) не чіпається.
+    /// </summary>
+    /// <param name="utcNow">Момент закриття.</param>
+    /// <returns><c>true</c> — закрито.</returns>
+    public bool CloseSystemYearReopen(DateTime utcNow)
+    {
+        if (State != PeriodState.Grace
+            || ReopenedUntil is not { } until
+            || until <= utcNow
+            || ReopenReason is null
+            || !ReopenReason.StartsWith(Services.YearGraceWindow.ReopenReasonPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Дедлайн — «зараз»: розрахунок станів більше не тримає місяць відкритим, а слід відкриття лишається.
+        ReopenedUntil = utcNow;
+        TransitionTo(PeriodState.Closed, utcNow);
+        return true;
+    }
+
+    private void AdvanceToCore(PeriodState target, DateTime utcNow)
+    {
         if (State == target)
         {
             return;

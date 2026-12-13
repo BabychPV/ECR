@@ -21913,6 +21913,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Власник проєкту; `null` — зняти. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetProjectOwnerRequest"];
+                    "application/json": components["schemas"]["SetProjectOwnerRequest"];
+                    "text/json": components["schemas"]["SetProjectOwnerRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectOwnerView"];
+                        "text/json": components["schemas"]["ProjectOwnerView"];
+                        "text/plain": components["schemas"]["ProjectOwnerView"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/periods": {
         parameters: {
             query?: never;
@@ -22567,6 +22648,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/templates/{projectTemplateId}/rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Правило шаблону в проєкті: вид, набір зсувів, зміщення вікна шаблону, автоповернення. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                    /** @description Рядок шаблону в проєкті. */
+                    projectTemplateId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetProjectTemplateRuleRequest"];
+                    "application/json": components["schemas"]["SetProjectTemplateRuleRequest"];
+                    "text/json": components["schemas"]["SetProjectTemplateRuleRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectTemplateDto"];
+                        "text/json": components["schemas"]["ProjectTemplateDto"];
+                        "text/plain": components["schemas"]["ProjectTemplateDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/templates/{templateId}": {
         parameters: {
             query?: never;
@@ -22912,6 +23076,171 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Змінює вікно проєкту з причиною; далі — наздоганяння станів періодів. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ChangeProjectWindowRequest"];
+                    "application/json": components["schemas"]["ChangeProjectWindowRequest"];
+                    "text/json": components["schemas"]["ChangeProjectWindowRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectWindowChangeResult"];
+                        "text/json": components["schemas"]["ProjectWindowChangeResult"];
+                        "text/plain": components["schemas"]["ProjectWindowChangeResult"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/window/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попередній перегляд зміни вікна: нове вікно, періоди й шаблони, стан яких зміниться сьогодні, і шаблони, ширші за нове
+         *     вікно (збереження їх відхилить).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ProjectWindowPreviewRequest"];
+                    "application/json": components["schemas"]["ProjectWindowPreviewRequest"];
+                    "text/json": components["schemas"]["ProjectWindowPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectWindowPreview"];
+                        "text/json": components["schemas"]["ProjectWindowPreview"];
+                        "text/plain": components["schemas"]["ProjectWindowPreview"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -28809,6 +29138,157 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/project-window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Поточні значення й межі. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectWindowSettingsView"];
+                        "text/json": components["schemas"]["ProjectWindowSettingsView"];
+                        "text/plain": components["schemas"]["ProjectWindowSettingsView"];
+                    };
+                };
+            };
+        };
+        /**
+         * Зберігає з причиною; проєкти «як у системі» із завершеним роком отримують чинне число як власне. Шаблон, ширший
+         *     за нове вікно свого проєкту, — 409 з переліком. Станів періодів не веде — це робить задача станів.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectWindowSettingsRequest"];
+                    "application/json": components["schemas"]["SaveProjectWindowSettingsRequest"];
+                    "text/json": components["schemas"]["SaveProjectWindowSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectWindowSettingsPreview"];
+                        "text/json": components["schemas"]["ProjectWindowSettingsPreview"];
+                        "text/plain": components["schemas"]["ProjectWindowSettingsPreview"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/project-window/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), ті, чинне число яких стане
+         *     власним (рік завершився), і шаблони, що блокують зміну (ширші за нове вікно свого проєкту).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ProjectWindowSettingsInput"];
+                    "application/json": components["schemas"]["ProjectWindowSettingsInput"];
+                    "text/json": components["schemas"]["ProjectWindowSettingsInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectWindowSettingsPreview"];
+                        "text/json": components["schemas"]["ProjectWindowSettingsPreview"];
+                        "text/plain": components["schemas"]["ProjectWindowSettingsPreview"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -39370,6 +39850,16 @@ export interface components {
             /** @description Новий пояс — ідентифікатор IANA (`Asia/Atyrau`). */
             timeZoneId: string;
         };
+        /** @description Запит зміни вікна. */
+        ChangeProjectWindowRequest: {
+            /**
+             * Format: int32
+             * @description Нове власне зміщення; `null` — «як у системі».
+             */
+            offsetDays: null | number;
+            /** @description Причина; обов'язкова. */
+            reason: string;
+        };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
             /** @description Псевдонім приєднання. */
@@ -47201,6 +47691,11 @@ export interface components {
         PeriodCalendarDto: {
             /** @description Автоматичний вибір чи закріплений період. */
             currentPeriodMode: components["schemas"]["CurrentPeriodMode"];
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 2): чинне зміщення вікна, днів (те саме число, що int PeriodCalendarDto.ProjectYearGraceOffsetDays).
+             */
+            effectiveWindowOffsetDays?: number;
             /** @description Періодичність. */
             periodKind: components["schemas"]["PeriodKind"];
             /** @description Періоди в порядку зростання `PeriodKey`. */
@@ -47232,6 +47727,18 @@ export interface components {
              *     момент відповіді і збрехав би на межі переходу на літній час.
              */
             timeZoneId: string;
+            /**
+             * Format: date-time
+             * @description ✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.
+             */
+            windowEndsAtUtc?: string;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 2): власне зміщення вікна; `null` — «як у системі».
+             */
+            windowOffsetDays?: null | number;
+            /** @description ✎ project-window (етап 2): звідки чинне зміщення. */
+            windowOffsetSource?: components["schemas"]["ProjectWindowSource"];
         };
         /** @description Період у календарі проєкту. */
         PeriodDto: {
@@ -48676,6 +49183,21 @@ export interface components {
              */
             projectId: number;
         };
+        /** @description Власник проєкту. */
+        ProjectOwnerView: {
+            /** @description Ім'я власника. */
+            ownerDisplayName: null | string;
+            /**
+             * Format: int32
+             * @description Власник; `null` — не призначено.
+             */
+            ownerUserId: null | number;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
         /** @description Кількості рядків, що зникнуть разом із проєктом. */
         ProjectPurgeCounts: {
             /**
@@ -48864,9 +49386,21 @@ export interface components {
             documentCount: number;
             /**
              * Format: int32
+             * @description ✎ project-window (етап 2): чинне зміщення вікна, днів.
+             */
+            effectiveWindowOffsetDays?: number;
+            /**
+             * Format: int32
              * @description Ідентифікатор.
              */
             id: number;
+            /** @description ✎ project-window (етап 2): ім'я власника для показу. */
+            ownerDisplayName?: null | string;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 2, рішення 24-A): власник проєкту; `null` — не призначено.
+             */
+            ownerUserId?: null | number;
             /**
              * Format: int32
              * @description Скільки періодів у календарі.
@@ -48879,6 +49413,18 @@ export interface components {
             status: components["schemas"]["ProjectStatus"];
             /** @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). */
             timeZoneId: string;
+            /**
+             * Format: date-time
+             * @description ✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.
+             */
+            windowEndsAtUtc?: string;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 2): власне зміщення вікна; `null` — «як у системі».
+             */
+            windowOffsetDays?: null | number;
+            /** @description ✎ project-window (етап 2): звідки чинне зміщення. */
+            windowOffsetSource?: components["schemas"]["ProjectWindowSource"];
         };
         /** @description B74 P3 (D-576): шаблон проєкту для вкладки «Templates» і кроку «Template» майстра документа. */
         ProjectTemplateDto: {
@@ -48910,9 +49456,16 @@ export interface components {
             maxDocumentsPerProject?: null | number;
             /**
              * Format: int32
+             * @description ✎ project-window (етап 2): набір зсувів помісячного правила; інакше `null`.
+             */
+            periodPolicyId?: null | number;
+            /**
+             * Format: int32
              * @description Рядок `doc.ProjectTemplate`.
              */
             projectTemplateId: number;
+            /** @description ✎ project-window (етап 2): вид правила шаблону в проєкті. Адитивне. */
+            ruleKind?: components["schemas"]["ProjectTemplateRuleKind"];
             /**
              * @description ✎ B74 (24.11): шаблон дозволяє щонайбільше один документ у проєкті (B151); з `DocumentCount` &gt; 0 майстер
              *     нового документа замість Next пропонує відкрити наявний — створення однаково дало б `409 ECR-DOC-4092`.
@@ -48927,8 +49480,18 @@ export interface components {
             templateId: number;
             /** @description Назва шаблону. */
             templateNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description ✎ project-window (етап 2): чинний кінець вікна шаблону (виключно), UTC.
+             */
+            templateWindowEndsAtUtc?: null | string;
             /** @description Позначення чинної версії. */
             version: string;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 2): власне зміщення вікна шаблону; `null` — «як у проєкті».
+             */
+            windowOffsetDays?: null | number;
             /**
              * @description ✎ policy-calendar (12.12): шаблон з прапорцем `cfg.Template.YearEditWindow` (D-579) — його річні дані відкриті до
              *     кінця року й приймають пізні правки до кінця року + зміщення, місячні зсуви політики на нього не діють. Діалог
@@ -48936,6 +49499,8 @@ export interface components {
              * @default false
              */
             yearEditWindow: boolean;
+            /** @description ✎ project-window (етап 2): перевизначення автоповернення; `null` — «як у системі». */
+            yearEndAutoReopen?: null | boolean;
         };
         /** @description ✎ B155 (C-5): шаблон проєкту і маршрут, що для нього діє в цьому проєкті. */
         ProjectTemplateRouteDto: {
@@ -48957,6 +49522,12 @@ export interface components {
             /** @description Найновіша версія — без подання й затвердження (B75). */
             workflowModeNone: boolean;
         };
+        /**
+         * @description ✎ project-window (етап 2, M1): вид правила шаблону в проєкті (`doc.ProjectTemplate.RuleKind`).
+         * @default Inherit
+         * @enum {unknown}
+         */
+        ProjectTemplateRuleKind: "Inherit" | "Monthly" | "WholeWindowYearData" | "WholeWindowAll";
         /** @description Часова шкала версій шаблону проєкту: з якого періоду яка версія діє. */
         ProjectTemplateTimelineDto: {
             /**
@@ -48988,6 +49559,213 @@ export interface components {
             templateVersionId: number;
             /** @description Номер версії (як у переліку документів). */
             version: string;
+        };
+        /** @description Результат зміни вікна проєкту. */
+        ProjectWindowChangeResult: {
+            /** @description Періоди, стан яких змінено наздоганянням. */
+            periods: components["schemas"]["ProjectWindowPeriodChange"][];
+            /** @description Нове вікно. */
+            window: components["schemas"]["ProjectWindowView"];
+        };
+        /** @description Зміна стану періоду проєкту, яку дасть (чи дала) дія. */
+        ProjectWindowPeriodChange: {
+            /** @description Стан після. */
+            after: components["schemas"]["PeriodState"];
+            /** @description Стан до. */
+            before: components["schemas"]["PeriodState"];
+            /**
+             * Format: int32
+             * @description Період.
+             */
+            periodKey: number;
+        };
+        /** @description Попередній перегляд зміни вікна проєкту. */
+        ProjectWindowPreview: {
+            /** @description Вікно зараз. */
+            current: components["schemas"]["ProjectWindowView"];
+            /** @description Періоди, стан яких зміниться сьогодні (рівно те, що зробить збереження). */
+            periods: components["schemas"]["ProjectWindowPeriodChange"][];
+            /** @description Вікно після зміни. */
+            proposed: components["schemas"]["ProjectWindowView"];
+            /** @description Шаблони з власним правилом, вікно яких зсунеться. */
+            templates: components["schemas"]["ProjectWindowTemplateChange"][];
+            /** @description Шаблони, ширші за нове вікно, — збереження відмовить, доки їх не звужено. */
+            widerTemplates: components["schemas"]["ProjectWindowTemplateConflict"][];
+        };
+        /** @description Запит попереднього перегляду зміни вікна. */
+        ProjectWindowPreviewRequest: {
+            /**
+             * Format: int32
+             * @description Нове власне зміщення; `null` — «як у системі».
+             */
+            offsetDays: null | number;
+        };
+        /** @description Шаблон, власне вікно якого стало б ширшим за нове вікно проєкту «як у системі», — збереження відмовляє. */
+        ProjectWindowSettingsBlockingTemplate: {
+            /** @description Код проєкту. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: int32
+             * @description Рядок шаблону в проєкті.
+             */
+            projectTemplateId: number;
+            /** @description Код шаблону. */
+            templateCode: string;
+            /**
+             * Format: int32
+             * @description Шаблон.
+             */
+            templateId: number;
+            /**
+             * Format: int32
+             * @description Власне зміщення шаблону.
+             */
+            windowOffsetDays: number;
+        };
+        /** @description Нові системні налаштування вікна (попередній перегляд). */
+        ProjectWindowSettingsInput: {
+            /**
+             * Format: int32
+             * @description Типове зміщення, днів.
+             */
+            offsetDays: number;
+            /** @description Перемикач автоматичного повторного відкриття; `null` — не змінювати. */
+            yearEndAutoReopen?: null | boolean;
+        };
+        /** @description Попередній перегляд (і результат) зміни системного типового. */
+        ProjectWindowSettingsPreview: {
+            /** @description Шаблони, ширші за нове вікно свого проєкту, — збереження відмовить, доки їх не звужено. */
+            blocking: components["schemas"]["ProjectWindowSettingsBlockingTemplate"][];
+            /** @description Налаштування зараз (у відповіді збереження — уже нові). */
+            current: components["schemas"]["ProjectWindowSettingsView"];
+            /** @description Проєкти «як у системі» із завершеним роком — їхнє чинне число стане власним (не зсунуться). */
+            frozen: components["schemas"]["ProjectWindowSettingsProject"][];
+            /** @description Проєкти «як у системі», рік яких НЕ завершився, — їхні вікна зсунуться. */
+            moving: components["schemas"]["ProjectWindowSettingsProject"][];
+        };
+        /** @description Проєкт, якого торкається зміна системного типового. */
+        ProjectWindowSettingsProject: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: date-time
+             * @description Кінець вікна після (для зафіксованих — той самий).
+             */
+            windowEndsAtAfterUtc: string;
+            /**
+             * Format: date-time
+             * @description Кінець вікна до.
+             */
+            windowEndsAtBeforeUtc: string;
+        };
+        /** @description Системні налаштування вікна проєктів. */
+        ProjectWindowSettingsView: {
+            /**
+             * Format: int32
+             * @description Верхня межа.
+             */
+            maxOffsetDays: number;
+            /**
+             * Format: int32
+             * @description Нижня межа.
+             */
+            minOffsetDays: number;
+            /**
+             * Format: int32
+             * @description Типове зміщення вікна, днів.
+             */
+            offsetDays: number;
+            /** @description Автоматичне повторне відкриття місяців після кінця року. */
+            yearEndAutoReopen: boolean;
+        };
+        /**
+         * @description Звідки взято зміщення вікна.
+         * @enum {unknown}
+         */
+        ProjectWindowSource: "System" | "Project";
+        /** @description Шаблон із власним правилом, вікно якого зсунеться. */
+        ProjectWindowTemplateChange: {
+            /**
+             * Format: date-time
+             * @description Кінець вікна шаблону після.
+             */
+            endsAtAfterUtc: string;
+            /**
+             * Format: date-time
+             * @description Кінець вікна шаблону до.
+             */
+            endsAtBeforeUtc: string;
+            /**
+             * Format: int32
+             * @description Рядок шаблону в проєкті.
+             */
+            projectTemplateId: number;
+            /** @description Вид правила. */
+            ruleKind: components["schemas"]["ProjectTemplateRuleKind"];
+            /** @description Код шаблону. */
+            templateCode: string;
+            /**
+             * Format: int32
+             * @description Шаблон.
+             */
+            templateId: number;
+            yearStateAfter: null | components["schemas"]["PeriodState"];
+            yearStateBefore: null | components["schemas"]["PeriodState"];
+        };
+        /** @description Шаблон, власне вікно якого стало б ширшим за проєкт, — дія відмовляє. */
+        ProjectWindowTemplateConflict: {
+            /**
+             * Format: int32
+             * @description Рядок шаблону в проєкті.
+             */
+            projectTemplateId: number;
+            /** @description Код шаблону. */
+            templateCode: string;
+            /**
+             * Format: int32
+             * @description Шаблон.
+             */
+            templateId: number;
+            /**
+             * Format: int32
+             * @description Власне зміщення шаблону.
+             */
+            windowOffsetDays: number;
+        };
+        /** @description Вікно проєкту для показу: власне зміщення, джерело, чинне число й кінець вікна. */
+        ProjectWindowView: {
+            /**
+             * Format: int32
+             * @description Чинне зміщення, днів.
+             */
+            effectiveWindowOffsetDays: number;
+            /**
+             * Format: date-time
+             * @description Кінець вікна (виключно), UTC.
+             */
+            windowEndsAtUtc: string;
+            /**
+             * Format: date
+             * @description Останній день вікна включно (дата майданчика).
+             */
+            windowLastDay: string;
+            /**
+             * Format: int32
+             * @description Власне зміщення; `null` — «як у системі».
+             */
+            windowOffsetDays: null | number;
+            /** @description Звідки чинне число. */
+            windowOffsetSource: components["schemas"]["ProjectWindowSource"];
         };
         /** @description Публічні дані екрана входу. */
         PublicBootstrapResponse: {
@@ -52204,6 +52982,18 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description Запит збереження системних налаштувань вікна. */
+        SaveProjectWindowSettingsRequest: {
+            /**
+             * Format: int32
+             * @description Типове зміщення, днів.
+             */
+            offsetDays: number;
+            /** @description Причина; обов'язкова (іде в журнали проєктів, число яких зафіксовано). */
+            reason: string;
+            /** @description Перемикач автоматичного повторного відкриття; `null` — не змінювати. */
+            yearEndAutoReopen: null | boolean;
+        };
         /** @description Запит на збереження чернетки опису (`BE-24` крок 2). */
         SaveRegistryDefinitionDraftRequest: {
             codeMode?: null | components["schemas"]["RegistryCodeMode"];
@@ -52960,6 +53750,31 @@ export interface components {
             numericMode: components["schemas"]["NumericMode"];
             /** @description Обсяг журналу обчислення (ФВ-9.13). */
             traceLevel: components["schemas"]["TraceLevel"];
+        };
+        /** @description Запит зміни власника проєкту. */
+        SetProjectOwnerRequest: {
+            /**
+             * Format: int32
+             * @description Новий власник; `null` — зняти.
+             */
+            userId: null | number;
+        };
+        /** @description Запит правила шаблону в проєкті. */
+        SetProjectTemplateRuleRequest: {
+            /**
+             * Format: int32
+             * @description Набір зсувів — обов'язковий для помісячного правила, заборонений для решти.
+             */
+            periodPolicyId: null | number;
+            /** @description Вид правила. */
+            ruleKind: components["schemas"]["ProjectTemplateRuleKind"];
+            /**
+             * Format: int32
+             * @description Власне зміщення вікна шаблону; `null` — «як у проєкті».
+             */
+            windowOffsetDays: null | number;
+            /** @description Перевизначення автоповернення; `null` — «як у системі». */
+            yearEndAutoReopen: null | boolean;
         };
         /** @description Політика синку довідника з AF (`D-212`). */
         SetRegistrySyncPolicyRequest: {

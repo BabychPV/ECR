@@ -55,6 +55,42 @@ public sealed class ProjectWindowDefaultsTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 2, §5.2 п. 6): обидва налаштування вікна читаються одним запитом — саме цим шляхом іде кеш
+    /// застосунку. Рядків немає — 45 і «увімкнено»; <c>0</c> вимикає автоповернення.
+    /// </summary>
+    /// <remarks>Що ловить: читання, яке не бачить ключа перемикача (лишається «увімкнено») або падає на попередженні EF.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Зміщення_й_перемикач_автоповернення_читаються_разом()
+    {
+        try
+        {
+            await ClearSettingAsync();
+            await ClearSettingAsync(ProjectWindowSettings.YearEndAutoReopenKey);
+            Assert.Equal((ProjectWindowSettings.DefaultOffsetDays, true), await ReadBothAsync());
+
+            await SetSettingAsync("10");
+            await SetSettingAsync("0", ProjectWindowSettings.YearEndAutoReopenKey);
+            Assert.Equal((10, false), await ReadBothAsync());
+
+            await SetSettingAsync("1", ProjectWindowSettings.YearEndAutoReopenKey);
+            Assert.Equal((10, true), await ReadBothAsync());
+        }
+        finally
+        {
+            await ClearSettingAsync();
+            await ClearSettingAsync(ProjectWindowSettings.YearEndAutoReopenKey);
+        }
+    }
+
+    private async Task<(int Offset, bool AutoReopen)> ReadBothAsync()
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        return await ProjectWindowDefaults.ReadSettingsAsync(db, CancellationToken.None);
+    }
+
     private static PeriodState? Decide(int? own, int systemDefault)
         => YearEditWindowFacts.Decide(
             ProjectTemplateRuleKind.WholeWindowYearData, ProjectStatus.Active, PeriodKind.Monthly, own, systemDefault, "Asia/Atyrau",
@@ -66,27 +102,27 @@ public sealed class ProjectWindowDefaultsTests(SqlServerFixture sql)
         return await ProjectWindowDefaults.ReadAsync(db, CancellationToken.None);
     }
 
-    private async Task SetSettingAsync(string value)
+    private async Task SetSettingAsync(string value, string key = ProjectWindowSettings.OffsetDaysKey)
     {
-        await ClearSettingAsync();
+        await ClearSettingAsync(key);
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText =
             "INSERT INTO sys_ecr.SystemSetting ([Key], Value, Description, ModifiedAt, ModifiedByUserId) "
             + "VALUES (@k, @v, N'test', SYSUTCDATETIME(), 0)";
-        command.Parameters.AddWithValue("@k", ProjectWindowSettings.OffsetDaysKey);
+        command.Parameters.AddWithValue("@k", key);
         command.Parameters.AddWithValue("@v", value);
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task ClearSettingAsync()
+    private async Task ClearSettingAsync(string key = ProjectWindowSettings.OffsetDaysKey)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM sys_ecr.SystemSetting WHERE [Key] = @k";
-        command.Parameters.AddWithValue("@k", ProjectWindowSettings.OffsetDaysKey);
+        command.Parameters.AddWithValue("@k", key);
         await command.ExecuteNonQueryAsync();
     }
 }

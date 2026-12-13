@@ -32,13 +32,24 @@ public sealed class TemplateRuleRow
     /// <summary>Зсув закриття набору помісячного правила.</summary>
     public int? HardCloseOffsetDays { get; init; }
 
+    /// <summary>✎ project-window (етап 2): перевизначення автоповернення на правилі; <c>null</c> — як у системі.</summary>
+    public bool? YearEndAutoReopen { get; init; }
+
     /// <summary>Правило для домену.</summary>
     public TemplateRule ToRule()
+        => ToRule(systemYearEndAutoReopen: true);
+
+    /// <summary>Правило з чинним автоповерненням: своє на правилі або системне.</summary>
+    /// <param name="systemYearEndAutoReopen">Системний перемикач.</param>
+    public TemplateRule ToRule(bool systemYearEndAutoReopen)
         => new(
             Kind,
             OpenOffsetDays is { } open && GraceOffsetDays is { } grace && HardCloseOffsetDays is { } close
                 ? new PeriodOffsets(open, grace, close)
-                : null);
+                : null)
+        {
+            YearEndHold = YearEndAutoReopen ?? systemYearEndAutoReopen,
+        };
 }
 
 /// <summary>Накладання правила шаблону на стан проєкту — спільне для всіх місць читання стану документа.</summary>
@@ -78,7 +89,7 @@ public static class TemplateRuleFacts
 
         var window = await resolver.ResolveTemplateAsync(defaults, project, rule.WindowOffsetDays, ct).ConfigureAwait(false);
         return TemplatePeriodRule.PeriodData(
-            projectState, rule.ToRule(), TemplateRulePeriod.Of(period), window.Grace,
+            projectState, rule.ToRule(window.YearEndAutoReopen), TemplateRulePeriod.Of(period), window.Grace,
             SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo(), nowUtc);
     }
 }

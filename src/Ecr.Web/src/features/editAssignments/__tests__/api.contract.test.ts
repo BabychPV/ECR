@@ -166,7 +166,7 @@ describe('api.ts передач ↔ openapi.snapshot.json', () => {
 
     const covered = new Set(calls.map((c) => `${c.method.toLowerCase()} ${templateOf(c.path)}`));
     const server = Object.entries(spec.paths)
-      .filter(([path]) => path.includes('/edit-assignments') || path.includes('/editor-sets') || path.endsWith('/owner'))
+      .filter(([path]) => path.includes('/edit-assignments') || path.includes('/editor-sets') || (path.includes('/documents/') && path.endsWith('/owner')))
       .flatMap(([path, methods]) => Object.keys(methods).map((m) => `${m} ${path}`));
 
     expect(server.filter((action) => !covered.has(action))).toEqual([]);

@@ -1,3 +1,4 @@
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -39,6 +40,18 @@ public sealed record ProjectTemplateRow(
     /// року, а не за місячною політикою; календар політики в діалозі «Manage policies» малює для нього смугу року.
     /// </summary>
     public bool YearEditWindow { get; init; }
+
+    /// <summary>✎ project-window (етап 2): вид правила шаблону в проєкті.</summary>
+    public ProjectTemplateRuleKind RuleKind { get; init; }
+
+    /// <summary>✎ project-window (етап 2): набір зсувів помісячного правила.</summary>
+    public int? PeriodPolicyId { get; init; }
+
+    /// <summary>✎ project-window (етап 2): власне зміщення вікна шаблону; <c>null</c> — «як у проєкті».</summary>
+    public int? WindowOffsetDays { get; init; }
+
+    /// <summary>✎ project-window (етап 2): перевизначення автоповернення; <c>null</c> — «як у системі».</summary>
+    public bool? YearEndAutoReopen { get; init; }
 }
 
 /// <summary>Стан проєкту, прочитаний під блоком його рядка (B74 P3).</summary>

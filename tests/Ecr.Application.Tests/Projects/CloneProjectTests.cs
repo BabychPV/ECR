@@ -116,6 +116,9 @@ public sealed class CloneProjectTests
         var clone = Cloned();
 
         Assert.Equal("KASH_2027", clone.Code);
+
+        // ✎ project-window (етап 2, рішення 24-A): власник клону — той, хто клонує.
+        Assert.Equal(9, clone.OwnerUserId);
         Assert.Equal(PeriodKind.Monthly, clone.PeriodKind);
         Assert.Equal(7, clone.PeriodPolicyId);
 

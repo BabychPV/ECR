@@ -52,14 +52,18 @@ public sealed class ProjectWindowResolver : IProjectWindowResolver
 }
 
 /// <summary>Незмінне системне типове — для викликачів без DI і для тестів.</summary>
-/// <param name="offsetDays">Значення.</param>
-public sealed class FixedProjectWindowDefaults(int offsetDays) : IProjectWindowDefaults
+/// <param name="offsetDays">Типове зміщення.</param>
+/// <param name="yearEndAutoReopen">Перемикач <c>Projects.YearEndAutoReopen</c> (типово увімкнено).</param>
+public sealed class FixedProjectWindowDefaults(int offsetDays, bool yearEndAutoReopen = true) : IProjectWindowDefaults
 {
     /// <summary>Вбудоване типове (<see cref="ProjectWindowSettings.DefaultOffsetDays"/>): рядка налаштування немає.</summary>
     public static FixedProjectWindowDefaults Builtin { get; } = new(ProjectWindowSettings.DefaultOffsetDays);
 
     /// <inheritdoc />
     public ValueTask<int> GetSystemOffsetDaysAsync(CancellationToken ct) => ValueTask.FromResult(offsetDays);
+
+    /// <inheritdoc />
+    public ValueTask<bool> GetYearEndAutoReopenAsync(CancellationToken ct) => ValueTask.FromResult(yearEndAutoReopen);
 
     /// <inheritdoc />
     public void Invalidate()
@@ -87,8 +91,17 @@ public static class ProjectWindowResolution
             ? await SystemOffsetDaysAsync(defaults, ct).ConfigureAwait(false)
             : ProjectWindowSettings.DefaultOffsetDays;
 
-        return (resolver ?? ProjectWindowResolver.Instance).Resolve(project, systemDefault);
+        return (resolver ?? ProjectWindowResolver.Instance).Resolve(project, systemDefault) with
+        {
+            YearEndAutoReopen = await YearEndAutoReopenAsync(defaults, ct).ConfigureAwait(false),
+        };
     }
+
+    /// <summary>✎ project-window (етап 2): системний перемикач автоповернення з необов'язкового джерела.</summary>
+    /// <param name="defaults">Джерело; <c>null</c> — увімкнено.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static ValueTask<bool> YearEndAutoReopenAsync(IProjectWindowDefaults? defaults, CancellationToken ct)
+        => defaults is null ? ValueTask.FromResult(true) : defaults.GetYearEndAutoReopenAsync(ct);
 
     /// <summary>
     /// Вікно шаблону в проєкті (<see cref="IProjectWindowResolver.ResolveTemplate"/>); системне типове читається лише коли
@@ -109,7 +122,10 @@ public static class ProjectWindowResolution
             ? await SystemOffsetDaysAsync(defaults, ct).ConfigureAwait(false)
             : ProjectWindowSettings.DefaultOffsetDays;
 
-        return (resolver ?? ProjectWindowResolver.Instance).ResolveTemplate(project, systemDefault, templateOffsetDays);
+        return (resolver ?? ProjectWindowResolver.Instance).ResolveTemplate(project, systemDefault, templateOffsetDays) with
+        {
+            YearEndAutoReopen = await YearEndAutoReopenAsync(defaults, ct).ConfigureAwait(false),
+        };
     }
 
     /// <summary>Системне типове з необов'язкового джерела (раз на запит чи прогін).</summary>

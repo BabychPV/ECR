@@ -185,6 +185,9 @@ public sealed class CreateProjectTests
         var project = (Project)call.GetArguments()[0]!;
 
         Assert.Equal("Asia/Atyrau", project.TimeZoneId);
+
+        // ✎ project-window (етап 2, рішення 24-A): власник — творець.
+        Assert.Equal(9, project.OwnerUserId);
     }
 
     [Fact]

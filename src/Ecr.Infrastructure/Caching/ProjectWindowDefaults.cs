@@ -31,13 +31,21 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
 
     private readonly object _gate = new();
-    private int? _cached;
+    private (int Offset, bool AutoReopen)? _cached;
     private DateTime _expiresAt = DateTime.MinValue;
     private bool _refreshing;
     private long _generation;
 
     /// <inheritdoc />
     public async ValueTask<int> GetSystemOffsetDaysAsync(CancellationToken ct)
+        => (await GetAsync(ct).ConfigureAwait(false)).Offset;
+
+    /// <inheritdoc />
+    /// <remarks>✎ project-window (етап 2): той самий кеш і те саме читання, що й зміщення (одним запитом).</remarks>
+    public async ValueTask<bool> GetYearEndAutoReopenAsync(CancellationToken ct)
+        => (await GetAsync(ct).ConfigureAwait(false)).AutoReopen;
+
+    private async ValueTask<(int Offset, bool AutoReopen)> GetAsync(CancellationToken ct)
     {
         long generation;
         lock (_gate)
@@ -56,14 +64,14 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
             generation = _generation;
         }
 
-        int value;
+        (int Offset, bool AutoReopen) value;
         try
         {
             value = await ReadAsync(ct).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            return ProjectWindowSettings.DefaultOffsetDays;
+            return (ProjectWindowSettings.DefaultOffsetDays, true);
         }
 
         Store(value, generation);
@@ -98,13 +106,38 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
         return ProjectWindowSettings.Parse(raw);
     }
 
-    private async Task<int> ReadAsync(CancellationToken ct)
+    /// <summary>
+    /// ✎ project-window (етап 2): обидва налаштування вікна одним запитом — зміщення й перемикач автоповернення.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<(int Offset, bool AutoReopen)> ReadSettingsAsync(EcrDbContext db, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        return await ReadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(db);
+
+        // ⚠ Take — правило 6 (ToList лише з межею); OrderBy перед ним обов'язковий: Take без OrderBy — попередження EF, яке
+        // тестовий хост робить збоєм (EfWarningGuard), а збій читання тихо давав вбудовані 45 днів.
+        var rows = await db.Database
+            .SqlQuery<SettingRow>(
+                $"SELECT [Key] AS [Key], Value AS [Value] FROM sys_ecr.SystemSetting WHERE [Key] IN ({ProjectWindowSettings.OffsetDaysKey}, {ProjectWindowSettings.YearEndAutoReopenKey})")
+            .OrderBy(r => r.Key)
+            .Take(2)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        string? Of(string key) => rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.Ordinal))?.Value;
+
+        return (ProjectWindowSettings.Parse(Of(ProjectWindowSettings.OffsetDaysKey)),
+                ProjectWindowSettings.ParseFlag(Of(ProjectWindowSettings.YearEndAutoReopenKey)));
     }
 
-    private void Store(int value, long generation)
+    private async Task<(int Offset, bool AutoReopen)> ReadAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await ReadSettingsAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), ct).ConfigureAwait(false);
+    }
+
+    private void Store((int Offset, bool AutoReopen) value, long generation)
     {
         lock (_gate)
         {
@@ -145,5 +178,13 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
                 }
             });
         }
+    }
+
+    /// <summary>Рядок налаштування для читання двох ключів одним запитом.</summary>
+    public sealed class SettingRow
+    {
+        public string Key { get; set; } = string.Empty;
+
+        public string? Value { get; set; }
     }
 }

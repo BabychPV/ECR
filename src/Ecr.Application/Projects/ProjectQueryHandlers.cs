@@ -40,7 +40,26 @@ public sealed record ProjectSummary(
     int PeriodCount,
     int DocumentCount = 0,
     DocumentAccessMode DocumentAccessMode = DocumentAccessMode.Legacy,
-    ProjectPurgeProgress? PurgeIncomplete = null);
+    ProjectPurgeProgress? PurgeIncomplete = null)
+{
+    /// <summary>✎ project-window (етап 2, рішення 24-A): власник проєкту; <c>null</c> — не призначено.</summary>
+    public int? OwnerUserId { get; init; }
+
+    /// <summary>✎ project-window (етап 2): ім'я власника для показу.</summary>
+    public string? OwnerDisplayName { get; init; }
+
+    /// <summary>✎ project-window (етап 2): власне зміщення вікна; <c>null</c> — «як у системі».</summary>
+    public int? WindowOffsetDays { get; init; }
+
+    /// <summary>✎ project-window (етап 2): звідки чинне зміщення.</summary>
+    public ProjectWindowSource WindowOffsetSource { get; init; }
+
+    /// <summary>✎ project-window (етап 2): чинне зміщення вікна, днів.</summary>
+    public int EffectiveWindowOffsetDays { get; init; }
+
+    /// <summary>✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.</summary>
+    public DateTime WindowEndsAtUtc { get; init; }
+}
 
 /// <summary>Перелік проєктів. Право <c>Document.View</c> або <c>Report.ViewRegulatory</c>.</summary>
 /// <remarks>
@@ -745,6 +764,9 @@ public sealed class CreateProjectHandler(
 
                 project.ChangeDocumentAccessMode(accessMode); // AC-35
 
+                // ✎ project-window (етап 2, рішення 24-A): власник — творець.
+                project.AssignOwner(profile.UserId);
+
                 await periods.AddProjectAsync(project, token).ConfigureAwait(false);
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 return project.Id;
@@ -1044,7 +1066,7 @@ public sealed class ActivateProjectHandler(
         // Закритих періодів у чернетки немає; системний Reopen закритого
         // (`YearReopens`) робить лише задача — вона пише аудит.
         var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-            .ConfigureAwait(false)).Grace;
+            .ConfigureAwait(false)).PeriodGrace;
 
         foreach (var (period, target) in periodStates.Plan(allPeriods, now, zone, yearGrace))
         {
@@ -1188,7 +1210,7 @@ public sealed class ArchiveProjectHandler(
         // ⚠ ФВ-1.8: те саме річне вікно, що в задачі станів і в рішенні про
         // запис: у вікні грудень ще `Grace`, і архівація його не закриває повз вікно.
         var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-            .ConfigureAwait(false)).Grace;
+            .ConfigureAwait(false)).PeriodGrace;
 
         foreach (var period in project.Periods)
         {
@@ -1205,7 +1227,7 @@ public sealed class ArchiveProjectHandler(
         // заархівованим, і `PeriodStateJob` (лише активні проєкти) його вже не
         // відкрив би.
         var open = project.Periods
-            .Where(p => p.State is not (Domain.Enums.PeriodState.Closed) || yearGrace.HoldsInGrace(p, now))
+            .Where(p => p.State is not (Domain.Enums.PeriodState.Closed) || (yearGrace is { } held && held.HoldsInGrace(p, now)))
             .Select(p => p.PeriodKeyValue)
             .Order()
             .ToList();
