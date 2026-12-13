@@ -343,6 +343,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 
         Assert.Equal(1, (await RunAsync(f, 202603)).ResultRows);
         Assert.Equal(1, (await RunAsync(f, 202703)).ResultRows);
+        await ApproveAsync(f, 202603); // погоджений місяць видаляється без блокування (рішення 14.12) — але порахований
 
         ProjectPurgeFacts? facts = null;
         await using (var provider = Provider(f.View))
@@ -360,7 +361,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         }
 
         // Факти перед видаленням: лише місяці проєкту A недовідкового потоку (довідковий R1 не рахується).
-        Assert.Equal(new ProjectPurgeStreamCounts(SourceRows: 1, Runs: 1, Results: 1, Issues: 1, Periods: 1, SourceProjectYears: 1), facts!.CalcSubjectStreamData);
+        Assert.Equal(new ProjectPurgeStreamCounts(SourceRows: 1, Runs: 1, Results: 1, Issues: 1, Periods: 1, SourceProjectYears: 1, ApprovedPeriods: 1), facts!.CalcSubjectStreamData);
 
         await using var check = f.Builder.CreateContext();
         Assert.False(await check.Projects.AnyAsync(p => p.Id == f.ProjectA));

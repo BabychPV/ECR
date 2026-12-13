@@ -75,6 +75,13 @@ export function PurgeProjectModal({
   const data = preview.data;
   const incomplete = data?.incomplete ?? null;
   const blocked = data === undefined || data.blocker !== null;
+  // ✎ project-window (§7.8, рішення 14.12): дані потоків розрахунку за місяці проєкту — показуємо, лише коли є що видаляти.
+  const streamData = data?.calcSubjectStreamData ?? null;
+  const streamCodes = data?.calcSubjectStreams ?? [];
+  const streamTotal =
+    streamData === null
+      ? 0
+      : streamData.sourceRows + streamData.runs + streamData.results + streamData.issues + streamData.periods + streamData.sourceProjectYears;
   const ready = !blocked && typed === code && reason.trim().length > 0;
 
   return (
@@ -197,6 +204,30 @@ export function PurgeProjectModal({
               <Text size="sm" fw={500} data-purge-approved-months="">
                 {t('projects.purge.approvedMonths', { months: data.approvedMonths.map((k) => formatPeriodKey(k)).join(', ') })}
               </Text>
+            )}
+            {/* ✎ project-window (§7.8; рішення 14.12): дані потоків розрахунку за місяці цього проєкту видаляються разом із
+                ним; погоджені місяці потоку не блокують, але число видно до підтвердження. */}
+            {streamData !== null && streamTotal > 0 && (
+              <>
+                <Text size="sm" fw={600} data-purge-streams="">
+                  {t('projects.purge.streams', { streams: streamCodes.join(', ') || '—' })}
+                </Text>
+                <Text size="sm" data-purge-stream-data="">
+                  {t('projects.purge.streamData', {
+                    rows: streamData.sourceRows,
+                    runs: streamData.runs,
+                    results: streamData.results,
+                    issues: streamData.issues,
+                    periods: streamData.periods,
+                    years: streamData.sourceProjectYears,
+                  })}
+                </Text>
+                {streamData.approvedPeriods > 0 && (
+                  <Text size="sm" fw={500} data-purge-stream-approved="">
+                    {t('projects.purge.streamApproved', { count: streamData.approvedPeriods })}
+                  </Text>
+                )}
+              </>
             )}
           </>
         )}

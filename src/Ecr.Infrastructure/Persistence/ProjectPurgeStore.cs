@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
+using Ecr.Domain.Entities.Calculations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -225,7 +226,7 @@ public sealed class ProjectPurgeStore(
 
     private async Task<ProjectPurgeStreamCounts> StreamCountsAsync(int projectId, List<(int SubjectId, List<int> Keys)> owned, CancellationToken ct)
     {
-        long rows = 0, runs = 0, results = 0, issues = 0, periods = 0;
+        long rows = 0, runs = 0, results = 0, issues = 0, periods = 0, approved = 0;
         foreach (var (subject, keys) in owned)
         {
             rows += await db.CalcSubjectSourceRows.AsNoTracking().LongCountAsync(r => r.CalcSubjectId == subject && keys.Contains(r.PeriodKey), ct).ConfigureAwait(false);
@@ -234,10 +235,12 @@ public sealed class ProjectPurgeStore(
             results += await db.CalculationResults.AsNoTracking().LongCountAsync(r => r.CalcSubjectId == subject && keys.Contains(r.PeriodKey), ct).ConfigureAwait(false);
             issues += await db.CalcSubjectIssues.AsNoTracking().LongCountAsync(i => i.CalcSubjectId == subject && keys.Contains(i.PeriodKey), ct).ConfigureAwait(false);
             periods += await db.CalcSubjectPeriods.AsNoTracking().LongCountAsync(p => p.CalcSubjectId == subject && keys.Contains(p.PeriodKey), ct).ConfigureAwait(false);
+            approved += await db.CalcSubjectPeriods.AsNoTracking()
+                .LongCountAsync(p => p.CalcSubjectId == subject && keys.Contains(p.PeriodKey) && p.Status == CalcSubjectPeriodStatus.Approved, ct).ConfigureAwait(false);
         }
 
         var years = await db.CalcSubjectSourceProjects.AsNoTracking().CountAsync(x => x.ProjectId == projectId, ct).ConfigureAwait(false);
-        return new ProjectPurgeStreamCounts(rows, runs, results, issues, periods, years);
+        return new ProjectPurgeStreamCounts(rows, runs, results, issues, periods, years, approved);
     }
 
     /// <summary>

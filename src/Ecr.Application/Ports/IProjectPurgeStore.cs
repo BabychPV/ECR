@@ -171,7 +171,12 @@ public sealed record ProjectPurgeCounts(
 /// <param name="Issues">Розбіжності місяців без запуску (<c>calc.CalcSubjectIssue</c>).</param>
 /// <param name="Periods">Стани місяців потоку (<c>calc.CalcSubjectPeriod</c>: погодження, вказівник на запуск).</param>
 /// <param name="SourceProjectYears">Записи «рік → проєкт-джерело документів» на цей проєкт (<c>calc.CalcSubjectSourceProject</c>).</param>
-public sealed record ProjectPurgeStreamCounts(long SourceRows, long Runs, long Results, long Issues, long Periods, int SourceProjectYears);
+/// <param name="ApprovedPeriods">
+/// Скільки з <paramref name="Periods"/> ПОГОДЖЕНІ — видаляються без повернення в роботу (рішення людини 14.12: не блокує,
+/// але людина бачить число до підтвердження).
+/// </param>
+public sealed record ProjectPurgeStreamCounts(
+    long SourceRows, long Runs, long Results, long Issues, long Periods, int SourceProjectYears, long ApprovedPeriods = 0);
 
 /// <summary>Усе, з чого обробник вирішує, чи проєкт можна видалити з даними, і що показати людині.</summary>
 /// <param name="Code">Код проєкту.</param>
