@@ -50,7 +50,7 @@ public sealed class FlertMethodologiesTests
         var flert = FlertCatalogs.ByName(catalog);
 
         Assert.Equal(
-            ["FLERT_INT_SG", "FLERT_INT_FG", "FLERT_INT_FG_N2", "FLERT_CONT_SG", "FLERT_CONT_FG", "FLERT_TOX_SG", "FLERT_TOX_SG_M"],
+            ["FLERT_INT_SG", "FLERT_INT_FG", "FLERT_INT_FG_N2", "FLERT_CONT_SG", "FLERT_CONT_FG", "FLERT_TOX_SG", "FLERT_TOX_FG", "FLERT_TOX_SG_M", "FLERT_TOX_FG_M"],
             flert.Subjects.Select(s => s.Code));
         Assert.All(flert.Subjects, s => Assert.NotEmpty(flert.VersionsOf(s.Code)));
         Assert.All(flert.Versions, v => Assert.Contains(flert.Subjects, s => s.Code == v.Code));
