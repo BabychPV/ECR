@@ -59,6 +59,9 @@ public sealed record ProjectSummary(
 
     /// <summary>✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.</summary>
     public DateTime WindowEndsAtUtc { get; init; }
+
+    /// <summary>✎ project-window (етап 4): правила потоків PI на проєкті (<c>Legacy</c> — як доти, <c>Enforced</c> — суворі).</summary>
+    public StreamEnforcement StreamEnforcement { get; init; }
 }
 
 /// <summary>Перелік проєктів. Право <c>Document.View</c> або <c>Report.ViewRegulatory</c>.</summary>

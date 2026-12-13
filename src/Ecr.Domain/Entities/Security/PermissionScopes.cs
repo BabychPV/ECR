@@ -53,6 +53,7 @@ public static class PermissionScopes
         "Calculation.ManageRequiredInputs",
         "Calculation.ManageSourceBinding", // B80 N1: зв'язки документа-джерела — системне налаштування
         "Calculation.RecalculateApprovedDependents", // B80 N5 (D-554): явний перерахунок і ЗАТВЕРДЖЕНИХ залежних — лише адміністратор
+        "Calculation.ReopenSubjectPeriod", // ✎ project-window (етап 4, §7.6): повернення погодженого місяця потоку — суб'єкт проєкту не належить
         "Project.DeleteWithData", // ✎ 25.11: видалення проєкту з усіма даними — роль з областю не стирає проєкт цілком
         "Document.AdministerAll", // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів — усі проєкти; роль з областю його не дає
         "Report.ViewCampaign",

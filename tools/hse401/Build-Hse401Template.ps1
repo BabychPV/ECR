@@ -242,6 +242,10 @@ if ($Stage -in 'Project', 'All') {
         $projs = Get-HseItems (Invoke-HseOk GET '/api/v1/projects').Json
         $prj = $projs | Where-Object { $_.code -eq 'HSE401_2026' } | Select-Object -First 1
         Write-HseLog "  проєкт HSE401_2026 id $($prj.id)"
+        # ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів); «year grace» політики на нього
+        # не діє. Широке вікно задає явна дія «вікно проєкту» - до активації, тим самим числом днів, що й політика.
+        $null = Invoke-HseOk PUT "/api/v1/projects/$($prj.id)/window" @{ offsetDays = 900; reason = 'HSE401 builder: wide project window' }
+        Write-HseLog '  вікно проєкту: 900 днів'
         $act = Invoke-Hse POST "/api/v1/projects/$($prj.id)/activate"
         Write-HseLog "  активація: HTTP $($act.Status) $(Get-EcrErrorCode $act) $(if ($act.Status -ge 400) { $act.Text })"
     }
