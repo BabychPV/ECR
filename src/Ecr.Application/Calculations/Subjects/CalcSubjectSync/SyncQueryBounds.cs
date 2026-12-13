@@ -354,8 +354,8 @@ public static class SyncQueryBounds
         depth = 0;
         foreach (var t in clause)
         {
-            // ✎ integ-pi-sync-live-load (огляд #1149 MED): CASE … END — вкладений рівень, як дужки: AND/OR усередині не верхні.
-            depth += t.Is("(") || t.IsWord("CASE") ? 1 : t.Is(")") || t.IsWord("END") ? -1 : 0;
+            // CASE в умові відкинуто вище — тут лише дужки.
+            depth += t.Is("(") ? 1 : t.Is(")") ? -1 : 0;
             if (depth == 0 && t.IsWord("OR"))
             {
                 return false;

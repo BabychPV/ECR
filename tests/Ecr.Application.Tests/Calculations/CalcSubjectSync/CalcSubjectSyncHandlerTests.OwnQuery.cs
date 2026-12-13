@@ -352,6 +352,29 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(Sig([Project2026], Subject with { SourceQuery = after }), writes[^1].RangeSignature);
         Assert.NotEqual(Sig([Project2026], Subject with { SourceQuery = before }), writes[^1].RangeSignature);
+
+        // ✎ огляд L злиття (L2): знак — і в ПАРАМЕТРІ читання. Запит цілими інтервалами (WholeQuery) читає зміни зі знаком:
+        // той самий запит — дельта з @Modified = знак; змінений — жодного читання зі знаком.
+        const string wholeAfter = WholeQuery + " AND V > 0";
+        var wholeSame = Create(subject: Subject with { SourceQuery = WholeQuery });
+        wholeSame.Source.Rows = rows;
+        wholeSame.Store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(heads);
+        wholeSame.Store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            Sig([Project2026], Subject with { SourceQuery = WholeQuery }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        var wholeSameWrites = Capture(wholeSame.Store);
+        await wholeSame.Handler.SyncAsync(SubjectId, null, default);
+        Assert.Contains(wholeSame.Source.Calls, c => Equals(c.Parameters["Modified"], mark));
+        Assert.Empty(wholeSameWrites.SelectMany(w => w.Upserts));
+
+        var wholeChanged = Create(subject: Subject with { SourceQuery = wholeAfter });
+        wholeChanged.Source.Rows = rows;
+        wholeChanged.Store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(heads);
+        wholeChanged.Store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            Sig([Project2026], Subject with { SourceQuery = WholeQuery }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        var wholeWrites = Capture(wholeChanged.Store);
+        await wholeChanged.Handler.SyncAsync(SubjectId, null, default);
+        Assert.DoesNotContain(wholeChanged.Source.Calls, c => Equals(c.Parameters["Modified"], mark));
+        Assert.Equal(["E1"], wholeWrites.SelectMany(w => w.Upserts).Select(u => u.RowKey));
     }
 
     /// <summary>Зміна колонки зміни чи перевизначення запиту на сервері — та сама дія: знак попередньої конфігурації не діє.</summary>
