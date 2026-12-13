@@ -49368,6 +49368,13 @@ export interface components {
         ProjectPurgeStreamCounts: {
             /**
              * Format: int64
+             * @description Скільки з Periods ПОГОДЖЕНІ — видаляються без повернення в роботу (рішення людини 14.12: не блокує,
+             *     але людина бачить число до підтвердження).
+             * @default 0
+             */
+            approvedPeriods: number;
+            /**
+             * Format: int64
              * @description Розбіжності місяців без запуску (`calc.CalcSubjectIssue`).
              */
             issues: number;

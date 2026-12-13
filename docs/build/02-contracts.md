@@ -2787,7 +2787,8 @@ Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився 
 `calc.CalcSubjectPeriod`; а також записи `calc.CalcSubjectSourceProject` на проєкт (стара колонка
 `calc.CalcSubject.SourceProjectId`, що на нього вказувала, знімається). Довідкові потоки, місяці інших проєктів і `arc.*`
 не чіпаються. Кількості — у `deletion-preview` і в журналі: `calcSubjectStreamData { sourceRows, runs, results, issues,
-periods, sourceProjectYears }` (`null` — не рахувалось).
+periods, sourceProjectYears, approvedPeriods }` (`null` — не рахувалось); `approvedPeriods` — скільки з `periods` погоджені:
+не блокують (рішення 14.12), діалог видалення показує кількості й окремий рядок про погоджені місяці потоків.
 
 ```csharp
 public interface IProjectPurgeStore
