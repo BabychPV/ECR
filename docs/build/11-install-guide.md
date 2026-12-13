@@ -909,7 +909,7 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`).** Суб'єкти розрахунку факелів читають події факелів старої
 системи через те саме джерело `FLERT` — таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша —
 `Ecr.MethodologyScriptMigration flert-provision … --legacy-db <база>`). Логіну джерела потрібен `SELECT` саме на ці три
-таблиці (лише читання, нічого іншого):
+таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого):
 
 ```sql
 USE [ECR];   -- база старої системи з AF_Flarings*
@@ -917,6 +917,7 @@ CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
