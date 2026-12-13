@@ -1,7 +1,32 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
-import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
+import type { TableStatus } from '@/features/documents/api';
 import type { CalculationIssues } from './api';
+
+/**
+ * ✎ fx-cell-commit-3-requests: що сервер уже прочитав ПІСЛЯ кінця задачі правки (`settle`) — ці ключі стають у кеш з відповіді,
+ * а не перезапитуються.
+ */
+export interface FreshAfterSettle {
+  /** Перелік проблем розрахунку і ключ, під яким його тримає сторінка. */
+  readonly issues?: { readonly key: QueryKey; readonly data: CalculationIssues } | null;
+  /** Стан таблиць документа за період. */
+  readonly tableStatus?: { readonly periodKey: number; readonly data: TableStatus[] } | null;
+}
+
+/** Кладе свіже в кеш, якщо цей ключ саме не читається (старіше читання доїхало б пізніше); повертає, чи покладено. */
+function putFresh(queryClient: QueryClient, key: QueryKey, data: unknown): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey: key, exact: true });
+  if (query?.state.fetchStatus === 'fetching') return false;
+  queryClient.setQueryData(key, data);
+
+  return true;
+}
+
+function sameKey(left: QueryKey, right: QueryKey): boolean {
+  return left.length === right.length && left.every((part, index) => part === right[index]);
+}
 
 /**
  * ✎ DOCUX L1 (BUG-6): смуга «Calculation: rows not included…» не оновлювалась після виправлення комірки — запит
@@ -39,9 +64,21 @@ export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId:
  * Після перерахунку формул документа (сітка, кінець задачі в `calc-status`): усі переліки проблем документа застаріли — і
  * заповненість/помилки таблиць (✎ integ-issues-freshness (в): дерево таблиць оновлюється разом з Issues).
  */
-export function refreshCalcIssues(queryClient: QueryClient, documentId: number): void {
-  void queryClient.invalidateQueries({ predicate: (query) => isCalcIssuesKey(query.queryKey, documentId) });
-  refreshTableStatus(queryClient, documentId);
+export function refreshCalcIssues(queryClient: QueryClient, documentId: number, fresh: FreshAfterSettle = {}): void {
+  const issues = fresh.issues != null && putFresh(queryClient, fresh.issues.key, fresh.issues.data) ? fresh.issues.key : null;
+  void queryClient.invalidateQueries({
+    predicate: (query) => isCalcIssuesKey(query.queryKey, documentId) && (issues === null || !sameKey(query.queryKey, issues)),
+  });
+  const status = fresh.tableStatus != null ? tableStatusKey(documentId, fresh.tableStatus.periodKey) : null;
+  if (status === null || fresh.tableStatus == null || !putFresh(queryClient, status, fresh.tableStatus.data)) {
+    refreshTableStatus(queryClient, documentId);
+    return;
+  }
+  // ✎ fx-cell-commit-3-requests: період екрана — з відповіді `settle`; інші періоди документа застарілі без запиту.
+  void queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey[0] === 'document-tables-status' && query.queryKey[1] === documentId && !sameKey(query.queryKey, status),
+    refetchType: 'none',
+  });
 }
 
 /**
