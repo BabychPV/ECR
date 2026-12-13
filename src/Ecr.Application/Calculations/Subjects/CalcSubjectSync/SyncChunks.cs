@@ -137,6 +137,15 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     public TimeSpan TimeoutCooldown { get; init; }
 
+    /// <summary>
+    /// ✎ огляд #1171 M1: найдовше очікування фактичного завершення скасованого читання (адаптер закрив команду й з'єднання), перш
+    /// ніж джерело отримає новий запит; довше — синк зупиняється без нового запиту. Типово — <see cref="DefaultAbandonLimitSeconds"/>.
+    /// </summary>
+    public TimeSpan AbandonLimit { get; init; } = TimeSpan.FromSeconds(DefaultAbandonLimitSeconds);
+
+    /// <summary>Типова межа очікування покинутого читання — 300 с.</summary>
+    public const int DefaultAbandonLimitSeconds = 300;
+
     /// <summary>Ключ охолодження після тайм-ауту, секунд.</summary>
     public const string TimeoutCooldownSecondsKey = "PiSqlClient:SyncTimeoutCooldownSeconds";
 
@@ -189,6 +198,8 @@ public sealed class CalcSubjectSyncGate
 {
     private readonly ConcurrentDictionary<int, SemaphoreSlim> gates = new();
 
+    private readonly ConcurrentDictionary<int, Task> abandoned = new();
+
     /// <summary>Спільний на процес (задачі синку виконує один процес-виконавець).</summary>
     public static CalcSubjectSyncGate Shared { get; } = new();
 
@@ -200,6 +211,45 @@ public sealed class CalcSubjectSyncGate
         var gate = gates.GetOrAdd(dataSourceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct).ConfigureAwait(false);
         return new Release(gate);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1171 M1: скасоване читання джерела — чекає його фактичного завершення до <paramref name="limit"/>; не завершилось —
+    /// джерело памʼятає його (<see cref="WaitIdleAsync"/>), доки воно не завершиться.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="read">Скасоване читання.</param>
+    /// <param name="limit">Межа очікування.</param>
+    /// <returns>Чи завершилось.</returns>
+    public async Task<bool> AbandonAsync(int dataSourceId, Task read, TimeSpan limit)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (await Task.WhenAny(read, Task.Delay(limit, CancellationToken.None)).ConfigureAwait(false) == read)
+        {
+            return true;
+        }
+
+        abandoned[dataSourceId] = read;
+        _ = read.ContinueWith(
+            t => abandoned.TryRemove(KeyValuePair.Create(dataSourceId, t)), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return false;
+    }
+
+    /// <summary>Чекає завершення покинутого читання джерела до <paramref name="limit"/>; <c>false</c> — воно ще триває.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="limit">Межа очікування.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<bool> WaitIdleAsync(int dataSourceId, TimeSpan limit, CancellationToken ct)
+    {
+        if (!abandoned.TryGetValue(dataSourceId, out var read) || read.IsCompleted)
+        {
+            return true;
+        }
+
+        var done = await Task.WhenAny(read, Task.Delay(limit, ct)).ConfigureAwait(false) == read;
+        ct.ThrowIfCancellationRequested();
+        return done;
     }
 
     private sealed class Release(SemaphoreSlim gate) : IDisposable

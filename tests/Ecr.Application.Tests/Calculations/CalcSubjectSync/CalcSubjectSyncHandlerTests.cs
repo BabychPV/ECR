@@ -589,14 +589,58 @@ public sealed class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
-    /// ✎ integ-pi-sync-live-load (AC-5/AC-7; live b67: повтор травня стартував поверх покинутого запиту — пік 7 запитів на PIFD):
-    /// після тайм-ауту наступне читання джерела — не раніше охолодження від моменту тайм-ауту.
+    /// ✎ integ-pi-sync-live-load (AC-5/AC-7; live b67: повтор травня стартував поверх покинутого запиту — пік 7 запитів на PIFD) +
+    /// огляд #1171 M1/M2: скасоване читання, що ще ЖИВЕ після скасування (довше за охолодження), не перекривається наступним —
+    /// половина стартує лише після його фактичного завершення і не раніше охолодження від тайм-ауту; одночасно — одне читання.
     /// </summary>
-    /// <remarks>Мутація: без охолодження — половина стартує одразу після тайм-ауту. Таймінговий: 20/20 локально.</remarks>
+    /// <remarks>
+    /// Мутації: без очікування завершення покинутого читання — MaxConcurrent 2; без охолодження — gap &lt; 500 мс (читання-сирота
+    /// тут коротше за охолодження не буває, тож охолодження перевіряє окремий рядок нижче). Таймінговий: 20/20 локально.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Після_тайм_ауту_наступне_читання_лише_після_завершення_покинутого_і_охолодження()
+    {
+        var february = new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0));
+        var (handler, _, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(100), TimeSpan.Zero)
+        {
+            TimeoutCooldown = TimeSpan.FromMilliseconds(500),
+        });
+        var started = new List<(SyncInterval Interval, long At)>();
+        long orphanDone = 0;
+        source.BeforeRead = async (_, interval, _) =>
+        {
+            lock (started)
+            {
+                started.Add((interval, System.Diagnostics.Stopwatch.GetTimestamp()));
+            }
+
+            if (interval == february)
+            {
+                await Task.Delay(900, CancellationToken.None); // скасування не чує: живе після тайм-ауту й довше за охолодження
+                Interlocked.Exchange(ref orphanDone, System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+        };
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var month = started.Single(s => s.Interval == february);
+        var half = started.Single(s => s.Interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)));
+        Assert.Equal(1, source.MaxConcurrent);
+        Assert.True(half.At >= Interlocked.Read(ref orphanDone), "half started before the abandoned read completed");
+        var gap = System.Diagnostics.Stopwatch.GetElapsedTime(month.At, half.At);
+        Assert.True(gap >= TimeSpan.FromMilliseconds(500), $"half started {gap.TotalMilliseconds:0} ms after the month (timeout 100 + cooldown 500)");
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: охолодження діє і тоді, коли скасоване читання завершилось одразу (запит AF може жити далі).
+    /// </summary>
+    /// <remarks>Мутація: без охолодження — половина через ~100 мс. Таймінговий: 20/20 локально.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Після_тайм_ауту_наступне_читання_лише_після_охолодження()
     {
+        var february = new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0));
         var (handler, _, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(100), TimeSpan.Zero)
         {
             TimeoutCooldown = TimeSpan.FromMilliseconds(500),
@@ -609,16 +653,70 @@ public sealed class CalcSubjectSyncHandlerTests
                 started.Add((interval, System.Diagnostics.Stopwatch.GetTimestamp()));
             }
 
-            return interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)) ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+            return interval == february ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         };
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var month = started.Single(s => s.Interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)));
+        var month = started.Single(s => s.Interval == february);
         var half = started.Single(s => s.Interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)));
         var gap = System.Diagnostics.Stopwatch.GetElapsedTime(month.At, half.At);
-        Assert.True(gap >= TimeSpan.FromMilliseconds(580), $"half started {gap.TotalMilliseconds:0} ms after the month (timeout 100 + cooldown 500)");
+        Assert.True(gap >= TimeSpan.FromMilliseconds(500), $"half started {gap.TotalMilliseconds:0} ms after the month (timeout 100 + cooldown 500)");
+    }
+
+    /// <summary>
+    /// ✎ огляд #1171 M1: скасоване читання не завершилось за межу очікування — синк зупиняється БЕЗ нового запиту (ні половин, ні
+    /// наступного місяця) з чесним текстом, а наступний синк того ж джерела, поки воно живе, теж не відкриває запиту.
+    /// </summary>
+    /// <remarks>Мутація: черга не памʼятає покинутого читання — другий синк читає січень поверх живого лютого (MaxConcurrent 2).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Покинуте_читання_понад_межу_зупиняє_синк_без_нового_запиту()
+    {
+        var february = new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0));
+        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(100), TimeSpan.Zero)
+        {
+            AbandonLimit = TimeSpan.FromMilliseconds(200),
+        });
+        var release = new TaskCompletionSource();
+        source.BeforeRead = (_, interval, _) => interval == february ? release.Task : Task.CompletedTask; // скасування не чує
+        var writes = Capture(store);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(2, source.Calls.Count); // січень і лютий — більше нічого
+        Assert.Single(writes);
+        Assert.Contains("скасоване читання джерела не завершилось за", error.Message, StringComparison.Ordinal);
+        Assert.Contains("нового запиту не відкрито", error.Message, StringComparison.Ordinal);
+        Assert.Contains("записане раніше лишається; повтор продовжить із 2026-02-01 00:00Z", error.Message, StringComparison.Ordinal);
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+        Assert.Equal(2, source.Calls.Count);
         Assert.Equal(1, source.MaxConcurrent);
+
+        release.SetResult();
+    }
+
+    /// <summary>
+    /// ✎ огляд #1171 L1 (регрес LOW огляду fb14c5c18): задовгий ID джерела порівнюється з нашим у тій самій (обрізаній) формі —
+    /// подія «наша», місяць іде дельтою зі знаком, а не повним читанням без знаку щосинку.
+    /// </summary>
+    /// <remarks>Мутація: порівнювати необрізані ID — місяць читається повним запитом без знаку.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Задовгий_ID_події_вважається_нашим_у_обрізаній_формі()
+    {
+        var (handler, store, source, _) = Create();
+        var longId = new string('X', CalcSubjectSourceRow.MaxEventIdLength + 10);
+        var ours = longId[..CalcSubjectSourceRow.MaxEventIdLength];
+        source.Rows = [[longId, Utc(2026, 3, 1, 0), Utc(2026, 3, 2, 0), 1m]];
+        WithWatermark(store);
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([new CalcSubjectRowHead(ours, ours, Utc(2026, 3, 1, 0), 202603, "x")]);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.All(source.RowCalls, c => Assert.Equal("SELECT * FROM View_A WHERE Modified", c.Fallback));
     }
 
     /// <summary>

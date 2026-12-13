@@ -38,11 +38,8 @@ public sealed partial class CalcSubjectSyncHandler(
 {
     private readonly CalcSubjectSyncOptions settings = options ?? CalcSubjectSyncOptions.Default;
 
-    /// <summary>
-    /// ✎ огляд #1139 LOW: скільки після тайм-ауту шматка ще чекати, доки скасоване читання завершиться (черга джерела тримається
-    /// весь цей час — наступний синк джерела не стартує поверх ще живого запиту); далі читання покидається, його помилку спостережено.
-    /// </summary>
-    private static readonly TimeSpan AbandonGrace = TimeSpan.FromSeconds(30);
+    /// <summary>Черга джерела і покинуті читання (спільна на процес, у тестах — своя).</summary>
+    private CalcSubjectSyncGate Gate => gate ?? CalcSubjectSyncGate.Shared;
 
     /// <summary>
     /// Стеля рядків дельти за інтервал; більше — синк невдалий, водяний знак не рухається. Для ID-звірки — та сама стеля:
@@ -122,7 +119,7 @@ public sealed partial class CalcSubjectSyncHandler(
         }
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
-        using var turn = await (gate ?? CalcSubjectSyncGate.Shared).EnterAsync(subject.DataSourceId, ct).ConfigureAwait(false);
+        using var turn = await Gate.EnterAsync(subject.DataSourceId, ct).ConfigureAwait(false);
         try
         {
             return await SyncCoreAsync(config, userId, ct).ConfigureAwait(false);
@@ -244,6 +241,7 @@ public sealed partial class CalcSubjectSyncHandler(
             var idReads = new List<IntervalIds>();
             foreach (var (interval, _) in ProjectIntervals(config.Projects))
             {
+                await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
                 var all = await table
                     .ReadTableAsync(subject.DataSourceId, queryKey, idQuery ?? fullQuery, QueryParameters(interval.FromUtc, interval.ToUtc, NoWatermark), MaxDeltaRows, ct)
                     .ConfigureAwait(false);
@@ -302,7 +300,8 @@ public sealed partial class CalcSubjectSyncHandler(
 
                     // ✎ огляд fb14c5c18 LOW: ID у тій самій формі, що в нас (обрізаний до довжини колонки), — інакше задовгий ID
                     // ніколи не «наш».
-                    monthIds.Add((chunk, [.. chunkIds.Select(id => Trim(id, CalcSubjectSourceRow.MaxEventIdLength))], part.Truncated));
+                    var ownIds = chunkIds.Select(id => Trim(id, CalcSubjectSourceRow.MaxEventIdLength)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    monthIds.Add((chunk, ownIds, part.Truncated));
 
                     // ✎ огляд #1139 HIGH: подія, якої в нас ще немає (її ID є в цьому місяці), читається без водяного знаку — хоч
                     // би яким старим був її час зміни. ✎ огляд fb14c5c18 MED: «наша» — подія з нашим рядком САМЕ в цьому місяці.
@@ -310,14 +309,14 @@ public sealed partial class CalcSubjectSyncHandler(
                     // фільтром («нова подія або змінена не раніше знаку»), без другого запиту до джерела.
                     var here = heads.Where(h => chunk.Contains(h.SourceTime)).ToList();
                     var hereEvents = here.Select(h => h.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    newOnly = useModified && (idQuery is null || chunkIds.Any(id => !hereEvents.Contains(id)));
+                    newOnly = useModified && (idQuery is null || ownIds.Any(id => !hereEvents.Contains(id)));
 
                     // ✎ огляд fb14c5c18 MED: наш рядок, чия подія вже НЕ в цьому місяці, — кандидат на переїзд: видаляється з
                     // останнім місяцем, лише якщо подію прочитано в іншому місяці (зникла звідусіль — справа звірки з її
                     // запобіжниками); обрізаний перелік ID місяця — нічого не видаляє.
                     if (!part.Truncated)
                     {
-                        movedCandidates.AddRange(here.Where(h => !chunkIds.Contains(h.EventId)));
+                        movedCandidates.AddRange(here.Where(h => !ownIds.Contains(h.EventId)));
                     }
 
                     if (idQuery is null)
@@ -334,6 +333,11 @@ public sealed partial class CalcSubjectSyncHandler(
                 }
                 else
                 {
+                    if (useModified || !fullReads.ContainsKey(chunk))
+                    {
+                        await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
+                    }
+
                     result = !useModified && fullReads.Remove(chunk, out var cached)
                         ? cached
                         : await table
@@ -541,7 +545,7 @@ public sealed partial class CalcSubjectSyncHandler(
 
             return total!;
         }
-        catch (SourceReadTimeoutException) when (!ct.IsCancellationRequested)
+        catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested)
         {
             // Власний виняток продукту (SafeErrorText показує його текст): лише код потоку, межі місяця і чесний стан записаного.
             var kept = saved.Written ? "записане раніше лишається" : "нічого не записано";
@@ -552,8 +556,8 @@ public sealed partial class CalcSubjectSyncHandler(
                 ErrorCodes.SourceUnavailable,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Потік {subject.Code}: місяць {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с навіть частинами — {kept}; {next}."),
-                new Dictionary<string, object?> { ["code"] = subject.Code });
+                    $"Потік {subject.Code}: місяць {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с{(IsAbandoned(error) ? $", а скасоване читання джерела не завершилось за {settings.AbandonLimit.TotalSeconds:0} с — нового запиту не відкрито" : " навіть частинами")} — {kept}; {next}."),
+                new Dictionary<string, object?> { ["code"] = subject.Code, [AbandonedKey] = IsAbandoned(error) });
         }
     }
 
@@ -566,7 +570,7 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             return await ReadChunkOnceAsync(table, subject, queryKey, query, part, modified, ct).ConfigureAwait(false);
         }
-        catch (SourceReadTimeoutException) when (!ct.IsCancellationRequested)
+        catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested && !IsAbandoned(error))
         {
             var middle = Middle(part);
             if (--budget.Left <= 0 || depth >= MaxSplitDepth || middle is null)
@@ -625,7 +629,7 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>Одна спроба читання під тайм-аутом шматка.</summary>
     /// <remarks>
     /// ✎ integ-pi-sync-live-load: після тайм-ауту токен скасовується (адаптер скасовує команду ODBC і під час читання рядків), синк
-    /// чекає завершення покинутого читання (до <see cref="AbandonGrace"/>) і витримує охолодження
+    /// чекає ФАКТИЧНОГО завершення покинутого читання (до <see cref="CalcSubjectSyncOptions.AbandonLimit"/>, далі — відмова без нового запиту) і витримує охолодження
     /// (<see cref="CalcSubjectSyncOptions.TimeoutCooldown"/>) — лише потім наступне читання цього джерела. Тайм-аут команди
     /// самого адаптера (нижчий за тайм-аут шматка) — той самий тайм-аут шматка (огляд #1149 LOW).
     /// </remarks>
@@ -633,6 +637,7 @@ public sealed partial class CalcSubjectSyncHandler(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval chunk, DateTime? modified,
         CancellationToken ct)
     {
+        await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(settings.ChunkTimeout);
         var token = timeout.Token;
@@ -655,12 +660,18 @@ public sealed partial class CalcSubjectSyncHandler(
             var timedOut = System.Diagnostics.Stopwatch.GetTimestamp();
             await timeout.CancelAsync().ConfigureAwait(false);
 
-            // ✎ огляд #1139 LOW: черга джерела тримається, доки скасоване читання не завершиться (до AbandonGrace), а помилку
-            // покинутого читання спостережено — не «необроблений виняток задачі».
-            await Task.WhenAny(read, Task.Delay(AbandonGrace, CancellationToken.None)).ConfigureAwait(false);
+            // ✎ огляд #1171 M1: наступне читання джерела — лише після ФАКТИЧНОГО завершення скасованого (адаптер закрив команду й
+            // з'єднання), а не за часом: інакше новий запит на новому з'єднанні накладається на ще живий. Не завершилось за
+            // AbandonLimit — синк зупиняється без нового запиту, а черга джерела памʼятає покинуте читання (EnsureSourceIdleAsync),
+            // доки воно не завершиться. Помилку покинутого читання спостережено — не «необроблений виняток задачі».
             _ = read.ContinueWith(
                 static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+            if (!await Gate.AbandonAsync(subject.DataSourceId, read, settings.AbandonLimit).ConfigureAwait(false))
+            {
+                throw Abandoned(subject);
+            }
+
             await CoolDownAsync(timedOut, ct).ConfigureAwait(false);
 
             throw new SourceReadTimeoutException(
@@ -669,6 +680,32 @@ public sealed partial class CalcSubjectSyncHandler(
                     CultureInfo.InvariantCulture,
                     $"Потік {subject.Code}: шматок {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с."),
                 new Dictionary<string, object?> { ["code"] = subject.Code });
+        }
+    }
+
+    /// <summary>Ключ деталей: тайм-аут, після якого скасоване читання не завершилось (не ділиться, не повторюється).</summary>
+    private const string AbandonedKey = "abandonedRead";
+
+    private static bool IsAbandoned(SourceReadTimeoutException error)
+        => error.Details is { } d && d.TryGetValue(AbandonedKey, out var v) && v is true;
+
+    private SourceReadTimeoutException Abandoned(CalcSubjectInfo subject)
+        => new(
+            ErrorCodes.SourceUnavailable,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Потік {subject.Code}: скасоване читання джерела {subject.DataSourceCode} не завершилось за {settings.AbandonLimit.TotalSeconds:0} с — нового запиту не відкрито."),
+            new Dictionary<string, object?> { ["code"] = subject.Code, [AbandonedKey] = true });
+
+    /// <summary>
+    /// ✎ огляд #1171 M1: перед кожним читанням джерела — жодного покинутого (скасованого, але ще не завершеного) читання цього
+    /// джерела в процесі; чекає його до <see cref="CalcSubjectSyncOptions.AbandonLimit"/>, далі — відмова без нового запиту.
+    /// </summary>
+    private async Task EnsureSourceIdleAsync(CalcSubjectInfo subject, CancellationToken ct)
+    {
+        if (!await Gate.WaitIdleAsync(subject.DataSourceId, settings.AbandonLimit, ct).ConfigureAwait(false))
+        {
+            throw Abandoned(subject);
         }
     }
 
