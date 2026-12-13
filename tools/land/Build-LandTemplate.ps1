@@ -83,6 +83,9 @@
 .PARAMETER ScriptDir          Тексти методологій ECR Script + маніфест паритету parity-verified.json (за замовчуванням
                               docs/delivery/reference-data/land-template/script). ✎ integ-ms-builders-script: пакет AF
                               (af-land-package.json) збирач більше не імпортує - тексти з нього отримано конвертером з паритетом.
+.PARAMETER ScriptLiveDir      ✎ integ-ms-builders-script-2: тексти 34 методологій C08..C12 (побайтно = live EcrLandUi) + маніфест і
+                              звіт паритету (за замовчуванням docs/delivery/reference-data/land-template/script-live). Імпортуються
+                              тим самим пакетом v2, що й -ScriptDir; публікація - другою особою, прив'язки - з моделі (tb.calc).
 .PARAMETER AccountsFile       Файл «користувач<TAB>пароль<TAB>роль» (створюється/доповнюється; поза репозиторієм).
                               Без параметра - `<корінь репозиторію>\.sync-local\land-accounts.local.txt` (каталог у .gitignore).
 .PARAMETER BootstrapPassword  Пароль bootstrap, якщо його ще немає в -AccountsFile (SecureString).
@@ -171,6 +174,8 @@ $modelFile = $ModelPath
 if (-not $modelFile) { $modelFile = Join-Path $repo 'docs\delivery\reference-data\land-template\land-template.model.json' }
 $LandScriptDir = $ScriptDir
 if (-not $LandScriptDir) { $LandScriptDir = Join-Path $repo 'docs\delivery\reference-data\land-template\script' }
+$LandScriptLiveDir = $ScriptLiveDir
+if (-not $LandScriptLiveDir) { $LandScriptLiveDir = Join-Path $repo 'docs\delivery\reference-data\land-template\script-live' }
 . (Join-Path $here 'EcrApi.ps1')
 . (Join-Path $here 'Land-CfRules.ps1')
 . (Join-Path $here 'Land-RowCellDefaults.ps1')
@@ -1710,11 +1715,15 @@ function Stage-Methodologies {
         ECW_C07_16 = @{ case = 'SUMMER'; tol = '0.000000001'; inp = @{ CalculationMonth = 6; Land_Measure_DurationStorPurWater = 30 }
             exp = @{ ECW_EC_gsec_2704 = 0.006633515625; ECW_EC_tons_2704 = 0.0171940725; ECW_EC_gsec_2902 = 0.0413087109375; ECW_EC_tons_2902 = 0.10707217875 } }
     }
-    if (-not $mid['ECW_C05_01']) {
-        if (-not $docId) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }
-        $items = Read-LandScriptManifest -Dir $LandScriptDir
+    # ✎ integ-ms-builders-script-2: + 34 методології C08..C12 з $LandScriptLiveDir (тексти = live, паритет - script-live/parity-report.json);
+    # імпортуються лише відсутні на стенді коди (повтор - 0 змін).
+    $liveItems = @(Read-LandScriptManifest -Dir $LandScriptLiveDir)
+    $LiveCodes = @($liveItems | ForEach-Object { $_.Code })
+    $items = @(@(Read-LandScriptManifest -Dir $LandScriptDir) + $liveItems | Where-Object { -not $mid[$_.Code] })
+    if ($items.Count -gt 0) {
+        if (-not $docId -and @($items | Where-Object { $Tests.ContainsKey($_.Code) }).Count -gt 0) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }
         $pkgTests = @{}
-        foreach ($name in @($Tests.Keys)) {
+        foreach ($name in @($Tests.Keys | Where-Object { $items.Code -contains $_ })) {
             $te = $Tests[$name]
             $args_ = @()
             foreach ($a in $te.inp.Keys) {
@@ -1792,6 +1801,23 @@ function Stage-Methodologies {
             Log "    прив'язки $name вимкнено (методологія лишилась чернеткою)"
         }
     }
+    # ✎ integ-ms-builders-script-2: C08..C12 (script-live) - публікація вимагає активної прив'язки виходу (script.noBoundOutput):
+    # прив'язки чернеток вмикаються, чернетки публікуються другою особою, далі повторний прохід вимикає прив'язки невдалих.
+    $liveDrafts = @($LiveCodes | Where-Object { $mid[$_] -and [string](Items (Api GET "/api/v1/methodologies/$($mid[$_])/versions").Json | Sort-Object id -Descending | Select-Object -First 1).status -ne 'Published' })
+    if ($liveDrafts.Count -gt 0) {
+        Bind-ResultColumns $mid -ActivateDrafts
+        LoginAs 'land-reviewer'
+        $okN = 0
+        foreach ($name in $liveDrafts) {
+            $m = $mid[$name]
+            $vid = [int]((Items (Api GET "/api/v1/methodologies/$m/versions").Json | Sort-Object id -Descending | Select-Object -First 1).id)
+            $p = Invoke-Ecr -Method POST -Path "/api/v1/methodologies/$m/versions/$vid/publish" -Body @{ changeReason = 'Land UI base: ECR Script = live EcrLandUi text (script-live, parity-report.json)'; effectiveFrom = '2024-01-01' }
+            if ($p.Status -eq 200 -or $p.Status -eq 204) { $okN++ }
+            else { $tx = [string]$p.Text; Log ("  ! {0}: публікація HTTP {1} {2}" -f $name, $p.Status, $tx.Substring(0, [Math]::Min(1200, $tx.Length))) }
+        }
+        LoginAs $BuildUser
+        Log ("  script-live: опубліковано {0} з {1}" -f $okN, $liveDrafts.Count)
+    }
     Bind-ResultColumns $mid
     if ($script:YearMonthsPlan) { Bind-CarryOverMonthBindings ([int]$S.VersionId) }
 }
@@ -1830,7 +1856,7 @@ WHERE sd.TemplateVersionId = @vid AND t.IsDeleted = 0 AND b.IsActive = 1 AND c.I
 # до колонок результатів ECW_EC_* таблиць аркушів 6, 9-11 (колонки створює Structure зі land-template.model.json, tb.calc).
 # Методології, яких на сервері немає, пропускаються; виходу, якого немає у версії методології, ні. Прив'язка активна лише
 # якщо остання версія опублікована: активна прив'язка до чернетки валить перерахунки документа (див. цикл вище).
-function Bind-ResultColumns($mid) {
+function Bind-ResultColumns($mid, [switch]$ActivateDrafts) {
     $bound = 0; $off = 0; $noMeth = @{}; $noOut = 0; $noCol = 0; $same = 0
     $vinfo = @{}
     foreach ($sh in @($Mdl.sheets)) {
@@ -1849,7 +1875,7 @@ function Bind-ResultColumns($mid) {
                     # B5: наявні прив'язки - одним GET; PUT лише відсутніх/змінених (8 тис. місячних прив'язок YearMonths, повтор - 0 PUT)
                     $have = @{}
                     foreach ($b in @(Items (Api GET "/api/v1/methodologies/$m/bindings").Json)) { $have["$([int]$b.columnDefId)|$([string]$b.outputCode)"] = $b }
-                    $vinfo[$name] = @{ active = ([string]$v.status -eq 'Published'); codes = $codes; have = $have }
+                    $vinfo[$name] = @{ active = ($ActivateDrafts -or [string]$v.status -eq 'Published'); codes = $codes; have = $have }
                 }
                 $vi = $vinfo[$name]
                 foreach ($o in @($tb.calc.outputs)) {
