@@ -428,10 +428,12 @@ function Step-Account {
     New-Item -ItemType Directory -Force $W.Sec | Out-Null
     $u = "f13-$h9-sa"; $pw = New-RandomPw; $h = New-PwHash $pw
     $q = "SET XACT_ABORT ON; BEGIN TRAN; IF NOT EXISTS (SELECT 1 FROM sec.[User] WHERE UserName=N'$u') INSERT sec.[User] (UserName,DisplayName,Provider,PasswordHash,SecurityStamp,FailedAttempts,MustChangePassword,IsBootstrapAdmin,IsActive,CreatedAt) VALUES (N'$u',N'deploy temporary (disabled at the end)',1,N'$h',CONVERT(nvarchar(64),NEWID()),0,0,0,1,SYSUTCDATETIME()); ELSE UPDATE sec.[User] SET PasswordHash=N'$h',IsActive=1,FailedAttempts=0,LockedUntil=NULL,MustChangePassword=0 WHERE UserName=N'$u'; DECLARE @u int=(SELECT Id FROM sec.[User] WHERE UserName=N'$u'); INSERT sec.RoleAssignment (RoleId,UserId) SELECT r.Id,@u FROM sec.Role r WHERE r.Code=N'SystemAdministrator' AND NOT EXISTS (SELECT 1 FROM sec.RoleAssignment x WHERE x.RoleId=r.Id AND x.UserId=@u); COMMIT; SELECT @u;"
+    $script:accountDone = $true   # re-review R2: set before the commit; the catch also asks the database (R1)
     $id = Sql $q | Select-Object -Last 1
     $keep = @(if (Test-Path (CredPath)) { Get-Content (CredPath) | Where-Object { $_ -notlike "$u`t*" } })
     [IO.File]::WriteAllText((CredPath), ((($keep + "$u`t$pw") -join "`r`n") + "`r`n")); & icacls (CredPath) /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null
-    $script:accountDone = $true; $pw = $null; $h = $null; Log "account $u id $id (password in $(CredPath), ACL-restricted, never printed)"
+    if ($LASTEXITCODE) { throw "icacls on the credential file rc $LASTEXITCODE - the account is disabled by the failure handler" }
+    $pw = $null; $h = $null; Log "account $u id $id (password in $(CredPath), ACL-restricted, never printed)"
 }
 function Step-Verify {
     if ($DryRun) { Log "verify: would check health, web, anonymous 401s, authenticated key GETs, issues/submission-target timings, [ERR] since start"; return }
@@ -489,6 +491,12 @@ function Step-Sweep {
     $act = Sql "SELECT CONCAT('queued=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Queued'),' running=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Running'),' failed since start=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Failed' AND CreatedAt >= '$s'))" | Select-Object -First 1
     Log "sweep: calcSubject runs $q, document recalcs $r, SG changed-after-approval (periods|issues) $sg, queue $act"
     if ($q -gt 10 -or $r -gt 10) { Log "sweep: RED FLAG mass recalc ($q calcSubject runs, $r document recalcs) - report to the coordinator (no rollback by itself)" }
+}
+# re-review R1: whether the temporary account is active is asked from the database, not from an in-process flag,
+# so a resumed run (-From Verify/Post/LiveSha/Sweep) that fails also disables it
+function Test-TempAccountActive {
+    $n = Sql "SET NOCOUNT ON; SELECT COUNT(*) FROM sec.[User] WHERE IsActive=1 AND UserName=N'f13-$h9-sa'" | Select-Object -Last 1
+    [int]([string]$n).Trim() -gt 0
 }
 function Step-Finish {
     if ($DryRun) { Log 'finish: would disable temporary accounts and remove the credential file'; return }
@@ -566,13 +574,13 @@ try {
         $sec = [int]((Get-Date) - $t).TotalSeconds; Log "<- $s PASS ${sec}s"
         if (-not $DryRun) { Add-Content "$($W.Out)\state.tsv" "$s`tPASS`t$sec`t$((Get-Date).ToString('s'))" -Encoding UTF8 }
     }
-    if (-not $DryRun -and $script:accountDone -and -not $script:finishDone) { Log "WARN: temporary account f13-$h9-sa stays active until -From Finish (this run ended at $To)" }
+    if (-not $DryRun -and -not $script:finishDone -and $(try { Test-TempAccountActive } catch { $false })) { Log "WARN: temporary account f13-$h9-sa stays active until -From Finish (this run ended at $To)" }
     Log "deploy $From..$To OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0
 } catch {
     $msg = $_.Exception.Message
     try { Log "FAILED: $msg @$($_.InvocationInfo.ScriptLineNumber)" } catch { Write-Host "FAILED: $msg" }
     if (-not $DryRun -and $script:downAt) { try { Log "live is DOWN since $($script:downAt.ToString('HH:mm:ss')). Fix and rerun with -From <step>, or go back: Deploy-Live.ps1 -Rollback -Sha $h9 (also for an unfinished deploy: previous app $($script:cur.App) + its worker; refused if a migration was committed). A database restore = only by the human's separate word." } catch { } }
     # review M2: a failure after Account never leaves the temporary SystemAdministrator account active
-    if (-not $DryRun -and $script:accountDone -and -not $script:finishDone) { try { Log 'failure after Account: running Finish (disable temporary accounts, remove the credential file)'; Step-Finish } catch { try { Log "FINISH FAILED TOO: $($_.Exception.Message) - disable f13-$h9-sa by hand" } catch { } } }
+    if (-not $DryRun -and -not $script:finishDone -and ($script:accountDone -or $(try { $W -and (Test-TempAccountActive) } catch { $false }))) { try { Log 'temporary account active: running Finish (disable temporary accounts, remove the credential file)'; Step-Finish } catch { try { Log "FINISH FAILED TOO: $($_.Exception.Message) - disable f13-$h9-sa by hand" } catch { } } }
     exit 1
 }

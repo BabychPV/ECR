@@ -164,10 +164,14 @@ public sealed class DeployLiveScriptTests
         const string sha = "1fb9a1589d82b1753d0f98b14f22994548703f16";
         var output = RunLib($$"""
             foreach ($x in @(@('Migrate'), @('Stop', 'WorkerStop'), @('Backup', 'Stop'), @('Account', 'Verify'), @('Guard', 'Publish'))) { "NEED $($x -join '+') $(Test-DeployNeedsBackupProof $x)" }
-            $ok = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA' }
-            foreach ($c in @(@($null, $true, 'AA', 'none'), @($ok, $true, 'AA', 'good'), @($ok, $false, 'AA', 'gone'), @($ok, $true, 'BB', 'changed'))) {
-              try { Assert-DeployBackupRecord $c[0] '{{sha}}' $c[1] $c[2]; "REC $($c[3]) OK" } catch { "REC $($c[3]) NO" } }
-            try { Assert-DeployBackupRecord $ok '09d88b4edc2ea90dcec536a2e2bfbf345cd46978' $true 'AA'; 'REC othersha OK' } catch { 'REC othersha NO' }
+            $now = [datetime]'2026-12-13T21:00:00'
+            $ok = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA'; at = '2026-12-13T16:30:00' }
+            $old = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA'; at = '2026-12-12T23:00:00' }
+            $future = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA'; at = '2026-12-14T09:00:00' }
+            $noat = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA' }
+            foreach ($c in @(@($null, $true, 'AA', 'none'), @($ok, $true, 'AA', 'good'), @($ok, $false, 'AA', 'gone'), @($ok, $true, 'BB', 'changed'), @($old, $true, 'AA', 'old'), @($future, $true, 'AA', 'future'), @($noat, $true, 'AA', 'noat'))) {
+              try { Assert-DeployBackupRecord $c[0] '{{sha}}' $c[1] $c[2] $now 6; "REC $($c[3]) OK" } catch { "REC $($c[3]) NO" } }
+            try { Assert-DeployBackupRecord $ok '09d88b4edc2ea90dcec536a2e2bfbf345cd46978' $true 'AA' $now 6; 'REC othersha OK' } catch { 'REC othersha NO' }
             """);
         Assert.Contains("NEED Migrate True", output, StringComparison.Ordinal);
         Assert.Contains("NEED Stop+WorkerStop True", output, StringComparison.Ordinal);
@@ -175,7 +179,7 @@ public sealed class DeployLiveScriptTests
         Assert.Contains("NEED Account+Verify False", output, StringComparison.Ordinal);
         Assert.Contains("NEED Guard+Publish False", output, StringComparison.Ordinal);
         Assert.Contains("REC good OK", output, StringComparison.Ordinal);
-        foreach (var bad in new[] { "none", "gone", "changed", "othersha" })
+        foreach (var bad in new[] { "none", "gone", "changed", "othersha", "old", "future", "noat" })
         {
             Assert.Contains($"REC {bad} NO", output, StringComparison.Ordinal);
         }
@@ -236,6 +240,9 @@ public sealed class DeployLiveScriptTests
               "CALL $(if ($f) { $f.Name } else { '<main>' }):$($c.GetCommandName())" }
             foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
               if ($f.Name -in 'Invoke-Rollback', 'Assert-StepTime') { "BODY $($f.Name) " + ($f.Body.Extent.Text -replace '\s+', ' ') } }
+            foreach ($k in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CatchClauseAst] }, $true)) {
+              $f = $k.Parent; while ($f -and -not ($f -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $f = $f.Parent }
+              if (-not $f) { foreach ($c in $k.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) { "CATCHCALL $($c.GetCommandName())" } } }
             """);
         foreach (var pair in new[]
                  {
@@ -249,6 +256,9 @@ public sealed class DeployLiveScriptTests
             Assert.Contains("CALL " + pair, output, StringComparison.Ordinal);
         }
 
+        // Повторний огляд R1/R3: збій у будь-якому кроці (і в продовженому прогоні) питає базу про тимчасовий акаунт і вимикає його.
+        Assert.Contains("CATCHCALL Step-Finish", output, StringComparison.Ordinal);
+        Assert.Contains("CATCHCALL Test-TempAccountActive", output, StringComparison.Ordinal);
         Assert.Contains("if (-not $rb.Allowed) { throw $rb.Reason }", output, StringComparison.Ordinal);
         Assert.Contains("if ($Step -in @('Backup', 'Stop')) { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits", output, StringComparison.Ordinal);
     }

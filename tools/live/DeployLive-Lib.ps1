@@ -140,11 +140,15 @@ function Test-DeployNeedsBackupProof([string[]]$Steps) {
     @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
 }
 
-function Assert-DeployBackupRecord($Record, [string]$Sha, [bool]$FileExists, [string]$ActualSha256) {
+function Assert-DeployBackupRecord($Record, [string]$Sha, [bool]$FileExists, [string]$ActualSha256, [datetime]$Now = (Get-Date), [int]$MaxAgeHours = 6) {
     if (-not $Record) { throw 'REFUSED: no verified backup of this deploy (backup.json) - run from -From Backup (or earlier); never migrate without a backup' }
     if ([string]$Record.sha -ne $Sha) { throw "REFUSED: backup.json belongs to $($Record.sha), not $Sha" }
     if (-not $FileExists) { throw "REFUSED: backup file $($Record.file) is gone" }
     if ([string]$Record.sha256 -ne $ActualSha256) { throw "REFUSED: backup file $($Record.file) changed since the Backup step (sha256 differs)" }
+    # re-review R4: yesterday's backup of the same SHA does not cover today's data
+    $at = [datetime]::MinValue
+    if (-not [datetime]::TryParse([string]$Record.at, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { throw "REFUSED: backup.json has no valid time ('$($Record.at)')" }
+    if (($Now - $at).TotalHours -gt $MaxAgeHours -or $at -gt $Now.AddMinutes(5)) { throw "REFUSED: backup $($Record.file) from $($at.ToString('s')) is older than $MaxAgeHours h (or in the future) - run from -From Backup" }
 }
 
 # Migration script vs plan (review M3): after a half-applied run the pending list shrinks; the idempotent script made
