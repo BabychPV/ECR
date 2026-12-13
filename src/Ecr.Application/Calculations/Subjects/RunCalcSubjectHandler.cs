@@ -36,6 +36,12 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>Ключ: період погоджено.</summary>
     public const string PeriodApprovedKey = "err.ECR-CALC-0409.calcSubjectPeriodApproved";
 
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5): ключ — місяць без проєкту-власника (або власник — чернетка) під новими правилами
+    /// потоків: не рахується й не погоджується.
+    /// </summary>
+    public const string PeriodWithoutProjectKey = "err.ECR-CALC-0409.calcSubjectPeriodWithoutProject";
+
     /// <summary>✎ calc-pi-2b (AC-L): ключ — довідковий потік не рахується.</summary>
     public const string ReferenceKey = "err.ECR-CALC-0409.calcSubjectReference";
 
@@ -89,6 +95,13 @@ public sealed class RunCalcSubjectHandler(
         }
 
         await EnsureOpenAsync(subject, periodKey, ct).ConfigureAwait(false);
+
+        // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків не рахується — ні кнопкою, ні
+        // задачею, що вже стояла в черзі, коли власник зник. До створення прогону: в історії відмова прогоном не лишається.
+        if ((await store.PeriodsWithoutProjectAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).Contains(periodKey))
+        {
+            throw WithoutProject(subject, periodKey);
+        }
 
         // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
         // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.
@@ -260,6 +273,20 @@ public sealed class RunCalcSubjectHandler(
             ErrorCodes.MethodologyConflict,
             PeriodApprovedKey,
             $"Період {periodKey} розрахунку {subject.Code} погоджено: результати незмінні.",
+            subject.Code,
+            periodKey);
+    }
+
+    /// <summary>✎ project-window (етап 4d, §7.5): відмова «місяць без проєкту» — прогін і погодження.</summary>
+    /// <param name="subject">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    public static BusinessRuleException WithoutProject(CalcSubjectInfo subject, int periodKey)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        return Rule(
+            ErrorCodes.MethodologyConflict,
+            PeriodWithoutProjectKey,
+            $"Місяць {periodKey} розрахунку {subject.Code} не належить жодному активному проєкту: рядки збережено, але вони не рахуються й не погоджуються.",
             subject.Code,
             periodKey);
     }

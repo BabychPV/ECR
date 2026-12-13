@@ -211,6 +211,10 @@ public sealed class CalcSubjectStreamService(
         IReadOnlyList<CalcSubjectPermitCount> permits = viewData is null ? [] : await viewData.PermitCountsAsync(id, ct).ConfigureAwait(false);
         var view = viewData is null ? null : await viewData.ExistingViewAsync(id, ct).ConfigureAwait(false);
 
+        // ✎ project-window (етап 4d, §7.5): лічильники вікна проєкту — лише коли хоч одна прив'язка під новими правилами
+        // (StreamEnforcement = 1); без таких кроків у відповіді немає, як доти.
+        var window = links.Any(l => l.Enforced) ? await WindowStepsAsync(id, config, links, ct).ConfigureAwait(false) : [];
+
         var perProject = links.ToDictionary(l => l.ProjectId, _ => 0);
         var outside = 0;
         foreach (var row in rows)
@@ -238,6 +242,7 @@ public sealed class CalcSubjectStreamService(
                 new CalcSubjectPipelineStepDto("deletesSkipped", state?.SkippedDeletes ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("slotsDropped", state?.DroppedSlots ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("approvedConflicts", state?.ApprovedConflicts ?? 0, null, null),
+                .. window,
                 new CalcSubjectPipelineStepDto("openPeriods", counts.OpenPeriods, null, null),
                 new CalcSubjectPipelineStepDto("calculatedPeriods", counts.CalculatedPeriods, null, null),
                 new CalcSubjectPipelineStepDto("approvedPeriods", counts.ApprovedPeriods, null, null),
@@ -250,6 +255,30 @@ public sealed class CalcSubjectStreamService(
                 }),
                 new CalcSubjectPipelineStepDto("reportView", view is null ? 0 : 1, view, view is null ? "rpt view not generated" : null),
             ]);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5): кроки стану потоку під вікном проєкту — <c>withoutProject</c> (рядків у місяцях
+    /// без проєкту: не рахуються й не йдуть у звіти; довідковий потік — 0, його рядки у звітах завжди), <c>frozenPeriods</c>
+    /// (місяців зі збереженими рядками, заморожених погодженням, закритим вікном чи архівом проєкту) і
+    /// <c>deferredChanges</c> (відкритих розбіжностей заморожених місяців — застосуються після розмороження).
+    /// </summary>
+    private async Task<IReadOnlyList<CalcSubjectPipelineStepDto>> WindowStepsAsync(
+        int id, CalcSubjectStreamDto config, IReadOnlyList<CalcSubjectProjectLink> links, CancellationToken ct)
+    {
+        var heads = await syncStore.ListRowHeadsAsync(id, ct).ConfigureAwait(false);
+        var approved = await syncStore.ApprovedPeriodsAsync(id, ct).ConfigureAwait(false);
+        var frozen = StreamFreeze.Of(links, clock.UtcNow).With(approved);
+        var reference = config.MethodologyId is null && config.RowMethodologies.All(r => r.MethodologyId is null);
+        var months = heads.Select(h => h.PeriodKey).Distinct().ToList();
+        var orphan = reference ? [] : months.Where(m => StreamOwner.WithoutProject(m, links)).ToHashSet();
+        return
+        [
+            new CalcSubjectPipelineStepDto("withoutProject", heads.Count(h => orphan.Contains(h.PeriodKey)), null, null),
+            new CalcSubjectPipelineStepDto("frozenPeriods", months.Count(frozen.Contains), null, null),
+            new CalcSubjectPipelineStepDto(
+                "deferredChanges", await syncStore.OpenStreamIssueCountAsync(id, ct).ConfigureAwait(false), null, null),
+        ];
     }
 
     /// <summary>Перші рядки вʼюхи джерела за вікно часу (типово — останні <see cref="PreviewDays"/> днів).</summary>
@@ -726,7 +755,7 @@ public sealed record CalcSubjectSyncStateDto(
 public sealed record CalcSubjectPipelineDto(int SubjectId, IReadOnlyList<CalcSubjectPipelineStepDto> Steps);
 
 /// <summary>Крок ланцюга.</summary>
-/// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; <c>null</c> — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).</param>
+/// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; <c>null</c> — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).</param>
 /// <param name="Count">Кількість.</param>
 /// <param name="Label">Підпис (код проєкту, стан джерела).</param>
 /// <param name="Message">Повідомлення.</param>

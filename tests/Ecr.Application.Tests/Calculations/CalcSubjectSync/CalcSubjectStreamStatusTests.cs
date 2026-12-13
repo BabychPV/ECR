@@ -126,6 +126,72 @@ public sealed class CalcSubjectStreamStatusTests
         Assert.False((await service.SyncStateAsync(Id, default)).RangeChanged);
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5): під новими правилами стан потоку показує рядки «без проєкту» (місяць без власника
+    /// або власник — чернетка), заморожені місяці (погоджені, вікно закрите) й відкладені зміни. Під старими правилами цих
+    /// кроків у відповіді немає зовсім — як доти.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): кроки без огляду на <c>Enforced</c> — червоний випадок «старі правила»; лічити рядки чернетки як
+    /// рядки проєкту — червоне <c>withoutProject</c>; заморожене лише за погодженими — червоне <c>frozenPeriods</c>.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Кроки_вікна_проєкту_в_стані_потоку_лише_під_новими_правилами(bool enforced)
+    {
+        // 2025 — вікно закрите; 2026 — чернетка; 2027 і далі — проєкту немає.
+        var closed = new CalcSubjectProjectLink(2, "P25", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), "UTC", 0, 0, 0, [])
+        {
+            Enforced = enforced,
+            WindowEndsAtUtc = DateTime.MinValue,
+        };
+        var draft = Project with { Enforced = enforced, Draft = true };
+        var (service, sync, _) = Create(Query, [closed, draft]);
+        sync.ListRowHeadsAsync(Id, Arg.Any<CancellationToken>()).Returns(
+        [
+            Head("A", 202505), Head("B", 202505), Head("C", 202506),   // заморожені вікном
+            Head("D", 202603), Head("E", 202603),                      // чернетка — без проєкту
+            Head("F", 202701),                                         // поза проєктами — без проєкту
+        ]);
+        sync.ApprovedPeriodsAsync(Id, Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 202603 });
+        sync.OpenStreamIssueCountAsync(Id, Arg.Any<CancellationToken>()).Returns(4);
+
+        var steps = (await service.PipelineAsync(Id, default)).Steps;
+
+        if (!enforced)
+        {
+            Assert.DoesNotContain(steps, s => s.Step is "withoutProject" or "frozenPeriods" or "deferredChanges");
+            return;
+        }
+
+        Assert.Equal(3, steps.Single(s => s.Step == "withoutProject").Count);
+        Assert.Equal(3, steps.Single(s => s.Step == "frozenPeriods").Count);   // 202505, 202506 (вікно) і 202603 (погоджено)
+        Assert.Equal(4, steps.Single(s => s.Step == "deferredChanges").Count);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, рішення людини 13.12): довідковий потік (без методології потоку й правил методології рядка)
+    /// у звітах завжди — його рядки «без проєкту» стан потоку не лічить.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    public async Task Довідковий_потік_рядків_без_проєкту_не_має()
+    {
+        var (service, sync, _) = Create(Query, [Project with { Enforced = true, Draft = true }], methodologyId: null);
+        sync.ListRowHeadsAsync(Id, Arg.Any<CancellationToken>()).Returns([Head("D", 202603), Head("F", 202701)]);
+
+        var steps = (await service.PipelineAsync(Id, default)).Steps;
+
+        Assert.Equal(0, steps.Single(s => s.Step == "withoutProject").Count);
+    }
+
+    private static CalcSubjectRowHead Head(string key, int periodKey)
+        => new(key, key, new DateTime(periodKey / 100, periodKey % 100, 5, 0, 0, 0, DateTimeKind.Utc), periodKey, "x");
+
     private static void State(ICalcSubjectSyncStore sync, string signature, string? message = null)
         => sync.FindSyncStateAsync(Id, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, null, null, null, "Succeeded", 0, 0, 0, 0, 0, message));
@@ -141,12 +207,12 @@ public sealed class CalcSubjectStreamStatusTests
             [Project]);
 
     private static (CalcSubjectStreamService Service, ICalcSubjectSyncStore Sync, FakeView View) Create(
-        string? query, IReadOnlyList<CalcSubjectProjectLink>? links = null)
+        string? query, IReadOnlyList<CalcSubjectProjectLink>? links = null, int? methodologyId = 4)
     {
         var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
         admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
         admin.LoadAsync(Id, Arg.Any<CancellationToken>()).Returns(new CalcSubjectStreamDto(
-            Id, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
+            Id, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", methodologyId, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
             "None", null, null, false, null, [], [], [], [], [], query));
         admin.ProjectsAsync(Id, Arg.Any<CancellationToken>()).Returns(links ?? [Project]);
         admin.ReadAllRowsAsync(Id, Arg.Any<CancellationToken>()).Returns([]);

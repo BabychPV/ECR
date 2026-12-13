@@ -206,13 +206,26 @@ public sealed partial class CalcSubjectSyncHandler(
             watermark = null;
         }
 
+        // ✎ project-window (етап 4d, §7.5 «поява власника»): місяць «є власник під новими правилами, вікно відкрите, є рядки,
+        // немає жодного прогону» ставиться до перерахунку — рядки, збережені, поки місяць був без проєкту (чернетка, проєкт
+        // прив'язано пізніше), у джерелі не змінюються, і дельта їх ніколи б не позначила (SyncPlan.Delta — «без змін»).
+        // Лише під новими правилами: без таких прив'язок сховище не питається зовсім.
+        var withRuns = config.Projects.Any(l => l.Enforced)
+            ? await store.PeriodsWithRunsAsync(subject.Id, ct).ConfigureAwait(false)
+            : null;
+        List<int> appeared = withRuns is null
+            ? []
+            : [.. heads.Select(h => h.PeriodKey).Distinct()
+                .Where(p => !withRuns.Contains(p) && !approved.Contains(p) && StreamOwner.OwnedAndOpen(p, config.Projects, clock.UtcNow))
+                .Order()];
+
         if (intervals.Count == 0)
         {
             // Жодного проєкту: читати нічого, видаляти теж нічого — рядки лишаються «поза проєктами».
             var idle = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(subject.Id, [], [], [], signature, state?.WatermarkModified, false, 0, 0, 0,
                     "stream is linked to no project: nothing to read", clock.UtcNow) { Freeze = freeze }, ct).ConfigureAwait(false);
-            var leftovers = await EnqueueDirtyAsync(subject, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
+            var leftovers = await EnqueueDirtyAsync(subject, idle.DirtyPeriods, config.Projects, userId, ct).ConfigureAwait(false);
             return new CalcSubjectSyncResult(0, 0, 0, 0, 0, idle.Conflicts, 0, leftovers);
         }
 
@@ -502,6 +515,7 @@ public sealed partial class CalcSubjectSyncHandler(
             var changed = delta.Upserts.Select(u => u.PeriodKey)
                 .Concat(delta.Upserts.Select(u => byKey.GetValueOrDefault(u.RowKey)?.PeriodKey).OfType<int>())
                 .Concat(deletes.Select(k => byKey[k].PeriodKey))
+                .Concat(last ? appeared : [])
                 .Where(p => !approved.Contains(p))
                 .Distinct()
                 .Order()
@@ -530,7 +544,7 @@ public sealed partial class CalcSubjectSyncHandler(
         // 3. Прогін брудних періодів (і цього синку, і не поставлених раніше) — задачею лейна recalc (ICalcSubjectStreamRunJob,
         // злиття «суб'єкт × період»): за Executor = Worker її виконує EcrWorker, за InProcess — Api, в обох — під стелею D-564c.
         // ✎ PERF-1: сам синк лишається в лейні default Api — читає PI адаптером, якого в процесах воркера немає.
-        var enqueued = await EnqueueDirtyAsync(subject, commit!.DirtyPeriods, userId, ct).ConfigureAwait(false);
+        var enqueued = await EnqueueDirtyAsync(subject, commit!.DirtyPeriods, config.Projects, userId, ct).ConfigureAwait(false);
 
         return new CalcSubjectSyncResult(read, upserted, deleted, reconcile.SkippedDeletes, dropped, conflictCount, withoutId, enqueued);
     }
@@ -701,7 +715,13 @@ public sealed partial class CalcSubjectSyncHandler(
     /// брудним до наступного синку.
     /// </summary>
     /// <remarks>✎ calc-pi-2b (AC-L): довідковий потік (без методології й правил рядка) не рахується — брудні періоди лише знімаються.</remarks>
-    private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(CalcSubjectInfo subject, IReadOnlyList<int> dirty, int? userId, CancellationToken ct)
+    /// <remarks>
+    /// ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами (<see cref="StreamOwner.WithoutProject"/>:
+    /// немає власника або власник — чернетка) не ставиться й ЛИШАЄТЬСЯ брудним — коли власник з'явиться (проєкт активовано
+    /// чи прив'язано), наступний синк поставить його сам.
+    /// </remarks>
+    private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(
+        CalcSubjectInfo subject, IReadOnlyList<int> dirty, IReadOnlyList<CalcSubjectProjectLink> links, int? userId, CancellationToken ct)
     {
         var subjectId = subject.Id;
         if (await IsReferenceAsync(subject, ct).ConfigureAwait(false))
@@ -715,6 +735,11 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             foreach (var period in dirty)
             {
+                if (StreamOwner.WithoutProject(period, links))
+                {
+                    continue;
+                }
+
                 await CalcSubjectRuns.EnqueueAsync(jobs, subjectId, isStream: true, period, userId, ct).ConfigureAwait(false);
                 enqueued.Add(period);
             }

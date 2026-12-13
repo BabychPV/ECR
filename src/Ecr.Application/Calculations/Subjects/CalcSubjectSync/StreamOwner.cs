@@ -121,6 +121,52 @@ public static class StreamOwner
         return enforced ? byStart : legacy;
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5; рішення 11-A, 23-A): місяць «без проєкту» — рядки зберігаються, але не рахуються, не
+    /// погоджуються і не йдуть у звіти. Це місяць, чий проєкт-власник під новими правилами ще чернетка, або місяць без
+    /// власника (жодна прив'язка або кілька), коли під новими правилами ВСІ прив'язки потоку.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Жодної зміни поведінки в день викочування: власник під старими правилами, або місяць без власника, коли хоч одна
+    /// прив'язка під старими (чи прив'язок немає зовсім), — <c>false</c>, як доти. SQL-відповідник —
+    /// <c>rpt.fn_CalcSubjectMonthScope</c> (<c>05-rpt-views.sql</c>); тотожність тримає тест <c>CalcSubjectMonthScopeSqlTests</c>.
+    /// Довідковий потік (без методології) цим правилом зі звітів не ховається — це рішає викликач.
+    /// </remarks>
+    /// <param name="periodKey">Місяць (YYYYMM).</param>
+    /// <param name="links">Прив'язки потоку.</param>
+    /// <returns><c>true</c> — місяць без проєкту під новими правилами.</returns>
+    public static bool WithoutProject(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (OwnerOf(periodKey, links) is { } owner)
+        {
+            var link = links.First(l => l.ProjectId == owner);
+            return link.Enforced && link.Draft;
+        }
+
+        return links.Count > 0 && links.All(l => l.Enforced);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5 «поява власника»): місяць має власника під новими правилами, який рахується, —
+    /// активний проєкт (не чернетка, не архів) з відкритим вікном.
+    /// </summary>
+    /// <param name="periodKey">Місяць (YYYYMM).</param>
+    /// <param name="links">Прив'язки потоку.</param>
+    /// <param name="utcNow">Зараз, UTC.</param>
+    /// <returns><c>true</c> — власник є, під новими правилами, вікно відкрите.</returns>
+    public static bool OwnedAndOpen(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links, DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (OwnerOf(periodKey, links) is not { } owner)
+        {
+            return false;
+        }
+
+        var link = links.First(l => l.ProjectId == owner);
+        return link.Enforced && !link.Draft && !link.Archived && !(link.WindowEndsAtUtc is { } end && utcNow >= end);
+    }
+
     /// <summary>Перший день місяця; <c>null</c> — ключ не є місяцем.</summary>
     private static DateOnly? FirstDay(int periodKey)
     {

@@ -103,6 +103,19 @@ public interface ICalcSubjectStore
         => Task.FromResult(true);
 
     /// <summary>
+    /// ✎ project-window (етап 4d, §7.5): які з місяців суб'єкта — «без проєкту» під новими правилами потоків
+    /// (<see cref="Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject"/>): місяць без проєкту-власника, коли всі
+    /// проєкти потоку мають <c>StreamEnforcement = 1</c>, або місяць, чий власник під новими правилами — ще чернетка.
+    /// Такі місяці не рахуються й не погоджуються. Типово — жодного (старі правила).
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKeys">Місяці РРРРММ.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Місяці без проєкту серед <paramref name="periodKeys"/>.</returns>
+    public Task<IReadOnlySet<int>> PeriodsWithoutProjectAsync(int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+
+    /// <summary>
     /// ✎ огляд #1111 №1: остання зміна входів, які читає прогін кожного періоду (записи довідників, чинні в місяці, — момент
     /// системної історії; документи-джерела року — момент останньої правки), UTC. Для періодів зі штампом старого формату: зміна
     /// пізніша за прогін — період застарів, а не «вихідна точка».
@@ -308,6 +321,26 @@ public interface ICalcSubjectSyncStore
     /// <param name="utcNow">Момент.</param>
     /// <param name="ct">Скасування.</param>
     public Task RecordSyncFailureAsync(int subjectId, string message, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5): місяці потоку, для яких уже є хоч один прогін (будь-якого стану). Синк ставить до
+    /// перерахунку місяці «є власник, вікно відкрите, є рядки, немає прогону» — інакше рядки, збережені до появи власника,
+    /// ніколи не порахуються. Типово <c>null</c> — невідомо, правило не застосовується.
+    /// </summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Місяці з прогонами або <c>null</c>.</returns>
+    public Task<IReadOnlySet<int>?> PeriodsWithRunsAsync(int subjectId, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<int>?>(null);
+
+    /// <summary>
+    /// ✎ project-window (етап 4d): скільки відкритих розбіжностей заморожених місяців потоку (<c>calc.CalcSubjectIssue</c>,
+    /// <c>ResolvedAt IS NULL</c>) — «відкладені зміни» стану потоку. Типово 0.
+    /// </summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Кількість.</returns>
+    public Task<int> OpenStreamIssueCountAsync(int subjectId, CancellationToken ct) => Task.FromResult(0);
 }
 
 /// <summary>Конфігурація потоку для синку.</summary>
@@ -360,6 +393,12 @@ public sealed record CalcSubjectProjectLink(
 
     /// <summary>✎ project-window (етап 4c): проєкт архівний або архівується (<c>Status = Archived</c> чи <c>IsArchiving</c>).</summary>
     public bool Archived { get; init; }
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, рішення 23-A): проєкт — чернетка (<c>Status = Draft</c>). Під новими правилами його місяці
+    /// «без проєкту», доки проєкт не активовано: рядки читаються й зберігаються, але не рахуються.
+    /// </summary>
+    public bool Draft { get; init; }
 
     /// <summary>
     /// ✎ project-window (етап 4c): кінець вікна проєкту, UTC, виключно (<c>IProjectWindowResolver</c>); <c>null</c> — не
