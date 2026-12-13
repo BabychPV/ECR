@@ -32,7 +32,17 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
     /// <summary>Один прохід по всіх активних суб'єктах.</summary>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки поставлено, скільки погоджених зі зміненим складом, скільки збоїв постановки.</returns>
-    public async Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct)
+    public Task<CalcSubjectSweepResult> RunAsync(CancellationToken ct) => RunAsync(null, ct);
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1100 LOW): прохід у межах <paramref name="scope"/> — лише суб'єкти, що читають змінені
+    /// довідники (<see cref="ICalcSubjectStore.ReadsAnyRegistryAsync"/>), і лише періоди в діапазоні правки; <c>null</c> — усі
+    /// (розклад кожні 10 хв лишається повним запобіжником).
+    /// </summary>
+    /// <param name="scope">Межі проходу або <c>null</c>.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Підсумок проходу.</returns>
+    public async Task<CalcSubjectSweepResult> RunAsync(CalcSubjectSweepScope? scope, CancellationToken ct)
     {
         var queued = 0;
         var approvedChanged = 0;
@@ -52,9 +62,15 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             }
 
             var periods = (await store.ListPeriodsAsync(subject.Id, ct).ConfigureAwait(false))
-                .Where(p => p.LastRunId is not null)
+                .Where(p => p.LastRunId is not null && (scope?.Contains(p.PeriodKey) ?? true))
                 .ToList();
             if (periods.Count == 0)
+            {
+                continue;
+            }
+
+            if (scope is { RegistryIds.Count: > 0 }
+                && !await store.ReadsAnyRegistryAsync(subject.Id, scope.RegistryIds, ct).ConfigureAwait(false))
             {
                 continue;
             }
@@ -149,6 +165,29 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             SkippedFailedSameStamp = failedSameStamp,
         };
     }
+}
+
+/// <summary>
+/// ✎ fx-low-followups-1312: межі проходу — довідники, що змінились, і діапазон періодів РРРРММ правки (<c>null</c> — без межі).
+/// Межі входять у ціль злиття (<see cref="TargetKey"/>), тож постановки з різними межами не зливаються й не гублять одна одну.
+/// </summary>
+/// <param name="RegistryIds">Змінені довідники; порожньо — без фільтра за довідниками.</param>
+/// <param name="FromPeriod">Перший період правки або <c>null</c>.</param>
+/// <param name="ToPeriod">Останній період правки або <c>null</c> (відкритий кінець).</param>
+public sealed record CalcSubjectSweepScope(IReadOnlyList<int> RegistryIds, int? FromPeriod, int? ToPeriod)
+{
+    /// <summary>Чи потрапляє період у межі.</summary>
+    /// <param name="periodKey">РРРРММ.</param>
+    /// <returns><c>true</c> — період у діапазоні.</returns>
+    public bool Contains(int periodKey)
+        => (FromPeriod is null || periodKey >= FromPeriod) && (ToPeriod is null || periodKey <= ToPeriod);
+
+    /// <summary>Ціль злиття для цих меж: однакові межі — одна задача.</summary>
+    /// <returns>Ключ цілі.</returns>
+    public string TargetKey()
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{CalcSubjectCompositionSweep.Target}:r{string.Join(',', RegistryIds.Distinct().Order())}:{FromPeriod}-{ToPeriod}");
 }
 
 /// <summary>Підсумок проходу перерахунку за зміною складу.</summary>

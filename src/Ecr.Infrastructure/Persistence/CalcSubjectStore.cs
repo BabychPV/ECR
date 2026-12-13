@@ -335,56 +335,13 @@ public sealed class CalcSubjectStore(
         InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
     {
 
-        var subject = await db.CalcSubjects.AsNoTracking()
-            .Where(s => s.Id == subjectId)
-            .Select(s => new { s.MethodologyId, s.SourceProjectId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (subject is null || periodKeys.Count == 0)
+        var resolved = await ResolveRegistryInputsAsync(subjectId, periodKeys.Count == 0, ct).ConfigureAwait(false);
+        if (resolved is null)
         {
             return null;
         }
 
-        // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
-        var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
-            .Where(r => r.CalcSubjectId == subjectId)
-            .Select(r => r.MethodologyId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (subject.MethodologyId is { } own)
-        {
-            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
-        }
-
-        var versions = await db.MethodologyVersions.AsNoTracking()
-            .Where(v => methodologyIds.Contains(v.MethodologyId)
-                        && (v.Status == Domain.Enums.TemplateVersionStatus.Published
-                            || v.Status == Domain.Enums.TemplateVersionStatus.Deprecated))
-            .Select(v => new { v.Id, v.Engine, v.ScriptText, v.NumericMode, v.Level, v.MethodologyId })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        var libraries = await db.Methodologies.AsNoTracking()
-            .Where(m => methodologyIds.Contains(m.Id) && m.Kind == Domain.Enums.MethodologyKind.Library)
-            .Select(m => m.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        var edges = versions
-            .Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script && v.ScriptText is not null)
-            .SelectMany(v => CalcSubjectInputEdges.FromScript(
-                v.ScriptText!, v.NumericMode, libraries.Contains(v.MethodologyId), v.Level == Domain.Enums.CalculationLevel.Module))
-            .ToList();
-        var registryCodes = edges.Where(e => e.Kind == CalcSubjectEdgeKind.Registry).Select(e => e.Code)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var versionIds = versions.Select(v => v.Id).ToList();
-        var registryIds = await db.RegistryDefs.AsNoTracking()
-            .Where(rd => registryCodes.Contains(rd.Code)
-                         || db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
-                                                     && u.RegistryDefId == rd.Id
-                                                     && versionIds.Contains(u.SourceId)))
-            .Select(rd => rd.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var (subject, edges, registryIds) = resolved.Value;
 
         var entries = await EntryFactsAsync(registryIds, ct).ConfigureAwait(false);
 
@@ -435,6 +392,77 @@ public sealed class CalcSubjectStore(
         }
 
         return (registryIds, entries, sources, references);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ReadsAnyRegistryAsync(int subjectId, IReadOnlyCollection<int> registryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryIds);
+        var resolved = await ResolveRegistryInputsAsync(subjectId, false, ct).ConfigureAwait(false);
+        return resolved is { } r && r.RegistryIds.Exists(registryIds.Contains);
+    }
+
+    private sealed record SubjectHead(int? MethodologyId, int? SourceProjectId);
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312: довідники входів суб'єкта (ребра <c>cfg.RegistryUse</c> версій і <c>REG*</c> скриптів) — спільне
+    /// для штампа (<see cref="InputsAsync"/>) і дешевого питання «чи читає суб'єкт довідник» (<see cref="ReadsAnyRegistryAsync"/>).
+    /// </summary>
+    private async Task<(SubjectHead Subject, List<CalcSubjectInputEdge> Edges, List<int> RegistryIds)?> ResolveRegistryInputsAsync(
+        int subjectId, bool noPeriods, CancellationToken ct)
+    {
+        var subject = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.Id == subjectId)
+            .Select(s => new SubjectHead(s.MethodologyId, s.SourceProjectId))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (subject is null || noPeriods)
+        {
+            return null;
+        }
+
+        // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
+        var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => r.MethodologyId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (subject.MethodologyId is { } own)
+        {
+            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
+        }
+
+        var versions = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => methodologyIds.Contains(v.MethodologyId)
+                        && (v.Status == Domain.Enums.TemplateVersionStatus.Published
+                            || v.Status == Domain.Enums.TemplateVersionStatus.Deprecated))
+            .Select(v => new { v.Id, v.Engine, v.ScriptText, v.NumericMode, v.Level, v.MethodologyId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var libraries = await db.Methodologies.AsNoTracking()
+            .Where(m => methodologyIds.Contains(m.Id) && m.Kind == Domain.Enums.MethodologyKind.Library)
+            .Select(m => m.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var edges = versions
+            .Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script && v.ScriptText is not null)
+            .SelectMany(v => CalcSubjectInputEdges.FromScript(
+                v.ScriptText!, v.NumericMode, libraries.Contains(v.MethodologyId), v.Level == Domain.Enums.CalculationLevel.Module))
+            .ToList();
+        var registryCodes = edges.Where(e => e.Kind == CalcSubjectEdgeKind.Registry).Select(e => e.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var versionIds = versions.Select(v => v.Id).ToList();
+        var registryIds = await db.RegistryDefs.AsNoTracking()
+            .Where(rd => registryCodes.Contains(rd.Code)
+                         || db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
+                                                     && u.RegistryDefId == rd.Id
+                                                     && versionIds.Contains(u.SourceId)))
+            .Select(rd => rd.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return (subject, edges, registryIds);
     }
 
     /// <summary>
