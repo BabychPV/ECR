@@ -1,4 +1,4 @@
-import { useMemo, useState, type JSX } from 'react';
+import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
 import {
   Badge,
   Group,
@@ -24,8 +24,13 @@ import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { listStreams } from '../streamReads';
-import { NewRegistryInline } from './NewRegistryInline';
-import { NewStreamInline } from './NewStreamInline';
+
+/*
+ * ✎ integ-pi-wizard-inline-create: форми «+ New …» — окремі чанки, вантажаться лише на клік (бюджет маршруту
+ * ExternalCalculationsPage, D-132: майстер досяжний і звідти, через «Add input from PI»).
+ */
+const NewStreamInline = lazy(async () => ({ default: (await import('./NewStreamInline')).NewStreamInline }));
+const NewRegistryInline = lazy(async () => ({ default: (await import('./NewRegistryInline')).NewRegistryInline }));
 import { columnWithRole, hasRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
 
 /** Ціль комірки для однієї Value-колонки (варіант C). */
@@ -268,16 +273,18 @@ function CalcBlock({
         )}
       </Group>
       {creating && inline !== undefined && (
-        <NewStreamInline
-          suggestedCode={inline.suggestedCode}
-          suggestedName={inline.suggestedName}
-          ensureEntity={inline.ensureEntity}
-          onCreated={(calcSubjectId) => {
-            setCreating(false);
-            onState({ ...state, calcSubjectId });
-          }}
-          onCancel={() => setCreating(false)}
-        />
+        <Suspense fallback={<Skeleton h={120} data-wizard-inline-loading="" />}>
+          <NewStreamInline
+            suggestedCode={inline.suggestedCode}
+            suggestedName={inline.suggestedName}
+            ensureEntity={inline.ensureEntity}
+            onCreated={(calcSubjectId) => {
+              setCreating(false);
+              onState({ ...state, calcSubjectId });
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        </Suspense>
       )}
       <Table verticalSpacing={6} data-wizard-calc-map="">
         <Table.Thead>
@@ -407,16 +414,18 @@ function RegistryBlock({
         </Text>
       </Group>
       {creating && inline !== undefined && (
-        <NewRegistryInline
-          columns={columns}
-          suggestedCode={inline.suggestedCode}
-          suggestedName={inline.suggestedName}
-          onCreated={(registryDefId, registryFields) => {
-            setCreating(false);
-            onState({ ...state, registryDefId, registryFields });
-          }}
-          onCancel={() => setCreating(false)}
-        />
+        <Suspense fallback={<Skeleton h={160} data-wizard-inline-loading="" />}>
+          <NewRegistryInline
+            columns={columns}
+            suggestedCode={inline.suggestedCode}
+            suggestedName={inline.suggestedName}
+            onCreated={(registryDefId, registryFields) => {
+              setCreating(false);
+              onState({ ...state, registryDefId, registryFields });
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        </Suspense>
       )}
       {registry !== undefined && (
         <Table verticalSpacing={6} data-wizard-registry-map="">

@@ -4,14 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { MethodologyDto } from '@/api/types';
-import { createCalcSubjectStream, streamKeys } from '@/features/calcSubjects/api';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { problemText } from '@/shared/ui/problemText';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
-import { fetchPiStreamFromRoles } from '../piWizardApi';
+import { createPiStream, fetchPiStreamFromRoles } from '../piWizardApi';
 import { InlineCreateFrame, refusalKey, refusedField, StopEsc } from './InlineCreateFrame';
 import { codeOf, newStreamBody, newStreamMissing, type NewStreamForm } from './inlineCreateModel';
 
@@ -48,7 +47,7 @@ export function NewStreamInline({
     methodologyId: null,
   });
   const methodologies = useQuery({
-    queryKey: streamKeys.methodologies(),
+    queryKey: queryKeys.methodologies.list(),
     queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),
   });
 
@@ -58,7 +57,7 @@ export function NewStreamInline({
       const entityId = await ensureEntity();
       const roles = await fetchPiStreamFromRoles(entityId);
 
-      return createCalcSubjectStream(newStreamBody(roles, form));
+      return createPiStream(newStreamBody(roles, form));
     },
     onSuccess: async (stream) => {
       // Новий потік має з'явитися в переліку до вибору — інакше поле показало б голий Id.

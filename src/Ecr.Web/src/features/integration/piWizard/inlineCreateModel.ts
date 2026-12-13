@@ -1,6 +1,5 @@
 import type { components } from '@/api/schema';
 import type { RegistryDefDto } from '@/api/types';
-import { emptyStream } from '@/features/calcSubjects/streamModel';
 import type { CalcSubjectStream, PiStreamFromRoles } from '../piWizardApi';
 import { hasRole, type WizardColumn } from './wizardModel';
 
@@ -46,8 +45,25 @@ export function newStreamMissing(form: NewStreamForm): ('code' | 'name' | 'metho
  * Решта — як у порожнього потоку редактора: без проєктів, правил і розкладу.
  */
 export function newStreamBody(roles: PiStreamFromRoles, form: NewStreamForm): CalcSubjectStream {
+  // ⚠ Порожні поля — як `emptyStream()` редактора, але літералами: імпорт `calcSubjects/streamModel` виносив його окремим
+  // чанком у статичний граф маршруту ExternalCalculationsPage (бюджет D-132).
   return {
-    ...emptyStream(),
+    id: null,
+    grain: 'Event',
+    isActive: true,
+    permitFormColumn: null,
+    permitRules: [],
+    permitTypeCode: null,
+    projects: [],
+    queryOverridden: false,
+    rowMethodologies: [],
+    scheduleCron: null,
+    slots: [],
+    unpackColumnPattern: null,
+    unpackDropWithoutSeparator: false,
+    unpackKeySlots: null,
+    unpackKind: 'None',
+    unpackSeparator: null,
     code: form.code.trim(),
     name: form.name.trim(),
     methodologyId: form.methodologyId,
