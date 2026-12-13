@@ -116,7 +116,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
             {
                 Year = SourceDependencyWorld.Year, RecalculateSubmitted = true, CascadePeriods = [.. targets],
             },
-            open, targets, new Dictionary<int, IReadOnlyList<int>>(), [], [], CancellationToken.None);
+            open, targets, [], [], CancellationToken.None);
 
         Assert.Equal(plan.Order(), Recalculated(impact, consumer));
         Assert.Equal(open, plan.Order());
@@ -231,7 +231,8 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
     {
         await using var host = NewHost();
         var assessor = new SourceImpactAssessor(
-            host.Db, SourceDependencyWorld.Graph(host.Db), planner ?? NewJob(host.Db), Trigger(host.Db, Scheduler(host)));
+            host.Db, SourceDependencyWorld.Graph(host.Db), planner ?? NewJob(host.Db), Trigger(host.Db, Scheduler(host)),
+            periodStore: new PeriodStore(host.Db, new TestClock(Now)));
         return withPlan
             ? await assessor.AssessAsync(source.DocumentId, sheetDefId, YearKey, change, months, CancellationToken.None)
             : await assessor.AssessAsync(source.DocumentId, sheetDefId, YearKey, change, CancellationToken.None);

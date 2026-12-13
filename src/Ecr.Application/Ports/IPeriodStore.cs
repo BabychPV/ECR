@@ -217,6 +217,25 @@ public interface IPeriodStore
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ recalc-window (план 12.12, §6 п. 2): ЧИННИЙ стан вікна проєкту документа для перерахунку — те саме правило
+    /// (<c>RecalculationWritePolicy.WindowOf</c> над вікном із <see cref="IProjectWindowResolver"/>), яким гейтить задача.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Документа немає — <c>Open</c> (відмовляти нічим; «не знайдено» скаже свій шлях).</returns>
+    /// <remarks>
+    /// ⚠ Продуктивність: справжнє сховище запам'ятовує стан вікна на час життя свого екземпляра (запит чи прогін) із
+    /// того самого рядка, яким читає стан періоду (<see cref="FindPeriodStateAsync"/>, <see cref="FindEvaluationStateAsync"/>,
+    /// <see cref="FindPeriodStatesAsync"/>), тож виклик ПІСЛЯ будь-якого з них нового запиту не робить (шлях правки комірки).
+    /// </remarks>
+    public Task<Calculations.RecalculationWindowState> FindRecalculationWindowAsync(long documentId, CancellationToken ct);
+
+    /// <summary>✎ recalc-window: те саме для проєкту (кнопка «Перерахувати проєкт»). Проєкту немає — <c>Open</c>.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<Calculations.RecalculationWindowState> FindProjectRecalculationWindowAsync(int projectId, CancellationToken ct);
+
+    /// <summary>
     /// ✎ D-575: ефективний стан періоду документа (як <see cref="FindPeriodStateAsync"/>) разом з ознакою «період ще не
     /// відкрито» — формули такого періоду не обчислюються (<c>RecalculationService</c>).
     /// </summary>

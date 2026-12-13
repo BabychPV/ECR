@@ -66,7 +66,12 @@ public sealed class IntegrationCellPatcher(
 
     // ⛔ D-462 (Q-17 разом зі збором): з увімкненим `Collection:MonthColumnRouting` значення й журнал колонки з чужим
     // власником лежать в екземплярі-ВЛАСНИКУ. `null` (прямий конструктор у тестах) — маршрутизації немає.
-    IMonthColumnRouter? monthRouter = null) : ICellPatcher
+    IMonthColumnRouter? monthRouter = null,
+
+    // ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8): чинний стан місяця ДЛЯ ДОКУМЕНТА (правило шаблону,
+    // вікно, виняток документа) — той самий, яким гейтить обробник запису. `null` (прямий конструктор у тестах) —
+    // збережений стан періоду проєкту, як доти.
+    IPeriodStore? periods = null) : ICellPatcher
 {
     /// <summary>Скільки разів пробувати запис, якщо рядок змінили між читанням і записом.</summary>
     public const int MaxAttempts = 3;
@@ -383,6 +388,14 @@ public sealed class IntegrationCellPatcher(
     /// ⛔ Обробник запису відхиляє батч ЦІЛКОМ, якщо хоч одна комірка лягає в закритий період власника, — і
     /// матеріалізація відкритого місяця падала через одну колонку закритого якоря. Тепер такі комірки знімаються з
     /// батча до обробника (решта пишеться), а задача кладе подію в журнал покриття. Значень у переліку немає.
+    /// <para>
+    /// ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8): «закритий» — за ПРАВИЛОМ ШАБЛОНУ документа
+    /// (<see cref="IPeriodStore.FindPeriodStatesAsync"/>: чинний стан на годиннику, вікно шаблону в проєкті, виняток
+    /// «місяць відкрито для документа»), а не за збереженим <c>doc.Period.State</c> проєкту. Доти: шаблон із власним
+    /// (вужчим) правилом уже закрив місяць, а стан проєкту ще <c>Grace</c> — комірки лишались у батчі, обробник запису
+    /// відхиляв його цілком, і матеріалізація відкритого місяця падала; і навпаки — місяць, відкритий для документа
+    /// винятком, знімався з батча, хоч обробник його прийняв би. Запит — один, як і доти.
+    /// </para>
     /// </remarks>
     private async Task<List<string>> ClosedOwnersAsync(
         Routing routing, PeriodKey periodKey, List<(PlannedCell Cell, ColumnDef Column)> changed, CancellationToken ct)
@@ -405,7 +418,12 @@ public sealed class IntegrationCellPatcher(
         }
 
         var keys = owners.Values.Select(o => o.Value).Distinct().ToList();
-        var closedKeys = (await db.Periods.AsNoTracking()
+        var closedKeys = periods is not null
+            ? (await periods.FindPeriodStatesAsync(routing.Document.DocumentId, keys, ct).ConfigureAwait(false))
+                .Where(s => s.Value == PeriodState.Closed)
+                .Select(s => s.Key)
+                .ToHashSet()
+            : (await db.Periods.AsNoTracking()
                 .Where(p => p.ProjectId == routing.Document.ProjectId && keys.Contains(p.PeriodKeyValue)
                             && p.State == PeriodState.Closed)
                 .Select(p => p.PeriodKeyValue)

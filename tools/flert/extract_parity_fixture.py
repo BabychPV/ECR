@@ -29,7 +29,19 @@ RESULT_TABLE = {
     'FLERT_INT_FG_N2': 'CalcResult_FlaringsIntermittent_FG',
     'FLERT_CONT_SG': 'CalcResult_FlaringsContinuous_SG',
     'FLERT_CONT_FG': 'CalcResult_FlaringsContinuous_FG',
+    'FLERT_TOX_SG': 'CalcResult_FlaringThermaloxidizerDaily',
+    'FLERT_TOX_SG_M': 'CalcResult_FlaringThermaloxidizer',
+    'FLERT_TOX_FG': 'CalcResult_FlaringThermaloxidizerDaily',
+    'FLERT_TOX_FG_M': 'CalcResult_FlaringThermaloxidizer',
 }
+# Thermal oxidizer tables hold sour (IsSour 1), fuel gas (0) and aggregate (2) rows; the row key is EFID;day;type;DataForJoin.
+TOX_SOUR = {'FLERT_TOX_SG': 1, 'FLERT_TOX_SG_M': 1, 'FLERT_TOX_FG': 0, 'FLERT_TOX_FG_M': 0}
+
+
+def legacy_key(subject, r):
+    if subject['code'] in TOX_SOUR:
+        return f"{r['EFID_']};{r['Date'][:10]};{r['Type']};{r['DataForJoin']}"
+    return r['EFID_'] if subject['key'] == 'EFID' else f"{r['EFID_']};{r['DataForJoin']}"
 HSE400_TABLES = ('FG_Internal', 'FG_Makat', 'FG_HMB', 'FG_Export', 'LPG_HMB', 'LPG_Internal')
 REGISTRIES = ('STREAM', 'STREAM_CASE', 'GAS_COMPOSITION', 'COMPONENT')
 FIELDS = {
@@ -96,8 +108,16 @@ def subject_rows(args, subject, month):
     return columns, types, values, rows
 
 
-def legacy_results(args, subject, rows):
+def legacy_results(args, subject, rows, month):
     table = RESULT_TABLE[subject['code']]
+    if subject['code'] in TOX_SOUR:
+        # TOX: ALL legacy rows of the month and kind, not only those the query found - a query that misses rows (or a
+        # month without any) is then a parity difference, not a silently smaller comparison.
+        start, end = month_bounds(month)
+        result = sql_json(args, args.legacy_db,
+                          f"SELECT CONVERT(nvarchar(36), r.EFID) AS EFID_, r.* FROM [dbo].[{table}] AS r WHERE r.[Date] >= '{start}' "
+                          f"AND r.[Date] < '{end}' AND r.IsSour = {TOX_SOUR[subject['code']]} FOR JSON PATH, INCLUDE_NULL_VALUES;")
+        return {legacy_key(subject, r): values_of(r) for r in result}
     efids = sorted({r['EFID'] for r in rows})
     if not efids:
         return {}
@@ -108,13 +128,15 @@ def legacy_results(args, subject, rows):
                           f"SELECT CONVERT(nvarchar(36), r.EFID) AS EFID_, r.* FROM [dbo].[{table}] AS r "
                           f"WHERE r.EFID IN ({chunk}) FOR JSON PATH, INCLUDE_NULL_VALUES;")
         for r in result:
-            key = r['EFID_'] if subject['key'] == 'EFID' else f"{r['EFID_']};{r['DataForJoin']}"
-            found[key] = {k: str(v) for k, v in r.items()
-                          if isinstance(v, Num) and k not in ('ID', 'EFID', 'EFID_') and not k.startswith('Check')}
+            found[legacy_key(subject, r)] = values_of(r)
     keys = set()
     for r in rows:
-        keys.add(r['EFID'] if subject['key'] == 'EFID' else f"{r['EFID']};{r['DataForJoin']}")
+        keys.add(';'.join(str(r[c]) for c in subject['key'].split(';')))
     return {k: v for k, v in found.items() if k in keys}
+
+
+def values_of(r):
+    return {k: str(v) for k, v in r.items() if isinstance(v, Num) and k not in ('ID', 'EFID', 'EFID_') and not k.startswith('Check')}
 
 
 def hse400(args, month):
@@ -186,11 +208,11 @@ def main():
         h400 = hse400(args, month)
         for subject in subjects:
             columns, types, values, rows = subject_rows(args, subject, month)
-            if subject['code'] == 'FLERT_INT_SG':
+            if subject['code'] in ('FLERT_INT_SG', 'FLERT_TOX_SG'):
                 streams |= {int(r['StreamId']) for r in rows if r.get('StreamId') is not None}
             fixture['subjects'].append({
                 'code': subject['code'], 'columns': columns, 'types': types, 'rows': values,
-                'expected': legacy_results(args, subject, rows)})
+                'expected': legacy_results(args, subject, rows, month)})
             print(f"{month} {subject['code']}: rows={len(values)} legacy={len(fixture['subjects'][-1]['expected'])}")
         fixture['hse400'] = h400
         fixture['registry'] = registry(args, streams)

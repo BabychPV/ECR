@@ -29,8 +29,8 @@ namespace Ecr.Application.Sources;
 /// Цільова пара (вид, код) уже зайнята в з'єднанні (<c>UQ_SourceEntity</c>) — рядок пропускається з
 /// причиною <see cref="ReasonConflict"/>.
 /// <para>
-/// ✎ L-рев'ю #1092: зворотний хід (<c>revert</c>) — кожен рядок з'єднання, що не <see cref="SourceEntityKind.Element"/>,
-/// повертається в <see cref="SourceEntityKind.Element"/> без власника (причина <see cref="ReasonRevert"/>); пара
+/// ✎ L-рев'ю #1092: зворотний хід (<c>revert</c>) — кожен рядок з'єднання, що не <see cref="SourceEntityKind.Element"/> і
+/// змінений саме перекласифікацією (остання структурна зміна — <see cref="AuditOperation"/>), повертається в <see cref="SourceEntityKind.Element"/> без власника (причина <see cref="ReasonRevert"/>); пара
 /// (<c>Element</c>, код) уже зайнята — рядок лишається, причина <see cref="ReasonConflict"/>. Так само пробний прогін,
 /// доки не <c>apply</c>.
 /// </para>
@@ -103,7 +103,12 @@ public sealed class ReclassifySourceEntitiesHandler(
 
         if (revert)
         {
-            var (revertItems, revertChanges) = PlanRevert(all);
+            // ✎ fx-low-followups-1312 (огляд #1092 LOW): повертаємо лише рядки, змінені самою перекласифікацією (остання
+            // структурна зміна рядка), а не всі не-Element: TemplateAttribute з нового інтерфейсу лишається.
+            var reclassified = (await sources
+                    .ListEntityIdsLastChangedByOperationAsync(dataSource.Id, AuditOperation, ct).ConfigureAwait(false))
+                .ToHashSet();
+            var (revertItems, revertChanges) = PlanRevert(all, reclassified);
             await WriteAsync(dataSource, apply, revertChanges, ct).ConfigureAwait(false);
 
             return new SourceEntityReclassifyReport(dataSource.Id, apply && revertChanges.Count > 0, revertItems);
@@ -116,7 +121,10 @@ public sealed class ReclassifySourceEntitiesHandler(
         var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient
                            && candidates.Any(e => !eventMapped.Contains(e.Id) && OwnerCode(e.Code) is not null);
         var (templates, ambiguous) = needsCatalog
-            ? await TemplatesAsync(dataSource.Id, ct).ConfigureAwait(false)
+            ? await TemplatesAsync(
+                dataSource.Id,
+                candidates.Where(e => !eventMapped.Contains(e.Id)).Select(e => OwnerCode(e.Code)).OfType<string>().ToHashSet(StringComparer.Ordinal),
+                ct).ConfigureAwait(false)
             : (null, null);
 
         // Зайняті пари (вид, код) — з усіх рядків з'єднання, далі поповнюються цілями цього ж прогону.
@@ -179,8 +187,9 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// уже зайнята (наявним рядком чи ціллю цього ж прогону) — <see cref="ReasonConflict"/>, рядок не змінюється.
     /// </summary>
     /// <param name="all">Усі рядки з'єднання.</param>
+    /// <param name="reclassified">Рядки, чия остання структурна зміна — перекласифікація.</param>
     private static (List<SourceEntityReclassifyItem> Items, List<(SourceEntity Entity, SourceEntityKind To, int? Owner)> Changes)
-        PlanRevert(IReadOnlyList<SourceEntity> all)
+        PlanRevert(IReadOnlyList<SourceEntity> all, HashSet<int> reclassified)
     {
         var takenElements = all
             .Where(e => e.Kind == SourceEntityKind.Element)
@@ -189,7 +198,7 @@ public sealed class ReclassifySourceEntitiesHandler(
 
         var items = new List<SourceEntityReclassifyItem>();
         var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
-        foreach (var entity in all.Where(e => e.Kind != SourceEntityKind.Element).OrderBy(e => e.Id))
+        foreach (var entity in all.Where(e => e.Kind != SourceEntityKind.Element && reclassified.Contains(e.Id)).OrderBy(e => e.Id))
         {
             if (!takenElements.Add(entity.Code))
             {
@@ -285,7 +294,7 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// </summary>
     /// <returns>Шаблони і неоднозначні імена (є і шаблон, і елемент кореня з тим самим іменем).</returns>
     private async Task<(HashSet<string>? Templates, HashSet<string>? Ambiguous)> TemplatesAsync(
-        int dataSourceId, CancellationToken ct)
+        int dataSourceId, HashSet<string> owners, CancellationToken ct)
     {
         using var deadline = catalogPolicy.StartDeadline();
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
@@ -307,6 +316,25 @@ public sealed class ReclassifySourceEntitiesHandler(
                             && templates.Contains(i.Code))
                 .Select(i => i.Code)
                 .ToHashSet(StringComparer.Ordinal);
+
+            // ✎ fx-low-followups-1312 (огляд #1092 LOW): корінь PI SQL Client елементів не містить — елемент з іменем шаблону
+            // шукається наявним запитом «атрибути елемента за іменем»; знайшовся (чи не вдалося спитати) — не вгадуємо.
+            foreach (var owner in owners.Where(templates.Contains).Where(o => !ambiguous.Contains(o)))
+            {
+                try
+                {
+                    if ((await catalog.AttributesAsync(dataSourceId, owner, bounded.Token).ConfigureAwait(false)).Count > 0)
+                    {
+                        ambiguous.Add(owner);
+                    }
+                }
+#pragma warning disable CA1031 // Відмова чужої системи — «не знаємо», а не збій команди: імʼя лишається неоднозначним.
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    ambiguous.Add(owner);
+                }
+            }
 
             return (templates, ambiguous);
         }

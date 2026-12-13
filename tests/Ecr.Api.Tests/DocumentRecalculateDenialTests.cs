@@ -34,9 +34,13 @@ public sealed class DocumentRecalculateDenialTests(SqlServerFixture sql)
     {
         var problem = await DenialAsync(closePeriod: true, submitSheet: false).ConfigureAwait(true);
 
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", problem.GetProperty("messageKey").GetString());
-        Assert.Equal("PeriodClosed", problem.GetProperty("denial").GetString());
-        Assert.StartsWith($"Period {problem.GetProperty("periodKey").GetInt32()} is closed", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", problem.GetProperty("messageKey").GetString());
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 9): відмова закритому періоду — лише поза
+        // вікном проєкту; ключ, сира причина й текст кажуть про вікно (було periodClosed / PeriodClosed / «Period … is closed»).
+        Assert.Equal("WindowClosed", problem.GetProperty("denial").GetString());
+        Assert.StartsWith(
+            $"The project window has ended: period {problem.GetProperty("periodKey").GetInt32()} is no longer recalculated",
+            problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

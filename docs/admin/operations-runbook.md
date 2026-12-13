@@ -1013,7 +1013,7 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —
 таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша — `flert-provision … --legacy-db <база>`). Логіну джерела
-потрібен `SELECT` саме на ці три таблиці (те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
+потрібен `SELECT` саме на ці три таблиці і на `AF_Air_HSE_Thermaloxidizer` (термоокислювач, `FLERT_TOX_*`; те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
 тоді логін для них не вимикається:
 
 ```sql
@@ -1022,9 +1022,18 @@ CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
+
+**Новий текст методології від тієї ж дати** (напр. FG 61/62/64, `fx-flert-fg-new-version`): без прапорця `flert-provision`
+відмовляє («has another text; not replaced»). `flert-provision … --new-version` (спершу без `--apply`, далі з ним) публікує
+текст **новою версією** від тієї ж дати лише для FG-суб'єктів (`FLERT_CONT_FG`, `FLERT_INT_FG`, `FLERT_INT_FG_N2`); інші —
+лише явно: `--new-version <КОД,КОД…>`. ⚠ Маніфест `parity-verified.json` каталогу має містити SHA-256 саме **нових** текстів
+(після звірки паритету); інакше версія SKIPPED, і чинною лишається стара. Попередня версія лишається з текстом і результатами
+як `Deprecated`. Відкриті періоди, пораховані старою версією, прохід складу ставить на перерахунок (до ~20 хв: розклад кожні
+10 хв + черга); погоджені не змінюються. Після публікації — `tools\flert\Compare-FlertParity.ps1`.
 
 **Результат** — `itg.MaintenanceRun` з кодом `flert-composition-sync` (останній прогін видно на сторінці), `DetailsJson`:
 `added`/`updated`/`unchanged` по довідниках, `issues` (перші 50):
@@ -2762,6 +2771,28 @@ Msg 50155 … Передперевірка B173: оновлення зупине
 
 Тести: `SourceBindingDropMigrationTests`.
 
+### 8.12. Міграції `CalcSubjectStandalone` / `CalcSubjectIssues`: індекс суб'єкта (ONLINE/офлайн) і довіра CHECK власника — крок після вікна (✎ fx-calc-issues-purge, огляд L #1102)
+
+**Кого стосується.** Оновлення на збірку з міграціями `20261209161815_CalcSubjectStandalone` і `20261210105255_CalcSubjectIssues` (розрахунки-суб'єкти без документа, FLERT).
+
+**Індекс `IX_CalculationResult_Subject`** (фільтрований, `WHERE CalcSubjectId IS NOT NULL`) на `calc.CalculationResult` — найбільшій таблиці. Як і в п. 8.2, режим залежить від редакції (`SERVERPROPERTY('EngineEdition')`): 3/5/8 (Enterprise, Developer, Azure) — `ONLINE = ON`, таблиця доступна весь час; **2/4 (Standard, Express) — офлайн**: на час побудови запис і читання результатів розрахунку чекають. Побудова читає всю таблицю, а пише лише рядки суб'єктів (на першому оновленні — нуль), тож тривалість ≈ одне читання `calc.CalculationResult`. На Standard/Express закладайте її у вікно (служби Api і Worker зупинені, п. 8). Повторний прогін ідемпотентного скрипта індекс не перебудовує (перевірка наявності).
+
+**CHECK власника `CK_CRes_Owner` і `CK_CIssue_Owner`** («рівно один власник: документ або суб'єкт») міграції ставлять `WITH NOCHECK` — без скану мільйонів рядків у вікні. Нові рядки обмеження перевіряють і так, але поки `is_not_trusted = 1`, оптимізатор на них не спирається. **Крок після вікна (низький пріоритет, у тихий час, поза перерахунком):** повернути довіру, просканувавши обидві таблиці. Текст — `CalcSubjectIssues.ValidateOwnerConstraintsSql`:
+
+```sql
+-- sqlcmd -S <сервер> -d <база> -E -I -b -f i:65001 -i validate-owner.sql
+ALTER TABLE calc.CalculationResult WITH CHECK CHECK CONSTRAINT CK_CRes_Owner;
+ALTER TABLE calc.CalculationIssue WITH CHECK CHECK CONSTRAINT CK_CIssue_Owner;
+
+-- Перевірка: 0 = обидва обмеження довірені.
+SELECT COUNT(*) FROM sys.check_constraints
+ WHERE name IN (N'CK_CRes_Owner', N'CK_CIssue_Owner') AND is_not_trusted = 1;
+```
+
+Перевірка тримає замок схеми таблиці на час скану (≈ одне читання `calc.CalculationResult`): запис і читання результатів у цей час чекають — тому тихий час, а на великій базі краще наступне вікно. Помилка `547` означає рядок без рівно одного власника — дефект даних, а не кроку: зупиніться, зберіть рядки (`WHERE (DocumentId IS NULL) = (CalcSubjectId IS NULL)`) і зверніться до розробників. Крок не обов'язковий для роботи системи й безпечний для повтору. Виконує DBA (`ALTER` на таблиці), не обліковий запис служби.
+
+Тест: `CalcSubjectStandaloneMigrationTests` (оновлення наявної бази; після кроку `is_not_trusted = 0`).
+
 ## 9. Відкат
 
 Окремого механізму відкату в коді **немає**. Міграції EF назад не застосовуються,
@@ -3175,7 +3206,7 @@ powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrDev -View
 
 ⚠ Через DENY на стовпці члени `ecr_viewer` отримають відмову на `SELECT * FROM sec.[User]` — перелічуйте стовпці явно (без `PasswordHash`, `SecurityStamp`; висновок із семантики column-DENY SQL Server, тестом не перевірено). Зашифровані секрети каналів сповіщень і пароль SMTP роль читає лише як шифротекст: ключі Data Protection їй закриті.
 
-**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
+**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає) і `calc.fn_StreamOwner` (проєкт-власник місяця потоку зовнішнього розрахунку — вікно проєкту, етап 4, міграція `PW02StreamWindow`), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
 
 <!-- generated:grants -->
 ```sql
@@ -3209,6 +3240,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::calc.fn_StreamOwner TO [<SERVICE_ACCOUNT>];
 GRANT SELECT ON OBJECT::rpt.fn_PermitWindows TO [<SERVICE_ACCOUNT>];
 DENY INSERT, UPDATE, DELETE ON SCHEMA::arc TO [<SERVICE_ACCOUNT>];
 ```

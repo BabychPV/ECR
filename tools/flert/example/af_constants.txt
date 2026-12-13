@@ -13,3 +13,14 @@ Ex_SO2Factor~North - LP Flare~1.25~2024-01-01~2024-12-31~Flert
 Ex_SO2Factor~North - LP Flare~1.5~2025-01-01~2099-12-31~Flert
 Ex_SO2Factor~South - LP Flare~2~2024-01-01~2024-12-31~Flert
 Ex_SO2Factor~South - LP Flare~2.25~2025-01-01~2099-12-31~Flert
+Ex_ToMolarVolume~All~22.4~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToTotal~All~100~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToCO2Factor~TO1_Normal~2.5~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToCO2Factor~TO1_Bypass~2.75~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToCO2Factor~TO2_Normal~3~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToCO2Factor~TO2_Bypass~3.25~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToNox~TO1_Normal~80~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToNox~TO1_Bypass~200~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToNox~TO2_Normal~90~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToNox~TO2_Bypass~210~2024-01-01~2099-12-31~Thermaloxidizer
+Ex_ToCo~All~300~2024-01-01~2099-12-31~Thermaloxidizer

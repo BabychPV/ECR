@@ -625,24 +625,46 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ Уточнення людини 21.11: попередній рік — у обсязі, поки <c>сьогодні ≤ 31.12 + YearGraceOffsetDays</c> (пояс проєкту,
-    /// дата без часу). Asia/Atyrau — UTC+5: 18:59 UTC — ще 23:59 того самого дня на майданчику, 19:00 UTC — уже наступний.
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 6): роки нічного розкладу — кожен рік проєкту
+    /// (не пізніший за поточний), поки відкрите ВІКНО ПРОЄКТУ, відлічене від <c>Project.PeriodEnd</c>; після кінця вікна —
+    /// жодного. Asia/Atyrau — UTC+5: 18:59 UTC — ще 23:59 того самого дня на майданчику, 19:00 UTC — уже наступний.
     /// </summary>
-    /// <remarks>МУТАЦІЯ: <c>NightlyYears</c> без відступу (лише поточний рік) — червоні рядки «у строку».</remarks>
+    /// <remarks>
+    /// Замінює <c>Попередній_рік_у_обсязі_до_кінця_пільгового_строку</c> (правило «поточний рік і попередній за 31.12 +
+    /// зміщення», PSS-15 21.11): очікування змінились там, де старе правило рахувало від календарного 31.12, а не від кінця
+    /// проєкту, — рік поза межами проєкту більше не називається (доти його відсіювали межі проєкту нижче за течією), а рік
+    /// проєкту з хвостом 180 днів і понад рік лишається в розкладі до кінця вікна.
+    /// МУТАЦІЯ: старе правило «поточний + попередній до 31.12 + зміщення» — червоні рядки «хвіст 400 днів» і
+    /// «дворічний проєкт у червні 2027».
+    /// </remarks>
     [Theory]
-    [InlineData("2027-02-14T18:59:00Z", 45, new[] { 2026, 2027 })]
-    [InlineData("2027-02-14T19:00:00Z", 45, new[] { 2027 })]
-    [InlineData("2027-01-10T18:59:00Z", 10, new[] { 2026, 2027 })]
-    [InlineData("2027-01-10T19:00:00Z", 10, new[] { 2027 })]
-    [InlineData("2026-12-31T18:59:00Z", 0, new[] { 2026 })]
-    [InlineData("2026-12-31T19:00:00Z", 0, new[] { 2027 })]
-    [InlineData("2026-12-31T19:00:00Z", 1, new[] { 2026, 2027 })]
-    [InlineData("2026-06-15T00:00:00Z", 45, new[] { 2026 })]
-    public void Попередній_рік_у_обсязі_до_кінця_пільгового_строку(string utc, int offsetDays, int[] expected)
+    // Проєкт одного року 2026, типове зміщення 45: останній день вікна — 14.02.2027.
+    [InlineData(2026, 2026, 45, "2026-06-15T00:00:00Z", new[] { 2026 })]
+    [InlineData(2026, 2026, 45, "2027-02-14T18:59:00Z", new[] { 2026 })]
+    [InlineData(2026, 2026, 45, "2027-02-14T19:00:00Z", new int[0])]
+    [InlineData(2026, 2026, 10, "2027-01-10T18:59:00Z", new[] { 2026 })]
+    [InlineData(2026, 2026, 10, "2027-01-10T19:00:00Z", new int[0])]
+    [InlineData(2026, 2026, 0, "2026-12-31T18:59:00Z", new[] { 2026 })]
+    [InlineData(2026, 2026, 0, "2026-12-31T19:00:00Z", new int[0])]
+    // Хвіст 180 днів: 2026 рахується до 29.06.2027 включно (старе правило кидало рік 15.02).
+    [InlineData(2026, 2026, 180, "2027-06-29T18:59:00Z", new[] { 2026 })]
+    [InlineData(2026, 2026, 180, "2027-06-29T19:00:00Z", new int[0])]
+    // Хвіст понад рік (400 днів): 2026 рахується й у січні 2028 (старе правило — ніколи після 2027).
+    [InlineData(2026, 2026, 400, "2028-01-15T00:00:00Z", new[] { 2026 })]
+    // Дворічний проєкт: обидва роки, поки відкрите вікно (від PeriodEnd 31.12.2027), а не лише до 14.02.2027.
+    [InlineData(2026, 2027, 45, "2027-06-15T00:00:00Z", new[] { 2026, 2027 })]
+    [InlineData(2026, 2027, 45, "2026-06-15T00:00:00Z", new[] { 2026 })]
+    [InlineData(2026, 2027, 45, "2028-02-14T19:00:00Z", new int[0])]
+    public void Роки_нічного_розкладу_поки_відкрите_вікно_проєкту(
+        int startYear, int endYear, int offsetDays, string utc, int[] expected)
     {
         var at = DateTime.Parse(utc, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
-        Assert.Equal(expected, RecalculationJob.NightlyYears("Asia/Atyrau", at, offsetDays));
+        var facts = new ProjectWindowFacts(
+            new DateOnly(startYear, 1, 1), new DateOnly(endYear, 12, 31), offsetDays, "Asia/Atyrau");
+        var window = Ecr.Application.Projects.ProjectWindowResolver.Instance.Resolve(facts, systemDefaultOffsetDays: 45);
+
+        Assert.Equal(expected, RecalculationJob.NightlyYears(facts, window, at));
     }
 
     /// <summary>
@@ -716,6 +738,49 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         var after = await NightlyAsync(arranged, lastDay.AddMinutes(1), year: null);
         Assert.Empty(after.Children);
         Assert.Empty(after.Details.GetProperty("years").EnumerateArray());
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 6): проєкт 2026 з хвостом 180 днів — нічний розклад
+    /// рахує 2026 рік до останнього дня вікна (29.06.2027 на майданчику), наступного дня — нічого.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Червоне без зміни: старе правило «поточний рік і попередній, поки сьогодні ≤ 31.12 + зміщення» рахувало від
+    /// календарного 31.12 ПОТОЧНОГО року мінус один, тож спрацьовувало для зміщення до 365 днів, але рік із хвостом понад
+    /// рік (другий блок, 400 днів, 15.01.2028) з розкладу випадав: «попередній» там — 2027, якого в проєкті немає.
+    /// МУТАЦІЯ: <c>NightlyYears</c> назад на «поточний + попередній» — другий блок без задачі, червоний.
+    /// </remarks>
+    [Fact]
+    public async Task Хвіст_180_днів_і_понад_рік_нічний_рахує_рік_проєкту_до_кінця_вікна()
+    {
+        var arranged = await ArrangeAsync();
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Projects
+                .Where(p => p.Id == arranged.Document.ProjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.WindowOffsetDays, (int?)180));
+        }
+
+        // 31.12.2026 + 180 днів = 29.06.2027: 23:59 на майданчику (UTC+5) — ще у вікні.
+        var lastDay = new DateTime(2027, 6, 29, 18, 59, 0, DateTimeKind.Utc);
+        var inWindow = await NightlyAsync(arranged, lastDay, year: null);
+        Assert.Equal(2026, Assert.Single(inWindow.Children).Year);
+        Assert.Equal([2026], inWindow.Details.GetProperty("years").EnumerateArray().Select(y => y.GetInt32()));
+
+        var after = await NightlyAsync(arranged, lastDay.AddMinutes(1), year: null);
+        Assert.Empty(after.Children);
+        Assert.Empty(after.Details.GetProperty("years").EnumerateArray());
+
+        // Хвіст понад рік: у січні 2028 рік 2026 ще у вікні (31.12.2026 + 400 днів = 04.02.2028).
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Projects
+                .Where(p => p.Id == arranged.Document.ProjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.WindowOffsetDays, (int?)400));
+        }
+
+        var secondYear = await NightlyAsync(arranged, new DateTime(2028, 1, 15, 0, 30, 0, DateTimeKind.Utc), year: null);
+        Assert.Equal(2026, Assert.Single(secondYear.Children).Year);
     }
 
     /// <summary>

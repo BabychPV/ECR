@@ -250,6 +250,7 @@ public sealed class DocumentStore(
         }
 
         sheets = await MarkRecalculatedAfterSubmissionAsync(documentId, period, sheets, ct).ConfigureAwait(false);
+        sheets = await MarkRecalculatedAfterInputClosedAsync(documentId, period, sheets, ct).ConfigureAwait(false);
         var late = await LateEditsBatchAsync([documentId], period, ct).ConfigureAwait(false);
         var included = await IncludedCodesBatchAsync([documentId], period, ct).ConfigureAwait(false);
         // ⛔ Картка одного документа - ВУЗЬКИЙ запит по одному id (форма для набору, StaleResultsByIdsQuery), а НЕ карта періоду:
@@ -311,6 +312,39 @@ public sealed class DocumentStore(
     private static IReadOnlyList<DocumentSheetState> WithoutApprovalStates(IReadOnlyList<DocumentSheetState> sheets)
         => [.. sheets.Select(s => s with { State = nameof(DocumentStatus.Draft) })];
 
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): позначка «перераховано після закриття вводу» —
+    /// чернетка (не поданий і не затверджений аркуш), чиї числа перерахунок змінив у місяці, закритому для вводу.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Окремого стовпця немає навмисно, як і для позначки поданих: факт лежить у журналі (<c>aud.StructureChange</c>,
+    /// <c>SheetRecalc/RecalculatedAfterInputClosed</c>, пише <c>RecalculationJob</c> і каскад формул). Один запит на картку
+    /// (GET документа за період) і лише коли є хоч один не поданий і не затверджений аркуш; шлях правки комірки картку
+    /// не читає.
+    /// </remarks>
+    private async Task<IReadOnlyList<DocumentSheetState>> MarkRecalculatedAfterInputClosedAsync(
+        long documentId, PeriodKeyFilter period, IReadOnlyList<DocumentSheetState> sheets, CancellationToken ct)
+    {
+        // Позначка — лише НЕ поданим і НЕ затвердженим аркушам; без таких запиту немає.
+        if (period.Value is not { } periodKey || !sheets.Any(Unsettled))
+        {
+            return sheets;
+        }
+
+        var codes = await RecalculatedAfterSubmissionMark.InputClosedStateKeysAsync(db, documentId, periodKey, ct)
+            .ConfigureAwait(false);
+        if (codes.Count == 0)
+        {
+            return sheets;
+        }
+
+        var marked = codes.ToHashSet(StringComparer.Ordinal);
+        return [.. sheets.Select(s => Unsettled(s) && marked.Contains(s.Code) ? s with { RecalculatedAfterInputClosed = true } : s)];
+
+        static bool Unsettled(DocumentSheetState s)
+            => s.State is not (nameof(DocumentStatus.Submitted) or nameof(DocumentStatus.Approved));
+    }
 
     /// <summary>
     /// ✎ UAT-recalc-ux: позначка «перераховано після подання» — поданий аркуш-оригінал, для якого в журналі змін є

@@ -188,6 +188,9 @@ builder.Services.ConfigureHttpJsonOptions(
 // Quartz стає придатним лише після ApplicationStarted. Без цієї реєстрації
 // вночі мовчазно не відбувалася б жодна перевірка.
 builder.Services.AddHostedService<Ecr.Api.Startup.RecurringScheduleService>();
+
+// ✎ recalc-window (план «вікно проєкту» §6 п. 7): активація проєкту ставить його нічний тригер перерахунку одразу.
+builder.Services.AddScoped<Ecr.Application.Ports.INightlyRecalculationRegistrar, Ecr.Api.Startup.NightlyRecalculationRegistrar>();
 // Фоновий прогрів знімка /health/facts після старту (не блокує; Health:WarmupOnStart=false вимикає).
 builder.Services.AddHostedService<Ecr.Api.Startup.HealthFactsWarmupService>();
 // AN-190: фоновий прогрів шляху першої правки (метадані версій відкритих періодів, граф формул, перший прогін Quartz);

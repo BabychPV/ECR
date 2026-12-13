@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -148,6 +148,48 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectIssue", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CalcSubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("DetectedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("RowKey")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_CalcSubjectIssue");
+
+                    b.HasIndex("CalcSubjectId", "PeriodKey")
+                        .HasDatabaseName("IX_CalcSubjectIssue_Period");
+
+                    b.ToTable("CalcSubjectIssue", "calc");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectMethodologyRule", b =>
                 {
                     b.Property<int>("CalcSubjectId")
@@ -206,6 +248,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<long?>("LastRunId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime?>("ReopenedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ReopenedByUserId")
+                        .HasColumnType("int");
 
                     b.Property<int>("ResultRows")
                         .HasColumnType("int");
@@ -337,6 +389,29 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasName("PK_CalcSubjectSlot");
 
                     b.ToTable("CalcSubjectSlot", "calc");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectSourceProject", b =>
+                {
+                    b.Property<int>("CalcSubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<short>("Year")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CalcSubjectId", "Year")
+                        .HasName("PK_CalcSubjectSourceProject");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("IX_CalcSubjectSourceProject_Project");
+
+                    b.ToTable("CalcSubjectSourceProject", "calc", t =>
+                        {
+                            t.HasCheckConstraint("CK_CalcSubjectSourceProject_Year", "[Year] BETWEEN 1900 AND 9999");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectSourceRow", b =>
@@ -4833,6 +4908,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
 
+                    b.Property<byte>("StreamEnforcement")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValueSql("0", "DF_Project_StreamEnforcement");
+
                     b.Property<string>("TagsJson")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -4862,6 +4941,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Project_Period", "PeriodStart <= PeriodEnd");
 
                             t.HasCheckConstraint("CK_Project_Pinned", "CurrentPeriodMode <> 1 OR (CurrentPeriodId IS NOT NULL AND CurrentPeriodPinnedReason IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Project_StreamEnforcement", "StreamEnforcement IN (0, 1)");
 
                             t.HasCheckConstraint("CK_Project_TzIana", "LEN(TimeZoneId) > 0 AND TimeZoneId NOT LIKE N'%[ +:]%'");
 
@@ -8231,6 +8312,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_CalcSubject_SourceProject");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectIssue", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Calculations.CalcSubject", null)
+                        .WithMany()
+                        .HasForeignKey("CalcSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CalcSubjectIssue_Subject");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectMethodologyRule", b =>
                 {
                     b.HasOne("Ecr.Domain.Entities.Calculations.CalcSubject", null)
@@ -8303,6 +8394,23 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_CalcSubjectSlot_Subject");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectSourceProject", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Calculations.CalcSubject", null)
+                        .WithMany()
+                        .HasForeignKey("CalcSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CalcSubjectSourceProject_Subject");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CalcSubjectSourceProject_Project");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalcSubjectSourceRow", b =>

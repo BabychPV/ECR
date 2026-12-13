@@ -49,6 +49,14 @@ public interface ICalcSubjectStreamAdminStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<int>> MissingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.3): дати, пояс і рівень правил потоків проєктів із переліку — для перевірки «один
+    /// потік — один об'єкт» перед записом прив'язок. Проєктів, яких немає, у відповіді немає.
+    /// </summary>
+    /// <param name="ids">Id проєктів.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<StreamBindingProject>> BindingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
+
     /// <summary>Звʼязки потоку з проєктами (живі періоди проєктів).</summary>
     /// <param name="subjectId">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -72,3 +80,13 @@ public interface ICalcSubjectStreamAdminStore
 /// <param name="ResultRows">Результатів актуальних прогонів.</param>
 /// <param name="Rejected">Відхилених рядків (проблеми актуальних прогонів).</param>
 public sealed record CalcSubjectPeriodCounts(int OpenPeriods, int CalculatedPeriods, int ApprovedPeriods, int ResultRows, int Rejected);
+
+/// <summary>✎ project-window (етап 4, §7.3): проєкт прив'язки потоку для правила «один потік — один об'єкт».</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="PeriodStart">Перший день проєкту.</param>
+/// <param name="PeriodEnd">Останній день проєкту.</param>
+/// <param name="TimeZoneId">Пояс проєкту.</param>
+/// <param name="Enforced">На проєкті ввімкнено нові правила потоків (<c>StreamEnforcement = 1</c>).</param>
+public sealed record StreamBindingProject(
+    int ProjectId, string ProjectCode, DateOnly PeriodStart, DateOnly PeriodEnd, string TimeZoneId, bool Enforced);

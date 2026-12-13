@@ -1,0 +1,162 @@
+// src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/StreamOwner.cs
+using Ecr.Application.Ports;
+
+namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+
+/// <summary>
+/// ✎ project-window (план 12.12, етап 4, §7.2): власник місяця потоку — ЄДИНА прив'язка, у дати проєкту якої
+/// (<c>PeriodStart…PeriodEnd</c> включно, без зміщень і хвостів) потрапляє перший день місяця. Обчислюється, не
+/// зберігається: дати проєкту незмінні, а заборона перетину (<see cref="StreamBindingRule"/>) робить власника єдиним.
+/// </summary>
+/// <remarks>
+/// SQL-відповідник — <c>calc.fn_StreamOwner(@CalcSubjectId, @PeriodKey)</c> (міграція <c>PW02StreamWindow</c>); тотожність
+/// тримає тест <c>StreamOwnerSqlParityTests</c>. Місяць без прив'язки або з кількома (довідковий потік на двох проєктах,
+/// старі дані з перетином) власника не має — <c>null</c>.
+/// <para>
+/// Місяць події — за МІСЦЕВИМ часом її ПОЧАТКУ (рішення людини §1.3): подія через північ 31.12 цілком належить року
+/// початку. Етап 4a — лише помічник; синхронізація й далі рахує місяць рядка як доти (перемикання — окрема порція).
+/// </para>
+/// </remarks>
+public static class StreamOwner
+{
+    /// <summary>Місяць (YYYYMM) події за місцевим часом її початку.</summary>
+    /// <param name="eventStartUtc">Початок події, UTC.</param>
+    /// <param name="timeZoneId">Пояс проєкту (IANA).</param>
+    /// <returns>Ключ місяця.</returns>
+    public static int PeriodKeyOf(DateTime eventStartUtc, string timeZoneId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(timeZoneId);
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(eventStartUtc, DateTimeKind.Utc), SyncRange.Zone(timeZoneId));
+        return (local.Year * 100) + local.Month;
+    }
+
+    /// <summary>Проєкт-власник місяця; <c>null</c> — власника немає (жодна прив'язка або кілька).</summary>
+    /// <param name="periodKey">Місяць (YYYYMM).</param>
+    /// <param name="links">Прив'язки потоку.</param>
+    /// <returns>Id проєкту або <c>null</c>.</returns>
+    public static int? OwnerOf(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (FirstDay(periodKey) is not { } first)
+        {
+            return null;
+        }
+
+        int? owner = null;
+        foreach (var link in links)
+        {
+            if (first < link.PeriodStart || first > link.PeriodEnd)
+            {
+                continue;
+            }
+
+            if (owner is not null)
+            {
+                return null;
+            }
+
+            owner = link.ProjectId;
+        }
+
+        return owner;
+    }
+
+    /// <summary>
+    /// Проєкт-власник події: місяць початку рахується в поясі кожної прив'язки, власник — єдина прив'язка, що володіє
+    /// цим місяцем.
+    /// </summary>
+    /// <param name="eventStartUtc">Початок події, UTC.</param>
+    /// <param name="links">Прив'язки потоку.</param>
+    /// <returns>Власник і місяць події в його поясі; <c>null</c> — власника немає.</returns>
+    public static (int ProjectId, int PeriodKey)? OwnerOfEvent(DateTime eventStartUtc, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        (int ProjectId, int PeriodKey)? owner = null;
+        foreach (var link in links)
+        {
+            var key = PeriodKeyOf(eventStartUtc, link.TimeZoneId);
+            if (FirstDay(key) is not { } first || first < link.PeriodStart || first > link.PeriodEnd)
+            {
+                continue;
+            }
+
+            if (owner is not null)
+            {
+                return null;
+            }
+
+            owner = (link.ProjectId, key);
+        }
+
+        return owner;
+    }
+
+    /// <summary>Перший день місяця; <c>null</c> — ключ не є місяцем.</summary>
+    private static DateOnly? FirstDay(int periodKey)
+    {
+        var year = periodKey / 100;
+        var month = periodKey % 100;
+        return year is >= 1 and <= 9999 && month is >= 1 and <= 12 ? new DateOnly(year, month, 1) : null;
+    }
+}
+
+/// <summary>
+/// ✎ project-window (план 12.12, етап 4, §7.3; рішення 12-A): «один потік — один об'єкт». Прив'язки потоку не можуть
+/// мати проєктів із перетином дат (ЛИШЕ дати <c>PeriodStart…PeriodEnd</c>, без зміщень і хвостів — діапазони читання
+/// сусідніх років перетинаються завжди) і мусять бути в одному часовому поясі.
+/// </summary>
+/// <remarks>
+/// ⛔ Жодної зміни поведінки в день викочування: пара проєктів перевіряється, лише коли ХОЧА Б ОДИН із них має
+/// <c>doc.Project.StreamEnforcement = 1</c>. Довідковий потік (без методології) не перевіряється взагалі — це рішає
+/// викликач.
+/// </remarks>
+public static class StreamBindingRule
+{
+    /// <summary>Перше порушення серед проєктів прив'язок; <c>null</c> — порушень немає.</summary>
+    /// <param name="projects">Проєкти прив'язок потоку (після запису).</param>
+    /// <returns>Порушення.</returns>
+    public static StreamBindingViolation? FirstViolation(IReadOnlyList<StreamBindingProject> projects)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        var ordered = projects.OrderBy(p => p.ProjectId).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            for (var j = i + 1; j < ordered.Count; j++)
+            {
+                var (a, b) = (ordered[i], ordered[j]);
+                if (!a.Enforced && !b.Enforced)
+                {
+                    continue;
+                }
+
+                if (a.PeriodStart <= b.PeriodEnd && b.PeriodStart <= a.PeriodEnd)
+                {
+                    return new StreamBindingViolation(StreamBindingViolationKind.DatesOverlap, a, b);
+                }
+
+                if (!string.Equals(a.TimeZoneId, b.TimeZoneId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StreamBindingViolation(StreamBindingViolationKind.TimeZonesDiffer, a, b);
+                }
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Вид порушення правила прив'язок потоку.</summary>
+public enum StreamBindingViolationKind
+{
+    /// <summary>Дати проєктів перетинаються.</summary>
+    DatesOverlap = 1,
+
+    /// <summary>Проєкти в різних часових поясах.</summary>
+    TimeZonesDiffer = 2,
+}
+
+/// <summary>Порушення правила прив'язок потоку.</summary>
+/// <param name="Kind">Вид.</param>
+/// <param name="First">Перший проєкт пари (менший Id).</param>
+/// <param name="Second">Другий проєкт пари.</param>
+public sealed record StreamBindingViolation(StreamBindingViolationKind Kind, StreamBindingProject First, StreamBindingProject Second);

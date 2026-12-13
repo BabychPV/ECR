@@ -54,19 +54,24 @@ public sealed partial class YearLayoutTailSqlTests
         }
     }
 
-    /// <summary>Контроль B58: закритий увесь рік (агрегат Closed) — підсумок якоря не пишеться, як доти.</summary>
+    /// <summary>
+    /// Контроль B58: закритий увесь рік, а вікно проєкту ЗАКІНЧИЛОСЬ — каскад до закритого якоря не доходить, підсумок не
+    /// пишеться. ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): у вікні закритий для вводу якір
+    /// каскад перераховує (тест вище), тож контроль перенесено на «поза вікном» (було: «закритий увесь рік», назва
+    /// <c>B58_контроль_закритий_увесь_рік_підсумок_якоря_не_пишеться</c>).
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
-    public async Task B58_контроль_закритий_увесь_рік_підсумок_якоря_не_пишеться()
+    public async Task B58_контроль_закритий_увесь_рік_поза_вікном_проєкту_підсумок_якоря_не_пишеться()
     {
         var world = await ArrangeAsync();
         try
         {
             await PrepareFanOutAsync(world);
 
-            await RunFanOutAsync(world, States(closed: [.. Enumerable.Range(1, 12)]));
+            await RunFanOutAsync(world, States(closed: [.. Enumerable.Range(1, 12)]), windowEnded: true);
 
             Assert.Equal(11m * Input, await PhysicalAsync(world, 9, world.CalcMonth[9]));
             Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
@@ -88,12 +93,13 @@ public sealed partial class YearLayoutTailSqlTests
         await SetCellAsync(world, 9, world.Doc.MonthColumnDefIds[8], 11m);
     }
 
-    private async Task RunFanOutAsync(World world, Dictionary<int, PeriodState> states, bool audit = false)
+    private async Task RunFanOutAsync(
+        World world, Dictionary<int, PeriodState> states, bool audit = false, bool windowEnded = false)
     {
         await using var db = world.Builder.CreateContext();
         var router = new MonthColumnRouter(db, Flag(false), YearRegistry(world));
         var store = new MonthRoutedCellStore(new NormalizedCellStore(db), router, world.Metadata, db);
-        var periods = Periods(world, states);
+        var periods = Periods(world, states, windowEnded);
         var fanOut = new CrossPeriodFanOut(
             new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now)),
             Versions(world), periods, Substitute.For<IBackgroundJobScheduler>(), db, router, world.Metadata);

@@ -80,16 +80,22 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
-    /// B60(б): закритий якір, решта року — Grace (агрегат Grace). Прогін якоря (B24) пише підсумок як ПІЗНЮ зміну
-    /// (<c>IsLateEdit = 1</c>, річне правило), а не за станом закритого січня. Контроль: решта року Open — не пізня.
+    /// B60(б) після recalc-window: якір закритий для вводу, проєкт активний, вікно відкрите. Прогін якоря пише підсумок —
+    /// і з рештою року в Grace, і з відкритою; зміна НЕ «пізня» (<c>IsLateEdit = 0</c>): «пізня» — за станом самого
+    /// періоду прогону (Grace), а закритий місяць позначає запис «перераховано після закриття вводу».
     /// </summary>
+    /// <remarks>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 5): виняток B24 прибрано, а з ним і шлях
+    /// «закритий якір пише лише не-місячне, пізнє за агрегатом року». Доти тест
+    /// (<c>B60_прогін_закритого_якоря_пізній_за_агрегатом_року</c>) чекав <c>IsLateEdit = restInGrace</c>; тепер — завжди 0.
+    /// </remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-70")]
-    public async Task B60_прогін_закритого_якоря_пізній_за_агрегатом_року(bool restInGrace)
+    public async Task B60_прогін_закритого_якоря_у_вікні_проєкту_пише_підсумок_не_пізнім(bool restInGrace)
     {
         var world = await ArrangeAsync();
         try
@@ -97,6 +103,7 @@ public sealed partial class YearLayoutTailSqlTests
             await SeedInputsAsync(world);
             await SetCellAsync(world, 9, world.CalcMonth[9], 9 * Input, calculated: true);
             await SetCellAsync(world, Anchor, world.Total, 0m, calculated: true);
+            await ActivateAsync(world);
             await CloseAsync(world, Anchor);
             var states = States(closed: [Anchor]);
             if (restInGrace)
@@ -111,7 +118,7 @@ public sealed partial class YearLayoutTailSqlTests
             await RunJobAsync(world, periodKey: Period(Anchor), year: null, states);
 
             Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
-            Assert.Equal(restInGrace, await LastIsLateEditAsync(world, Anchor, world.Total));
+            Assert.False(await LastIsLateEditAsync(world, Anchor, world.Total));
         }
         finally
         {

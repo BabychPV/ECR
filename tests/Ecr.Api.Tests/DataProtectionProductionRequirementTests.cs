@@ -28,7 +28,7 @@ namespace Ecr.Api.Tests;
 /// <c>sec.DataProtectionKey</c> відкрито, і хто читає базу чи її бекап,
 /// підробляє cookie <c>ecr.auth</c> з <c>ecr:uid</c> будь-якого користувача.
 ///
-/// ⚠ Перевірка через <see cref="IStartupValidator"/> — той самий механізм,
+/// ⚠ Перевірка через <see cref="IAsyncStartupValidator"/> — той самий механізм,
 /// яким хост валить старт (<c>ValidateOnStart</c>), без підняття бази. Живий
 /// старт — окремим тестом нижче (<see cref="DataProtectionProductionStartupTests"/>).
 /// </remarks>
@@ -36,12 +36,11 @@ public sealed class DataProtectionProductionRequirementTests
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Production_без_сертифіката_валить_старт_з_названим_ключем()
+    public async Task Production_без_сертифіката_валить_старт_з_названим_ключем()
     {
         using var provider = Build(Environments.Production, allowUnprotected: null);
 
-        var error = Assert.Throws<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None));
 
         // Повідомлення називає і ключ, і змінну служби: відмова без цього —
         // це «служба не піднімається» без жодної підказки.
@@ -55,18 +54,18 @@ public sealed class DataProtectionProductionRequirementTests
     [InlineData("Development")]
     [InlineData("Staging")]
     [InlineData("Testing")]
-    public void Поза_Production_без_сертифіката_стартує_як_було(string environment)
+    public async Task Поза_Production_без_сертифіката_стартує_як_було(string environment)
     {
         using var provider = Build(environment, allowUnprotected: null);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         Assert.Null(provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor);
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Production_з_явною_згодою_стенда_стартує_але_пише_Critical_з_причиною()
+    public async Task Production_з_явною_згодою_стенда_стартує_але_пише_Critical_з_причиною()
     {
         var log = new RecordingLoggerProvider();
         using var provider = Build(
@@ -74,7 +73,7 @@ public sealed class DataProtectionProductionRequirementTests
             allowUnprotected: "true",
             extra: services => services.AddLogging(b => b.AddProvider(log)));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         // ⛔ Згода — не тихий режим: адміністратор бачить причину в журналі
         // старту (EventLog служби), а не лише в /health/db.
@@ -88,7 +87,7 @@ public sealed class DataProtectionProductionRequirementTests
     [InlineData("Development", "true")]
     [InlineData("Development", null)]
     [InlineData("Production", "false")]
-    public void Critical_про_згоду_лише_коли_згода_справді_відкрила_старт(string environment, string? allow)
+    public async Task Critical_про_згоду_лише_коли_згода_справді_відкрила_старт(string environment, string? allow)
     {
         var log = new RecordingLoggerProvider();
         using var provider = Build(
@@ -96,7 +95,7 @@ public sealed class DataProtectionProductionRequirementTests
 
         try
         {
-            provider.GetRequiredService<IStartupValidator>().Validate();
+            await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
         }
         catch (OptionsValidationException)
         {
@@ -108,17 +107,16 @@ public sealed class DataProtectionProductionRequirementTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Production_зі_згодою_false_так_само_валить_старт()
+    public async Task Production_зі_згодою_false_так_само_валить_старт()
     {
         using var provider = Build(Environments.Production, allowUnprotected: "false");
 
-        Assert.Throws<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+        await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None));
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Production_із_сертифікатом_стартує_і_ключ_у_сховищі_зашифрований()
+    public async Task Production_із_сертифікатом_стартує_і_ключ_у_сховищі_зашифрований()
     {
         // ⚠ Шов: сертифікат у пам'яті замість `LocalMachine\My`, сховище
         // ключів у пам'яті замість таблиці. Перевіряється саме те, що
@@ -136,7 +134,7 @@ public sealed class DataProtectionProductionRequirementTests
                 services.Configure<KeyManagementOptions>(o => o.XmlRepository = repository);
             });
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
         Assert.NotNull(provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor);
 
         provider.GetRequiredService<IKeyManager>()

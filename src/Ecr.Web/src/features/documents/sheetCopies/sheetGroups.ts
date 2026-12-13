@@ -33,6 +33,18 @@ export function stateOfGroup(group: Pick<SheetGroup, 'stateKey'>, states: Readon
  * ✎ UAT-recalc-ux / F13 p218 #788: позначка «перераховано після подання» вкладки — за КЛЮЧЕМ СТАНУ (`КОД` оригіналу,
  * `КОД#sheetCopyId` копії), як і сам стан. За голим кодом подана копія позначки не бачила, а оригінал віддавав би свою.
  */
+/**
+ * ✎ recalc-window (рішення людини 12.12): позначка «перераховано після закриття вводу» вкладки — за тим самим КЛЮЧЕМ СТАНУ
+ * (GET /documents/{id} → sheets[].recalculatedAfterInputClosed): чернетка, чиї числа перерахунок змінив у закритому для
+ * вводу місяці.
+ */
+export function recalculatedAfterInputClosedOf(
+  group: Pick<SheetGroup, 'stateKey'>,
+  sheets: readonly { code: string; recalculatedAfterInputClosed?: boolean | null }[],
+): boolean {
+  return sheets.some((s) => s.code === group.stateKey && s.recalculatedAfterInputClosed === true);
+}
+
 export function recalculatedAfterSubmissionOf(
   group: Pick<SheetGroup, 'stateKey'>,
   sheets: readonly { code: string; recalculatedAfterSubmission?: boolean | null }[],

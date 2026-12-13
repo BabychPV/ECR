@@ -19,8 +19,12 @@ public sealed class CalcSubjectStore(
     EcrDbContext db,
     ICalculationResultStore results,
     ISourceDocumentValues? sourceDocuments = null,
-    CalcSubjectRegistryFactsCache? factsCache = null) : ICalcSubjectStore
+    CalcSubjectRegistryFactsCache? factsCache = null,
+    CalcSubjectSupersededScanMemo? supersededMemo = null) : ICalcSubjectStore
 {
+    /// <summary>✎ fx-calc-subject-superseded-scan: пам'ять звірених суб'єктів (без DI — власна на екземпляр).</summary>
+    private readonly CalcSubjectSupersededScanMemo _supersededMemo = supersededMemo ?? new CalcSubjectSupersededScanMemo();
+
     /// <summary>✎ огляд #1111 №2: записи довідників — спільний кеш процесу (без DI — власний на екземпляр).</summary>
     private readonly CalcSubjectRegistryFactsCache _facts = factsCache ?? new CalcSubjectRegistryFactsCache();
 
@@ -327,6 +331,109 @@ public sealed class CalcSubjectStore(
         return result;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Дешевий шлях спершу: заміщені версії лише методологій суб'єкта (своєї й правил потоку); немає — результати не читаються
+    /// (прохід кожні 10 хв). Версія лише виведена з обігу без наступниці від тієї ж дати — не «заміщена»: перерахунок дав би
+    /// рядки без версії замість чисел.
+    /// </remarks>
+    public async Task<CalcSubjectSupersededPeriods> PeriodsOnSupersededVersionsAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        if (periodKeys.Count == 0)
+        {
+            return CalcSubjectSupersededPeriods.None;
+        }
+
+        var methodologyIds = await SubjectMethodologyIdsAsync(subjectId, ct).ConfigureAwait(false);
+        var superseded = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => methodologyIds.Contains(v.MethodologyId)
+                        && v.Status == Domain.Enums.TemplateVersionStatus.Deprecated
+                        && db.MethodologyVersions.Any(n => n.MethodologyId == v.MethodologyId
+                                                           && n.Status == Domain.Enums.TemplateVersionStatus.Published
+                                                           && n.EffectiveFrom == v.EffectiveFrom))
+            .Select(v => v.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (superseded.Count == 0)
+        {
+            return CalcSubjectSupersededPeriods.None;
+        }
+
+        var mark = await VersionMarkAsync(methodologyIds, ct).ConfigureAwait(false);
+
+        // Лише відкриті періоди: погоджений не перераховується (B69) — його читати не треба.
+        var openKeys = await db.CalcSubjectPeriods.AsNoTracking()
+            .Where(p => p.CalcSubjectId == subjectId && p.Status != CalcSubjectPeriodStatus.Approved && periodKeys.Contains(p.PeriodKey))
+            .Select(p => p.PeriodKey)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        // ✎ огляд #1174 MED-1: прогін Running уже має Id, але ще не Current — його завершення не міняє «макс. Id». Тому в відбитку
+        // ще й кількість Running і макс. Id Current, а при Running «чисто» не запам'ятовується взагалі.
+        var runs = await db.CalculationRuns.AsNoTracking()
+            .Where(run => run.CalcSubjectId == subjectId)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Latest = g.Max(x => x.Id),
+                Running = g.Count(x => x.Status == "Running"),
+                CurrentMax = g.Where(x => x.Status == CalculationRun.CurrentStatus).Max(x => (long?)x.Id) ?? 0L,
+            })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        var inFlight = runs?.Running ?? 0;
+        var fingerprint = string.Join(
+            '|',
+            string.Join(',', superseded.Order()),
+            mark,
+            runs?.Latest ?? 0,
+            runs?.CurrentMax ?? 0,
+            inFlight,
+            string.Join(',', openKeys.Order()));
+        if (openKeys.Count == 0 || _supersededMemo.IsClean(subjectId, fingerprint))
+        {
+            return new CalcSubjectSupersededPeriods(new HashSet<int>(), mark);
+        }
+
+        _supersededMemo.CountRead();
+        var periods = await (
+                from r in db.CalculationResults.AsNoTracking()
+                join run in db.CalculationRuns.AsNoTracking() on r.CalculationRunId equals run.Id
+                where r.CalcSubjectId == subjectId && run.CalcSubjectId == subjectId && run.Status == CalculationRun.CurrentStatus
+                      && openKeys.Contains(r.PeriodKey) && superseded.Contains(r.MethodologyVersionId)
+                select r.PeriodKey)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (periods.Count == 0 && inFlight == 0)
+        {
+            _supersededMemo.MarkClean(subjectId, fingerprint);
+        }
+        else
+        {
+            _supersededMemo.Forget(subjectId);
+        }
+
+        return new CalcSubjectSupersededPeriods(periods.ToHashSet(), mark);
+    }
+
+    /// <summary>Методології суб'єкта: своя й правил потоку.</summary>
+    private Task<List<int>> SubjectMethodologyIdsAsync(int subjectId, CancellationToken ct)
+        => db.CalcSubjectMethodologyRules.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => r.MethodologyId)
+            .Union(db.CalcSubjects.AsNoTracking().Where(s => s.Id == subjectId && s.MethodologyId != null).Select(s => s.MethodologyId!.Value))
+            .ToListAsync(ct);
+
+    /// <summary>✎ fx-flert-fg-new-version (MED-1): позначка набору версій — найбільший Id ОПУБЛІКОВАНОЇ версії методологій суб'єкта.</summary>
+    private async Task<int> VersionMarkAsync(List<int> methodologyIds, CancellationToken ct)
+        => await db.MethodologyVersions.AsNoTracking()
+            .Where(v => methodologyIds.Contains(v.MethodologyId) && v.Status == Domain.Enums.TemplateVersionStatus.Published)
+            .Select(v => (int?)v.Id)
+            .MaxAsync(ct)
+            .ConfigureAwait(false) ?? 0;
+
     /// <summary>
     /// Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш), документи-джерела років періодів і (✎ calc-pi-2b)
     /// рядки довідкових потоків <c>STREAMVALUE</c> з часом до кінця найпізнішого періоду.
@@ -335,56 +442,13 @@ public sealed class CalcSubjectStore(
         InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
     {
 
-        var subject = await db.CalcSubjects.AsNoTracking()
-            .Where(s => s.Id == subjectId)
-            .Select(s => new { s.MethodologyId, s.SourceProjectId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (subject is null || periodKeys.Count == 0)
+        var resolved = await ResolveRegistryInputsAsync(subjectId, periodKeys.Count == 0, ct).ConfigureAwait(false);
+        if (resolved is null)
         {
             return null;
         }
 
-        // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
-        var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
-            .Where(r => r.CalcSubjectId == subjectId)
-            .Select(r => r.MethodologyId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (subject.MethodologyId is { } own)
-        {
-            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
-        }
-
-        var versions = await db.MethodologyVersions.AsNoTracking()
-            .Where(v => methodologyIds.Contains(v.MethodologyId)
-                        && (v.Status == Domain.Enums.TemplateVersionStatus.Published
-                            || v.Status == Domain.Enums.TemplateVersionStatus.Deprecated))
-            .Select(v => new { v.Id, v.Engine, v.ScriptText, v.NumericMode, v.Level, v.MethodologyId })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        var libraries = await db.Methodologies.AsNoTracking()
-            .Where(m => methodologyIds.Contains(m.Id) && m.Kind == Domain.Enums.MethodologyKind.Library)
-            .Select(m => m.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        var edges = versions
-            .Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script && v.ScriptText is not null)
-            .SelectMany(v => CalcSubjectInputEdges.FromScript(
-                v.ScriptText!, v.NumericMode, libraries.Contains(v.MethodologyId), v.Level == Domain.Enums.CalculationLevel.Module))
-            .ToList();
-        var registryCodes = edges.Where(e => e.Kind == CalcSubjectEdgeKind.Registry).Select(e => e.Code)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var versionIds = versions.Select(v => v.Id).ToList();
-        var registryIds = await db.RegistryDefs.AsNoTracking()
-            .Where(rd => registryCodes.Contains(rd.Code)
-                         || db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
-                                                     && u.RegistryDefId == rd.Id
-                                                     && versionIds.Contains(u.SourceId)))
-            .Select(rd => rd.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var (subject, edges, registryIds) = resolved.Value;
 
         var entries = await EntryFactsAsync(registryIds, ct).ConfigureAwait(false);
 
@@ -435,6 +499,77 @@ public sealed class CalcSubjectStore(
         }
 
         return (registryIds, entries, sources, references);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ReadsAnyRegistryAsync(int subjectId, IReadOnlyCollection<int> registryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryIds);
+        var resolved = await ResolveRegistryInputsAsync(subjectId, false, ct).ConfigureAwait(false);
+        return resolved is { } r && r.RegistryIds.Exists(registryIds.Contains);
+    }
+
+    private sealed record SubjectHead(int? MethodologyId, int? SourceProjectId);
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312: довідники входів суб'єкта (ребра <c>cfg.RegistryUse</c> версій і <c>REG*</c> скриптів) — спільне
+    /// для штампа (<see cref="InputsAsync"/>) і дешевого питання «чи читає суб'єкт довідник» (<see cref="ReadsAnyRegistryAsync"/>).
+    /// </summary>
+    private async Task<(SubjectHead Subject, List<CalcSubjectInputEdge> Edges, List<int> RegistryIds)?> ResolveRegistryInputsAsync(
+        int subjectId, bool noPeriods, CancellationToken ct)
+    {
+        var subject = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.Id == subjectId)
+            .Select(s => new SubjectHead(s.MethodologyId, s.SourceProjectId))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (subject is null || noPeriods)
+        {
+            return null;
+        }
+
+        // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
+        var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => r.MethodologyId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (subject.MethodologyId is { } own)
+        {
+            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
+        }
+
+        var versions = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => methodologyIds.Contains(v.MethodologyId)
+                        && (v.Status == Domain.Enums.TemplateVersionStatus.Published
+                            || v.Status == Domain.Enums.TemplateVersionStatus.Deprecated))
+            .Select(v => new { v.Id, v.Engine, v.ScriptText, v.NumericMode, v.Level, v.MethodologyId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var libraries = await db.Methodologies.AsNoTracking()
+            .Where(m => methodologyIds.Contains(m.Id) && m.Kind == Domain.Enums.MethodologyKind.Library)
+            .Select(m => m.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var edges = versions
+            .Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script && v.ScriptText is not null)
+            .SelectMany(v => CalcSubjectInputEdges.FromScript(
+                v.ScriptText!, v.NumericMode, libraries.Contains(v.MethodologyId), v.Level == Domain.Enums.CalculationLevel.Module))
+            .ToList();
+        var registryCodes = edges.Where(e => e.Kind == CalcSubjectEdgeKind.Registry).Select(e => e.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var versionIds = versions.Select(v => v.Id).ToList();
+        var registryIds = await db.RegistryDefs.AsNoTracking()
+            .Where(rd => registryCodes.Contains(rd.Code)
+                         || db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
+                                                     && u.RegistryDefId == rd.Id
+                                                     && versionIds.Contains(u.SourceId)))
+            .Select(rd => rd.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return (subject, edges, registryIds);
     }
 
     /// <summary>
@@ -686,16 +821,29 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false) == 1;
 
     /// <inheritdoc />
-    public Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct)
+    /// <remarks>✎ fx-flert-fg-new-version (MED-1): поруч зі штампом — позначка версій (<see cref="VersionMarkAsync"/>): прохід
+    /// повторює період на заміщеній версії один раз на кожну нову версію, а не щоразу.</remarks>
+    public async Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct)
     {
-        var json = AttemptJson(stamp);
-        return db.CalculationRuns
+        var subjectId = await db.CalculationRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.CalcSubjectId).FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        var mark = subjectId is { } id ? await VersionMarkAsync(await SubjectMethodologyIdsAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false) : 0;
+        var json = AttemptJson(stamp, mark);
+        await db.CalculationRuns
             .Where(r => r.Id == runId && r.CalcSubjectId != null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.SourceStateJson, json), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.SourceStateJson, json), ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct)
+        => (await FailedAttemptAsync(subjectId, periodKey, ct).ConfigureAwait(false)).Stamp;
+
+    /// <inheritdoc />
+    public async Task<int?> FailedAttemptVersionMarkAsync(int subjectId, int periodKey, CancellationToken ct)
+        => (await FailedAttemptAsync(subjectId, periodKey, ct).ConfigureAwait(false)).VersionMark;
+
+    private async Task<(string? Stamp, int? VersionMark)> FailedAttemptAsync(int subjectId, int periodKey, CancellationToken ct)
     {
         var last = await db.CalculationRuns
             .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey)
@@ -705,17 +853,25 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         if (last is null || last.Status != "Failed" || last.SourceStateJson is null)
         {
-            return null;
+            return (null, null);
         }
 
         using var doc = System.Text.Json.JsonDocument.Parse(last.SourceStateJson);
-        return doc.RootElement.TryGetProperty(AttemptStampProperty, out var value) ? value.GetString() : null;
+        var stamp = doc.RootElement.TryGetProperty(AttemptStampProperty, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
+        int? mark = doc.RootElement.TryGetProperty(AttemptVersionMarkProperty, out var m) && m.ValueKind == System.Text.Json.JsonValueKind.Number
+            ? m.GetInt32()
+            : null;
+        return (stamp, mark);
     }
 
     private const string AttemptStampProperty = "compositionStamp";
 
-    private static string AttemptJson(string stamp)
-        => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [AttemptStampProperty] = stamp });
+    private const string AttemptVersionMarkProperty = "versionMark";
+
+    private static string AttemptJson(string stamp, int versionMark)
+        => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { [AttemptStampProperty] = stamp, [AttemptVersionMarkProperty] = versionMark });
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(
