@@ -113,6 +113,9 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('audit.reason.permitRenewed', params);
     case 'audit.reason.projectCloned':
       return t('audit.reason.projectCloned', params);
+    // ✎ project-window (етап 5): проєкт наступного року створено переходом року (`ProjectSuccessorFactory`).
+    case 'audit.reason.projectRolledOver':
+      return t('audit.reason.projectRolledOver', params);
     case 'audit.reason.registryCsvImported':
       return t('audit.reason.registryCsvImported', params);
     case 'audit.reason.flaringRegistryProvisioned':

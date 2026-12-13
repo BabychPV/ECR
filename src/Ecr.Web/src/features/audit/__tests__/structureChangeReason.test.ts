@@ -50,6 +50,7 @@ describe('structureChangeReasonText', () => {
     'audit.reason.permitDraftDeleted',
     'audit.reason.permitRenewed',
     'audit.reason.projectCloned',
+    'audit.reason.projectRolledOver',
     'audit.reason.registryCsvImported',
     'audit.reason.flaringRegistryProvisioned',
     'audit.reason.flertMirrorProvisioned',

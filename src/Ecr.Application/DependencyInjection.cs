@@ -195,6 +195,8 @@ public static class DependencyInjection
         services.AddScoped<Projects.SetProjectTemplateRuleHandler>();
         services.AddScoped<Projects.SetProjectOwnerHandler>();
         services.AddScoped<Projects.ProjectWindowSettingsHandlers>();
+        services.AddScoped<Projects.Rollover.ProjectSuccessorFactory>();  // project-window (етап 5)
+        services.AddScoped<Projects.Rollover.ProjectRolloverHandlers>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
 
         // Документи і комірки (модуль 1.8)

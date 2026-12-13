@@ -191,6 +191,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<IProjectTemplateStore, ProjectTemplateStore>();   // B74 P3 (D-576)
         services.AddScoped<IProjectWindowStore, ProjectWindowStore>();       // project-window (етап 2)
+        services.AddScoped<IProjectRolloverStore, ProjectRolloverStore>();   // project-window (етап 5)
         services.AddScoped<IDocumentDeletionStore, DocumentDeletionStore>();
         services.AddScoped<IProjectPurgeStore, ProjectPurgeStore>(); // ✎ 25.11: видалення проєкту з даними
         services.AddScoped<IRegistryDeletionStore, RegistryDeletionStore>(); // ✎ 29.11: архів і видалення довідника

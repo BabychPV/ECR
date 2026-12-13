@@ -210,6 +210,7 @@ public sealed class ProjectPermissionCheckTests
             [
                 "Ecr.Application.Projects.CreateProjectHandler::HandleAsync",
                 "Ecr.Application.Projects.CloneProjectHandler::HandleAsync",
+                "Ecr.Application.Projects.Rollover.ProjectRolloverHandlers::CreateAsync", // ✎ етап 5: наступник — новий проєкт
                 "Ecr.Application.Projects.CreatePeriodPolicyHandler::HandleAsync",
                 "Ecr.Application.Projects.ListPeriodPoliciesHandler::HandleAsync",
                 "Ecr.Application.Projects.UpdatePeriodPolicyHandler::HandleAsync",

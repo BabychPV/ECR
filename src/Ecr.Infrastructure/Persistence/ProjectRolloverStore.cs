@@ -1,0 +1,260 @@
+// src/Ecr.Infrastructure/Persistence/ProjectRolloverStore.cs
+using System.Globalization;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// ✎ project-window (план 12.12, етап 5, §8.2): реалізація <see cref="IProjectRolloverStore"/> над
+/// <see cref="EcrDbContext"/>.
+/// </summary>
+public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStore
+{
+    /// <inheritdoc />
+    public async Task<bool> LockPredecessorAsync(int projectId, CancellationToken ct)
+    {
+        // ⚠ UPDLOCK + HOLDLOCK на рядок проєкту — до кінця транзакції викликача (той самий прийом, що в
+        // PeriodStore.LockProjectCalendarAsync).
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @locked int;
+            SELECT @locked = Id FROM doc.Project WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE Id = {projectId};
+            """,
+            ct).ConfigureAwait(false);
+
+        return await db.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectRollover?> FindAsync(int predecessorProjectId, CancellationToken ct)
+        => await db.ProjectRollovers
+            .FirstOrDefaultAsync(r => r.PredecessorProjectId == predecessorProjectId, ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public void Add(ProjectRollover rollover) => db.ProjectRollovers.Add(rollover);
+
+    /// <inheritdoc />
+    public async Task<ProjectRolloverLink?> FindSuccessorAsync(int predecessorProjectId, CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.PredecessorProjectId == predecessorProjectId)
+            .Select(p => new ProjectRolloverLink(p.Id, p.Code, p.Status))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<ProjectRolloverLink?> FindLinkAsync(int projectId, CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .Select(p => new ProjectRolloverLink(p.Id, p.Code, p.Status))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<bool> CodeExistsAsync(string code, CancellationToken ct)
+        => await db.Projects.AsNoTracking().AnyAsync(p => p.Code == code, ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<ProjectRolloverCopy> CopyBoundSettingsAsync(Project source, Project successor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(successor);
+
+        var routes = await CopyRoutesAsync(source, successor, ct).ConfigureAwait(false);
+        var grants = await CopyGrantsAsync(source.Id, successor.Id, ct).ConfigureAwait(false);
+        var scopes = await ExtendRoleScopesAsync(source.Id, successor.Id, ct).ConfigureAwait(false);
+        var (bindings, bindingsSkipped) = await CopyStreamBindingsAsync(source, successor, ct).ConfigureAwait(false);
+        var (sources, sourcesSkipped) = await CopySourceProjectsAsync(source.Id, successor, ct).ConfigureAwait(false);
+
+        return new ProjectRolloverCopy(routes, grants, scopes, bindings, bindingsSkipped, sources, sourcesSkipped);
+    }
+
+    /// <summary>
+    /// Маршрути погодження рівня проєкту — з кроками. Код: маршрут області (<c>PRJ_{id}…</c>) отримує код області
+    /// наступника; решта — <c>&lt;код&gt;_РРРР</c> (<c>UQ_ApprovalRoute</c>).
+    /// </summary>
+    private async Task<int> CopyRoutesAsync(Project source, Project successor, CancellationToken ct)
+    {
+        var routes = await db.ApprovalRoutes
+            .Include(r => r.Steps)
+            .Where(r => r.ProjectId == source.Id)
+            .OrderBy(r => r.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var year = successor.PeriodStart.Year.ToString("D4", CultureInfo.InvariantCulture);
+        foreach (var route in routes)
+        {
+            var oldScopeCode = ApprovalRoute.ScopeCode(source.Id, route.TemplateId);
+            var scoped = route.TemplateVersionId is null && string.Equals(route.Code, oldScopeCode, StringComparison.Ordinal);
+            var newScopeCode = ApprovalRoute.ScopeCode(successor.Id, route.TemplateId);
+            var code = scoped ? newScopeCode : $"{route.Code}_{year}";
+
+            // ⚠ Код зайнятий або задовгий — запасний, унікальний за Id наступника (у межах 64 символів).
+            if (!EcrCode.TryCreate(code, out var ecrCode)
+                || await db.ApprovalRoutes.AnyAsync(r => r.Code == code, ct).ConfigureAwait(false))
+            {
+                ecrCode = EcrCode.Create($"{newScopeCode}_R{route.Id.ToString(CultureInfo.InvariantCulture)}");
+            }
+
+            // Назва маршруту області — її ж код (так її створює екран); решта назв переноситься як є.
+            var name = scoped
+                ? new LocalizedText(route.NameL10n.Values.ToDictionary(
+                    v => v.Key,
+                    v => string.Equals(v.Value, oldScopeCode, StringComparison.Ordinal) ? newScopeCode : v.Value,
+                    StringComparer.OrdinalIgnoreCase))
+                : route.NameL10n;
+
+            var copy = new ApprovalRoute(ecrCode, name, successor.Id, route.TemplateVersionId, route.TemplateId);
+            db.ApprovalRoutes.Add(copy);
+            foreach (var step in route.Steps.OrderBy(s => s.Ordinal))
+            {
+                copy.AddStep(step.RoleId, step.IsOptional);
+            }
+        }
+
+        return routes.Count;
+    }
+
+    /// <summary>Доступи <c>Project</c> — надані й заборонені — тим самим ролям на наступника (рішення 21-A).</summary>
+    private async Task<int> CopyGrantsAsync(int sourceId, int successorId, CancellationToken ct)
+    {
+        var grants = await db.ResourceGrants.AsNoTracking()
+            .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == sourceId)
+            .OrderBy(g => g.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var grant in grants)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(grant.RoleId, ResourceKind.Project, successorId, grant.Level, grant.IsDeny));
+        }
+
+        return grants.Count;
+    }
+
+    /// <summary>
+    /// Області дії ролей: наступник додається всюди, де був попередник (21-A). Аркуші й межі періодів області не
+    /// змінюються; зіпсована область (не розбирається) лишається як є.
+    /// </summary>
+    private async Task<int> ExtendRoleScopesAsync(int sourceId, int successorId, CancellationToken ct)
+    {
+        var needle = sourceId.ToString(CultureInfo.InvariantCulture);
+        var candidates = await db.RoleAssignments
+            .Where(a => a.ScopeJson != null && a.ScopeJson.Contains(needle))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var extended = 0;
+        foreach (var assignment in candidates)
+        {
+            if (RoleAssignmentScope.TryParse(assignment.ScopeJson!) is not { } scope
+                || !scope.Includes(sourceId)
+                || scope.Includes(successorId))
+            {
+                continue;
+            }
+
+            assignment.SetScope(RoleAssignmentScope.Create(
+                scope.ProjectIds.Append(successorId), scope.SheetCodes, scope.PeriodFrom, scope.PeriodTo));
+            extended++;
+        }
+
+        return extended;
+    }
+
+    /// <summary>
+    /// Прив'язки потоків зі зміщеннями читання. Прив'язка, що з наступником порушила б правило «один потік — один
+    /// об'єкт» (<see cref="StreamBindingRule"/>), не переноситься — її додає адміністратор вручну.
+    /// </summary>
+    private async Task<(int Copied, int Skipped)> CopyStreamBindingsAsync(Project source, Project successor, CancellationToken ct)
+    {
+        var links = await db.CalcSubjectProjects.AsNoTracking()
+            .Where(l => l.ProjectId == source.Id)
+            .OrderBy(l => l.CalcSubjectId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (links.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        var subjectIds = links.Select(l => l.CalcSubjectId).ToList();
+        var bound = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where subjectIds.Contains(l.CalcSubjectId)
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.CalcSubjectId, p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var candidate = new StreamBindingProject(
+            successor.Id, successor.Code, successor.PeriodStart, successor.PeriodEnd, successor.TimeZoneId,
+            successor.StreamEnforcement == StreamEnforcement.Enforced);
+
+        var copied = 0;
+        var skipped = 0;
+        foreach (var link in links)
+        {
+            var projects = bound
+                .Where(b => b.CalcSubjectId == link.CalcSubjectId)
+                .Select(b => new StreamBindingProject(
+                    b.Id, b.Code, b.PeriodStart, b.PeriodEnd, b.TimeZoneId, b.StreamEnforcement == StreamEnforcement.Enforced))
+                .Append(candidate)
+                .ToList();
+            if (StreamBindingRule.FirstViolation(projects) is not null)
+            {
+                skipped++;
+                continue;
+            }
+
+            db.CalcSubjectProjects.Add(
+                new CalcSubjectProject(link.CalcSubjectId, successor.Id, link.OffsetBeforeDays, link.OffsetAfterDays));
+            copied++;
+        }
+
+        return (copied, skipped);
+    }
+
+    /// <summary>
+    /// Проєкт-джерело документів на рік наступника (§7.7): де джерелом був попередник — на новий рік джерелом стає
+    /// наступник. Запис на той рік уже є — не змінюється.
+    /// </summary>
+    private async Task<(int Copied, int Skipped)> CopySourceProjectsAsync(int sourceId, Project successor, CancellationToken ct)
+    {
+        var year = (short)successor.PeriodStart.Year;
+        var subjectIds = await db.CalcSubjectSourceProjects.AsNoTracking()
+            .Where(s => s.ProjectId == sourceId)
+            .Select(s => s.CalcSubjectId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (subjectIds.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        var taken = await db.CalcSubjectSourceProjects.AsNoTracking()
+            .Where(s => s.Year == year && subjectIds.Contains(s.CalcSubjectId))
+            .Select(s => s.CalcSubjectId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var copied = 0;
+        foreach (var subjectId in subjectIds.Except(taken).Order())
+        {
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, year, successor.Id));
+            copied++;
+        }
+
+        return (copied, taken.Count);
+    }
+}

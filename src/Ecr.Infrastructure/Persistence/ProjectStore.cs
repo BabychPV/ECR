@@ -142,6 +142,9 @@ public sealed class ProjectStore(
     /// ⚠ Порядок — за зовнішніми ключами (усі <c>NO ACTION</c>): спершу посилання проєкту на поточний період, далі
     /// кроки маршруту → маршрут, прив'язки версій, журнал змін вікна, періоди, гранти на проєкт, сам проєкт. Транзакцію відкриває
     /// викликач (разом із записом журналу).
+    /// ✎ project-window (етап 5, §8.3): разом із проєктом ідуть його прив'язки потоків і записи «проєкт-джерело на рік»
+    /// (чернетка наступного року отримує їх при створенні); рядок переходу попередника стає <c>DeletedByUser</c> —
+    /// завдання таку чернетку не відновлює (рішення 20-A); власний рядок переходу й посилання наступника знімаються.
     /// </remarks>
     public async Task DeleteAsync(int projectId, CancellationToken ct)
     {
@@ -156,6 +159,15 @@ public sealed class ProjectStore(
                  DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectTemplate WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
+                 DELETE FROM calc.CalcSubjectProjectFilter WHERE ProjectId = {projectId};
+                 DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
+                 DELETE FROM calc.CalcSubjectSourceProject WHERE ProjectId = {projectId};
+                 UPDATE doc.ProjectRollover
+                    SET SuccessorProjectId = NULL, Status = {(byte)Domain.Enums.ProjectRolloverStatus.DeletedByUser},
+                        ActivatedAt = NULL, RemindedAt = NULL, Message = NULL
+                  WHERE SuccessorProjectId = {projectId};
+                 DELETE FROM doc.ProjectRollover WHERE PredecessorProjectId = {projectId};
+                 UPDATE doc.Project SET PredecessorProjectId = NULL WHERE PredecessorProjectId = {projectId};
                  DELETE FROM doc.Period WHERE ProjectId = {projectId};
                  DELETE FROM sec.ResourceGrant WHERE ResourceKind = {(int)Domain.Enums.ResourceKind.Project} AND ResourceId = {projectId};
                  DELETE FROM doc.Project WHERE Id = {projectId};

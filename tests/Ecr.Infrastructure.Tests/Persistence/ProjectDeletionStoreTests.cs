@@ -76,6 +76,81 @@ public sealed class ProjectDeletionStoreTests(SqlServerFixture sql)
         Assert.Null(await new ProjectStore(check).GetDeletionFactsAsync(project.Id, CancellationToken.None));
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 5, §8.3): чернетка наступного року видаляється разом зі своїми прив'язками потоків і записом
+    /// «проєкт-джерело на рік»; рядок переходу попередника стає <c>DeletedByUser</c> (завдання її не відновить); проєкт,
+    /// що сам має наступника й рядок переходу, теж видаляється — наступник лишається без попередника.
+    /// </summary>
+    /// <remarks>Мутація: прибрати з <c>DeleteAsync</c> рядки про <c>doc.ProjectRollover</c> — FK і червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Чернетка_наступного_року_видаляється_з_привʼязками_а_рядок_переходу_памʼятає_видалення()
+    {
+        await using var db = Context();
+
+        var template = new Template(EcrCode.Create($"TPLRO_{_tag}"), Text("Template"), 1, DateTime.UtcNow);
+        db.Templates.Add(template);
+        await db.SaveChangesAsync();
+        var version = new TemplateVersion(template.Id, "1.0.0.0", 1, DateTime.UtcNow);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+
+        Project New(string code, int year) => new(
+            EcrCode.Create($"{code}_{_tag}"), Text(code), new DateOnly(year, 1, 1), new DateOnly(year, 12, 31),
+            version.Id, PeriodKind.Monthly, periodPolicyId: 1, "Asia/Atyrau");
+
+        var first = New("RO26", 2026);
+        db.Projects.Add(first);
+        await db.SaveChangesAsync();
+        var second = New("RO27", 2027);
+        second.SetPredecessor(first.Id);
+        db.Projects.Add(second);
+        await db.SaveChangesAsync();
+        var third = New("RO28", 2028);
+        third.SetPredecessor(second.Id);
+        db.Projects.Add(third);
+        await db.SaveChangesAsync();
+
+        var firstRow = new ProjectRollover(first.Id, 2027, DateTime.UtcNow);
+        firstRow.MarkCreated(second.Id, null, DateTime.UtcNow, "note");
+        var secondRow = new ProjectRollover(second.Id, 2028, DateTime.UtcNow);
+        secondRow.MarkCreated(third.Id, null, DateTime.UtcNow, null);
+        db.ProjectRollovers.AddRange(firstRow, secondRow);
+        await db.SaveChangesAsync();
+
+        // Прив'язка потоку (з фільтром) і проєкт-джерело на рік — на проєкті, що видаляється.
+        var methodology = new Ecr.Domain.Entities.Calculations.Methodology(EcrCode.Create($"ROM_{_tag}"), Text("m"));
+        var source = new Ecr.Domain.Entities.External.DataSource(
+            EcrCode.Create($"ROS_{_tag}"), Text("s"), ExternalTransport.Sql, "sql://test", "secret-" + _tag);
+        db.Methodologies.Add(methodology);
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+        var subject = new Ecr.Domain.Entities.Calculations.CalcSubject(
+            $"ROSUB_{_tag}", "S", source.Id, "SELECT 1", "EFID", null, methodology.Id, Ecr.Domain.Entities.Calculations.CalcSubjectGrain.Event);
+        db.CalcSubjects.Add(subject);
+        await db.SaveChangesAsync();
+        db.CalcSubjectProjects.Add(new Ecr.Domain.Entities.Calculations.CalcSubjectProject(subject.Id, second.Id, 0, 0));
+        db.CalcSubjectSourceProjects.Add(new Ecr.Domain.Entities.Calculations.CalcSubjectSourceProject(subject.Id, 2027, second.Id));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT calc.CalcSubjectProjectFilter (CalcSubjectId, ProjectId, Ordinal, [Column], Op, Value) VALUES ({subject.Id}, {second.Id}, 0, N'Unit', 1, N'U1')");
+
+        await new ProjectStore(db).DeleteAsync(second.Id, CancellationToken.None);
+
+        await using var check = Context();
+        Assert.False(await check.Projects.AnyAsync(p => p.Id == second.Id));
+        Assert.False(await check.CalcSubjectProjects.AnyAsync(l => l.ProjectId == second.Id));
+        Assert.False(await check.CalcSubjectSourceProjects.AnyAsync(l => l.ProjectId == second.Id));
+
+        var kept = await check.ProjectRollovers.SingleAsync(r => r.PredecessorProjectId == first.Id);
+        Assert.Equal(ProjectRolloverStatus.DeletedByUser, kept.Status);
+        Assert.Null(kept.SuccessorProjectId);
+        Assert.Null(kept.Message);
+        Assert.False(await check.ProjectRollovers.AnyAsync(r => r.PredecessorProjectId == second.Id));
+        Assert.Null((await check.Projects.SingleAsync(p => p.Id == third.Id)).PredecessorProjectId);
+    }
+
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private EcrDbContext Context()

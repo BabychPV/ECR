@@ -900,7 +900,9 @@ public sealed class ActivateProjectHandler(
     // ✎ recalc-window (план §6 п. 7): нічний тригер перерахунку щойно активованого проєкту й запис журналу про активацію;
     // `null` (тести, що конструюють обробник вручну) — без тригера й без запису, як доти.
     INightlyRecalculationRegistrar? nightly = null,
-    IAuditWriter? audit = null)
+    IAuditWriter? audit = null,
+    // ✎ project-window (етап 5, §8.4): момент активації наступника — у рядок переходу року; `null` (тести) — без запису.
+    IProjectRolloverStore? rollovers = null)
 {
     /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
     public const string ActivatedEventType = "ProjectActivated";
@@ -1043,6 +1045,15 @@ public sealed class ActivateProjectHandler(
 
         var now = clock.UtcNow;
         project.Activate(now);
+
+        // ✎ project-window (етап 5, §8.4): проєкт створено переходом року — його активація лягає в рядок переходу попередника
+        // (той самий SaveChanges, що й стан проєкту).
+        if (rollovers is not null && project.PredecessorProjectId is { } predecessorId
+            && await rollovers.FindAsync(predecessorId, ct).ConfigureAwait(false) is { } rollover
+            && rollover.SuccessorProjectId == project.Id)
+        {
+            rollover.MarkActivated(now);
+        }
 
         // ⛔ Стани періодів рахуються ТУТ САМО, а не чекають годинного прогону
         // `PeriodStateJob` (директива №09 `W8` п.1, `S-11`). Рішення те саме —
