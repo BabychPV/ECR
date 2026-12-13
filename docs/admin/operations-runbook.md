@@ -1026,6 +1026,12 @@ GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
 
+**Новий текст методології від тієї ж дати** (напр. FG 61/62/64, `fx-flert-fg-new-version`): без прапорця `flert-provision`
+відмовляє («has another text; not replaced»). `flert-provision … --new-version` (спершу без `--apply`, далі з ним) публікує
+звірений за `parity-verified.json` текст **новою версією** від тієї ж дати; попередня лишається з текстом і результатами як
+`Deprecated`. Відкриті періоди, пораховані старою версією, ставить на перерахунок прохід складу (до 10 хв); погоджені не
+змінюються. Після публікації — `tools\flert\Compare-FlertParity.ps1`.
+
 **Результат** — `itg.MaintenanceRun` з кодом `flert-composition-sync` (останній прогін видно на сторінці), `DetailsJson`:
 `added`/`updated`/`unchanged` по довідниках, `issues` (перші 50):
 

@@ -104,6 +104,18 @@ public interface ICalcSubjectStore
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
+    /// ✎ fx-flert-fg-new-version (AC-2): періоди, чиї актуальні результати пораховано ЗАМІЩЕНОЮ версією методології — виведеною з
+    /// обігу (<c>Deprecated</c>), коли від тієї самої дати вже опубліковано нову (нова версія замість старої тексту). Такий
+    /// період застарів, хоч входи (штамп) не змінилися.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKeys">Періоди РРРРММ.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Періоди на заміщених версіях; немає таких версій у методологій суб'єкта — порожньо без читання результатів.</returns>
+    public Task<IReadOnlySet<int>> PeriodsOnSupersededVersionsAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
     /// ✎ integ-flert-ui (огляд #1100 №1): період, пораховано до штампів (<c>CompositionStamp = NULL</c>) чи зі штампом старого
     /// формату, — склад «невідомий»: пише поточний штамп як вихідну точку (лише поки там <paramref name="expected"/>). Результатів
     /// не чіпає; погоджений період теж отримує мітку — це не зміна його чисел.

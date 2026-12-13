@@ -73,14 +73,30 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             var changes = legacy.Count == 0
                 ? new Dictionary<int, DateTime>()
                 : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
+
+            // ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (стара — Deprecated) входів не змінює, але
+            // числа відкритих періодів на старій версії застаріли — ставляться так само; погоджені — ні (B69).
+            var superseded = await store
+                .PeriodsOnSupersededVersionsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
             foreach (var period in periods)
             {
+                var onSuperseded = superseded.Contains(period.PeriodKey);
                 if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {
-                    continue;
+                    if (!onSuperseded || period.Status == CalcSubjectPeriodStatus.Approved)
+                    {
+                        continue;
+                    }
+
+                    verdict = CalcSubjectStampVerdict.Stale;
                 }
 
-                var stamp = stamps[period.PeriodKey];
+                if (!stamps.TryGetValue(period.PeriodKey, out var stamp))
+                {
+                    stamp = period.CompositionStamp ?? string.Empty;
+                }
+
                 if (verdict == CalcSubjectStampVerdict.Baseline)
                 {
                     if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))

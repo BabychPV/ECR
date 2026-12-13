@@ -327,6 +327,53 @@ public sealed class CalcSubjectStore(
         return result;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Дешевий шлях спершу: заміщені версії лише методологій суб'єкта (своєї й правил потоку); немає — результати не читаються
+    /// (прохід кожні 10 хв). Версія лише виведена з обігу без наступниці від тієї ж дати — не «заміщена»: перерахунок дав би
+    /// рядки без версії замість чисел.
+    /// </remarks>
+    public async Task<IReadOnlySet<int>> PeriodsOnSupersededVersionsAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        if (periodKeys.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId)
+            .Select(r => r.MethodologyId)
+            .Union(db.CalcSubjects.AsNoTracking().Where(s => s.Id == subjectId && s.MethodologyId != null).Select(s => s.MethodologyId!.Value))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var superseded = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => methodologyIds.Contains(v.MethodologyId)
+                        && v.Status == Domain.Enums.TemplateVersionStatus.Deprecated
+                        && db.MethodologyVersions.Any(n => n.MethodologyId == v.MethodologyId
+                                                           && n.Status == Domain.Enums.TemplateVersionStatus.Published
+                                                           && n.EffectiveFrom == v.EffectiveFrom))
+            .Select(v => v.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (superseded.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var periods = await (
+                from r in db.CalculationResults.AsNoTracking()
+                join run in db.CalculationRuns.AsNoTracking() on r.CalculationRunId equals run.Id
+                where r.CalcSubjectId == subjectId && run.CalcSubjectId == subjectId && run.Status == CalculationRun.CurrentStatus
+                      && periodKeys.Contains(r.PeriodKey) && superseded.Contains(r.MethodologyVersionId)
+                select r.PeriodKey)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return periods.ToHashSet();
+    }
+
     /// <summary>
     /// Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш), документи-джерела років періодів і (✎ calc-pi-2b)
     /// рядки довідкових потоків <c>STREAMVALUE</c> з часом до кінця найпізнішого періоду.
