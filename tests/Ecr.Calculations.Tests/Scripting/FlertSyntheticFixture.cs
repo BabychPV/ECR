@@ -81,6 +81,9 @@ internal static class FlertSyntheticFixture
             ToxSg(catalog, random, first, registry, monthly: false),
             ToxSg(catalog, random, first, registry, monthly: true),
         };
+        ToxHse400(hse400, first);
+        parts.Add(ToxFg(catalog, first, hse400, monthly: false));
+        parts.Add(ToxFg(catalog, first, hse400, monthly: true));
         return new FlertParityTests.FixtureData(month, parts, hse400, registry.Entries);
     }
 
@@ -263,6 +266,157 @@ internal static class FlertSyntheticFixture
         "MonthlyAvgNitrogen", "MonthlyAvgSO2", "TotalFlowStack", "EC_NO2_tonn", "EC_NO_tonn", "EC_SO2_tonn", "EC_CO_tonn", "EC_CH4_tonn",
         "EC_NO2_gsec", "EC_NO_gsec", "EC_SO2_gsec", "EC_CO_gsec", "EC_CH4_gsec",
     ];
+
+    // ─── TOX: термоокислювач, паливний газ ────────────────────────────────────
+
+    /// <summary>Таблиці HSE400 колонок 1…6 рядка TOX_FG (<c>TOX_FG_TABLES</c> генератора).</summary>
+    internal static readonly string[] ToxFgTables = ["FG_Makat", "FG_HMB", "FG_Export", "FG_Internal", "LPG_HMB", "LPG_Internal"];
+
+    /// <summary>Ex_ToNox вигаданого каталогу за категорією.</summary>
+    private static readonly Dictionary<string, double> ToNox = new(StringComparer.Ordinal)
+    {
+        ["TO1_Normal"] = 80, ["TO1_Bypass"] = 200, ["TO2_Normal"] = 90, ["TO2_Bypass"] = 210,
+    };
+
+    /// <summary>Рядки HSE400, яких немає в FG-витягу, а TOX_FG копіює (той самий перелік, що hse400Tables вигаданого каталогу).</summary>
+    internal static readonly Dictionary<string, string[]> ToxHse400Rows = new(StringComparer.Ordinal)
+    {
+        ["FG_Makat"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "NitrogenV2", "Methane", "CO2_mass", "TotalSumComposition"],
+        ["FG_HMB"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "Methane", "CO2_mass", "TotalSumGasComposition"],
+        ["FG_Export"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "NitrogenV2", "Methane", "TotalSumGasComposition"],
+        ["FG_Internal"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "Nitrogen_V2", "H2S", "H2S_V2", "DimethilSulfide_V2", "Methane", "NC5_1", "C5_1", "CO2_mass", "TotalSumComposition"],
+        ["LPG_HMB"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "Propane", "CO2_mass", "TotalSumGasComposition"],
+        ["LPG_Internal"] = ["Density0", "GHGEmissionFactor", "Nitrogen", "Nitrogen_V2", "Propane", "DimethilSulfide_V2", "CO2_mass", "TotalSumComposition"],
+    };
+
+    /// <summary>Склад HSE400, який TOX_FG копіює в рядок: компоненти, суми, MW, густини, V*, маси, GHG (без Conc*, Sr і розрахунку).</summary>
+    private static readonly string[] ToxFgCopied =
+    [
+        .. ToxComponents, "TotalSumComposition", "SumMCmHn", "SumNCmHn", "Summn4CmHn", "MolecularWeight", "Density0", "Density20", "Vwdg", "Vog",
+        "VoH2O", "Vo", .. ToxComponents.Select(c => c + "_mass"), "TotalSumComposition_mass", "GHGEmissionFactor",
+    ];
+
+    /// <summary>Додає до HSE400 місяця рядки TOX (своє зерно: решта витягу не зсувається).</summary>
+    private static void ToxHse400(List<SourceDocumentValue> hse400, DateOnly first)
+    {
+        var random = new Random(first.DayNumber + 400);
+        foreach (var (table, rows) in ToxHse400Rows)
+        {
+            foreach (var row in rows)
+            {
+                var value = row switch
+                {
+                    "Density0" => Amount(random, 0.7m, 2m),
+                    "GHGEmissionFactor" => Amount(random, 2.6m, 3m),
+                    "TotalSumComposition" or "TotalSumGasComposition" => 100m,
+                    _ => Amount(random, 0.001m, 90m),
+                };
+                hse400.Add(new SourceDocumentValue(first.Month, table, row, value));
+            }
+        }
+    }
+
+    /// <summary>
+    /// TOX_FG (день або місяць): шість колонок паливного газу (кожна читає свою таблицю HSE400) і невідома «FG_Other» — відхилено.
+    /// Перейменування CLR: *_Internal X_V2 → X, FG_Makat/FG_Export NitrogenV2 → Nitrogen, TotalSumGasComposition → TotalSumComposition,
+    /// DimethilSulfide → C2H6S; Density0/Density20 у виході навхрест (рішення 31.07); формули читають незмінену Density0.
+    /// </summary>
+    private static FlertParityTests.FixtureSubject ToxFg(FlertCatalog catalog, DateOnly first, List<SourceDocumentValue> hse400, bool monthly)
+    {
+        var random = new Random(first.DayNumber + (monthly ? 2 : 1));
+        var rows = new List<Dictionary<string, object?>>();
+        var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
+        for (var day = 1; day <= (monthly ? 1 : 3); day++)
+        {
+            var date = first.AddDays(day - 1).ToDateTime(TimeOnly.MinValue);
+            var dayKey = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            foreach (var (train, mode, type) in new[] { ("Train 1", "Normal", "SOR"), ("Train 2", "Bypass", "EOR") })
+            {
+                var category = $"TO{train[^1]}_{mode}";
+                foreach (var (table, n) in ToxFgTables.Append("FG_Other").Select((t, i) => (t, i + 1)))
+                {
+                    var volume = n % 2 == 0 && day == 1 ? 0m : Amount(random, 100, 30000);
+                    var operTime = volume == 0 ? 0m : (monthly ? 600 : 24);
+                    var join = $"{train};{mode};{table};";
+                    rows.Add(new()
+                    {
+                        ["EFID"] = "EX-TOX-01", ["Day"] = date, ["DayKey"] = dayKey, ["Train"] = train, ["Mode"] = mode, ["Type"] = type,
+                        ["Category"] = category, ["Table"] = table, ["NumCol"] = n, ["Volume"] = volume, ["OperTime"] = operTime, ["DataForJoin"] = join,
+                    });
+                    if (table == "FG_Other")
+                    {
+                        continue;
+                    }
+
+                    var density0 = (double)ToxFgRow(hse400, first.Month, table, "Density20");   // ім'я колонки навхрест → показник Density0
+                    var mass = (double)volume * density0;
+                    var values = Values(
+                        ("IsSour", 0), ("NumCol", n), ("Volume", (double)volume), ("OperTime", (double)operTime), ("FCID_SG", 0), ("Sr", 0),
+                        ("ConcNitrogenOxides", ToNox[category]), ("ConcCarbonMonoxide", 300), ("CalculateMethodResult", mass),
+                        ("CO2_tonne", type == "SOR"
+                            ? (mass / 1000 * Ghg()) + (mass / 1000 * (double)ToxFgRow(hse400, first.Month, table, "CO2_mass") / 100)
+                            : mass / 500 * Ghg()));
+                    foreach (var column in ToxFgCopied)
+                    {
+                        values[column] = ToxFgRow(hse400, first.Month, table, column);
+                    }
+
+                    foreach (var zero in ToxZero)
+                    {
+                        values[zero] = 0;
+                    }
+
+                    expected[$"EX-TOX-01;{dayKey};{type};{join}"] = values;
+
+                    double Ghg() => (double)ToxFgRow(hse400, first.Month, table, "GHGEmissionFactor");
+                }
+            }
+        }
+
+        return Part(catalog, monthly ? "FLERT_TOX_FG_M" : "FLERT_TOX_FG", rows, expected);
+    }
+
+    /// <summary>
+    /// Звідки береться колонка рядка TOX_FG — ЯВНА таблиця, виписана з витягу legacy (рядки <c>CalcResult_FlaringThermaloxidizerDaily</c>
+    /// IsSour = 0 проти <c>CalcResult_AirGasCompositions_HSE400</c>, 2026-03), а не правило генератора: помилка перейменування в
+    /// генераторі дає тут червоне. Колонка поза таблицею — рядок HSE400 з тим самим іменем; немає рядка — 0, як стара система.
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string[]>> ToxFgSource = new(StringComparer.Ordinal)
+    {
+        ["FG_Makat"] = new(StringComparer.Ordinal) { ["Nitrogen"] = ["NitrogenV2"] },
+        ["FG_HMB"] = new(StringComparer.Ordinal) { ["TotalSumComposition"] = ["TotalSumGasComposition"] },
+        ["FG_Export"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["NitrogenV2"], ["TotalSumComposition"] = ["TotalSumGasComposition"], ["NC5_1"] = ["NC5_1", "C5_1"],
+            ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+        ["FG_Internal"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["Nitrogen_V2"], ["H2S"] = ["H2S_V2"], ["COS"] = ["COS_V2"], ["MMercaptan"] = ["MMercaptan_V2"],
+            ["EMercaptan"] = ["EMercaptan_V2"], ["nPMercaptan"] = ["nPMercaptan_V2"], ["nBMercaptan"] = ["nBMercaptan_V2"],
+            ["C2H6S"] = ["DimethilSulfide_V2"], ["NC5_1"] = ["NC5_1", "C5_1"], ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+        ["LPG_HMB"] = new(StringComparer.Ordinal) { ["TotalSumComposition"] = ["TotalSumGasComposition"] },
+        ["LPG_Internal"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["Nitrogen_V2"], ["H2S"] = ["H2S_V2"], ["COS"] = ["COS_V2"], ["MMercaptan"] = ["MMercaptan_V2"],
+            ["EMercaptan"] = ["EMercaptan_V2"], ["nPMercaptan"] = ["nPMercaptan_V2"], ["nBMercaptan"] = ["nBMercaptan_V2"],
+            ["C2H6S"] = ["DimethilSulfide_V2"], ["NC5_1"] = ["NC5_1", "C5_1"], ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+    };
+
+    /// <summary>Спільне для всіх шести таблиць (той самий витяг): густини навхрест (рішення 31.07), DimethilSulfide → C2H6S, SumMNCmHn.</summary>
+    private static readonly Dictionary<string, string[]> ToxFgSourceAll = new(StringComparer.Ordinal)
+    {
+        ["Density0"] = ["Density20"], ["Density20"] = ["Density0"], ["Summn4CmHn"] = ["SumMNCmHn"], ["C2H6S_mass"] = ["DimethilSulfide_mass"],
+    };
+
+    /// <summary>Значення колонки рядка TOX_FG зі своєї таблиці HSE400 за <see cref="ToxFgSource"/>.</summary>
+    internal static decimal ToxFgRow(IReadOnlyList<SourceDocumentValue> hse400, int month, string table, string column)
+    {
+        var rows = ToxFgSource[table].GetValueOrDefault(column) ?? ToxFgSourceAll.GetValueOrDefault(column) ?? [column];
+        return rows.Sum(r => hse400.FirstOrDefault(v => v.Month == month && v.Table == table && v.Row == r)?.Value ?? 0m);
+    }
 
     // ─── FG: склад із HSE400 ─────────────────────────────────────────────────
 

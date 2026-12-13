@@ -701,6 +701,98 @@ def tox_sg_script(code, when, subject):
     return '\n'.join(lines) + '\n'
 
 
+# TOX fuel gas rows (CLR Air_HSE_Thermaloxidizer_FG): column NumCol 1..6 = HSE400 table; the row reads THAT table (AC-3).
+TOX_FG_TABLES = ['FG_Makat', 'FG_HMB', 'FG_Export', 'FG_Internal', 'LPG_HMB', 'LPG_Internal']
+TOX_FG_V2 = ('Nitrogen', 'H2S', 'COS', 'MMercaptan', 'EMercaptan', 'DimethilSulfide', 'nPMercaptan', 'nBMercaptan')
+TOX_FG_FORMULAS = ['ConcNitrogenOxides', 'ConcCarbonMonoxide', 'CalculateMethodResult', 'CO2_tonne']
+TOX_FG_COPIED = [c for c in TOX_COMPONENTS + TOX_SG_FORMULA_COLUMNS if c not in TOX_FG_FORMULAS + ['Sr']]
+
+
+def tox_fg_indicator(table, column):
+    """HSE400 indicator behind a TOX FG argument/column (CLR renames, then the table's own column); None = no such row -> 0.
+
+    The CLR strips the table prefix and renames: *_Internal X_V2 -> X (8 components), FG_Makat/FG_Export NitrogenV2 -> Nitrogen;
+    the output maps DimethilSulfide -> C2H6S, SumMNCmHn -> Summn4CmHn, TotalSumGasComposition -> TotalSumComposition (HMB/Export
+    spell it so). The rows each table has are the catalog's "hse400Tables" (HSE400 template, in the names DOCVALUE reads).
+    """
+    have = set(CATALOG.get('hse400Tables', {}).get(table, ()))
+    name = {'Summn4CmHn': 'SumMNCmHn', 'C2H6S': 'DimethilSulfide', 'C2H6S_mass': 'DimethilSulfide_mass'}.get(column, column)
+    candidates = [name]
+    if table.endswith('_Internal') and name in TOX_FG_V2:
+        candidates.insert(0, name + '_V2')
+    if table in ('FG_Makat', 'FG_Export') and name == 'Nitrogen':
+        candidates.insert(0, 'NitrogenV2')
+    if name.startswith('TotalSumComposition'):
+        candidates.append(name.replace('TotalSumComposition', 'TotalSumGasComposition'))
+    return next((c for c in candidates if c in have), None)
+
+
+def tox_fg_value(column):
+    """Choice over the row's table: DOCVALUE of that table's indicator, 0 where the table has none (legacy: absent = 0).
+
+    n-pentane: the CLR adds neopentane C5_1 (tables that have it: Export, *_Internal) to NC5_1 and NC5_1_mass (parity 5 months).
+    """
+    expr = '0'
+    for table in reversed(TOX_FG_TABLES):
+        parts = [tox_fg_indicator(table, column)]
+        if column in ('NC5_1', 'NC5_1_mass'):
+            parts.append(tox_fg_indicator(table, column.replace('NC5_1', 'C5_1')))
+        found = [f'DOCVALUE("HSE400", "{table}", "{p}")' for p in parts if p]
+        # No such row in the table template -> literal 0, as legacy: the CLR copies only the fields its HSE400 record has, the
+        # rest keep 0 (FG_Makat has no H2S, LPG_HMB no Methane...). DOCVALUE names are guarded by FlertCompositionTests.
+        value = ('(' + ' + '.join(found) + ')' if len(found) > 1 else found[0]) if found else '0'
+        expr = f'(hse400_table == "{table}" ? {value} : {expr})'
+    return expr
+
+
+class ToxFgCtx(Ctx):
+    """FG formulas read @Volume/@OperTime of the row and every other @X from the HSE400 table of the row (var fg_X)."""
+
+    def arg_ref(self, name):
+        self.used_args.add(name)
+        return f'row.{name}' if name in ('Volume', 'OperTime') else f'fg_{name}'
+
+
+def tox_fg_script(code, when, subject):
+    """TOX_FG: one row = (EFID, day|month, train, mode, type, FG/LPG column 1..6); HSE_TO_FG_<type>_* formulas."""
+    ctx = ToxFgCtx(when, {})
+    branches = {}
+    for t in ('SOR', 'EOR'):
+        outs = [(c, f'HSE_TO_FG_{t}_{c}') for c in TOX_FG_FORMULAS]
+        missing = [n for _, n in outs if not any(s <= when <= e for s, e, _ in FORMULAS.get(n, []))]
+        if missing:
+            raise KeyError(f'{code} @ {when}: no formula {", ".join(missing)}')
+        branches[t] = (chain([n for _, n in outs], ctx, set()), outs)
+    fg_args = sorted((ctx.used_args - {'Volume', 'OperTime'}) | {'Density0'})
+
+    check_columns(code, ctx, subject)
+    lines = header(code, when, [
+        'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type x fuel gas column (key EFID;DayKey;Type;DataForJoin).',
+        'Composition: the HSE400 table of the column (FG_Makat/HMB/Export/Internal, LPG_HMB/Internal; AC-3), HSE400 document of the',
+        'project, month of the row; legacy renames reproduced; Density0/Density20 are written CROSSED as legacy (decision 31.07, kept).',
+        'No HSE400 for the month -> row rejected (no result, legacy has none). EC_* = 0 as legacy (real emissions are in the AGR row).'])
+    lines.append(f'rows from {code};')
+    lines += sorted(ctx.consts.values(), key=lambda s: s.split()[1].lower())
+    lines.append('var flare = row.Category;')
+    lines.append('var hse400_table = row.Table;')
+    lines.append('var table_unknown = !(hse400_table in (' + ', '.join(f'"{t}"' for t in TOX_FG_TABLES) + '));')
+    lines.append('reject when table_unknown;')
+    lines += [f'var fg_{a} = {tox_fg_value(a)};' for a in fg_args]
+    lines.append('var hse400_composition_missing = fg_Density0 == null;')
+    lines.append('reject when hse400_composition_missing;')
+    lines += ['output IsSour : one = 0;', 'output NumCol : one = row.NumCol;', 'output Volume : one = row.Volume;',
+              'output OperTime : one = row.OperTime;']
+    lines += [f'output {c} : {unit_of(c)} = 0;' for c in ['FCID_SG', 'Sr'] + TOX_SG_ZERO]
+    crossed = {'Density0': 'Density20', 'Density20': 'Density0'}
+    lines += [f'output {c} : {unit_of(c)} = {tox_fg_value(crossed.get(c, c))};' for c in TOX_FG_COPIED]
+    for i, t in enumerate(('SOR', 'EOR')):
+        steps, outs = branches[t]
+        lines.append(f'if (row.Type == "{t}") {{' if i == 0 else '} else {')
+        lines += block([f'var {n} = {x};' for n, x in steps] + [f'output {c} : {unit_of(c)} = {n};' for c, n in outs], 4)
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
 def check_columns(code, ctx, subject):
     missing = sorted(ctx.row_columns - set(subject['columns']))
     if missing:
@@ -715,6 +807,8 @@ GENERATORS = {
     'FLERT_CONT_FG': lambda w, s: fg_script('FLERT_CONT_FG', 'Cont', w, s),
     'FLERT_TOX_SG': lambda w, s: tox_sg_script('FLERT_TOX_SG', w, s),
     'FLERT_TOX_SG_M': lambda w, s: tox_sg_script('FLERT_TOX_SG_M', w, s),
+    'FLERT_TOX_FG': lambda w, s: tox_fg_script('FLERT_TOX_FG', w, s),
+    'FLERT_TOX_FG_M': lambda w, s: tox_fg_script('FLERT_TOX_FG_M', w, s),
 }
 
 

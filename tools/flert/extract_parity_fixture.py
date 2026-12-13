@@ -31,9 +31,11 @@ RESULT_TABLE = {
     'FLERT_CONT_FG': 'CalcResult_FlaringsContinuous_FG',
     'FLERT_TOX_SG': 'CalcResult_FlaringThermaloxidizerDaily',
     'FLERT_TOX_SG_M': 'CalcResult_FlaringThermaloxidizer',
+    'FLERT_TOX_FG': 'CalcResult_FlaringThermaloxidizerDaily',
+    'FLERT_TOX_FG_M': 'CalcResult_FlaringThermaloxidizer',
 }
 # Thermal oxidizer tables hold sour (IsSour 1), fuel gas (0) and aggregate (2) rows; the row key is EFID;day;type;DataForJoin.
-TOX_SOUR = {'FLERT_TOX_SG': 1, 'FLERT_TOX_SG_M': 1}
+TOX_SOUR = {'FLERT_TOX_SG': 1, 'FLERT_TOX_SG_M': 1, 'FLERT_TOX_FG': 0, 'FLERT_TOX_FG_M': 0}
 
 
 def legacy_key(subject, r):

@@ -37,7 +37,7 @@ public sealed class DataProtectionPreviousCertificateTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Без_PreviousCertificateThumbprints_поведінка_та_сама_ключ_попереднього_сертифіката_нечитабельний()
+    public async Task Без_PreviousCertificateThumbprints_поведінка_та_сама_ключ_попереднього_сертифіката_нечитабельний()
     {
         // (а)+(в): контрольний випадок — B без Previous не читає дані, захищені A.
         using var a = SelfSigned();
@@ -46,7 +46,7 @@ public sealed class DataProtectionPreviousCertificateTests
         var payload = Protect(a, repository);
 
         using var provider = Build(b, repository, previous: null, [a, b]);
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         Assert.Empty(AuthenticationSetup.ParsePreviousThumbprints(Configuration(b, null)));
         var protector = provider.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose);
@@ -56,7 +56,7 @@ public sealed class DataProtectionPreviousCertificateTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Previous_містить_A_старі_дані_читаються_після_переходу_на_B()
+    public async Task Previous_містить_A_старі_дані_читаються_після_переходу_на_B()
     {
         // (б)
         using var a = SelfSigned();
@@ -65,7 +65,7 @@ public sealed class DataProtectionPreviousCertificateTests
         var payload = Protect(a, repository);
 
         using var provider = Build(b, repository, previous: a.Thumbprint, [a, b]);
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         var protector = provider.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose);
         Assert.Equal("secret-value", protector.Unprotect(payload));
@@ -95,12 +95,12 @@ public sealed class DataProtectionPreviousCertificateTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Ненайдений_попередній_відбиток_не_валить_старт()
+    public async Task Ненайдений_попередній_відбиток_не_валить_старт()
     {
         using var b = SelfSigned();
         using var provider = Build(b, new MemoryXmlRepository(), previous: new string('A', 40), [b]);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         Assert.Equal([b.Thumbprint], provider.GetRequiredService<DataProtectionKeyProtection>().ReadableThumbprints);
     }

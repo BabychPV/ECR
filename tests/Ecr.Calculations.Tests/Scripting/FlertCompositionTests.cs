@@ -146,12 +146,43 @@ public sealed class FlertCompositionTests
         Assert.Equal(["SYN-1;NorthHpPurge", "SYN-3;NorthHpPurge"], outputs.Where(o => o.Values.Count > 0).Select(o => o.SourceRowKey).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// ✎ integ-flert-tox-fg-agr (AC-3): рядок TOX_FG колонки 1…6 читає склад СВОЄЇ таблиці HSE400, а не завжди FG_Internal. Густина
+    /// кожної таблиці своя (1…6): розрахунок = об'єм × Density0 саме цієї таблиці, а Density20 рядка — та сама Density0 (навхрест).
+    /// </summary>
+    /// <remarks>Мутація: генератор читає FG_Internal для будь-якої колонки — червоне на п'яти таблицях.</remarks>
+    [Theory]
+    [InlineData("FG_Makat")]
+    [InlineData("FG_HMB")]
+    [InlineData("FG_Export")]
+    [InlineData("FG_Internal")]
+    [InlineData("LPG_HMB")]
+    [InlineData("LPG_Internal")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task TOX_FG__колонка_читає_склад_своєї_таблиці_HSE400(string table)
+    {
+        // HSE400 FG-тестів (густина 0.7 за 20 °C) + рядки TOX; Density0 кожної таблиці = її «сірка» 1…6.
+        var hse400 = Hse400();
+        hse400.AddRange(FlertSyntheticFixture.ToxHse400Rows.SelectMany(t => t.Value.Select(r => new SourceDocumentValue(
+            3, t.Key, r, r == "Density0" ? Sulphur[t.Key] : 1m))));
+        var part = ToxFgPart(table);
+
+        var (outputs, rejected) = await FlertParityTests.RunAsync(FlertCatalogs.Example, Subject("FLERT_TOX_FG"), part, Data(hse400, part));
+
+        Assert.Equal(0, rejected);
+        var values = Assert.Single(outputs).Values.ToDictionary(v => v.OutputCode, v => v.Value, StringComparer.Ordinal);
+        Assert.Equal(1000m * Sulphur[table], values["CalculateMethodResult"]);
+        Assert.Equal(Sulphur[table], values["Density20"]);   // навхрест: колонка Density20 = показник Density0
+        Assert.Equal(0.7m, values["Density0"]);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Acceptance", "AC-2")]
     public async Task FG__місяць_без_HSE400_відхиляє_рядки__не_нулі()
     {
-        foreach (var part in new[] { ContFgPart(1, 2), IntFgPart("Fuel gas"), IntFgPart("Nitrogen") })
+        foreach (var part in new[] { ContFgPart(1, 2), IntFgPart("Fuel gas"), IntFgPart("Nitrogen"), ToxFgPart("FG_Internal", "LPG_HMB") })
         {
             var (outputs, rejected) = await FlertParityTests.RunAsync(FlertCatalogs.Example, Subject(part.Code), part, Data(null, part));
 
@@ -218,11 +249,22 @@ public sealed class FlertCompositionTests
                 ["IsPilot"] = "0",
             }]);
 
+    /// <summary>Рядки TOX_FG: доба 2026-03-09, поїзд 1, Normal, SOR; одна колонка на таблицю, об'єм 1000.</summary>
+    private static FlertParityTests.FixtureSubject ToxFgPart(params string[] tables)
+        => Part(
+            "FLERT_TOX_FG",
+            [.. tables.Select((t, i) => new Dictionary<string, string?>
+            {
+                ["EFID"] = "SYN-TOX", ["Day"] = "2026-03-09T00:00:00", ["DayKey"] = "2026-03-09", ["Train"] = "Train 1", ["Mode"] = "Normal",
+                ["Type"] = "SOR", ["Category"] = "TO1_Normal", ["Table"] = t, ["NumCol"] = (i + 1).ToString(CultureInfo.InvariantCulture),
+                ["Volume"] = "1000", ["OperTime"] = "24", ["DataForJoin"] = $"Train 1;Normal;{t};",
+            })]);
+
     private static FlertParityTests.FixtureSubject Part(string code, IReadOnlyList<Dictionary<string, string?>> rows)
     {
         var columns = Subject(code).Columns;
         var types = columns
-            .Select(c => c is "StartTime" or "EndTime"
+            .Select(c => c is "StartTime" or "EndTime" or "Day"
                 ? "d"
                 : decimal.TryParse(rows[0][c], NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? "n" : "s")
             .ToList();
