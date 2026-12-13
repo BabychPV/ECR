@@ -81,6 +81,12 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Ключ: код зайнятий.</summary>
     public const string CodeTakenKey = "err.ECR-CALC-0409.calcSubjectCodeTaken";
 
+    /// <summary>✎ project-window (етап 4, §7.3): дати проєктів прив'язок потоку перетинаються.</summary>
+    public const string ProjectOverlapKey = "err.ECR-CALC-0409.calcSubjectStreamProjectOverlap";
+
+    /// <summary>✎ project-window (етап 4, §7.3): проєкти прив'язок потоку в різних часових поясах.</summary>
+    public const string ProjectTimeZoneKey = "err.ECR-CALC-0409.calcSubjectStreamProjectTimeZone";
+
     /// <summary>Конфігурація потоку.</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -449,6 +455,8 @@ public sealed class CalcSubjectStreamService(
             throw Invalid($"Проєктів {string.Join(',', missingP)} немає.", "projects");
         }
 
+        await EnsureOneObjectAsync(config, ct).ConfigureAwait(false);
+
         // Колонки — на перших рядках вʼюхи: назва колонки з конфігурації, якої вʼюха не має, — відмова до запису.
         var preview = await ReadStreamPreviewAsync(view.Transport, config, view.ViewName, ct).ConfigureAwait(false);
         var columns = preview.Columns.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -478,6 +486,40 @@ public sealed class CalcSubjectStreamService(
                     : $"Запит потоку не повертає колонки {absent.Column}.",
                 absent.Field);
         }
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.3; рішення 12-A): «один потік — один об'єкт». Перевіряються лише пари проєктів, де хоча б
+    /// один має <c>StreamEnforcement = 1</c> (типово 0 — як доти); довідковий потік — без методології потоку й без
+    /// методологій у правилах рядка (рядки не рахуються) — не перевіряється.
+    /// </summary>
+    private async Task EnsureOneObjectAsync(CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        var reference = config.MethodologyId is null && config.RowMethodologies.All(r => r.MethodologyId is null);
+        if (reference || config.Projects.Count < 2)
+        {
+            return;
+        }
+
+        var projects = await admin.BindingProjectsAsync([.. config.Projects.Select(p => p.ProjectId)], ct).ConfigureAwait(false);
+        if (StreamBindingRule.FirstViolation(projects) is not { } violation)
+        {
+            return;
+        }
+
+        var overlap = violation.Kind == StreamBindingViolationKind.DatesOverlap;
+        throw new BusinessRuleException(
+            ErrorCodes.MethodologyConflict,
+            overlap
+                ? $"Потік не можна прив'язати до проєктів {violation.First.ProjectCode} і {violation.Second.ProjectCode}: їхні дати перетинаються."
+                : $"Потік не можна прив'язати до проєктів {violation.First.ProjectCode} і {violation.Second.ProjectCode}: вони в різних часових поясах.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = overlap ? ProjectOverlapKey : ProjectTimeZoneKey,
+                ["field"] = "projects",
+                ["projectA"] = violation.First.ProjectCode,
+                ["projectB"] = violation.Second.ProjectCode,
+            });
     }
 
     private async Task RefreshViewAsync(int id, CancellationToken ct)
