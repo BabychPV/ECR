@@ -5243,9 +5243,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/session/activity` | — | 7 |
 | `GET` | `/api/v1/security/session-settings` | `Security.ManageUsers` | 7 |
 | `PUT` | `/api/v1/security/session-settings` | `Security.ManageUsers` | 7 |
-| `GET` | `/api/v1/settings/project-window` | `Security.ManageUsers` (✎ project-window: системне типове зміщення вікна проєктів і перемикач автоповернення) | 8 |
-| `POST` | `/api/v1/settings/project-window/preview` | `Security.ManageUsers` (нічого не змінює) | 8 |
-| `PUT` | `/api/v1/settings/project-window` | `Security.ManageUsers` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
+| `GET` | `/api/v1/settings/project-window` | глобальне `Project.Manage` (рішення 13.12; ✎ project-window: системне типове зміщення вікна проєктів і перемикач автоповернення) | 8 |
+| `POST` | `/api/v1/settings/project-window/preview` | глобальне `Project.Manage` (нічого не змінює) | 8 |
+| `PUT` | `/api/v1/settings/project-window` | глобальне `Project.Manage` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
