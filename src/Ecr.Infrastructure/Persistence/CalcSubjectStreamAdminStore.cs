@@ -173,6 +173,30 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StreamEnforcementBinding>> EnforcementBindingsAsync(int projectId, CancellationToken ct)
+    {
+        // Те саме, що CTE Bound звіту перед-перевірки: потоки (SourceEntityId), крім довідкових — без методології потоку
+        // і без жодного правила методології рядка.
+        var rows = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join s in db.CalcSubjects.AsNoTracking() on mine.CalcSubjectId equals s.Id
+                where s.SourceEntityId != null
+                      && (s.MethodologyId != null || db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id))
+                join l in db.CalcSubjectProjects.AsNoTracking() on s.Id equals l.CalcSubjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                orderby s.Code, p.Id
+                select new { SubjectId = s.Id, s.Code, p.Id, ProjectCode = p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => new StreamEnforcementBinding(
+            r.SubjectId,
+            r.Code,
+            new StreamBindingProject(
+                r.Id, r.ProjectCode, r.PeriodStart, r.PeriodEnd, r.TimeZoneId, r.StreamEnforcement == StreamEnforcement.Enforced)))];
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct) => sync.ProjectsAsync(subjectId, ct);
 
     /// <inheritdoc />

@@ -196,6 +196,8 @@ public static class DependencyInjection
         services.AddScoped<Projects.SetProjectOwnerHandler>();
         services.AddScoped<Projects.ProjectWindowSettingsHandlers>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
+        services.AddScoped<Projects.PreviewStreamEnforcementHandler>();  // project-window (етап 4): суворі правила потоків на проєкті
+        services.AddScoped<Projects.ChangeStreamEnforcementHandler>();
 
         // Документи і комірки (модуль 1.8)
         services.AddScoped<CreateDocumentHandler>();
@@ -597,6 +599,7 @@ public static class DependencyInjection
         services.AddScoped<Integration.ListSourceEntitiesHandler>();
         services.AddScoped<Integration.CollectFromSourceHandler>();
         services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа
+        services.AddScoped<Calculations.Subjects.ReopenCalcSubjectPeriodHandler>(); // project-window (етап 4, §7.6)
         services.AddScoped<Calculations.Subjects.RunCalcSubjectHandler>();
         services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncHandler>(); // ✎ integ-calc-pi-1
         services.AddScoped<Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService>();

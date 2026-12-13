@@ -57,6 +57,16 @@ public interface ICalcSubjectStreamAdminStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<StreamBindingProject>> BindingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 4, рішення 13.12): прив'язки потоків проєкту разом з УСІМА іншими проєктами тих самих потоків —
+    /// для перегляду порушень «один потік — один об'єкт» перед увімкненням правил на проєкті. Довідкові потоки (без
+    /// методології потоку й без правил методологій рядка) і не-потоки сюди не потрапляють — як у звіті перед-перевірки.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Рядок на кожну пару «потік проєкту × проєкт цього потоку» (сам проєкт теж), за кодом потоку й Id проєкту.</returns>
+    public Task<IReadOnlyList<StreamEnforcementBinding>> EnforcementBindingsAsync(int projectId, CancellationToken ct);
+
     /// <summary>Звʼязки потоку з проєктами (живі періоди проєктів).</summary>
     /// <param name="subjectId">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -80,6 +90,12 @@ public interface ICalcSubjectStreamAdminStore
 /// <param name="ResultRows">Результатів актуальних прогонів.</param>
 /// <param name="Rejected">Відхилених рядків (проблеми актуальних прогонів).</param>
 public sealed record CalcSubjectPeriodCounts(int OpenPeriods, int CalculatedPeriods, int ApprovedPeriods, int ResultRows, int Rejected);
+
+/// <summary>✎ project-window (етап 4): прив'язка недовідкового потоку до проєкту — для перегляду порушень правил потоків.</summary>
+/// <param name="CalcSubjectId">Потік.</param>
+/// <param name="StreamCode">Код потоку.</param>
+/// <param name="Project">Проєкт прив'язки.</param>
+public sealed record StreamEnforcementBinding(int CalcSubjectId, string StreamCode, StreamBindingProject Project);
 
 /// <summary>✎ project-window (етап 4, §7.3): проєкт прив'язки потоку для правила «один потік — один об'єкт».</summary>
 /// <param name="ProjectId">Проєкт.</param>
