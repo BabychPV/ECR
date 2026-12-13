@@ -14,6 +14,9 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
 {
     private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Через скільки повторити синк, коли джерело синхронізує інший інстанс.</summary>
+    public static readonly TimeSpan BusyDelay = TimeSpan.FromSeconds(30);
+
     /// <summary>Межа <c>JobProgress.Message</c>.</summary>
     public const int MaxProgressMessageLength = 400;
 
@@ -24,7 +27,18 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
 
         var request = Parse(payload);
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
-        var result = await handler.SyncAsync(request.SubjectId, request.UserId, ct).ConfigureAwait(false);
+        CalcSubjectSyncResult result;
+        try
+        {
+            result = await handler.SyncAsync(request.SubjectId, request.UserId, ct).ConfigureAwait(false);
+        }
+        catch (CalcSubjectSourceBusyException busy)
+        {
+            // ✎ integ-pi-sync-own-query: джерело синхронізує інший інстанс — як черга в межах процесу, але без очікування в
+            // потоці: задача повертається в чергу (не збій і не ретрай; стеля відкладень — JobDeferral).
+            throw new JobDeferredException(BusyDelay, busy.Message, CalcSubjectSourceLock.Resource(busy.DataSourceId));
+        }
+
         await progress.ReportAsync(100, ProgressMessage(result), ct).ConfigureAwait(false);
     }
 
