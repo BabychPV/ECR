@@ -155,6 +155,9 @@ public sealed partial class ReportDefinitionTests
 
         // ✎ integ-flert-ui: results of calculations without a document (calc subjects, flaring FLERT_*).
         "rpt.v_FlaringResults",
+
+        // ✎ fx-calc-issues-purge AC-3: problems of calculations without a document (calc subjects).
+        "rpt.v_CalcSubjectIssue",
     };
 
     private static bool IsCalculationView(Match view) => CalculationViews.Contains(view.Groups[1].Value);

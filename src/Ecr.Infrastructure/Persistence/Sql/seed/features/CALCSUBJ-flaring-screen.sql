@@ -99,8 +99,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'flaring.approveText', N'ru', N'После согласования результаты периода фиксируются: ни пересчёт, ни изменение состава газа их не изменят.'),
     (N'err.ECR-CALC-0409.calcSubjectCompositionStale', N'ru', N'Состав газа периода {periodKey} расчёта {code} изменился после расчёта: сначала пересчёт, затем согласование.'),
     (N'err.ECR-CALC-0409.calcSubjectCompositionStale', N'kz', N'{code} есебінің {periodKey} кезеңінің газ құрамы есептен кейін өзгерді: алдымен қайта есептеу, содан кейін келісу.'),
-    (N'flaring.compositionStaleApprove', N'ru', N'Состав газа изменился после расчёта: период пересчитывается. Согласовать можно после пересчёта.'),
-    (N'flaring.compositionStaleApprove', N'kz', N'Газ құрамы есептен кейін өзгерді: кезең қайта есептелуде. Қайта есептегеннен кейін келісуге болады.'),
+    (N'flaring.compositionStaleApprove', N'ru', N'Состав газа изменился после расчёта. Сначала пересчитайте период, затем согласуйте.'),
+    (N'flaring.compositionStaleApprove', N'kz', N'Газ құрамы есептен кейін өзгерді. Алдымен кезеңді қайта есептеңіз, содан кейін келісіңіз.'),
     (N'flaring.approveText', N'kz', N'Келісуден кейін кезең нәтижелері бекітіледі: қайта есептеу де, газ құрамының өзгеруі де оларды өзгертпейді.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -159,7 +159,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'flaring.approved', N'en', N'Period {period} is approved.', 1),
     (N'flaring.approveTitle', N'en', N'Approve {period} of {name}?', 1),
     (N'err.ECR-CALC-0409.calcSubjectCompositionStale', N'en', N'The gas composition of period {periodKey} of calculation {code} changed after the calculation: recalculate first, then approve.', 1),
-    (N'flaring.compositionStaleApprove', N'en', N'The gas composition changed after the calculation: the period is being recalculated. You can approve it after the recalculation.', 1),
+    (N'flaring.compositionStaleApprove', N'en', N'The gas composition changed after the calculation. Recalculate the period first, then approve.', 1),
     (N'flaring.approveText', N'en', N'After approval the results of the period are fixed: neither a recalculation nor a gas composition change will alter them.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -207,3 +207,19 @@ SELECT v.[Key], v.Lang, v.OldVal
 OPTION (RECOMPILE);
 GO
 -- CALCSUBJ:flaring-screen ── кінець секції ──
+
+-- CALCSUBJ:flaring-screen ── змінені тексти наявних ключів (fx-low-followups-1312: після збою нічого не в черзі — «спершу перерахуйте») ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'flaring.compositionStaleApprove', N'ru',
+     N'Состав газа изменился после расчёта: период пересчитывается. Согласовать можно после пересчёта.',
+     N'Состав газа изменился после расчёта. Сначала пересчитайте период, затем согласуйте.'),
+    (N'flaring.compositionStaleApprove', N'kz',
+     N'Газ құрамы есептен кейін өзгерді: кезең қайта есептелуде. Қайта есептегеннен кейін келісуге болады.',
+     N'Газ құрамы есептен кейін өзгерді. Алдымен кезеңді қайта есептеңіз, содан кейін келісіңіз.'),
+    (N'flaring.compositionStaleApprove', N'en',
+     N'The gas composition changed after the calculation: the period is being recalculated. You can approve it after the recalculation.',
+     N'The gas composition changed after the calculation. Recalculate the period first, then approve.')
+       ) AS v ([Key], Lang, OldVal, NewVal);
+GO

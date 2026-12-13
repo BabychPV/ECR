@@ -82,6 +82,26 @@
         "2025-07"
       ],
       "rows": 15
+    },
+    {
+      "script": "FLERT_TOX_SG@2024-01-01",
+      "sha256": "ce7040c43dc0b3ac02f76126f46c69914ec66610be959415e9005ba5e8516b1c",
+      "evidence": "FlertParityTests.Паритет_зі_старою_системою(synthetic): generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11",
+        "2025-07"
+      ],
+      "rows": 48
+    },
+    {
+      "script": "FLERT_TOX_SG_M@2024-01-01",
+      "sha256": "b6d8956addcd6c11e162c2e985f98f2566fe4cb62a1d7ac8a599a68198044321",
+      "evidence": "FlertParityTests.Паритет_зі_старою_системою(synthetic): generated rows, expected values computed independently in the test",
+      "months": [
+        "2024-11",
+        "2025-07"
+      ],
+      "rows": 16
     }
   ]
 }

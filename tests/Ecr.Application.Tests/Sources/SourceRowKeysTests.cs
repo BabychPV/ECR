@@ -43,6 +43,18 @@ public sealed class SourceRowKeysTests
 
     [Fact]
     [Trait("Requirement", Requirement)]
+    public void Шлях_рядка_вьюхи_це_імя_елемента()
+    {
+        // fx-low-followups-1312 (огляд #1104 LOW): без шляху перепривʼязка перествореного елемента недоступна.
+        var rows = new[] { Row("g1", "FL-01"), Row("g2", " ") };
+
+        var (elements, _, _) = RegistrySyncRows.SnapshotOfViewRows(rows, complete: true, keyAttribute: null);
+
+        Assert.Equal(["FL-01", null], elements.Select(e => e.ExternalPath));
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
     public void Рядок_без_ключа_пропускається_і_знімок_неповний()
     {
         var rows = new[]

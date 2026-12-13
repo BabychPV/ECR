@@ -73,7 +73,7 @@ The template card (`/admin/templates/<number>`) shows:
 
 - the template “Code” (a business key: projects refer to it and it cannot be changed later);
 - “Dependent work”: how many projects are bound to the version and how many documents they have;
-- “Documents per project” (for example, “Several” or one) and “Year data editing”;
+- “Documents per project” (for example, “Several” or one) and “Default rule in a project”;
 - a list of versions with a state (“Published”, “Deprecated”, “Current version”) and an “Export” link; the “New version” button.
 
 ![The template card: code, dependent work, versions](img/admin/template-card.webp)

@@ -8,17 +8,19 @@ import {
   derivedPhase,
   draftOffsets,
   laneSummary,
+  laneSegments,
   monthSegments,
-  ownYearGraceDiffers,
   projectBasis,
   projectedPhase,
   sameOffsets,
   sampleBasis,
   saveImpact,
   visibleRange,
+  windowOffsetOf,
   yearHoldOf,
   yearWindowRows,
   type CalendarBasis,
+  type LaneRule,
 } from '../policyCalendarModel';
 import { policyDates, type PolicyOffsets } from '../policyPreviewDates';
 
@@ -46,6 +48,8 @@ function monthly(
   options: {
     readonly policy?: PolicyOffsets;
     readonly projectYearGrace?: number;
+    /** ✎ project-window: чинне зміщення вікна проєкту (`effectiveWindowOffsetDays`); без нього — давнє поле. */
+    readonly windowOffset?: number;
     readonly current?: number;
     readonly reopened?: readonly number[];
   } = {},
@@ -58,6 +62,7 @@ function monthly(
     timeZoneId: 'Asia/Atyrau',
     policy: { id: 7, code: 'STD', ...policy },
     projectYearGraceOffsetDays: options.projectYearGrace ?? policy.yearGraceOffsetDays,
+    ...(options.windowOffset === undefined ? {} : { effectiveWindowOffsetDays: options.windowOffset }),
     periods: Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
       return {
@@ -145,7 +150,7 @@ describe('межі й відрізки смуги', () => {
     const basis = basisOf(monthly(December), '2027-01-20');
     const october = basis.periods[9]!;
     const dates = policyDates(october, Std);
-    const hold = yearHoldOf(basis, Std);
+    const hold = yearHoldOf(basis);
 
     expect(hold).toEqual({ projectEnd: '2026-12-31', from: '2027-01-01', until: '2027-02-14' });
     expect(derivedPhase(dates, '2026-12-20', hold, october.periodEnd)).toBe('locked');
@@ -235,6 +240,7 @@ describe('стан після збереження і вплив', () => {
     expect(saveImpact(basisOf(monthly(December), '2026-12-12'), Std)).toEqual([]);
     expect(saveImpact(sampleBasis('2026-12-12'), { ...Std, hardCloseOffsetDays: 1 })).toEqual([]);
     expect(sameOffsets(draftOffsets({ ...Std, openOffsetDays: null }), Std)).toBe(true);
+    // Число «Year grace» політики лишається в тілі запиту: воно йде назад незмінним і теж порівнюється.
     expect(sameOffsets({ ...Std, yearGraceOffsetDays: 60 }, Std)).toBe(false);
   });
 });
@@ -261,32 +267,51 @@ describe('підсумок доріжки й видимі рядки', () => {
   });
 });
 
-describe('вікно року', () => {
-  it('зразок: відкрито до кінця року, пізні — до кінця зміщення чернетки включно, далі заблоковано', () => {
+describe('вікно проєкту й правило «усе вікно»', () => {
+  it('зразок: відкрито до кінця року, пізні — до кінця типового вікна (45 діб) включно, далі заблоковано', () => {
     const basis = sampleBasis('2026-12-12');
-    const draft = { ...Std, yearGraceOffsetDays: 60 };
-    const [row] = yearWindowRows(basis, draft, axisFor(basis, draft));
+    const [row] = yearWindowRows(basis, axisFor(basis, Std));
 
-    expect(row).toMatchObject({ year: 2026, yearEnd: '2026-12-31', lateUntil: '2027-03-01', phase: 'onTime' });
+    expect(windowOffsetOf(basis)).toBe(45);
+    expect(row).toMatchObject({ year: 2026, yearEnd: '2026-12-31', lateUntil: '2027-02-14', phase: 'onTime' });
     expect(row?.next).toEqual({ phase: 'late', on: '2027-01-01' });
     expect(row?.segments.map((segment) => segment.phase)).toEqual(['onTime', 'late', 'locked']);
   });
 
-  it('розбіжність: політика 60, проєкт 45 — вікно року й хвіст осі за значенням проєкту', () => {
+  it('число «Year grace» політики на календар не діє: вікно й хвіст осі — за чинним зміщенням проєкту', () => {
     const calendar = monthly(December, { policy: { ...Std, yearGraceOffsetDays: 60 }, projectYearGrace: 45 });
     const basis = basisOf(calendar, '2027-01-20');
     const draft = { ...Std, yearGraceOffsetDays: 60 };
-    const [row] = yearWindowRows(basis, draft, axisFor(basis, draft));
+    const [row] = yearWindowRows(basis, axisFor(basis, draft));
 
-    expect(basis.enforcedYearGrace).toBe(45);
+    expect(basis.windowOffsetDays).toBe(45);
     expect(row).toMatchObject({ lateUntil: '2027-02-14', phase: 'late' });
     expect(row?.next).toEqual({ phase: 'locked', on: '2027-02-15' });
-    expect(yearHoldOf(basis, draft).until).toBe('2027-02-14');
+    expect(yearHoldOf(basis).until).toBe('2027-02-14');
     expect(axisFor(basis, draft).end).toBe('2027-03-01');
-    expect(ownYearGraceDiffers(basis, draft, draft)).toBe(true);
   });
 
-  it('зміна лише річного зміщення не потрапляє у вплив проєкту', () => {
+  it('чинне зміщення вікна (`effectiveWindowOffsetDays`) важить більше за давнє поле; хвіст осі — до кінця вікна', () => {
+    const basis = basisOf(monthly(December, { projectYearGrace: 45, windowOffset: 200 }), '2026-12-12');
+    const axis = axisFor(basis, Std);
+
+    expect(basis.windowOffsetDays).toBe(200);
+    // 31.12.2026 + 200 діб = 19.07.2027: вісь закінчується першим днем місяця після кінця вікна.
+    expect(yearHoldOf(basis).until).toBe('2027-07-19');
+    expect(axis.end).toBe('2027-08-01');
+    expect(axis.months).toHaveLength(19);
+    expect(axis.months.at(-1)).toBe('2027-07-01');
+  });
+
+  it('шаблон із власним вужчим вікном: пізні правки правила «усе вікно» — до ЙОГО кінця, а не проєктного', () => {
+    const basis = basisOf(monthly(December, { windowOffset: 200 }), '2027-02-01');
+    const axis = axisFor(basis, Std);
+
+    expect(yearWindowRows(basis, axis)[0]).toMatchObject({ lateUntil: '2027-07-19', phase: 'late' });
+    expect(yearWindowRows(basis, axis, 30)[0]).toMatchObject({ lateUntil: '2027-01-30', phase: 'locked' });
+  });
+
+  it('зміна лише числа «Year grace» політики не потрапляє у вплив проєкту', () => {
     const basis = basisOf(monthly(December), '2027-01-20');
     const states = basis.periods.map((period) => projectedPhase(basis, period, Std));
     const calendar = monthly(
@@ -296,12 +321,62 @@ describe('вікно року', () => {
     expect(saveImpact(basisOf(calendar, '2027-01-20'), { ...Std, yearGraceOffsetDays: 5 })).toEqual([]);
     expect(saveImpact(basisOf(calendar, '2027-01-20'), { ...Std, yearGraceOffsetDays: 200 })).toEqual([]);
   });
+});
 
-  it('збіг значень — примітки немає; зразок — теж', () => {
+describe('власне помісячне правило шаблону (TemplatePeriodRule.Monthly)', () => {
+  const Wide: PolicyOffsets = { openOffsetDays: 0, graceOffsetDays: 30, hardCloseOffsetDays: 90, yearGraceOffsetDays: 45 };
+  const own = (windowOffsetDays: number, hold = true): LaneRule => ({ own: true, windowOffsetDays, hold });
+
+  it('стан — лише за датами: збережений Closed проєкту на доріжку не діє', () => {
+    // Проєкт закрив жовтень (0/15/45), а правило шаблону 0/30/90 тримає його в пізніх правках до 29.01.2027.
+    const basis = basisOf(monthly({ 11: 'Grace', 12: 'Open' }), '2026-12-20');
+    const october = basis.periods[9]!;
+
+    expect(october.state).toBe('Closed');
+    expect(projectedPhase(basis, october, Wide)).toBe('locked');
+    expect(projectedPhase(basis, october, Wide, own(45))).toBe('late');
+  });
+
+  it('межі обрізані кінцем вікна шаблону: грудень блокується не 31.03, а наступного дня після вікна', () => {
+    const basis = basisOf(monthly(December, { windowOffset: 45 }), '2026-12-12');
+    const december = basis.periods[11]!;
+    const axis = axisFor(basis, Std, [Wide]);
+
+    const segments = laneSegments(basis, december, Wide, own(20), axis).filter((segment) => segment.from < segment.to);
+
+    // Вікно шаблону: 31.12.2026 + 20 діб = 20.01.2027 включно; «пізні» з 30.01 обрізані до 21.01 — тобто їх немає.
+    expect(segments.map((segment) => [segment.phase, segment.from, segment.to])).toEqual([
+      ['notOpen', axis.start, '2026-12-01'],
+      ['onTime', '2026-12-01', '2027-01-21'],
+      ['locked', '2027-01-21', axis.end],
+    ]);
+  });
+
+  it('вимкнене автоповернення: після блокування місяць року в пізні правки не повертається', () => {
+    const basis = basisOf(monthly(December, { windowOffset: 45 }), '2027-01-20');
+    const october = basis.periods[9]!;
+
+    expect(projectedPhase(basis, october, Std, own(45, true))).toBe('late');
+    expect(projectedPhase(basis, october, Std, own(45, false))).toBe('locked');
+  });
+
+  it('ручне перевідкриття місяця піднімає «заблоковано» до пізніх правок; неактивний проєкт — збережений стан', () => {
+    const reopened = basisOf(monthly(December, { reopened: [3] }), '2026-12-12');
+    expect(projectedPhase(reopened, reopened.periods[2]!, Std, own(45))).toBe('late');
+    expect(projectedPhase(reopened, reopened.periods[1]!, Std, own(45))).toBe('locked');
+
+    const inactive = basisOf(monthly(December), '2026-12-12', false);
+    expect(projectedPhase(inactive, inactive.periods[10]!, Wide, own(45))).toBe('onTime');
+    expect(projectedPhase(inactive, inactive.periods[9]!, Wide, own(45))).toBe('late');
+    expect(projectedPhase(inactive, inactive.periods[0]!, Wide, own(45))).toBe('locked');
+  });
+
+  it('підсумок доріжки рахується за правилом шаблону', () => {
     const basis = basisOf(monthly(December), '2026-12-12');
-    expect(ownYearGraceDiffers(basis, Std, Std)).toBe(false);
-    expect(ownYearGraceDiffers(basis, Std, { ...Std, yearGraceOffsetDays: 50 })).toBe(true);
-    expect(ownYearGraceDiffers(sampleBasis('2026-12-12'), Std, { ...Std, yearGraceOffsetDays: 50 })).toBe(false);
+
+    // 0/30/90 на 12.12: вересень (блокується 29.12) і жовтень — пізні; листопад і грудень — вчасно.
+    expect(laneSummary(basis, Wide, own(45))).toMatchObject({ onTime: [202611, 202612], late: [202609, 202610] });
+    expect(laneSummary(basis, Std).late).toEqual([202610]);
   });
 });
 

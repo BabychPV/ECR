@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Ports;
 
@@ -22,7 +23,7 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
         ArgumentNullException.ThrowIfNull(progress);
 
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
-        var result = await sweep.RunAsync(ct).ConfigureAwait(false);
+        var result = await sweep.RunAsync(Parse(payload), ct).ConfigureAwait(false);
         var message = string.Create(
             CultureInfo.InvariantCulture,
             $"queued {result.Queued}, approved with changed composition {result.ApprovedChanged}, failed {result.Failed}, "
@@ -35,5 +36,23 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
                 $"Перерахунок за зміною складу: не поставлено {result.Failed} період(ів); решту поставлено ({result.Queued}).",
                 result.FirstError);
         }
+    }
+
+    private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
+
+    private static CalcSubjectSweepScope? Parse(object? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        if (payload is CalcSubjectSweepScope typed)
+        {
+            return typed;
+        }
+
+        var json = payload as string ?? JsonSerializer.Serialize(payload);
+        return JsonSerializer.Deserialize<CalcSubjectSweepScope>(json, PayloadOptions);
     }
 }

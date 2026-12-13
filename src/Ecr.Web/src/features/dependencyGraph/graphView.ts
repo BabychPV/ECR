@@ -161,8 +161,11 @@ function methodologiesInto(
     .sort(byCode);
 }
 
-/** PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон `templateId` (ребра `collects` сутність → шаблон). */
-export function collectedInto(graph: DependencyGraph, templateId: number): CollectedFrom[] {
+/**
+ * PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон, — функція за `templateId`. ✎ fx-low-followups-1312 (огляд #1092 LOW):
+ * мапи вузлів і джерел будуються ОДИН раз на граф, а не на кожен шаблон (раніше `buildGraphView` перебирав усі вузли й ребра N разів).
+ */
+export function collectedIndex(graph: DependencyGraph): (templateId: number) => CollectedFrom[] {
   const entities = new Map(graph.nodes.filter((n) => n.kind === 'sourceEntity').map((n) => [n.id, n] as const));
   const sources = new Map(graph.nodes.filter((n) => n.kind === 'source').map((n) => [n.id, n.code] as const));
   const sourceOf = new Map(
@@ -170,22 +173,34 @@ export function collectedInto(graph: DependencyGraph, templateId: number): Colle
       .filter((e) => e.kind === 'collects' && e.fromKind === 'source' && e.toKind === 'sourceEntity')
       .map((e) => [e.toId, sources.get(e.fromId) ?? `#${String(e.fromId)}`] as const),
   );
+  const byTemplate = new Map<number, CollectedFrom[]>();
 
-  return graph.edges
-    .filter((e) => e.kind === 'collects' && e.fromKind === 'sourceEntity' && e.toKind === 'template' && e.toId === templateId)
-    .map((e): CollectedFrom => {
-      const node = entities.get(e.fromId);
+  for (const e of graph.edges) {
+    if (e.kind !== 'collects' || e.fromKind !== 'sourceEntity' || e.toKind !== 'template') continue;
+    const node = entities.get(e.fromId);
+    const row: CollectedFrom = {
+      entityId: e.fromId,
+      sourceCode: sourceOf.get(e.fromId) ?? '',
+      entityKind: node?.entityKind ?? null,
+      ownerCode: node?.ownerCode ?? null,
+      entityCode: node?.code ?? `#${String(e.fromId)}`,
+      details: e.evidence.map((v) => v.detail).filter((d): d is string => typeof d === 'string' && d.length > 0),
+    };
+    const list = byTemplate.get(e.toId);
+    if (list === undefined) byTemplate.set(e.toId, [row]);
+    else list.push(row);
+  }
 
-      return {
-        entityId: e.fromId,
-        sourceCode: sourceOf.get(e.fromId) ?? '',
-        entityKind: node?.entityKind ?? null,
-        ownerCode: node?.ownerCode ?? null,
-        entityCode: node?.code ?? `#${String(e.fromId)}`,
-        details: e.evidence.map((v) => v.detail).filter((d): d is string => typeof d === 'string' && d.length > 0),
-      };
-    })
-    .sort((a, b) => `${a.sourceCode} ${a.entityCode}`.localeCompare(`${b.sourceCode} ${b.entityCode}`, 'en', { sensitivity: 'base' }));
+  for (const list of byTemplate.values()) {
+    list.sort((x, y) => `${x.sourceCode} ${x.entityCode}`.localeCompare(`${y.sourceCode} ${y.entityCode}`, 'en', { sensitivity: 'base' }));
+  }
+
+  return (templateId) => byTemplate.get(templateId) ?? [];
+}
+
+/** PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон `templateId` (ребра `collects` сутність → шаблон). */
+export function collectedInto(graph: DependencyGraph, templateId: number): CollectedFrom[] {
+  return collectedIndex(graph)(templateId);
 }
 
 /**
@@ -203,6 +218,7 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
     else if (node.kind === 'methodology') methodologies.set(node.id, node.code);
   }
 
+  const collected = collectedIndex(graph);
   const cycled = new Set(graph.cycles.flatMap((c) => c.templateIds));
   const codeOf = (id: number): string => templates.get(id) ?? `#${String(id)}`;
 
@@ -247,7 +263,7 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
             onCycle: cycled.has(id),
             consumerCodes,
             reads,
-            collectedFrom: collectedInto(graph, id),
+            collectedFrom: collected(id),
           };
         })
         .sort(byCode),
