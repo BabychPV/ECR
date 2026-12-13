@@ -25556,8 +25556,18 @@
             "$ref": "#/components/schemas/StreamEnforcement",
             "description": "Чинний рівень."
           },
+          "monthsWithoutOwner": {
+            "description": "ДОВІДКА (не блокує): скільки місяців потоків проєкту зі збереженими рядками не мають єдиного проєкту-власника\n(набір 4 звіту перед-перевірки).",
+            "format": "int32",
+            "type": "integer"
+          },
           "projectId": {
             "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWithoutOwner": {
+            "description": "ДОВІДКА (не блокує): скільки збережених рядків у цих місяцях.",
             "format": "int32",
             "type": "integer"
           },
@@ -25579,7 +25589,9 @@
           "level",
           "violations",
           "totalViolations",
-          "canEnable"
+          "canEnable",
+          "monthsWithoutOwner",
+          "rowsWithoutOwner"
         ],
         "type": "object"
       },

@@ -7840,12 +7840,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   створенні й клонуванні проєкту ставить сервер (той, хто створює чи клонує); наявним проєктам його заповнила міграція
   `PW01ProjectWindow`.
 - `POST /projects/{id}/stream-enforcement/preview` (✎ етап 4, рішення 13.12; без тіла) → `{ projectId, level:
-  "Legacy"|"Enforced", violations[], totalViolations, canEnable }`. `violations[]` — `{ calcSubjectId, streamCode, kind:
+  "Legacy"|"Enforced", violations[], totalViolations, canEnable, monthsWithoutOwner, rowsWithoutOwner }`. `violations[]` — `{ calcSubjectId, streamCode, kind:
   "DatesOverlap"|"TimeZonesDiffer", otherProjectId, otherProjectCode, otherPeriodStart, otherPeriodEnd, otherTimeZoneId }`:
   потоки з методологією, прив'язані до цього проєкту й до іншого, дати якого перетинаються або пояс інший (те саме
   правило, що набори 1–2 `tools/calc-streams/precheck-stream-enforcement.sql`; рівень правил іншого проєкту не важить;
   довідкові потоки не рахуються). Інший проєкт, невидимий викликачеві, — поля `other*` = `null`. Перелік — до 200 рядків,
-  `totalViolations` — усі. Перелік проєктів (`GET /projects`) віддає `streamEnforcement`.
+  `totalViolations` — усі. `monthsWithoutOwner`/`rowsWithoutOwner` — ДОВІДКА, що не блокує (`canEnable` від неї не
+  залежить): місяці зі збереженими рядками потоків цього проєкту без єдиного проєкту-власника і рядки в них (набір 4
+  звіту, звужений до потоків проєкту). Перелік проєктів (`GET /projects`) віддає `streamEnforcement`.
 - `PUT /projects/{id}/stream-enforcement` — `{ level, reason }` (причина обов'язкова, до 400 символів — `422
   streamEnforcementReasonRequired`; рівня немає — `422 streamEnforcementLevelInvalid`) → `{ projectId, level }`.
   `Enforced` за наявних порушень — `409 ECR-PRD-0409 streamEnforcementViolations` (деталі `projectCode`, `count`,

@@ -49648,9 +49648,20 @@ export interface components {
             level: components["schemas"]["StreamEnforcement"];
             /**
              * Format: int32
+             * @description ДОВІДКА (не блокує): скільки місяців потоків проєкту зі збереженими рядками не мають єдиного проєкту-власника
+             *     (набір 4 звіту перед-перевірки).
+             */
+            monthsWithoutOwner: number;
+            /**
+             * Format: int32
              * @description Проєкт.
              */
             projectId: number;
+            /**
+             * Format: int32
+             * @description ДОВІДКА (не блокує): скільки збережених рядків у цих місяцях.
+             */
+            rowsWithoutOwner: number;
             /**
              * Format: int32
              * @description Скільки порушень усього.

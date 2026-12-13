@@ -84,17 +84,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   /** Блок `MERGE sec.Permission` — саме він є каталогом прав. */
   const start = seed.indexOf('MERGE sec.Permission');
   const end = seed.indexOf(') AS s (Code, [Group], IsDangerous)', start);
-
-  // ✎ 2026-12-13: каталог — УСІ блоки `MERGE sec.Permission` сіду, не лише перший (прелюдії): право
-  // `Calculation.ReopenSubjectPeriod` заведено у файлі фічі (seed/features/CALCSUBJ-period-reopen.sql).
-  const sections: string[] = [];
-  for (let at = start; at > -1; at = seed.indexOf('MERGE sec.Permission', at + 1)) {
-    const stop = seed.indexOf(') AS s (Code, [Group], IsDangerous)', at);
-    if (stop > at) sections.push(seed.slice(at, stop));
-  }
+  const section = seed.slice(start, end);
 
   const codes = new Set(
-    sections.flatMap((section) => [...section.matchAll(/\(N'([A-Z][A-Za-z]+\.[A-Za-z]+)',\s+N'/g)].map((m) => m[1] ?? '')),
+    [...section.matchAll(/\(N'([A-Z][A-Za-z]+\.[A-Za-z]+)',\s+N'/g)].map((m) => m[1] ?? ''),
   );
 
   // ✎ P-1124-3: назви — лише з en-каталогу (`#UiEn`): прибрані ключі (`#UiRemoved`, `permission.Report.*` зрізів) несуть
@@ -133,7 +126,7 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // ✎ 2026-12-04: +4 — `ReportDataset.View`, `ReportDataset.Edit`, `ReportDataset.Publish`, `ReportDataset.PreviewData`
   // (звітні набори, D-595; назви ru/kz/en — seed/features/RDS-report-datasets.sql). Разом 60.
   // ✎ 2026-12-13: 61-ше — `Calculation.ReopenSubjectPeriod` (project-window, етап 4, §7.6: повернення погодженого місяця
-  // потоку; каталог і назви ru/kz/en — seed/features/CALCSUBJ-period-reopen.sql).
+  // потоку; назви ru/kz/en — seed/features/CALCSUBJ-period-reopen.sql).
   it('у каталозі 61 право — рівно стільки колонок і має матриця', () => {
     expect(codes.size).toBe(61);
   });

@@ -41,28 +41,42 @@ function violationText(violation: ProjectStreamEnforcementViolation): string {
 
 /** Підсумок перевірки прив'язок потоків — рівно те, що порахував сервер (`POST …/stream-enforcement/preview`). */
 function Check({ preview }: { readonly preview: ProjectStreamEnforcementPreview }): JSX.Element {
+  // Довідка, не умова: місяці без єдиного проєкту-власника ввімкненню не заважають.
+  const ownerless =
+    preview.monthsWithoutOwner > 0 ? (
+      <Text size="sm" c="dimmed" data-stream-rules-ownerless="">
+        {t('projects.streamRules.ownerlessInfo', { months: preview.monthsWithoutOwner, rows: preview.rowsWithoutOwner })}
+      </Text>
+    ) : null;
+
   if (preview.canEnable) {
     return (
-      <Text size="sm" data-stream-rules-clean="">
-        {t('projects.streamRules.clean')}
-      </Text>
+      <Stack gap="xs">
+        <Text size="sm" data-stream-rules-clean="">
+          {t('projects.streamRules.clean')}
+        </Text>
+        {ownerless}
+      </Stack>
     );
   }
 
   const hiddenCount = preview.totalViolations - preview.violations.length;
   return (
-    <Alert color="statusError" role="alert" title={t('projects.streamRules.blockedTitle')} data-stream-rules-blocked="">
-      <Text size="sm">{t('projects.streamRules.blockedHint')}</Text>
-      <List size="sm">
-        {preview.violations.map((violation, index) => (
-          // Невидимий інший проєкт не має Id — ключем лишається місце в переліку сервера.
-          <List.Item key={`${String(violation.calcSubjectId)}:${String(violation.otherProjectId ?? `h${String(index)}`)}`}>
-            {violationText(violation)}
-          </List.Item>
-        ))}
-        {hiddenCount > 0 && <List.Item>{t('projects.streamRules.more', { count: hiddenCount })}</List.Item>}
-      </List>
-    </Alert>
+    <Stack gap="xs">
+      <Alert color="statusError" role="alert" title={t('projects.streamRules.blockedTitle')} data-stream-rules-blocked="">
+        <Text size="sm">{t('projects.streamRules.blockedHint')}</Text>
+        <List size="sm">
+          {preview.violations.map((violation, index) => (
+            // Невидимий інший проєкт не має Id — ключем лишається місце в переліку сервера.
+            <List.Item key={`${String(violation.calcSubjectId)}:${String(violation.otherProjectId ?? `h${String(index)}`)}`}>
+              {violationText(violation)}
+            </List.Item>
+          ))}
+          {hiddenCount > 0 && <List.Item>{t('projects.streamRules.more', { count: hiddenCount })}</List.Item>}
+        </List>
+      </Alert>
+      {ownerless}
+    </Stack>
   );
 }
 

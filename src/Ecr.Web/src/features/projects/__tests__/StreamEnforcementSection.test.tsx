@@ -51,7 +51,9 @@ const Violations = [
   { calcSubjectId: 5, streamCode: 'SECRET_C', kind: 'DatesOverlap', otherProjectId: null, otherProjectCode: null, otherPeriodStart: null, otherPeriodEnd: null, otherTimeZoneId: null },
 ];
 
-function serve(options: { readonly violations?: boolean; readonly total?: number; readonly refuse?: boolean } = {}): Sent[] {
+function serve(
+  options: { readonly violations?: boolean; readonly total?: number; readonly refuse?: boolean; readonly ownerless?: boolean } = {},
+): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
     'fetch',
@@ -67,6 +69,7 @@ function serve(options: { readonly violations?: boolean; readonly total?: number
         const violations = options.violations === true ? Violations : [];
         return json({
           projectId: 7, level: 'Legacy', violations, totalViolations: options.total ?? violations.length, canEnable: violations.length === 0,
+          monthsWithoutOwner: options.ownerless === true ? 2 : 0, rowsWithoutOwner: options.ownerless === true ? 17 : 0,
         });
       }
       if (path.endsWith('/projects/7/stream-enforcement')) {
@@ -177,6 +180,22 @@ describe('діалог перемикання правил потоків', () =
     expect(sent.find((call) => call.method === 'PUT')).toEqual({
       method: 'PUT', path: '/api/v1/projects/7/stream-enforcement', body: { level: 'Enforced', reason: 'Order 9' },
     });
+  });
+
+  it('місяці без власника — лише довідка: «Turn on» з причиною доступна', async () => {
+    serve({ ownerless: true });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on strict rules…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Turn on strict stream rules for PRJ?' });
+
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-stream-rules-ownerless]')?.textContent).toBe(
+        'For information: months with stored stream rows that do not belong to exactly one project — 2 (rows: 17). This does not prevent turning the rules on.',
+      ),
+    );
+    expect(dialog.querySelector('[data-stream-rules-clean]')).not.toBeNull();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Order 9' } });
+    await waitFor(() => expect(primary(dialog, 'Turn on').disabled).toBe(false));
   });
 
   it('порушення: перелік помилкою, «Turn on» вимкнена навіть із причиною', async () => {
