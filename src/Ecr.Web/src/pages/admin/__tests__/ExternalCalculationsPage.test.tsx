@@ -91,6 +91,45 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(chain.querySelector('[data-calc-step="datasets"]')?.getAttribute('data-available')).toBe('true');
   });
 
+  it('лічильники вікна проєкту (4d): видно лише коли сервер віддає withoutProject / frozenPeriods / deferredChanges', async () => {
+    // ⛔ Доказ: у `StreamPipeline` прибрати умову `stepOf(...) !== undefined` — перша половина тесту червона (лічильники з нулем
+    // під старими правилами); прибрати самі лічильники — друга.
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const legacy = await screen.findByTestId('extcalc-chain');
+    await waitFor(() => expect(legacy.querySelectorAll('[data-calc-step]').length).toBe(5));
+    for (const key of ['extcalc.recv.withoutProject', 'extcalc.recv.frozenPeriods', 'extcalc.recv.deferredChanges']) {
+      expect(within(legacy).queryByText(Catalog[key]!, { exact: false })).toBeNull();
+    }
+    cleanup();
+    vi.unstubAllGlobals();
+
+    serve({
+      pipeline: {
+        ...Healthy,
+        steps: [
+          ...Healthy.steps,
+          { step: 'withoutProject', count: 7, label: null, message: null },
+          { step: 'frozenPeriods', count: 3, label: null, message: null },
+          { step: 'deferredChanges', count: 2, label: null, message: null },
+        ],
+      },
+    });
+    show('/admin/external-calculations?panel=subject-7');
+    const chain = await screen.findByTestId('extcalc-chain');
+    await waitFor(() => expect(chain.querySelectorAll('[data-calc-step]').length).toBe(5));
+    const receive = chain.querySelector('[data-calc-step="receive"]') as HTMLElement;
+    for (const [key, value] of [
+      ['extcalc.recv.withoutProject', '7'],
+      ['extcalc.recv.frozenPeriods', '3'],
+      ['extcalc.recv.deferredChanges', '2'],
+    ] as const) {
+      const line = within(receive).getByText(Catalog[key]!, { exact: false });
+      expect(line.textContent).toContain(value);
+    }
+  });
+
   it('крок без рядків: zero з причиною, наступний — idle', async () => {
     serve({ pipeline: Empty });
     await loadCatalog('en', 'private');
