@@ -59,6 +59,15 @@ $ErrorActionPreference = 'Stop'
 trap { Write-Host "FAILED: $($_.Exception.Message)"; exit 1 }   # refusals before the main try (target, ConfirmLive) - one plain line, exit 1
 . (Join-Path $PSScriptRoot 'DeployLive-Lib.ps1')
 
+# ---------- refusals first: no path, drive or process access before the live word and the principal are checked ----------
+$h9 = Get-DeployShortSha $Sha
+if ($Target -eq 'Live') {
+    if ($Database -and $Database -cne 'EcrLandUi') { throw "REFUSED: Live works on EcrLandUi only (got '$Database')" }
+    if ($Port -gt 0 -and $Port -ne 5094) { throw "REFUSED: Live works on port 5094 only (got $Port)" }
+    Assert-DeployConfirm $Sha $ConfirmLive
+    if ($GrantPrincipal -cne 'NT SERVICE\EcrWorker') { throw "REFUSED: Live grants go to NT SERVICE\EcrWorker only (got '$GrantPrincipal')" }
+}
+
 # ---------- environment (the elevated \ECR\LiveWindow task sees only these paths) ----------
 $GitDir = 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd'
 $DotnetRoot = @($env:ECR_DOTNET_ROOT, 'C:\Users\Babyc\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Microsoft\dotnet', "$env:LOCALAPPDATA\Microsoft\dotnet", 'C:\Program Files\dotnet') |
@@ -68,13 +77,8 @@ $env:PATH = "$DotnetRoot;$env:USERPROFILE\.dotnet\tools;C:\Users\Babyc\.dotnet\t
 $Shell = 'powershell.exe'   # child scripts run in Windows PowerShell exactly like the b6x toolkits (setup-dev-db.ps1, Start-LiveDetached.ps1)
 
 # ---------- target ----------
-$h9 = Get-DeployShortSha $Sha
 $LiveRoot = 'F:\ecr-backup\land-ui'; $StateDir = 'H:\ECR\.sync-local'
 if ($Target -eq 'Live') {
-    if ($Database -and $Database -cne 'EcrLandUi') { throw "REFUSED: Live works on EcrLandUi only (got '$Database')" }
-    if ($Port -gt 0 -and $Port -ne 5094) { throw "REFUSED: Live works on port 5094 only (got $Port)" }
-    Assert-DeployConfirm $Sha $ConfirmLive
-    if ($GrantPrincipal -cne 'NT SERVICE\EcrWorker') { throw "REFUSED: Live grants go to NT SERVICE\EcrWorker only (got '$GrantPrincipal')" }
     $out = "E:\EcrBackup\deploy-$h9"
     $W = [pscustomobject]@{ Target = 'Live'; Db = 'EcrLandUi'; Server = $Server; Port = 5094; WebPort = 6094; Out = $out; Sec = "$out\secrets"; BackupDir = $out
         AppsRoot = $LiveRoot; PidsFile = "$LiveRoot\land-ui.pids.json"; LiveShaFile = "$StateDir\LIVE-SHA"; ApiLogDir = "$env:ProgramData\ECR\logs"; KeyDir = ''
