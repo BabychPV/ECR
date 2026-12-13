@@ -61,7 +61,7 @@ Describe 'LandScriptPackage.Lib' {
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
         $land = Read-LandScriptManifest -Dir (Join-Path $root 'docs/delivery/reference-data/land-template/script')
         $hse = Read-LandScriptManifest -Dir (Join-Path $root 'tools/hse400/script')
-        if (@($land | Where-Object { $_.Publish }).Count -ne 9) { throw "Land: опублікованих текстів $(@($land | Where-Object { $_.Publish }).Count), очікувалось 9" }
+        if (@($land | Where-Object { $_.Publish }).Count -ne 11) { throw "Land: опублікованих текстів $(@($land | Where-Object { $_.Publish }).Count), очікувалось 11" }
         if (@($land)[0].Kind -ne 'Library') { throw 'Land: бібліотека Common має йти першою' }
         if (@($hse).Count -ne 1 -or @($hse)[0].Level -ne 'Module') { throw 'HSE400: один текст рівня Module' }
     }
