@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { RoleView, UserRoleAssignmentView, UserView } from '@/api/types';
 import { UserAccessEditor } from '@/features/security/UserAccessEditor';
+import { humanizeRoleCode } from '@/features/security/roleLabel';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { testTheme } from '@/test/render';
 
@@ -62,8 +63,8 @@ function show(assigned: string[], assignments: UserRoleAssignmentView[]): HTMLEl
 }
 
 const save = (): HTMLButtonElement => screen.getByRole('button', { name: '⟦common.save⟧' });
-const from = (code: string): Promise<HTMLElement> => screen.findByLabelText(`⟦groupRoles.validFrom⟧ · ${code}`, undefined, { timeout: 15_000 });
-const to = (code: string): Promise<HTMLElement> => screen.findByLabelText(`⟦groupRoles.validTo⟧ · ${code}`, undefined, { timeout: 15_000 });
+const from = (code: string): Promise<HTMLElement> => screen.findByLabelText(`⟦groupRoles.validFrom⟧ · ${humanizeRoleCode(code)}`, undefined, { timeout: 15_000 });
+const to = (code: string): Promise<HTMLElement> => screen.findByLabelText(`⟦groupRoles.validTo⟧ · ${humanizeRoleCode(code)}`, undefined, { timeout: 15_000 });
 
 function type(input: HTMLElement, value: string): void {
   fireEvent.change(input, { target: { value } });
@@ -111,15 +112,15 @@ describe('UserAccessEditor: строк дії ролі', () => {
 
     // P-1201-LIMITS: заступникові можна вибрати аркуші й місяці; форма пояснює, що вони відкриють.
     expect(screen.getByText('⟦security.scopeDocumentRoleHint⟧')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: '⟦security.scopeSheets⟧ · DocumentDeputy' }) as HTMLInputElement).disabled).toBe(false);
-    const month = screen.getByRole('textbox', { name: '⟦security.scopePeriodFrom⟧ · DocumentDeputy' }) as HTMLInputElement;
+    expect((screen.getByRole('textbox', { name: '⟦security.scopeSheets⟧ · Document deputy' }) as HTMLInputElement).disabled).toBe(false);
+    const month = screen.getByRole('textbox', { name: '⟦security.scopePeriodFrom⟧ · Document deputy' }) as HTMLInputElement;
     expect(month.disabled).toBe(false);
     const violations = await findViolations(base.querySelector('.mantine-Modal-body') ?? base);
     expect(violations, describeViolations(violations)).toEqual([]);
 
     type(await to('DocumentDeputy'), '2026-12-31');
     type(month, '2026-11');
-    type(screen.getByRole('textbox', { name: '⟦security.scopePeriodTo⟧ · DocumentDeputy' }) as HTMLInputElement, '2026-11');
+    type(screen.getByRole('textbox', { name: '⟦security.scopePeriodTo⟧ · Document deputy' }) as HTMLInputElement, '2026-11');
     fireEvent.click(save());
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toEqual({

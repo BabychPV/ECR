@@ -289,19 +289,26 @@ public sealed class SourceObjectCatalogHandlerTests
         var gate = new SourceReadGate(maxReadsPerUser: SourceObjectCatalogHandler.MaxConcurrentReads);
         using var driver = new ManualResetEventSlim(false);
         var calls = 0;
+        var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _catalog.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                Interlocked.Increment(ref calls);
+                if (Interlocked.Increment(ref calls) == SourceObjectCatalogHandler.MaxConcurrentReads)
+                {
+                    allEntered.SetResult();
+                }
+
                 driver.Wait(HangGuard);
                 return Task.FromResult<IReadOnlyList<SourceObjectColumn>>(FlareColumns);
             });
-        var handler = new SourceObjectCatalogHandler(_store, [_catalog], new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), _access, _user, gate);
+        // ⚠ Годинник керований і не рухається: реальний таймаут 10 с під навантаженням CI відмовляв утримані читання раніше за driver.Set().
+        var policy = new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = new ManualTimeProvider() };
+        var handler = new SourceObjectCatalogHandler(_store, [_catalog], policy, _access, _user, gate);
 
         var held = Enumerable.Range(0, SourceObjectCatalogHandler.MaxConcurrentReads)
             .Select(_ => handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default))
             .ToList();
-        await WaitUntilAsync(() => Volatile.Read(ref calls) == SourceObjectCatalogHandler.MaxConcurrentReads);
+        await allEntered.Task.WaitAsync(HangGuard);
 
         var busy = await Assert.ThrowsAsync<BusinessRuleException>(
             () => handler.ColumnsAsync(SourceId, SourceCatalogKinds.TemplateView, View, default).WaitAsync(HangGuard));

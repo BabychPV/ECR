@@ -5,12 +5,15 @@ namespace Ecr.Domain.Entities.Calculations;
 /// </summary>
 /// <remarks>
 /// ⛔ Погоджений період незмінний (B69): прогін і перерахунок за зміною складу його не чіпають (AC-3). Повернення в
-/// <see cref="CalcSubjectPeriodStatus.Open"/> — лише окремим словом людини, у цій гілці такої дії немає.
+/// <see cref="CalcSubjectPeriodStatus.Open"/> — лише окремою дією з правом і причиною (<see cref="Reopen"/>, §7.6).
 /// </remarks>
 public sealed class CalcSubjectPeriod
 {
     /// <summary>Найдовший штамп складу.</summary>
     public const int MaxStampLength = 64;
+
+    /// <summary>Найдовша причина повернення в роботу.</summary>
+    public const int MaxReopenReasonLength = 400;
 
     private CalcSubjectPeriod() { }
 
@@ -53,6 +56,18 @@ public sealed class CalcSubjectPeriod
 
     /// <summary>Хто погодив.</summary>
     public int? ApprovedByUserId { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (етап 4, M2; рішення 10-A): хто останнім повернув погоджений місяць у роботу; <c>null</c> — не
+    /// повертали. Пише <see cref="Reopen"/>.
+    /// </summary>
+    public int? ReopenedByUserId { get; private set; }
+
+    /// <summary>Коли місяць останній раз повернуто в роботу (UTC).</summary>
+    public DateTime? ReopenedAt { get; private set; }
+
+    /// <summary>Причина останнього повернення в роботу.</summary>
+    public string? ReopenReason { get; private set; }
 
     /// <summary>Погоджений — незмінний.</summary>
     public bool IsApproved => Status == CalcSubjectPeriodStatus.Approved;
@@ -97,6 +112,36 @@ public sealed class CalcSubjectPeriod
         Status = CalcSubjectPeriodStatus.Approved;
         ApprovedAt = utcNow;
         ApprovedByUserId = userId;
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.6; рішення 10-A): повертає погоджений місяць у роботу — Approved → Open, із записом
+    /// хто, коли й чому. Позначки погодження знімаються (хто й коли погоджував — у журналі структурних змін).
+    /// </summary>
+    /// <param name="userId">Хто.</param>
+    /// <param name="utcNow">Коли.</param>
+    /// <param name="reason">Причина; обов'язкова, до <see cref="MaxReopenReasonLength"/> символів.</param>
+    /// <exception cref="InvalidOperationException">Період не погоджено.</exception>
+    /// <exception cref="ArgumentException">Причина порожня або задовга.</exception>
+    public void Reopen(int userId, DateTime utcNow, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > MaxReopenReasonLength)
+        {
+            throw new ArgumentException(
+                $"Причина повернення в роботу обов'язкова, до {MaxReopenReasonLength} символів.", nameof(reason));
+        }
+
+        if (!IsApproved)
+        {
+            throw new InvalidOperationException($"Період {PeriodKey} суб'єкта {CalcSubjectId} не погоджено: повертати нічого.");
+        }
+
+        Status = CalcSubjectPeriodStatus.Open;
+        ApprovedAt = null;
+        ApprovedByUserId = null;
+        ReopenedByUserId = userId;
+        ReopenedAt = utcNow;
+        ReopenReason = reason;
     }
 }
 

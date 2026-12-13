@@ -163,6 +163,76 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StreamBindingProject>> BindingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        var rows = await db.Projects.AsNoTracking().Where(p => ids.Contains(p.Id)).OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(p => new StreamBindingProject(
+            p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement == StreamEnforcement.Enforced))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StreamEnforcementBinding>> EnforcementBindingsAsync(int projectId, CancellationToken ct)
+    {
+        // Те саме, що CTE Bound звіту перед-перевірки: потоки (SourceEntityId), крім довідкових — без методології потоку
+        // і без жодного правила методології рядка.
+        var rows = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join s in db.CalcSubjects.AsNoTracking() on mine.CalcSubjectId equals s.Id
+                where s.SourceEntityId != null
+                      && (s.MethodologyId != null || db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id))
+                join l in db.CalcSubjectProjects.AsNoTracking() on s.Id equals l.CalcSubjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                orderby s.Code, p.Id
+                select new { SubjectId = s.Id, s.Code, p.Id, ProjectCode = p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => new StreamEnforcementBinding(
+            r.SubjectId,
+            r.Code,
+            new StreamBindingProject(
+                r.Id, r.ProjectCode, r.PeriodStart, r.PeriodEnd, r.TimeZoneId, r.StreamEnforcement == StreamEnforcement.Enforced)))];
+    }
+
+    /// <inheritdoc />
+    public async Task<StreamOwnerlessMonths> OwnerlessMonthsAsync(int projectId, CancellationToken ct)
+    {
+        // Набір 4 звіту перед-перевірки, звужений до потоків цього проєкту: власник — тим самим правилом (StreamOwner),
+        // що й calc.fn_StreamOwner.
+        var months = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join r in db.CalcSubjectSourceRows.AsNoTracking() on mine.CalcSubjectId equals r.CalcSubjectId
+                group r by new { r.CalcSubjectId, r.PeriodKey } into g
+                select new { g.Key.CalcSubjectId, g.Key.PeriodKey, Rows = g.Count() })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return new StreamOwnerlessMonths(0, 0);
+        }
+
+        var links = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join l in db.CalcSubjectProjects.AsNoTracking() on mine.CalcSubjectId equals l.CalcSubjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.CalcSubjectId, p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var bySubject = links.ToLookup(
+            l => l.CalcSubjectId,
+            l => new CalcSubjectProjectLink(l.Id, l.Code, l.PeriodStart, l.PeriodEnd, l.TimeZoneId, 0, 0, 0, []));
+
+        var ownerless = months
+            .Where(m => StreamOwner.OwnerOf(m.PeriodKey, [.. bySubject[m.CalcSubjectId]]) is null)
+            .ToList();
+        return new StreamOwnerlessMonths(ownerless.Count, ownerless.Sum(m => m.Rows));
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct) => sync.ProjectsAsync(subjectId, ct);
 
     /// <inheritdoc />

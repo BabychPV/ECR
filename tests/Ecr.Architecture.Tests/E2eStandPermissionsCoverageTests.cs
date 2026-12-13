@@ -44,6 +44,7 @@ public sealed partial class E2eStandPermissionsCoverageTests
         // й відкриває вікно формули (розмір вікна, Monaco). Виняток прибрано, як і вимагає ratchet.
         ["Calculation.EditConstant"] = "константи розрахунків e2e не змінює",
         ["Calculation.EditRule"] = "правила розрахунків e2e не змінює",
+        ["Calculation.ReopenSubjectPeriod"] = "project-window §7.6: повернення погодженого місяця потоку e2e не виконує (потоків PI на стенді немає)",
         ["Calculation.ManageRequiredInputs"] = "обов'язкові входи e2e не налаштовує",
         ["Uom.EditCatalog"] = "каталог одиниць e2e не редагує",
         ["ReportDataset.PreviewData"] = "небезпечне (IsDangerous): показує рядки даних повз права на документи; екрана перегляду ще немає, e2e його не відкриває",

@@ -64,7 +64,10 @@ public sealed class CalcSubjectService(
         return new CalcSubjectListDto(
             [.. subjects.OrderBy(s => s.Code, StringComparer.Ordinal).Select(Dto)],
             PermissionCheck.IsGranted(profile, RunPermission),
-            PermissionCheck.IsGranted(profile, ApprovePermission));
+            PermissionCheck.IsGranted(profile, ApprovePermission))
+        {
+            CanReopen = PermissionCheck.IsGranted(profile, ReopenCalcSubjectPeriodHandler.Permission),
+        };
     }
 
     /// <summary>Періоди суб'єкта.</summary>
@@ -179,7 +182,7 @@ public sealed class CalcSubjectService(
         => new(s.Id, s.Code, s.Name, s.DataSourceCode, s.MethodologyId, s.MethodologyCode, s.Grain.ToString(), s.IsActive);
 
     /// <summary>Стан періоду; <c>CompositionChanged</c> — пораховано на іншому складі, ніж поточний (AC-4).</summary>
-    private static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string? currentStamp)
+    internal static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string? currentStamp)
         => new(p.PeriodKey, p.Status.ToString(), p.LastRunId, p.SourceRows, p.ResultRows, p.CalculatedAt, p.ApprovedAt)
         {
             CompositionChanged = IsStale(p, currentStamp),
@@ -250,7 +253,13 @@ public sealed record CalcSubjectRunRequest(int SubjectId, int PeriodKey, int? Us
 /// <param name="Items">Суб'єкти.</param>
 /// <param name="CanRun">Може запускати прогін.</param>
 /// <param name="CanApprove">Може погоджувати період.</param>
-public sealed record CalcSubjectListDto(IReadOnlyList<CalcSubjectDto> Items, bool CanRun, bool CanApprove);
+public sealed record CalcSubjectListDto(IReadOnlyList<CalcSubjectDto> Items, bool CanRun, bool CanApprove)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.6): може повертати погоджений місяць у роботу (<c>Calculation.ReopenSubjectPeriod</c>).
+    /// </summary>
+    public bool CanReopen { get; init; }
+}
 
 /// <summary>Суб'єкт розрахунку.</summary>
 /// <param name="Id">Id.</param>

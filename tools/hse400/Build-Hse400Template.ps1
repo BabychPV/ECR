@@ -114,6 +114,10 @@ function Get-Hse400ProjectDocument {
                 code = $Code; nameL10n = @{ en = $Title; ru = $Title }; timeZoneId = 'Asia/Atyrau'
                 periodKind = 'Yearly'; year = $ProjectYear; templateVersionId = $VersionId; periodPolicyId = $PolicyId; customPeriodCount = $null }).Json
         $projectId = Get-Hse400Id $proj 'projectId', 'id'
+        # ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів); «year grace» політики на нього
+        # не діє. Широке вікно задає явна дія «вікно проєкту» - до активації, тим самим числом днів, що й політика.
+        Invoke-Hse400Ok -Method PUT -Path ("/api/v1/projects/{0}/window" -f $projectId) -Body @{
+            offsetDays = 900; reason = 'HSE400 builder: wide project window' } | Out-Null
         Invoke-Hse400Ok -Method POST -Path ("/api/v1/projects/{0}/activate" -f $projectId) | Out-Null
         Write-Hse400Log "Створено й активовано проєкт $Code (id $projectId)."
     }
