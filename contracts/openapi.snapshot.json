@@ -19121,6 +19121,31 @@
         ],
         "type": "object"
       },
+      "MethodologyScriptPackageSubstanceDto": {
+        "additionalProperties": false,
+        "description": "Речовина складу версії: запис довідника речовин за кодом, не за Id.",
+        "properties": {
+          "entry": {
+            "description": "Код запису (наприклад `E333`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registry": {
+            "description": "Код довідника (наприклад `LAND_AIR_SUBSTANCE`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "registry",
+          "entry"
+        ],
+        "type": "object"
+      },
       "MethodologyScriptPackageTestDto": {
         "additionalProperties": false,
         "description": "Тест золотого набору.",
@@ -19219,6 +19244,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "substances": {
+            "description": "Склад речовин версії (довідник і код запису, у порядку складу); немає - склад визначає текст.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyScriptPackageSubstanceDto"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "tests": {
