@@ -24,7 +24,9 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Мутації (локально): у <c>ProjectRolloverStore.CopyGrantsAsync</c> не переносити <c>IsDeny</c> — червоний перший тест
-/// (заборона стала дозволом); у <c>ExtendRoleScopesAsync</c> нічого не додавати — червоний перший тест (область ролі);
+/// (заборона стала дозволом); у <c>ExtendRoleScopesAsync</c> нічого не додавати — червоний перший тест (область ролі),
+/// не зсувати верхню межу — червоний перший тест і тест пари областей; у <c>CopyStreamBindingsAsync</c> прибрати
+/// <c>computed.Contains</c> — червоний тест довідкового потоку;
 /// у <c>ProjectSuccessorFactory</c> прибрати <c>LockPredecessorAsync</c> — червоний тест гонки; у
 /// <c>ProjectStore.DeleteAsync</c> прибрати оновлення <c>doc.ProjectRollover</c> — червоний тест видаленої чернетки.
 /// </remarks>
@@ -106,7 +108,8 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         Assert.Equal(2L, await ScalarAsync(
             $"SELECT COUNT(*) FROM sec.ResourceGrant WHERE ResourceKind = {(int)ResourceKind.Project} AND ResourceId = {successorId}"));
 
-        // Область дії ролі: наступник додано, аркуші й межі періодів не змінено; чужа область не зачеплена.
+        // Область дії ролі: наступник додано, аркуші не змінено, верхня межа періодів зсунута на рік (роль діє в
+        // наступнику з тим самим обсягом, у попереднику — як була); чужа область не зачеплена.
         await using (var db = Context())
         {
             var scoped = RoleAssignmentScope.TryParse((await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ScopedAssignmentId)).ScopeJson!);
@@ -114,6 +117,7 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
             Assert.Equal([s.ProjectId, successorId], scoped.ProjectIds);
             Assert.Equal(["S1"], scoped.SheetCodes);
             Assert.Equal(202601, scoped.PeriodFrom!.Value.Value);
+            Assert.Equal(202712, scoped.PeriodTo!.Value.Value);
 
             var foreign = RoleAssignmentScope.TryParse((await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ForeignAssignmentId)).ScopeJson!);
             Assert.Equal([s.OtherProjectId], foreign!.ProjectIds);
@@ -257,6 +261,99 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// Рішення людини 13.12: (3) область ролі З МЕЖАМИ періодів діє в наступнику з тим самим обсягом (верхня межа +1 рік),
+    /// область БЕЗ меж — як є; (4) прив'язка розрахункового потоку, що порушила б «один потік — один об'єкт», пропускається
+    /// з лічильником, а ДОВІДКОВИЙ потік (без методології й правил рядка) правилу не підлягає — переноситься.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Межі_області_ролі_зсуваються_на_рік_а_довідковий_потік_переноситься_попри_правило_одного_обєкта()
+    {
+        var s = await ArrangeAsync(Manager, GrantLevel.Manage);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        int unboundedId, lowerOnlyId, referenceId, crossingId;
+        await using (var db = Context())
+        {
+            // Пара областей: без меж і лише з нижньою межею (верхньої немає — зсувати нічого).
+            var unbounded = new RoleAssignment(s.DeniedRoleId, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
+            unbounded.SetScope(RoleAssignmentScope.Create([s.ProjectId]));
+            var lowerOnly = new RoleAssignment(s.DeniedRoleId, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
+            lowerOnly.SetScope(RoleAssignmentScope.Create([s.ProjectId], null, new PeriodKey(202603)));
+            db.RoleAssignments.AddRange(unbounded, lowerOnly);
+
+            // Пара потоків, прив'язаних і до попередника (2026), і до ЧУЖОГО проєкту на 2027 рік з увімкненими правилами:
+            // наступник (2027) перетнувся б із ним датами.
+            var sourceId = await db.CalcSubjects.Where(c => c.Id == s.SubjectId).Select(c => c.DataSourceId).SingleAsync();
+            var methodologyId = await db.CalcSubjects.Where(c => c.Id == s.SubjectId).Select(c => c.MethodologyId).SingleAsync();
+            const string Query = "SELECT EFID, StartTime FROM t WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+            var entity = new SourceEntity(sourceId, "ROREFV_" + tag, RegistrySourceKind.External, SourceEntityKind.TemplateView);
+            db.SourceEntities.Add(entity);
+            await db.SaveChangesAsync();
+            var reference = new CalcSubject(
+                "RO_REF_" + tag, "Reference " + tag, sourceId, string.Empty, "K", "T", null, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(entity.Id, "K", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
+            var crossing = new CalcSubject("RO_X_" + tag, "Crossing " + tag, sourceId, Query, "EFID", "StartTime", methodologyId, CalcSubjectGrain.Event);
+            db.CalcSubjects.AddRange(reference, crossing);
+            await db.SaveChangesAsync();
+            db.CalcSubjectProjects.AddRange(
+                new CalcSubjectProject(reference.Id, s.ProjectId, 1, 2),
+                new CalcSubjectProject(reference.Id, s.OtherProjectId, 0, 0),
+                new CalcSubjectProject(crossing.Id, s.ProjectId, 0, 0),
+                new CalcSubjectProject(crossing.Id, s.OtherProjectId, 0, 0));
+            await db.SaveChangesAsync();
+            (unboundedId, lowerOnlyId, referenceId, crossingId) = (unbounded.Id, lowerOnly.Id, reference.Id, crossing.Id);
+        }
+
+        await ExecuteAsync(
+            $"UPDATE doc.Project SET PeriodStart = '2027-01-01', PeriodEnd = '2027-12-31', StreamEnforcement = 1 WHERE Id = {s.OtherProjectId}");
+
+        using var app = new EcrApiFactory(sql);
+        ProjectSuccessorResult result;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            result = await scope.ServiceProvider.GetRequiredService<ProjectSuccessorFactory>()
+                .CreateAsync(s.ProjectId, null, new ProjectRolloverActor(null, null), CancellationToken.None);
+        }
+
+        Assert.Equal(ProjectSuccessorOutcome.Created, result.Outcome);
+        var successorId = result.SuccessorProjectId!.Value;
+        Assert.Equal(3, result.Copied!.RoleScopes);
+        Assert.Equal(2, result.Copied.StreamBindings);
+        Assert.Equal(1, result.Copied.StreamBindingsSkipped);
+
+        await using (var db = Context())
+        {
+            async Task<RoleAssignmentScope> ScopeAsync(int id)
+                => RoleAssignmentScope.TryParse((await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == id)).ScopeJson!)!;
+
+            var bounded = await ScopeAsync(s.ScopedAssignmentId);
+            Assert.Equal([s.ProjectId, successorId], bounded.ProjectIds);
+            Assert.Equal((202601, 202712), (bounded.PeriodFrom!.Value.Value, bounded.PeriodTo!.Value.Value));
+
+            var unbounded = await ScopeAsync(unboundedId);
+            Assert.Equal([s.ProjectId, successorId], unbounded.ProjectIds);
+            Assert.Null(unbounded.PeriodFrom);
+            Assert.Null(unbounded.PeriodTo);
+
+            var lowerOnly = await ScopeAsync(lowerOnlyId);
+            Assert.Equal([s.ProjectId, successorId], lowerOnly.ProjectIds);
+            Assert.Equal(202603, lowerOnly.PeriodFrom!.Value.Value);
+            Assert.Null(lowerOnly.PeriodTo);
+        }
+
+        // Довідковий потік перенесено зі зміщеннями; розрахунковий, що перетнувся б датами з чужим проєктом, — ні, з лічильником.
+        Assert.Equal(1L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {referenceId} AND ProjectId = {successorId} AND OffsetBeforeDays = 1 AND OffsetAfterDays = 2"));
+        Assert.Equal(0L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {crossingId} AND ProjectId = {successorId}"));
+        Assert.Equal(1L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {s.SubjectId} AND ProjectId = {successorId}"));
+        Assert.Equal(1L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId} AND Message LIKE N'%one stream - one object rule): 1%'"));
+    }
+
+    /// <summary>
     /// §8.6 «гонка двох екземплярів»: дві одночасні спроби для одного попередника — рівно один наступник, друга спроба
     /// каже «уже є» (замок на рядок попередника, а не відмова унікального індексу).
     /// </summary>
@@ -346,7 +443,7 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
 
         // Область дії ролі з попередником (аркуш і межа періоду) та чужа — лише з іншим проєктом.
         var scoped = new RoleAssignment(denied.Id, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
-        scoped.SetScope(RoleAssignmentScope.Create([doc.ProjectId], ["S1"], new PeriodKey(202601)));
+        scoped.SetScope(RoleAssignmentScope.Create([doc.ProjectId], ["S1"], new PeriodKey(202601), new PeriodKey(202612)));
         var foreign = new RoleAssignment(denied.Id, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
         foreign.SetScope(RoleAssignmentScope.Create([otherDoc.ProjectId]));
         db.RoleAssignments.AddRange(scoped, foreign);

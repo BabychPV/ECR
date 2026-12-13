@@ -142,8 +142,8 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
     }
 
     /// <summary>
-    /// Області дії ролей: наступник додається всюди, де був попередник (21-A). Аркуші й межі періодів області не
-    /// змінюються; зіпсована область (не розбирається) лишається як є.
+    /// Області дії ролей: наступник додається всюди, де був попередник (21-A). Аркуші не змінюються; верхня межа періодів
+    /// (якщо є) зсувається на рік; зіпсована область (не розбирається) лишається як є.
     /// </summary>
     private async Task<int> ExtendRoleScopesAsync(int sourceId, int successorId, CancellationToken ct)
     {
@@ -163,8 +163,15 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
                 continue;
             }
 
+            // Рішення людини 13.12: область із межами періодів діє в наступнику одразу з тим самим обсягом — верхня межа
+            // зсувається на рік (січень–грудень 2026 → роль охоплює й січень–грудень 2027). ⚠ Нижня межа лишається:
+            // призначення одне на пару «роль × особа» (UQ_RoleAssignment_User/_Sid), тож зсув обох меж відібрав би
+            // роль у попередника, рік якого ще триває. Область без верхньої межі вже охоплює новий рік.
+            var periodTo = scope.PeriodTo is { } to && new PeriodKey(to.Value + 100) is { IsValid: true } shifted
+                ? shifted
+                : scope.PeriodTo;
             assignment.SetScope(RoleAssignmentScope.Create(
-                scope.ProjectIds.Append(successorId), scope.SheetCodes, scope.PeriodFrom, scope.PeriodTo));
+                scope.ProjectIds.Append(successorId), scope.SheetCodes, scope.PeriodFrom, periodTo));
             extended++;
         }
 
@@ -173,7 +180,8 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
 
     /// <summary>
     /// Прив'язки потоків зі зміщеннями читання. Прив'язка, що з наступником порушила б правило «один потік — один
-    /// об'єкт» (<see cref="StreamBindingRule"/>), не переноситься — її додає адміністратор вручну.
+    /// об'єкт» (<see cref="StreamBindingRule"/>), не переноситься — її додає адміністратор вручну. Довідкові потоки
+    /// правилу не підлягають.
     /// </summary>
     private async Task<(int Copied, int Skipped)> CopyStreamBindingsAsync(Project source, Project successor, CancellationToken ct)
     {
@@ -196,6 +204,16 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // Довідковий потік (без методології потоку й без методології в правилах рядка) правилу не підлягає — переноситься
+        // завжди (рішення людини 13.12; те саме визначення, що в CalcSubjectStreamService.EnsureOneObjectAsync).
+        var computed = await db.CalcSubjects.AsNoTracking()
+            .Where(s => subjectIds.Contains(s.Id)
+                        && (s.MethodologyId != null
+                            || db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id)))
+            .Select(s => s.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
         var candidate = new StreamBindingProject(
             successor.Id, successor.Code, successor.PeriodStart, successor.PeriodEnd, successor.TimeZoneId,
             successor.StreamEnforcement == StreamEnforcement.Enforced);
@@ -210,7 +228,7 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
                     b.Id, b.Code, b.PeriodStart, b.PeriodEnd, b.TimeZoneId, b.StreamEnforcement == StreamEnforcement.Enforced))
                 .Append(candidate)
                 .ToList();
-            if (StreamBindingRule.FirstViolation(projects) is not null)
+            if (computed.Contains(link.CalcSubjectId) && StreamBindingRule.FirstViolation(projects) is not null)
             {
                 skipped++;
                 continue;
