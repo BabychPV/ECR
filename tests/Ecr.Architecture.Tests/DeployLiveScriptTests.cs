@@ -1,0 +1,191 @@
+// tests/Ecr.Architecture.Tests/DeployLiveScriptTests.cs
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Architecture.Tests;
+
+/// <summary>
+/// deploy-live-script: постійний <c>tools/live/Deploy-Live.ps1</c> замість тулкіта bNN на кожне вікно. Сторожі, що
+/// вирішують «відмовити / йти далі», живуть у <c>tools/live/DeployLive-Lib.ps1</c> без вводу-виводу — тут вони
+/// виконуються справжнім pwsh (і на Linux CI), без live і без SQL.
+/// </summary>
+/// <remarks>
+/// Мутаційний доказ (лише цей клас): зсунути межу тихого часу (120→121), прийняти ConfirmLive з bNN, пропустити
+/// «невідому» міграцію в плані, дозволити відкат за наявності нової міграції, переставити Backup після Stop або
+/// дописати у tools/live рядок відновлення бази — червоніє відповідний тест.
+/// </remarks>
+public sealed class DeployLiveScriptTests
+{
+    private static readonly string LiveDir = Path.Combine(SourceTree.Root, "tools", "live");
+    private static readonly string Lib = Path.Combine(LiveDir, "DeployLive-Lib.ps1");
+
+    [Theory]
+    [InlineData("01:59", true)]
+    [InlineData("02:00", false)]
+    [InlineData("02:44", false)]
+    [InlineData("02:45", true)]
+    [InlineData("03:14", true)]
+    [InlineData("03:15", false)]
+    [InlineData("04:14", false)]
+    [InlineData("04:15", true)]
+    public void DL_01_тихий_час_live_0200_0245_і_0315_0415(string hhmm, bool allowed)
+    {
+        var output = RunLib($"if (Test-DeployQuietTime ([datetime]'2026-12-13T{hhmm}:00')) {{ 'ALLOWED' }} else {{ 'REFUSED' }}");
+        Assert.Contains(allowed ? "ALLOWED" : "REFUSED", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_02_ConfirmLive_лише_точне_слово_LIVE_EcrLandUi_h9()
+    {
+        const string sha = "1fb9a1589d82b1753d0f98b14f22994548703f16";
+        var output = RunLib($$"""
+            foreach ($c in 'LIVE:EcrLandUi:1fb9a1589', 'LIVE:EcrLandUi:b68:1fb9a1589', 'LIVE:EcrLandUi:1fb9a1580', 'live:EcrLandUi:1fb9a1589', 'LIVE:FLERT:1fb9a1589', '') {
+              try { Assert-DeployConfirm '{{sha}}' $c; "OK [$c]" } catch { "NO [$c]" } }
+            try { Get-DeployShortSha 'ABC' | Out-Null; 'SHA-OK' } catch { 'SHA-NO' }
+            """);
+        Assert.Contains("OK [LIVE:EcrLandUi:1fb9a1589]", output, StringComparison.Ordinal);
+        foreach (var bad in new[] { "LIVE:EcrLandUi:b68:1fb9a1589", "LIVE:EcrLandUi:1fb9a1580", "live:EcrLandUi:1fb9a1589", "LIVE:FLERT:1fb9a1589", "" })
+        {
+            Assert.Contains($"NO [{bad}]", output, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("SHA-NO", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_03_копія_лише_EcrReh_і_порти_5290_5299_захищені_бази_ніколи()
+    {
+        var output = RunLib("""
+            foreach ($x in @('EcrReh_deploy:5291', 'ECR:5291', 'ecrlandui:5291', 'FLERT:5291', 'EcrLegacyProd:5291', 'EcrDev:5291', 'EcrReh_deploy:5094')) {
+              $d, $p = $x -split ':'; try { Assert-DeployCopyTarget $d ([int]$p); "OK $x" } catch { "NO $x" } }
+            """);
+        Assert.Contains("OK EcrReh_deploy:5291", output, StringComparison.Ordinal);
+        foreach (var bad in new[] { "ECR:5291", "ecrlandui:5291", "FLERT:5291", "EcrLegacyProd:5291", "EcrDev:5291", "EcrReh_deploy:5094" })
+        {
+            Assert.Contains($"NO {bad}", output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void DL_04_план_міграцій_verify_apply_і_відмови()
+    {
+        var output = RunLib("""
+            $p = Get-DeployMigrationPlan @('20261201000000_A', '20261202000000_B') @('20261201000000_A', '20261202000000_B'); "MODE1 $($p.Mode) [$($p.Pending -join ',')]"
+            $p = Get-DeployMigrationPlan @('20261201000000_A', '20261202000000_B', '20261203000000_C') @('20261201000000_A'); "MODE2 $($p.Mode) from $($p.From) [$($p.Pending -join ',')]"
+            try { Get-DeployMigrationPlan @('20261201000000_A') @('20261201000000_A', '20261209000000_Z') | Out-Null; 'UNKNOWN-OK' } catch { 'UNKNOWN-NO' }
+            try { Get-DeployMigrationPlan @('20261201000000_A', '20261202000000_B', '20261203000000_C') @('20261201000000_A', '20261203000000_C') | Out-Null; 'GAP-OK' } catch { 'GAP-NO' }
+            "NAMES $((Get-DeployMigrationNames @('src/x/Migrations/20261201000000_A.cs', 'src/x/Migrations/20261201000000_A.Designer.cs', 'src/x/Migrations/EcrDbContextModelSnapshot.cs')) -join ',')"
+            """);
+        Assert.Contains("MODE1 verify []", output, StringComparison.Ordinal);
+        Assert.Contains("MODE2 apply from 20261201000000_A [20261202000000_B,20261203000000_C]", output, StringComparison.Ordinal);
+        Assert.Contains("UNKNOWN-NO", output, StringComparison.Ordinal);
+        Assert.Contains("GAP-NO", output, StringComparison.Ordinal);
+        Assert.Contains("NAMES 20261201000000_A", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Designer", output.Split("NAMES")[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_05_відкат_без_нової_міграції_так_із_нею_відмова_без_відновлення_бази()
+    {
+        var output = RunLib("""
+            $a = Get-DeployRollbackPlan @('20261201000000_A', '20261202000000_B') @('20261201000000_A', '20261202000000_B'); "SAME $($a.Allowed)"
+            $b = Get-DeployRollbackPlan @('20261201000000_A') @('20261201000000_A', '20261202000000_B'); "NEW $($b.Allowed) $($b.Reason)"
+            $h = Get-DeployLiveHistory @(
+              '09d88b4edc2ea90dcec536a2e2bfbf345cd46978 09d88b4ed 13.12 20:00 app-09d88b4ed api 1 (0 migrations; worker-09d88b4ed EcrWorker)',
+              '1fb9a1589d82b1753d0f98b14f22994548703f16 b68 13.12 12:31 app-b68 api 46156 (0 migrations; seed upgrade UiString; worker-b68 EcrWorker; queue Database)')
+            "CUR $($h.Current.App) $($h.Current.Worker) PREV $($h.Previous.Sha.Substring(0,9)) $($h.Previous.App) $($h.Previous.Worker)"
+            """);
+        Assert.Contains("SAME True", output, StringComparison.Ordinal);
+        Assert.Contains("NEW False REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains("never restores", output, StringComparison.Ordinal);
+        Assert.Contains("CUR app-09d88b4ed worker-09d88b4ed PREV 1fb9a1589 app-b68 worker-b68", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_06_порядок_кроків_b68_бекап_до_зупинки_і_міграції()
+    {
+        var output = RunLib("\"STEPS $((Get-DeploySteps) -join ' ')\"");
+        Assert.Contains(
+            "STEPS Guard Publish MigGen Pre Backup Stop WorkerStop Migrate Upgrade Grants WorkerSwitch Start Account Verify Post LiveSha Sweep Finish",
+            output,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_07_у_теці_вікна_немає_відновлення_бази_а_скрипт_не_має_такого_кроку()
+    {
+        // Запускач gates\window\Invoke-EcrWindow.ps1 відмовляє теці з таким рядком; відновлення — лише словом людини, руками.
+        var restore = new Regex("RESTORE" + @"\s+" + "DATABASE", RegexOptions.IgnoreCase);
+        var files = Directory.GetFiles(LiveDir, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".psm1", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Contains(files, f => f.EndsWith("Deploy-Live.ps1", StringComparison.Ordinal));
+        Assert.All(files, f => Assert.False(restore.IsMatch(File.ReadAllText(f)), $"{f}: рядок відновлення бази в теці вікна"));
+
+        var deploy = File.ReadAllText(Path.Combine(LiveDir, "Deploy-Live.ps1"));
+        Assert.Contains("COPY_ONLY, CHECKSUM", deploy, StringComparison.Ordinal);
+        Assert.Contains("RESTORE VERIFYONLY", deploy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_08_гранти_з_блоку_інструкції_без_створення_принципала()
+    {
+        var guide = Path.Combine(SourceTree.Root, "docs", "build", "11-install-guide.md").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $s = Get-DeployGrantStatements (Get-Content '{{guide}}' -Raw -Encoding UTF8) 'NT SERVICE\EcrWorker'
+            "COUNT $($s.Count)"; $s | ForEach-Object { "G $_" }
+            """);
+        Assert.Matches(@"COUNT [1-9]\d*", output);
+        Assert.Contains("G GRANT SELECT ON OBJECT::rpt.fn_PermitWindows TO [NT SERVICE\\EcrWorker];", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("CREATE USER", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("<SERVICE_ACCOUNT>", output, StringComparison.Ordinal);
+    }
+
+    private static string RunLib(string body)
+    {
+        var dir = Directory.CreateTempSubdirectory("ecr-deploy-live-").FullName;
+        try
+        {
+            var script = Path.Combine(dir, "t.ps1");
+            File.WriteAllText(script, $"$ErrorActionPreference = 'Stop'\n. '{Lib.Replace("'", "''", StringComparison.Ordinal)}'\n{body}\n", new UTF8Encoding(true));
+            var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell())
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
+            {
+                start.ArgumentList.Add(a);
+            }
+
+            using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell не запустився");
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(TimeSpan.FromMinutes(1)))
+            {
+                p.Kill(entireProcessTree: true);
+                throw new TimeoutException("PowerShell не завершився за 1 хв");
+            }
+
+            var output = stdout.Result + stderr.Result;
+            Assert.True(p.ExitCode == 0, output);
+            return output;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+}
