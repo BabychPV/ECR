@@ -859,10 +859,12 @@ def tox_agr_stream_lines(ctx, streams):
                       sub, set())
         ctx.consts.update(sub.consts)
         gcv = {a.split('_', 2)[2] for a in sub.used_args if a.startswith('GCV_')} | {p for p in props if p in TOX_COMPONENTS}
-        body = ['var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == row.Sid_<S>) != 1;',
+        # D-601: 481 of Train 1 = stream 481A (SidTrain1_481); its case = the type of the winning row (SOR if the group has one).
+        sid = '(row.Train == "Train 1" ? row.SidTrain1_<S> : row.Sid_<S>)' if stream == '481' else 'row.Sid_<S>'
+        body = [f'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == {sid}) != 1;',
                 'reject when stream_not_found;',
-                'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == row.Sid_<S>);']
-        body += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, "SOR")') for g in GUARDS_TAIL]
+                f'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == {sid});']
+        body += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, ' + ('agr_case_type' if stream == '481' else '"SOR"') + ')') for g in GUARDS_TAIL]
         body = composition_vars(gcv | {'H2S'}, body)
         body += [f'var {n} = {x};' for n, x in h2s]
         body.append('var GCV_H2S_x = HSE_TO_SG_481_SOR_H2S;' if h2s else 'var GCV_H2S_x = GCV_H2S;')
@@ -875,7 +877,7 @@ def tox_agr_stream_lines(ctx, streams):
             else:
                 raise KeyError(f'AGR argument {p}_{stream}: no source')
         lines += [suffix(b, stream) for b in body]
-    ctx.row_columns |= {f'Sid_{s}' for s in streams if s not in TOX_FG_TABLES}
+    ctx.row_columns |= {f'Sid_{s}' for s in streams if s not in TOX_FG_TABLES} | ({'SidTrain1_481', 'Train'} if '481' in streams else set())
     return lines
 
 
@@ -884,7 +886,8 @@ def tox_agr_script(code, when, subject):
     lines = header(code, when, [
         'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type: the AVG row (key EFID;DayKey;Type;Train;Mode;AVG;).',
         'Arguments <Prop>_<stream> = what the stream row gives: FG/LPG - its HSE400 table (crossed Density20 = HSE400 Density0),',
-        'SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if',
+        'SG - its SOR case; 481 (D-601) - stream 481A in Train 1, else 481B, case of the winning row type, H2S =',
+        'HSE_TO_SG_481_<that type>_H2S over that case (legacy: always 481B and SOR); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if',
         'there is one (HasSor, SV_/SOT_), else the row own V_/OT_ (CLR General: !ContainsKey, SOR rows first, so the EOR AVG',
         'reads SOR values). Computed here (Q3), not read from FLERT_TOX_SG/FG results.',
         'No HSE400 table for the month, or no stream/SOR case of a stream of the mode -> row rejected (D-580), also for a stream',
@@ -919,6 +922,7 @@ def tox_agr_script(code, when, subject):
         consts.update(c.consts)
     lines += sorted(consts.values(), key=lambda s: s.split()[1].lower())
     lines.append('var flare = row.Category;')
+    lines.append('var agr_case_type = row.HasSor == 1 ? "SOR" : row.Type;')   # D-601: 481 composition of the winning row type
     # Every FG/LPG table the AVG reads must be in the month's HSE400 document (Density0 of each), else no result (D-580).
     # Stricter than legacy on purpose: the legacy HSE400 record is one row with ALL tables (month missing -> continue, no
     # result); an ECR document can lack a table, and reading it as 0 would be a silent zero the legacy never produced.

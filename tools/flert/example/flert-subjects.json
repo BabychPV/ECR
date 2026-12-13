@@ -197,6 +197,7 @@
         "Sid_417",
         "Sid_453",
         "Sid_481",
+        "SidTrain1_481",
         "Sid_14",
         "Sid_412",
         "Sid_415",
@@ -255,7 +256,7 @@
         "SOT_416",
         "HasSor"
       ],
-      "query": "SELECT g.DayId AS EFID, g.[Day], CONVERT(char(10), g.[Day], 23) AS DayKey, g.Train, g.Mode, g.Type, g.Category, CASE WHEN g.Mode = N'Normal' THEN 11 ELSE 13 END AS NumCol, g.Train + N';' + g.Mode + N';AVG;' AS DataForJoin, g.Sid_417, g.Sid_453, g.Sid_481, g.Sid_14, g.Sid_412, g.Sid_415, g.Sid_416, g.V_FG_Makat, g.OT_FG_Makat, g.V_FG_HMB, g.OT_FG_HMB, g.V_FG_Export, g.OT_FG_Export, g.V_FG_Internal, g.OT_FG_Internal, g.V_LPG_HMB, g.OT_LPG_HMB, g.V_LPG_Internal, g.OT_LPG_Internal, g.V_417, g.OT_417, g.V_453, g.OT_453, g.V_481, g.OT_481, g.V_14, g.OT_14, g.V_412, g.OT_412, g.V_415, g.OT_415, g.V_416, g.OT_416, g.SV_FG_Makat, g.SOT_FG_Makat, g.SV_FG_HMB, g.SOT_FG_HMB, g.SV_FG_Export, g.SOT_FG_Export, g.SV_FG_Internal, g.SOT_FG_Internal, g.SV_LPG_HMB, g.SOT_LPG_HMB, g.SV_LPG_Internal, g.SOT_LPG_Internal, g.SV_417, g.SOT_417, g.SV_453, g.SOT_453, g.SV_481, g.SOT_481, g.SV_14, g.SOT_14, g.SV_412, g.SOT_412, g.SV_415, g.SOT_415, g.SV_416, g.SOT_416, g.HasSor FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerGroupDays] AS g WHERE g.[Day] >= @PeriodStart AND g.[Day] < @PeriodEnd"
+      "query": "SELECT g.DayId AS EFID, g.[Day], CONVERT(char(10), g.[Day], 23) AS DayKey, g.Train, g.Mode, g.Type, g.Category, CASE WHEN g.Mode = N'Normal' THEN 11 ELSE 13 END AS NumCol, g.Train + N';' + g.Mode + N';AVG;' AS DataForJoin, g.Sid_417, g.Sid_453, g.Sid_481, g.SidTrain1_481, g.Sid_14, g.Sid_412, g.Sid_415, g.Sid_416, g.V_FG_Makat, g.OT_FG_Makat, g.V_FG_HMB, g.OT_FG_HMB, g.V_FG_Export, g.OT_FG_Export, g.V_FG_Internal, g.OT_FG_Internal, g.V_LPG_HMB, g.OT_LPG_HMB, g.V_LPG_Internal, g.OT_LPG_Internal, g.V_417, g.OT_417, g.V_453, g.OT_453, g.V_481, g.OT_481, g.V_14, g.OT_14, g.V_412, g.OT_412, g.V_415, g.OT_415, g.V_416, g.OT_416, g.SV_FG_Makat, g.SOT_FG_Makat, g.SV_FG_HMB, g.SOT_FG_HMB, g.SV_FG_Export, g.SOT_FG_Export, g.SV_FG_Internal, g.SOT_FG_Internal, g.SV_LPG_HMB, g.SOT_LPG_HMB, g.SV_LPG_Internal, g.SOT_LPG_Internal, g.SV_417, g.SOT_417, g.SV_453, g.SOT_453, g.SV_481, g.SOT_481, g.SV_14, g.SOT_14, g.SV_412, g.SOT_412, g.SV_415, g.SOT_415, g.SV_416, g.SOT_416, g.HasSor FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerGroupDays] AS g WHERE g.[Day] >= @PeriodStart AND g.[Day] < @PeriodEnd"
     },
     {
       "code": "FLERT_TOX_SG_M",
@@ -326,6 +327,7 @@
         "Sid_417",
         "Sid_453",
         "Sid_481",
+        "SidTrain1_481",
         "Sid_14",
         "Sid_412",
         "Sid_415",
@@ -384,7 +386,7 @@
         "SOT_416",
         "HasSor"
       ],
-      "query": "SELECT g.DayId AS EFID, g.[Day], CONVERT(char(10), g.[Day], 23) AS DayKey, g.Train, g.Mode, g.Type, g.Category, CASE WHEN g.Mode = N'Normal' THEN 11 ELSE 13 END AS NumCol, g.Train + N';' + g.Mode + N';AVG;' AS DataForJoin, g.Sid_417, g.Sid_453, g.Sid_481, g.Sid_14, g.Sid_412, g.Sid_415, g.Sid_416, g.V_FG_Makat, g.OT_FG_Makat, g.V_FG_HMB, g.OT_FG_HMB, g.V_FG_Export, g.OT_FG_Export, g.V_FG_Internal, g.OT_FG_Internal, g.V_LPG_HMB, g.OT_LPG_HMB, g.V_LPG_Internal, g.OT_LPG_Internal, g.V_417, g.OT_417, g.V_453, g.OT_453, g.V_481, g.OT_481, g.V_14, g.OT_14, g.V_412, g.OT_412, g.V_415, g.OT_415, g.V_416, g.OT_416, g.SV_FG_Makat, g.SOT_FG_Makat, g.SV_FG_HMB, g.SOT_FG_HMB, g.SV_FG_Export, g.SOT_FG_Export, g.SV_FG_Internal, g.SOT_FG_Internal, g.SV_LPG_HMB, g.SOT_LPG_HMB, g.SV_LPG_Internal, g.SOT_LPG_Internal, g.SV_417, g.SOT_417, g.SV_453, g.SOT_453, g.SV_481, g.SOT_481, g.SV_14, g.SOT_14, g.SV_412, g.SOT_412, g.SV_415, g.SOT_415, g.SV_416, g.SOT_416, g.HasSor FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerGroupMonths] AS g WHERE g.[Day] >= @PeriodStart AND g.[Day] < @PeriodEnd"
+      "query": "SELECT g.DayId AS EFID, g.[Day], CONVERT(char(10), g.[Day], 23) AS DayKey, g.Train, g.Mode, g.Type, g.Category, CASE WHEN g.Mode = N'Normal' THEN 11 ELSE 13 END AS NumCol, g.Train + N';' + g.Mode + N';AVG;' AS DataForJoin, g.Sid_417, g.Sid_453, g.Sid_481, g.SidTrain1_481, g.Sid_14, g.Sid_412, g.Sid_415, g.Sid_416, g.V_FG_Makat, g.OT_FG_Makat, g.V_FG_HMB, g.OT_FG_HMB, g.V_FG_Export, g.OT_FG_Export, g.V_FG_Internal, g.OT_FG_Internal, g.V_LPG_HMB, g.OT_LPG_HMB, g.V_LPG_Internal, g.OT_LPG_Internal, g.V_417, g.OT_417, g.V_453, g.OT_453, g.V_481, g.OT_481, g.V_14, g.OT_14, g.V_412, g.OT_412, g.V_415, g.OT_415, g.V_416, g.OT_416, g.SV_FG_Makat, g.SOT_FG_Makat, g.SV_FG_HMB, g.SOT_FG_HMB, g.SV_FG_Export, g.SOT_FG_Export, g.SV_FG_Internal, g.SOT_FG_Internal, g.SV_LPG_HMB, g.SOT_LPG_HMB, g.SV_LPG_Internal, g.SOT_LPG_Internal, g.SV_417, g.SOT_417, g.SV_453, g.SOT_453, g.SV_481, g.SOT_481, g.SV_14, g.SOT_14, g.SV_412, g.SOT_412, g.SV_415, g.SOT_415, g.SV_416, g.SOT_416, g.HasSor FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerGroupMonths] AS g WHERE g.[Day] >= @PeriodStart AND g.[Day] < @PeriodEnd"
     }
   ],
   "hse400Tables": {

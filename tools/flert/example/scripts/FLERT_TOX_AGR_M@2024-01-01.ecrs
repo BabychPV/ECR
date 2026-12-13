@@ -2,7 +2,8 @@
 // AF_Formulas/AF_Constants extract of its catalog folder. Do not edit by hand: change the generator and rerun it.
 // Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type: the AVG row (key EFID;DayKey;Type;Train;Mode;AVG;).
 // Arguments <Prop>_<stream> = what the stream row gives: FG/LPG - its HSE400 table (crossed Density20 = HSE400 Density0),
-// SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if
+// SG - its SOR case; 481 (D-601) - stream 481A in Train 1, else 481B, case of the winning row type, H2S =
+// HSE_TO_SG_481_<that type>_H2S over that case (legacy: always 481B and SOR); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if
 // there is one (HasSor, SV_/SOT_), else the row own V_/OT_ (CLR General: !ContainsKey, SOR rows first, so the EOR AVG
 // reads SOR values). Computed here (Q3), not read from FLERT_TOX_SG/FG results.
 // No HSE400 table for the month, or no stream/SOR case of a stream of the mode -> row rejected (D-580), also for a stream
@@ -14,6 +15,7 @@ registry as of row.Day;
 const Ex_ToNox = { "TO1_Bypass": 200, "TO1_Normal": 80, "TO2_Bypass": 210, "TO2_Normal": 90 };
 const Ex_ToTotal = 100;
 var flare = row.Category;
+var agr_case_type = row.HasSor == 1 ? "SOR" : row.Type;
 var hse400_composition_missing = DOCVALUE("HSE400", "FG_Makat", "Density0") == null || DOCVALUE("HSE400", "FG_HMB", "Density0") == null || DOCVALUE("HSE400", "FG_Export", "Density0") == null || DOCVALUE("HSE400", "FG_Internal", "Density0") == null || DOCVALUE("HSE400", "LPG_HMB", "Density0") == null || DOCVALUE("HSE400", "LPG_Internal", "Density0") == null;
 reject when hse400_composition_missing;
 output IsSour : one = 2;
@@ -88,12 +90,12 @@ var GCV_Methane_453 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_453 && ROW.
 var GCV_H2S_x_453 = GCV_H2S_453;
 var s_453_H2S = GCV_H2S_x_453;
 var s_453_Methane = GCV_Methane_453;
-var stream_not_found_481 = REGCOUNT("STREAM", ROW.LEGACY_ID == row.Sid_481) != 1;
+var stream_not_found_481 = REGCOUNT("STREAM", ROW.LEGACY_ID == (row.Train == "Train 1" ? row.SidTrain1_481 : row.Sid_481)) != 1;
 reject when stream_not_found_481;
-var gas_stream_481 = REGONE("STREAM", ROW.LEGACY_ID == row.Sid_481);
-var composition_case_not_found_481 = REGCOUNT("STREAM_CASE", ROW.STREAM == gas_stream_481 && CONTAINS(ROW.CASE_NAME, "SOR")) != 1;
+var gas_stream_481 = REGONE("STREAM", ROW.LEGACY_ID == (row.Train == "Train 1" ? row.SidTrain1_481 : row.Sid_481));
+var composition_case_not_found_481 = REGCOUNT("STREAM_CASE", ROW.STREAM == gas_stream_481 && CONTAINS(ROW.CASE_NAME, agr_case_type)) != 1;
 reject when composition_case_not_found_481;
-var gas_case_481 = REGONE("STREAM_CASE", ROW.STREAM == gas_stream_481 && CONTAINS(ROW.CASE_NAME, "SOR"));
+var gas_case_481 = REGONE("STREAM_CASE", ROW.STREAM == gas_stream_481 && CONTAINS(ROW.CASE_NAME, agr_case_type));
 var case_marked_no_composition_481 = REGFIELD(gas_case_481, "NO_COMPOSITION") == true;
 reject when case_marked_no_composition_481;
 var case_composition_empty_481 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_481, ROW.MOL_PCT) == 0;

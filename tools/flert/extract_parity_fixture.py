@@ -213,7 +213,7 @@ def main():
             columns, types, values, rows = subject_rows(args, subject, month)
             if subject['code'] in ('FLERT_INT_SG', 'FLERT_TOX_SG'):
                 streams |= {int(r[c]) for r in rows for c in ('StreamId', 'StreamIdTrain1') if r.get(c) is not None}
-            streams |= {int(v) for r in rows for k, v in r.items() if k.startswith('Sid_') and v is not None}   # TOX_AGR
+            streams |= {int(v) for r in rows for k, v in r.items() if k.startswith(('Sid_', 'SidTrain1_')) and v is not None}   # TOX_AGR
             fixture['subjects'].append({
                 'code': subject['code'], 'columns': columns, 'types': types, 'rows': values,
                 'expected': legacy_results(args, subject, rows, month)})

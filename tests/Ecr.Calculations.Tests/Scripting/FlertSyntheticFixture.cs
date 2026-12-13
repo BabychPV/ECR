@@ -435,6 +435,10 @@ internal static class FlertSyntheticFixture
                     foreach (var (stream, id) in ToxAgrStreamIds)
                     {
                         row[$"Sid_{stream}"] = id;
+                        if (stream == "481")
+                        {
+                            row["SidTrain1_481"] = 9304;   // D-601: 481A — потік колонки 481 у Train 1
+                        }
                     }
 
                     foreach (var stream in streams)
@@ -453,7 +457,10 @@ internal static class FlertSyntheticFixture
                         var (v, ot) = win[stream];
                         var (h, m) = ToxFgTables.Contains(stream)
                             ? ((double)ToxFgRow(hse400, first.Month, stream, "H2S"), (double)ToxFgRow(hse400, first.Month, stream, "Methane"))
-                            : StreamComposition(registry.Case(ToxAgrStreamIds[stream], "Unit SOR Example"), stream == "481");
+                            : stream == "481"
+                                // D-601: Train 1 — потік 481A; кейс — тип рядка, що виграв (SOR, якщо він є в групі)
+                                ? StreamComposition(registry.Case(train == "Train 1" ? 9304 : 9302, $"Unit {(hasSor ? "SOR" : type)} Example"), true)
+                                : StreamComposition(registry.Case(ToxAgrStreamIds[stream], "Unit SOR Example"), false);
                         volume += v;
                         operTimeMax = Math.Max(operTimeMax, ot);
                         h2s += h * v;
