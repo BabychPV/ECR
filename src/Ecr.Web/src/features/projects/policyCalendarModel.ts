@@ -23,8 +23,13 @@ import {
  *   - збереження політики — `PeriodStateCatchUp.ApplyAsync`: незаблокований і неперевідкритий місяць отримує стан нових меж
  *     В ОБИДВА БОКИ, а `Closed` і перевідкритий — ні (назад веде лише Reopen на вкладці Periods); неактивний проєкт —
  *     нічого не змінює;
- *   - вікно року шаблону (`YearEditWindowRule`): відкрито до кінця року, пізні правки — до кінця року + зміщення включно,
- *     далі закрито. Діє лише в місячному проєкті (`YearEditWindowFacts.Decide`).
+ *   - правило шаблону в проєкті (`TemplatePeriodRule`, ✎ project-window етап 2): «як у проєкті» — стан проєкту; власне
+ *     помісячне правило — межі з його набору зсувів, обрізані вікном шаблону, лише за датами; «усе вікно» — відкрито до
+ *     кінця року проєкту, пізні правки — до кінця вікна шаблону включно, далі закрито.
+ *
+ * ✎ project-window (етап 2): вікно проєкту = кінець року проєкту + чинне зміщення (`effectiveWindowOffsetDays` календаря).
+ * Число «Year grace» політики на календар більше не впливає: воно лишається в чернетці лише тому, що `PUT` політики його
+ * вимагає, і йде назад незмінним.
  */
 
 /** Фаза смуги — людська назва стану періоду. */
@@ -110,12 +115,11 @@ export interface CalendarBasis {
   /** Сьогодні за майданчиком проєкту (`yyyy-MM-dd`). */
   readonly today: string;
   /**
-   * Річне зміщення, яке сервер ЗАСТОСОВУЄ до проєкту, — `Project.YearGraceOffsetDays` (`projectYearGraceOffsetDays`
-   * календаря): знімок політики на мить створення, і зміна політики його не рухає. Вікно року шаблону, утримання місяців
-   * року в пізніх правках і хвіст осі для проєкту малюються за ним, а не за чернеткою. Зразок — `null`: тоді діє
-   * чернетка (проєкт, створений із цією політикою).
+   * ✎ project-window (етап 2): чинне зміщення вікна проєкту, днів (`effectiveWindowOffsetDays` календаря; старіший сервер —
+   * `projectYearGraceOffsetDays`). Утримання місяців року в пізніх правках, правила «усе вікно» і хвіст осі малюються за
+   * ним. Зразок — `null`: тоді {@link SampleWindowOffsetDays}.
    */
-  readonly enforcedYearGrace: number | null;
+  readonly windowOffsetDays: number | null;
   /** Збереження перераховує стани (`PeriodStateCatchUp` — лише активний проєкт). */
   readonly rederives: boolean;
 }
@@ -219,7 +223,7 @@ export function projectBasis(
     periods,
     projectEnd: last.periodEnd,
     today,
-    enforcedYearGrace: calendar.projectYearGraceOffsetDays,
+    windowOffsetDays: calendar.effectiveWindowOffsetDays ?? calendar.projectYearGraceOffsetDays,
     rederives: options.rederives ?? true,
   };
 }
@@ -251,7 +255,7 @@ export function sampleBasis(today: string): CalendarBasis {
     periods,
     projectEnd: `${pad(year, 4)}-12-31`,
     today,
-    enforcedYearGrace: null,
+    windowOffsetDays: null,
     rederives: true,
   };
 }
@@ -263,23 +267,58 @@ export interface YearHold {
   readonly until: string;
 }
 
-/** Річне зміщення, за яким рахується вікно року: проєкту — його власне, зразку — чернетки. */
-export function yearGraceOf(basis: CalendarBasis, offsets: PolicyOffsets): number {
-  return Math.max(0, basis.enforcedYearGrace ?? offsets.yearGraceOffsetDays);
+/** Зміщення вікна на зразковому році (без проєкту): типове значення системи на мить поставки. */
+export const SampleWindowOffsetDays = 45;
+
+/** Чинне зміщення вікна проєкту, за яким малюється календар; зразок — {@link SampleWindowOffsetDays}. */
+export function windowOffsetOf(basis: CalendarBasis): number {
+  return Math.max(0, basis.windowOffsetDays ?? SampleWindowOffsetDays);
+}
+
+/** Останній день вікна включно: кінець року проєкту + зміщення. */
+export function windowLastDayOf(basis: CalendarBasis, offsetDays: number = windowOffsetOf(basis)): string {
+  return addDays(basis.projectEnd, Math.max(0, offsetDays));
+}
+
+/** Вікно, що тримає місяці року в пізніх правках після кінця року: від наступного дня до останнього дня вікна. */
+export function yearHoldOf(basis: CalendarBasis, offsetDays: number = windowOffsetOf(basis)): YearHold {
+  return { projectEnd: basis.projectEnd, from: addDays(basis.projectEnd, 1), until: windowLastDayOf(basis, offsetDays) };
 }
 
 /**
- * Чи проєкт тримає власне зміщення року, відмінне від збереженого або чернеткового значення політики: тоді поле
- * «Year grace» на нього не діє, і доріжка року каже це прямо.
+ * ✎ project-window (етап 2): як доріжка рахує стан місяця.
+ *   - `own: false` — стан ПРОЄКТУ (правило «як у проєкті»): збережений стан сервера й зсуви політики проєкту;
+ *   - `own: true` — власне помісячне правило шаблону (`TemplatePeriodRule.Monthly`): лише за датами, межі обрізані кінцем
+ *     вікна шаблону; збережений стан проєкту на нього не діє.
  */
-export function ownYearGraceDiffers(basis: CalendarBasis, saved: PolicyOffsets | null, draft: PolicyOffsets): boolean {
-  if (basis.enforcedYearGrace === null) return false;
-  return basis.enforcedYearGrace !== draft.yearGraceOffsetDays || (saved !== null && basis.enforcedYearGrace !== saved.yearGraceOffsetDays);
+export interface LaneRule {
+  readonly own: boolean;
+  /** Чинне зміщення вікна доріжки: шаблону — власне (не більше проєктного), інакше проєктне. */
+  readonly windowOffsetDays: number;
+  /** Чи тримає вікно місяці року в пізніх правках після кінця року (автоповернення). */
+  readonly hold: boolean;
 }
 
-export function yearHoldOf(basis: CalendarBasis, offsets: PolicyOffsets): YearHold {
-  const grace = yearGraceOf(basis, offsets);
-  return { projectEnd: basis.projectEnd, from: addDays(basis.projectEnd, 1), until: addDays(basis.projectEnd, grace) };
+/** Правило доріжки «як у проєкті». */
+export function projectRule(basis: CalendarBasis): LaneRule {
+  return { own: false, windowOffsetDays: windowOffsetOf(basis), hold: true };
+}
+
+function holdOf(basis: CalendarBasis, rule: LaneRule): YearHold | null {
+  return rule.hold ? yearHoldOf(basis, rule.windowOffsetDays) : null;
+}
+
+/** Межі місяця для доріжки: власне правило обрізає «пізні» й блокування кінцем вікна шаблону (виключно). */
+export function laneDates(basis: CalendarBasis, period: PreviewPeriod, offsets: PolicyOffsets, rule: LaneRule): PreviewDates {
+  const dates = policyDates(period, offsets);
+  if (!rule.own) return dates;
+
+  const end = addDays(windowLastDayOf(basis, rule.windowOffsetDays), 1);
+  return {
+    ...dates,
+    lateFrom: dates.lateFrom < end ? dates.lateFrom : end,
+    locksOn: dates.locksOn < end ? dates.locksOn : end,
+  };
 }
 
 /** Стан місяця на дату за межами (`PeriodStateCalculator.Calculate`, без перевідкриття). */
@@ -314,19 +353,23 @@ export interface Axis {
 /** Найдовша вісь — три роки: величезні зсуви не мають розгортати сотні ліній сітки. */
 const MaxAxisMonths = 36;
 
-/** Вісь: рік проєкту плюс хвіст пізніх правок і блокувань (місяць початку … місяць останньої межі). */
-export function axisFor(basis: CalendarBasis, offsets: PolicyOffsets): Axis {
+/** Вісь: рік проєкту плюс хвіст до кінця вікна проєкту й останньої межі (місяць початку … місяць останньої межі). */
+export function axisFor(basis: CalendarBasis, offsets: PolicyOffsets, laneOffsets: readonly PolicyOffsets[] = []): Axis {
   let first = basis.periods[0]?.periodStart ?? basis.today;
   let last = basis.projectEnd;
 
-  for (const period of basis.periods) {
-    const dates = policyDates(period, offsets);
-    for (const day of [period.periodStart, dates.opensOn]) if (day < first) first = day;
-    for (const day of [dates.lateFrom, dates.locksOn]) if (day > last) last = day;
+  // ✎ project-window: доріжки з власним набором зсувів (не чернеткою) теж мають уміститися на осі.
+  for (const each of [offsets, ...laneOffsets]) {
+    for (const period of basis.periods) {
+      const dates = policyDates(period, each);
+      for (const day of [period.periodStart, dates.opensOn]) if (day < first) first = day;
+      for (const day of [dates.lateFrom, dates.locksOn]) if (day > last) last = day;
+    }
   }
 
-  const yearLast = addDays(basis.projectEnd, yearGraceOf(basis, offsets) + 1);
-  if (yearLast > last) last = yearLast;
+  // Хвіст осі — до кінця вікна проєкту (може бути пів року й більше).
+  const windowEnd = addDays(windowLastDayOf(basis), 1);
+  if (windowEnd > last) last = windowEnd;
 
   const start = monthStart(first);
   const months: string[] = [];
@@ -380,8 +423,13 @@ function monthPoints(dates: PreviewDates, hold: YearHold | null): string[] {
 }
 
 /** Відрізки місячної смуги на осі — від початку осі: «ще не відкрито» видно й до календарного початку місяця. */
-export function monthSegments(period: PreviewPeriod, offsets: PolicyOffsets, hold: YearHold | null, axis: Axis): Segment[] {
-  const dates = policyDates(period, offsets);
+export function monthSegments(
+  period: PreviewPeriod,
+  offsets: PolicyOffsets,
+  hold: YearHold | null,
+  axis: Axis,
+  dates: PreviewDates = policyDates(period, offsets),
+): Segment[] {
   return segmentsFrom(monthPoints(dates, hold), axis, (day) => derivedPhase(dates, day, hold, period.periodEnd), axis.start);
 }
 
@@ -396,21 +444,38 @@ export function lockedSegments(period: LanePeriod, axis: Axis): Segment[] {
   return segmentsFrom(points, axis, (day) => derivedPhase(dates, day, null, period.periodEnd), axis.start);
 }
 
+/** Відрізки місячної смуги доріжки за її правилом (власне правило — обрізані вікном шаблону). */
+export function laneSegments(basis: CalendarBasis, period: PreviewPeriod, offsets: PolicyOffsets, rule: LaneRule, axis: Axis): Segment[] {
+  return monthSegments(period, offsets, holdOf(basis, rule), axis, laneDates(basis, period, offsets, rule));
+}
+
 /**
  * Фаза місяця ПІСЛЯ збереження (`PeriodStateCatchUp`): заблокований і перевідкритий лишаються як є, неактивний проєкт —
  * теж; решта отримує стан нових меж в обидва боки. Зразок (без збереженого стану) — просто стан за межами.
+ *
+ * ✎ project-window: власне помісячне правило шаблону (`rule.own`) збереженого стану проєкту не читає — лише дати; ручне
+ * перевідкриття місяця піднімає «заблоковано» до «пізніх правок» (`TemplatePeriodRule.PeriodData`).
  */
-export function projectedPhase(basis: CalendarBasis, period: LanePeriod, offsets: PolicyOffsets): Phase {
+export function projectedPhase(
+  basis: CalendarBasis,
+  period: LanePeriod,
+  offsets: PolicyOffsets,
+  rule: LaneRule = projectRule(basis),
+): Phase {
   if (period.state !== null) {
-    if (period.state === 'Closed' || period.reopened || !basis.rederives) return phaseOfState(period.state);
+    if (!basis.rederives) return phaseOfState(period.state);
+    if (!rule.own && (period.state === 'Closed' || period.reopened)) return phaseOfState(period.state);
   }
 
-  return derivedPhase(policyDates(period, offsets), basis.today, yearHoldOf(basis, offsets), period.periodEnd);
+  const phase = derivedPhase(laneDates(basis, period, offsets, rule), basis.today, holdOf(basis, rule), period.periodEnd);
+  return rule.own && phase === 'locked' && period.reopened ? 'late' : phase;
 }
 
 /** Чи смуга місяця не рухається від зсувів (заблокований, перевідкритий, неактивний проєкт). */
-export function isFrozen(basis: CalendarBasis, period: LanePeriod): boolean {
-  return period.state !== null && (period.state === 'Closed' || period.reopened || !basis.rederives);
+export function isFrozen(basis: CalendarBasis, period: LanePeriod, rule: LaneRule = projectRule(basis)): boolean {
+  if (period.state === null) return false;
+  if (!basis.rederives) return true;
+  return !rule.own && (period.state === 'Closed' || period.reopened);
 }
 
 /** Наступна зміна: період (або рік), фаза, у яку він перейде, і дата. */
@@ -436,19 +501,19 @@ export interface LaneSummary {
   readonly next: NextChange | null;
 }
 
-export function laneSummary(basis: CalendarBasis, offsets: PolicyOffsets): LaneSummary {
-  const hold = yearHoldOf(basis, offsets);
+export function laneSummary(basis: CalendarBasis, offsets: PolicyOffsets, rule: LaneRule = projectRule(basis)): LaneSummary {
+  const hold = holdOf(basis, rule);
   const onTime: number[] = [];
   const late: number[] = [];
   let next: NextChange | null = null;
 
   for (const period of basis.periods) {
-    const phase = projectedPhase(basis, period, offsets);
+    const phase = projectedPhase(basis, period, offsets, rule);
     if (phase === 'onTime') onTime.push(period.periodKey);
     if (phase === 'late') late.push(period.periodKey);
 
-    if (isFrozen(basis, period)) continue;
-    const dates = policyDates(period, offsets);
+    if (isFrozen(basis, period, rule)) continue;
+    const dates = laneDates(basis, period, offsets, rule);
     const change = nextOf(monthPoints(dates, hold), basis.today, (day) => derivedPhase(dates, day, hold, period.periodEnd));
     if (change !== null && (next === null || change.on < next.on)) next = { periodKey: period.periodKey, ...change };
   }
@@ -501,49 +566,43 @@ export function visibleRange(count: number, current: number, view: LaneView): re
   return [Math.max(0, current - 2), Math.min(count, current + 3)];
 }
 
-/** Рядок вікна року: рік, межі й відрізки на осі. */
+/** Рядок правила «усе вікно»: рік проєкту, межі й відрізки на осі. */
 export interface YearRow {
   readonly year: number;
-  /** Останній день року (31.12). */
+  /** Останній день року проєкту (`Project.PeriodEnd`). */
   readonly yearEnd: string;
-  /** Останній день пізніх правок, включно. */
+  /** Останній день пізніх правок, включно, — останній день вікна шаблону. */
   readonly lateUntil: string;
   readonly segments: readonly Segment[];
   readonly phase: Phase;
   readonly next: { readonly phase: Phase; readonly on: string } | null;
 }
 
-/** Фаза даних з вікном року на день (`YearEditWindowRule.State`): до кінця року відкрито — і до його початку теж. */
+/** Фаза даних з правилом «усе вікно» на день (`YearEditWindowRule.State`): до кінця року відкрито — і до його початку теж. */
 export function yearPhase(yearEnd: string, lateUntil: string, day: string): Phase {
   if (day <= yearEnd) return 'onTime';
   return day <= lateUntil ? 'late' : 'locked';
 }
 
 /**
- * Рядки доріжки «вікно року» — по одному на рік проєкту (зазвичай один). Зміщення — те, що сервер застосує
- * (`yearGraceOf`): проєкту — його власне, зразку — чернетки, живцем.
+ * Рядок доріжки «усе вікно» — один на проєкт: відкрито до кінця року проєкту (`Project.PeriodEnd`, не 31.12 календарного
+ * року), пізні правки — до кінця вікна (`offsetDays` — чинне зміщення шаблону; без нього — проєкту), далі заблоковано.
  */
-export function yearWindowRows(basis: CalendarBasis, offsets: PolicyOffsets, axis: Axis): YearRow[] {
-  const firstYear = Number((basis.periods[0]?.periodStart ?? basis.projectEnd).slice(0, 4));
-  const lastYear = Number(basis.projectEnd.slice(0, 4));
-  const rows: YearRow[] = [];
+export function yearWindowRows(basis: CalendarBasis, axis: Axis, offsetDays: number = windowOffsetOf(basis)): YearRow[] {
+  const yearEnd = basis.projectEnd;
+  const lateUntil = windowLastDayOf(basis, offsetDays);
+  const phaseOn = (day: string): Phase => yearPhase(yearEnd, lateUntil, day);
+  const points = [addDays(yearEnd, 1), addDays(lateUntil, 1)];
+  const from = basis.periods[0]?.periodStart ?? `${yearEnd.slice(0, 4)}-01-01`;
 
-  for (let year = firstYear; year <= lastYear; year += 1) {
-    const yearEnd = `${pad(year, 4)}-12-31`;
-    const lateUntil = addDays(yearEnd, yearGraceOf(basis, offsets));
-    const phaseOn = (day: string): Phase => yearPhase(yearEnd, lateUntil, day);
-    const points = [addDays(yearEnd, 1), addDays(lateUntil, 1)];
-    const from = `${pad(year, 4)}-01-01`;
-
-    rows.push({
-      year,
+  return [
+    {
+      year: Number(yearEnd.slice(0, 4)),
       yearEnd,
       lateUntil,
       segments: segmentsFrom(points, axis, phaseOn, from < axis.start ? axis.start : from),
       phase: phaseOn(basis.today),
       next: nextOf(points, basis.today, phaseOn),
-    });
-  }
-
-  return rows;
+    },
+  ];
 }

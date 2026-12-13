@@ -45,6 +45,16 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     }
 
     /// <inheritdoc />
+    public async Task<string?> QueryOverrideStampAsync(int dataSourceId, string queryKey, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(queryKey);
+        return await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false) is { } source
+               && ConfiguredQuery(settings, source.Code, queryKey) is { } text
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)))
+            : null;
+    }
+
+    /// <inheritdoc />
     public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
         => ReadTableAsync(dataSourceId, queryKey, fallbackQuery, new Dictionary<string, object?>(), maxRows, ct);
 

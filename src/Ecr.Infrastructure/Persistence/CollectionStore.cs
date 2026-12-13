@@ -1066,4 +1066,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListEntityIdsLastChangedByOperationAsync(int dataSourceId, string operation, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT last.EntityId AS Value
+                  FROM (SELECT s.EntityId, s.Operation,
+                               ROW_NUMBER() OVER (PARTITION BY s.EntityId ORDER BY s.Id DESC) AS Rn
+                          FROM aud.StructureChange AS s
+                         WHERE s.EntityType = N'ext.SourceEntity'
+                           AND s.EntityId IN (SELECT e.Id FROM ext.SourceEntity AS e WHERE e.DataSourceId = {dataSourceId})) AS last
+                 WHERE last.Rn = 1 AND last.Operation = {operation}
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 }

@@ -26,6 +26,19 @@
   gap: var(--mantine-spacing-xs);
 }
 
+/* ✎ project-window: довга вісь (хвіст до кінця вікна проєкту) прокручується ВСЕРЕДИНІ календаря, а не разом із діалогом.
+   `container-type` дає шапкам доріжок ширину видимої частини (`100cqw`), щоб підсумок не тікав за край. */
+.ecr-polcal-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  container-type: inline-size;
+}
+
+.ecr-polcal-scroll:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
 /* Рядок сітки: підпис ліворуч, доріжка осі праворуч — однакова ширина для осі й усіх смуг. */
 .ecr-polcal-row {
   display: grid;
@@ -38,6 +51,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Підпис рядка лишається на місці, коли вісь прокручено: інакше не видно, чия це смуга. */
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
+  background: var(--mantine-color-body);
 }
 
 .ecr-polcal-track {
@@ -46,7 +64,30 @@
 }
 
 .ecr-polcal-axis .ecr-polcal-track {
-  height: 2.25rem;
+  height: 2.5rem;
+}
+
+/* Кнопки «Save»/«Close» завжди в полі зору: тіло вікна скролиться, футер редактора прилипає до нижнього краю. */
+.ecr-policy-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+}
+
+.ecr-policy-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+
+.ecr-polcal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding-block: var(--mantine-spacing-xs);
+  background: var(--mantine-color-body);
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
 .ecr-polcal-month {
@@ -59,13 +100,24 @@
 .ecr-polcal-month-label {
   position: absolute;
   bottom: 0;
-  padding-inline-start: 2px;
+  padding-inline-start: 1px;
   color: var(--mantine-color-dimmed);
   white-space: nowrap;
   /* UAT 12.12: пунктир «сьогодні» не перекреслює назву місяця — підпис лежить над лінією на тлі вікна. */
   z-index: 3;
   background: var(--mantine-color-body);
-  padding-inline-end: 2px;
+  padding-inline-end: 0;
+  /* Крок осі на 1366 ≈ 25 px: назва місяця ≤ 3 літер у зменшеному кеглі вміщується, рік — окремим рядком вище. */
+  font-size: 0.625rem;
+  line-height: 1.1;
+}
+
+.ecr-polcal-year-label {
+  position: absolute;
+  bottom: 100%;
+  inset-inline-start: 0;
+  padding-inline: 2px;
+  background: var(--mantine-color-body);
 }
 
 /* «Сьогодні»: пунктир через усі смуги; підпис — лише на осі. */
@@ -154,6 +206,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mantine-spacing-xs);
+  /* Шапка доріжки — завширшки з видиму частину календаря й не прокручується разом із віссю. */
+  position: sticky;
+  inset-inline-start: 0;
+  max-width: 100cqw;
 }
 
 .ecr-polcal-lane-toggle {
@@ -212,10 +268,10 @@
   margin-inline-start: calc(var(--ecr-polcal-label) + var(--mantine-spacing-xs));
 }
 
-/* Чотири поля зсувів одним рядком над календарем; на вузькому вікні — по два. */
+/* Три поля зсувів одним рядком над календарем; на вузькому вікні — по два. */
 .ecr-polcal-inputs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--mantine-spacing-sm);
 }
 

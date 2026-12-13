@@ -83,7 +83,10 @@ internal sealed partial class SupersededResultsPurger(
     /// покриває документ; і (б) прогін стартував раніше за <see cref="SupersededPurgeOptions.FailedRunGrace"/>.
     /// Актуальним такий прогін уже не стане: <c>SwitchCurrentRunAsync</c> перечитує статус під <c>UPDLOCK</c> і відмовляє
     /// всьому, що не <c>Running</c>. (б) — додаткова страховка. <c>Failed</c> без новішого <c>Current</c> (остання
-    /// спроба; або актуального немає зовсім) лишається — це єдина діагностика ланцюга.</item>
+    /// спроба; або актуального немає зовсім) лишається — це єдина діагностика ланцюга.
+    /// ✎ fx-calc-issues-purge AC-1: прогін суб'єкта розрахунку (<c>ProjectId</c> NULL) — та сама умова за віссю
+    /// «суб'єкт × період» (<c>CalcSubjectId</c>, <c>IX_CalculationRun_CalcSubject</c>): без неї <c>Failed</c>-прогони суб'єктів
+    /// (і їхні рядки <c>calc.CalculationIssue</c> відхилених рядків) не прибиралися ніколи.</item>
     /// <item><c>Current</c>, <c>Running</c> і будь-який інший статус — ніколи.</item>
     /// </list>
     /// </remarks>
@@ -91,12 +94,17 @@ internal sealed partial class SupersededResultsPurger(
         ({alias}.Status = N'Superseded'
          OR ({alias}.Status = N'Failed'
              AND {alias}.StartedAt < {FailedBeforeParameter}
-             AND EXISTS (SELECT 1 FROM calc.CalculationRun AS cu
-                          WHERE cu.Status = N'Current'
-                            AND cu.ProjectId = {alias}.ProjectId
-                            AND cu.Id > {alias}.Id
-                            AND (cu.PeriodKey = {alias}.PeriodKey OR (cu.PeriodKey IS NULL AND {alias}.PeriodKey IS NULL))
-                            AND (cu.DocumentId = {alias}.DocumentId OR cu.DocumentId IS NULL))))
+             AND (EXISTS (SELECT 1 FROM calc.CalculationRun AS cu
+                           WHERE cu.Status = N'Current'
+                             AND cu.ProjectId = {alias}.ProjectId
+                             AND cu.Id > {alias}.Id
+                             AND (cu.PeriodKey = {alias}.PeriodKey OR (cu.PeriodKey IS NULL AND {alias}.PeriodKey IS NULL))
+                             AND (cu.DocumentId = {alias}.DocumentId OR cu.DocumentId IS NULL))
+                  OR EXISTS (SELECT 1 FROM calc.CalculationRun AS cs
+                              WHERE cs.Status = N'Current'
+                                AND cs.CalcSubjectId = {alias}.CalcSubjectId
+                                AND cs.PeriodKey = {alias}.PeriodKey
+                                AND cs.Id > {alias}.Id))))
         """;
 
     /// <summary>Таблиці, які зачіпає правило, з урахуванням <see cref="SupersededPurgeOptions.IncludeTrace"/>.</summary>

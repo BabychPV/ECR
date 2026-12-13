@@ -99,8 +99,8 @@ export function StepColumns({
               <Table.Th>{t('piWizard.colPiAttribute')}</Table.Th>
               <Table.Th w={140}>{t('piWizard.colType')}</Table.Th>
               <Table.Th>{t('piWizard.colExample')}</Table.Th>
-              <Table.Th w={210}>{t('piWizard.colRole')}</Table.Th>
-              <Table.Th w={190}>{t('piWizard.colEcrName')}</Table.Th>
+              <Table.Th w={290}>{t('piWizard.colRole')}</Table.Th>
+              <Table.Th w={180}>{t('piWizard.colEcrName')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -135,6 +135,8 @@ export function StepColumns({
                       size="xs"
                       aria-label={t('piWizard.roleOf', { column: column.name })}
                       data={roleOptions}
+                      title={roleOptions.find((option) => option.value === column.role)?.label}
+                      miw={260}
                       value={column.role}
                       allowDeselect={false}
                       onChange={(value) => update(index, { role: (value ?? column.role) as ColumnRole })}

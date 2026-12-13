@@ -1,7 +1,9 @@
 using System.Data;
 using Ecr.Adapters.PiAf;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Adapters.Tests.PiAf;
@@ -12,6 +14,41 @@ namespace Ecr.Adapters.Tests.PiAf;
 /// </summary>
 public sealed class PiSqlClientTableTests
 {
+    /// <summary>
+    /// ✎ integ-pi-sync-own-query: відбиток перевизначення запиту з налаштувань сервера — без з'єднання з PI. Немає ключа —
+    /// <c>null</c>; є — відбиток тексту; інший текст — інший відбиток (синк потоку перечитує діапазон); сам текст у відбиток
+    /// не потрапляє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-OWN-QUERY-3")]
+    public async Task Відбиток_перевизначення_запиту_немає_є_і_змінений_текст()
+    {
+        const string key = "Sql:CalcSubject:S_A";
+        var store = Substitute.For<ICollectionStore>();
+        store.FindDataSourceAsync(1, Arg.Any<CancellationToken>()).Returns(PiSqlClientSourceKeyTests.Rtqp("PIAF"));
+        var settings = Substitute.For<ISecretProvider>();
+        await using var adapter = new PiSqlClientDataSource(store, Substitute.For<ISecretProvider>(), settings);
+
+        Assert.Null(await adapter.QueryOverrideStampAsync(1, key, CancellationToken.None));
+        Assert.False(await adapter.HasQueryOverrideAsync(1, key, CancellationToken.None));
+
+        settings.Find(key).Returns("SELECT ID FROM V WHERE T >= @PeriodStart AND T < @PeriodEnd");
+        var first = await adapter.QueryOverrideStampAsync(1, key, CancellationToken.None);
+        Assert.NotNull(first);
+        Assert.Equal(first, await adapter.QueryOverrideStampAsync(1, key, CancellationToken.None));
+        Assert.DoesNotContain("SELECT", first, StringComparison.OrdinalIgnoreCase);
+        Assert.True(await adapter.HasQueryOverrideAsync(1, key, CancellationToken.None));
+
+        settings.Find(key).Returns("SELECT ID FROM V WHERE T >= @PeriodStart AND T < @PeriodEnd AND X = 1");
+        var second = await adapter.QueryOverrideStampAsync(1, key, CancellationToken.None);
+        Assert.NotNull(second);
+        Assert.NotEqual(first, second);
+
+        // Джерела немає — перевизначення не визначити.
+        Assert.Null(await adapter.QueryOverrideStampAsync(2, key, CancellationToken.None));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Іменовані_параметри_стають_позиційними_в_порядку_появи()

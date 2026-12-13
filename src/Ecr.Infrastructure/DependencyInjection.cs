@@ -677,6 +677,7 @@ public static class DependencyInjection
         // ✎ PERF-1: прогін потоку — окремий маркер лейна recalc (JobLaneMap); резолвиться й у дочірньому процесі воркера.
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectStreamRunJob, Jobs.CalcSubjectStreamRunJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
+        services.AddScoped<ICalcSubjectSourceLock, Jobs.CalcSubjectSourceLock>(); // ✎ integ-pi-sync-own-query (D-32)
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
