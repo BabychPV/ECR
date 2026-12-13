@@ -37,7 +37,11 @@ public static class ServiceAccountGrants
     ];
 
     /// <summary>Скалярні функції, які застосунок викликає у власних запитах (не через вʼюху) — право <c>EXECUTE</c>.</summary>
-    public static readonly IReadOnlyList<string> Functions = ["doc.fn_VersionOf", "doc.fn_TemplateVersionOf"];
+    public static readonly IReadOnlyList<string> Functions =
+    [
+        "doc.fn_VersionOf", "doc.fn_TemplateVersionOf",
+        "calc.fn_StreamOwner", // ✎ project-window (етап 4, M2): власник місяця потоку
+    ];
 
     /// <summary>
     /// Табличні функції (inline TVF) для звітів і вʼюх — право <c>SELECT</c> (<c>EXECUTE</c> на TVF не видається, а
