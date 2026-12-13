@@ -63,14 +63,4 @@ Describe 'LandScriptPackage.Lib' {
         if (@($land | Where-Object { $_.Publish }).Count -ne 9) { throw "Land: опублікованих текстів $(@($land | Where-Object { $_.Publish }).Count), очікувалось 9" }
         if (@($land)[0].Kind -ne 'Library') { throw 'Land: бібліотека Common має йти першою' }
     }
-
-    It 'етапи правки формульних чернеток відмовляють до будь-якої дії' {
-        $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/land/Build-LandTemplate.ps1'), [ref]$null, [ref]$null)
-        $assign = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$FormulaDraftStages' }, $true) | Select-Object -First 1
-        if ($null -eq $assign) { throw 'немає $FormulaDraftStages' }
-        foreach ($s in 'LandParity', 'CompositionMass', 'OptionalArguments', 'BranchGate', 'LegacyRules') { if ($assign.Right.Extent.Text -notmatch "'$s'") { throw "етап $s не відхиляється" } }
-        $main = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and $n.Extent.Text -match "Want 'Accounts'" }, $true) | Select-Object -First 1
-        if ($assign.Extent.StartOffset -gt $main.Extent.StartOffset) { throw 'відмова має стояти ДО запуску етапів' }
-    }
 }

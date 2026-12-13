@@ -3324,17 +3324,6 @@ function Fill-FullDocument([int]$docId) {
     Log "    рядків у LAND-FULL: $total"
 }
 
-# ✎ integ-ms-builders-script (P-1124-1, людина 13.12 варіант A): ці етапи правлять ФОРМУЛЬНІ чернетки методологій
-# (formulas/rules/category-rule/constants/outputs). Збирач заводить методології одразу на ECR Script, на live формульних
-# версій немає (EcrLandUi 13.12: 182 версії, усі Script) - правка формул більше нічого не будує. Зміна методології тепер -
-# нова Script-версія в редакторі (або новий текст у -ScriptDir з доказом паритету). Етапи прибирає integ-ms-formulas-api-retire.
-$FormulaDraftStages = @('LandParity', 'CompositionMass', 'MassFraction', 'SubstanceApplicability', 'ParityBranch', 'OptionalArguments',
-    'ArgumentSuffix', 'LookupCompare', 'NaeType', 'BranchGate', 'LegacyRules', 'LegacyBindings', 'LegacyPublish')
-$retired = @($Stage | Where-Object { $FormulaDraftStages -contains $_ })
-if ($retired.Count -gt 0) {
-    throw ("Етапи {0} правлять формульні чернетки методологій; формульний авторинг виведено (P-1124-1), методології збирача - ECR Script. Зміна методології - нова Script-версія." -f ($retired -join ', '))
-}
-
 & {
     if (Want 'Accounts') { Stage-Accounts }
     if (Want 'Units') { Stage-Units }

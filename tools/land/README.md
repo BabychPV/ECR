@@ -1,4 +1,4 @@
-# tools/land: завантаження вкладки «2. Contract» шаблону Land
+﻿# tools/land: завантаження вкладки «2. Contract» шаблону Land
 
 Скрипти PowerShell (Windows PowerShell 5.1 і PowerShell 7) працюють через REST API ECR.
 Нічого не видаляють. Не запускати проти робочої бази замовника без рішення людини.
@@ -276,11 +276,10 @@ NaePhase`):
   мутація (змінене число в тексті) дає розбіжності. Текст із SHA, відмінним від маніфесту, збирач відхиляє
   (`LandScriptPackage.Lib.ps1`); сторожі CI — `BuilderScriptManifestTests` (Architecture), `Land-ScriptPackage.Tests.ps1`.
 - Змінити методологію = нова Script-версія в редакторі; новий текст у цій теці — лише з новим доказом `parity`.
-- `-AfPackage` прибрано (замість нього `-ScriptDir`). Етапи, що правили ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`,
+- `-AfPackage` прибрано (замість нього `-ScriptDir`). Етапи, що правлять ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`,
   `MassFraction`, `SubstanceApplicability`, `ParityBranch`, `OptionalArguments`, `ArgumentSuffix`, `LookupCompare`, `NaeType`,
-  `BranchGate`, `LegacyRules`, `LegacyBindings`, `LegacyPublish`), відмовляють до будь-якої дії: на live формульних версій
-  немає (13.12: 182 версії, усі Script); їх код прибирає картка `integ-ms-formulas-api-retire`. Розділи нижче про ці етапи —
-  історія.
+  `BranchGate`, `LegacyRules`), лише явні (в `All` не входять) і на Script-версіях збирача роботи не мають; їх разом із
+  формульним API прибирає картка `integ-ms-formulas-api-retire`. Розділи нижче про ці етапи - історія.
 
 ### Порядок етапів: LandParity ДО Methodologies
 

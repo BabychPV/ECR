@@ -24,22 +24,22 @@ function Read-LandScriptManifest {
     $file = Join-Path $Dir 'parity-verified.json'
     if (-not (Test-Path -LiteralPath $file)) { throw "Немає маніфесту паритету $file." }
     $manifest = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-    $items = @()
+    $entries = @()
     foreach ($m in @($manifest.methodologies)) {
         $path = Join-Path $Dir ([string]$m.file)
         if (-not (Test-Path -LiteralPath $path)) { throw "Немає тексту $path (маніфест $file)." }
-        $text = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
-        $sha = Get-LandScriptSha -Text $text
+        $scriptBody = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+        $sha = Get-LandScriptSha -Text $scriptBody
         if ($sha -ne ([string]$m.sha256).ToLowerInvariant()) {
             throw "Текст $path не збігається з маніфестом паритету (SHA $sha, у маніфесті $($m.sha256)): текст змінено без доказу паритету. Відмова."
         }
-        $items += [pscustomobject]@{
+        $entries += [pscustomobject]@{
             Code = [string]$m.code; Kind = [string]$m.kind; Version = [string]$m.version; Level = [string]$m.level
             NumericMode = [string]$m.numericMode; CalendarMode = [string]$m.calendarMode; TraceLevel = [string]$m.traceLevel
-            Publish = [bool]$m.publish; Text = $text; Sha = $sha
+            Publish = [bool]$m.publish; Text = $scriptBody; Sha = $sha
         }
     }
-    return , $items
+    return , $entries
 }
 
 function New-LandScriptPackage {
