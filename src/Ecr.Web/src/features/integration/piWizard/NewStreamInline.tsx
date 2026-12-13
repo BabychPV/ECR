@@ -111,10 +111,11 @@ export function NewStreamInline({
           searchable
           label={labels.methodology}
           placeholder={t('piWizard.newStreamMethodologyPick')}
-          data={(methodologies.data ?? []).map((methodology) => ({
-            value: String(methodology.id),
-            label: `${methodology.code} — ${localized(methodology.nameL10n)}`,
-          }))}
+          data={(methodologies.data ?? []).map((methodology) => {
+            const name = localized(methodology.nameL10n);
+
+            return { value: String(methodology.id), label: name.length > 0 ? `${methodology.code} — ${name}` : methodology.code };
+          })}
           value={form.methodologyId === null ? null : String(form.methodologyId)}
           onChange={(value) => setForm({ ...form, methodologyId: value === null ? null : Number(value) })}
           disabled={methodologies.isPending}
