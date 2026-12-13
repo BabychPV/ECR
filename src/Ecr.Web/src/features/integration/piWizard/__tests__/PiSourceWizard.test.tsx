@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -453,5 +454,37 @@ describe('PI wizard — AC-0 людини', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(confirm);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('закриття після пробного читання оновлює перелік сутностей (сутність видно на «Sources»)', async () => {
+    stub();
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const onClose = vi.fn();
+    renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} presetStream={9} onClose={onClose} />);
+    await toSchedule(async () => {
+      await found('[data-wizard-destination="Calc"]');
+    });
+    fireEvent.click(await found('[data-wizard-test-read-run]'));
+    await found('[data-wizard-test-read-month="2026-11"]');
+    invalidate.mockClear();
+
+    fireEvent.keyDown(document.querySelector('[data-pi-wizard]') as HTMLElement, { key: 'Escape' });
+    fireEvent.click(await found('[data-wizard-close-leave]'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(invalidate.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === '["sources"]')).toBe(true);
+    invalidate.mockRestore();
+  });
+
+  it('пробне читання типово — один місяць (останній закритий), а не весь рік; увесь діапазон — лише за вибором', async () => {
+    stub();
+    renderWithQuery(<PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={[]} presetStream={9} onClose={() => undefined} />);
+    await toSchedule(async () => {
+      await found('[data-wizard-destination="Calc"]');
+    });
+    expect(document.querySelector('[data-wizard-test-read-month-picker]')).not.toBeNull();
+    fireEvent.click(await found('[data-wizard-test-read-run]'));
+    await found('[data-wizard-test-read-month="2026-11"]');
+    const body = calls.find((call) => call.path === '/api/v1/sources/77/dry-run')?.body as { fromMonth: string; toMonth: string };
+    expect(body.fromMonth).toBe(body.toMonth);
   });
 });

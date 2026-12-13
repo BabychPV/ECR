@@ -1,5 +1,5 @@
-import { useEffect, type JSX } from 'react';
-import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
+import { useEffect, useMemo, useState, type JSX } from 'react';
+import { Badge, Button, Checkbox, Group, Select, Stack, Table, Text } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatNumber } from '@/shared/format';
@@ -29,6 +29,44 @@ export function dryRunMonths(historyFrom: string | null, now = new Date()): { re
   return { fromMonth, toMonth };
 }
 
+/** Усі місяці діапазону `from`…`to` (`yyyy-MM`), від давнього до свіжого. */
+function monthsBetween(from: string, to: string): string[] {
+  const result: string[] = [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const last = Number(to.slice(0, 4)) * 12 + Number(to.slice(5, 7));
+  while (year * 12 + month <= last && result.length < 24) {
+    result.push(`${String(year)}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+
+  return result;
+}
+
+/** Місяці, з яких можна обрати одне пробне читання: від «історії з» (не далі за 12 місяців назад) до поточного. */
+export function dryRunPickable(historyFrom: string | null, now = new Date()): string[] {
+  const toMonth = monthOf(now);
+  const earliest = monthOf(new Date(now.getFullYear(), now.getMonth() - (MaxMonths - 1), 1));
+  const from = historyFrom === null || historyFrom.length < 7 || historyFrom.slice(0, 7) < earliest ? earliest : historyFrom.slice(0, 7);
+
+  return monthsBetween(from > toMonth ? toMonth : from, toMonth);
+}
+
+/**
+ * Типовий місяць пробного читання — ОДИН: останній закритий (попередній календарний), а коли його немає в доступних
+ * (історія починається цього місяця) — поточний. Дванадцять місяців — лише явним вибором людини (читання PI дороге).
+ */
+export function defaultDryRunMonth(historyFrom: string | null, now = new Date()): string {
+  const pickable = dryRunPickable(historyFrom, now);
+  const lastClosed = monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+
+  return pickable.includes(lastClosed) ? lastClosed : (pickable.at(-1) ?? monthOf(now));
+}
+
 /**
  * Пробне читання по місяцях (екран 5, AC-4): подій за місяць, суми колонок Value, незіставлені значення. Читання йде на
  * сервері по ВЖЕ заведеній сутності (`POST sources/{id}/dry-run`), тож кнопка спершу заводить сутність із колонками —
@@ -53,7 +91,12 @@ export function TestReadPanel({
   readonly blocked: boolean;
   readonly onPendingChange: (pending: boolean) => void;
 }): JSX.Element {
-  const range = dryRunMonths(historyFrom);
+  const full = dryRunMonths(historyFrom);
+  const months = useMemo(() => dryRunPickable(historyFrom), [historyFrom]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [wholeRange, setWholeRange] = useState(false);
+  const month = picked !== null && months.includes(picked) ? picked : defaultDryRunMonth(historyFrom);
+  const range = wholeRange ? full : { fromMonth: month, toMonth: month };
   const read = useMutation({
     meta: { handled: true },
     mutationFn: async (): Promise<PiDryRun> => {
@@ -70,7 +113,26 @@ export function TestReadPanel({
 
   return (
     <Stack gap="xs" data-wizard-test-read-panel="">
-      <Group gap="sm" wrap="wrap">
+      <Group gap="sm" wrap="wrap" align="flex-end">
+        <Select
+          size="xs"
+          miw={130}
+          label={t('piWizard.testReadMonthPick')}
+          data={months}
+          value={month}
+          allowDeselect={false}
+          disabled={wholeRange}
+          onChange={(value) => setPicked(value)}
+          comboboxProps={{ withinPortal: true }}
+          data-wizard-test-read-month-picker=""
+        />
+        <Checkbox
+          size="xs"
+          checked={wholeRange}
+          onChange={(event) => setWholeRange(event.currentTarget.checked)}
+          label={t('piWizard.testReadWhole', { from: full.fromMonth, to: full.toMonth })}
+          data-wizard-test-read-whole=""
+        />
         <Button
           size="xs"
           variant="default"
