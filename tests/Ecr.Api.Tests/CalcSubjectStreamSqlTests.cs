@@ -290,6 +290,98 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         Assert.True(await check.CalcSubjects.AnyAsync(x => x.Id == f.SubjectId));
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.8; рішення 16-B): остаточне видалення проєкту прибирає дані НЕдовідкового потоку за місяці
+    /// цього проєкту (рядки, запуски, результати, розбіжності, стани місяців) і записи «рік → проєкт-джерело» на нього; у
+    /// фактах перед видаленням — кількості. Сусідній рік (інший проєкт того самого потоку) і довідковий потік не зачеплено.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): прибрати <c>PurgeStreamDataAsync</c> — червоніють «рядки/запуски 2026 зникли»; прибрати відсів
+    /// місяців інших прив'язок чи фільтр ключів — червоніє «2027 на місці»; прибрати умову «не довідковий» — червоніє рядок
+    /// довідкового потоку; прибрати <c>DELETE calc.CalcSubjectSourceProject</c> — видалення падає на FK (547 → 409).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Видалення_проєкту_прибирає_дані_потоку_його_місяців_і_не_чіпає_сусідній_рік_і_довідковий_потік()
+    {
+        var f = await ArrangeAsync();
+        int referenceId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            // A — 2026 рік, B — 2027: у кожного місяця потоку рівно один власник.
+            _ = await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Project SET PeriodStart = '2026-01-01', PeriodEnd = '2026-12-31', [Year] = 2026 WHERE Id = {f.ProjectA};
+                UPDATE doc.Project SET PeriodStart = '2027-01-01', PeriodEnd = '2027-12-31', [Year] = 2027 WHERE Id = {f.ProjectB};
+                UPDATE calc.CalcSubject SET SourceProjectId = {f.ProjectA} WHERE Id = {f.SubjectId};
+                """);
+            var subject = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == f.SubjectId);
+            var reference = new CalcSubject(
+                "REF_" + subject.Code, "Reference", subject.DataSourceId, string.Empty, "K", "T", null, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(subject.SourceEntityId!.Value, "K", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
+            db.CalcSubjects.Add(reference);
+            await db.SaveChangesAsync();
+            referenceId = reference.Id;
+            db.CalcSubjectProjects.Add(new CalcSubjectProject(referenceId, f.ProjectA, 0, 0));
+            db.CalcSubjectSourceProjects.AddRange(
+                new CalcSubjectSourceProject(f.SubjectId, 2026, f.ProjectA),
+                new CalcSubjectSourceProject(f.SubjectId, 2027, f.ProjectB));
+            db.CalcSubjectIssues.AddRange(
+                new CalcSubjectIssue(f.SubjectId, 202603, "E1", CalcSubjectIssue.SourceChangedAfterWindowKind, Now, null),
+                new CalcSubjectIssue(f.SubjectId, 202703, "E3", CalcSubjectIssue.SourceChangedAfterWindowKind, Now, null));
+            foreach (var (stream, key, time) in new[] { (f.SubjectId, "E1", Utc(2026, 3, 5)), (f.SubjectId, "E3", Utc(2027, 3, 5)), (referenceId, "R1", Utc(2026, 3, 5)) })
+            {
+                var row = new CalcSubjectSourceRow(stream, key);
+                var json = CalcSubjectValues.ToJson([new("EventId", key), new("Field", "North"), new("Volume", 10m)]);
+                row.Set(key, time, (time.Year * 100) + time.Month, time, null, json, CalcSubjectValues.Hash(json), Now);
+                db.CalcSubjectSourceRows.Add(row);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, (await RunAsync(f, 202603)).ResultRows);
+        Assert.Equal(1, (await RunAsync(f, 202703)).ResultRows);
+
+        ProjectPurgeFacts? facts = null;
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Ecr.Infrastructure.Persistence.EcrDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IProjectPurgeStore>();
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync();
+                facts = (await store.ReadFactsAsync(f.ProjectA, lockForDelete: true, CancellationToken.None))!;
+                await store.PurgeAsync(f.ProjectA, [.. facts.Documents.Select(d => d.DocumentId)], CancellationToken.None);
+                await tx.CommitAsync();
+            });
+        }
+
+        // Факти перед видаленням: лише місяці проєкту A недовідкового потоку (довідковий R1 не рахується).
+        Assert.Equal(new ProjectPurgeStreamCounts(SourceRows: 1, Runs: 1, Results: 1, Issues: 1, Periods: 1, SourceProjectYears: 1), facts!.CalcSubjectStreamData);
+
+        await using var check = f.Builder.CreateContext();
+        Assert.False(await check.Projects.AnyAsync(p => p.Id == f.ProjectA));
+        Assert.Equal(["E3"], await check.CalcSubjectSourceRows.Where(r => r.CalcSubjectId == f.SubjectId).Select(r => r.RowKey).ToListAsync());
+        Assert.Equal([202703], await check.CalculationRuns.Where(r => r.CalcSubjectId == f.SubjectId).Select(r => r.PeriodKey!.Value).ToListAsync());
+        Assert.Equal([202703], await check.CalculationResults.Where(r => r.CalcSubjectId == f.SubjectId).Select(r => r.PeriodKey).ToListAsync());
+        Assert.Equal([202703], await check.CalcSubjectIssues.Where(i => i.CalcSubjectId == f.SubjectId).Select(i => i.PeriodKey).ToListAsync());
+        Assert.Equal([202703], await check.CalcSubjectPeriods.Where(p => p.CalcSubjectId == f.SubjectId).Select(p => p.PeriodKey).ToListAsync());
+        var year = await check.CalcSubjectSourceProjects.AsNoTracking().SingleAsync(x => x.CalcSubjectId == f.SubjectId);
+        Assert.Equal(((short)2027, f.ProjectB), (year.Year, year.ProjectId));
+        Assert.Null(await check.CalcSubjects.Where(s => s.Id == f.SubjectId).Select(s => s.SourceProjectId).SingleAsync());
+        Assert.True(await check.CalcSubjectProjects.AnyAsync(l => l.ProjectId == f.ProjectB && l.CalcSubjectId == f.SubjectId));
+
+        // Довідковий потік: прив'язку знято разом із проєктом, рядки на місці.
+        Assert.False(await check.CalcSubjectProjects.AnyAsync(l => l.CalcSubjectId == referenceId));
+        Assert.Equal(1, await check.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == referenceId));
+
+        // Сусідній рік рахується далі.
+        Assert.Equal(1, (await RunAsync(f, 202703)).ResultRows);
+    }
+
     /// <remarks>
     /// review LOW-2: погоджені періоди читаються В ТРАНЗАКЦІЇ запису — план, зроблений поки період був відкритий, не змінює й
     /// не видаляє рядки періоду, погодженого між плануванням і записом: лише проблема B69.

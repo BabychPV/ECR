@@ -18,6 +18,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// <c>calc.SubmissionSnapshot</c>) і прогони рівня проєкту з їхніми кроками, входами, результатами, проблемами.
 /// </para>
 /// <para>
+/// ✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці ЦЬОГО проєкту — рядки, запуски з
+/// результатами, розбіжності й стани місяців НЕдовідкових потоків — видаляються разом із прив'язкою; місяці проєкту — ті,
+/// чий власник (<c>StreamOwner</c>) цей проєкт. Довідкові потоки й місяці інших проєктів не чіпаються. Записи
+/// <c>calc.CalcSubjectSourceProject</c> на проєкт видаляються, стара колонка <c>calc.CalcSubject.SourceProjectId</c> знімається.
+/// </para>
+/// <para>
 /// ⚠ Журнали аудиту (<c>aud.*</c>) і архів (<c>arc.*</c>) НЕ видаляються: аудит незмінний, а проєкт з архівом сюди не
 /// доходить (B69, відмова в обробнику).
 /// </para>
@@ -133,6 +139,9 @@ public sealed class ProjectPurgeStore(
                 select s.Code)
             .ToListAsync(ct).ConfigureAwait(false);
 
+        // ✎ project-window (§7.8): дані потоків за місяці цього проєкту — кількості до видалення.
+        var streamData = await StreamCountsAsync(projectId, await OwnedStreamMonthsAsync(projectId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
         return new ProjectPurgeFacts(
             row.Code,
             (Domain.Enums.ProjectStatus)row.Status,
@@ -148,7 +157,128 @@ public sealed class ProjectPurgeStore(
             approvedMonths,
             warnings,
             ProjectPurgeProgress.Parse(row.SettingsJson),
-            streams);
+            streams)
+        {
+            CalcSubjectStreamData = streamData,
+        };
+    }
+
+    /// <summary>
+    /// ✎ project-window (§7.8): місяці НЕдовідкових потоків, якими володіє проєкт, — перший день місяця в датах проєкту
+    /// (<c>PeriodStart…PeriodEnd</c>, без зміщень) і в датах жодного іншого проєкту прив'язок потоку (те саме, що
+    /// <c>StreamOwner.OwnerOf</c> / <c>calc.fn_StreamOwner</c> = цей проєкт). Довідковий потік — без методології й без правил рядка.
+    /// </summary>
+    private async Task<List<(int SubjectId, List<int> Keys)>> OwnedStreamMonthsAsync(int projectId, CancellationToken ct)
+    {
+        var project = await db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .Select(p => new { p.PeriodStart, p.PeriodEnd })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (project is null)
+        {
+            return [];
+        }
+
+        var subjects = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.ProjectId == projectId
+                join s in db.CalcSubjects.AsNoTracking() on l.CalcSubjectId equals s.Id
+                where s.MethodologyId != null || db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id)
+                orderby s.Id
+                select s.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (subjects.Count == 0)
+        {
+            return [];
+        }
+
+        var others = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where subjects.Contains(l.CalcSubjectId) && l.ProjectId != projectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.CalcSubjectId, p.PeriodStart, p.PeriodEnd })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var months = new List<DateOnly>();
+        var first = new DateOnly(project.PeriodStart.Year, project.PeriodStart.Month, 1);
+        for (var month = first < project.PeriodStart ? first.AddMonths(1) : first; month <= project.PeriodEnd; month = month.AddMonths(1))
+        {
+            months.Add(month);
+        }
+
+        var result = new List<(int, List<int>)>(subjects.Count);
+        foreach (var subject in subjects)
+        {
+            var rivals = others.Where(o => o.CalcSubjectId == subject).ToList();
+            var keys = months
+                .Where(m => !rivals.Exists(o => m >= o.PeriodStart && m <= o.PeriodEnd))
+                .Select(m => (m.Year * 100) + m.Month)
+                .ToList();
+            if (keys.Count > 0)
+            {
+                result.Add((subject, keys));
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<ProjectPurgeStreamCounts> StreamCountsAsync(int projectId, List<(int SubjectId, List<int> Keys)> owned, CancellationToken ct)
+    {
+        long rows = 0, runs = 0, results = 0, issues = 0, periods = 0;
+        foreach (var (subject, keys) in owned)
+        {
+            rows += await db.CalcSubjectSourceRows.AsNoTracking().LongCountAsync(r => r.CalcSubjectId == subject && keys.Contains(r.PeriodKey), ct).ConfigureAwait(false);
+            runs += await db.CalculationRuns.AsNoTracking()
+                .LongCountAsync(r => r.CalcSubjectId == subject && r.PeriodKey != null && keys.Contains(r.PeriodKey.Value), ct).ConfigureAwait(false);
+            results += await db.CalculationResults.AsNoTracking().LongCountAsync(r => r.CalcSubjectId == subject && keys.Contains(r.PeriodKey), ct).ConfigureAwait(false);
+            issues += await db.CalcSubjectIssues.AsNoTracking().LongCountAsync(i => i.CalcSubjectId == subject && keys.Contains(i.PeriodKey), ct).ConfigureAwait(false);
+            periods += await db.CalcSubjectPeriods.AsNoTracking().LongCountAsync(p => p.CalcSubjectId == subject && keys.Contains(p.PeriodKey), ct).ConfigureAwait(false);
+        }
+
+        var years = await db.CalcSubjectSourceProjects.AsNoTracking().CountAsync(x => x.ProjectId == projectId, ct).ConfigureAwait(false);
+        return new ProjectPurgeStreamCounts(rows, runs, results, issues, periods, years);
+    }
+
+    /// <summary>
+    /// ✎ project-window (§7.8; рішення 16-B): видаляє дані потоків за місяці проєкту — до зняття прив'язок (власник місяця
+    /// рахується з них). ⛔ Лише гарячі таблиці <c>calc.*</c>; <c>arc.*</c> не чіпається.
+    /// </summary>
+    private async Task PurgeStreamDataAsync(int projectId, CancellationToken ct)
+    {
+        foreach (var (subject, keys) in await OwnedStreamMonthsAsync(projectId, ct).ConfigureAwait(false))
+        {
+            var runIds = await db.CalculationRuns.AsNoTracking()
+                .Where(r => r.CalcSubjectId == subject && r.PeriodKey != null && keys.Contains(r.PeriodKey.Value))
+                .Select(r => r.Id)
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            // ⛔ По одному ключу на DELETE (X1-03): рівність за PeriodKey — відсічка партицій.
+            foreach (var key in keys)
+            {
+                if (runIds.Count > 0)
+                {
+                    await db.CalculationSteps.Where(s => s.PeriodKey == key && runIds.Contains(s.CalculationRunId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                    await db.CalculationInputs.Where(i => i.PeriodKey == key && runIds.Contains(i.CalculationRunId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                }
+
+                await db.CalculationResults.Where(r => r.PeriodKey == key && r.CalcSubjectId == subject).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                await db.CalcSubjectSourceRows.Where(r => r.CalcSubjectId == subject && r.PeriodKey == key).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                await db.CalcSubjectIssues.Where(i => i.CalcSubjectId == subject && i.PeriodKey == key).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+                // Стан місяця (погодження, вказівник LastRunId на запуск, якого вже не буде) — разом із даними місяця.
+                await db.CalcSubjectPeriods.Where(p => p.CalcSubjectId == subject && p.PeriodKey == key).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+
+            if (runIds.Count > 0)
+            {
+                await CalculationIssueRunCleanup.DeleteForRunsAsync(db, runIds, ct).ConfigureAwait(false);
+                foreach (var chunk in runIds.Chunk(1_000))
+                {
+                    await db.CalculationRuns.Where(r => chunk.Contains(r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                }
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -290,13 +420,19 @@ public sealed class ProjectPurgeStore(
             await db.CalculationRuns.Where(r => runIds.Contains(r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }
 
-        // Похідні рядки проєкту: погодження перерахунку, звʼязки потоків розрахунку (integ-calc-pi-1, MED-3: потік і рядки
-        // лишаються), історія архівацій (даних в архіві немає — B69 відмова раніше),
+        // ✎ project-window (§7.8): дані потоків за місяці проєкту — ДО зняття прив'язок.
+        await PurgeStreamDataAsync(projectId, ct).ConfigureAwait(false);
+
+        // Похідні рядки проєкту: погодження перерахунку, звʼязки потоків розрахунку (integ-calc-pi-1, MED-3: потік лишається;
+        // ✎ §7.8: записи «рік → проєкт-джерело» на цей проєкт і стара колонка джерела), історія архівацій (даних в архіві
+        // немає — B69 відмова раніше),
         // пари перейменувань проєкту (B127), скоупи стабільних вʼюх (B129, перебудовує rpt.usp_GenerateStableViews).
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM calc.RecalculationApproval WHERE ProjectId = {projectId};
             DELETE FROM calc.CalcSubjectProjectFilter WHERE ProjectId = {projectId};
             DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
+            DELETE FROM calc.CalcSubjectSourceProject WHERE ProjectId = {projectId};
+            UPDATE calc.CalcSubject SET SourceProjectId = NULL WHERE SourceProjectId = {projectId};
             DELETE FROM itg.ArchiveRun WHERE ProjectId = {projectId};
             DELETE FROM cfg.ColumnRenameProject WHERE ProjectId = {projectId};
             DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
