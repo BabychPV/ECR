@@ -1561,7 +1561,9 @@ function Stage-Project {
     $S.VersionId = [int]$pub.id
     $projs = Items (Api GET '/api/v1/projects').Json
     $p = $projs | Where-Object { $_.code -eq $ProjectCode } | Select-Object -First 1
+    $projectCreated = $false
     if ($null -eq $p) {
+        $projectCreated = $true
         $c = Api POST '/api/v1/projects' @{ code = $ProjectCode; nameL10n = @{ en = "Land UI acceptance $Year" }; timeZoneId = 'Asia/Atyrau'; periodKind = 'Monthly'; year = $Year
             templateVersionId = $S.VersionId; periodPolicyId = [int]$pol.id; customPeriodCount = $null }
         $projs = Items (Api GET '/api/v1/projects').Json
@@ -1583,6 +1585,13 @@ function Stage-Project {
     $ar = $roles | Where-Object { $_.code -eq 'LandApprover' } | Select-Object -First 1
     $rr = Invoke-Ecr -Method PUT -Path "/api/v1/projects/$pid_/approval-route" -Body @{ roleIds = @([int]$ar.id) }
     Log "  маршрут погодження: HTTP $($rr.Status)"
+    if ($projectCreated) {
+        # ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів); «year grace» політики на нього
+        # не діє. Широке вікно задає явна дія «вікно проєкту» - до активації, тим самим числом днів, що й політика LAND_OPEN;
+        # під $BuildUser після грантів (потрібен грант Manage на проєкт). Наявний проєкт не чіпаємо.
+        $null = Api PUT "/api/v1/projects/$pid_/window" @{ offsetDays = 900; reason = 'Land builder: wide project window' }
+        Log '  вікно проєкту: 900 днів'
+    }
     $ac = Invoke-Ecr -Method POST -Path "/api/v1/projects/$pid_/activate"
     Log "  активація: HTTP $($ac.Status) $(Get-EcrErrorCode $ac)"
     $cal = (Api GET "/api/v1/projects/$pid_/periods").Json
