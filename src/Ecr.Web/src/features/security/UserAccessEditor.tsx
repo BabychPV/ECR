@@ -412,11 +412,13 @@ export function UserAccessEditor({
 
             <RoleDateFields
               selected={selected}
+              roleName={(code) => roleLabel(roles.find((r) => r.code === code)) || code}
               draft={datesDraft}
               onChange={(code, dates) => setDatesDraft((draft) => ({ ...draft, [code]: dates }))}
             />
             <RoleScopeFields
               selected={selected}
+              roleName={(code) => roleLabel(roles.find((r) => r.code === code)) || code}
               documentRole={(code) => isDocumentRole(roles.find((r) => r.code === code))}
               administratorRole={(code) => isAdministratorRole(roles.find((r) => r.code === code))}
               draft={scopeDraft}

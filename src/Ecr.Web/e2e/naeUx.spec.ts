@@ -128,7 +128,7 @@ async function seedPermit(api: APIRequestContext): Promise<{ id: number; number:
         location: 'E2E facility',
         issueDate: '2026-01-05',
         validFrom: '2026-01-10',
-        validTo: '2027-01-10',
+        validTo: new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10) /* годинник: чинний і після 01.2027 */,
         reportingFlags: { form300: false, form301: false, form302: false, tox: false },
       },
     }),
