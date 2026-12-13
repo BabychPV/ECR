@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { helpHref, helpHrefFor } from '@/app/helpSections';
 import { helpImageUrl, loadHelpSections, type HelpSection } from '@/features/help/guideContent';
-import { HelpLanguages, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
+import { HelpLanguages, HelpTitles, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
 import { HelpMarkdown, type HelpLinkResolver } from '@/features/help/HelpMarkdown';
 import { documentTitle, parseMarkdown, withoutHiddenLinks } from '@/features/help/markdown';
 import { useSession } from '@/shared/session/useSession';
@@ -172,7 +172,7 @@ export function HelpPage(): JSX.Element {
 
   return (
     <>
-      <PageHeader title={t('help.title')} />
+      <PageHeader title={lang === uiLanguage ? t('help.title') : HelpTitles[lang]} />
       <AsyncBoundary<HelpSection[]>
         isPending={sections.isPending}
         error={sections.error}

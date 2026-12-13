@@ -20,6 +20,12 @@ export function helpLanguage(uiLanguage: string | undefined): HelpLanguage {
 }
 
 /**
+ * Заголовок сторінки довідки її власною мовою (`help.title` у сіді): мова закріплена адресою (`/help/ru/…`) може
+ * відрізнятися від мови інтерфейсу, і каталог інтерфейсу тоді дав би заголовок не тієї мови, що текст довідки.
+ */
+export const HelpTitles: Readonly<Record<HelpLanguage, string>> = { ru: 'Справка', en: 'Help', kz: 'Анықтама' };
+
+/**
  * Права, з якими людина — адміністратор для довідки (бачить розділи `a01`–`a08`).
  *
  * ⚠ Права КЕРУВАННЯ, а не перегляду: `Template.View`, `Registry.View`,

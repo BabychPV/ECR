@@ -205,19 +205,36 @@ public static class StreamBindingRule
                     continue;
                 }
 
-                if (a.PeriodStart <= b.PeriodEnd && b.PeriodStart <= a.PeriodEnd)
+                if (Between(a, b) is { } kind)
                 {
-                    return new StreamBindingViolation(StreamBindingViolationKind.DatesOverlap, a, b);
-                }
-
-                if (!string.Equals(a.TimeZoneId, b.TimeZoneId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new StreamBindingViolation(StreamBindingViolationKind.TimeZonesDiffer, a, b);
+                    return new StreamBindingViolation(kind, a, b);
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Порушення між двома проєктами одного потоку БЕЗ огляду на <see cref="StreamBindingProject.Enforced"/>: перетин дат,
+    /// інакше — різні пояси; <c>null</c> — пара чиста. Те саме правило, що у звіті перед-перевірки
+    /// (<c>tools/calc-streams/precheck-stream-enforcement.sql</c>) і в перегляді перед увімкненням правил на проєкті.
+    /// </summary>
+    /// <param name="a">Перший проєкт.</param>
+    /// <param name="b">Другий проєкт.</param>
+    /// <returns>Вид порушення або <c>null</c>.</returns>
+    public static StreamBindingViolationKind? Between(StreamBindingProject a, StreamBindingProject b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        if (a.PeriodStart <= b.PeriodEnd && b.PeriodStart <= a.PeriodEnd)
+        {
+            return StreamBindingViolationKind.DatesOverlap;
+        }
+
+        return string.Equals(a.TimeZoneId, b.TimeZoneId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : StreamBindingViolationKind.TimeZonesDiffer;
     }
 }
 

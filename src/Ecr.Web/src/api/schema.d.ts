@@ -2163,6 +2163,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) з обов'язковою причиною. Право
+         *     `Calculation.ReopenSubjectPeriod`; 409 — період не погоджено, місяць не має єдиного проєкту-власника, власник
+         *     поза вікном проєкту або в архіві; 422 — причини немає. Запис — у журнал структурних змін.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Період РРРРММ. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ReopenCalcSubjectPeriodRequest"];
+                    "application/json": components["schemas"]["ReopenCalcSubjectPeriodRequest"];
+                    "text/json": components["schemas"]["ReopenCalcSubjectPeriodRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectPeriodDto"];
+                        "text/json": components["schemas"]["CalcSubjectPeriodDto"];
+                        "text/plain": components["schemas"]["CalcSubjectPeriodDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods/{periodKey}/results": {
         parameters: {
             query?: never;
@@ -22407,6 +22505,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/stream-enforcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Перемикає правила потоків на проєкті з обов'язковою причиною. Увімкнення (`Enforced`) відмовляє
+         *     `409 streamEnforcementViolations`, поки є порушення; вимкнення (`Legacy`) порушень не перевіряє. Архівований
+         *     проєкт — 409. Запис — у журнал структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ChangeStreamEnforcementRequest"];
+                    "application/json": components["schemas"]["ChangeStreamEnforcementRequest"];
+                    "text/json": components["schemas"]["ChangeStreamEnforcementRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectStreamEnforcementView"];
+                        "text/json": components["schemas"]["ProjectStreamEnforcementView"];
+                        "text/plain": components["schemas"]["ProjectStreamEnforcementView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/stream-enforcement/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перегляд перед перемиканням: чинний рівень і порушення — потоки проєкту (крім довідкових), прив'язані ще й до проєкту
+         *     з перетином дат або в іншому часовому поясі. Нічого не змінює.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectStreamEnforcementPreview"];
+                        "text/json": components["schemas"]["ProjectStreamEnforcementPreview"];
+                        "text/plain": components["schemas"]["ProjectStreamEnforcementPreview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/template-routes": {
         parameters: {
             query?: never;
@@ -38247,6 +38507,8 @@ export interface components {
         CalcSubjectListDto: {
             /** @description Може погоджувати період. */
             canApprove: boolean;
+            /** @description ✎ project-window (етап 4, §7.6): може повертати погоджений місяць у роботу (`Calculation.ReopenSubjectPeriod`). */
+            canReopen?: boolean;
             /** @description Може запускати прогін. */
             canRun: boolean;
             /** @description Суб'єкти. */
@@ -39878,6 +40140,12 @@ export interface components {
             offsetDays: null | number;
             /** @description Причина; обов'язкова. */
             reason: string;
+        };
+        /** @description Запит зміни правил потоків на проєкті. */
+        ChangeStreamEnforcementRequest: {
+            level: null | components["schemas"]["StreamEnforcement"];
+            /** @description Причина; обов'язкова. */
+            reason: null | string;
         };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
@@ -49399,6 +49667,77 @@ export interface components {
          * @enum {unknown}
          */
         ProjectStatus: "Draft" | "Active" | "Archived";
+        /** @description Перегляд перед перемиканням правил потоків на проєкті. */
+        ProjectStreamEnforcementPreview: {
+            /** @description Суворі правила можна ввімкнути: порушень немає. */
+            canEnable: boolean;
+            /** @description Чинний рівень. */
+            level: components["schemas"]["StreamEnforcement"];
+            /**
+             * Format: int32
+             * @description ДОВІДКА (не блокує): скільки місяців потоків проєкту зі збереженими рядками не мають єдиного проєкту-власника
+             *     (набір 4 звіту перед-перевірки).
+             */
+            monthsWithoutOwner: number;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: int32
+             * @description ДОВІДКА (не блокує): скільки збережених рядків у цих місяцях.
+             */
+            rowsWithoutOwner: number;
+            /**
+             * Format: int32
+             * @description Скільки порушень усього.
+             */
+            totalViolations: number;
+            /** @description Порушення (до int ProjectStreamEnforcementPlan.MaxViolations). */
+            violations: components["schemas"]["ProjectStreamEnforcementViolation"][];
+        };
+        /** @description Правила потоків на проєкті після зміни. */
+        ProjectStreamEnforcementView: {
+            /** @description Рівень. */
+            level: components["schemas"]["StreamEnforcement"];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
+        /** @description Порушення «один потік — один об'єкт», яке зачіпає проєкт. */
+        ProjectStreamEnforcementViolation: {
+            /**
+             * Format: int32
+             * @description Потік.
+             */
+            calcSubjectId: number;
+            /** @description Вид: перетин дат або різні пояси. */
+            kind: components["schemas"]["StreamBindingViolationKind"];
+            /**
+             * Format: date
+             * @description Останній день іншого проєкту.
+             */
+            otherPeriodEnd: null | string;
+            /**
+             * Format: date
+             * @description Перший день іншого проєкту.
+             */
+            otherPeriodStart: null | string;
+            /** @description Код іншого проєкту; `null` — викликач його не бачить. */
+            otherProjectCode: null | string;
+            /**
+             * Format: int32
+             * @description Інший проєкт потоку; `null` — викликач його не бачить.
+             */
+            otherProjectId: null | number;
+            /** @description Пояс іншого проєкту. */
+            otherTimeZoneId: null | string;
+            /** @description Код потоку. */
+            streamCode: string;
+        };
         /** @description Проєкт у переліку. */
         ProjectSummary: {
             /** @description Код. */
@@ -49446,6 +49785,8 @@ export interface components {
             purgeIncomplete?: null | components["schemas"]["ProjectPurgeProgress"];
             /** @description Стан проєкту. */
             status: components["schemas"]["ProjectStatus"];
+            /** @description ✎ project-window (етап 4): правила потоків PI на проєкті (`Legacy` — як доти, `Enforced` — суворі). */
+            streamEnforcement?: components["schemas"]["StreamEnforcement"];
             /** @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). */
             timeZoneId: string;
             /**
@@ -51509,6 +51850,11 @@ export interface components {
              * @description Кінець нового дозволу; `null` - рівно на рік після його початку.
              */
             validTo: null | string;
+        };
+        /** @description Запит повернення погодженого місяця в роботу. */
+        ReopenCalcSubjectPeriodRequest: {
+            /** @description Причина; обов'язкова. */
+            reason: null | string;
         };
         /** @description Запит на відкриття поданого документа. */
         ReopenDocumentRequest: {
@@ -55279,6 +55625,16 @@ export interface components {
              */
             subjectUserId: number;
         };
+        /**
+         * @description Вид порушення правила прив'язок потоку.
+         * @enum {unknown}
+         */
+        StreamBindingViolationKind: "DatesOverlap" | "TimeZonesDiffer";
+        /**
+         * @description ✎ project-window (план 12.12, етап 4, M2): рівень правил потоків PI на проєкті (`doc.Project.StreamEnforcement`).
+         * @enum {unknown}
+         */
+        StreamEnforcement: "Legacy" | "Enforced";
         StringSegment: {
             buffer?: null | string;
             hasValue?: boolean;

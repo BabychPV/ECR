@@ -236,6 +236,7 @@ function ExternalCalculations(): JSX.Element {
                   panelKey={subjectPanelId(open.id)}
                   canRun={list.data?.canRun === true}
                   canApprove={list.data?.canApprove === true}
+                  canReopen={list.data?.canReopen === true}
                   canWrite={canWrite}
                   drafts={drafts}
                 />

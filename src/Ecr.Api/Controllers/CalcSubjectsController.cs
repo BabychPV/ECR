@@ -11,7 +11,8 @@ namespace Ecr.Api.Controllers;
 /// прогін і погодження (DESIGN-pi-composition-methodology §4, людина 09.12 Q4 «окремі сутності»).
 /// </summary>
 /// <remarks>
-/// Права: читання <c>Calculation.View</c>, прогін <c>Calculation.Recalculate</c>, погодження <c>Document.ApproveAny</c>.
+/// Права: читання <c>Calculation.View</c>, прогін <c>Calculation.Recalculate</c>, погодження <c>Document.ApproveAny</c>,
+/// повернення погодженого місяця в роботу <c>Calculation.ReopenSubjectPeriod</c>.
 /// ⛔ Погоджений період незмінний: прогін і повторне погодження — 409.
 /// </remarks>
 [ApiController]
@@ -21,7 +22,8 @@ public sealed class CalcSubjectsController(
     CalcSubjectService service,
     ExportCalcSubjectResultsHandler export,
     CalcSubjectStreamService streams,
-    Ecr.Application.Sources.SourceStreamFromRolesHandler inputs) : ControllerBase
+    Ecr.Application.Sources.SourceStreamFromRolesHandler inputs,
+    ReopenCalcSubjectPeriodHandler reopen) : ControllerBase
 {
     /// <summary>
     /// ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
@@ -168,6 +170,28 @@ public sealed class CalcSubjectsController(
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Approve(int id, int periodKey, CancellationToken ct)
         => Ok(await service.ApproveAsync(id, periodKey, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) з обов'язковою причиною. Право
+    /// <c>Calculation.ReopenSubjectPeriod</c>; 409 — період не погоджено, місяць не має єдиного проєкту-власника, власник
+    /// поза вікном проєкту або в архіві; 422 — причини немає. Запис — у журнал структурних змін.
+    /// </summary>
+    /// <param name="id">Суб'єкт.</param>
+    /// <param name="periodKey">Період РРРРММ.</param>
+    /// <param name="request">Причина.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/periods/{periodKey:int}/reopen")]
+    [ProducesResponseType<CalcSubjectPeriodDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Reopen(
+        int id, int periodKey, [FromBody] ReopenCalcSubjectPeriodRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await reopen.HandleAsync(id, periodKey, request.Reason, ct).ConfigureAwait(false));
+    }
 
     /// <summary>
     /// ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з

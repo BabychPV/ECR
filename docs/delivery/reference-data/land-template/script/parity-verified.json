@@ -1,0 +1,150 @@
+{
+  "format": "ecr-builder-script-manifest",
+  "note": "integ-ms-builders-script 13.12: Ecr.MethodologyScriptMigration convert of the formula versions built by origin/main a0f05374c Build-LandTemplate (V1 of the old builder path, NOT the live V3..V6 optimized texts, D-571). C05_03 EF_tons_*: 't_per_h' kept - live V3 'one' publishes only because live T3_00 has no base column Land_RunningHoursMonthly (unit unknown to the checker); on a fresh builder stand the column has unit h and 'one' gives script.unitMismatch x4 (publish refused); the true unit g/min is not in the unit catalog (open question). ECW_C07_07_01 / ECW_C07_16: live EcrLandUi Script texts V4 (Id 162) / V3 (Id 164), read-only, record Ids 55/56 -> entry(). Parity: tools/land/Test-LandScriptParity.ps1 (old formula engine of a scratch copy of live vs these texts, W15z ref/syn/C07_07 cases + synthetic cases with rule coverage; live-text methodologies: live text vs these texts); report: parity-report.json. Common: library draft, imported by nobody.",
+  "methodologies": [
+    {
+      "code": "Common",
+      "kind": "Library",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": false,
+      "file": "Common-V1.ecrs",
+      "sha256": "2189102606cec120eb18ce8d5ad5569fb72701946f477a7e078292e7f6d8cfbd"
+    },
+    {
+      "code": "ECW_C05_01",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C05_01-V1.ecrs",
+      "sha256": "5f2b4744c02cb06870112ddde6e2e42468b50fa9bc8bfd7266656337f6610b72"
+    },
+    {
+      "code": "ECW_C05_02",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C05_02-V1.ecrs",
+      "sha256": "167c83c18109c6fead169731a8ccfb9608151d89ae41734f880886cb6b378e42"
+    },
+    {
+      "code": "ECW_C05_03",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C05_03-V1.ecrs",
+      "sha256": "60ab7a9267b28f85a79c1ae849963663f69a7649e89b80b99e8e8e57a653b2af"
+    },
+    {
+      "code": "ECW_C05_04",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C05_04-V1.ecrs",
+      "sha256": "fae70b995899f5bf68160cba7d343000f7e0194ed298b5d959f4079a33d4d754"
+    },
+    {
+      "code": "ECW_C05_05",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C05_05-V1.ecrs",
+      "sha256": "51cda9e361c16e12376b8c54ce13516b22ac1591ca1407af0b8f9f3ac258a489"
+    },
+    {
+      "code": "ECW_C06_01",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C06_01-V1.ecrs",
+      "sha256": "e077b8c6637198fcac91a2f58f7040abc86345cc2d40431104b040f0dfa4346e"
+    },
+    {
+      "code": "ECW_C07_07",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C07_07-V1.ecrs",
+      "sha256": "8ae21520f252bb9e0e6f882c4223374ea326f990325ed394ed6424b7ba1f7252"
+    },
+    {
+      "code": "ECW_C07_07_01",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C07_07_01-V1.ecrs",
+      "sha256": "2427f807a31df8a070e8941c661950ddcb0d081165b52ffcb488f1cbbbbe8280"
+    },
+    {
+      "code": "ECW_C07_08",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C07_08-V1.ecrs",
+      "sha256": "552397710926284a1aabb37131a750fbc8f4fca88240b55deb5a733d66f98de0"
+    },
+    {
+      "code": "ECW_C07_16",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C07_16-V1.ecrs",
+      "sha256": "c582c8f32ea67117f55283bcb1a040338c7c1393ea667fdc98e8849a108ed273"
+    },
+    {
+      "code": "ECW_C07_21",
+      "kind": "DataDriven",
+      "version": "V1",
+      "level": "Configuration",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "ECW_C07_21-V1.ecrs",
+      "sha256": "c4c46a2fa3164bc3f18f16fa18bb7b0d0848fd73829c75533040ff712e7769eb"
+    }
+  ]
+}

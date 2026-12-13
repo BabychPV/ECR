@@ -92,6 +92,8 @@ describe('Довідка — мова з адреси', { timeout: 120_000 }, ()
         </RouteShell>,
       );
       await screen.findByRole('heading', { name: title });
+      // fx-calc-issues-ui-1213: заголовок сторінки — мовою довідки (адреси), а не інтерфейсу.
+      expect(screen.getByRole('heading', { level: 1, name: lang === 'ru' ? 'Справка' : 'Анықтама' })).toBeTruthy();
       expect(container.querySelector('.ecr-help')?.getAttribute('lang')).toBe(lang === 'kz' ? 'kk' : 'ru');
     });
   }
