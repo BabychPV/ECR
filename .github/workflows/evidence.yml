@@ -25,8 +25,12 @@
 name: Evidence
 
 on:
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): `lane/**` прибрано з push — той самий SHA lane з
+  # відкритим PR у main давав два прогони Evidence (push + pull_request). Прогін lane — лише PR
+  # (група за номером PR: новий пуш скасовує лише прогін цього PR); lane без PR — `gh workflow run
+  # Evidence --ref <lane>`. Пояснення й заміри — у ci.yml.
   push:
-    branches: [dev/integration, 'lane/**']
+    branches: [dev/integration]
   pull_request:
     branches: [main]
   workflow_dispatch:

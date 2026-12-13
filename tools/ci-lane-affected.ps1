@@ -2,8 +2,9 @@
 .SYNOPSIS
     Швидкий контур lane-гілки: тести лише тих тестових КЛАСІВ, що змінені в diff.
 .DESCRIPTION
-    Використовується завданням `lane-affected` у `.github/workflows/ci.yml` на push у
-    не-інтеграційну `lane/**`. Береться diff від merge-base з `origin/main` (✎ 2026-11-04),
+    Використовується завданням `lane-affected` у `.github/workflows/ci.yml` за ручним запуском
+    `gh workflow run CI --ref <lane> -f fast=true` на не-інтеграційній `lane/**` (✎ 2026-12-13:
+    push-прогону lane більше немає, на PR іде повний набір). Береться diff від merge-base з `origin/main` (✎ 2026-11-04),
     у `tests/<Проєкт>.Tests/**/*.cs` вибираються оголошені класи, і для кожного проєкту
     запускається `dotnet test --filter "FullyQualifiedName~КласА|FullyQualifiedName~КласБ"`.
 
