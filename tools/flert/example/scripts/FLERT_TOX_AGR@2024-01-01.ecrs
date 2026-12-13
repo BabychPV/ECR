@@ -104,8 +104,8 @@ var GCV_CO_481 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_481 && ROW.COMPO
 var GCV_Ethane_481 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_481 && ROW.COMPONENT == cid_Ethane, ROW.MOL_PCT);
 var GCV_H2S_481 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_481 && ROW.COMPONENT == cid_H2S, ROW.MOL_PCT);
 var GCV_Methane_481 = REGSUM("GAS_COMPOSITION", ROW.CASE == gas_case_481 && ROW.COMPONENT == cid_Methane, ROW.MOL_PCT);
-var HSE_TO_SG_481_SOR_H2S_481 = (Ex_ToTotal - ((GCV_Methane_481 + GCV_Ethane_481) + GCV_CO_481));
-var GCV_H2S_x_481 = HSE_TO_SG_481_SOR_H2S_481;
+var HSE_TO_SG_481_CASE_H2S_481 = (Ex_ToTotal - ((GCV_Methane_481 + GCV_Ethane_481) + GCV_CO_481));
+var GCV_H2S_x_481 = HSE_TO_SG_481_CASE_H2S_481;
 var s_481_H2S = GCV_H2S_x_481;
 var s_481_Methane = GCV_Methane_481;
 var stream_not_found_14 = REGCOUNT("STREAM", ROW.LEGACY_ID == row.Sid_14) != 1;

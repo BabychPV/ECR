@@ -866,8 +866,10 @@ def tox_agr_stream_lines(ctx, streams):
                 f'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == {sid});']
         body += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, ' + ('agr_case_type' if stream == '481' else '"SOR"') + ')') for g in GUARDS_TAIL]
         body = composition_vars(gcv | {'H2S'}, body)
+        # 481: the SOR formula over the case agr_case_type (EOR formula is equal, same_for_types) -> named by the case, not SOR.
+        h2s = [('HSE_TO_SG_481_CASE_H2S' if n == 'HSE_TO_SG_481_SOR_H2S' else n, x) for n, x in h2s]
         body += [f'var {n} = {x};' for n, x in h2s]
-        body.append('var GCV_H2S_x = HSE_TO_SG_481_SOR_H2S;' if h2s else 'var GCV_H2S_x = GCV_H2S;')
+        body.append('var GCV_H2S_x = HSE_TO_SG_481_CASE_H2S;' if h2s else 'var GCV_H2S_x = GCV_H2S;')
         body += [f'var {n} = {x};' for n, x in steps if n not in dict(h2s)]
         for p in props:
             if p in TOX_COMPONENTS:
