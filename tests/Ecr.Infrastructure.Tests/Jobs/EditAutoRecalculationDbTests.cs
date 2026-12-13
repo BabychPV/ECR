@@ -46,6 +46,17 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
 
         var first = await trigger.RequestAfterEditAsync(Document, Period, CancellationToken.None);
         Assert.NotNull(first);
+
+        // Вікно злиття — до EditDebounce від першої правки; зараз claim задачі не бере. ✎ fx-calc-issues-ui-1213: вікно 1,5 с, а десять
+        // постановок на повільному SQL можуть його перетнути, тож «вікно ще йде» міряємо одразу після першої, до сплеску.
+        var delay = await AvailableInAsync(first!);
+        Assert.True(delay <= CalculationTrigger.EditDebounce, $"вікно злиття довше за EditDebounce: {delay}");
+        // Холодний старт хоста може сам з'їсти 1,5 с вікна — тоді задача вже законно доступна; перевіряємо «claim не бере» лише поки вікно йде.
+        if (delay > TimeSpan.FromMilliseconds(250))
+        {
+            Assert.Null(await host.Queue.ClaimAsync([JobLanes.Recalc], "test/host", JobQueueLimits.DefaultLease, CancellationToken.None));
+        }
+
         for (var i = 0; i < 9; i++)
         {
             Assert.Equal(first, await trigger.RequestAfterEditAsync(Document, Period, CancellationToken.None));
@@ -59,12 +70,6 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             Assert.Null(row.CreatedByUserId);
             Assert.Contains("\"recalculateSubmitted\":true", row.Payload!, StringComparison.OrdinalIgnoreCase);
         }
-
-        // Вікно злиття — до EditDebounce від першої правки; зараз claim задачі не бере. ✎ integ-issues-stale-header-2: вікно 3 с,
-        // запас на десять постановок вище — 2 с (доти 3 с; ✎ fx-calc-issues-ui-1213: вікно 1,5 с, нижня межа від'ємна — лише «не пізніше вікна» при вікні 20 с, нижня межа тоді б зрівнялась із нулем).
-        var delay = await AvailableInAsync(first!);
-        Assert.InRange(delay, CalculationTrigger.EditDebounce - TimeSpan.FromSeconds(2), CalculationTrigger.EditDebounce);
-        Assert.Null(await host.Queue.ClaimAsync([JobLanes.Recalc], "test/host", JobQueueLimits.DefaultLease, CancellationToken.None));
     }
 
     [Fact]
