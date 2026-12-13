@@ -134,6 +134,26 @@ public sealed class Project : Entity<int>
     /// <summary>Прапорець виконання архівації: читання має брати джерело за станом, не за датою.</summary>
     public bool IsArchiving { get; private set; }
 
+    /// <summary>
+    /// ✎ project-window (етап 4, M2; §7.1): правила потоків PI на проєкті — типово <see cref="StreamEnforcement.Legacy"/>
+    /// (жодної зміни поведінки); <see cref="StreamEnforcement.Enforced"/> вмикає адміністратор після чистого звіту
+    /// перед-перевірки (<c>tools/calc-streams/precheck-stream-enforcement.sql</c>).
+    /// </summary>
+    public StreamEnforcement StreamEnforcement { get; private set; }
+
+    /// <summary>✎ project-window (етап 4): перемикає правила потоків PI на проєкті.</summary>
+    /// <param name="level">Новий рівень.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Невідомий рівень.</exception>
+    public void ChangeStreamEnforcement(StreamEnforcement level)
+    {
+        if (!Enum.IsDefined(level))
+        {
+            throw new ArgumentOutOfRangeException(nameof(level), level, "Невідомий рівень правил потоків.");
+        }
+
+        StreamEnforcement = level;
+    }
+
     /// <summary>✎ P-1129-ACCESS: режим доступу до документів проєкту; типово <see cref="DocumentAccessMode.Legacy"/>.</summary>
     public DocumentAccessMode DocumentAccessMode { get; private set; }
 

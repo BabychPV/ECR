@@ -12,6 +12,9 @@ public sealed class CalcSubjectPeriod
     /// <summary>Найдовший штамп складу.</summary>
     public const int MaxStampLength = 64;
 
+    /// <summary>Найдовша причина повернення в роботу.</summary>
+    public const int MaxReopenReasonLength = 400;
+
     private CalcSubjectPeriod() { }
 
     /// <summary>Новий відкритий період.</summary>
@@ -53,6 +56,18 @@ public sealed class CalcSubjectPeriod
 
     /// <summary>Хто погодив.</summary>
     public int? ApprovedByUserId { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (етап 4, M2; рішення 10-A): хто останнім повернув погоджений місяць у роботу; <c>null</c> — не
+    /// повертали. Етап 4a — лише колонки журналу; сама дія (право, причина, перехід Approved → Open) — порція §7.6.
+    /// </summary>
+    public int? ReopenedByUserId { get; private set; }
+
+    /// <summary>Коли місяць останній раз повернуто в роботу (UTC).</summary>
+    public DateTime? ReopenedAt { get; private set; }
+
+    /// <summary>Причина останнього повернення в роботу.</summary>
+    public string? ReopenReason { get; private set; }
 
     /// <summary>Погоджений — незмінний.</summary>
     public bool IsApproved => Status == CalcSubjectPeriodStatus.Approved;
