@@ -1000,8 +1000,12 @@ public sealed partial class GasCompositionService(
         // розклад однаково підбере зміну.
         try
         {
+            // ✎ fx-low-followups-1312 (огляд #1100): прохід лише по суб'єктах, що читають змінені довідники, у діапазоні правки;
+            // межі — у цілі злиття. Розклад (10 хв) лишається повним запобіжником.
+            var scope = new Calculations.Subjects.CalcSubjectSweepScope(
+                registryIds, PeriodKey(affected?.From), PeriodKey(affected?.To));
             await jobs.EnqueueCoalescedAsync<Calculations.Subjects.ICalcSubjectCompositionJob>(
-                    SubjectSweepTarget, null, ct, createdByUserId: userId)
+                    scope.TargetKey(), scope, ct, createdByUserId: userId)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1011,6 +1015,8 @@ public sealed partial class GasCompositionService(
 
         return impact;
     }
+
+    private static int? PeriodKey(DateOnly? date) => date is { } d ? (d.Year * 100) + d.Month : null;
 
     /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>
     public const string SubjectSweepTarget = Calculations.Subjects.CalcSubjectCompositionSweep.Target;

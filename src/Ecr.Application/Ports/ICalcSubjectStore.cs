@@ -92,6 +92,17 @@ public interface ICalcSubjectStore
     public IDisposable ShareRegistryTokens() => NoScope.Instance;
 
     /// <summary>
+    /// ✎ fx-low-followups-1312: чи читає суб'єкт (методології й правила потоку, ребра <c>cfg.RegistryUse</c> і <c>REG*</c> скриптів)
+    /// хоч один із довідників. Типово — так (невідомо → не пропускати); реалізація в базі міряє справді.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="registryIds">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — читає хоч один.</returns>
+    public Task<bool> ReadsAnyRegistryAsync(int subjectId, IReadOnlyCollection<int> registryIds, CancellationToken ct)
+        => Task.FromResult(true);
+
+    /// <summary>
     /// ✎ огляд #1111 №1: остання зміна входів, які читає прогін кожного періоду (записи довідників, чинні в місяці, — момент
     /// системної історії; документи-джерела року — момент останньої правки), UTC. Для періодів зі штампом старого формату: зміна
     /// пізніша за прогін — період застарів, а не «вихідна точка».
