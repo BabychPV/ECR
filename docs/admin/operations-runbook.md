@@ -2771,6 +2771,28 @@ Msg 50155 … Передперевірка B173: оновлення зупине
 
 Тести: `SourceBindingDropMigrationTests`.
 
+### 8.12. Міграції `CalcSubjectStandalone` / `CalcSubjectIssues`: індекс суб'єкта (ONLINE/офлайн) і довіра CHECK власника — крок після вікна (✎ fx-calc-issues-purge, огляд L #1102)
+
+**Кого стосується.** Оновлення на збірку з міграціями `20261209161815_CalcSubjectStandalone` і `20261210105255_CalcSubjectIssues` (розрахунки-суб'єкти без документа, FLERT).
+
+**Індекс `IX_CalculationResult_Subject`** (фільтрований, `WHERE CalcSubjectId IS NOT NULL`) на `calc.CalculationResult` — найбільшій таблиці. Як і в п. 8.2, режим залежить від редакції (`SERVERPROPERTY('EngineEdition')`): 3/5/8 (Enterprise, Developer, Azure) — `ONLINE = ON`, таблиця доступна весь час; **2/4 (Standard, Express) — офлайн**: на час побудови запис і читання результатів розрахунку чекають. Побудова читає всю таблицю, а пише лише рядки суб'єктів (на першому оновленні — нуль), тож тривалість ≈ одне читання `calc.CalculationResult`. На Standard/Express закладайте її у вікно (служби Api і Worker зупинені, п. 8). Повторний прогін ідемпотентного скрипта індекс не перебудовує (перевірка наявності).
+
+**CHECK власника `CK_CRes_Owner` і `CK_CIssue_Owner`** («рівно один власник: документ або суб'єкт») міграції ставлять `WITH NOCHECK` — без скану мільйонів рядків у вікні. Нові рядки обмеження перевіряють і так, але поки `is_not_trusted = 1`, оптимізатор на них не спирається. **Крок після вікна (низький пріоритет, у тихий час, поза перерахунком):** повернути довіру, просканувавши обидві таблиці. Текст — `CalcSubjectIssues.ValidateOwnerConstraintsSql`:
+
+```sql
+-- sqlcmd -S <сервер> -d <база> -E -I -b -f i:65001 -i validate-owner.sql
+ALTER TABLE calc.CalculationResult WITH CHECK CHECK CONSTRAINT CK_CRes_Owner;
+ALTER TABLE calc.CalculationIssue WITH CHECK CHECK CONSTRAINT CK_CIssue_Owner;
+
+-- Перевірка: 0 = обидва обмеження довірені.
+SELECT COUNT(*) FROM sys.check_constraints
+ WHERE name IN (N'CK_CRes_Owner', N'CK_CIssue_Owner') AND is_not_trusted = 1;
+```
+
+Перевірка тримає замок схеми таблиці на час скану (≈ одне читання `calc.CalculationResult`): запис і читання результатів у цей час чекають — тому тихий час, а на великій базі краще наступне вікно. Помилка `547` означає рядок без рівно одного власника — дефект даних, а не кроку: зупиніться, зберіть рядки (`WHERE (DocumentId IS NULL) = (CalcSubjectId IS NULL)`) і зверніться до розробників. Крок не обов'язковий для роботи системи й безпечний для повтору. Виконує DBA (`ALTER` на таблиці), не обліковий запис служби.
+
+Тест: `CalcSubjectStandaloneMigrationTests` (оновлення наявної бази; після кроку `is_not_trusted = 0`).
+
 ## 9. Відкат
 
 Окремого механізму відкату в коді **немає**. Міграції EF назад не застосовуються,

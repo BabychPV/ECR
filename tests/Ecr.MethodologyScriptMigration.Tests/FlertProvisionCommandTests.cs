@@ -399,6 +399,12 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
     }
 
     /// <summary>✎ fx-calc-subject-followups AC-13: усі версії суб'єкта SKIPPED (маніфест порожній) — відмова, суб'єкта без версій немає.</summary>
+    /// <remarks>
+    /// ✎ fx-calc-issues-purge AC-6 (приймання #1099): методологію першого суб'єкта команда СТВОРЮЄ (її ще немає) до того, як
+    /// з'ясовує, що версій немає; відмова кидає <c>DryRunRollback</c> усередині транзакції, тож і вона відкочується — порожньої
+    /// методології без версій не лишається навіть з <c>--apply</c>. Мутація: у гілці відмови замість <c>throw new
+    /// DryRunRollback()</c> — <c>return</c> (транзакція комітиться) — червоніє (методологій ≠ 0).
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -418,6 +424,9 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(0, await CountMethodologiesAsync());
         await using var check = Context();
         Assert.False(await check.CalcSubjects.AnyAsync(s => s.Code.EndsWith("_" + _tag)));
+
+        // AC-6: створена на початку методологія відкотилась разом із відмовою — жодної методології без версій.
+        Assert.False(await check.Methodologies.AnyAsync(m => m.Code.EndsWith("_" + _tag) && !m.Versions.Any()));
     }
 
     /// <summary>✎ AC-9: запис маніфесту старого формату (без місяців і рядків) — у звіті попередження, а не мовчазний прапор.</summary>
