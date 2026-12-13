@@ -15794,9 +15794,40 @@
             "$ref": "#/components/schemas/DocumentCalcStatusDto",
             "description": "Стан розрахунку документа за період — той самий, що `calc-status`, прочитаний після задачі."
           },
+          "calculationIssues": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CalculationIssuesDto",
+                "description": "Проблеми розрахунку (запит `issues=true`) після кінця задачі; інакше `null`."
+              }
+            ]
+          },
           "job": {
             "$ref": "#/components/schemas/JobStatus",
             "description": "Стан задачі — той самий, що `GET /jobs/{jobId}`."
+          },
+          "slices": {
+            "description": "✎ fx-cell-commit-3-requests: зрізи названих у запиті таблиць (`tables`), прочитані після кінця задачі, — лише коли вона\nзавершилась і щось записала; інакше `null`. Таблиці, якої людина не бачить, тут немає.",
+            "items": {
+              "$ref": "#/components/schemas/CompactTableSliceDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tableStatus": {
+            "description": "Стан таблиць за період (запит `tableStatus=true`) після кінця задачі; інакше `null`.",
+            "items": {
+              "$ref": "#/components/schemas/TableStatusDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -58824,7 +58855,7 @@
     },
     "/api/v1/documents/{id}/jobs/{jobId}/settle": {
       "get": {
-        "description": "Не дочекався — відповідь із поточним станом задачі (`Queued`/`Running`), клієнт питає знову. Задачі немає —\n`404`, як і `GET /jobs/{jobId}`.",
+        "description": "Не дочекався — відповідь із поточним станом задачі (`Queued`/`Running`), клієнт питає знову. Задачі немає —\n`404`, як і `GET /jobs/{jobId}`.\n\n✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): те, що сторінка перечитувала ОКРЕМИМИ запитами по кінцю задачі\n(зрізи, проблеми розрахунку, стан таблиць), — у цій самій відповіді, прочитане ПІСЛЯ кінця задачі тими самими\nобробниками (ті самі права: таблиці, якої людина не бачить, у відповіді просто немає). Лише коли задача завершилась і\nщось записала (`writtenCount` ≠ 0 або невідомо): нічого не записано — клієнт нічого й не перечитує. Читання без\nпобічних дій — тому лишається `GET`.",
         "parameters": [
           {
             "description": "Документ.",
@@ -58862,6 +58893,54 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "✎ fx-cell-commit-3-requests: екземпляри таблиць, чиї зрізи сітка перечитала б по кінцю задачі (≤ int DocumentAfterSaveController.MaxSettleTables,\nрешта відкидається) — тоді вони в IReadOnlyList&lt;CompactTableSliceDto&gt;? JobSettleResponse.Slices (компактна форма, як `GET …/tables/{id}/compact`).",
+            "in": "query",
+            "name": "tables",
+            "schema": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Віддати й проблеми розрахунку (як `GET …/calculation-issues` з sheetCopyId і year).",
+            "in": "query",
+            "name": "issues",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Копія аркуша для issues; `null` — оригінал.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Проблеми всіх місяців року (документ «рік»), як `calculation-issues?year=true`.",
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Віддати й стан таблиць за період (як `GET …/tables/status`).",
+            "in": "query",
+            "name": "tableStatus",
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],

@@ -1,4 +1,4 @@
-# tools/land: завантаження вкладки «2. Contract» шаблону Land
+﻿# tools/land: завантаження вкладки «2. Contract» шаблону Land
 
 Скрипти PowerShell (Windows PowerShell 5.1 і PowerShell 7) працюють через REST API ECR.
 Нічого не видаляють. Не запускати проти робочої бази замовника без рішення людини.
@@ -260,6 +260,37 @@ NaePhase`):
 констант (записи `E<код>` довідника LAND_AIR_SUBSTANCE) і додає в тест-кейс `PARITY_1` аргументи, які читає правило
 (`@Land_NAE`, `@Land_TypeFuelOrStream`, `@Land_Streams`, `@Land_InvNumEqp`, `@Land_TypeStoredMaterial`); наявні
 аргументи, очікуване й допуск не змінюються. Чиста логіка — `LandParityRuleArgs.Lib.ps1` (тест у Architecture).
+
+### Методології на ECR Script (integ-ms-builders-script, P-1124-1)
+
+✎ 13.12 (людина, варіант A): `-Stage Methodologies` заводить методології **одразу на ECR Script** — пакетом
+`ecr-methodology-package` v2 (`POST /api/v1/methodologies/package/import`, план → `planHash` → запис), далі прив'язки й
+публікація другою особою, як і раніше. Формульних дій (`methodologies/import`, `formulas`, `outputs`, `rules`,
+`category-rule`, `constants`) і ключа `Calculations:FormulaEngineAuthoring:Enabled` збирач не потребує.
+
+- Тексти — `docs/delivery/reference-data/land-template/script/*.ecrs` + маніфест `parity-verified.json` (SHA-256 кожного
+  тексту, рівень, режими, `publish`). 9 методологій (C05_01..05, C06_01, C07_07, C07_08, C07_21) — вивід наявного
+  конвертера для формульних версій старого шляху (AF-пакет + правила рядків, правило категорії, виходи й текстові формули
+  етапу): `Ecr.MethodologyScriptMigration convert`, тобто рівно фаза вікна «формули → Script». ECW_C07_07_01 (T5_08, HCL) і
+  ECW_C07_16 (T5_22) — чинні Script-тексти live (V4 / V3), Id записів 55/56 замінено на `entry(...)`.
+- ⚠ Тексти 9 методологій — **V1 старого шляху збирача**, а не поточні live V3..V6 (оптимізовані тексти D-571, інші
+  константи/гілки після правок у вікнах). Свіжий стенд рахує як V1 — свідомо; розбіжність зі стендом-копією live — не дефект.
+- ⚠ C05_03 `EF_tons_*` — одиниця `t_per_h`, не `one`, як на live V3: на свіжому стенді колонка `Land_RunningHoursMonthly`
+  має одиницю `h`, і `h × one ≠ t` дає `script.unitMismatch` ×4 — публікацію відхилено (перевірено на чернетковому стенді
+  13.12). Live публікує `one` лише тому, що в його T3_00 базова колонка без відомої одиниці. Справжня одиниця EF (г/хв)
+  у каталозі одиниць відсутня — відкрите питання; числа однакові (паритет і M01..M12 — 0 розбіжностей із `t_per_h`).
+- Паритет: `tools/land/Test-LandScriptParity.ps1` на чернетковій копії live (відновлений бекап; скрипт відмовляє на
+  ECR/EcrLandUi/FLERT/EcrLegacyProd): для 9 — старий рушій формул V1 проти тексту (`parity-cases`: еталони W15z + синтетика
+  з покриттям кожного правила й умови; правило категорії C07_07 — як клав старий збирач), для C07_07_01/C07_16 — live-текст
+  проти тексту (`optimize-parity --candidate`: реальні рядки × 12 місяців, еталони, 1000 згенерованих). Звіт (лише
+  лічильники й покриття) — `script/parity-report.json`; 0 розбіжностей, мутація числа в тексті дає розбіжності. Текст із
+  SHA, відмінним від маніфесту, збирач відхиляє (`LandScriptPackage.Lib.ps1`); сторожі CI — `BuilderScriptManifestTests`
+  (Architecture), `Land-ScriptPackage.Tests.ps1`.
+- Змінити методологію = нова Script-версія в редакторі; новий текст у цій теці — лише з новим звітом `Test-LandScriptParity.ps1`.
+- `-AfPackage` прибрано (замість нього `-ScriptDir`). Етапи, що правлять ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`,
+  `MassFraction`, `SubstanceApplicability`, `ParityBranch`, `OptionalArguments`, `ArgumentSuffix`, `LookupCompare`, `NaeType`,
+  `BranchGate`, `LegacyRules`), лише явні (в `All` не входять) і на Script-версіях збирача роботи не мають; їх разом із
+  формульним API прибирає картка `integ-ms-formulas-api-retire`. Розділи нижче про ці етапи - історія.
 
 ### Порядок етапів: LandParity ДО Methodologies
 

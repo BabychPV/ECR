@@ -232,6 +232,46 @@ public sealed class CalcSubjectProjectFilterConfiguration : IEntityTypeConfigura
     }
 }
 
+/// <summary>✎ project-window (M2, рішення 15-A): проєкт-джерело документів суб'єкта на рік.</summary>
+public sealed class CalcSubjectSourceProjectConfiguration : IEntityTypeConfiguration<CalcSubjectSourceProject>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectSourceProject> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectSourceProject", "calc", t =>
+            t.HasCheckConstraint("CK_CalcSubjectSourceProject_Year", "[Year] BETWEEN 1900 AND 9999"));
+        builder.HasKey(x => new { x.CalcSubjectId, x.Year }).HasName("PK_CalcSubjectSourceProject");
+        builder.HasIndex(x => x.ProjectId).HasDatabaseName("IX_CalcSubjectSourceProject_Project");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSourceProject_Subject");
+        builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectSourceProject_Project");
+    }
+}
+
+/// <summary>✎ project-window (M2, §7.4): розбіжності потоку за місяці без запуску.</summary>
+public sealed class CalcSubjectIssueConfiguration : IEntityTypeConfiguration<CalcSubjectIssue>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalcSubjectIssue> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable("CalcSubjectIssue", "calc");
+        builder.HasKey(x => x.Id).HasName("PK_CalcSubjectIssue");
+        builder.Property(x => x.RowKey).HasMaxLength(CalcSubjectSourceRow.MaxRowKeyLength).IsRequired();
+        builder.Property(x => x.Kind).HasMaxLength(CalcSubjectIssue.MaxKindLength).IsRequired();
+        builder.Property(x => x.DetectedAt).HasColumnType("datetime2(3)").IsRequired();
+        builder.Property(x => x.ResolvedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.Details).HasColumnType("nvarchar(max)");
+
+        // Читання стану потоку й зняття розбіжностей місяця — за потоком і місяцем.
+        builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectIssue_Period");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectIssue_Subject");
+    }
+}
+
 /// <summary>Конфігурація <see cref="CalcSubjectPeriod"/> — стану суб'єкта за період (DESIGN §4.3).</summary>
 public sealed class CalcSubjectPeriodConfiguration : IEntityTypeConfiguration<CalcSubjectPeriod>
 {
@@ -248,6 +288,11 @@ public sealed class CalcSubjectPeriodConfiguration : IEntityTypeConfiguration<Ca
         builder.Property(x => x.CalculatedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.ApprovedAt).HasColumnType("datetime2(3)");
         builder.Ignore(x => x.IsApproved);
+
+        // ✎ project-window (M2, рішення 10-A): журнал останнього повернення погодженого місяця в роботу. Без FK на
+        // користувача — як ApprovedByUserId.
+        builder.Property(x => x.ReopenedAt).HasColumnType("datetime2(3)");
+        builder.Property(x => x.ReopenReason).HasMaxLength(CalcSubjectPeriod.MaxReopenReasonLength);
 
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectPeriod_Subject");

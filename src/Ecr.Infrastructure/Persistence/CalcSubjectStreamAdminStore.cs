@@ -163,6 +163,16 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StreamBindingProject>> BindingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        var rows = await db.Projects.AsNoTracking().Where(p => ids.Contains(p.Id)).OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(p => new StreamBindingProject(
+            p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement == StreamEnforcement.Enforced))];
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct) => sync.ProjectsAsync(subjectId, ct);
 
     /// <inheritdoc />

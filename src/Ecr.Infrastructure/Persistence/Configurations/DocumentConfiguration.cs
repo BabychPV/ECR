@@ -37,6 +37,9 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             // ✎ project-window (M1): власне зміщення вікна — NULL («як у системі») або 0…3660 (Project.MaxWindowOffsetDays).
             t.HasCheckConstraint(
                 "CK_Project_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays BETWEEN 0 AND 3660");
+
+            // ✎ project-window (M2): рівень правил потоків PI — 0 (старі правила) або 1 (нові).
+            t.HasCheckConstraint("CK_Project_StreamEnforcement", "StreamEnforcement IN (0, 1)");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
@@ -89,6 +92,10 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // ✎ P-1129-ACCESS: режим доступу до документів; 0 = Legacy (міграція поведінку не змінює). Той самий прийом, що й
         // CurrentPeriodMode: DEFAULT схеми з іменем, значення CLR завжди надсилається.
         builder.Property(x => x.DocumentAccessMode).HasDefaultValueSql("0", "DF_Project_DocAccessMode").ValueGeneratedNever();
+
+        // ✎ project-window (M2, §7.1): рівень правил потоків PI; 0 = старі правила (міграція поведінку не змінює). Той самий
+        // прийом, що й DocumentAccessMode: DEFAULT схеми з іменем, значення CLR завжди надсилається.
+        builder.Property(x => x.StreamEnforcement).HasDefaultValueSql("0", "DF_Project_StreamEnforcement").ValueGeneratedNever();
         builder.Navigation(x => x.Periods).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Templates).UsePropertyAccessMode(PropertyAccessMode.Field);
 
