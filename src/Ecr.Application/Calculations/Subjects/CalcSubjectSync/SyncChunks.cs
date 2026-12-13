@@ -129,6 +129,20 @@ public sealed record SyncProgress(DateTime DoneUntilUtc, DateTime? DeltaMark)
 /// <param name="ChunkPause">Пауза між шматками: спільний SQL Server джерела встигає обслужити інші запити.</param>
 public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan ChunkPause)
 {
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: охолодження після тайм-ауту читання — наступне читання (половина місяця, наступний синк джерела)
+    /// стартує не раніше, ніж через стільки після тайм-ауту. Скасування ODBC не зупиняє запит AF до його бази одразу (live b67:
+    /// покинутий запит жив ~70 с), і без паузи повтор накладався на нього (пік 7 запитів на PIFD). Типово (<see cref="From"/>) —
+    /// <see cref="DefaultTimeoutCooldownSeconds"/>; створені напряму налаштування — без охолодження.
+    /// </summary>
+    public TimeSpan TimeoutCooldown { get; init; }
+
+    /// <summary>Ключ охолодження після тайм-ауту, секунд.</summary>
+    public const string TimeoutCooldownSecondsKey = "PiSqlClient:SyncTimeoutCooldownSeconds";
+
+    /// <summary>Типове охолодження — 120 с (live b67: ~70 с хвоста покинутого запиту AF + запас).</summary>
+    public const int DefaultTimeoutCooldownSeconds = 120;
+
     /// <summary>Ключ тайм-ауту шматка, секунд.</summary>
     public const string ChunkTimeoutSecondsKey = "PiSqlClient:SyncChunkTimeoutSeconds";
 
@@ -149,7 +163,7 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     public const int DefaultChunkPauseMilliseconds = 200;
 
     /// <summary>Типові налаштування.</summary>
-    public static CalcSubjectSyncOptions Default { get; } = From(null, null);
+    public static CalcSubjectSyncOptions Default { get; } = From(null, null, null);
 
     /// <summary>
     /// З конфігурації: тайм-аут не додатний чи відсутній — типовий, понад <see cref="MaxChunkTimeoutSeconds"/> — найбільший;
@@ -157,10 +171,14 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     /// <param name="timeoutSeconds">Тайм-аут, с.</param>
     /// <param name="pauseMilliseconds">Пауза, мс.</param>
-    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds)
+    /// <param name="cooldownSeconds">Охолодження після тайм-ауту, с; відʼємне чи відсутнє — типове, понад годину — година.</param>
+    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds, int? cooldownSeconds = null)
         => new(
             TimeSpan.FromSeconds(timeoutSeconds is > 0 and var t ? Math.Min(t, MaxChunkTimeoutSeconds) : DefaultChunkTimeoutSeconds),
-            TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds));
+            TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds))
+        {
+            TimeoutCooldown = TimeSpan.FromSeconds(cooldownSeconds is >= 0 and var c ? Math.Min(c, MaxChunkTimeoutSeconds) : DefaultTimeoutCooldownSeconds),
+        };
 }
 
 /// <summary>

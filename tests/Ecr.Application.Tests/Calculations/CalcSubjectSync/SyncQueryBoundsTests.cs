@@ -39,6 +39,8 @@ public sealed class SyncQueryBoundsTests
         { "OrInsideParens", "SELECT * FROM V WHERE (A = 1 OR B = 2) AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
         { "Join", "SELECT a.ID, a.StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE a.StartTime >= @PeriodStart AND a.StartTime < @PeriodEnd" },
         { "UnionDistinct", "SELECT ID, StartTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION SELECT ID, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        { "OrInsideCase", "SELECT * FROM V WHERE CASE WHEN A = 1 OR B = 2 THEN 1 ELSE 0 END = 1 AND StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        { "UnionQualifiedSamePosition", "SELECT ID, v.StartTime FROM A v WHERE v.StartTime >= @PeriodStart AND v.StartTime < @PeriodEnd UNION ALL SELECT ID, [StartTime] FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
     };
 
     public static TheoryData<string, string> Unsafe => new()
@@ -70,6 +72,13 @@ public sealed class SyncQueryBoundsTests
         { "BoundOnlyInComment", "SELECT * FROM V WHERE StartTime >= @PeriodStart -- AND StartTime < @PeriodEnd" },
         { "BoundOnlyInLiteral", "SELECT * FROM V WHERE StartTime >= @PeriodStart AND Note = 'StartTime < @PeriodEnd'" },
         { "NotSelect", "SELECT * FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd; DELETE FROM V" },
+
+        // ✎ integ-pi-sync-live-load (огляд #1149 MED, hardening AC-1): колонка результату ≠ колонка фільтра.
+        { "UnionOtherPosition", "SELECT ID, StartTime, EndTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION ALL SELECT ID, EndTime, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        { "UnionStar", "SELECT * FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd UNION ALL SELECT * FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        { "EqualsAlias", "SELECT ID, StartTime = EndTime FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
+        { "JoinOtherQualifier", "SELECT a.ID, a.StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE b.StartTime >= @PeriodStart AND b.StartTime < @PeriodEnd" },
+        { "JoinUnqualified", "SELECT a.ID, StartTime FROM A a JOIN B b ON b.ID = a.ID WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd" },
     };
 
     [Theory]
@@ -81,6 +90,33 @@ public sealed class SyncQueryBoundsTests
     [MemberData(nameof(Unsafe))]
     public void Небезпечна_форма_не_ділиться(string name, string query)
         => Assert.False(SyncQueryBounds.IsMonthSplittable(query, "StartTime"), name);
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: гілки UNION ALL — підрядки оригіналу (ті самі лапки, псевдоніми, фільтри), без ORDER BY і «;»;
+    /// UNION без ALL, одна гілка чи небезпечна форма — <c>null</c> (читається цілим запитом).
+    /// </summary>
+    /// <remarks>Мутація: ділити й UNION без ALL — UnionDistinct дає гілки, червоне.</remarks>
+    [Fact]
+    public void Гілки_UNION_ALL_безпечного_запиту()
+    {
+        var branches = SyncQueryBounds.UnionAllBranches(LiveShape, "StartTime");
+        Assert.NotNull(branches);
+        Assert.Equal(4, branches.Count);
+        Assert.StartsWith("SELECT Location, StartTime, Modified, ID AS EFID", branches[0], StringComparison.Ordinal);
+        Assert.EndsWith("INSTR(FluidDepressurized, N'sour', 1, 1) > 0", branches[0], StringComparison.Ordinal);
+        Assert.EndsWith("AND Modified >= @Modified", branches[3], StringComparison.Ordinal);
+        Assert.Equal(LiveShape.TrimEnd(';'), string.Join(" UNION ALL ", branches));
+        Assert.All(branches, b => Assert.True(SyncQueryBounds.IsMonthSplittable(b, "StartTime")));
+
+        Assert.Equal(
+            ["SELECT ID, StartTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd", "SELECT ID, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"],
+            SyncQueryBounds.UnionAllBranches(
+                "SELECT ID, StartTime FROM A WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd union all SELECT ID, StartTime FROM B WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd ORDER BY StartTime",
+                "StartTime"));
+        Assert.Null(SyncQueryBounds.UnionAllBranches(Safe.Single(r => (string)r[0] == "UnionDistinct")[1] as string, "StartTime"));
+        Assert.Null(SyncQueryBounds.UnionAllBranches("SELECT * FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd", "StartTime"));
+        Assert.Null(SyncQueryBounds.UnionAllBranches(LiveShape, "EndTime"));
+    }
 
     /// <summary>Межа — на колонці діапазону САМЕ цього потоку: для потоку з діапазоном за EndTime запит за StartTime — «ні».</summary>
     [Fact]

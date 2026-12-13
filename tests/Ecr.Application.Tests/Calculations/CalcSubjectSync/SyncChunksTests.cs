@@ -37,6 +37,12 @@ public sealed class SyncChunksTests
         Assert.Equal(TimeSpan.FromSeconds(300), CalcSubjectSyncOptions.From(300, null).ChunkTimeout);
         Assert.Equal(TimeSpan.FromSeconds(CalcSubjectSyncOptions.DefaultChunkTimeoutSeconds), CalcSubjectSyncOptions.From(0, -1).ChunkTimeout);
         Assert.Equal(TimeSpan.FromMilliseconds(CalcSubjectSyncOptions.DefaultChunkPauseMilliseconds), CalcSubjectSyncOptions.From(null, -1).ChunkPause);
+
+        // ✎ integ-pi-sync-live-load: охолодження після тайм-ауту — типово 120 с, 0 — вимкнено, стеля — година.
+        Assert.Equal(TimeSpan.FromSeconds(120), CalcSubjectSyncOptions.Default.TimeoutCooldown);
+        Assert.Equal(TimeSpan.Zero, CalcSubjectSyncOptions.From(null, null, 0).TimeoutCooldown);
+        Assert.Equal(TimeSpan.FromSeconds(CalcSubjectSyncOptions.MaxChunkTimeoutSeconds), CalcSubjectSyncOptions.From(null, null, 100_000).TimeoutCooldown);
+        Assert.Equal(TimeSpan.FromSeconds(120), CalcSubjectSyncOptions.From(null, null, -5).TimeoutCooldown);
     }
 
     [Fact]

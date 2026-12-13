@@ -180,8 +180,12 @@ public sealed partial class PiSqlClientDataSource
             ct);
     }
 
-    /// <summary>Виконує запит; відсутня вʼюха — відмова <see cref="ViewMissingKey"/> без повторів (AC-9).</summary>
-    private Task<DbDataReader> ExecuteNamedAsync(OdbcCommand command, string dataSource, string? view, CancellationToken ct)
+    /// <summary>
+    /// Виконує запит; відсутня вʼюха — відмова <see cref="ViewMissingKey"/> без повторів (AC-9). Які відмови повторювати —
+    /// <c>transient</c>, типово <see cref="IsTransientOdbcFailure"/>.
+    /// </summary>
+    private Task<DbDataReader> ExecuteNamedAsync(
+        OdbcCommand command, string dataSource, string? view, CancellationToken ct, Func<Exception, bool>? transient = null)
         => RetryAsync<DbDataReader>(
                 async () =>
                 {
@@ -194,7 +198,7 @@ public sealed partial class PiSqlClientDataSource
                         throw ViewMissing(dataSource, view);
                     }
                 },
-                IsTransientOdbcFailure,
+                transient ?? IsTransientOdbcFailure,
                 ct);
 
     /// <summary>
