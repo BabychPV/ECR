@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { GrantableProject, RoleView, UserRoleAssignmentView, UserView } from '@/api/types';
 import { UserAccessEditor } from '@/features/security/UserAccessEditor';
+import { humanizeRoleCode } from '@/features/security/roleLabel';
 import { testTheme } from '@/test/render';
 
 /**
@@ -101,7 +102,7 @@ function show(): void {
 }
 
 const projectsField = (code: string): Promise<HTMLElement> =>
-  screen.findByRole('textbox', { name: `⟦security.scopeProjects⟧ · ${code}` });
+  screen.findByRole('textbox', { name: `⟦security.scopeProjects⟧ · ${humanizeRoleCode(code)}` });
 
 function rolesPut(): Record<string, unknown> {
   const put = puts.find((p) => p.url.endsWith('/users/7/roles'));
@@ -182,7 +183,7 @@ describe('UserAccessEditor: область дії ролі (ФВ-6.14)', () => {
     show();
 
     await waitFor(() => expect(screen.getByText('⟦security.scopeUnavailable⟧')).toBeTruthy());
-    expect(screen.queryByRole('textbox', { name: '⟦security.scopeProjects⟧ · DataEntry' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '⟦security.scopeProjects⟧ · Data entry' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
     await waitFor(() => expect(puts.length).toBeGreaterThan(0));
