@@ -175,4 +175,20 @@ public sealed class PiSqlClientTableTests
         Assert.Null(table.Rows[1][1]);
         Assert.True(table.Truncated);
     }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load (огляд #1149 LOW, hardening AC-4): тайм-аут команди чи з'єднання (HYT00/HYT01) — для читання
+    /// таблиці не транзитивна відмова, а «шматок не прочитано вчасно» (SourceReadTimeoutException, без повторів); обрив зв'язку — ні.
+    /// </summary>
+    /// <remarks>Мутація: лише HYT00 — HYT01 червоне; будь-який SQLSTATE — 08S01 червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Тайм_аут_команди_розпізнається()
+    {
+        Assert.True(PiSqlClientDataSource.IsQueryTimeout(["HYT00"]));
+        Assert.True(PiSqlClientDataSource.IsQueryTimeout(["01000", "hyt01"]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeout(["08S01"]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeout(["HY008"]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeout([]));
+    }
 }

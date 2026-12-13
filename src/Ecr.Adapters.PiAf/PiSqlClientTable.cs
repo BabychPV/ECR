@@ -84,22 +84,69 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         }
 
         var (positional, values) = Positional(RequireSelectOnly(text), parameters);
-        return await WithConnectionAsync(
-                source,
-                async connection =>
-                {
-                    using var command = NewCommand(connection, eventQueryTimeoutSeconds);
-                    command.CommandText = positional;
-                    for (var i = 0; i < values.Count; i++)
+        try
+        {
+            return await WithConnectionAsync(
+                    source,
+                    async connection =>
                     {
-                        command.Parameters.Add(Parameter(i, values[i]));
-                    }
+                        using var command = NewCommand(connection, eventQueryTimeoutSeconds);
+                        command.CommandText = positional;
+                        for (var i = 0; i < values.Count; i++)
+                        {
+                            command.Parameters.Add(Parameter(i, values[i]));
+                        }
 
-                    using var reader = await ExecuteNamedAsync(command, source.Code, null, ct).ConfigureAwait(false);
-                    return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
-                },
-                ct)
-            .ConfigureAwait(false);
+                        // ✎ integ-pi-sync-live-load (live b67: покинутий запит жив на AF після тайм-ауту ECR): базовий
+                        // ExecuteReaderAsync скасовує команду лише під час виконання, а ReadAsync драйвера ODBC синхронний і токена
+                        // не чує — скасування має зупиняти команду (SQLCancel) і поки читаються рядки.
+                        using var cancel = ct.Register(static c => CancelQuietly((OdbcCommand)c!), command);
+                        using var reader = await ExecuteNamedAsync(command, source.Code, null, ct, IsTransientTableFailure).ConfigureAwait(false);
+                        return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
+                    },
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (OdbcException error) when (!ct.IsCancellationRequested && IsQueryTimeout(StatesOf(error)))
+        {
+            // ✎ integ-pi-sync-live-load (огляд #1149 LOW): тайм-аут команди — той самий «шматок не прочитано вчасно», що й тайм-аут
+            // синку: без повтору адаптером і без повтору фонової задачі (повтор поверх недочитаного запиту AF лише множить запити).
+            throw new SourceReadTimeoutException(
+                SourceUnavailable,
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"Запит {queryKey} джерела {source.Code} не вклався в тайм-аут команди {eventQueryTimeoutSeconds} с."),
+                new Dictionary<string, object?> { ["dataSource"] = source.Code });
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: SQLSTATE тайм-ауту запиту (<c>HYT00</c>) чи з'єднання (<c>HYT01</c>) — читання таблиці не
+    /// повторюється, а стає <see cref="SourceReadTimeoutException"/>. Публічний для тестів (OdbcException ззовні збірки не
+    /// сконструюєш).
+    /// </summary>
+    /// <param name="states">SQLSTATE усіх помилок драйвера.</param>
+    public static bool IsQueryTimeout(IReadOnlyList<string> states)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+        return states.Any(s => string.Equals(s, "HYT00", StringComparison.OrdinalIgnoreCase) || string.Equals(s, "HYT01", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Транзитивна відмова читання таблиці: як <see cref="IsTransientOdbcFailure"/>, але тайм-аут — ні.</summary>
+    private static bool IsTransientTableFailure(Exception ex)
+        => IsTransientOdbcFailure(ex) && !(ex is OdbcException odbc && IsQueryTimeout(StatesOf(odbc)));
+
+    /// <summary>SQLCancel команди; відмова скасування (команда вже завершилась, з'єднання закрито) не важлива.</summary>
+    private static void CancelQuietly(OdbcCommand command)
+    {
+        try
+        {
+            command.Cancel();
+        }
+        catch (Exception ex) when (ex is OdbcException or InvalidOperationException or ObjectDisposedException)
+        {
+            // Скасовувати вже нічого.
+        }
     }
 
     /// <inheritdoc />
