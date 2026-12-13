@@ -75,6 +75,39 @@ public static class CellChangeRowPositions
         ];
     }
 
+    /// <summary>
+    /// ✎ fx-b48-meds AC-2: номери рядків на екрані для журналу додавання/видалення рядків аркуша — той самий порядок зрізу.
+    /// Без сховищ чи екземпляра — <c>null</c> (а не неправдивий номер); рядка вже немає (видалено) — <c>null</c>.
+    /// </summary>
+    public static async Task<IReadOnlyList<SheetActivityItem>> WithScreenPositionsAsync(
+        IReadOnlyList<(long? TableInstanceId, SheetActivityItem Item)> items, IRowStore? rows, IMetadataCache? metadata, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (rows is null || metadata is null)
+        {
+            return [.. items.Select(i => i.Item)];
+        }
+
+        var positions = new Dictionary<long, IReadOnlyDictionary<string, int>>();
+        foreach (var instanceId in items.Select(i => i.TableInstanceId).OfType<long>().Distinct())
+        {
+            positions[instanceId] = await PositionsOfAsync(instanceId, rows, metadata, ct).ConfigureAwait(false);
+        }
+
+        return
+        [
+            .. items.Select(i => i.Item with
+            {
+                RowOrdinal = i.TableInstanceId is { } id
+                             && positions.TryGetValue(id, out var map)
+                             && i.Item.RowKey is { } key
+                             && map.TryGetValue(key, out var n)
+                    ? n
+                    : null,
+            }),
+        ];
+    }
+
     private static async Task<IReadOnlyDictionary<string, int>> PositionsOfAsync(
         long tableInstanceId, IRowStore rows, IMetadataCache metadata, CancellationToken ct)
     {

@@ -132,8 +132,8 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
         command.Parameters.Add("@take", SqlDbType.Int).Value = take;
         command.CommandText = $"""
             SELECT r.Id, r.ChangedAt, r.PeriodKey, r.RowKey, r.Action, r.ChangedByUserId, u.DisplayName, r.Origin,
-                   td.Code, td.NameL10n
-              FROM (SELECT TOP (@take) Id, ChangedAt, PeriodKey, RowKey, Action, ChangedByUserId, Origin, TableDefId
+                   td.Code, td.NameL10n, r.TableInstanceId
+              FROM (SELECT TOP (@take) Id, ChangedAt, PeriodKey, RowKey, Action, ChangedByUserId, Origin, TableDefId, TableInstanceId
                       FROM aud.RowChange
                      WHERE {where}
                      ORDER BY ChangedAt DESC, Id DESC) AS r
@@ -156,7 +156,8 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.GetString(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8),
-                LocalizedOrNull(reader, 9)));
+                LocalizedOrNull(reader, 9),
+                reader.IsDBNull(10) ? null : reader.GetInt64(10)));
         }
 
         return rows;
