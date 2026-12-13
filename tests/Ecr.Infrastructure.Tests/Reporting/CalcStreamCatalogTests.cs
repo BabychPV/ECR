@@ -178,8 +178,27 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         var projectId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).ProjectId;
         await SetSourceProjectAsync(Code("EX_UNITS"), projectId);
 
+        // ✎ project-window (§7.7): запуск читає запис на рік — тінь бере й записи років старого суб'єкта.
+        await using (var db = Context())
+        {
+            var oldId = await db.CalcSubjects.Where(s => s.Code == Code("EX_UNITS")).Select(s => s.Id).SingleAsync();
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(oldId, 2026, projectId));
+            await db.SaveChangesAsync();
+        }
+
         Assert.Equal("Inserted", (await ApplyAsync(catalog))[Shadow("EX_UNITS")].Action);
         Assert.Equal(projectId, await SourceProjectAsync(Shadow("EX_UNITS")));
+        await using (var db = Context())
+        {
+            var year = await (
+                    from x in db.CalcSubjectSourceProjects.AsNoTracking()
+                    join s in db.CalcSubjects.AsNoTracking() on x.CalcSubjectId equals s.Id
+                    where s.Code == Shadow("EX_UNITS")
+                    select new { x.Year, x.ProjectId })
+                .SingleAsync();
+            Assert.Equal(((short)2026, projectId), (year.Year, year.ProjectId));
+        }
+
         Assert.Null(await SourceProjectAsync(Code("EX_EVENTS")));   // власний потік без старого суб'єкта — проєкту не вигадує
 
         // Тінь, записана до виправлення (як 17, 18, 20 на live), — порожній проєкт заповнюється повторним застосуванням.
@@ -243,6 +262,96 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
 
         var missing = await ApplyAsync(Catalog(", \"projects\": [ { \"code\": \"NO_SUCH_PROJECT\" } ]"));
         Assert.Equal(("Skipped", "projects[0]: project NO_SUCH_PROJECT not found"), missing[Code("LINKED")]);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.3; рішення 12-A): каталог тримає правило «один потік — один об'єкт» тією ж логікою, що
+    /// <c>StreamBindingRule</c> на екрані: пара проєктів прив'язок із перетином дат або в різних поясах відмовляє (потік
+    /// пропущено з причиною, звʼязки не змінено), лише коли хоча б один із двох має <c>StreamEnforcement = 1</c>; довідковий
+    /// потік (без методології) — без перевірки; правило вимкнене на обох — як доти.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): прибрати <c>a.Enforced = 1 OR b.Enforced = 1</c> — червоніє «правило вимкнене — застосовано»;
+    /// прибрати виняток довідкового — червоніє «довідковий застосовано»; прибрати гілку поясів — червоніє «різні пояси».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Каталог_відмовляє_потоку_з_перетином_дат_проєктів_лише_за_ввімкненого_правила()
+    {
+        _ = await ArrangeAsync();
+        var a = await ProjectAsync("A", new DateOnly(2096, 1, 1), new DateOnly(2096, 12, 31));
+        var overlap = await ProjectAsync("B", new DateOnly(2096, 7, 1), new DateOnly(2097, 6, 30));
+        var next = await ProjectAsync("C", new DateOnly(2097, 7, 1), new DateOnly(2098, 6, 30));
+
+        string Catalog(string code, string? methodology, params string[] projects) => $$"""
+            { "streams": [ { "code": "{{Code(code)}}", "dataSource": "{{Code("EX_PI")}}", "sourceEntity": "Example_Events_V",
+              "methodology": {{(methodology is null ? "null" : $"\"{Code(methodology)}\"")}}, "grain": "Event", "keyColumns": ["EFID"], "eventIdColumn": "EFID",
+              "projects": [ {{string.Join(", ", projects.Select(p => $$"""{ "code": "{{p}}" }"""))}} ] } ] }
+            """;
+
+        // Правило вимкнене на обох проєктах — перетин дат дозволено, як доти.
+        Assert.Equal("Inserted", (await ApplyAsync(Catalog("ONE", "EX_EVENTS_M", a.Code, overlap.Code)))[Code("ONE")].Action);
+
+        // Правило ввімкнене на одному з пари — відмова; чинні звʼязки не змінено.
+        await EnforceAsync(overlap.Id, true);
+        var refused = await ApplyAsync(Catalog("ONE", "EX_EVENTS_M", a.Code, overlap.Code, next.Code));
+        Assert.Equal(
+            ("Skipped", $"projects {a.Code} and {overlap.Code} have overlapping dates: one stream — one object (StreamEnforcement)"),
+            refused[Code("ONE")]);
+        Assert.Equal(2, await LinkCountAsync(Code("ONE")));
+
+        // Каталог без "projects" перевіряє чинні звʼязки — та сама відмова.
+        var kept = await ApplyAsync(Catalog("ONE", "EX_EVENTS_M", a.Code, overlap.Code).Replace("\"projects\"", "\"projectsOff\"", StringComparison.Ordinal));
+        Assert.Equal("Skipped", kept[Code("ONE")].Action);
+
+        // Дозволено: сусідні роки без перетину в одному поясі.
+        Assert.Equal("Updated", (await ApplyAsync(Catalog("ONE", "EX_EVENTS_M", overlap.Code, next.Code)))[Code("ONE")].Action);
+        Assert.Equal(2, await LinkCountAsync(Code("ONE")));
+
+        // Різні пояси — відмова й без перетину дат.
+        await SetZoneAsync(next.Id, "Europe/Kyiv");
+        var zones = await ApplyAsync(Catalog("ONE", "EX_EVENTS_M", overlap.Code, next.Code));
+        Assert.Equal(
+            ("Skipped", $"projects {overlap.Code} and {next.Code} are in different time zones: one stream — one object (StreamEnforcement)"),
+            zones[Code("ONE")]);
+
+        // Довідковий потік (без методології) — без перевірки, хоч правило ввімкнене.
+        Assert.Equal("Inserted", (await ApplyAsync(Catalog("REF", null, a.Code, overlap.Code, next.Code)))[Code("REF")].Action);
+        Assert.Equal(3, await LinkCountAsync(Code("REF")));
+
+        await EnforceAsync(overlap.Id, false);
+    }
+
+    private async Task<(int Id, string Code)> ProjectAsync(string suffix, DateOnly start, DateOnly end)
+    {
+        var built = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1);
+        await using var db = Context();
+        var code = $"SB{suffix}_{_tag}";
+
+        // Дати проєкту незмінні в домені — тестові дати ставляться напряму (перевірка читає лише їх, пояс і рівень правила).
+        _ = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET Code = {code}, PeriodStart = {start}, PeriodEnd = {end}, [Year] = NULL, TimeZoneId = N'Asia/Atyrau' WHERE Id = {built.ProjectId}");
+        return (built.ProjectId, code);
+    }
+
+    private async Task EnforceAsync(int projectId, bool on)
+    {
+        await using var db = Context();
+        Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET StreamEnforcement = {(on ? 1 : 0)} WHERE Id = {projectId}"));
+    }
+
+    private async Task SetZoneAsync(int projectId, string zone)
+    {
+        await using var db = Context();
+        Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET TimeZoneId = {zone} WHERE Id = {projectId}"));
+    }
+
+    private async Task<int> LinkCountAsync(string code)
+    {
+        await using var db = Context();
+        return await db.CalcSubjectProjects.AsNoTracking().CountAsync(l => db.CalcSubjects.Any(s => s.Id == l.CalcSubjectId && s.Code == code));
     }
 
     private string Code(string code) => $"{code}_{_tag}";
