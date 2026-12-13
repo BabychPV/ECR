@@ -733,6 +733,8 @@ def tox_fg_value(column):
         if column in ('NC5_1', 'NC5_1_mass'):
             parts.append(tox_fg_indicator(table, column.replace('NC5_1', 'C5_1')))
         found = [f'DOCVALUE("HSE400", "{table}", "{p}")' for p in parts if p]
+        # No such row in the table template -> literal 0, as legacy: the CLR copies only the fields its HSE400 record has, the
+        # rest keep 0 (FG_Makat has no H2S, LPG_HMB no Methane...). DOCVALUE names are guarded by FlertCompositionTests.
         value = ('(' + ' + '.join(found) + ')' if len(found) > 1 else found[0]) if found else '0'
         expr = f'(hse400_table == "{table}" ? {value} : {expr})'
     return expr

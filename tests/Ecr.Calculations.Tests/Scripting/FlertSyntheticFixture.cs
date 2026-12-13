@@ -372,38 +372,46 @@ internal static class FlertSyntheticFixture
         return Part(catalog, monthly ? "FLERT_TOX_FG_M" : "FLERT_TOX_FG", rows, expected);
     }
 
-    /// <summary>Значення колонки рядка TOX_FG зі своєї таблиці HSE400 за перейменуваннями CLR; немає рядка — 0, як стара система.</summary>
+    /// <summary>
+    /// Звідки береться колонка рядка TOX_FG — ЯВНА таблиця, виписана з витягу legacy (рядки <c>CalcResult_FlaringThermaloxidizerDaily</c>
+    /// IsSour = 0 проти <c>CalcResult_AirGasCompositions_HSE400</c>, 2026-03), а не правило генератора: помилка перейменування в
+    /// генераторі дає тут червоне. Колонка поза таблицею — рядок HSE400 з тим самим іменем; немає рядка — 0, як стара система.
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string[]>> ToxFgSource = new(StringComparer.Ordinal)
+    {
+        ["FG_Makat"] = new(StringComparer.Ordinal) { ["Nitrogen"] = ["NitrogenV2"] },
+        ["FG_HMB"] = new(StringComparer.Ordinal) { ["TotalSumComposition"] = ["TotalSumGasComposition"] },
+        ["FG_Export"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["NitrogenV2"], ["TotalSumComposition"] = ["TotalSumGasComposition"], ["NC5_1"] = ["NC5_1", "C5_1"],
+            ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+        ["FG_Internal"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["Nitrogen_V2"], ["H2S"] = ["H2S_V2"], ["COS"] = ["COS_V2"], ["MMercaptan"] = ["MMercaptan_V2"],
+            ["EMercaptan"] = ["EMercaptan_V2"], ["nPMercaptan"] = ["nPMercaptan_V2"], ["nBMercaptan"] = ["nBMercaptan_V2"],
+            ["C2H6S"] = ["DimethilSulfide_V2"], ["NC5_1"] = ["NC5_1", "C5_1"], ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+        ["LPG_HMB"] = new(StringComparer.Ordinal) { ["TotalSumComposition"] = ["TotalSumGasComposition"] },
+        ["LPG_Internal"] = new(StringComparer.Ordinal)
+        {
+            ["Nitrogen"] = ["Nitrogen_V2"], ["H2S"] = ["H2S_V2"], ["COS"] = ["COS_V2"], ["MMercaptan"] = ["MMercaptan_V2"],
+            ["EMercaptan"] = ["EMercaptan_V2"], ["nPMercaptan"] = ["nPMercaptan_V2"], ["nBMercaptan"] = ["nBMercaptan_V2"],
+            ["C2H6S"] = ["DimethilSulfide_V2"], ["NC5_1"] = ["NC5_1", "C5_1"], ["NC5_1_mass"] = ["NC5_1_mass", "C5_1_mass"],
+        },
+    };
+
+    /// <summary>Спільне для всіх шести таблиць (той самий витяг): густини навхрест (рішення 31.07), DimethilSulfide → C2H6S, SumMNCmHn.</summary>
+    private static readonly Dictionary<string, string[]> ToxFgSourceAll = new(StringComparer.Ordinal)
+    {
+        ["Density0"] = ["Density20"], ["Density20"] = ["Density0"], ["Summn4CmHn"] = ["SumMNCmHn"], ["C2H6S_mass"] = ["DimethilSulfide_mass"],
+    };
+
+    /// <summary>Значення колонки рядка TOX_FG зі своєї таблиці HSE400 за <see cref="ToxFgSource"/>.</summary>
     internal static decimal ToxFgRow(IReadOnlyList<SourceDocumentValue> hse400, int month, string table, string column)
     {
-        var name = column switch
-        {
-            "Summn4CmHn" => "SumMNCmHn", "C2H6S" => "DimethilSulfide", "C2H6S_mass" => "DimethilSulfide_mass",
-            "Density0" => "Density20", "Density20" => "Density0", _ => column,
-        };
-        string[] v2 = ["Nitrogen", "H2S", "COS", "MMercaptan", "EMercaptan", "DimethilSulfide", "nPMercaptan", "nBMercaptan"];
-        var candidates = new List<string>();
-        if (table.EndsWith("_Internal", StringComparison.Ordinal) && v2.Contains(name))
-        {
-            candidates.Add(name + "_V2");
-        }
-
-        if (table is "FG_Makat" or "FG_Export" && name == "Nitrogen")
-        {
-            candidates.Add("NitrogenV2");
-        }
-
-        candidates.Add(name);
-        if (name.StartsWith("TotalSumComposition", StringComparison.Ordinal))
-        {
-            candidates.Add(name.Replace("TotalSumComposition", "TotalSumGasComposition", StringComparison.Ordinal));
-        }
-
-        var value = candidates
-            .Select(c => hse400.FirstOrDefault(v => v.Month == month && v.Table == table && v.Row == c))
-            .FirstOrDefault(v => v is not null)?.Value ?? 0m;
-
-        // n-пентан: CLR додає неопентан C5_1 до NC5_1 (і маси) — паритет 5 місяців.
-        return column is "NC5_1" or "NC5_1_mass" ? value + ToxFgRow(hse400, month, table, column.Replace("NC5_1", "C5_1", StringComparison.Ordinal)) : value;
+        var rows = ToxFgSource[table].GetValueOrDefault(column) ?? ToxFgSourceAll.GetValueOrDefault(column) ?? [column];
+        return rows.Sum(r => hse400.FirstOrDefault(v => v.Month == month && v.Table == table && v.Row == r)?.Value ?? 0m);
     }
 
     // ─── FG: склад із HSE400 ─────────────────────────────────────────────────
