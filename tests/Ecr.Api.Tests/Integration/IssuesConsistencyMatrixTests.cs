@@ -70,9 +70,15 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
     }
 
     /// <summary>Усі клітинки матриці.</summary>
-    public static TheoryData<Lock, bool, bool, bool> Cases()
+    /// <remarks>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): основна матриця — проєкт БЕЗ відкритого вікна
+    /// (чернетка): закритий місяць не перераховується, як і раніше (виняток «якір відкритого року», B24, прибрано — річна
+    /// розкладка тепер поводиться як місячна). Парні клітинки «у вікні»: проєкт активний, вікно відкрите — закритий для
+    /// вводу місяць «перерахується» кожному читачеві.
+    /// </remarks>
+    public static TheoryData<Lock, bool, bool, bool, bool> Cases()
     {
-        var data = new TheoryData<Lock, bool, bool, bool>();
+        var data = new TheoryData<Lock, bool, bool, bool, bool>();
         foreach (var state in Enum.GetValues<Lock>())
         {
             foreach (var editAfterRun in new[] { false, true })
@@ -81,8 +87,19 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
                 {
                     foreach (var year in new[] { false, true })
                     {
-                        data.Add(state, editAfterRun, partial, year);
+                        data.Add(state, editAfterRun, partial, year, false);
                     }
+                }
+            }
+        }
+
+        foreach (var state in new[] { Lock.Closed, Lock.ClosedViewer })
+        {
+            foreach (var partial in new[] { false, true })
+            {
+                foreach (var year in new[] { false, true })
+                {
+                    data.Add(state, true, partial, year, true);
                 }
             }
         }
@@ -94,9 +111,9 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
     [MemberData(nameof(Cases))]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
-    public async Task Один_вердикт_на_всіх_поверхнях(Lock state, bool editAfterRun, bool partial, bool year)
+    public async Task Один_вердикт_на_всіх_поверхнях(Lock state, bool editAfterRun, bool partial, bool year, bool inWindow)
     {
-        var s = await ArrangeAsync(state, partial, year).ConfigureAwait(true);
+        var s = await ArrangeAsync(state, partial, year, inWindow).ConfigureAwait(true);
         try
         {
             using var app = new EcrApiFactory(sql);
@@ -113,9 +130,11 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             var truth = editAfterRun;
             // ✎ live b39 B (AC-3): у річній розкладці закритий місяць — ЯКІР відкритого року (стенд додає відкритий лютий): правку
             // якоря дозволено (B24), тож і перерахунок — «перерахується» й для звичайного читача.
-            var recalculable = state is Lock.Open or Lock.ClosedAdmin || (state == Lock.Closed && year);
+            // ✎ recalc-window (рішення людини 12.12): виняток B24 прибрано — закритий місяць «перерахується» у вікні проєкту
+            // (будь-яка розкладка, будь-який читач), а поза вікном — лише адміністраторові всього.
+            var recalculable = state is Lock.Open or Lock.ClosedAdmin || inWindow;
             var because = $"{state}, правка {(editAfterRun ? "після" : "до")} прогону, {(partial ? "частковий" : "повний")} доступ, "
-                          + (year ? "рік" : "місяць");
+                          + (year ? "рік" : "місяць") + (inWindow ? ", у вікні проєкту" : ", поза вікном");
 
             // (1) SheetMonthState — джерело.
             await using (var scope = app.Services.CreateAsyncScope())
@@ -237,13 +256,21 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
         return JsonDocument.Parse(body).RootElement.Clone();
     }
 
-    private async Task<Scenario> ArrangeAsync(Lock state, bool partial, bool year)
+    private async Task<Scenario> ArrangeAsync(Lock state, bool partial, bool year, bool inWindow)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey: Anchor).ConfigureAwait(true);
         var second = await builder.AddTableAsync(document, TableLayoutKind.PerPeriodInstance, monthColumns: 0).ConfigureAwait(true);
 
         await using var db = builder.CreateContext();
+        if (inWindow)
+        {
+            // ✎ recalc-window: активний проєкт із найдовшим зміщенням — вікно відкрите незалежно від дня запуску тесту.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Active}, WindowOffsetDays = {Ecr.Domain.Entities.Documents.Project.MaxWindowOffsetDays} WHERE Id = {document.ProjectId};")
+                .ConfigureAwait(true);
+        }
+
         if (year)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
@@ -333,6 +360,9 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             .ConfigureAwait(true);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {s.Document.TableDefId};")
+            .ConfigureAwait(true);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Draft}, WindowOffsetDays = NULL WHERE Id = {s.Document.ProjectId} AND Status = {(int)ProjectStatus.Active};")
             .ConfigureAwait(true);
     }
 
