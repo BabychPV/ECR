@@ -68,6 +68,9 @@ public sealed class ReclassifySourceEntitiesHandlerTests
 
         _sources.ListSourceEntitiesForReclassifyAsync(AirId, Arg.Any<CancellationToken>()).Returns(_air);
         _sources.ListEventMappedSourceEntityIdsAsync(AirId, Arg.Any<CancellationToken>()).Returns([15]);
+        _sources.ListEntityIdsLastChangedByOperationAsync(AirId, ReclassifySourceEntitiesHandler.AuditOperation, Arg.Any<CancellationToken>())
+            .Returns([13, 16, 17, 18, 12, 14, 15]);
+        _catalog.AttributesAsync(AirId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
         _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
         [
             new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
@@ -251,6 +254,50 @@ public sealed class ReclassifySourceEntitiesHandlerTests
             Assert.Equal(SourceEntityKind.Element, entity.Kind);
             Assert.Null(entity.OwnerEntityId);
         }
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task L1092_зворотний_хід_не_чіпає_рядок_створений_після_перекласифікації()
+    {
+        // fx-low-followups-1312 (огляд #1092 LOW): TemplateAttribute, створений новим інтерфейсом (остання структурна зміна —
+        // не ReclassifySourceEntity), після revert лишається. Мутація: PlanRevert без reclassified.Contains → id 19 стає Element.
+        var fromNewUi = Entity(19, AirId, "PermitMetaDataArea|Code", SourceEntityKind.TemplateAttribute);
+        _air.Add(fromNewUi);
+
+        var report = await Handler().HandleAsync(AirId, apply: true, revert: true, CancellationToken.None);
+
+        Assert.Equal(SourceEntityKind.TemplateAttribute, fromNewUi.Kind);
+        Assert.DoesNotContain(report.Items, i => i.Id == 19);
+        Assert.DoesNotContain(_changes, c => c.EntityId == 19);
+        Assert.Equal(SourceEntityKind.Element, _template.Kind);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task L1092_елемент_з_іменем_шаблону_знайдений_запитом_за_іменем_робить_x_y_неоднозначним()
+    {
+        // fx-low-followups-1312 (огляд #1092 LOW): корінь PI SQL Client елементів не містить — елемент з іменем шаблону
+        // шукається запитом «атрибути елемента за іменем». Мутація: прибрати цикл AttributesAsync у TemplatesAsync → 14 стає TemplateAttribute.
+        _catalog.AttributesAsync(AirId, "PermitMetaDataArea", Arg.Any<CancellationToken>()).Returns(
+            [new SourceEntityDescriptor("Name_En", "Name_En", null, null, null)]);
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonConflict), (Item(report, 14).ToKind, Item(report, 14).Reason));
+        Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
+    }
+
+    [Fact]
+    [Trait("Card", "PI-FLOW-A")]
+    public async Task L1092_запит_елемента_за_іменем_упав_x_y_лишається_неоднозначним()
+    {
+        _catalog.AttributesAsync(AirId, "PermitMetaDataArea", Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("RTQP down"));
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonConflict, Item(report, 14).Reason);
+        Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
     }
 
     private static SourceEntityReclassifyItem Item(SourceEntityReclassifyReport report, int id)
