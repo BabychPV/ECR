@@ -10,6 +10,7 @@ import { whileStatusStale } from '@/features/workflow/statusStale';
 import { formatTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
+import { SheetChangesPollMs } from './api';
 import { refreshSheetTables } from './refreshSheet';
 import { useSheetChanges, type ForeignChange, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
@@ -213,6 +214,9 @@ function sheetStateLabel(state: string): string {
   }
 }
 
+/** ✎ fx-livestatus-409: how long the state of the previous transition counts as "what the user was last told". */
+const FollowUpWindowMs = 2 * SheetChangesPollMs;
+
 /**
  * ✎ LIVE-STATUS: a transition of the sheet seen by the poll → re-read everything that depends on the state
  * (`refreshSheetWorkflow` — the same keys as own workflow actions) while the action bar is held disabled
@@ -230,9 +234,12 @@ function useStatusTransition(
   const client = useQueryClient();
   const [notice, setNotice] = useState<StatusNotice | null>(null);
   const handled = useRef<string | null>(null);
+  /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
+  const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
 
   useEffect(() => {
     setNotice(null);
+    known.current = null;
   }, [documentId, periodKey, sheetDefId]);
 
   useEffect(() => {
@@ -246,7 +253,14 @@ function useStatusTransition(
       sheetCode === null || summary === undefined
         ? undefined
         : (summary.sheetStates[sheetStateKey(sheetCode, sheetCopyId)] ?? 'Draft');
-    const moved = shown !== undefined && shown !== transition.state;
+    // ✎ fx-livestatus-409: the re-read of the PREVIOUS transition may already have brought this one into the summary
+    // (Submitted → Rejected within one beat): compare with the state the user was last told, not only with the cache.
+    // Only a recent one (a follow-up beat): later own actions re-read the summary themselves and need no notice.
+    const now = Date.now();
+    const recent = known.current !== null && now - known.current.at <= FollowUpWindowMs ? known.current.state : undefined;
+    const before = recent ?? shown;
+    const moved = before !== undefined && before !== transition.state;
+    known.current = { state: transition.state, at: now };
 
     void whileStatusStale(documentId, periodKey, () =>
       refreshSheetWorkflow(client, documentId, { sheetDefId, periodKey }),

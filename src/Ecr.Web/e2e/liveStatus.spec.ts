@@ -291,6 +291,13 @@ test.describe('Live status: sheet state reaches the other open page without relo
       await notReloaded(b.page);
 
       // ── 4. B rejects from the refreshed buttons ──
+      // ✎ fx-livestatus-409 (BL-1): A's PATCH can land after B's baseline poll — then B is told "Updated by A" and the
+      // decision is bound to the state B SAW, so the approver refreshes first and only then decides (the 409 is the guard).
+      const dataRefresh = b.page.getByTestId('notice-live-refresh');
+      if (await dataRefresh.isVisible()) {
+        await dataRefresh.click();
+        await expect(b.page.getByTestId('notice-live-change'), 'чужа зміна не зникла після Refresh').toBeHidden({ timeout: 30_000 });
+      }
       await reject.click();
       const dialog = b.page.getByRole('dialog');
       await expect(dialog).toBeVisible({ timeout: 15_000 });
