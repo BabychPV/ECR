@@ -56,6 +56,27 @@ Describe 'LandScriptPackage.Lib' {
         if ($json -notmatch '"input":\{"documentId":5\}') { throw "тест має бути JSON-об'єктом, а не рядком: $json" }
     }
 
+    It 'склад речовин у пакеті; переносний тест -> тест стенда; зняття оголошених одиниць' {
+        . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
+        $items = @([pscustomobject]@{ Code = 'M'; Kind = 'DataDriven'; Version = 'V1'; Level = 'Configuration'; NumericMode = 'Legacy'; CalendarMode = 'Actual'; TraceLevel = 'ErrorsOnly'; Publish = $true; Text = 'rows from T;'; Sha = (Get-LandScriptSha -Text 'rows from T;') })
+        $pkg = New-LandScriptPackage -Items $items -Tests @{} -Substances @{ M = @(@{ registry = 'LAND_AIR_SUBSTANCE'; entry = 'E301' }) }
+        $sub = @(@($pkg.methodologies)[0].content.substances)
+        if ($sub.Count -ne 1 -or $sub[0].registry -ne 'LAND_AIR_SUBSTANCE' -or $sub[0].entry -ne 'E301') { throw 'склад речовин' }
+        if ($null -ne (New-LandScriptPackage -Items $items -Tests @{}).methodologies[0].content.substances) { throw 'без складу - null' }
+
+        $t = '{"code":"P1","input":{"documentTemplate":"LAND_UI","periodKey":{"value":202604},"arguments":[{"name":"F","entry":{"registry":"R","code":"C1"}},{"name":"V","value":2}]},"expected":{"X":1},"tolerance":0.001}' | ConvertFrom-Json
+        $c = ConvertTo-LandStandTestCase -Test $t -TemplateCode 'LAND_UI' -DocumentId 7 -Year 2027 -ResolveEntry { param($r, $k) if ($r -eq 'R' -and $k -eq 'C1') { 42 } else { throw 'запис' } }
+        if ($c.input.documentId -ne 7 -or $c.input.periodKey.value -ne 202704 -or $c.input.arguments[0].entryId -ne 42 -or $c.input.arguments[0].Contains('entry') -or $c.input.arguments[1].value -ne 2) { throw 'перенесення тесту' }
+        $threw = $false; try { ConvertTo-LandStandTestCase -Test $t -TemplateCode 'OTHER' -DocumentId 7 -Year 2027 -ResolveEntry { 1 } | Out-Null } catch { $threw = $true }
+        if (-not $threw) { throw 'чужий шаблон має бути відмовою' }
+
+        $ch = @([pscustomobject]@{ const = 'C'; from = 'one'; to = 'mg_per_s' })
+        if ((Undo-LandScriptUnitChanges -Text 'const C : mg_per_s = 0.013;' -Changes $ch) -ne 'const C : one = 0.013;') { throw 'зняття одиниці' }
+        if ((Undo-LandScriptUnitChanges -Text 'x' -Changes $null) -ne 'x') { throw 'без змін' }
+        $threw = $false; try { Undo-LandScriptUnitChanges -Text 'const C : one = 1;' -Changes $ch | Out-Null } catch { $threw = $true }
+        if (-not $threw) { throw 'неоголошена зміна має бути відмовою' }
+    }
+
     It 'маніфести репозиторію читаються (SHA усіх текстів збігаються)' {
         . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path

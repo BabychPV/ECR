@@ -480,6 +480,14 @@ function RegEntryId([string]$regCode, [string]$name) {
     throw "Немає запису '$name' у довіднику $regCode"
 }
 
+function RegEntryIdByCode([string]$regCode, [string]$code) {
+    # Лише точний код запису (RegEntryId має ще пошук за назвою й префіксом - для коду це хибний збіг).
+    if (-not $S.RegEntries.ContainsKey($regCode)) { try { $null = RegEntryId $regCode "code:$code" } catch { } }
+    $h = $S.RegEntries[$regCode]
+    if (-not $h -or -not $h.ContainsKey("code:$code")) { throw "Немає запису $code у довіднику $regCode" }
+    return $h["code:$code"]
+}
+
 # ==================== Contract dictionaries ====================
 function Stage-Contract {
     Log '== Contract (довідники вкладки 2. Contract) =='
@@ -1671,8 +1679,24 @@ function Stage-Methodologies {
     $scriptItems = Read-LandScriptManifest -Dir $LandScriptDir
     $liveItems = Read-LandScriptManifest -Dir $LandScriptLiveDir
     $LiveCodes = @($liveItems | ForEach-Object { $_.Code })
+    # ✎ §4c (а): золотий набір і склад речовин live-версій (переносні: документ і записи за кодами) - script-live/tests.json.
+    $LiveTests = Read-LandScriptLiveTests -Dir $LandScriptLiveDir
+    $noTests = @($LiveCodes | Where-Object { -not $LiveTests.ContainsKey($_) })
+    if ($noTests.Count -gt 0) { throw "script-live/tests.json не має методологій: $($noTests -join ', ') (tools/land/Export-LandScriptLiveTests.ps1)." }
     $items = @(@($scriptItems) + @($liveItems) | Where-Object { -not $mid[$_.Code] })
     if ($items.Count -gt 0) {
+        # ✎ §4c (б): склад речовин script-live - записи LAND_AIR_SUBSTANCE, які завантажує лише Import-LandAirSubstances з локальної
+        # копії прода (значень у git немає). Немає довідника чи записів - відмова ДО імпорту, одним рядком, а не 21 ambiguousSubstance.
+        $need = @{}
+        foreach ($it in @($items | Where-Object { $LiveTests.ContainsKey($_.Code) })) {
+            foreach ($su in @($LiveTests[$it.Code].Substances)) { $need[('{0}|{1}' -f $su.registry, $su.entry)] = $su }
+        }
+        $miss = @(foreach ($k in $need.Keys) { try { $null = RegEntryIdByCode $need[$k].registry $need[$k].entry } catch { $k } })
+        if ($miss.Count -gt 0) {
+            throw ("Склад речовин script-live: на стенді немає {0} з {1} записів ({2}). Довідник LAND_AIR_SUBSTANCE завантажує " +
+                "tools/land/Import-LandAirSubstances.ps1 з ЛОКАЛЬНОЇ копії прода (значень у git немає) - запусти його перед -Stage Methodologies.") -f `
+                $miss.Count, $need.Count, ((@($miss | Sort-Object) | Select-Object -First 5) -join ', ')
+        }
         if (-not $docId -and @($items | Where-Object { $Tests.ContainsKey($_.Code) }).Count -gt 0) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }
         $pkgTests = @{}
         foreach ($name in @($Tests.Keys | Where-Object { $items.Code -contains $_ })) {
@@ -1685,7 +1709,14 @@ function Stage-Methodologies {
             }
             $pkgTests[$name] = @(@{ code = "GOLD_$($te.case)"; input = @{ documentId = $docId; periodKey = @{ value = ($Year * 100 + 6) }; arguments = $args_ }; expected = $te.exp; tolerance = [decimal]$te.tol })
         }
-        $pkg = New-LandScriptPackage -Items $items -Tests $pkgTests
+        $pkgSubs = @{}
+        foreach ($it in @($items | Where-Object { $LiveTests.ContainsKey($_.Code) })) {
+            $pkgSubs[$it.Code] = @($LiveTests[$it.Code].Substances)
+            $pkgTests[$it.Code] = @(foreach ($tc in @($LiveTests[$it.Code].Tests)) {
+                    ConvertTo-LandStandTestCase -Test $tc -TemplateCode $TemplateCode -DocumentId $docId -Year $Year -ResolveEntry { param($r, $c) RegEntryIdByCode $r $c }
+                })
+        }
+        $pkg = New-LandScriptPackage -Items $items -Tests $pkgTests -Substances $pkgSubs
         $dry = Api POST '/api/v1/methodologies/package/import?dryRun=true' @{ package = $pkg; select = $null; planHash = $null }
         Log ("  план імпорту Script-пакета: outcome={0}, нових методологій {1}, заблоковано {2}" -f $dry.Json.outcome, $dry.Json.totals.methodologiesToCreate, $dry.Json.totals.blocked)
         foreach ($it in @($dry.Json.items)) { foreach ($b in @($it.blockers)) { Log "  ! $($it.code): $($b.code) $($b.detail)" } }

@@ -37,9 +37,27 @@ function Read-LandScriptManifest {
             Code = [string]$m.code; Kind = [string]$m.kind; Version = [string]$m.version; Level = [string]$m.level
             NumericMode = [string]$m.numericMode; CalendarMode = [string]$m.calendarMode; TraceLevel = [string]$m.traceLevel
             Publish = [bool]$m.publish; Text = $scriptBody; Sha = $sha
+            LiveSha = $(if ($m.PSObject.Properties['live'] -and $m.live) { [string]$m.live.scriptHash } else { $null })
+            UnitChanges = $(if ($m.PSObject.Properties['unitChanges']) { @($m.unitChanges) } else { @() })
         }
     }
     return , $entries
+}
+
+function Undo-LandScriptUnitChanges {
+    <#
+    ✎ §4c (в): текст script-live може відрізнятися від live ЛИШЕ оголошеними одиницями констант (маніфест `unitChanges`:
+    const, from, to) - одиниця константи скрипта є лише розмірністю для перевірки, числа не змінюються. Повертає текст live:
+    кожне `const <ім'я> : <to> =` -> `const <ім'я> : <from> =` рівно один раз; інакше - виняток (зміна не та, що оголошена).
+    #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [object[]]$Changes = @())
+    foreach ($c in @($Changes | Where-Object { $null -ne $_ })) {   # `if (...) { @() }` дає $null - це «без змін»
+        $to = 'const {0} : {1} =' -f $c.const, $c.to
+        $parts = $Text -split [regex]::Escape($to)
+        if ($parts.Count -ne 2) { throw "Зміна одиниці $($c.const) -> $($c.to) має бути в тексті рівно раз (знайдено $($parts.Count - 1))." }
+        $Text = $parts[0] + ('const {0} : {1} =' -f $c.const, $c.from) + $parts[1]
+    }
+    return $Text
 }
 
 function New-LandScriptPackage {
@@ -48,9 +66,14 @@ function New-LandScriptPackage {
     -Tests: код методології -> масив @{ code; input (об'єкт); expected (об'єкт); tolerance (decimal) } - тести золотого
     набору будуються на стенді (Id документа й записів довідників - локальні), тож у файлах їх немає.
     #>
-    param([Parameter(Mandatory)][object[]]$Items, [hashtable]$Tests = @{})
+    param([Parameter(Mandatory)][object[]]$Items, [hashtable]$Tests = @{}, [hashtable]$Substances = @{})
     $list = @()
     foreach ($i in $Items) {
+        # Склад речовин (довідник, код запису) - пакет v2 `content.substances`: той самий код речовини буває в кількох довідниках.
+        $subs = $null
+        if ($Substances.ContainsKey($i.Code) -and @($Substances[$i.Code]).Count -gt 0) {
+            $subs = @(foreach ($s in @($Substances[$i.Code])) { [ordered]@{ registry = [string]$s.registry; entry = [string]$s.entry } })
+        }
         $cases = @()
         if ($Tests.ContainsKey($i.Code)) {
             foreach ($t in @($Tests[$i.Code])) { $cases += [ordered]@{ code = [string]$t.code; input = $t.input; expected = $t.expected; tolerance = [decimal]$t.tolerance } }
@@ -59,9 +82,59 @@ function New-LandScriptPackage {
             code = $i.Code; name = [ordered]@{ en = $i.Code }; kind = $i.Kind; group = $null; rowActivityFilter = $null; includedAsLibrary = $false
             content = [ordered]@{
                 version = $i.Version; status = $(if ($i.Publish) { 'Published' } else { 'Draft' }); level = $i.Level; numericMode = $i.NumericMode; calendarMode = $i.CalendarMode
-                traceLevel = $i.TraceLevel; scriptText = $i.Text; scriptHash = $i.Sha; imports = @(); tests = $cases; notTransferred = $null
+                traceLevel = $i.TraceLevel; scriptText = $i.Text; scriptHash = $i.Sha; imports = @(); tests = $cases; notTransferred = $null; substances = $subs
             }
         }
     }
     return [ordered]@{ format = 'ecr-methodology-package'; version = 2; exportedAt = $null; productVersion = $null; methodologies = $list }
+}
+
+function Read-LandScriptLiveTests {
+    <#
+    script-live/tests.json (tools/land/Export-LandScriptLiveTests.ps1: золотий набір і склад речовин live-версій, текст яких =
+    маніфест) -> хеш «код методології -> @{ Substances; Tests }». Немає файла чи не той формат - виняток.
+    #>
+    param([Parameter(Mandatory)][string]$Dir)
+    $file = Join-Path $Dir 'tests.json'
+    if (-not (Test-Path -LiteralPath $file)) { throw "Немає $file (тести й склад речовин script-live; tools/land/Export-LandScriptLiveTests.ps1)." }
+    $j = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]$j.format -ne 'ecr-builder-script-live-tests') { throw "$file - не той формат ('$($j.format)')." }
+    $map = @{}
+    foreach ($m in @($j.methodologies)) { $map[[string]$m.code] = [pscustomobject]@{ Substances = @($m.substances); Tests = @($m.tests) } }
+    return $map
+}
+
+function ConvertTo-LandStandTestCase {
+    <#
+    Переносний тест tests.json -> тест цього стенда: documentTemplate -> documentId документа шаблону збирача, periodKey -> рік
+    стенда (місяць той самий), arguments[].entry { registry, code } -> entryId через -ResolveEntry (registry, code).
+    Документ іншого шаблону або відсутній - виняток (тест без документа на стенді нічого б не перевірив).
+    #>
+    param([Parameter(Mandatory)]$Test, [Parameter(Mandatory)][string]$TemplateCode, [int]$DocumentId, [Parameter(Mandatory)][int]$Year,
+        [Parameter(Mandatory)][scriptblock]$ResolveEntry)
+    $out = [ordered]@{}
+    foreach ($p in $Test.input.PSObject.Properties) {
+        if ($p.Name -eq 'documentTemplate') {
+            if ([string]$p.Value -ne $TemplateCode) { throw "Тест $($Test.code): документ шаблону '$($p.Value)', а збирач будує '$TemplateCode'." }
+            if (-not $DocumentId) { throw "Тест $($Test.code): немає документа шаблону $TemplateCode (спершу -Stage Documents)." }
+            $out['documentId'] = $DocumentId
+        }
+        elseif ($p.Name -eq 'periodKey' -and $null -ne $p.Value) {
+            $out['periodKey'] = [ordered]@{ value = ($Year * 100 + ([int]$p.Value.value % 100)) }
+        }
+        elseif ($p.Name -eq 'arguments') {
+            $list = @()
+            foreach ($a in @($p.Value)) {
+                $h = [ordered]@{}
+                foreach ($q in $a.PSObject.Properties) {
+                    if ($q.Name -eq 'entry') { if ($null -ne $q.Value) { $h['entryId'] = & $ResolveEntry ([string]$q.Value.registry) ([string]$q.Value.code) } }
+                    else { $h[$q.Name] = $q.Value }
+                }
+                $list += $h
+            }
+            $out['arguments'] = $list
+        }
+        else { $out[$p.Name] = $p.Value }
+    }
+    return @{ code = [string]$Test.code; input = $out; expected = $Test.expected; tolerance = [decimal]$Test.tolerance }
 }
