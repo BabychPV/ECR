@@ -22,6 +22,16 @@ public interface ICalcSubjectStore
     /// <param name="ct">Скасування.</param>
     public Task<CalcSubjectInfo?> FindAsync(int id, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.7; рішення 15-A): проєкт-джерело документів суб'єкта на РІК періоду — запис
+    /// <c>calc.CalcSubjectSourceProject</c>. Стара колонка <c>calc.CalcSubject.SourceProjectId</c> для запуску не читається.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="year">Рік періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Вибір: проєкт року і чи можна з нього читати.</returns>
+    public Task<CalcSubjectSourceChoice> SourceProjectAsync(int subjectId, int year, CancellationToken ct);
+
     /// <summary>Періоди суб'єкта, що вже рахувались чи погоджені, від нових до старих.</summary>
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="ct">Скасування.</param>
@@ -212,6 +222,28 @@ public interface ICalcSubjectStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
 }
+
+/// <summary>✎ project-window (§7.7): стан проєкту-джерела документів суб'єкта на рік.</summary>
+public enum CalcSubjectSourceState
+{
+    /// <summary>Методології суб'єкта документів-джерел не читають і запису на рік немає — проєкт не потрібен.</summary>
+    NotNeeded = 0,
+
+    /// <summary>Запис на рік є, проєкт чинний.</summary>
+    Found = 1,
+
+    /// <summary>Методології читають документи-джерела (<c>DOCVALUE</c>), а запису на рік немає.</summary>
+    Missing = 2,
+
+    /// <summary>Запис на рік є, але проєкт в архіві (або архівується) — його документи для запуску не читаються.</summary>
+    Archived = 3,
+}
+
+/// <summary>✎ project-window (§7.7): проєкт-джерело документів суб'єкта на рік періоду.</summary>
+/// <param name="ProjectId">Проєкт року; <c>null</c> — запису немає.</param>
+/// <param name="ProjectCode">Код проєкту (для тексту відмови); <c>null</c> — запису немає.</param>
+/// <param name="State">Стан.</param>
+public readonly record struct CalcSubjectSourceChoice(int? ProjectId, string? ProjectCode, CalcSubjectSourceState State);
 
 /// <summary>Суб'єкт розрахунку для прогону й екрана.</summary>
 /// <param name="Id">Суб'єкт.</param>

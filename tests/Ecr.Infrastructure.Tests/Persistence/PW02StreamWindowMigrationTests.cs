@@ -58,6 +58,19 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
                                ORDER BY s.Code FOR XML PATH(N'')), 1, 1, N'')
                 """));
 
+        // ✎ §7.7 «жодної зміни поведінки в день викочування»: після оновлення запуск (CalcSubjectStore.SourceProjectAsync —
+        // єдине місце вибору проєкту-джерела) для року СВОГО проєкту бере той самий проєкт, що стояв у старій колонці.
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(cs).Options))
+        {
+            var store = new CalcSubjectStore(db, NSubstitute.Substitute.For<ICalculationResultStore>());
+            foreach (var (subject, year) in new[] { ($"S1{tag}", 2026), ($"S2{tag}", 2027) })
+            {
+                var legacy = await db.CalcSubjects.AsNoTracking().Where(x => x.Code == subject).Select(x => new { x.Id, x.SourceProjectId }).SingleAsync();
+                var choice = await store.SourceProjectAsync(legacy.Id, year, CancellationToken.None);
+                Assert.Equal((legacy.SourceProjectId, CalcSubjectSourceState.Found), (choice.ProjectId, choice.State));
+            }
+        }
+
         // Жодної зміни поведінки: стара колонка на місці й не змінена, правило вимкнене всюди, журнал повернення порожній,
         // фільтр об'єкта не зачеплено.
         Assert.Equal(2, await ScalarAsync<int>(cs, $"SELECT COUNT(*) FROM calc.CalcSubject WHERE Code LIKE N'__{tag}' AND SourceProjectId IS NOT NULL"));

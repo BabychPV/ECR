@@ -318,6 +318,18 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             Assert.Equal(subject.Grain, calc.Grain);
             Assert.Equal(subject.Key, calc.RowKeyColumns);
             Assert.Equal(subject.UsesHse400 ? project : null, calc.SourceProjectId);
+
+            // ✎ project-window (§7.7): запуск читає запис на рік проєкту — він пишеться разом зі старою колонкою.
+            var years = await db.CalcSubjectSourceProjects.AsNoTracking().Where(x => x.CalcSubjectId == calc.Id).ToListAsync();
+            if (subject.UsesHse400)
+            {
+                var sourceYear = await db.Projects.AsNoTracking().Where(p => p.Id == project).Select(p => p.Year ?? (short)p.PeriodStart.Year).SingleAsync();
+                Assert.Equal((sourceYear, project), (Assert.Single(years).Year, years[0].ProjectId));
+            }
+            else
+            {
+                Assert.Empty(years);
+            }
             Assert.DoesNotContain(FlertMethodologies.LegacyDbPlaceholder, calc.SourceQuery, StringComparison.Ordinal);
             Assert.Contains("[LEGACY_" + _tag + "].[dbo].[EX_", calc.SourceQuery, StringComparison.Ordinal);
         }
