@@ -1,6 +1,6 @@
 {
   "format": "ecr-builder-script-live-tests",
-  "note": "integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code; the builder maps them to its stand.",
+  "note": "integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code, expected keys output@<registry>:<entry code>; the builder maps them to its stand.",
   "methodologies": [
     {
       "code": "ECW_C08_04_02",
@@ -129,10 +129,10 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
+            "ECW_EC_gsec_2902": -56888.8888888889,
             "ECW_EC_gsec_2908": -56888.8888888889,
             "ECW_EC_tons_2902": -409.6,
-            "ECW_EC_tons_2908": -409.6,
-            "ECW_EC_gsec_2902": -56888.8888888889
+            "ECW_EC_tons_2908": -409.6
           },
           "tolerance": 0.0000010000000000
         }
@@ -941,34 +941,34 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_tons_XXX_type2@6044": 0,
-            "ECW_EC_gsec_XXX_type2@6044": 0,
-            "ECW_EC_tons_XXX_type2@6045": 5.91232E-11,
-            "ECW_EC_gsec_XXX_type2@6045": 8.2115587E-09,
-            "ECW_EC_tons_XXX_type2@6049": 3.7497079E-09,
-            "ECW_EC_gsec_XXX_type2@6049": 5.207927669E-07,
-            "ECW_EC_tons_XXX_type2@6051": 9.356779089E-06,
-            "ECW_EC_gsec_XXX_type2@6051": 0.0012995526512453,
-            "ECW_EC_tons_XXX_type2@6052": 1.02322E-11,
-            "ECW_EC_gsec_XXX_type2@6052": 1.4211352E-09,
-            "ECW_EC_tons_XXX_type2@6055": 2.227E-13,
-            "ECW_EC_gsec_XXX_type2@6055": 3.09322E-11,
-            "ECW_EC_tons_XXX_type2@6056": 0.0,
-            "ECW_EC_gsec_XXX_type2@6056": 1E-16,
-            "ECW_EC_tons_XXX_type2@6057": 7E-16,
-            "ECW_EC_gsec_XXX_type2@6057": 9.96E-14,
-            "ECW_EC_tons_XXX_type2@6058": 0.0,
-            "ECW_EC_gsec_XXX_type2@6058": 0.0,
-            "ECW_EC_tons_XXX_type2@6084": 1E-16,
-            "ECW_EC_gsec_XXX_type2@6084": 1.45E-14,
-            "ECW_EC_tons_XXX_type2@6086": 7.51406E-11,
-            "ECW_EC_gsec_XXX_type2@6086": 1.0436199E-08,
-            "ECW_EC_tons_XXX_type2@6088": 8.5E-15,
-            "ECW_EC_gsec_XXX_type2@6088": 1.1796E-12,
-            "ECW_EC_tons_XXX_type2@6089": 4.64746E-11,
-            "ECW_EC_gsec_XXX_type2@6089": 6.4548013E-09,
-            "ECW_EC_tons_XXX_type2@6099": 0,
-            "ECW_EC_gsec_XXX_type2@6099": 0
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E334": 8.2115587E-09,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E370": 5.207927669E-07,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E415": 0.0012995526512453,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E416": 1.4211352E-09,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E602": 3.09322E-11,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E616": 1E-16,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E621": 9.96E-14,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E627": 0.0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E1702": 1.45E-14,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E1715": 1.0436199E-08,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E1720": 1.1796E-12,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E1728": 6.4548013E-09,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E2754": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E334": 5.91232E-11,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E370": 3.7497079E-09,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E415": 9.356779089E-06,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E416": 1.02322E-11,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E602": 2.227E-13,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E616": 0.0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E621": 7E-16,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E627": 0.0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E1702": 1E-16,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E1715": 7.51406E-11,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E1720": 8.5E-15,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E1728": 4.64746E-11,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E2754": 0
           },
           "tolerance": 0.0000000000010000
         }
@@ -1072,34 +1072,34 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6044": 0,
-            "ECW_EC_gsec_XXX_type1@6045": 0,
-            "ECW_EC_gsec_XXX_type1@6049": 0,
-            "ECW_EC_gsec_XXX_type1@6051": 0,
-            "ECW_EC_gsec_XXX_type1@6052": 0,
-            "ECW_EC_gsec_XXX_type1@6055": 0,
-            "ECW_EC_gsec_XXX_type1@6056": 0,
-            "ECW_EC_gsec_XXX_type1@6057": 0,
-            "ECW_EC_gsec_XXX_type1@6058": 0,
-            "ECW_EC_gsec_XXX_type1@6084": 0,
-            "ECW_EC_gsec_XXX_type1@6086": 0,
-            "ECW_EC_gsec_XXX_type1@6088": 0,
-            "ECW_EC_gsec_XXX_type1@6089": 0,
-            "ECW_EC_gsec_XXX_type1@6099": 0,
-            "ECW_EC_tons_XXX_type1@6044": 0,
-            "ECW_EC_tons_XXX_type1@6045": 0,
-            "ECW_EC_tons_XXX_type1@6049": 0,
-            "ECW_EC_tons_XXX_type1@6051": 0,
-            "ECW_EC_tons_XXX_type1@6052": 0,
-            "ECW_EC_tons_XXX_type1@6055": 0,
-            "ECW_EC_tons_XXX_type1@6056": 0,
-            "ECW_EC_tons_XXX_type1@6057": 0,
-            "ECW_EC_tons_XXX_type1@6058": 0,
-            "ECW_EC_tons_XXX_type1@6084": 0,
-            "ECW_EC_tons_XXX_type1@6086": 0,
-            "ECW_EC_tons_XXX_type1@6088": 0,
-            "ECW_EC_tons_XXX_type1@6089": 0,
-            "ECW_EC_tons_XXX_type1@6099": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E334": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E370": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E627": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1702": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1715": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1720": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1728": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E334": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E370": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E627": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1702": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1715": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1720": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1728": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -1317,16 +1317,16 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_tons_301": 1.91013986E-07,
-            "ECW_EC_gsec_330": 0.0222222222222222,
+            "ECW_EC_gsec_301": 5.31018881119E-05,
             "ECW_EC_gsec_304": 8.6290568182E-06,
-            "ECW_EC_tons_415": 2.33502951E-08,
-            "ECW_EC_tons_337": 8.7353957E-08,
-            "ECW_EC_tons_304": 3.10397727E-08,
-            "ECW_EC_gsec_415": 6.4913820297E-06,
+            "ECW_EC_gsec_330": 0.0222222222222222,
             "ECW_EC_gsec_337": 2.42844000512E-05,
+            "ECW_EC_gsec_415": 6.4913820297E-06,
+            "ECW_EC_tons_301": 1.91013986E-07,
+            "ECW_EC_tons_304": 3.10397727E-08,
             "ECW_EC_tons_330": 8E-05,
-            "ECW_EC_gsec_301": 5.31018881119E-05
+            "ECW_EC_tons_337": 8.7353957E-08,
+            "ECW_EC_tons_415": 2.33502951E-08
           },
           "tolerance": 0.0000010000000000
         }
@@ -1522,10 +1522,10 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6044": 0,
-            "ECW_EC_gsec_XXX_type1@6051": 0,
-            "ECW_EC_gsec_XXX_type1@6052": 0,
-            "ECW_EC_gsec_XXX_type1@6089": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1728": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -1632,14 +1632,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_SumXiDivMi_0560@6072": 0.0326854943664427,
-            "ECW_EC_SumXiDivRi_0560@6072": 0.978792485549133,
-            "ECW_EC_gsec_1052_type1@6072": 0,
-            "ECW_EC_gsec_1078_type1@6072": 0,
-            "ECW_EC_gsec_2754_type1@6072": 0,
-            "ECW_EC_gsec_322_type1@6072": 0,
-            "ECW_EC_gsec_333_type1@6072": 0,
-            "ECW_EC_tons_1078_type1@6072": 0
+            "ECW_EC_gsec_1052_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_1078_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_2754_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_322_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_333_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_SumXiDivMi_0560@LAND_AIR_SUBSTANCE:E1078": 0.0326854943664427,
+            "ECW_EC_SumXiDivRi_0560@LAND_AIR_SUBSTANCE:E1078": 0.978792485549133,
+            "ECW_EC_tons_1078_type1@LAND_AIR_SUBSTANCE:E1078": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -1685,10 +1685,10 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6044": 4.72491E-07,
-            "ECW_EC_gsec_XXX_type1@6099": 0.002530696099,
-            "ECW_EC_tons_XXX_type1@6044": 6.17651E-07,
-            "ECW_EC_tons_XXX_type1@6099": 0.003087636726
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E333": 4.72491E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.002530696099,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E333": 6.17651E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.003087636726
           },
           "tolerance": 0.0000000010000000
         }
@@ -1810,20 +1810,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -1910,20 +1910,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2010,20 +2010,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2110,20 +2110,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2204,18 +2204,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2302,20 +2302,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2396,18 +2396,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2494,20 +2494,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2588,18 +2588,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2686,20 +2686,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2780,18 +2780,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2878,20 +2878,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -2972,18 +2972,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -3070,20 +3070,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0,
-            "ECW_EC_tons_XXX_type1@6052": 0,
-            "ECW_EC_tons_XXX_type1@6055": 0,
-            "ECW_EC_tons_XXX_type1@6056": 0,
-            "ECW_EC_tons_XXX_type1@6057": 0,
-            "ECW_EC_tons_XXX_type2@6044": 0,
-            "ECW_EC_tons_XXX_type3@6087": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -3164,13 +3164,13 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -3257,13 +3257,13 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -3344,13 +3344,13 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -3437,20 +3437,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 0,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 0,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -3531,18 +3531,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type3@6087": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type3@6087": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         },
@@ -3629,20 +3629,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0,
-            "ECW_EC_gsec_XXX_type1@6052": 0,
-            "ECW_EC_gsec_XXX_type1@6055": 0,
-            "ECW_EC_gsec_XXX_type1@6056": 0,
-            "ECW_EC_gsec_XXX_type1@6057": 0,
-            "ECW_EC_gsec_XXX_type2@6044": 0,
-            "ECW_EC_gsec_XXX_type3@6087": 0,
-            "ECW_EC_tons_XXX_type1@6051": 0,
-            "ECW_EC_tons_XXX_type1@6052": 0,
-            "ECW_EC_tons_XXX_type1@6055": 0,
-            "ECW_EC_tons_XXX_type1@6056": 0,
-            "ECW_EC_tons_XXX_type1@6057": 0,
-            "ECW_EC_tons_XXX_type2@6044": 0,
-            "ECW_EC_tons_XXX_type3@6087": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -3729,20 +3729,20 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_gsec_XXX_type3@6087": 0,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07,
-            "ECW_EC_tons_XXX_type3@6087": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -3823,18 +3823,18 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6051": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6052": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6055": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6056": 0.659032193499,
-            "ECW_EC_gsec_XXX_type1@6057": 0.659032193499,
-            "ECW_EC_gsec_XXX_type2@6044": 6.5903219E-05,
-            "ECW_EC_tons_XXX_type1@6051": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6052": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6055": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6056": 0.001024528549,
-            "ECW_EC_tons_XXX_type1@6057": 0.001024528549,
-            "ECW_EC_tons_XXX_type2@6044": 1.02453E-07
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07
           },
           "tolerance": 0.0000000010000000
         }
@@ -3888,14 +3888,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_330@6042": 0.000166666667,
-            "ECW_EC_gsec_330@6044": 0.000166666667,
-            "ECW_EC_gsec_333@6042": 0.000833333333,
-            "ECW_EC_gsec_333@6044": 0.000833333333,
-            "ECW_EC_tons_330@6042": 7.5E-06,
-            "ECW_EC_tons_330@6044": 7.5E-06,
-            "ECW_EC_tons_333@6042": 3.75E-05,
-            "ECW_EC_tons_333@6044": 3.75E-05
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E330": 0.000166666667,
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E333": 0.000166666667,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E330": 0.000833333333,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000833333333,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E330": 7.5E-06,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E333": 7.5E-06,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E330": 3.75E-05,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 3.75E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -3934,14 +3934,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_330@6042": 0.000166666667,
-            "ECW_EC_gsec_330@6044": 0.000166666667,
-            "ECW_EC_gsec_333@6042": 0.000833333333,
-            "ECW_EC_gsec_333@6044": 0.000833333333,
-            "ECW_EC_tons_330@6042": 7.5E-06,
-            "ECW_EC_tons_330@6044": 7.5E-06,
-            "ECW_EC_tons_333@6042": 3.75E-05,
-            "ECW_EC_tons_333@6044": 3.75E-05
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E330": 0.000166666667,
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E333": 0.000166666667,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E330": 0.000833333333,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000833333333,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E330": 7.5E-06,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E333": 7.5E-06,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E330": 3.75E-05,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 3.75E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -3980,8 +3980,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_333@6044": 0.000552777778,
-            "ECW_EC_tons_333@6044": 2.4875E-05
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000552777778,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.4875E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -4020,8 +4020,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_333@6044": 0.000498333333,
-            "ECW_EC_tons_333@6044": 2.2425E-05
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000498333333,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.2425E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -4060,8 +4060,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_333@6044": 0.000552777778,
-            "ECW_EC_tons_333@6044": 2.4875E-05
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000552777778,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.4875E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -4100,8 +4100,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_333@6044": 0,
-            "ECW_EC_tons_333@6044": 0
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -4140,8 +4140,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_333@6044": 0,
-            "ECW_EC_tons_333@6044": 2.5E-05
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.5E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -4174,7 +4174,7 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_tons_333@6044": 2.5E-05
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.5E-05
           },
           "tolerance": 0.0000000010000000
         }
@@ -4216,10 +4216,10 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0,
-            "ECW_EC_gsec_XXX@6099": 0,
-            "ECW_EC_tons_XXX@6044": 0,
-            "ECW_EC_tons_XXX@6099": 0
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2754": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2754": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -4263,8 +4263,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 2.2139E-08,
-            "ECW_EC_tons_XXX@6044": 2.391E-08
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 2.391E-08
           },
           "tolerance": 0.0000000010000000
         },
@@ -4297,8 +4297,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 2.2139E-08,
-            "ECW_EC_tons_XXX@6044": 2.391E-08
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 2.391E-08
           },
           "tolerance": 0.0000000010000000
         },
@@ -4331,8 +4331,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0,
-            "ECW_EC_tons_XXX@6044": 0
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -4365,8 +4365,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 2.2139E-08,
-            "ECW_EC_tons_XXX@6044": -1.913E-09
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": -1.913E-09
           },
           "tolerance": 0.0000000010000000
         },
@@ -4399,8 +4399,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 2.2139E-08,
-            "ECW_EC_tons_XXX@6044": 1.913E-09
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 1.913E-09
           },
           "tolerance": 0.0000000010000000
         }
@@ -4450,14 +4450,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_2754@6044": 5.4444444E-05,
-            "ECW_EC_gsec_2754@6099": 0.01939,
-            "ECW_EC_gsec_333@6044": 5.4444444E-05,
-            "ECW_EC_gsec_333@6099": 0.01939,
-            "ECW_EC_tons_2754_type2@6044": 1.764E-07,
-            "ECW_EC_tons_2754_type2@6099": 6.28236E-05,
-            "ECW_EC_tons_333_type2@6044": 1.764E-07,
-            "ECW_EC_tons_333_type2@6099": 6.28236E-05
+            "ECW_EC_gsec_2754@LAND_AIR_SUBSTANCE:E333": 5.4444444E-05,
+            "ECW_EC_gsec_2754@LAND_AIR_SUBSTANCE:E2754": 0.01939,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 5.4444444E-05,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E2754": 0.01939,
+            "ECW_EC_tons_2754_type2@LAND_AIR_SUBSTANCE:E333": 1.764E-07,
+            "ECW_EC_tons_2754_type2@LAND_AIR_SUBSTANCE:E2754": 6.28236E-05,
+            "ECW_EC_tons_333_type2@LAND_AIR_SUBSTANCE:E333": 1.764E-07,
+            "ECW_EC_tons_333_type2@LAND_AIR_SUBSTANCE:E2754": 6.28236E-05
           },
           "tolerance": 0.0000000010000000
         }
@@ -5040,8 +5040,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.011805555556,
-            "ECW_EC_tons_XXX_type1@6043": 0.000375
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.011805555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
           },
           "tolerance": 0.0000000010000000
         },
@@ -5080,8 +5080,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type2@6043": 0.495833333333,
-            "ECW_EC_tons_XXX_type2@6043": 0.0118125
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E331": 0.495833333333,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E331": 0.0118125
           },
           "tolerance": 0.0000000010000000
         },
@@ -5120,8 +5120,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0,
-            "ECW_EC_tons_XXX_type1@6043": 0.000375
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
           },
           "tolerance": 0.0000000010000000
         },
@@ -5160,8 +5160,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": -0.147569444444,
-            "ECW_EC_tons_XXX_type1@6043": 0.000375
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": -0.147569444444,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
           },
           "tolerance": 0.0000000010000000
         },
@@ -5200,8 +5200,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.147569444444,
-            "ECW_EC_tons_XXX_type1@6043": 0.000375
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.147569444444,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
           },
           "tolerance": 0.0000000010000000
         },
@@ -5234,7 +5234,7 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_tons_XXX_type1@6043": 0.000375
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
           },
           "tolerance": 0.0000000010000000
         },
@@ -5273,8 +5273,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.007555555556,
-            "ECW_EC_tons_XXX_type1@6043": 0.00024
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.007555555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.00024
           },
           "tolerance": 0.0000000010000000
         },
@@ -5313,8 +5313,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.007555555556,
-            "ECW_EC_tons_XXX_type1@6043": 0.00024
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.007555555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.00024
           },
           "tolerance": 0.0000000010000000
         },
@@ -5353,8 +5353,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.002115555556,
-            "ECW_EC_tons_XXX_type1@6043": 6.72E-05
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.002115555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 6.72E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -5393,8 +5393,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0.002115555556,
-            "ECW_EC_tons_XXX_type1@6043": 6.72E-05
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.002115555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 6.72E-05
           },
           "tolerance": 0.0000000010000000
         },
@@ -5433,8 +5433,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6043": 0,
-            "ECW_EC_tons_XXX_type1@6043": 0
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -5511,8 +5511,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0.086784,
-            "ECW_EC_tons_XXX@6043": 0.09372672
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.09372672
           },
           "tolerance": 0.0000000010000000
         },
@@ -5545,8 +5545,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0.11130048,
-            "ECW_EC_tons_XXX@6043": 0.1202045184
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.11130048,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.1202045184
           },
           "tolerance": 0.0000000010000000
         },
@@ -5579,8 +5579,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0.048816,
-            "ECW_EC_tons_XXX@6043": 0.05272128
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.048816,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.05272128
           },
           "tolerance": 0.0000000010000000
         },
@@ -5613,8 +5613,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0,
-            "ECW_EC_tons_XXX@6043": 0
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -5647,8 +5647,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0.086784,
-            "ECW_EC_tons_XXX@6043": -0.0074981376
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": -0.0074981376
           },
           "tolerance": 0.0000000010000000
         },
@@ -5681,8 +5681,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6043": 0.086784,
-            "ECW_EC_tons_XXX@6043": 0.0074981376
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.0074981376
           },
           "tolerance": 0.0000000010000000
         }
@@ -5734,12 +5734,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5772,12 +5772,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5810,12 +5810,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5848,12 +5848,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5886,12 +5886,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5924,12 +5924,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -5962,12 +5962,12 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6042": 0.1,
-            "ECW_EC_gsec_XXX@6043": 0.066666666667,
-            "ECW_EC_gsec_XXX@6044": 0.01,
-            "ECW_EC_tons_XXX@6042": 0.108,
-            "ECW_EC_tons_XXX@6043": 0.072,
-            "ECW_EC_tons_XXX@6044": 0.0108
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
           },
           "tolerance": 0.0000000010000000
         },
@@ -6000,8 +6000,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0,
-            "ECW_EC_tons_XXX@6044": 0
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0
           },
           "tolerance": 0.0000000010000000
         },
@@ -6034,8 +6034,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0.000114166667,
-            "ECW_EC_tons_XXX@6044": -9.864E-06
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000114166667,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": -9.864E-06
           },
           "tolerance": 0.0000000010000000
         },
@@ -6068,8 +6068,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0.000114166667,
-            "ECW_EC_tons_XXX@6044": 9.864E-06
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000114166667,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 9.864E-06
           },
           "tolerance": 0.0000000010000000
         }
@@ -6119,14 +6119,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6077": 0.000126314094,
-            "ECW_EC_gsec_XXX@6079": 7.9732E-08,
-            "ECW_EC_gsec_XXX@6095": 3.3826E-08,
-            "ECW_EC_gsec_XXX@6107": 1.2081E-08,
-            "ECW_EC_tons_XXX@6077": 0.00023765964,
-            "ECW_EC_tons_XXX@6079": 1.5283E-07,
-            "ECW_EC_tons_XXX@6095": 6.355E-08,
-            "ECW_EC_tons_XXX@6107": 2.542E-08
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1281": 0.000126314094,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1327": 7.9732E-08,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2734": 3.3826E-08,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E3219": 1.2081E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1281": 0.00023765964,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1327": 1.5283E-07,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2734": 6.355E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E3219": 2.542E-08
           },
           "tolerance": 0.0000000010000000
         }
@@ -6176,14 +6176,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6077": 0.846113333333,
-            "ECW_EC_gsec_XXX@6079": 0.088666666667,
-            "ECW_EC_gsec_XXX@6095": 0.082973333333,
-            "ECW_EC_gsec_XXX@6107": 0.098933333333,
-            "ECW_EC_tons_XXX@6077": 0.95035445752,
-            "ECW_EC_tons_XXX@6079": 0.09959043744,
-            "ECW_EC_tons_XXX@6095": 0.09319561277,
-            "ECW_EC_tons_XXX@6107": 0.11112188256
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1281": 0.846113333333,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1327": 0.088666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2734": 0.082973333333,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E3219": 0.098933333333,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1281": 0.95035445752,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1327": 0.09959043744,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2734": 0.09319561277,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E3219": 0.11112188256
           },
           "tolerance": 0.0000000010000000
         }
@@ -6351,34 +6351,34 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX_type1@6044": 8.8823622E-05,
-            "ECW_EC_gsec_XXX_type1@6045": 1.1595E-08,
-            "ECW_EC_gsec_XXX_type1@6049": 2.319E-08,
-            "ECW_EC_gsec_XXX_type1@6051": 0.000242371902,
-            "ECW_EC_gsec_XXX_type1@6052": 0.000183078579,
-            "ECW_EC_gsec_XXX_type1@6055": 3.842848E-06,
-            "ECW_EC_gsec_XXX_type1@6056": 5.876079E-06,
-            "ECW_EC_gsec_XXX_type1@6057": 4.429214E-06,
-            "ECW_EC_gsec_XXX_type1@6058": 9.8473E-07,
-            "ECW_EC_gsec_XXX_type1@6084": 2.79103E-07,
-            "ECW_EC_gsec_XXX_type1@6086": 2.8076E-07,
-            "ECW_EC_gsec_XXX_type1@6088": 2.00424E-07,
-            "ECW_EC_gsec_XXX_type1@6089": 2.19473E-07,
-            "ECW_EC_gsec_XXX_type1@6099": 0.000155157473,
-            "ECW_EC_tons_XXX_type1@6044": 0.000176510301,
-            "ECW_EC_tons_XXX_type1@6045": 2.3041E-08,
-            "ECW_EC_tons_XXX_type1@6049": 4.6082E-08,
-            "ECW_EC_tons_XXX_type1@6051": 0.000481641443,
-            "ECW_EC_tons_XXX_type1@6052": 0.000363813753,
-            "ECW_EC_tons_XXX_type1@6055": 7.636508E-06,
-            "ECW_EC_tons_XXX_type1@6056": 1.1676944E-05,
-            "ECW_EC_tons_XXX_type1@6057": 8.801733E-06,
-            "ECW_EC_tons_XXX_type1@6058": 1.956855E-06,
-            "ECW_EC_tons_XXX_type1@6084": 5.54634E-07,
-            "ECW_EC_tons_XXX_type1@6086": 5.57926E-07,
-            "ECW_EC_tons_XXX_type1@6088": 3.98283E-07,
-            "ECW_EC_tons_XXX_type1@6089": 4.36137E-07,
-            "ECW_EC_tons_XXX_type1@6099": 0.00030832893
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E333": 8.8823622E-05,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E334": 1.1595E-08,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E370": 2.319E-08,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.000242371902,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.000183078579,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 3.842848E-06,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 5.876079E-06,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 4.429214E-06,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E627": 9.8473E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1702": 2.79103E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1715": 2.8076E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1720": 2.00424E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E1728": 2.19473E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.000155157473,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E333": 0.000176510301,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E334": 2.3041E-08,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E370": 4.6082E-08,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.000481641443,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.000363813753,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 7.636508E-06,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 1.1676944E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 8.801733E-06,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E627": 1.956855E-06,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1702": 5.54634E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1715": 5.57926E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1720": 3.98283E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E1728": 4.36137E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.00030832893
           },
           "tolerance": 0.0000000010000000
         }
@@ -6462,16 +6462,16 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_301_type2@6034": 0,
-            "ECW_EC_gsec_304_type2@6037": 0,
-            "ECW_EC_gsec_330_type2@6042": 0,
-            "ECW_EC_gsec_337_type2@6046": 0,
-            "ECW_EC_gsec_415_type2@6051": 0,
-            "ECW_EC_tons_301_type2@6034": 0,
-            "ECW_EC_tons_304_type2@6037": 0,
-            "ECW_EC_tons_330_type2@6042": 0,
-            "ECW_EC_tons_337_type2@6046": 0,
-            "ECW_EC_tons_415_type2@6051": 0
+            "ECW_EC_gsec_301_type2@LAND_AIR_SUBSTANCE:E301": 0,
+            "ECW_EC_gsec_304_type2@LAND_AIR_SUBSTANCE:E304": 0,
+            "ECW_EC_gsec_330_type2@LAND_AIR_SUBSTANCE:E330": 0,
+            "ECW_EC_gsec_337_type2@LAND_AIR_SUBSTANCE:E337": 0,
+            "ECW_EC_gsec_415_type2@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_301_type2@LAND_AIR_SUBSTANCE:E301": 0,
+            "ECW_EC_tons_304_type2@LAND_AIR_SUBSTANCE:E304": 0,
+            "ECW_EC_tons_330_type2@LAND_AIR_SUBSTANCE:E330": 0,
+            "ECW_EC_tons_337_type2@LAND_AIR_SUBSTANCE:E337": 0,
+            "ECW_EC_tons_415_type2@LAND_AIR_SUBSTANCE:E415": 0
           },
           "tolerance": 0.0000000010000000
         }
@@ -6670,14 +6670,14 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6063": 5.99779E-07,
-            "ECW_EC_gsec_XXX@6068": 0.037943638239,
-            "ECW_EC_gsec_XXX@6069": 2.517025780193,
-            "ECW_EC_gsec_XXX@6091": 0.162028095282,
-            "ECW_EC_tons_XXX@6063": 2.203E-09,
-            "ECW_EC_tons_XXX@6068": 0.000157354647,
-            "ECW_EC_tons_XXX@6069": 0.011213432927,
-            "ECW_EC_tons_XXX@6091": 0.000811122689
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1001": 5.99779E-07,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1051": 0.037943638239,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1052": 2.517025780193,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1860": 0.162028095282,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1001": 2.203E-09,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1051": 0.000157354647,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1052": 0.011213432927,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1860": 0.000811122689
           },
           "tolerance": 0.0000000010000000
         }
@@ -6753,8 +6753,8 @@
             "documentTemplate": "LAND_UI"
           },
           "expected": {
-            "ECW_EC_gsec_XXX@6044": 0.000117382222,
-            "ECW_EC_gsec_XXX@6099": 0.04180484
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000117382222,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2754": 0.04180484
           },
           "tolerance": 0.0000000010000000
         }

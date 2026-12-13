@@ -108,7 +108,8 @@ function Read-LandScriptLiveTests {
 function ConvertTo-LandStandTestCase {
     <#
     Переносний тест tests.json -> тест цього стенда: documentTemplate -> documentId документа шаблону збирача, periodKey -> рік
-    стенда (місяць той самий), arguments[].entry { registry, code } -> entryId через -ResolveEntry (registry, code).
+    стенда (місяць той самий), arguments[].entry { registry, code } -> entryId через -ResolveEntry (registry, code); ключ очікування
+    `вихід@<довідник>:<код>` -> `вихід@<Id запису>` тим самим -ResolveEntry.
     Документ іншого шаблону або відсутній - виняток (тест без документа на стенді нічого б не перевірив).
     #>
     param([Parameter(Mandatory)]$Test, [Parameter(Mandatory)][string]$TemplateCode, [int]$DocumentId, [Parameter(Mandatory)][int]$Year,
@@ -137,5 +138,12 @@ function ConvertTo-LandStandTestCase {
         }
         else { $out[$p.Name] = $p.Value }
     }
-    return @{ code = [string]$Test.code; input = $out; expected = $Test.expected; tolerance = [decimal]$Test.tolerance }
+    # Ключ очікування `вихід@<довідник>:<код запису>` -> `вихід@<Id запису стенда>` (GoldenSet.SubstanceSeparator).
+    $expected = [ordered]@{}
+    foreach ($p in $Test.expected.PSObject.Properties) {
+        $m = [regex]::Match($p.Name, '^(?<out>[^@]+)@(?<reg>[^:@]+):(?<code>.+)$')
+        $key = if ($m.Success) { '{0}@{1}' -f $m.Groups['out'].Value, (& $ResolveEntry $m.Groups['reg'].Value $m.Groups['code'].Value) } else { $p.Name }
+        $expected[$key] = $p.Value
+    }
+    return @{ code = [string]$Test.code; input = $out; expected = $expected; tolerance = [decimal]$Test.tolerance }
 }

@@ -64,9 +64,9 @@ Describe 'LandScriptPackage.Lib' {
         if ($sub.Count -ne 1 -or $sub[0].registry -ne 'LAND_AIR_SUBSTANCE' -or $sub[0].entry -ne 'E301') { throw 'склад речовин' }
         if ($null -ne (New-LandScriptPackage -Items $items -Tests @{}).methodologies[0].content.substances) { throw 'без складу - null' }
 
-        $t = '{"code":"P1","input":{"documentTemplate":"LAND_UI","periodKey":{"value":202604},"arguments":[{"name":"F","entry":{"registry":"R","code":"C1"}},{"name":"V","value":2}]},"expected":{"X":1},"tolerance":0.001}' | ConvertFrom-Json
+        $t = '{"code":"P1","input":{"documentTemplate":"LAND_UI","periodKey":{"value":202604},"arguments":[{"name":"F","entry":{"registry":"R","code":"C1"}},{"name":"V","value":2}]},"expected":{"X":1,"Y@R:C1":2},"tolerance":0.001}' | ConvertFrom-Json
         $c = ConvertTo-LandStandTestCase -Test $t -TemplateCode 'LAND_UI' -DocumentId 7 -Year 2027 -ResolveEntry { param($r, $k) if ($r -eq 'R' -and $k -eq 'C1') { 42 } else { throw 'запис' } }
-        if ($c.input.documentId -ne 7 -or $c.input.periodKey.value -ne 202704 -or $c.input.arguments[0].entryId -ne 42 -or $c.input.arguments[0].Contains('entry') -or $c.input.arguments[1].value -ne 2) { throw 'перенесення тесту' }
+        if ($c.input.documentId -ne 7 -or $c.input.periodKey.value -ne 202704 -or $c.input.arguments[0].entryId -ne 42 -or $c.input.arguments[0].Contains('entry') -or $c.input.arguments[1].value -ne 2 -or $c.expected['Y@42'] -ne 2 -or $c.expected['X'] -ne 1) { throw 'перенесення тесту' }
         $threw = $false; try { ConvertTo-LandStandTestCase -Test $t -TemplateCode 'OTHER' -DocumentId 7 -Year 2027 -ResolveEntry { 1 } | Out-Null } catch { $threw = $true }
         if (-not $threw) { throw 'чужий шаблон має бути відмовою' }
 

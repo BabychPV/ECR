@@ -47,7 +47,7 @@ function Select-Rows([string]$sql, [hashtable]$p = @{}) {
 
 $out = [ordered]@{
     format  = 'ecr-builder-script-live-tests'
-    note    = 'integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code; the builder maps them to its stand.'
+    note    = 'integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code, expected keys output@<registry>:<entry code>; the builder maps them to its stand.'
     methodologies = @()
 }
 $conn.Open()
@@ -88,7 +88,17 @@ JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId WHERE s.MethodologyVersionId = 
                 }
                 $a.Remove('entryId')
             }
-            $tests += [ordered]@{ code = $t.Code; input = $input; expected = ($t.ExpectedJson | ConvertFrom-Json -AsHashtable); tolerance = [decimal]$t.Tolerance }
+            # Ключ очікування `вихід@<Id запису речовини>` (GoldenSet.SubstanceSeparator) -> `вихід@<довідник>:<код запису>`.
+            $expected = [ordered]@{}
+            $exp = $t.ExpectedJson | ConvertFrom-Json -AsHashtable
+            foreach ($k in @($exp.Keys | Sort-Object)) {
+                $m = [regex]::Match([string]$k, '^(?<out>[^@]+)@(?<id>\d+)$')
+                if (-not $m.Success) { $expected[$k] = $exp[$k]; continue }
+                $e = Select-Rows 'SELECT r.Code AS Registry, e.Code AS Entry FROM dic.RegistryEntry e JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId WHERE e.Id = @id' @{ '@id' = [long]$m.Groups['id'].Value }
+                if ($e.Count -eq 0) { throw "$($it.Code)/$($t.Code): речовини $($m.Groups['id'].Value) немає." }
+                $expected[('{0}@{1}:{2}' -f $m.Groups['out'].Value, $e[0].Registry, $e[0].Entry)] = $exp[$k]
+            }
+            $tests += [ordered]@{ code = $t.Code; input = $input; expected = $expected; tolerance = [decimal]$t.Tolerance }
         }
         $out.methodologies += [ordered]@{ code = $it.Code; substances = $subs; tests = $tests }
         Write-Host ("{0}: тестів {1}, речовин {2}" -f $it.Code, $tests.Count, $subs.Count)

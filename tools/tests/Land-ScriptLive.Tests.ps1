@@ -37,6 +37,7 @@ Describe 'Land script-live manifest' {
             foreach ($tc in @($t.Tests)) {
                 $tc.input.PSObject.Properties['documentId'] | Should -BeNullOrEmpty -Because "$($m.code)/$($tc.code): no stand Id"
                 @($tc.input.arguments | Where-Object { $_.PSObject.Properties['entryId'] }) | Should -BeNullOrEmpty -Because "$($m.code)/$($tc.code): no record Id"
+                @($tc.expected.PSObject.Properties.Name | Where-Object { $_ -match '@\d+$' }) | Should -BeNullOrEmpty -Because "$($m.code)/$($tc.code): no substance Id in expected keys"
             }
         }
     }
