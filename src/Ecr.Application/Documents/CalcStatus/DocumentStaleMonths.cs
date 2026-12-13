@@ -22,24 +22,23 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// Правило — те саме, що в автоперерахунку (<c>CalculationTrigger.WritableAsync</c>) і в задачі: ефективний стан періоду з
 /// винятком «місяць відкрито для документа» (<see cref="IPeriodStore.FindPeriodStatesAsync"/>), <c>Scheduled</c> (D-575),
 /// архів (B69), затверджено КОЖЕН аркуш складу — оригінал і кожна копія (F13 p218). Поданий аркуш перераховується
-/// (рішення 07.11), тож «подано» причиною не є. Закритий місяць перераховує адміністратор усього (AC-45, обхід закриття).
+/// (рішення 07.11), тож «подано» причиною не є. ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць
+/// перераховується, доки відкрите вікно проєкту; причина <c>closed</c> тепер означає «закритий, а вікно проєкту
+/// закінчилось». Такий місяць перераховує лише адміністратор усього (AC-45, обхід закриття).
 /// </para>
 /// </remarks>
 public sealed class DocumentStaleMonths(
     IPeriodStore periods,
     IWorkflowStore workflow,
     IDocumentStore documents,
-    IDocumentSheetCopyStore sheetCopies,
-    // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): закритий якір відкритого року річної розкладки — правку дозволено (B24), тож і
-    // перерахунок (кнопка ставить його цілим, RecalculateDocumentHandler). Без правила (тести) — закритий не перераховується, як доти.
-    ClosedYearAnchorRule? anchors = null)
+    IDocumentSheetCopyStore sheetCopies)
 {
     /// <summary>Застарілі місяці документа з ознакою «перерахується».</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="stale">Застарілі місяці (вирішує <see cref="Issues.SheetMonthState"/>).</param>
     /// <param name="bypassClosed">Читач обходить закритий період (адміністратор усього, AC-45): закритий — перерахується.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="viewer">Читач (закритий якір відкритого року «перерахується» лише для того, хто може правити); <c>null</c> — ні.</param>
+    /// <param name="viewer">Читач; після recalc-window не використовується (виняток якоря B24 прибрано), лишено заради викликачів.</param>
     /// <returns>Місяці за зростанням; порожньо — застарілих немає (жодного звернення до бази).</returns>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> ClassifyAsync(
         long documentId, IReadOnlyList<StaleMonthFact> stale, bool bypassClosed, CancellationToken ct,
@@ -53,28 +52,23 @@ public sealed class DocumentStaleMonths(
 
         var keys = stale.Select(m => m.PeriodKey).Distinct().Order().ToList();
         var states = await periods.FindPeriodStatesAsync(documentId, keys, ct).ConfigureAwait(false);
+
+        // ✎ recalc-window: стан вікна проєкту — після станів (з пам'яті сховища, без нового запиту).
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
         var archived = await periods.IsDocumentProjectArchivedOrArchivingAsync(documentId, ct).ConfigureAwait(false);
 
-        // Закриті місяці, правку (а отже й перерахунок) яких дозволено: адміністратор усього (AC-45) або якір відкритого року (B24).
-        var permitted = new HashSet<int>();
-        foreach (var key in keys.Where(k => states.GetValueOrDefault(k) == PeriodState.Closed))
-        {
-            // ✎ квіз 04.12: якір — лише для того, хто може правити аркуш у цьому місяці (читач — «закрито»).
-            var anchorKey = new Domain.ValueObjects.PeriodKey(key);
-            if (bypassClosed
-                || (anchors is not null && viewer is not null
-                    && await anchors.WritesAsync(documentId, anchorKey, ct).ConfigureAwait(false)
-                    && await anchors.EditorMayRecalculateAsync(viewer, documentId, anchorKey, sheetDefId: null, ct).ConfigureAwait(false)))
-            {
-                permitted.Add(key);
-            }
-        }
+        // Закриті місяці поза вікном, перерахунок яких дозволено: адміністратор усього (AC-45). ✎ recalc-window: виняток
+        // «якір відкритого року» (B24) прибрано — закритий місяць у вікні перераховується й без нього.
+        _ = viewer;
+        var permitted = bypassClosed
+            ? keys.Where(k => states.GetValueOrDefault(k) == PeriodState.Closed).ToHashSet()
+            : [];
 
         // Склад і стани аркушів — лише коли є місяць, відкритий для запису (інакше причина вже відома).
         IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>? sheets = null;
         IReadOnlyList<int> included = [];
         Dictionary<int, IReadOnlyList<SheetCopyOrdinal>> copies = [];
-        if (!archived && keys.Exists(k => Writable(Effective(states.GetValueOrDefault(k), permitted.Contains(k)))))
+        if (!archived && keys.Exists(k => Writable(Effective(states.GetValueOrDefault(k), permitted.Contains(k)), window)))
         {
             sheets = await workflow.GetSheetsForPeriodsAsync(documentId, keys, ct).ConfigureAwait(false);
             included = await documents.GetIncludedSheetIdsAsync(documentId, ct).ConfigureAwait(false);
@@ -89,6 +83,7 @@ public sealed class DocumentStaleMonths(
                 var reason = LockedReason(
                     Effective(states.GetValueOrDefault(m.PeriodKey), permitted.Contains(m.PeriodKey)),
                     archived,
+                    window,
                     sheets is not null && AllApproved(sheets.GetValueOrDefault(m.PeriodKey) ?? [], included, copies));
                 return new CalcStaleMonthDto(m.PeriodKey, m.Since, reason is null, reason);
             }),
@@ -98,8 +93,9 @@ public sealed class DocumentStaleMonths(
     /// <summary>Причина, з якої перерахунок місяць не перерахує; <c>null</c> — перерахує.</summary>
     /// <param name="state">Ефективний стан періоду документа; <c>null</c> — періоду немає в календарі.</param>
     /// <param name="archived">Проєкт архівований чи архівується.</param>
+    /// <param name="window">Чинний стан вікна проєкту (<see cref="IPeriodStore.FindRecalculationWindowAsync"/>).</param>
     /// <param name="allApproved">Затверджено кожен аркуш складу.</param>
-    public static string? LockedReason(PeriodState? state, bool archived, bool allApproved)
+    public static string? LockedReason(PeriodState? state, bool archived, RecalculationWindowState window, bool allApproved)
     {
         if (archived)
         {
@@ -111,7 +107,7 @@ public sealed class DocumentStaleMonths(
             return CalcLockedReasons.NotOpen;
         }
 
-        if (RecalculationWritePolicy.Check(state.Value, hasSubmittedSheets: false) != RecalculationWriteDenial.None)
+        if (RecalculationWritePolicy.Check(window, state.Value, hasSubmittedSheets: false) != RecalculationWriteDenial.None)
         {
             return CalcLockedReasons.Closed;
         }
@@ -125,9 +121,9 @@ public sealed class DocumentStaleMonths(
             ? Domain.Services.DocumentPeriodReopenRule.Apply(PeriodState.Closed, documentReopened: true)
             : state;
 
-    private static bool Writable(PeriodState? state)
+    private static bool Writable(PeriodState? state, RecalculationWindowState window)
         => state is { } known && known != PeriodState.Scheduled
-           && RecalculationWritePolicy.Check(known, hasSubmittedSheets: false) == RecalculationWriteDenial.None;
+           && RecalculationWritePolicy.Check(window, known, hasSubmittedSheets: false) == RecalculationWriteDenial.None;
 
     /// <summary>
     /// «Рахувати нічого»: затверджено КОЖЕН аркуш складу (оригінал і кожна копія) — правило <c>CalculationTrigger</c>.

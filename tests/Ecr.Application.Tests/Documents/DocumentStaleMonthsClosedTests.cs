@@ -25,9 +25,10 @@ public sealed class DocumentStaleMonthsClosedTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "access-med")]
-    public async Task Застарілий_закритий_місяць_у_переліку_з_причиною_закритий_а_відкритий_перерахується()
+    public async Task Застарілий_закритий_місяць_поза_вікном_у_переліку_з_причиною_закритий_а_відкритий_перерахується()
     {
-        var months = await Classifier().ClassifyAsync(DocumentId, Stale, bypassClosed: false, CancellationToken.None);
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        var months = await Classifier(windowEnded: true).ClassifyAsync(DocumentId, Stale, bypassClosed: false, CancellationToken.None);
 
         var closed = Assert.Single(months, m => m.PeriodKey == Closed);
         Assert.False(closed.Recalculable);
@@ -40,7 +41,24 @@ public sealed class DocumentStaleMonthsClosedTests
     [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
     public async Task Адміністратор_усього_закритий_місяць_перераховує()
     {
-        var months = await Classifier().ClassifyAsync(DocumentId, Stale, bypassClosed: true, CancellationToken.None);
+        var months = await Classifier(windowEnded: true).ClassifyAsync(DocumentId, Stale, bypassClosed: true, CancellationToken.None);
+
+        var closed = Assert.Single(months, m => m.PeriodKey == Closed);
+        Assert.True(closed.Recalculable);
+        Assert.Null(closed.LockedReason);
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 9): застарілий місяць, закритий для вводу, у
+    /// відкритому вікні проєкту — «можна перерахувати», без причини блокування і без обходу адміністратора.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>DocumentStaleMonths.Writable</c> без вікна (закритий ⇒ ні) — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Застарілий_закритий_для_вводу_місяць_у_вікні_проєкту_перераховується()
+    {
+        var months = await Classifier().ClassifyAsync(DocumentId, Stale, bypassClosed: false, CancellationToken.None);
 
         var closed = Assert.Single(months, m => m.PeriodKey == Closed);
         Assert.True(closed.Recalculable);
@@ -50,9 +68,13 @@ public sealed class DocumentStaleMonthsClosedTests
     private static IReadOnlyList<StaleMonthFact> Stale =>
         [new StaleMonthFact(Closed, DateTime.UnixEpoch), new StaleMonthFact(Open, DateTime.UnixEpoch)];
 
-    private static DocumentStaleMonths Classifier()
+    private static DocumentStaleMonths Classifier(bool windowEnded = false)
     {
         var periods = Substitute.For<IPeriodStore>();
+        periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(windowEnded
+                ? Ecr.Application.Calculations.RecalculationWindowState.Ended
+                : Ecr.Application.Calculations.RecalculationWindowState.Open);
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, PeriodState?> { [Closed] = PeriodState.Closed, [Open] = PeriodState.Open });
         var workflow = Substitute.For<IWorkflowStore>();

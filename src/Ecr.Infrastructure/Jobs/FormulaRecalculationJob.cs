@@ -196,6 +196,9 @@ public sealed partial class FormulaRecalculationJob(
                 // аркуші періоду (затверджені — ніколи). Тут — подані аркуші, у які прогін справді записав (після коміту).
                 var submittedWritten = new HashSet<(int SheetDefId, long? CopyId)>();
 
+                // ✎ recalc-window: таблиці, які прохід ЧИТАЧА змінив у місяці, закритому для вводу (позначка чернеткам).
+                var inputClosedTables = new HashSet<int>();
+
                 // ✎ B79: річна розкладка — подані МІСЯЦІ року, чиє не-місячне число прогін змінив (воно живе в якорі й
                 // пишеться за агрегатом року): позначка кожному такому місяцю, а не лише періоду прогону.
                 var submittedYearWritten = new HashSet<(int PeriodKey, int SheetDefId)>();
@@ -215,26 +218,33 @@ public sealed partial class FormulaRecalculationJob(
                         }
                     }
 
-                    // WW-03: період-читач. Закритий період не перераховується ніколи (стан міг змінитись
-                    // між постановкою й виконанням); подані аркуші відсікає сам запис прогону.
-                    // ✎ LAND-YEAR B58: виняток — закритий ЯКІР річної розкладки у відкритому році: лише не-місячні цілі під
-                    // агрегатом року (`CrossPeriodFanOut.ClosedAnchorYearAsync`, правило B24), перевірене тут ще раз.
+                    // WW-03: період-читач (стан міг змінитись між постановкою й виконанням); подані аркуші відсікає сам запис
+                    // прогону. ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 1 і 5): читач у місяці,
+                    // закритому для вводу, рахується цілим, доки відкрите вікно проєкту; закритий поза вікном — ні. Виняток
+                    // «закритий якір — лише не-місячні цілі» (B58/B24) прибрано.
                     if (item.Sources.Count > 0 && documentId != 0 && periods is not null)
                     {
                         var readerState = await periods.FindPeriodStateAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
-                        IReadOnlyList<int>? annualPeriods = null;
-                        if (readerState == Ecr.Domain.Enums.PeriodState.Closed && fanOut is not null)
+                        if (readerState is { } knownState
+                            && Ecr.Application.Calculations.RecalculationWritePolicy.Check(
+                                await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false), knownState,
+                                hasSubmittedSheets: false)
+                            == Ecr.Application.Calculations.RecalculationWriteDenial.None)
                         {
-                            annualPeriods = await fanOut.ClosedAnchorYearAsync(documentId, periodKey, ct, shared).ConfigureAwait(false);
-                        }
-
-                        if (readerState is not (null or Ecr.Domain.Enums.PeriodState.Closed) || annualPeriods is not null)
-                        {
+                            var before = changed.Count == 0 ? null : changed.Select(c => c.TableDefId).ToHashSet();
                             periodWritten += await recalculation
                                 .RecalculateFromOtherPeriodsAsync(
-                                    documentId, periodKey, item.Sources, ct, changed, shared, annualPeriods,
+                                    documentId, periodKey, item.Sources, ct, changed, shared,
                                     submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
                                 .ConfigureAwait(false);
+
+                            // ✎ recalc-window (план §6 п. 4): читач у місяці, закритому для вводу, змінив числа — таблиці,
+                            // змінені саме цим проходом, дадуть чернеткам позначку «перераховано після закриття вводу».
+                            if (knownState == Ecr.Domain.Enums.PeriodState.Closed)
+                            {
+                                inputClosedTables.UnionWith(
+                                    changed.Select(c => c.TableDefId).Where(t => before is null || !before.Contains(t)));
+                            }
                         }
                     }
                 }
@@ -306,6 +316,11 @@ public sealed partial class FormulaRecalculationJob(
                         .WriteAsync(db, audit, clock, documentId, markPeriod, markSheets, ct)
                         .ConfigureAwait(false);
                 }
+
+                // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
+                await SubmittedSheetRecalcLog
+                    .WriteInputClosedAsync(db, audit, clock, documentId, slot, inputClosedTables, ct)
+                    .ConfigureAwait(false);
 
                 // WW-03: ланцюжок читачів — зміни цього прогону (насіння й похідні) йдуть в інші періоди року.
                 // L2: читачі дописуються в ЦЕЙ перелік (а не ставляться окремими задачами); без змін у записаному

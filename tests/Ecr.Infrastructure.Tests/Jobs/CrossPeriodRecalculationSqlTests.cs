@@ -112,6 +112,42 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         Assert.Equal(StaleOutput, await OutputAsync(world, July));
     }
 
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1 і 4): проєкт активний, вікно відкрите —
+    /// каскад залежних даних перераховує читача й у місяці, ЗАКРИТОМУ ДЛЯ ВВОДУ (липень), а його чернетка отримує запис
+    /// «перераховано після закриття вводу»; відкритий травень — без запису.
+    /// </summary>
+    /// <remarks>⛔ Червоне без зміни: закритий липень каскад обминав (OUT лишався −1). Контроль поза вікном — тест вище.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Вікно_каскад_перераховує_читача_в_місяці_закритому_для_вводу_з_позначкою_чернетки()
+    {
+        var world = await ArrangeAsync();
+        await using (var setup = world.Builder.CreateContext())
+        {
+            var project = await setup.Projects.Include(p => p.Periods).SingleAsync(p => p.Id == world.Doc.ProjectId);
+            project.Activate(Now.AddDays(-1));
+            project.Periods.Single(p => p.PeriodKeyValue == July).AdvanceTo(PeriodState.Closed, DateTime.UtcNow);
+            await setup.SaveChangesAsync();
+        }
+
+        await ExecuteAsync(
+            $"UPDATE doc.CellValue SET ValueNumeric = 33 WHERE PeriodKey = 202603 AND TableRowId = {world.Doc.RowIds[0]} " +
+            $"AND ColumnDefId = {world.Doc.ColumnDefIds[1]}");
+
+        await RunJobAsync(
+            world, [],
+            new FormulaRecalculationRequest(
+                world.Doc.TableInstanceId, 202603, [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]));
+
+        Assert.Equal(33m, await OutputAsync(world, May));
+        Assert.Equal(33m, await OutputAsync(world, July));
+        Assert.Equal(1, await InputClosedMarksAsync(world, July));
+        Assert.Equal(0, await InputClosedMarksAsync(world, May));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -236,6 +272,19 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         return (int)(await command.ExecuteScalarAsync())!;
     }
 
+    /// <summary>✎ recalc-window: скільки записів «перераховано після закриття вводу» має аркуш документа за період.</summary>
+    private async Task<int> InputClosedMarksAsync(World world, int period)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'SheetRecalc' " +
+            "AND Operation = N'RecalculatedAfterInputClosed' " +
+            $"AND CorrelationId = N'sheet-recalc:{world.Doc.DocumentId}:{world.Doc.SheetDefId}:{period}'";
+        return (int)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>Аркуш документа за березень — поданий (або затверджений).</summary>
     private static async Task SetSheetStateAsync(World world, bool approved)
     {
@@ -347,6 +396,22 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
                     .FirstOrDefaultAsync();
 
                 return state;
+            });
+
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): вікно — теж із бази, тим самим правилом, що
+        // справжнє сховище: відкрите лише в АКТИВНОГО проєкту (проєкт тестів — чернетка, доки тест його не активує), тож
+        // «закритий період не перераховується» тут — «закритий, вікна немає».
+        periods.FindRecalculationWindowAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await using var db = world.Builder.CreateContext();
+                var status = await db.Projects
+                    .Where(p => p.Id == world.Doc.ProjectId)
+                    .Select(p => p.Status)
+                    .SingleAsync();
+                return status == ProjectStatus.Active
+                    ? Ecr.Application.Calculations.RecalculationWindowState.Open
+                    : Ecr.Application.Calculations.RecalculationWindowState.Ended;
             });
 
         return periods;

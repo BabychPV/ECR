@@ -656,26 +656,31 @@ def tox_sg_script(code, when, subject):
         branches[t] = (chain([h2s], ctx, set()), chain([n for _, n in outs], ctx, set()), outs, h2s)
     gcv = {a.split('_', 2)[2] for a in ctx.used_args if a.startswith('GCV_')} | set(TOX_COMPONENTS)
 
+    ctx.row_columns |= {'StreamId', 'StreamIdTrain1', 'Train', 'Is481', 'Type'}
     check_columns(code, ctx, subject)
     lines = header(code, when, [
         'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type x sour stream column (key EFID;DayKey;Type;DataForJoin).',
-        'Composition: the FLERT stream of the column, its SOR case also for EOR rows (legacy L1, reproduced); FCID_SG = the case of the',
-        'row type. Stream 481: H2S = HSE_TO_SG_481_<type>_H2S. Constants by category TO<train digit>_<mode>. EC_* = 0 as legacy (real',
+        'Composition: the FLERT stream of the column, its SOR case also for EOR rows (legacy L1, reproduced) - except stream 481: its',
+        'own type case, so EOR H2S = HSE_TO_SG_481_EOR_H2S over the EOR composition (D-601, legacy copied SOR). Column 9 (Normal) / 8',
+        '(By-pass) of Train 1 = stream 481A (StreamIdTrain1), else 481B (D-601: legacy compared train with \"1\" and always took 481B).',
+        'FCID_SG = the case of the row type. Stream 481: H2S = HSE_TO_SG_481_<type>_H2S. Constants by category TO<train digit>_<mode>. EC_* = 0 as legacy (real',
         'emissions are in the AGR row). No unique stream/case or an empty composition -> row rejected (D-580), not zero.'])
     lines.append(f'rows from {code};')
     lines.append(f'registry as of row.{subject["date"]};')
     lines += sorted(ctx.consts.values(), key=lambda s: s.split()[1].lower())
     lines.append('var flare = row.Category;')
     lines += [
-        'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == row.StreamId) != 1;',
+        'var stream_id = row.Train == "Train 1" ? row.StreamIdTrain1 : row.StreamId;',
+        'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == stream_id) != 1;',
         'reject when stream_not_found;',
-        'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == row.StreamId);',
+        'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == stream_id);',
         'var type_fragment = row.Type;',
         'var type_case_not_found = REGCOUNT("STREAM_CASE", ROW.STREAM == gas_stream && CONTAINS(ROW.CASE_NAME, type_fragment)) != 1;',
         'reject when type_case_not_found;',
         'var type_case = REGONE("STREAM_CASE", ROW.STREAM == gas_stream && CONTAINS(ROW.CASE_NAME, type_fragment));',
     ]
-    lines += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, "SOR")') for g in GUARDS_TAIL]
+    lines.append('var composition_fragment = row.Is481 == 1 ? row.Type : "SOR";')
+    lines += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, composition_fragment)') for g in GUARDS_TAIL]
     lines = composition_vars(gcv, lines)
     lines.append('output IsSour : one = 1;')
     lines.append('output NumCol : one = row.NumCol;')

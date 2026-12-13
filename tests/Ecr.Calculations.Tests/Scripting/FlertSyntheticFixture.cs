@@ -187,14 +187,15 @@ internal static class FlertSyntheticFixture
     };
 
     /// <summary>
-    /// TOX_SG (день або місяць): потоки 9301 (звичайний), 9302 («481»: H2S = 100 − решта), 9303 (лише SOR-кейс — рядок EOR
-    /// відхилено), 9999 (немає — відхилено). Склад завжди з SOR-кейсу, FCID_SG — кейс типу рядка (L1).
+    /// TOX_SG (день або місяць): потоки 9301 (звичайний), 9302 («481B»: H2S = 100 − решта; у Train 1 — 9304 «481A», D-601), 9303 (лише
+    /// SOR-кейс — рядок EOR відхилено), 9999 (немає — відхилено). Склад з SOR-кейсу (L1), крім 481 — кейс свого типу (D-601);
+    /// FCID_SG — кейс типу рядка.
     /// </summary>
     private static FlertParityTests.FixtureSubject ToxSg(FlertCatalog catalog, Random random, DateOnly first, Registry registry, bool monthly)
     {
         var rows = new List<Dictionary<string, object?>>();
         var expected = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.Ordinal);
-        (string Stream, int Id)[] streams = [("S1", 9301), ("481X", 9302), ("S3", 9303), ("S9", 9999)];
+        (string Stream, int Id, int Train1Id)[] streams = [("S1", 9301, 9301), ("481X", 9302, 9304), ("S3", 9303, 9303), ("S9", 9999, 9999)];
         for (var day = 1; day <= (monthly ? 1 : 3); day++)
         {
             var date = first.AddDays(day - 1).ToDateTime(TimeOnly.MinValue);
@@ -202,7 +203,10 @@ internal static class FlertSyntheticFixture
             {
                 for (var n = 0; n < streams.Length; n++)
                 {
-                    var (stream, id) = streams[n];
+                    var (label, sourceId, train1Id) = streams[n];
+                    var id = train == "Train 1" ? train1Id : sourceId;   // D-601: колонка 481 у Train 1 — потік 481A
+                    var is481 = label == "481X";
+                    var stream = is481 && train == "Train 1" ? "481A" : label;
                     var volume = n == 0 && day == 1 ? 0m : Amount(random, 100, 90000);
                     var operTime = volume == 0 ? 0m : (monthly ? 600 : 24);
                     var join = $"{train};{mode};{stream};";
@@ -211,7 +215,7 @@ internal static class FlertSyntheticFixture
                     rows.Add(new()
                     {
                         ["EFID"] = "EX-TOX-01", ["Day"] = date, ["DayKey"] = dayKey, ["Train"] = train, ["Mode"] = mode, ["Type"] = type,
-                        ["Category"] = category, ["Stream"] = stream, ["StreamId"] = id, ["Is481"] = stream.StartsWith("481", StringComparison.Ordinal) ? 1 : 0,
+                        ["Category"] = category, ["Stream"] = stream, ["StreamId"] = sourceId, ["StreamIdTrain1"] = train1Id, ["Is481"] = is481 ? 1 : 0,
                         ["NumCol"] = n + 7, ["Volume"] = volume, ["OperTime"] = operTime, ["DataForJoin"] = join,
                     });
                     if (id == 9999 || (id == 9303 && type == "EOR"))
@@ -219,8 +223,8 @@ internal static class FlertSyntheticFixture
                         continue;
                     }
 
-                    var sor = registry.Case(id, "Unit SOR Example");
-                    var h2s = stream == "481X" ? 100 - (sor.Methane + sor.Ethane + sor.Co) : sor.H2S;
+                    var sor = registry.Case(id, is481 ? $"Unit {type} Example" : "Unit SOR Example");   // D-601: 481 — склад свого типу
+                    var h2s = is481 ? 100 - (sor.Methane + sor.Ethane + sor.Co) : sor.H2S;
                     var molar = ((sor.Methane * 16) + (sor.Ethane * 30) + (sor.Co * 28) + (h2s * 34)) / 100;
                     var density = molar / 22.4;
                     var values = Values(
@@ -718,6 +722,7 @@ internal static class FlertSyntheticFixture
                 (9301, true, [("Unit SOR Example", 30), ("Unit EOR Example", 31)]),
                 (9302, true, [("Unit SOR Example", 32), ("Unit EOR Example", 33)]),
                 (9303, true, [("Unit SOR Example", 34)]),
+                (9304, true, [("Unit SOR Example", 35), ("Unit EOR Example", 36)]),
             };
             long streamId = 10, caseId = 100, compositionId = 1000, legacyComposition = 500;
             foreach (var (legacy, onshore, list) in streams)

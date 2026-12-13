@@ -118,8 +118,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         };
 
         var flagged = await Job(db, Substitute.For<IBackgroundJobScheduler>(), new Runner(), at).ChangedMonthsAsync(
-            press, [Period(1), Period(3)], [Period(1), Period(2), Period(3)], [], new Dictionary<int, IReadOnlyList<int>>(),
-            CancellationToken.None);
+            press, [Period(1), Period(3)], [Period(1), Period(2), Period(3)], [], CancellationToken.None);
 
         Assert.Equal(withReader ? [Period(1), Period(3)] : [], flagged.Order());
     }

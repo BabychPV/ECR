@@ -30,9 +30,71 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class SourceImpactCascadeParityTests
 {
     /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план §1.2): оцінка каже те саме, що зробить задача. Січень споживача закритий
+    /// для вводу й НЕ затверджений. Поза вікном проєкту (проєкт-чернетка вікна не має) каскад його пропускає — <c>closed</c>;
+    /// у вікні (проєкт активний, вікно ще не закінчилось) — перерахує, без причини пропуску. GET (з планом) і шлях
+    /// транзакції (без плану) сходяться в обох станах; затверджений лютий і в вікні лишається <c>approved</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ ДОКАЗ (локально): у <c>SourceImpactAssessor.RecalculableAsync</c> повертати <c>false</c> для закритого періоду —
+    /// січень у вікні «не буде перераховано» (а задача його рахує), червоний.
+    /// </remarks>
+    [Fact]
+    public async Task Закритий_для_вводу_місяць_у_вікні_проєкту_перерахується_а_поза_вікном_пропускається()
+    {
+        var (source, consumer, sheetDefId, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: true, approveFebruary: true, DocumentSourceState.ApprovedOnly);
+        await new SourceDependencyWorld(Sql).CloseAsync(consumer, 1);
+
+        var outside = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: true);
+        var outsideJanuary = Assert.Single(outside.Consumers, c => c.PeriodKey == SourceDependencyWorld.Period(1));
+        Assert.False(outsideJanuary.WillRecalculate);
+        Assert.Equal(SourceImpactReasons.SkipClosed, outsideJanuary.SkipReason);
+
+        // Проєкт документа — з бази (стенд міг перенести документ у спільний проєкт).
+        int projectId;
+        await using (var db = Sql.CreateContext())
+        {
+            projectId = await db.Documents.Where(d => d.Id == consumer.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        }
+
+        try
+        {
+            await using (var db = Sql.CreateContext())
+            {
+                var project = await db.Projects.SingleAsync(p => p.Id == projectId);
+                project.Activate(Now.AddDays(-1));
+                await db.SaveChangesAsync();
+            }
+
+            var get = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: true);
+            var check = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: false);
+
+            foreach (var (impact, path) in new[] { (get, "GET"), (check, "transaction") })
+            {
+                var january = Assert.Single(impact.Consumers, c => c.PeriodKey == SourceDependencyWorld.Period(1));
+                Assert.True(january.WillRecalculate, $"{path}: skipReason={january.SkipReason}");
+                Assert.Null(january.SkipReason);
+            }
+
+            Assert.Equal([SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3)], Recalculated(get, consumer));
+            var february = Assert.Single(get.Consumers, c => c.PeriodKey == SourceDependencyWorld.Period(2));
+            Assert.Equal(SourceImpactReasons.SkipApproved, february.SkipReason);
+            Assert.Equal(get.Hash, check.Hash);
+        }
+        finally
+        {
+            await using var db = Sql.CreateContext();
+            await db.Projects.Where(p => p.Id == projectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Draft));
+        }
+    }
+
+    /// <summary>
     /// Затвердження річного джерела (увесь рік): затверджений ЗАКРИТИЙ січень споживача каскад не чіпає, але він застаріє —
     /// у переліку з <c>closed</c> і лічиться в політиці; лютий затверджений (<c>approved</c>), березень перерахується. Шлях
     /// транзакції (без плану) дає ТОЙ САМИЙ відбиток і ту саму політику, що й GET.
+    /// ✎ recalc-window: проєкт стенда — чернетка, вікна проєкту не має, тож закритий період — <c>closed</c> (поза вікном).
     /// </summary>
     [Fact]
     public async Task Закритий_затверджений_місяць_і_затверджений_читач_у_політиці_відбиток_GET_дорівнює_транзакції()

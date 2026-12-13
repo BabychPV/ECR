@@ -81,7 +81,8 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         var assessor = new SourceImpactAssessor(
             db, graph,
             new RecalculationJob(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now)),
-            new CalculationTrigger(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db)));
+            new CalculationTrigger(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db)),
+            periodStore: new PeriodStore(db, new TestClock(Now)));
         connection.StatisticsEnabled = true;
         connection.ResetStatistics();
         var watch = Stopwatch.StartNew();

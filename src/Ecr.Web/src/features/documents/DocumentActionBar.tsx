@@ -71,6 +71,8 @@ interface DocumentActionBarProps {
   readonly staleReminderHost?: RefObject<StaleReminderState>;
   /** ✎ UAT-recalc-ux: поданий аркуш перераховано після подання — позначка в банері для погоджувача. */
   readonly recalculatedAfterSubmission?: boolean;
+  /** ✎ recalc-window: чернетку перераховано в місяці, закритому для вводу, — позначка біля банера й довідка в чипі розрахунку. */
+  readonly recalculatedAfterInputClosed?: boolean;
   /** Приймальна 08.11 (i1): дія банера закритого періоду — «Reopen … for this document…». */
   readonly periodAction?: JSX.Element | null;
   /** ✎ LAND-YEAR L7a: документ «рік» — банер замка називає «Year YYYY» замість місяця-якоря. */
@@ -111,6 +113,7 @@ export function DocumentActionBar({
   canExport,
   calculationsStale = false,
   recalculatedAfterSubmission = false,
+  recalculatedAfterInputClosed = false,
   validate,
   documentItems,
   status,
@@ -448,6 +451,7 @@ export function DocumentActionBar({
             monthTarget={factTarget}
             canDecide={actions.approve !== null || actions.reject !== null}
             recalculatedAfterSubmission={recalculatedAfterSubmission}
+            recalculatedAfterInputClosed={recalculatedAfterInputClosed}
             periodAction={periodAction}
             yearLayout={yearLayout}
           />
@@ -460,6 +464,7 @@ export function DocumentActionBar({
               card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
               issues={calcIssues}
               issuesPending={calcIssuesPending}
+              recalculatedAfterInputClosed={recalculatedAfterInputClosed}
               label={t('document.facts.lastCalculation')}
               local={{
                 running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
@@ -521,6 +526,7 @@ export function DocumentActionBar({
         monthTarget={yearLayout ? actions.monthBanner : undefined}
         canDecide={actions.approve !== null || actions.reject !== null}
         recalculatedAfterSubmission={recalculatedAfterSubmission}
+        recalculatedAfterInputClosed={recalculatedAfterInputClosed}
         periodAction={periodAction}
         yearLayout={yearLayout}
       />

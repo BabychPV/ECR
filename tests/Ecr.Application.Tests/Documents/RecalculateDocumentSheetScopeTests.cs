@@ -142,27 +142,33 @@ public sealed class RecalculateDocumentSheetScopeTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "ФВ-9.7")]
-    public async Task Перерахунок_усього_документа_у_закритому_періоді_відхиляється_як_раніше()
+    public async Task Перерахунок_усього_документа_у_закритому_періоді_поза_вікном_відхиляється()
     {
-        var fixture = Arrange(submittedSheet: 3, hiddenSheet: null, periodState: PeriodState.Closed);
+        // ✎ recalc-window (рішення людини 12.12, план §1.2): відмова закритому періоду — лише ПОЗА вікном проєкту.
+        var fixture = Arrange(submittedSheet: 3, hiddenSheet: null, periodState: PeriodState.Closed, windowEnded: true);
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
 
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "ФВ-9.7")]
-    public async Task Область_у_закритому_періоді_відхиляється_навіть_без_поданих_аркушів()
+    public async Task Область_у_закритому_періоді_поза_вікном_відхиляється_навіть_без_поданих_аркушів()
     {
-        var fixture = Arrange(submittedSheet: null, hiddenSheet: null, periodState: PeriodState.Closed);
+        // ✎ recalc-window (рішення людини 12.12, план §1.2): відмова закритому періоду — лише ПОЗА вікном проєкту.
+        var fixture = Arrange(submittedSheet: null, hiddenSheet: null, periodState: PeriodState.Closed, windowEnded: true);
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: 1, CancellationToken.None));
 
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
+
+        // У вікні та сама область рахується (поданий сусід не заважає області чернетки).
+        var inWindow = Arrange(submittedSheet: null, hiddenSheet: null, periodState: PeriodState.Closed);
+        Assert.Equal("job-1", await inWindow.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: 1, CancellationToken.None));
     }
 
     [Fact]
@@ -317,7 +323,10 @@ public sealed class RecalculateDocumentSheetScopeTests
         Assert.Equal("job-1", await control.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId, CancellationToken.None));
     }
 
-    /// <summary>✎ AC-45: адміністратор рахує закритий період без перевідкриття — подія й названий період у задачі; архів і решта — ні.</summary>
+    /// <summary>
+    /// ✎ AC-45: адміністратор рахує закритий період без перевідкриття — подія й названий період у задачі; архів і решта — ні.
+    /// ✎ recalc-window (рішення людини 12.12): обхід потрібен лише ПОЗА вікном проєкту (у вікні закритий місяць рахує кожен).
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -326,18 +335,18 @@ public sealed class RecalculateDocumentSheetScopeTests
     public async Task Закритий_період_рахує_лише_адміністратор_з_подією(bool mayRecalculate)
     {
         var audit = Substitute.For<IAuditWriter>();
-        var plain = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, audit: audit);
+        var plain = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, audit: audit, windowEnded: true);
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => plain.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", refused.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", refused.Details?["messageKey"]);
         await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
 
         // Без рекордера (обхід без сліду) — відмова й адміністратору.
-        var silent = Arrange(null, null, PeriodState.Closed, administrator: true);
+        var silent = Arrange(null, null, PeriodState.Closed, administrator: true, windowEnded: true);
         await Assert.ThrowsAsync<BusinessRuleException>(
             () => silent.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
 
-        var admin = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, administrator: true, audit: audit);
+        var admin = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, administrator: true, audit: audit, windowEnded: true);
         Assert.Equal("job-1", await admin.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
         await audit.Received(1).WriteSecurityEventAsync(
             Arg.Is<SecurityEventRecord>(e => e.EventType == AdminBypassRecorder.EventType && e.DetailsJson!.Contains("ClosedPeriod")),
@@ -354,7 +363,13 @@ public sealed class RecalculateDocumentSheetScopeTests
         await open.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None);
         await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
 
-        var archived = Arrange(null, null, PeriodState.Closed, projectArchived: true, administrator: true, audit: audit);
+        var archived = Arrange(null, null, PeriodState.Closed, projectArchived: true, administrator: true, audit: audit, windowEnded: true);
+
+        // У вікні проєкту закритий період адміністратор рахує як усі — без обходу й без події.
+        audit.ClearReceivedCalls();
+        var inWindow = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, administrator: true, audit: audit);
+        Assert.Equal("job-1", await inWindow.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
+        await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
         refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => archived.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
         Assert.Equal("err.ECR-CALC-4221.projectArchived", refused.Details?["messageKey"]);
@@ -365,7 +380,7 @@ public sealed class RecalculateDocumentSheetScopeTests
         bool approved = false, long? copyOfSheet3 = null, bool copyApproved = false,
         ITemplateLayoutRegistry? layouts = null, Action<IPeriodStore>? configurePeriods = null,
         IProjectVersionTimeline? timeline = null, bool projectArchived = false, bool mayRecalculate = false,
-        bool administrator = false, IAuditWriter? audit = null, bool anchorEditor = false)
+        bool administrator = false, IAuditWriter? audit = null, bool windowEnded = false)
     {
         var builder = new AccessBuilder { UserId = 9 }
             .Permission(RecalculateDocumentHandler.Permission)
@@ -407,6 +422,10 @@ public sealed class RecalculateDocumentSheetScopeTests
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodStateAsync(Document, Period, Arg.Any<CancellationToken>()).Returns((PeriodState?)periodState);
         periods.IsDocumentProjectArchivedOrArchivingAsync(Document, Arg.Any<CancellationToken>()).Returns(projectArchived);
+        periods.FindRecalculationWindowAsync(Document, Arg.Any<CancellationToken>())
+            .Returns(windowEnded
+                ? Ecr.Application.Calculations.RecalculationWindowState.Ended
+                : Ecr.Application.Calculations.RecalculationWindowState.Open);
         configurePeriods?.Invoke(periods);
 
         var states = new List<ApprovalState>();
@@ -460,110 +479,66 @@ public sealed class RecalculateDocumentSheetScopeTests
                 Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns("job-1");
 
-        // ✎ P-1204-ISSUES-ONE-SOURCE (квіз 04.12): чи може користувач правити аркуш закритого якоря (рішення EditRules, як PATCH).
-        var rows = Substitute.For<IRowStore>();
-        rows.GetTableInstancesAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(new List<TableInstanceRef> { new(500, Document, 70, 7, Period) });
-        var cell = new CellAddress(new PeriodKey(Period), 1, 1);
-        access.CanEditSlicesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>
-            {
-                [500] = new Dictionary<CellAddress, EditDecision>
-                {
-                    [cell] = anchorEditor ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant),
-                },
-            });
-        var anchors = new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, rows: rows, metadata: Substitute.For<IMetadataCache>());
-
         return new Fixture(
             new RecalculateDocumentHandler(jobs, access, user, documents, periods, workflow, copies, layouts, timeline,
                 bypass: audit is null
                     ? null
-                    : new AdminBypassRecorder(journal, audit, new TestClock(DateTime.UnixEpoch), user),
-                anchorRule: anchors), jobs, workflow);
+                    : new AdminBypassRecorder(journal, audit, new TestClock(DateTime.UnixEpoch), user)), jobs, workflow);
     }
 
     /// <summary>
-    /// ✎ LAND-YEAR B24 (D-NEW-3): закритий ЯКІР (найменший ключ календаря року, тут 202610) річної розкладки у
-    /// відкритому році — кнопка «Перерахувати» ставить задачу (вона пише не-місячне під агрегатом), а не 4221.
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1 і 5): місяць, ЗАКРИТИЙ для вводу, у відкритому
+    /// вікні проєкту — «Перерахувати» ставить звичайну задачу (без <c>AdminClosedPeriods</c>, без права правки аркуша й
+    /// без винятку «якір річної розкладки»): і для річної розкладки, і для <c>PerMonthCopies</c>, якір чи ні.
     /// </summary>
-    /// <remarks>⛔ Мутація: <c>ClosedYearAnchorWritesAsync</c> → <c>false</c> — 4221 periodClosed, тест червоніє.</remarks>
-    [Fact]
+    /// <remarks>
+    /// Замінює тести правила B24 (<c>ClosedYearAnchorRule</c>, прибране рішенням людини 12.12):
+    /// <c>B24_закритий_якір_річної_розкладки_у_відкритому_році_ставиться_в_чергу</c>,
+    /// <c>Quiz1204_читач_без_права_правки_закритий_якір_не_перераховує</c>, <c>B24_контроль_PerMonthCopies_закритий_місяць_відмовляє</c>,
+    /// <c>B24_контроль_закритий_увесь_рік_відмовляє</c>, <c>B24_контроль_закритий_не_якір_відмовляє</c>.
+    /// ⛔ Мутація: у <c>RecalculationWritePolicy.Check</c> відмовляти за самим <c>Closed</c> — 4221, тест червоніє.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, PeriodState.Open, false)]
+    [InlineData(false, PeriodState.Open, false)]
+    [InlineData(true, PeriodState.Closed, false)]
+    [InlineData(true, PeriodState.Open, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_закритий_якір_річної_розкладки_у_відкритому_році_ставиться_в_чергу()
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Закритий_для_вводу_місяць_у_вікні_проєкту_ставиться_в_чергу(bool yearLayout, PeriodState rest, bool earlier)
     {
-        var fixture = ArrangeYear(yearLayout: true, PeriodState.Closed, PeriodState.Open, PeriodState.Open);
+        var fixture = ArrangeYear(yearLayout, PeriodState.Closed, rest, rest, earlier: earlier);
 
         var jobId = await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
 
         Assert.Equal("job-1", jobId);
-
-        // ✎ P-1204-ISSUES-ONE-SOURCE: редактор аркуша — місяць рахується ЦІЛИМ (методології теж).
-        await fixture.Jobs.Received(1).EnqueueCoalescedAsync<IRecalculationJob>(
-            Arg.Any<string>(), Arg.Is<object?>(p => System.Text.Json.JsonSerializer.Serialize(p, (System.Text.Json.JsonSerializerOptions?)null).Contains($"\"AdminClosedPeriods\":[{Period}]", StringComparison.Ordinal)),
-            Arg.Any<CancellationToken>(), Arg.Any<int?>());
+        var payload = fixture.Jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name is nameof(IBackgroundJobScheduler.EnqueueExclusiveAsync)
+                or nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .GetArguments()[1]!;
+        Assert.Null(payload.GetType().GetProperty("AdminClosedPeriods")!.GetValue(payload));
     }
 
     /// <summary>
-    /// ✎ P-1204-ISSUES-ONE-SOURCE (квіз людини 04.12): закритий якір відкритого року — читач БЕЗ права правки аркуша: відмова закритим
-    /// періодом, нічого не ставиться.
+    /// ✎ recalc-window: той самий закритий місяць ПОЗА вікном проєкту — відмова <c>windowClosed</c>, нічого не ставиться
+    /// (і для річної розкладки: винятку якоря немає).
     /// </summary>
-    /// <remarks>Мутація (локально): прибрати перевірку <c>EditorMayRecalculateAsync</c> у обробнику — червоний.</remarks>
-    [Fact]
+    /// <remarks>⛔ Мутація: <c>Check</c> завжди <c>None</c> для вікна — задача ставиться, тест червоніє.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
-    public async Task Quiz1204_читач_без_права_правки_закритий_якір_не_перераховує()
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Закритий_місяць_поза_вікном_проєкту_відмовляє(bool yearLayout)
     {
-        var fixture = ArrangeYear(yearLayout: true, PeriodState.Closed, PeriodState.Open, PeriodState.Open, anchorEditor: false);
+        var fixture = ArrangeYear(yearLayout, PeriodState.Closed, PeriodState.Open, PeriodState.Open, windowEnded: true);
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
 
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        Assert.Equal("err.ECR-CALC-4221.windowClosed", error.Details?["messageKey"]);
         await fixture.Jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IRecalculationJob>(default!, default, default, default);
-    }
-
-    /// <summary>Контроль: версія <c>PerMonthCopies</c> — закритий місяць відмовляє, як доти.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_контроль_PerMonthCopies_закритий_місяць_відмовляє()
-    {
-        var fixture = ArrangeYear(yearLayout: false, PeriodState.Closed, PeriodState.Open, PeriodState.Open);
-
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
-
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
-    }
-
-    /// <summary>Контроль: річна розкладка, але закритий увесь рік — відмова, як доти.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_контроль_закритий_увесь_рік_відмовляє()
-    {
-        var fixture = ArrangeYear(yearLayout: true, PeriodState.Closed, PeriodState.Closed, PeriodState.Closed);
-
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
-
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
-    }
-
-    /// <summary>Контроль: закритий місяць, що НЕ якір року (є раніший 202609), — відмова, як доти.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "D-474")]
-    public async Task B24_контроль_закритий_не_якір_відмовляє()
-    {
-        var fixture = ArrangeYear(yearLayout: true, PeriodState.Closed, PeriodState.Open, PeriodState.Open, earlier: true);
-
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
-
-        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        await fixture.Jobs.DidNotReceiveWithAnyArgs().EnqueueExclusiveAsync<IRecalculationJob>(default!, default, default, default);
     }
 
     /// <summary>
@@ -713,8 +688,9 @@ public sealed class RecalculateDocumentSheetScopeTests
     }
 
     /// <summary>
-    /// ✎ P-1201-LIMITS: «Перерахувати» на рік закритих місяців не рахує, тож автоперерахунок правки адміністратора в закритому
-    /// місяці, що чекає, НЕ знімається; відкриті — як доти.
+    /// ✎ P-1201-LIMITS: «Перерахувати» на рік закритих місяців ПОЗА вікном проєкту не рахує, тож автоперерахунок правки
+    /// адміністратора в закритому місяці, що чекає, НЕ знімається; відкриті — як доти. ✎ recalc-window (рішення людини 12.12):
+    /// у вікні закритий місяць прогін року рахує — його автоперерахунок покрито й знімається (12 цілей).
     /// </summary>
     /// <remarks>Мутація (локально): прибрати пропуск <c>Closed</c> у <c>RecalculateDocumentHandler</c> — червоний (12).</remarks>
     [Fact]
@@ -722,17 +698,27 @@ public sealed class RecalculateDocumentSheetScopeTests
     [Trait("Requirement", "P-1201-LIMITS")]
     public async Task Натискання_на_рік_не_знімає_автоперерахунку_закритого_місяця()
     {
-        var fixture = ArrangeYear(yearLayout: true, PeriodState.Open, PeriodState.Open, PeriodState.Open, closedMonth: 202608);
+        var fixture = ArrangeYear(
+            yearLayout: true, PeriodState.Open, PeriodState.Open, PeriodState.Open, closedMonth: 202608, windowEnded: true);
 
         await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
 
-        var targets = fixture.Jobs.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.CancelQueuedAsync))
-            .Select(c => (string)c.GetArguments()[0]!)
-            .ToList();
+        var targets = Cancelled(fixture);
         Assert.Equal(11, targets.Count);
         Assert.DoesNotContain(
             Ecr.Application.Calculations.CalculationTrigger.AutoTargetOf(Document, new PeriodKey(202608)), targets);
+
+        var inWindow = ArrangeYear(yearLayout: true, PeriodState.Open, PeriodState.Open, PeriodState.Open, closedMonth: 202608);
+        await inWindow.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
+        targets = Cancelled(inWindow);
+        Assert.Equal(12, targets.Count);
+        Assert.Contains(
+            Ecr.Application.Calculations.CalculationTrigger.AutoTargetOf(Document, new PeriodKey(202608)), targets);
+
+        static List<string> Cancelled(Fixture f)
+            => [.. f.Jobs.ReceivedCalls()
+                .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.CancelQueuedAsync))
+                .Select(c => (string)c.GetArguments()[0]!)];
     }
 
     /// <summary>
@@ -741,7 +727,7 @@ public sealed class RecalculateDocumentSheetScopeTests
     /// </summary>
     private static Fixture ArrangeYear(
         bool yearLayout, PeriodState anchor, PeriodState november, PeriodState december, bool earlier = false,
-        bool mayRecalculate = false, int? closedMonth = null, bool anchorEditor = true)
+        bool mayRecalculate = false, int? closedMonth = null, bool windowEnded = false)
     {
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
@@ -752,7 +738,7 @@ public sealed class RecalculateDocumentSheetScopeTests
 
         return Arrange(
             submittedSheet: null, hiddenSheet: null, periodState: anchor, layouts: layouts, timeline: timeline,
-            mayRecalculate: mayRecalculate, anchorEditor: anchorEditor,
+            mayRecalculate: mayRecalculate, windowEnded: windowEnded,
             configurePeriods: periods =>
             {
                 var calendar = new List<PeriodStateRef>();

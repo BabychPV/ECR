@@ -250,7 +250,7 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="submittedYearWritten">
     /// ✎ B79: річна розкладка — ПОДАНІ місяці року (ключ періоду × аркуш), коли прогін записав НЕ-МІСЯЧНУ комірку аркуша
-    /// (вона живе в якорі, а пишеться за агрегатом року, B24/B60): число, яке бачить погоджувач кожного поданого місяця,
+    /// (вона живе в якорі, а пишеться за агрегатом року, B60): число, яке бачить погоджувач кожного поданого місяця,
     /// змінилось — позначка йому, а не лише періоду прогону; <c>null</c> — не збирати.
     /// </param>
     public async Task<int> RecalculateAsync(
@@ -293,11 +293,6 @@ public sealed class RecalculationService(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="changedColumns">Куди скласти колонки, змінені цим прогоном (для наступного fan-out).</param>
     /// <param name="shared">L2: спільні читання проходу; <c>null</c> — читати напряму.</param>
-    /// <param name="annualPeriods">
-    /// ✎ LAND-YEAR B58: період-читач — ЗАКРИТИЙ якір річної розкладки у відкритому році (вирішує
-    /// <c>CrossPeriodFanOut.ClosedAnchorYearAsync</c>): прогін пише лише не-місячні цілі під агрегатом року, як прогін B24
-    /// (<see cref="RecalculateAllAsync"/>). Значення — ключі місяців року; <c>null</c> — звичайний читач.
-    /// </param>
     /// <param name="submittedWritten">
     /// ✎ B79 (правило людини 07.11): період-читач пише й ПОДАНІ аркуші, затверджені — ніколи; сюди — подані аркуші, у які
     /// прогін записав (для позначки «перераховано після подання»); <c>null</c> — не збирати.
@@ -315,7 +310,6 @@ public sealed class RecalculationService(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<CrossPeriodSource> sources, CancellationToken ct,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
         RecalculationSharedLoad? shared = null,
-        IReadOnlyList<int>? annualPeriods = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null)
     {
@@ -335,7 +329,7 @@ public sealed class RecalculationService(
         {
             written += await RunAsync(
                     representative, dirty: null, ct, sheetDefId: null, heldSheet: null, instances,
-                    changedColumns, sources, shared: shared, writeSubmitted: true, annualPeriods: annualPeriods,
+                    changedColumns, sources, shared: shared, writeSubmitted: true,
                     submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
                 .ConfigureAwait(false);
         }
@@ -398,14 +392,6 @@ public sealed class RecalculationService(
     /// навпаки, рахуються ОДРАЗУ — цей прогін уже фоновий, і відкласти
     /// означало б не порахувати ніколи.
     /// </remarks>
-    /// <param name="annualPeriods">
-    /// ✎ LAND-YEAR B24 (D-NEW-3): прогін ЯКОРЯ року річної розкладки, чий місяць закритий, а рік — ні
-    /// (<see cref="Security.AnnualPeriodRule.AnchorWritesAnnualTargets"/>; вирішує <c>RecalculationJob</c>). Значення — ключі
-    /// всіх місяців календаря року: прогін пише лише НЕ-МІСЯЧНІ колонки маршрутизованих таблиць (власник — якір), а стан
-    /// аркуша для запису — агрегат за цими місяцями (<see cref="Security.AnnualPeriodRule.AggregateStatus"/>). Місячні
-    /// цілі (<c>C_M01</c>), таблиці поза маршрутизацією, копії аркушів і Rollup/Check закритого місяця не пишуться.
-    /// <c>null</c> — звичайний прогін періоду.
-    /// </param>
     /// <param name="submittedWritten">
     /// ✎ B79: куди скласти ПОДАНІ аркуші (аркуш × копія), у які прогін справді записав хоч одну комірку (незмінене
     /// значення не пишеться, <see cref="Evaluate"/>); <c>null</c> — не збирати. З цього набору викликач ставить позначку
@@ -416,13 +402,12 @@ public sealed class RecalculationService(
     public Task<int> RecalculateAllAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct, int? sheetDefId = null,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null, bool writeSubmitted = false,
-        IReadOnlyList<int>? annualPeriods = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
         bool writeApproved = false)
         => RecalculateDocumentAsync(
             documentId, periodKey, sheetDefId, heldSheet: null, ScopeFilter.All, ct, changedColumns, writeSubmitted,
-            annualPeriods: annualPeriods, submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten,
+            submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten,
             writeApproved: writeApproved);
 
     /// <inheritdoc />
@@ -457,7 +442,6 @@ public sealed class RecalculationService(
         ScopeFilter scopes, CancellationToken ct,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null, bool writeSubmitted = false,
         List<FormulaErrorCell>? errorSink = null,
-        IReadOnlyList<int>? annualPeriods = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
         bool writeApproved = false)
@@ -481,7 +465,6 @@ public sealed class RecalculationService(
             written += await RunAsync(
                     representative, dirty: null, ct, sheetDefId, heldSheet, instances, changedColumns, writeSubmitted: writeSubmitted,
                     errorSink: errorSink,
-                    annualPeriods: annualPeriods,
                     submittedWritten: submittedWritten,
                     submittedYearWritten: submittedYearWritten,
                     writeApproved: writeApproved)
@@ -522,14 +505,13 @@ public sealed class RecalculationService(
     /// <param name="shared">L2: спільні читання проходу (екземпляри, залежності); <c>null</c> — читати напряму.</param>
     /// <param name="writeSubmitted">✎ UAT-recalc-ux: писати й ПОДАНІ аркуші (✎ B79: кожен прогін <c>RecalculationJob</c> і каскад); затверджені — ніколи.</param>
     /// <param name="errorSink">✎ C-1: куди скласти комірки аркуша (<paramref name="sheetDefId"/>) з помилкою формули; <c>null</c> — не збирати.</param>
-    /// <param name="annualPeriods">✎ LAND-YEAR B24: прогін закритого якоря під агрегатом року (див. <see cref="RecalculateAllAsync"/>).</param>
     /// <param name="submittedWritten">
     /// ✎ B79: куди скласти ПОДАНІ аркуші (аркуш × копія), у які прогін записав завдяки <paramref name="writeSubmitted"/>
     /// (не правка погоджувача); <c>null</c> — не збирати. Наповнюється після коміту транзакції запису.
     /// </param>
     /// <param name="submittedYearWritten">
     /// ✎ B79: річна розкладка — подані місяці року (ключ періоду × аркуш), коли прогін записав НЕ-МІСЯЧНУ комірку аркуша
-    /// за агрегатом року (відкритий якір B60 або закритий B24); <c>null</c> — не збирати. Після коміту.
+    /// за агрегатом року (якір річної розкладки, B60); <c>null</c> — не збирати. Після коміту.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
     private async Task<int> RunAsync(
@@ -541,17 +523,10 @@ public sealed class RecalculationService(
         HashSet<(int TableDefId, int ColumnDefId)>? inputColumns = null,
         RecalculationSharedLoad? shared = null, bool writeSubmitted = false,
         List<FormulaErrorCell>? errorSink = null,
-        IReadOnlyList<int>? annualPeriods = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
         bool writeApproved = false)
     {
-        // ✎ LAND-YEAR B24: копії аркушів Q-17 не маршрутизуються — у закритому місяці їм писати нічого.
-        if (annualPeriods is not null && instance.SheetCopyId is not null)
-        {
-            return 0;
-        }
-
         var periodKey = new PeriodKey(instance.PeriodKey);
 
         // Q-17.4: власники введених комірок читаються один раз на ЦЮ задачу (≤ 13 партицій), а не на кожен період
@@ -685,17 +660,10 @@ public sealed class RecalculationService(
             : await ForeignColumnsByTableAsync(instance.DocumentId, instances, tables, periodKey, ct)
                 .ConfigureAwait(false);
 
-        // ✎ LAND-YEAR B24: закритий якір пише лише не-місячні колонки маршрутизованих таблиць — решта (місячні C_M01,
-        // таблиці поза маршрутизацією) «чужі» для цього прогону тим самим механізмом, що й колонки інших власників (L1).
-        if (annualPeriods is not null)
-        {
-            ownedElsewhere = AnnualOnlyBlocked(ownedElsewhere, instances, tables);
-        }
-
         // ✎ LAND-YEAR B60: прогін ВІДКРИТОГО якоря річної розкладки — не-місячні цілі пишуться під АГРЕГАТНИМ станом
         // аркуша за місяцями року (як PATCH не-місячної колонки), а місячні C_M01 — під станом аркуша самого січня.
         // Роутер і календар уже в кеші scope (ForeignColumnsByTableAsync вище) — нових запитів тут немає.
-        var openAnchorYear = annualPeriods is null && copyScope is null && ownedElsewhere is not null
+        var openAnchorYear = copyScope is null && ownedElsewhere is not null
             ? await OpenAnchorYearAsync(instance, periodKey, ct).ConfigureAwait(false)
             : null;
 
@@ -758,8 +726,7 @@ public sealed class RecalculationService(
 
         // D-230: версія з активним Rollup/Check не виходить тут, навіть коли формул немає: джерело Rollup
         // могло змінитися без жодної залежної формули. Прапор — з наявного знімка (0 нових запитів).
-        // ✎ LAND-YEAR B24: Rollup/Check закритого якоря не рахуються (їхні цілі — не лише не-місячні колонки).
-        var relationsActive = relationRecalculator is not null && snapshot.HasActiveRollupOrCheck && annualPeriods is null;
+        var relationsActive = relationRecalculator is not null && snapshot.HasActiveRollupOrCheck;
 
         if (targets.Count == 0 && !relationsActive)
         {
@@ -1197,18 +1164,6 @@ public sealed class RecalculationService(
                 fullRun: dirty is null && crossPeriodSources is null,
                 targetFormulas: targets.ToHashSet(), liveFormulas: formulas.Keys.ToHashSet(), now: clock.UtcNow);
 
-        // ✎ LAND-YEAR B24 × C-1b(2): прогін закритого якоря не відвідує заблоковані комірки (місячні C_M01, таблиці поза
-        // маршрутизацією, колонки інших власників) — їхні збережені помилки формул не «застарілі», а належать закритому
-        // місяцю (чи іншому власнику), тож повний прогін їх не знімає.
-        if (annualPeriods is not null && ownedElsewhere is not null && formulaErrors is not null)
-        {
-            bool Skipped(FormulaErrorRow row)
-                => ownedElsewhere.TryGetValue(row.TableDefId, out var skipped) && skipped.Contains(row.ColumnDefId);
-
-            errorDelta.Deletes.RemoveAll(Skipped);
-            errorDelta.Events.RemoveAll(e => e.Resolved && Skipped(e.Row));
-        }
-
         if (written == 0 && errorDelta.IsEmpty)
         {
             return 0;
@@ -1227,13 +1182,9 @@ public sealed class RecalculationService(
                 .FindPeriodStateAsync(instance.DocumentId, periodKey.Value, ct)
                 .ConfigureAwait(false);
         // WW-03 (рішення людини 13.10, п. 6): похідна зміна від правки ІНШОГО місяця — не «пізня».
-        // ✎ LAND-YEAR B60: прогін закритого якоря пише лише не-місячне — «пізня» за річним правилом (агрегат місяців,
-        // AnnualPeriodRule.IsLate, як PATCH не-місячної колонки), а не за станом самого якоря (Closed → ніколи).
-        var isLateEdit = crossPeriodSources is null
-                         && (annualPeriods is { Count: > 0 }
-                             ? Security.AnnualPeriodRule.IsLate(
-                                 await YearStatesAsync(instance.DocumentId, annualPeriods, ct).ConfigureAwait(false))
-                             : periodState == Domain.Enums.PeriodState.Grace);
+        // ✎ recalc-window (рішення людини 12.12–13.12): число, перераховане в місяці, закритому для вводу (у вікні проєкту),
+        // «пізнім» НЕ є — обчислене значення не правка людини; слід зміни — запис «перераховано після закриття вводу».
+        var isLateEdit = crossPeriodSources is null && periodState == Domain.Enums.PeriodState.Grace;
 
         // ✎ B104: прогін ВІДКРИТОГО якоря в Grace пише не-місячні цілі року — вони «пізні» за річним правилом
         // (AnnualPeriodRule.IsLate: є Grace і немає Open), як PATCH не-місячної колонки; місячні цілі (C_M01, таблиці
@@ -1351,7 +1302,6 @@ public sealed class RecalculationService(
             var writable = await EnterSheetsAsync(
                     instance.DocumentId, periodKey, sheetOfInstance.Values, heldSheet, token, approverEditSheets, writeSubmitted,
                     writeApproved,
-                    annualPeriods,
                     annualWritable is null ? null : (openAnchorYear!, annualSheets!, annualWritable),
                     submittedSheets,
                     submittedMonths)
@@ -1422,11 +1372,6 @@ public sealed class RecalculationService(
                     submittedNow!.Add(sheetKey);
                 }
 
-                // ✎ B79: прогін закритого якоря (B24) пише лише не-місячні цілі під агрегатом року — подані місяці року.
-                if (annualPeriods is not null)
-                {
-                    NoteAnnualWrite(sheetKey);
-                }
             }
 
             applied = batch.Sum(item => item.Records.Count);
@@ -1782,12 +1727,6 @@ public sealed class RecalculationService(
     /// перераховує аркуш саме, <c>ApprovalSnapshotRefresh</c>); інші подані аркуші — так само пропускаються.
     /// </param>
     /// <param name="writeSubmitted">✎ UAT-recalc-ux: писати й ПОДАНІ аркуші (✎ B79: кожен прогін <c>RecalculationJob</c> і каскад); затверджені — ніколи.</param>
-    /// <param name="annualPeriods">
-    /// ✎ LAND-YEAR B24: місяці року — прогін закритого якоря пише не-місячне, тож стан аркуша — АГРЕГАТ за місяцями
-    /// (<see cref="Security.AnnualPeriodRule.AggregateStatus"/>, те саме правило, що в <c>PatchCellsHandler</c> для
-    /// не-місячних колонок), під спільними блокуваннями ВСІХ місяців аркуша за зростанням ключа (як у PATCH);
-    /// <c>null</c> — стан аркуша періоду прогону, як доти.
-    /// </param>
     /// <param name="openAnchor">
     /// ✎ LAND-YEAR B60: прогін ВІДКРИТОГО якоря річної розкладки — місяці року, аркуші з не-місячними цілями і куди
     /// скласти ті з них, що пишуться за АГРЕГАТОМ (<see cref="Security.AnnualPeriodRule.AggregateStatus"/>, як PATCH);
@@ -1795,11 +1734,10 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="submittedByFlag">
     /// ✎ B79: куди скласти ПОДАНІ аркуші, які прогін пише саме через <paramref name="writeSubmitted"/> (не правка
-    /// погоджувача); <c>null</c> — не збирати. Аркуш під АГРЕГАТОМ року (<paramref name="annualPeriods"/>) сюди не
-    /// потрапляє: його подані місяці — у <paramref name="submittedMonths"/>.
+    /// погоджувача); <c>null</c> — не збирати. Подані місяці аркуша річної розкладки — у <paramref name="submittedMonths"/>.
     /// </param>
     /// <param name="submittedMonths">
-    /// ✎ B79: аркуш річної розкладки (гілки <paramref name="annualPeriods"/> і <paramref name="openAnchor"/>) → місяці
+    /// ✎ B79: аркуш річної розкладки (гілка <paramref name="openAnchor"/>) → місяці
     /// року, де він ПОДАНИЙ (прочитано під блокуваннями цього ж входу; правка погоджувача D-442 — без місяців);
     /// <c>null</c> — не збирати.
     /// </param>
@@ -1808,7 +1746,6 @@ public sealed class RecalculationService(
         long documentId, PeriodKey periodKey, IEnumerable<(int SheetDefId, long? CopyId)> sheets,
         (int SheetDefId, long? CopyId)? heldSheet, CancellationToken ct,
         IReadOnlySet<int>? approverEditSheets = null, bool writeSubmitted = false, bool writeApproved = false,
-        IReadOnlyList<int>? annualPeriods = null,
         (IReadOnlyList<int> Months, IReadOnlySet<(int SheetDefId, long? CopyId)> Sheets,
             HashSet<(int SheetDefId, long? CopyId)> Writable)? openAnchor = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedByFlag = null,
@@ -1861,26 +1798,7 @@ public sealed class RecalculationService(
 
             Domain.Enums.DocumentStatus status;
 
-            // ✎ B79: стан — агрегат року (закритий якір, B24): «поданий» тут не про період прогону, а про місяці.
-            var annualAggregate = false;
-            if (annualPeriods is { Count: > 0 } && copyId is null)
-            {
-                // ⛔ X6-02: чекати — лише перше блокування прогону; далі без черги (відмова відкочує запис).
-                var statuses = new List<Domain.Enums.DocumentStatus>(annualPeriods.Count);
-                foreach (var month in annualPeriods.Distinct().Order())
-                {
-                    var monthStatus = holdsAny
-                        ? await sheetGate.EnterEditNoWaitAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false)
-                        : await sheetGate.EnterEditAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false);
-                    statuses.Add(monthStatus);
-                    NoteSubmittedMonth(sheet, month, monthStatus);
-                    holdsAny = true;
-                }
-
-                status = Security.AnnualPeriodRule.AggregateStatus(statuses);
-                annualAggregate = true;
-            }
-            else if (openAnchor is { } anchorYear && copyId is null && anchorYear.Sheets.Contains(sheet))
+            if (openAnchor is { } anchorYear && copyId is null && anchorYear.Sheets.Contains(sheet))
             {
                 // ✎ LAND-YEAR B60: відкритий якір — блокування всіх місяців аркуша за зростанням (як PATCH не-місячної
                 // колонки); стан для місячних цілей — сам період прогону, для не-місячних — агрегат.
@@ -1927,7 +1845,6 @@ public sealed class RecalculationService(
                 // ✎ B79: поданий аркуш, який пишеться САМЕ через `writeSubmitted` (не правка погоджувача, D-442).
                 // Агрегат року «поданий» — не стан періоду прогону: позначку отримують подані місяці (`submittedMonths`).
                 if (status == Domain.Enums.DocumentStatus.Submitted
-                    && !annualAggregate
                     && approverEditSheets?.Contains(sheetDefId) != true)
                 {
                     submittedByFlag?.Add(sheet);
@@ -2348,7 +2265,7 @@ public sealed class RecalculationService(
     /// <param name="documentId">Документ.</param>
     /// <param name="months">Ключі місяців року.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Лише прогін закритого якоря (B24/B58): ≤ 12 запитів на прогін, не гарячий шлях правки.</remarks>
+    /// <remarks>Лише прогін якоря річної розкладки в Grace (B104): ≤ 12 запитів на прогін, не гарячий шлях правки.</remarks>
     private async Task<List<Domain.Enums.PeriodState>> YearStatesAsync(
         long documentId, IReadOnlyList<int> months, CancellationToken ct)
     {
@@ -2419,37 +2336,6 @@ public sealed class RecalculationService(
                && monthRouter.AppliesToTable(table)
             ? [.. table.Columns.Where(c => !c.IsDeleted && !c.IsMonthColumn).Select(c => c.Id)]
             : [];
-    }
-
-    /// <summary>
-    /// ✎ LAND-YEAR B24: колонки, яких НЕ пише прогін закритого якоря під агрегатом року: у маршрутизованій таблиці —
-    /// місячні (їх власник — місяць, і для якоря це закритий січень) плюс колонки інших власників (L1); у таблиці поза
-    /// маршрутизацією (власник — сам закритий місяць) — усі.
-    /// </summary>
-    private Dictionary<int, HashSet<int>> AnnualOnlyBlocked(
-        Dictionary<int, HashSet<int>>? ownedElsewhere,
-        IReadOnlyList<TableInstanceRef> instances,
-        Dictionary<int, Domain.Entities.Configuration.TableDef> tables)
-    {
-        var blocked = new Dictionary<int, HashSet<int>>();
-        foreach (var tableDefId in instances.Select(i => i.TableDefId).Distinct())
-        {
-            if (!tables.TryGetValue(tableDefId, out var table))
-            {
-                continue;
-            }
-
-            var routed = monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table);
-            var set = table.Columns.Where(c => !routed || c.IsMonthColumn).Select(c => c.Id).ToHashSet();
-            if (ownedElsewhere is not null && ownedElsewhere.TryGetValue(tableDefId, out var elsewhere))
-            {
-                set.UnionWith(elsewhere);
-            }
-
-            blocked[tableDefId] = set;
-        }
-
-        return blocked;
     }
 
     /// <summary>Комірки, які обчислює формула.</summary>

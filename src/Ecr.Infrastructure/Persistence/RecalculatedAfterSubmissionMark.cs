@@ -49,6 +49,35 @@ internal static class RecalculatedAfterSubmissionMark
            AND
         """ + " " + Rule;
 
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): ключі стану аркушів документа за період із
+    /// позначкою «перераховано після закриття вводу» — запис журналу <c>SheetRecalc / RecalculatedAfterInputClosed</c>
+    /// цього аркуша (копії) й періоду, а аркуш НЕ поданий і НЕ затверджений (у поданого своя позначка, затверджений не
+    /// перераховується); якщо аркуш колись подавали — запис пізніший за останнє подання (повторне подання знімає позначку:
+    /// той, хто подав, числа бачив).
+    /// </summary>
+    /// <remarks>
+    /// Чернетка може не мати рядка <c>wf.ApprovalState</c>, тож запит іде від журналу: пошук за індексом
+    /// <c>IX_StructureChange_Recalc</c> (<c>EntityType, Operation, CorrelationId</c>-префікс документа). Аркуш і копія — з
+    /// кореляції <c>sheet-recalc:{документ}:{аркуш}[#{копія}]:{період}</c> (<c>RecalculationSkips.AuditCorrelation</c>).
+    /// </remarks>
+    private const string InputClosedStateKeysSql = """
+        SELECT DISTINCT CASE WHEN x.Copy IS NULL THEN sd.Code ELSE CONCAT(sd.Code, @separator, x.Copy) END AS Value
+          FROM aud.StructureChange c
+          JOIN cfg.SheetDef sd ON sd.Id = c.EntityId
+         CROSS APPLY (SELECT SUBSTRING(c.CorrelationId, LEN(@head) + 1,
+                                       LEN(c.CorrelationId) - LEN(@head) - LEN(@tail)) AS Mid) m
+         CROSS APPLY (SELECT CASE WHEN CHARINDEX(@separator, m.Mid) > 0
+                                  THEN SUBSTRING(m.Mid, CHARINDEX(@separator, m.Mid) + 1, 20) END AS Copy) x
+          LEFT JOIN wf.ApprovalState a
+                 ON a.DocumentId = @documentId AND a.PeriodKey = @periodKey AND a.SheetDefId = c.EntityId
+                AND ((a.SheetCopyId IS NULL AND x.Copy IS NULL) OR CAST(a.SheetCopyId AS nvarchar(20)) = x.Copy)
+         WHERE c.EntityType = @entityType AND c.Operation = @operation
+           AND c.CorrelationId LIKE @head + N'%' AND c.CorrelationId LIKE N'%' + @tail
+           AND (a.Id IS NULL
+                OR (a.Status NOT IN (1, 2) AND (a.SubmittedAt IS NULL OR c.ChangedAt > a.SubmittedAt)))
+        """;
+
     /// <summary>Запит черги: позначені рядки стану серед наведених Id (JSON-масив у <c>@ids</c>).</summary>
     private const string StateIdsSql = """
         SELECT a.Id AS Value
@@ -73,6 +102,34 @@ internal static class RecalculatedAfterSubmissionMark
             .SqlQueryRaw<string>(
                 StateKeysSql,
                 [.. Parameters(), new SqlParameter("@documentId", documentId), new SqlParameter("@periodKey", periodKey)])
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ recalc-window: ключі стану («КОД» оригіналу, «КОД#sheetCopyId» копії) НЕ поданих і НЕ затверджених аркушів документа
+    /// за період із позначкою «перераховано після закриття вводу» (<see cref="InputClosedStateKeysSql"/>).
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<List<string>> InputClosedStateKeysAsync(
+        EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+        return await db.Database
+            .SqlQueryRaw<string>(
+                InputClosedStateKeysSql,
+                new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
+                new SqlParameter("@operation", RecalculationSkips.AuditRecalculatedAfterInputClosed),
+                new SqlParameter("@separator", SheetCopyNaming.StateKeySeparator.ToString()),
+                new SqlParameter("@head", string.Create(invariant, $"{RecalculationSkips.AuditCorrelationPrefix}{documentId}:")),
+                new SqlParameter("@tail", string.Create(invariant, $":{periodKey}")),
+                new SqlParameter("@documentId", documentId),
+                new SqlParameter("@periodKey", periodKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }

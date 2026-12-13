@@ -1,5 +1,6 @@
 // src/Ecr.Application/Calculations/RecalculationWritePolicy.cs
 using System.Globalization;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Calculations;
@@ -10,14 +11,30 @@ public enum RecalculationWriteDenial
     /// <summary>Заперечень немає.</summary>
     None = 0,
 
-    /// <summary>Період закритий (ФВ-9.7); шлях — Reopen, D-468.</summary>
-    PeriodClosed = 1,
+    /// <summary>
+    /// ✎ recalc-window (план 12.12, §1.2): вікно проєкту закінчилось — перерахунок поза вікном не пише. Місяць, закритий
+    /// для вводу, ВСЕРЕДИНІ вікна причиною відмови більше не є (значення <c>1</c> доти було <c>PeriodClosed</c>).
+    /// </summary>
+    WindowClosed = 1,
 
     /// <summary>У періоді є поданий або затверджений аркуш (ФВ-9.17).</summary>
     SheetsSubmitted = 2,
 
     /// <summary>Проєкт архівований або архівується (B69): архівні дані не змінюються, жоден виняток не діє.</summary>
     ProjectArchived = 3,
+}
+
+/// <summary>✎ recalc-window: стан вікна проєкту для перерахунку.</summary>
+public enum RecalculationWindowState
+{
+    /// <summary>Вікно активного проєкту відкрите: перерахунок пише й у місяць, закритий для вводу.</summary>
+    Open = 0,
+
+    /// <summary>
+    /// Вікна немає: воно закінчилось (<c>PeriodEnd + зміщення</c> позаду) або проєкт не активний (чернетка, архів) —
+    /// закритий період не перераховується.
+    /// </summary>
+    Ended = 1,
 }
 
 /// <summary>
@@ -46,34 +63,33 @@ public static class RecalculationWritePolicy
     /// <summary>Код відмови; стабільний за контрактом (`02-contracts.md` §9).</summary>
     public const string ErrorCode = Domain.Errors.ErrorCodes.RecalculateClosedPeriod;
 
-    /// <summary>Чи можна писати перерахунок у період із такими фактами.</summary>
-    /// <param name="state">Стан періоду.</param>
-    /// <param name="hasSubmittedSheets">Чи є в періоді поданий або затверджений аркуш.</param>
+    /// <summary>Чи можна писати перерахунок у період проєкту з таким станом вікна.</summary>
+    /// <param name="window">Чинний стан вікна проєкту (<see cref="WindowOf(ProjectStatus, ProjectWindow, DateTime)"/>).</param>
+    /// <param name="state">
+    /// Ефективний стан періоду для документа (з винятками: місяць відкрито для документа, обхід адміністратора AC-45).
+    /// </param>
+    /// <param name="hasSubmittedSheets">Чи «рахувати нічого»: у періоді затверджено кожен аркуш області.</param>
     /// <returns><see cref="RecalculationWriteDenial.None"/> — писати можна.</returns>
     /// <remarks>
-    /// ⚠ Писати можна в <c>Open</c> і <c>Grace</c> — той самий перелік, що й
-    /// <c>Period.AllowsEditing</c> та <c>EditRules.CanEdit</c> для людини.
-    /// <c>Grace</c> тут ключовий і не є послабленням: <c>Period.Reopen</c>
-    /// переводить закритий період саме в <c>Grace</c>, і відкриття існує рівно
-    /// для того, щоб виправлення порахувалося. Гейт, який ламає Reopen,
-    /// перетворив би штатний шлях виправлення на глухий кут.
-    ///
-    /// ⚠ <c>Scheduled</c> тут НЕ відмовляється, хоча <c>EditRules</c> ручну
-    /// правку в ньому забороняє. Це свідоме звуження цього фіксу до дефекту,
-    /// який він лагодить (запис у ЗАКРИТЕ й ПОДАНЕ): у не розпочатому періоді
-    /// даних немає за визначенням, тож перерахунок там пише нуль комірок і
-    /// нічого не псує, а розширити гейт на <c>Scheduled</c> означало б у тому
-    /// самому пакеті змінити поведінку, якої ніхто не міряв.
-    ///
-    /// ⛔ ✎ 07.11 (квіз людини, D-468): закритий місяць має ОДИН шлях — Reopen (з причиною) →
-    /// звичайний перерахунок. Погодження перерахунку закритого періоду (<c>calc.RecalculationApproval</c>,
-    /// аудит S1) прибрано: винятку, за яким системний перерахунок заходить у <c>Closed</c>, більше немає.
+    /// ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1): перерахунок дозволений у КОЖНОМУ
+    /// місяці всередині вікна проєкту (<c>PeriodStart → PeriodEnd + зміщення</c>), зокрема закритому для вводу. Відмова —
+    /// лише поза вікном (після його кінця) і для архівного проєкту (<see cref="CheckProject"/>). Доти відмовляв стан
+    /// <c>Closed</c> (ФВ-9.7, D-468: «шлях один — Reopen»); винятки, вигадані для перерахунку закритого місяця
+    /// (<c>PermitsAfterEdit</c>, <c>ClosedYearAnchorRule</c> — якір січня B24), разом із цим прибрано.
+    /// <para>
+    /// ⚠ Поза вікном відмовляє лише ЗАКРИТИЙ для вводу місяць: місяць, у який ввід відкрито (повторне відкриття,
+    /// виняток документа, обхід адміністратора), рахується і після кінця вікна, як доти, — інваріант «правку дозволено ⇒
+    /// перерахунок дозволено» (AC-3, квіз 04.12) лишається чинним без окремого <c>PermitsAfterEdit</c>.
+    /// «Ще не відкрито» (<c>Scheduled</c> активного проєкту, D-575) — не відмова, а вилучення зі скоупу; його вирішує
+    /// викликач, як доти. Слід зміни чисел у закритому для вводу місяці — позначка аркуша
+    /// (<c>RecalculationSkips.AuditRecalculatedAfterInputClosed</c>).
+    /// </para>
     /// </remarks>
-    public static RecalculationWriteDenial Check(PeriodState state, bool hasSubmittedSheets)
+    public static RecalculationWriteDenial Check(RecalculationWindowState window, PeriodState state, bool hasSubmittedSheets)
     {
-        if (state == PeriodState.Closed)
+        if (window == RecalculationWindowState.Ended && state == PeriodState.Closed)
         {
-            return RecalculationWriteDenial.PeriodClosed;
+            return RecalculationWriteDenial.WindowClosed;
         }
 
         return hasSubmittedSheets
@@ -82,19 +98,39 @@ public static class RecalculationWritePolicy
     }
 
     /// <summary>
-    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, квіз людини 04.12): ІНВАРІАНТ «правку місяця M аркуша S дозволено ⇒ перерахунок S за M
-    /// дозволено». Правка, закомічена в періоді (<paramref name="editCommittedInPeriod"/>), уже пройшла <c>EditRules</c>
-    /// (обхід адміністратора AC-45, перевідкритий аркуш, якір року B24) — тож закритий стан цього періоду автоперерахунку
-    /// аркушів правки не забороняє. Без правки в періоді — звичайне правило <see cref="Check"/>.
+    /// ✎ recalc-window: ЄДИНЕ правило «вікно проєкту для перерахунку відкрите чи закінчилось» — для всіх маршрутів
+    /// (кнопка проєкту й документа, автоперерахунок, задача, нічний розклад, чип стану розрахунку).
     /// </summary>
-    /// <param name="state">Ефективний стан періоду для документа.</param>
-    /// <param name="editCommittedInPeriod">У період записала дозволена правка людини (насіння задачі формул).</param>
-    /// <returns><see cref="RecalculationWriteDenial.None"/> — аркуші правки перераховувати можна.</returns>
-    /// <remarks>Архів (<see cref="CheckProject"/>) і «затверджено все» діють як завжди — їх перевіряє викликач.</remarks>
-    public static RecalculationWriteDenial PermitsAfterEdit(PeriodState state, bool editCommittedInPeriod)
-        => state == PeriodState.Closed && editCommittedInPeriod
-            ? RecalculationWriteDenial.None
-            : Check(state, hasSubmittedSheets: false);
+    /// <param name="status">Стан проєкту.</param>
+    /// <param name="window">Вікно проєкту з <see cref="IProjectWindowResolver"/> (не шаблону: рішення — про вікно ПРОЄКТУ).</param>
+    /// <param name="nowUtc">Момент рішення.</param>
+    /// <remarks>
+    /// ⚠ Вікно відкрите лише в АКТИВНОГО проєкту й лише до <c>EndsAtUtc</c>. Чернетка й архів вікна не мають — для них
+    /// закритий період відмовляє, як і до рішення 12.12 (консервативно: у чернетці закритих періодів за побудовою немає —
+    /// <c>A7-25</c>, архів додатково відсікає <see cref="CheckProject"/>). До початку вікна відмови немає: там періоди
+    /// <c>Scheduled</c> і вилучаються правилом D-575.
+    /// </remarks>
+    public static RecalculationWindowState WindowOf(ProjectStatus status, ProjectWindow window, DateTime nowUtc)
+        => status == ProjectStatus.Active && nowUtc < window.EndsAtUtc
+            ? RecalculationWindowState.Open
+            : RecalculationWindowState.Ended;
+
+    /// <summary>Те саме для сутності проєкту: системне типове зміщення читається лише коли проєкт його успадковує.</summary>
+    /// <param name="project">Проєкт.</param>
+    /// <param name="resolver">Резолвер вікна; <c>null</c> — вбудований.</param>
+    /// <param name="defaults">Системне типове; <c>null</c> — вбудоване.</param>
+    /// <param name="nowUtc">Момент рішення.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async ValueTask<(RecalculationWindowState State, ProjectWindow Window)> WindowOfAsync(
+        Domain.Entities.Documents.Project project, IProjectWindowResolver? resolver, IProjectWindowDefaults? defaults,
+        DateTime nowUtc, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var window = await Projects.ProjectWindowResolution
+            .ResolveAsync(resolver, defaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false);
+        return (WindowOf(project.Status, window, nowUtc), window);
+    }
 
     /// <summary>Чи можна писати перерахунок у проєкт із таким станом (B69).</summary>
     /// <param name="status">Стан проєкту.</param>
@@ -125,9 +161,10 @@ public static class RecalculationWritePolicy
 
         return denial switch
         {
-            RecalculationWriteDenial.PeriodClosed =>
-                $"Період {key} закритий: закритий період не перераховується — "
-                + "спершу відкрийте його повторно (Reopen, з причиною), далі звичайний перерахунок (ФВ-9.7, D-468).",
+            RecalculationWriteDenial.WindowClosed =>
+                $"Вікно проєкту закінчилось: період {key} більше не перераховується. "
+                + "Щоб перерахувати, продовжте вікно проєкту (зміщення після кінця року) "
+                + "або відкрийте місяць повторно (Reopen).",
 
             RecalculationWriteDenial.SheetsSubmitted =>
                 $"Період {key} має подані аркуші: перерахунок змінив би числа, "
@@ -144,7 +181,7 @@ public static class RecalculationWritePolicy
     /// <param name="denial">Причина відмови.</param>
     public static string MessageKey(RecalculationWriteDenial denial) => denial switch
     {
-        RecalculationWriteDenial.PeriodClosed => "err.ECR-CALC-4221.periodClosed",
+        RecalculationWriteDenial.WindowClosed => "err.ECR-CALC-4221.windowClosed",
         RecalculationWriteDenial.SheetsSubmitted => "err.ECR-CALC-4221.sheetsSubmitted",
         RecalculationWriteDenial.ProjectArchived => "err.ECR-CALC-4221.projectArchived",
         _ => throw new ArgumentOutOfRangeException(nameof(denial), denial, "Відмови немає."),

@@ -34,7 +34,8 @@ public sealed class RunCalculationHandler(
     // ⛔ Константи `RecalculateClosedPermission` тут більше немає (`A7-20`): права
     // `Calculation.RecalculateClosed` немає в каталозі `sec.Permission`. ✎ 07.11 (D-468): і погодження
     // перерахунку закритого періоду (аудит S1) прибрано — закритий місяць має ОДИН шлях: Reopen (з причиною)
-    // → звичайний перерахунок. ФВ-9.7 тримає `RecalculationWritePolicy` без винятків.
+    // → звичайний перерахунок. ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць перераховується, доки
+    // відкрите вікно проєкту; відмова — поза вікном і в архіві (`RecalculationWritePolicy`).
 
     /// <summary>Право на запуск перерахунку проєкту (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -53,7 +54,7 @@ public sealed class RunCalculationHandler(
     /// <param name="periodKey">Період; <c>null</c> — повний рік.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="BusinessRuleException">
-    /// <c>ECR-CALC-4221</c> <c>periodClosed</c> — закритий період (шлях — Reopen, D-468).
+    /// <c>ECR-CALC-4221</c> <c>windowClosed</c> — названий період закритий, а вікно проєкту закінчилось.
     /// </exception>
     public async Task<string> HandleAsync(int projectId, int? periodKey, CancellationToken ct)
     {
@@ -75,7 +76,7 @@ public sealed class RunCalculationHandler(
     /// затверджені, рахувати нічого (не помилка: людина бачить перелік і куди перейти).
     /// </returns>
     /// <exception cref="BusinessRuleException">
-    /// <c>ECR-CALC-4221</c> <c>periodClosed</c> — у запиті є закритий період (шлях — Reopen, D-468).
+    /// <c>ECR-CALC-4221</c> <c>windowClosed</c> — названий період закритий, а вікно проєкту закінчилось.
     /// </exception>
     /// <remarks>
     /// ⛔ Слово людини 07.11: «тільки погоджені не мають перераховуватися». Затверджений аркуш не перераховується,
@@ -128,28 +129,29 @@ public sealed class RunCalculationHandler(
             throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.ProjectArchived, periodKey ?? 0);
         }
 
-        // ⛔ ЗАКРИТІ ПЕРІОДИ не перераховуються НІКОЛИ (ФВ-9.7): перерахунок закритого періоду змінює числа,
-        // які вже подані регулятору. ✎ 07.11 (D-468): винятку «за погодженням» більше немає — закритий місяць
-        // спершу відкривають повторно (Reopen з причиною лишає слід у робочому процесі), далі звичайний перерахунок.
-        // Рішення — у `RecalculationWritePolicy` (той самий гейт тримають маршрут документа і задача).
+        // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): період, закритий для вводу, перераховується,
+        // доки відкрите ВІКНО ПРОЄКТУ; відмова — лише закритому періоду поза вікном (і архіву, вище). Доти закритий період
+        // не перераховувався ніколи (ФВ-9.7, D-468). Стан вікна — чинний, через резолвер (`IPeriodStore`), той самий, що
+        // в маршруті документа й у задачі; рішення — у `RecalculationWritePolicy`.
         //
         // ✎ UAT-recalc-ux (07.11): поданий аркуш НЕ відмовляє всьому проєкту — його пропускає задача (по
-        // аркушу), а запит повертає перелік пропущених. Тут лишається лише відмова закритого періоду.
+        // аркушу), а запит повертає перелік пропущених. Тут лишається лише відмова закритого періоду поза вікном.
         //
         // ✎ UAT-recalc-ux (e2e 07.11): перерахунок за ВЕСЬ рік (`periodKey: null`, кнопка Periods) закритий період
         // НЕ відмовляє — він вилучається зі скоупу, рівно як це вже робить задача (`RecalculationJob.RefusedPeriodsAsync`:
         // «запит не називав закритого періоду»). Відмова тут робила кнопку проєкту глухим кутом у будь-якому році після
         // першого закритого місяця. Названий закритий період — відмова (шлях — Reopen, D-468).
+        var window = await periods.FindProjectRecalculationWindowAsync(projectId, ct).ConfigureAwait(false);
         var excluded = new HashSet<int>();
         foreach (var period in targets)
         {
-            var denial = RecalculationWritePolicy.Check(period.State, hasSubmittedSheets: false);
+            var denial = RecalculationWritePolicy.Check(window, period.State, hasSubmittedSheets: false);
             if (denial == RecalculationWriteDenial.None)
             {
                 continue;
             }
 
-            if (periodKey is null && denial == RecalculationWriteDenial.PeriodClosed)
+            if (periodKey is null && denial == RecalculationWriteDenial.WindowClosed)
             {
                 excluded.Add(period.PeriodKey);
                 continue;

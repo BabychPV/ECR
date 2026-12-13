@@ -32,8 +32,44 @@ public sealed class SubmittedSheetChanges
 {
     private readonly HashSet<(long DocumentId, int PeriodKey, int SheetDefId, long CopyKey)> changed = [];
 
+    /// <summary>
+    /// ✎ recalc-window (план 12.12, §6 п. 4): другий вид причини того самого механізму — аркуші, чиї числа прогін змінив
+    /// у місяці, ЗАКРИТОМУ ДЛЯ ВВОДУ (позначка «перераховано після закриття вводу» для чернеток).
+    /// </summary>
+    private readonly HashSet<(long DocumentId, int PeriodKey, int SheetDefId, long CopyKey)> inputClosed = [];
+
+    /// <summary>Місяці документів, закриті для вводу, які прогін рахує (факт гейту прогону).</summary>
+    private readonly HashSet<(long DocumentId, int PeriodKey)> inputClosedPeriods = [];
+
     /// <summary>Скільки поданих аркушів (документ × період × аркуш × копія) змінено.</summary>
     public int Count => changed.Count;
+
+    /// <summary>Скільки аркушів змінено в місяцях, закритих для вводу.</summary>
+    public int InputClosedCount => inputClosed.Count;
+
+    /// <summary>Аркуші, змінені в місяцях, закритих для вводу (копія <c>null</c> — оригінал), за документом, періодом, аркушем і копією.</summary>
+    public IEnumerable<(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId)> InputClosedItems
+        => inputClosed
+            .OrderBy(c => c.DocumentId).ThenBy(c => c.PeriodKey).ThenBy(c => c.SheetDefId).ThenBy(c => c.CopyKey)
+            .Select(c => (c.DocumentId, c.PeriodKey, c.SheetDefId, c.CopyKey == 0L ? (long?)null : c.CopyKey));
+
+    /// <summary>Запам'ятовує, що місяць документа закритий для вводу, а прогін його рахує.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    public void NoteInputClosed(long documentId, int periodKey) => inputClosedPeriods.Add((documentId, periodKey));
+
+    /// <summary>Чи місяць документа закритий для вводу (<see cref="NoteInputClosed"/>).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    public bool IsInputClosed(long documentId, int periodKey) => inputClosedPeriods.Contains((documentId, periodKey));
+
+    /// <summary>Запам'ятовує, що в аркуші змінилося хоч одне число в місяці, закритому для вводу.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+    public void AddInputClosed(long documentId, int periodKey, int sheetDefId, long? sheetCopyId)
+        => inputClosed.Add((documentId, periodKey, sheetDefId, sheetCopyId ?? 0L));
 
     /// <summary>Змінені подані аркуші (копія <c>null</c> — оригінал), за документом, періодом, аркушем і копією.</summary>
     public IEnumerable<(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId)> Items
@@ -47,6 +83,8 @@ public sealed class SubmittedSheetChanges
     {
         ArgumentNullException.ThrowIfNull(other);
         changed.UnionWith(other.changed);
+        inputClosed.UnionWith(other.inputClosed);
+        inputClosedPeriods.UnionWith(other.inputClosedPeriods);
     }
 
     /// <summary>Запам'ятовує, що в поданому аркуші змінилося хоч одне число.</summary>

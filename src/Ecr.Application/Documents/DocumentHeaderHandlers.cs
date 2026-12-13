@@ -808,7 +808,8 @@ public sealed class PatchDocumentHeaderHandler(
     /// </summary>
     /// <remarks>
     /// ⚠ Поданих аркушів тут немає за побудовою — інакше правку відхилило б
-    /// <see cref="EnsureEditable"/>; закриті періоди відсіює правило (ФВ-9.7), а
+    /// <see cref="EnsureEditable"/>; закриті періоди ПОЗА вікном проєкту відсіює правило (✎ recalc-window, рішення людини
+    /// 12.12: у вікні закритий для вводу місяць перераховується; стан вікна — чинний, через <see cref="IPeriodStore"/>), а
     /// <c>Scheduled</c> пропускається, бо даних там ще немає. Сама задача
     /// перевіряє те саме правило вдруге на шляху запису.
     ///
@@ -821,11 +822,12 @@ public sealed class PatchDocumentHeaderHandler(
         long documentId, Domain.Entities.Documents.Project project, int userId, bool mayPreempt, CancellationToken ct)
     {
         var queued = new List<HeaderRecalculationJobDto>();
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
         foreach (var period in project.Periods.OrderBy(p => p.PeriodKeyValue))
         {
             if (period.State == PeriodState.Scheduled
                 || Calculations.RecalculationWritePolicy.Check(
-                    period.State, hasSubmittedSheets: false)
+                    window, period.State, hasSubmittedSheets: false)
                 != Calculations.RecalculationWriteDenial.None)
             {
                 continue;

@@ -47,8 +47,8 @@ describe('sheetLabels', () => {
       sheetLabels({
         sheetStates: { WTR: 'Rejected', GEN: 'Draft' },
         sheets: [
-          { code: 'GEN', nameL10n: { values: { en: 'General info' } }, state: 'Draft', recalculatedAfterSubmission: false },
-          { code: 'WTR', nameL10n: { values: {} }, state: 'Rejected', recalculatedAfterSubmission: false },
+          { code: 'GEN', nameL10n: { values: { en: 'General info' } }, state: 'Draft', recalculatedAfterSubmission: false, recalculatedAfterInputClosed: false },
+          { code: 'WTR', nameL10n: { values: {} }, state: 'Rejected', recalculatedAfterSubmission: false, recalculatedAfterInputClosed: false },
         ],
       }),
     ).toEqual([

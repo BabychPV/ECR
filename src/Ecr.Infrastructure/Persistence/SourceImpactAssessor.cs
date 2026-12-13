@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// місяці річного періоду джерела й лише періоди з рядком стану, а каскад PERF-06b — лише місяці правки й усі відкриті періоди):
 /// (1) місяці зміни — те саме рішення, що хук правки й тригер затвердження (<see cref="CascadeMonthsAsync"/>); (2) періоди
 /// споживачів — той самий код відображення (<see cref="Jobs.SourceCascadeRouting"/>); (3) план каскаду кожного документа — той
-/// самий код задачі (<see cref="Jobs.ISourceCascadePlanner"/>: пізніші читачі, закриті якорі, проходи читачів). Кожен період
+/// самий код задачі (<see cref="Jobs.ISourceCascadePlanner"/>: пізніші читачі, проходи читачів). Кожен період
 /// несе причину (<see cref="SourceImpactConsumer.Reason"/>), щоб людина розуміла, звідки він. Період, у який писати не можна
 /// (затверджено все), лишається в переліку з <c>SkipReason</c> — політика зв'язки захищає саме його.
 /// </para>
@@ -44,12 +44,18 @@ namespace Ecr.Infrastructure.Persistence;
 /// </param>
 /// <param name="trigger">Тригер перерахунку: чи черга несе місяці правки (<c>D-572</c>); <c>null</c> — не несе.</param>
 /// <param name="logger">Журнал (збій прогнозу — запасний шлях «більше», не 500).</param>
+/// <param name="periodStore">
+/// ✎ recalc-window (рішення людини 12.12, план §1.2): стан вікна проєкту споживача — місяць, закритий для вводу, У ВІКНІ
+/// перераховується (як це робить задача), поза вікном чи в архіві — ні; <c>null</c> (ручна збірка) — вікна не визначити,
+/// закритий період пропускається.
+/// </param>
 internal sealed partial class SourceImpactAssessor(
     EcrDbContext db,
     IDependencyGraphProvider graph,
     Jobs.ISourceCascadePlanner? planner = null,
     ICalculationTrigger? trigger = null,
-    ILogger<SourceImpactAssessor>? logger = null) : ISourceImpactAssessor
+    ILogger<SourceImpactAssessor>? logger = null,
+    IPeriodStore? periodStore = null) : ISourceImpactAssessor
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -336,12 +342,24 @@ internal sealed partial class SourceImpactAssessor(
 
         // (2) План каскаду (лише GET і «перерахувати затверджені»; транзакція Approve/Reopen — без нього, огляд M1): той самий
         // код, що виконає задача. Біт зв'язки «перераховувати залежних» вимкнено — каскаду немає зовсім.
+        // ✎ recalc-window: вікно проєкту споживача читається ЛИШЕ коли в нього є закритий період (зазвичай — жодного
+        // запиту), раз на проєкт, не на період.
+        var inWindow = new Dictionary<int, bool>();
+
         var plan = new Dictionary<(long DocumentId, int PeriodKey), Jobs.CascadePlannedPeriod>();
         if (withPlan && recalculatesDependents)
         {
             foreach (var group in groups)
             {
-                var open = group.Where(t => t.Row.PeriodState is PeriodState.Open or PeriodState.Grace).Select(t => t.Row.PeriodKey).ToList();
+                var open = new List<int>();
+                foreach (var t in group)
+                {
+                    if (await RecalculableAsync(t.Row.PeriodState, group.Key.ProjectId, inWindow, ct).ConfigureAwait(false))
+                    {
+                        open.Add(t.Row.PeriodKey);
+                    }
+                }
+
                 if (open.Count == 0)
                 {
                     continue;
@@ -465,7 +483,7 @@ internal sealed partial class SourceImpactAssessor(
                 .ToList();
             var approved = sheets.Count > 0 && sheets.TrueForAll(sh => sh.Approved);
             var state = states.TryGetValue((document.ProjectId, periodKey), out var known) ? known : PeriodState.Closed;
-            var open = state is PeriodState.Open or PeriodState.Grace;
+            var open = await RecalculableAsync(state, document.ProjectId, inWindow, ct).ConfigureAwait(false);
 
             // Політика: ціль відображення — завжди; пізніший читач — лише той, чиї затверджені аркуші (чи закритий період)
             // каскад не перерахує. Відкритий незатверджений читач у політиці не важить (лише в плані, коли той його рахує).
@@ -484,7 +502,6 @@ internal sealed partial class SourceImpactAssessor(
             var reason = planned?.Reason switch
             {
                 Jobs.CascadePlanReason.CrossMonth => SourceImpactReasons.CrossMonth,
-                Jobs.CascadePlanReason.AnnualAnchor => SourceImpactReasons.AnnualAnchor,
                 Jobs.CascadePlanReason.ReaderPass => SourceImpactReasons.ReaderPass,
                 _ when isTarget => TargetReason(target!, document.PeriodKind),
                 _ => staleReads is not null ? SourceImpactReasons.CrossMonth : SourceImpactReasons.SourceMonth,
@@ -503,7 +520,7 @@ internal sealed partial class SourceImpactAssessor(
             {
                 WillRecalculate = willRecalculate,
                 SkipReason = willRecalculate ? null
-                    : state == PeriodState.Closed ? SourceImpactReasons.SkipClosed
+                    : state == PeriodState.Closed && !open ? SourceImpactReasons.SkipClosed
                     : !open ? SourceImpactReasons.SkipNotWritable
                     // Затверджені аркуші пропускаються, а решта аркушів не має що рахувати (немає таблиць у періоді) — задача
                     // відмовляє періодом так само, як за «затверджено все» (RefusedPeriodsAsync: кожен екземплярний скоуп пропущено).
@@ -517,6 +534,29 @@ internal sealed partial class SourceImpactAssessor(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12): те саме правило, що <c>RecalculationWritePolicy.Check</c> — у період можна
+    /// писати перерахунком, коли він відкритий, у пільговому вводі або закритий для вводу В МЕЖАХ вікна проєкту.
+    /// </summary>
+    private async ValueTask<bool> RecalculableAsync(
+        PeriodState state, int projectId, Dictionary<int, bool> inWindow, CancellationToken ct)
+    {
+        if (state != PeriodState.Closed)
+        {
+            return state is PeriodState.Open or PeriodState.Grace;
+        }
+
+        if (!inWindow.TryGetValue(projectId, out var open))
+        {
+            open = periodStore is not null
+                   && await periodStore.FindProjectRecalculationWindowAsync(projectId, ct).ConfigureAwait(false)
+                       == Application.Calculations.RecalculationWindowState.Open;
+            inWindow[projectId] = open;
+        }
+
+        return open;
     }
 
     /// <summary>

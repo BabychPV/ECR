@@ -564,7 +564,7 @@ public sealed partial class EndpointCoverageTests
             "B80 N5: кнопка підтвердження (action edit має окремий літерал)."),
         new("features/workflow/SourceImpactModal.tsx", "`sourceImpact.why.${c.reason}`", 1, "features/workflow/SourceImpactModal.tsx",
             ["sourceImpact.why.sourceMonth", "sourceImpact.why.sourceYear", "sourceImpact.why.readsYear", "sourceImpact.why.crossMonth",
-             "sourceImpact.why.annualAnchor", "sourceImpact.why.readerPass"],
+             "sourceImpact.why.readerPass"],
             "D-581: чому період у переліку — SourceImpactReasons сервера (crossMonth — ще й окремим викликом з {period})."),
         new("features/workflow/SourceImpactModal.tsx", "`sourceImpact.wholeYear.${impact.wholeYearReason}`", 1, "features/workflow/SourceImpactModal.tsx",
             ["sourceImpact.wholeYear.periodApproval", "sourceImpact.wholeYear.editedMonthsUnknown", "sourceImpact.wholeYear.queueWithoutMonths",
