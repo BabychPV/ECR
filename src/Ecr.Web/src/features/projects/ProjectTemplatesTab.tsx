@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useProjectTemplateApproval } from '@/features/approvalRoutes/ProjectTemplateApproval';
-import { ProjectTemplatesSection } from './ProjectTemplatesSection';
+import { ProjectTemplatesSection, type ProjectTemplateRules } from './ProjectTemplatesSection';
 
 /**
  * ✎ 24.11 (рішення людини «Одна таблиця шаблонів»): вкладка проєкту Templates — маршрут погодження проєкту одним
@@ -15,14 +15,17 @@ export function ProjectTemplatesTab({
   projectId,
   readOnly,
   managesProject,
+  rules,
 }: {
   readonly projectId: number;
   readonly readOnly: boolean;
   readonly managesProject: boolean;
+  /** ✎ project-window: правило шаблону на рядку (колонка й редактор); без нього таблиця — як до вікна проєкту. */
+  readonly rules?: ProjectTemplateRules | undefined;
 }): JSX.Element {
   const approval = useProjectTemplateApproval(projectId, managesProject);
 
   return (
-    <ProjectTemplatesSection projectId={projectId} readOnly={readOnly} toolbar={approval.toolbar} extension={approval.extension} />
+    <ProjectTemplatesSection projectId={projectId} readOnly={readOnly} toolbar={approval.toolbar} extension={approval.extension} rules={rules} />
   );
 }

@@ -1013,7 +1013,7 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —
 таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша — `flert-provision … --legacy-db <база>`). Логіну джерела
-потрібен `SELECT` саме на ці три таблиці (те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
+потрібен `SELECT` саме на ці три таблиці і на `AF_Air_HSE_Thermaloxidizer` (термоокислювач, `FLERT_TOX_*`; те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
 тоді логін для них не вимикається:
 
 ```sql
@@ -1022,9 +1022,18 @@ CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
 GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
+
+**Новий текст методології від тієї ж дати** (напр. FG 61/62/64, `fx-flert-fg-new-version`): без прапорця `flert-provision`
+відмовляє («has another text; not replaced»). `flert-provision … --new-version` (спершу без `--apply`, далі з ним) публікує
+текст **новою версією** від тієї ж дати лише для FG-суб'єктів (`FLERT_CONT_FG`, `FLERT_INT_FG`, `FLERT_INT_FG_N2`); інші —
+лише явно: `--new-version <КОД,КОД…>`. ⚠ Маніфест `parity-verified.json` каталогу має містити SHA-256 саме **нових** текстів
+(після звірки паритету); інакше версія SKIPPED, і чинною лишається стара. Попередня версія лишається з текстом і результатами
+як `Deprecated`. Відкриті періоди, пораховані старою версією, прохід складу ставить на перерахунок (до ~20 хв: розклад кожні
+10 хв + черга); погоджені не змінюються. Після публікації — `tools\flert\Compare-FlertParity.ps1`.
 
 **Результат** — `itg.MaintenanceRun` з кодом `flert-composition-sync` (останній прогін видно на сторінці), `DetailsJson`:
 `added`/`updated`/`unchanged` по довідниках, `issues` (перші 50):
@@ -2761,6 +2770,28 @@ Msg 50155 … Передперевірка B173: оновлення зупине
 **Відомі межі:** проєкт, заархівований на версії зі старим посиланням, після розархівування дасть помилку формул; період, заднім числом вибраний замінену версію методології зі старим посиланням, — помилку, а не нуль (див. реліз-нотатки RC).
 
 Тести: `SourceBindingDropMigrationTests`.
+
+### 8.12. Міграції `CalcSubjectStandalone` / `CalcSubjectIssues`: індекс суб'єкта (ONLINE/офлайн) і довіра CHECK власника — крок після вікна (✎ fx-calc-issues-purge, огляд L #1102)
+
+**Кого стосується.** Оновлення на збірку з міграціями `20261209161815_CalcSubjectStandalone` і `20261210105255_CalcSubjectIssues` (розрахунки-суб'єкти без документа, FLERT).
+
+**Індекс `IX_CalculationResult_Subject`** (фільтрований, `WHERE CalcSubjectId IS NOT NULL`) на `calc.CalculationResult` — найбільшій таблиці. Як і в п. 8.2, режим залежить від редакції (`SERVERPROPERTY('EngineEdition')`): 3/5/8 (Enterprise, Developer, Azure) — `ONLINE = ON`, таблиця доступна весь час; **2/4 (Standard, Express) — офлайн**: на час побудови запис і читання результатів розрахунку чекають. Побудова читає всю таблицю, а пише лише рядки суб'єктів (на першому оновленні — нуль), тож тривалість ≈ одне читання `calc.CalculationResult`. На Standard/Express закладайте її у вікно (служби Api і Worker зупинені, п. 8). Повторний прогін ідемпотентного скрипта індекс не перебудовує (перевірка наявності).
+
+**CHECK власника `CK_CRes_Owner` і `CK_CIssue_Owner`** («рівно один власник: документ або суб'єкт») міграції ставлять `WITH NOCHECK` — без скану мільйонів рядків у вікні. Нові рядки обмеження перевіряють і так, але поки `is_not_trusted = 1`, оптимізатор на них не спирається. **Крок після вікна (низький пріоритет, у тихий час, поза перерахунком):** повернути довіру, просканувавши обидві таблиці. Текст — `CalcSubjectIssues.ValidateOwnerConstraintsSql`:
+
+```sql
+-- sqlcmd -S <сервер> -d <база> -E -I -b -f i:65001 -i validate-owner.sql
+ALTER TABLE calc.CalculationResult WITH CHECK CHECK CONSTRAINT CK_CRes_Owner;
+ALTER TABLE calc.CalculationIssue WITH CHECK CHECK CONSTRAINT CK_CIssue_Owner;
+
+-- Перевірка: 0 = обидва обмеження довірені.
+SELECT COUNT(*) FROM sys.check_constraints
+ WHERE name IN (N'CK_CRes_Owner', N'CK_CIssue_Owner') AND is_not_trusted = 1;
+```
+
+Перевірка тримає замок схеми таблиці на час скану (≈ одне читання `calc.CalculationResult`): запис і читання результатів у цей час чекають — тому тихий час, а на великій базі краще наступне вікно. Помилка `547` означає рядок без рівно одного власника — дефект даних, а не кроку: зупиніться, зберіть рядки (`WHERE (DocumentId IS NULL) = (CalcSubjectId IS NULL)`) і зверніться до розробників. Крок не обов'язковий для роботи системи й безпечний для повтору. Виконує DBA (`ALTER` на таблиці), не обліковий запис служби.
+
+Тест: `CalcSubjectStandaloneMigrationTests` (оновлення наявної бази; після кроку `is_not_trusted = 0`).
 
 ## 9. Відкат
 

@@ -27,7 +27,7 @@ async function signIn(page: Page): Promise<void> {
 }
 
 /** Кладе вигаданий суб'єкт і його періоди (`tools/e2e/flaring-seed.sql`); код суб'єкта — `E2E_FLARE_<tag>`. */
-function seed(tag: string): void {
+function seed(tag: string, staleOpen = false): void {
   const server = process.env['ECR_E2E_SQL_SERVER'] ?? '';
   const database = process.env['ECR_E2E_SQL_DATABASE'] ?? '';
   const login = process.env['ECR_E2E_SQL_LOGIN'] ?? '';
@@ -39,6 +39,11 @@ function seed(tag: string): void {
   const args = ['-S', server, ...(login === '' ? ['-E'] : ['-U', login]), '-C', '-b', '-d', database, '-i', script, '-v', `Tag=${tag}`];
   try {
     execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' });
+    if (staleOpen) {
+      // ✎ fx-low-followups-1312: додаток — відкритий період 202611 зі зміненим складом.
+      const extra = path.resolve(process.cwd(), '..', '..', 'tools', 'e2e', 'flaring-seed-stale-open.sql');
+      execFileSync('sqlcmd', args.map((a) => (a === script ? extra : a)), { encoding: 'utf8', stdio: 'pipe' });
+    }
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string };
     throw new Error(`sqlcmd (flaring-seed ${tag}): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
@@ -95,4 +100,27 @@ test('Факели: перелік, погоджений період незмі
   await confirm.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByTestId('flaring-approve-202610')).toBeDisabled({ timeout: 15_000 });
   await expect(page.getByTestId('flaring-recalc-202610')).toBeDisabled();
+});
+
+/**
+ * ✎ fx-low-followups-1312 (AC-2, огляд L #1100): відкритий період зі зміненим складом — позначка «склад змінено», погодити не можна
+ * (спершу перерахувати), «Перерахувати» доступне. Нові ЧИСЛА після перерахунку на e2e-стенді недосяжні (джерело
+ * суб'єкта вигадане й недоступне) — їх доводить SQL-тест `Зміна_складу_перераховує_відкритий_період_сама__погоджений_не_чіпає`.
+ */
+test('Факели: відкритий період зі зміненим складом — позначка, «Погодити» вимкнено, «Перерахувати» доступне', async ({ page }) => {
+  test.setTimeout(120_000);
+  const tag = Date.now().toString(36).toUpperCase();
+  seed(tag, true);
+  const code = `E2E_FLARE_${tag}`;
+
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await signIn(page);
+  await page.goto(`/admin/flaring?q=${tag}`);
+  await page.locator(`[data-subject-open="${code}"]`).click();
+  await page.getByRole('tab', { name: 'Periods and rows' }).click();
+
+  const row = page.getByRole('row', { name: /November 2026/ });
+  await expect(row.getByTestId('flaring-composition-changed')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('flaring-approve-202611')).toBeDisabled();
+  await expect(page.getByTestId('flaring-recalc-202611')).toBeEnabled();
 });

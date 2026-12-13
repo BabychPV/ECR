@@ -216,6 +216,16 @@ public sealed class ProjectPermissionCheckTests
             ]),
         (
             "Project.Manage",
+            "project-window (рішення людини 13.12): системне типове вікна проєктів і перемикач автоповернення — "
+            + "налаштування системи, спільне для всіх проєктів «як у системі»; проєкту тут немає, роль з областю "
+            + "його не дає.",
+            [
+                "Ecr.Application.Projects.ProjectWindowSettingsHandlers::GetAsync",
+                "Ecr.Application.Projects.ProjectWindowSettingsHandlers::PreviewAsync",
+                "Ecr.Application.Projects.ProjectWindowSettingsHandlers::SaveAsync",
+            ]),
+        (
+            "Project.Manage",
             "B155 (C-7): перелік ролей для кроків маршруту (ідентифікатор, код, назва — без прав ролей) — каталог без "
             + "проєкту; менеджер проєкту бачить його, щоб скласти виняток маршруту в СВОЄМУ проєкті (той перевіряє право "
             + "в проєкті).",

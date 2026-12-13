@@ -439,11 +439,16 @@ public sealed class RunCalcSubjectHandler(
         });
 
     /// <summary>✎ AC-8: попередження «частково відхилений прогін заміщує попередній результат періоду».</summary>
+    /// <remarks>
+    /// ✎ fx-calc-issues-purge AC-4 (огляд L #1102): попередній результат читається ДО транзакції запису
+    /// (<see cref="ICalcSubjectStore.CompleteRunAsync"/> бере блокування періоду пізніше), тож між читанням і записом його може
+    /// замінити інший прогін. Тому текст — «may replace … last seen», а не твердження про конкретний прогін.
+    /// </remarks>
     internal static string ReplacementWarning(int sourceRows, int rowsRejected, long previousRunId, int previousResults)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"partial run: {rowsRejected} of {sourceRows} rows rejected, replaces previous result of the period "
-            + $"(run {previousRunId}, {previousResults} results)");
+            $"partial run: {rowsRejected} of {sourceRows} rows rejected, may replace previous result of the period "
+            + $"(last seen before write: run {previousRunId}, {previousResults} results)");
 
     private static BusinessRuleException NoResults(CalcSubjectInfo subject, int periodKey, int sourceRows, CalcSubjectEvaluation evaluation)
     {

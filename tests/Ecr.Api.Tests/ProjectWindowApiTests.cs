@@ -316,7 +316,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Системне_типове_рухає_незавершені_роки_і_фіксує_завершені()
     {
-        var s = await ArrangeAsync(["Security.ManageUsers", "Project.Manage", "Document.View"], GrantLevel.Manage);
+        var s = await ArrangeAsync(["Project.Manage", "Document.View"], GrantLevel.Manage);
         var ended = await ArrangeAsync(Manager, GrantLevel.Manage);
         await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2024-01-01', PeriodEnd = '2024-12-31' WHERE Id = {ended.ProjectId}");
 
@@ -390,8 +390,8 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             Assert.Equal(target, calendar.GetProperty("effectiveWindowOffsetDays").GetInt32());
             Assert.Equal(target, calendar.GetProperty("projectYearGraceOffsetDays").GetInt32());
 
-            // Без права — 403.
-            var plain = await ArrangeAsync(Manager, GrantLevel.Manage);
+            // Без глобального Project.Manage — 403, хоч би й із Security.ManageUsers (рішення 13.12).
+            var plain = await ArrangeAsync(["Security.ManageUsers", "Document.View"], GrantLevel.Manage);
             var other = await SignInAsync(app, plain.UserName);
             Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(new Uri("/api/v1/settings/project-window", UriKind.Relative))).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(
@@ -425,7 +425,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Системне_типове_не_звужується_нижче_власного_вікна_шаблону()
     {
-        var s = await ArrangeAsync(["Security.ManageUsers", "Project.Manage", "Document.View"], GrantLevel.Manage);
+        var s = await ArrangeAsync(["Project.Manage", "Document.View"], GrantLevel.Manage);
         await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2099-01-01', PeriodEnd = '2099-12-31' WHERE Id = {s.ProjectId}");
 
         var offsetBefore = await RawSettingAsync(ProjectWindowSettings.OffsetDaysKey);

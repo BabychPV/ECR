@@ -154,6 +154,94 @@ public sealed class DataLineageApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1101 MED): сутності й джерела читаються ОДИН раз на виклик, хоч би скільки адрес і методологій
+    /// у ланцюгу (до правки — раз на кожну адресу і кожну методологію). ⛔ Доказ: повернути читання сутностей у
+    /// <c>CollectorsAsync</c> — лічильник > 1, червоне.
+    /// </summary>
+    [Fact]
+    public async Task Читач_ланцюга_читає_сутності_й_джерела_раз_на_виклик()
+    {
+        var w = await ArrangeAsync();
+        try
+        {
+            var counter = new CatalogQueryCounter();
+            await using var db = new Ecr.Infrastructure.Persistence.EcrDbContext(
+                new DbContextOptionsBuilder<Ecr.Infrastructure.Persistence.EcrDbContext>()
+                    .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+            var address = new Ecr.Application.Ports.LineageColumnAddress(w.Template, w.Sheet, w.Table, w.OutputColumn);
+
+            var columns = await new Ecr.Infrastructure.Persistence.DataLineageReader(db)
+                .ReadColumnsAsync([address, address, address], default);
+
+            Assert.Equal(3, columns.Count);
+            Assert.All(columns, c => Assert.Single(c.WrittenBy));
+            Assert.Equal(1, counter.Entities);
+            Assert.Equal(1, counter.Sources);
+        }
+        finally
+        {
+            await DeactivateAsync(w);
+        }
+    }
+
+    /// <summary>
+    /// ✎ fx-low-followups-1312 (огляд #1092 LOW): ребра збору для графа читаються з бази раз на вікно кешу, а не на кожен GET.
+    /// ⛔ Доказ: прибрати <c>memory.Set</c> у <c>ReadCollectLinksAsync</c> — другий виклик знову ходить у базу, червоне.
+    /// </summary>
+    [Fact]
+    public async Task Ребра_збору_для_графа_беруться_з_кешу_на_повторному_виклику()
+    {
+        var w = await ArrangeAsync();
+        try
+        {
+            var counter = new CatalogQueryCounter();
+            await using var db = new Ecr.Infrastructure.Persistence.EcrDbContext(
+                new DbContextOptionsBuilder<Ecr.Infrastructure.Persistence.EcrDbContext>()
+                    .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+            using var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+            var reader = new Ecr.Infrastructure.Persistence.DataLineageReader(db, memory);
+
+            var first = await reader.ReadCollectLinksAsync(default);
+            var afterFirst = counter.Entities;
+            Assert.True(afterFirst >= 1);
+            var second = await reader.ReadCollectLinksAsync(default);
+
+            Assert.Same(first, second);
+            Assert.Equal(afterFirst, counter.Entities);
+        }
+        finally
+        {
+            await DeactivateAsync(w);
+        }
+    }
+
+    private sealed class CatalogQueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Entities { get; private set; }
+
+        public int Sources { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("[ext].[SourceEntity]", StringComparison.Ordinal))
+            {
+                Entities++;
+            }
+
+            if (command.CommandText.Contains("[ext].[DataSource]", StringComparison.Ordinal))
+            {
+                Sources++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private static Uri ChainUri(int datasetId, string column)
         => new($"/api/v1/report-datasets/{datasetId}/column-chain?column={column}", UriKind.Relative);
 
