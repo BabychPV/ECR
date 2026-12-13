@@ -154,6 +154,57 @@ public sealed class Project : Entity<int>
         StreamEnforcement = level;
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 5, M3; §8.1): проєкт попереднього року, з якого цей створено переходом року; <c>null</c> —
+    /// створено вручну. У попередника — щонайбільше один наступник (унікальний фільтрований індекс).
+    /// </summary>
+    public int? PredecessorProjectId { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (етап 5, M3): автоматичне створення проєкту наступного року для цього проєкту; <c>null</c> — «як у
+    /// системі» (<c>Projects.Rollover.Enabled</c>).
+    /// </summary>
+    public bool? RolloverEnabled { get; private set; }
+
+    /// <summary>
+    /// ✎ project-window (етап 5, M3): за скільки днів до кінця року створювати чернетку; <c>null</c> — «як у системі»
+    /// (<c>Projects.Rollover.LeadDays</c>).
+    /// </summary>
+    public short? RolloverLeadDays { get; private set; }
+
+    /// <summary>Найбільше власне випередження переходу року, днів.</summary>
+    public const short MaxRolloverLeadDays = 366;
+
+    /// <summary>✎ project-window (етап 5): позначає проєкт наступником <paramref name="predecessorProjectId"/>.</summary>
+    /// <param name="predecessorProjectId">Проєкт попереднього року.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Id не додатний або це сам проєкт.</exception>
+    public void SetPredecessor(int predecessorProjectId)
+    {
+        if (predecessorProjectId <= 0 || (Id != 0 && predecessorProjectId == Id))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(predecessorProjectId), predecessorProjectId, "Попередник — інший наявний проєкт.");
+        }
+
+        PredecessorProjectId = predecessorProjectId;
+    }
+
+    /// <summary>✎ project-window (етап 5): налаштування переходу року на проєкті; <c>null</c> — «як у системі».</summary>
+    /// <param name="enabled">Увімкнено/вимкнено.</param>
+    /// <param name="leadDays">Випередження, днів (1…<see cref="MaxRolloverLeadDays"/>).</param>
+    /// <exception cref="ArgumentOutOfRangeException">Випередження поза межами.</exception>
+    public void ChangeRollover(bool? enabled, short? leadDays)
+    {
+        if (leadDays is < 1 or > MaxRolloverLeadDays)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(leadDays), leadDays, $"Випередження переходу року — від 1 до {MaxRolloverLeadDays} днів.");
+        }
+
+        RolloverEnabled = enabled;
+        RolloverLeadDays = leadDays;
+    }
+
     /// <summary>✎ P-1129-ACCESS: режим доступу до документів проєкту; типово <see cref="DocumentAccessMode.Legacy"/>.</summary>
     public DocumentAccessMode DocumentAccessMode { get; private set; }
 
