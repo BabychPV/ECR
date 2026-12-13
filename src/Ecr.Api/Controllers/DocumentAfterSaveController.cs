@@ -154,8 +154,12 @@ public sealed class DocumentAfterSaveController(
             return null;
         }
 
-        var userId = currentUser.UserId
-            ?? throw new Ecr.Application.Errors.AccessDeniedException(Ecr.Domain.Errors.ErrorCodes.Unauthorized, "Сесія не містить користувача.");
+        // Без користувача в сесії — без зрізів (клієнт перечитає їх сам і дістане ту саму відмову, що й доти).
+        if (currentUser.UserId is not { } userId)
+        {
+            return null;
+        }
+
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var read = new List<CompactTableSliceDto>();
         foreach (var tableInstanceId in tables.Distinct().Take(MaxSettleTables))
