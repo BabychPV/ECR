@@ -194,10 +194,11 @@ public sealed class CalculationTriggerTests
     [Trait("Requirement", "D-577")]
     public void Вікно_злиття_лишає_проблемі_зникнути_в_межах_бюджету_тестера()
     {
-        var formulaPass = TimeSpan.FromSeconds(2);
-        var smallRun = TimeSpan.FromSeconds(2);
-        var chipPoll = TimeSpan.FromSeconds(3);
-        var testerBudget = TimeSpan.FromSeconds(20);
+        // ✎ fx-calc-issues-ui-1213: ціль людини — ≤ 5 с (b67: 7,5 с); чип опитує щосекунди, поки задача очікується чи рахується.
+        var formulaPass = TimeSpan.FromSeconds(1);
+        var smallRun = TimeSpan.FromSeconds(1);
+        var chipPoll = TimeSpan.FromSeconds(1);
+        var testerBudget = TimeSpan.FromSeconds(10);
         var fromEdit = formulaPass + CalculationTrigger.EditDebounce + smallRun + chipPoll;
 
         Assert.True(CalculationTrigger.EditDebounce > TimeSpan.Zero, "без вікна злиття кожна правка серії — окремий прогін");

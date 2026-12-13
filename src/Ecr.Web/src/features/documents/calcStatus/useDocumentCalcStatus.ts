@@ -3,8 +3,18 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
 
-/** Поки задача в черзі чи рахується — кожні 3 с (стан сервера: переживає перезавантаження, видно чужі й нічні задачі). */
+/** Вікно очікування задачі правки після першої швидкої частини (`FastAwaitAfterSaveMs`) — кожні 3 с. */
 export const CalcStatusPollMs = 3_000;
+
+/**
+ * ✎ fx-calc-issues-ui-1213 AC-3 (тестер b67: проблема з'являлась через 7,5 с, ціль ≤ 5 с; рішення людини 13.12): поки задача
+ * в черзі чи рахується (стан сервера: переживає перезавантаження, видно чужі й нічні задачі) — кожну 1 с; одна ітерація
+ * опитування з 3 с давала до 3 с зайвого чекання після кінця прогону.
+ */
+export const CalcStatusActivePollMs = 1_000;
+
+/** Скільки після збереження вікно очікування задачі правки опитує щосекунди (задача стає видимою через вікно злиття сервера). */
+export const FastAwaitAfterSaveMs = 10_000;
 
 /**
  * Поки результати застарілі — раз на 15 с: тихий автоперерахунок після правки (Q2) ставить задачу з вікном злиття
@@ -52,9 +62,9 @@ export function calcStatusPollMs(
   now: number,
   jobSeenFor: number | null = null,
 ): number | false {
-  if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusPollMs;
+  if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusActivePollMs;
   const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
-  if (awaiting) return CalcStatusPollMs;
+  if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
 

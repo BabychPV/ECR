@@ -286,6 +286,12 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ integ-calc-pi-1: фільтри обʼєкта звʼязків потоку з проєктами.</summary>
     public DbSet<CalcSubjectProjectFilter> CalcSubjectProjectFilters => Set<CalcSubjectProjectFilter>();
 
+    /// <summary>✎ project-window (M2, рішення 15-A): проєкт-джерело документів суб'єкта на рік.</summary>
+    public DbSet<CalcSubjectSourceProject> CalcSubjectSourceProjects => Set<CalcSubjectSourceProject>();
+
+    /// <summary>✎ project-window (M2, §7.4): розбіжності потоку за місяці без запуску.</summary>
+    public DbSet<CalcSubjectIssue> CalcSubjectIssues => Set<CalcSubjectIssue>();
+
     /// <summary>✎ C-1: поточний стан помилок формул.</summary>
     public DbSet<FormulaError> FormulaErrors => Set<FormulaError>();
 

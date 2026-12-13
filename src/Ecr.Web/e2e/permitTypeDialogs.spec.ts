@@ -275,7 +275,7 @@ test.describe('Діалоги конструктора типу дозволу',
 
     for (const number of ['E2E-U-1', 'E2E-U-2']) {
       const permit = await page.request.post('/api/v1/permits', {
-        data: { typeCode: code, number, location: null, issueDate: null, validFrom: '2026-01-01', validTo: '2027-01-01', reportingFlags: null },
+        data: { typeCode: code, number, location: null, issueDate: null, validFrom: '2026-01-01', validTo: new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10) /* годинник: чинний і після 01.2027 */, reportingFlags: null },
       });
       expect(permit.status(), `дозвіл ${number}: ${await permit.text()}`).toBe(201);
     }
