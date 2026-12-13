@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createNextYearProject, fetchProjectRollover } from '@/features/projects/rolloverApi';
+import {
+  createNextYearProject,
+  fetchProjectRollover,
+  fetchProjectRolloverSettings,
+  saveProjectRolloverDefaults,
+  saveProjectRolloverSettings,
+} from '@/features/projects/rolloverApi';
 
 /**
  * ✎ project-window (етап 5): типізовані виклики переходу року (екранів ще немає). Кожен виклик — своя адреса, метод і
@@ -55,5 +61,38 @@ describe('rolloverApi', () => {
     await createNextYearProject(7, 'LAND_2027');
 
     expect(callOf(fetchMock).body).toEqual({ code: 'LAND_2027' });
+  });
+
+  it('saveProjectRolloverSettings: PUT …/rollover/settings; null — «як у системі»', async () => {
+    const fetchMock = stubFetch();
+
+    await saveProjectRolloverSettings(7, { enabled: null, leadDays: 30 });
+
+    const call = callOf(fetchMock);
+    expect(call.url).toMatch(/\/api\/v1\/projects\/7\/rollover\/settings$/);
+    expect(call.method).toBe('PUT');
+    expect(call.body).toEqual({ enabled: null, leadDays: 30 });
+  });
+
+  it('fetchProjectRolloverSettings: GET /settings/project-rollover без тіла', async () => {
+    const fetchMock = stubFetch();
+
+    await fetchProjectRolloverSettings();
+
+    const call = callOf(fetchMock);
+    expect(call.url).toMatch(/\/api\/v1\/settings\/project-rollover$/);
+    expect(call.method).toBe('GET');
+    expect(call.body).toBeUndefined();
+  });
+
+  it('saveProjectRolloverDefaults: PUT /settings/project-rollover з перемикачем, N і K', async () => {
+    const fetchMock = stubFetch();
+
+    await saveProjectRolloverDefaults({ enabled: false, leadDays: 45, reminderDays: 7 });
+
+    const call = callOf(fetchMock);
+    expect(call.url).toMatch(/\/api\/v1\/settings\/project-rollover$/);
+    expect(call.method).toBe('PUT');
+    expect(call.body).toEqual({ enabled: false, leadDays: 45, reminderDays: 7 });
   });
 });

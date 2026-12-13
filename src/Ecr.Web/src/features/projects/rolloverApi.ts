@@ -33,3 +33,38 @@ export function createNextYearProject(projectId: number, code?: string | null): 
     body: JSON.stringify({ code: code ?? null } satisfies Schemas['CreateNextYearProjectRequest']),
   });
 }
+
+export type ProjectRolloverSettingsView = Schemas['ProjectRolloverSettingsView'];
+
+/**
+ * ✎ етап 5b. `PUT /api/v1/projects/{id}/rollover/settings` — налаштування переходу року на проєкті: чи створювати
+ * чернетку саму і за скільки днів до кінця року. `null` — «як у системі». Число поза межами — 422
+ * `rolloverDaysOutOfRange`.
+ */
+export function saveProjectRolloverSettings(
+  projectId: number,
+  settings: { enabled: boolean | null; leadDays: number | null },
+): Promise<ProjectRolloverView> {
+  return apiFetch<ProjectRolloverView>(`/api/v1/projects/${String(projectId)}/rollover/settings`, {
+    method: 'PUT',
+    body: JSON.stringify(settings satisfies Schemas['SaveProjectRolloverSettingsRequest']),
+  });
+}
+
+/**
+ * `GET /api/v1/settings/project-rollover` — системні типові переходу року: перемикач завдання, N (днів до кінця року)
+ * і K (днів до 1 січня для нагадування), з межами. Право — глобальне `Project.Manage`.
+ */
+export function fetchProjectRolloverSettings(): Promise<ProjectRolloverSettingsView> {
+  return apiFetch<ProjectRolloverSettingsView>('/api/v1/settings/project-rollover');
+}
+
+/** `PUT /api/v1/settings/project-rollover` — зберегти системні типові переходу року. */
+export function saveProjectRolloverDefaults(
+  settings: Schemas['SaveProjectRolloverDefaultsRequest'],
+): Promise<ProjectRolloverSettingsView> {
+  return apiFetch<ProjectRolloverSettingsView>('/api/v1/settings/project-rollover', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  });
+}

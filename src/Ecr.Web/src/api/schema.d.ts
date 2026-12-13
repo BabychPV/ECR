@@ -22386,6 +22386,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/rollover/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Зберігає налаштування переходу року на проєкті (`null` — як у системі). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectRolloverSettingsRequest"];
+                    "application/json": components["schemas"]["SaveProjectRolloverSettingsRequest"];
+                    "text/json": components["schemas"]["SaveProjectRolloverSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverView"];
+                        "text/json": components["schemas"]["ProjectRolloverView"];
+                        "text/plain": components["schemas"]["ProjectRolloverView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/settings/current-period": {
         parameters: {
             query?: never;
@@ -29302,6 +29383,106 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/project-rollover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Чинні системні налаштування переходу року. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverSettingsView"];
+                        "text/json": components["schemas"]["ProjectRolloverSettingsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverSettingsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Зберігає системні налаштування переходу року. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectRolloverDefaultsRequest"];
+                    "application/json": components["schemas"]["SaveProjectRolloverDefaultsRequest"];
+                    "text/json": components["schemas"]["SaveProjectRolloverDefaultsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverSettingsView"];
+                        "text/json": components["schemas"]["ProjectRolloverSettingsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverSettingsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -49553,6 +49734,31 @@ export interface components {
             /** @description Стан. */
             status: components["schemas"]["ProjectStatus"];
         };
+        /** @description Системні налаштування переходу року. */
+        ProjectRolloverSettingsView: {
+            /** @description Завдання створює чернетки наступного року саме. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description За скільки днів до кінця року проєкту (N).
+             */
+            leadDays: number;
+            /**
+             * Format: int32
+             * @description Верхня межа N і K.
+             */
+            maxDays: number;
+            /**
+             * Format: int32
+             * @description Нижня межа N і K.
+             */
+            minDays: number;
+            /**
+             * Format: int32
+             * @description За скільки днів до 1 січня нагадати про неактивовану чернетку (K).
+             */
+            reminderDays: number;
+        };
         /** @enum {unknown} */
         ProjectRolloverStatus: "Created" | "DeletedByUser" | "ManualExists" | "Skipped" | "Failed" | null;
         /** @description Стан переходу проєкту на наступний рік — для вкладки життєвого циклу. */
@@ -49562,6 +49768,8 @@ export interface components {
              * @description Момент активації наступника (UTC).
              */
             activatedAt: null | string;
+            /** @description Попередження перед активацією чернетки (коди); не відмова. */
+            activationWarnings: string[];
             /** @description Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає. */
             canCreate: boolean;
             /**
@@ -49571,6 +49779,13 @@ export interface components {
             createdAt: null | string;
             /** @description Чернетку створило завдання, а не людина. */
             createdAutomatically: boolean;
+            /** @description Чинний перемикач: проєкту або, якщо не задано, системний. */
+            effectiveRolloverEnabled: boolean;
+            /**
+             * Format: int32
+             * @description Чинне випередження: проєкту або системне.
+             */
+            effectiveRolloverLeadDays: number;
             /** @description Проєкт на один календарний рік (інакше наступник не створюється). */
             eligible: boolean;
             /** @description Пояснення (що не перенесено, чому не створено). */
@@ -53220,6 +53435,31 @@ export interface components {
             columns: null | {
                 [key: string]: string;
             };
+        };
+        /** @description Нові системні налаштування переходу року. */
+        SaveProjectRolloverDefaultsRequest: {
+            /** @description Перемикач. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description N.
+             */
+            leadDays: number;
+            /**
+             * Format: int32
+             * @description K.
+             */
+            reminderDays: number;
+        };
+        /** @description Налаштування переходу року на проєкті; `null` — як у системі. */
+        SaveProjectRolloverSettingsRequest: {
+            /** @description Чи створювати чернетку наступного року саму. */
+            enabled?: null | boolean;
+            /**
+             * Format: int32
+             * @description За скільки днів до кінця року.
+             */
+            leadDays?: null | number;
         };
         /** @description Запит збереження системних налаштувань вікна. */
         SaveProjectWindowSettingsRequest: {
