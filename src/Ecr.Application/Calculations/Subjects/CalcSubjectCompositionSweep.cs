@@ -89,14 +89,30 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             var changes = legacy.Count == 0
                 ? new Dictionary<int, DateTime>()
                 : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
+
+            // ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (стара — Deprecated) входів не змінює, але
+            // числа відкритих періодів на старій версії застаріли — ставляться так само; погоджені — ні (B69).
+            var superseded = await store
+                .PeriodsOnSupersededVersionsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
             foreach (var period in periods)
             {
+                var onSuperseded = superseded.Periods.Contains(period.PeriodKey);
                 if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {
-                    continue;
+                    if (!onSuperseded || period.Status == CalcSubjectPeriodStatus.Approved)
+                    {
+                        continue;
+                    }
+
+                    verdict = CalcSubjectStampVerdict.Stale;
                 }
 
-                var stamp = stamps[period.PeriodKey];
+                if (!stamps.TryGetValue(period.PeriodKey, out var stamp))
+                {
+                    stamp = period.CompositionStamp ?? string.Empty;
+                }
+
                 if (verdict == CalcSubjectStampVerdict.Baseline)
                 {
                     if (await store.BackfillCompositionStampAsync(subject.Id, period.PeriodKey, period.CompositionStamp, stamp, ct).ConfigureAwait(false))
@@ -134,10 +150,14 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
 
                 // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
                 // (інший штамп) чи кнопка «Перерахувати» спробують знову.
+                // ✎ fx-flert-fg-new-version (MED-1): період на заміщеній версії — так само, але «той самий» означає ще й ту саму
+                // позначку версій: прогін, що впав ДО нової версії, повторюється один раз на кожну нову версію, а не щоразу.
                 if (string.Equals(
                         await store.FailedAttemptStampAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false),
                         stamp,
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal)
+                    && (!onSuperseded
+                        || await store.FailedAttemptVersionMarkAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false) >= superseded.VersionMark))
                 {
                     failedSameStamp++;
                     continue;

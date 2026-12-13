@@ -79,6 +79,104 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         Assert.Empty(queued);
     }
 
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (як <c>flert-provision --new-version</c>: стара —
+    /// <c>Deprecated</c>) входів не змінює, але прохід сам ставить ВІДКРИТИЙ період, пораханий старою версією; прогін бере нову;
+    /// погоджений період — незмінний, на старій версії; після перерахунку — нічого не ставиться. ⛔ Мутація (локально): у проході
+    /// не дивитися <c>PeriodsOnSupersededVersionsAsync</c> — червоне (0 поставлено); ставити й погоджені — червоне (2).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Нова_версія_від_тієї_ж_дати_перераховує_відкритий_період__погоджений_на_старій_версії()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+
+        var (oldId, newId) = await SupersedeAsync(f);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal((1, 0), (sweep.Queued, sweep.ApprovedChanged));
+        Assert.Equal(209703, Assert.Single(queued).PeriodKey);
+
+        await RunAsync(f, 209703, userId: null);
+        Assert.Equal(["EF1|200"], await CurrentShapeAsync(f, 209703));
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209704));
+        Assert.Equal([newId], await VersionsOfAsync(f, 209703));
+        Assert.Equal([oldId], await VersionsOfAsync(f, 209704));
+
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+        Assert.Empty(queued);
+    }
+
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (MED-1 огляду #1167): прогін, що впав на тому самому складі ДО нової версії, не блокує перерахунку на
+    /// новій версії — прохід ставить період один раз на кожну нову версію; повторне падіння вже на новій версії не ставиться щоразу.
+    /// ⛔ Доказ: прибрати умову позначки версій у проході — червоне (0 поставлено замість 1).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прогін_що_впав_до_нової_версії__ставиться_раз_на_нову_версію()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209705);
+        f.Source.Fail = true;
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209705, userId: null));
+
+        await SupersedeAsync(f);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        Assert.Equal(1, (await SweepAsync(f, queued)).Queued);
+
+        // Прогін на новій версії теж падає (джерело недоступне) — більше не ставиться щоразу.
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(f, 209705, userId: null));
+        queued.Clear();
+        Assert.Equal(0, (await SweepAsync(f, queued)).Queued);
+
+        f.Source.Fail = false;
+        await RunAsync(f, 209705, userId: null);
+        Assert.Equal(["EF1|200"], await CurrentShapeAsync(f, 209705));
+    }
+
+    /// <summary>Нова версія від тієї ж дати (як `flert-provision --new-version`): стара — Deprecated, нова — Y × 10.</summary>
+    private static async Task<(int OldId, int NewId)> SupersedeAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var methodologyId = await db.CalcSubjects.Where(s => s.Id == f.SubjectId).Select(s => s.MethodologyId!.Value).SingleAsync();
+        var old = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == methodologyId);
+        var text = old.ScriptText!.Replace("row.Volume * factor", "row.Volume * factor * 10", StringComparison.Ordinal);
+        var next = new MethodologyVersion(methodologyId, "2.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        next.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+        next.SetScript(text, ScriptCompiler.Hash(text));
+        old.Deprecate();
+        next.Publish(2, "new version, same date", old.EffectiveFrom!.Value, testsPassed: true, Now);
+        db.MethodologyVersions.Add(next);
+        await db.SaveChangesAsync();
+        var output = new MethodologyOutput(next.Id, EcrCode.Create("Y"), await db.Units.Where(u => u.Code == f.UnitCode).Select(u => u.Id).FirstAsync(), 1);
+        output.SetPerSubstance(false);
+        db.MethodologyOutputs.Add(output);
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(next.Id, "script", f.RegistryId, fieldPath: null));
+        await db.SaveChangesAsync();
+        return (old.Id, next.Id);
+    }
+
+    private static async Task<List<int>> VersionsOfAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var rows = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
+            .ReadResultsAsync(f.SubjectId, periodKey, 100, default);
+        return [.. rows.Select(r => r.MethodologyVersionId).Distinct()];
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

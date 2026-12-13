@@ -151,6 +151,147 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.Contains("its source query differs from the catalog", otherDb.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (AC-1, AC-3; рішення людини 11.12 «нові версії методологій 61/62/64»): інший звірений текст FG
+    /// від дати опублікованої версії — без <c>--new-version</c> відмова з підказкою прапорця, нічого не записано; з прапорцем —
+    /// НОВА версія (найбільший номер + 1) від тієї ж дати, стара лишається з тим самим текстом як <c>Deprecated</c>; повтор — 0 змін.
+    /// Незвірений інший текст і з прапорцем — SKIPPED, стара версія чинна. ⛔ Мутації (локально): прибрати <c>same?.Deprecate()</c> —
+    /// червоне (домен відмовляє публікувати другу від тієї ж дати); не перевіряти прапорець — червоне (відмова не настає).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task Інший_звірений_текст_FG_від_тієї_ж_дати__нова_версія_лише_з_new_version__стара_незмінна()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        string[] common = ["flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--data-source", source, "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag];
+        var first = await CliAsync([.. common, "--apply"]);
+        Assert.True(first.Code == MigrationCli.Ok, first.Error + first.Output);
+
+        var fg = Example.Versions.First(v => IsVerified(v) && v.Code.EndsWith("_FG", StringComparison.Ordinal));
+        var code = $"{fg.Code}_{_tag}";
+        var (oldId, oldNumber, oldText) = await PublishedOnAsync(code, fg.EffectiveFrom);
+
+        // Новий текст FG (DOCVALUE за назвами показників) — у каталозі; спершу НЕ звірений.
+        var path = Path.Combine(_catalog, "scripts", fg.Name + ".ecrs");
+        var newText = "// fx-flert-fg-new-version: DOCVALUE by indicator names\n" + await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, newText);
+
+        var refused = await CliAsync([.. common, "--apply"]);
+        Assert.Equal(MigrationCli.UsageOrEnvironment, refused.Code);
+        Assert.Contains($"{code}: a published version from {fg.EffectiveFrom:yyyy-MM-dd} ({oldNumber}) has another text", refused.Error, StringComparison.Ordinal);
+        Assert.Contains("--new-version", refused.Error, StringComparison.Ordinal);
+
+        var unverified = await CliAsync([.. common, "--new-version", "--apply"]);
+        Assert.True(unverified.Code == MigrationCli.Ok, unverified.Error + unverified.Output);
+        Assert.Contains($"{code} from {fg.EffectiveFrom:yyyy-MM-dd}: SKIPPED — text not parity-verified", unverified.Output, StringComparison.Ordinal);
+        Assert.Equal((oldId, oldNumber, oldText), await PublishedOnAsync(code, fg.EffectiveFrom));
+
+        // Звірка нового тексту — у маніфест; сухий прогін нічого не пише, --apply публікує нову версію.
+        var manifest = Path.Combine(_catalog, FlertCatalog.ManifestFile);
+        var json = (await File.ReadAllTextAsync(manifest)).Replace(
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(fg.Text)),
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(newText)),
+            StringComparison.Ordinal);
+        await File.WriteAllTextAsync(manifest, json);
+
+        var dry = await CliAsync([.. common, "--new-version"]);
+        Assert.True(dry.Code == MigrationCli.Ok, dry.Error + dry.Output);
+        Assert.Contains($"version {oldNumber} kept as Deprecated", dry.Output, StringComparison.Ordinal);
+        Assert.Equal((oldId, oldNumber, oldText), await PublishedOnAsync(code, fg.EffectiveFrom));
+
+        var applied = await CliAsync([.. common, "--new-version", "--apply"]);
+        Assert.True(applied.Code == MigrationCli.Ok, applied.Error + applied.Output);
+        Assert.Contains("Created: methodologies 0, versions 1, subjects 0.", applied.Output, StringComparison.Ordinal);
+        var (newId, newNumber, publishedText) = await PublishedOnAsync(code, fg.EffectiveFrom);
+        Assert.NotEqual(oldId, newId);
+        Assert.Equal(newText, publishedText);
+        Assert.Contains($"{code} from {fg.EffectiveFrom:yyyy-MM-dd}: NEW version {newNumber} published, version {oldNumber} kept as Deprecated", applied.Output, StringComparison.Ordinal);
+        await using (var db = Context())
+        {
+            var old = await db.MethodologyVersions.AsNoTracking().SingleAsync(v => v.Id == oldId);
+            Assert.Equal((TemplateVersionStatus.Deprecated, oldText, (DateOnly?)fg.EffectiveFrom), (old.Status, old.ScriptText, old.EffectiveFrom));
+            Assert.NotEmpty(await db.MethodologyOutputs.AsNoTracking().Where(o => o.MethodologyVersionId == oldId).ToListAsync());
+            var methodology = await db.Methodologies.AsNoTracking().Include(m => m.Versions).SingleAsync(m => m.Code == code);
+            Assert.Equal(newId, methodology.VersionOn(fg.EffectiveFrom)!.Id);
+        }
+
+        var again = await CliAsync([.. common, "--new-version", "--apply"]);
+        Assert.True(again.Code == MigrationCli.Ok, again.Error + again.Output);
+        Assert.Contains("Created: methodologies 0, versions 0, subjects 0.", again.Output, StringComparison.Ordinal);
+        Assert.Contains($"{code} from {fg.EffectiveFrom:yyyy-MM-dd}: unchanged (version {newNumber})", again.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1167 LOW: <c>--new-version</c> без кодів — лише FG-суб'єкти; інший звірений текст SG від тієї ж дати — відмова,
+    /// нічого не записано; явно названий код SG — нова версія. ⛔ Мутація: <c>AllowsNewVersion</c> → завжди <c>true</c> — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task New_version_без_кодів__лише_FG__SG_лише_явно_названим_кодом()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        string[] common = ["flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--data-source", source, "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag];
+        var first = await CliAsync([.. common, "--apply"]);
+        Assert.True(first.Code == MigrationCli.Ok, first.Error + first.Output);
+
+        var sg = Example.Versions.First(v => IsVerified(v) && !FlertProvisionOptions.IsFuelGas(v.Code));
+        var code = $"{sg.Code}_{_tag}";
+        var (oldId, oldNumber, _) = await PublishedOnAsync(code, sg.EffectiveFrom);
+        var path = Path.Combine(_catalog, "scripts", sg.Name + ".ecrs");
+        var newText = "// another SG text\n" + await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, newText);
+        var manifest = Path.Combine(_catalog, FlertCatalog.ManifestFile);
+        await File.WriteAllTextAsync(manifest, (await File.ReadAllTextAsync(manifest)).Replace(
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(sg.Text)),
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(newText)),
+            StringComparison.Ordinal));
+
+        var fgOnly = await CliAsync([.. common, "--new-version", "--apply"]);
+        Assert.Equal(MigrationCli.UsageOrEnvironment, fgOnly.Code);
+        Assert.Contains($"{code}: a published version from {sg.EffectiveFrom:yyyy-MM-dd} ({oldNumber}) has another text", fgOnly.Error, StringComparison.Ordinal);
+        Assert.Equal(oldId, (await PublishedOnAsync(code, sg.EffectiveFrom)).Id);
+
+        var named = await CliAsync([.. common, "--new-version", sg.Code, "--apply"]);
+        Assert.True(named.Code == MigrationCli.Ok, named.Error + named.Output);
+        Assert.Contains($"version {oldNumber} kept as Deprecated", named.Output, StringComparison.Ordinal);
+        Assert.NotEqual(oldId, (await PublishedOnAsync(code, sg.EffectiveFrom)).Id);
+    }
+
+    [Theory]
+    [InlineData("FLERT_CONT_FG", true)]
+    [InlineData("FLERT_INT_FG", true)]
+    [InlineData("FLERT_INT_FG_N2", true)]
+    [InlineData("FLERT_INT_SG", false)]
+    [InlineData("FLERT_TOX_SG_M", false)]
+    [InlineData("FLERT_FGX", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void FG_суб_єкт__сегмент_FG_у_коді(string code, bool fuelGas)
+    {
+        Assert.Equal(fuelGas, FlertProvisionOptions.IsFuelGas(code));
+        var options = new FlertProvisionOptions(Example, "FLERT", null, false, NewVersion: []);
+        Assert.Equal(fuelGas, options.AllowsNewVersion(code));
+        Assert.True((options with { NewVersion = [code] }).AllowsNewVersion(code));
+        Assert.False((options with { NewVersion = null }).AllowsNewVersion(code));
+    }
+
+    private async Task<(int Id, string Number, string? Text)> PublishedOnAsync(string code, DateOnly effectiveFrom)
+    {
+        await using var db = Context();
+        var version = await (
+                from v in db.MethodologyVersions.AsNoTracking()
+                join m in db.Methodologies.AsNoTracking() on v.MethodologyId equals m.Id
+                where m.Code == code && v.EffectiveFrom == effectiveFrom && v.Status == TemplateVersionStatus.Published
+                select v)
+            .SingleAsync();
+        return (version.Id, version.Version, version.ScriptText);
+    }
+
     private async Task AssertProvisionedAsync(int project)
     {
         await using var db = Context();
