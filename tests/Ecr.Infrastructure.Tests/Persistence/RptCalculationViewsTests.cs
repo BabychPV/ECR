@@ -47,6 +47,11 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
         { "v_CalculationRowStatus", ["ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "Year", "Month", "SheetCode",
             "TableCode", "SheetCopyId", "SheetCopyOrdinal", "TableInstanceId", "RowKey", "RowId", "CalculationStatus", "CountedBy",
             "NotCountedBy", "CalculationRunId"] },
+
+        // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no document) — rpt.v_CalculationIssue cannot show them.
+        { "v_CalcSubjectIssue", ["IssueId", "ProjectId", "ProjectCode", "CalcSubjectId", "SubjectCode", "SubjectName", "PeriodKey",
+            "RowKey", "RowNumber", "Kind", "Reason", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode", "DetectedAt",
+            "CalculationRunId", "RunStatus"] },
     };
 
     [Theory]
@@ -152,6 +157,37 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
         Assert.Equal(3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalculationResult WHERE DocumentId = {doc.DocumentId}"));
         Assert.Equal(3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalculationResult WHERE DocumentId = {doc.DocumentId} AND CalculationRunId = {currentRunId} AND Value = 2 AND MethodologyCode = N'{methodologyCode}' AND KindName = N'Output' AND UnitCode IS NOT NULL"));
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalculationIssue WHERE DocumentId = {doc.DocumentId} AND CalculationRunId = {currentRunId} AND TableCode IS NOT NULL AND MethodologyCode = N'{methodologyCode}'"));
+    }
+
+    /// <summary>
+    /// ✎ fx-calc-issues-purge AC-3 (огляд L #1102): проблеми суб'єкта розрахунку (без документа) не губляться мовчки —
+    /// <c>rpt.v_CalculationIssue</c> їх не бачить (JOIN документа й таблиці), <c>rpt.v_CalcSubjectIssue</c> віддає проблеми
+    /// актуального прогону періоду і останньої спроби <c>Failed</c>, новішої за нього; старіша за актуальний — ні.
+    /// Мутація: у вʼюсі прибрати гілку <c>run.Status = N'Failed'</c> — червоніє (2 рядки останньої спроби зникають);
+    /// прибрати <c>NOT EXISTS</c> — червоніє (видно проблему старішого Failed).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.12")]
+    public async Task Проблеми_суб_єкта_видно_у_вʼюсі_суб_єкта_актуальний_і_остання_спроба()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202605);
+        int subject;
+        long failedOld, current, failedNew;
+        await using (var db = f.Builder.CreateContext())
+        {
+            subject = await PurgeKit.AddSubjectAsync(db, f);
+            failedOld = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Failed", Now.AddHours(-1), results: 0, issues: 3);
+            current = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Current", Now, results: 1, issues: 1);
+            failedNew = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Failed", Now.AddHours(1), results: 0, issues: 2);
+        }
+
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalculationIssue WHERE CalculationRunId IN ({failedOld}, {current}, {failedNew})"));
+        Assert.Equal(3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectIssue WHERE CalcSubjectId = {subject}"));
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectIssue WHERE CalcSubjectId = {subject} AND CalculationRunId = {current} AND RunStatus = N'Current' AND SubjectCode IS NOT NULL AND Reason IS NOT NULL AND ProjectId IS NULL"));
+        Assert.Equal(2, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectIssue WHERE CalcSubjectId = {subject} AND CalculationRunId = {failedNew} AND RunStatus = N'Failed' AND Kind = N'CategoryRuleRejected' AND MethodologyCode IS NOT NULL"));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectIssue WHERE CalculationRunId = {failedOld}"));
     }
 
     private async Task<int> ScalarAsync(string query)
