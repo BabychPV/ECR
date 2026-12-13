@@ -78,6 +78,8 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             INSERT @m SELECT Id FROM calc.Methodology WHERE Code LIKE '%[_]' + {0};
             DECLARE @v TABLE (Id int PRIMARY KEY);
             INSERT @v SELECT Id FROM calc.MethodologyVersion WHERE MethodologyId IN (SELECT Id FROM @m);
+            DELETE calc.CalcSubjectSourceProject WHERE CalcSubjectId IN
+                (SELECT Id FROM calc.CalcSubject WHERE MethodologyId IN (SELECT Id FROM @m) OR Code LIKE '%[_]' + {0});
             DELETE calc.CalcSubject WHERE MethodologyId IN (SELECT Id FROM @m) OR Code LIKE '%[_]' + {0};
             DELETE calc.CategoryRule WHERE MethodologyVersionId IN (SELECT Id FROM @v);
             DELETE calc.MethodologyCategory WHERE MethodologyVersionId IN (SELECT Id FROM @v);
