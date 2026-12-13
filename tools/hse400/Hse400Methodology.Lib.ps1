@@ -132,11 +132,11 @@ function New-Hse400MethodologyBody {
 
 function New-Hse400MethodologyVersionBody {
     <# POST /api/v1/methodologies/{id}/versions (CreateMethodologyVersionRequest): порожня чернетка рівня Module.
-       P-1124-1: рушій ЯВНО Formulas - модуль складається з формул/констант/правил. Без прапора
-       Calculations:FormulaEngineAuthoring:Enabled=true на стенді сервер відповідає 422 formulaEngineRetired
-       (а пропущений рушій тепер дав би версію-скрипт, у яку формули не пишуться). #>
+       ✎ integ-ms-builders-script (P-1124-1, людина 13.12 варіант A): рушій ECR Script - текст модуля з tools/hse400/script
+       (паритет із формульною версією доведено `parity`); формульний авторинг і ключ
+       Calculations:FormulaEngineAuthoring:Enabled збирачу не потрібні. #>
     param([Parameter(Mandatory)]$Model)
-    return @{ versionNumber = [string]$Model.methodology.version; copyFromVersionId = $null; level = 'Module'; engine = 'Formulas' }
+    return @{ versionNumber = [string]$Model.methodology.version; copyFromVersionId = $null; level = 'Module'; engine = 'Script' }
 }
 
 function New-Hse400CatchAllRuleBody {
@@ -197,7 +197,7 @@ function New-Hse400GoldenTestBody {
     (ECR-CALC-0422 goldenSetDiverged).
     #>
     param([Parameter(Mandatory)]$Test, [Parameter(Mandatory)][long]$DocumentId, [Parameter(Mandatory)][long]$TableInstanceId, [Parameter(Mandatory)][int]$PeriodKey,
-        [string]$Namespace = 'HSE400')
+        [string]$Namespace = 'HSE400', [switch]$Script)
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $table = [string]$Test.table
     $args_ = @()
@@ -211,6 +211,9 @@ function New-Hse400GoldenTestBody {
     $input_ = [ordered]@{ documentId = $DocumentId; tableInstanceId = $TableInstanceId; periodKey = [ordered]@{ value = $PeriodKey }
         sourceRowKey = [string]$Test.row; arguments = $args_ }
     $fc = Get-Hse400FormulaCode -Namespace $Namespace -Table $table -RowKey ([string]$Test.row)
+    # ✎ integ-ms-builders-script: версію на ECR Script публікація рахує модулем місячних колонок (вхід - комірки золотого
+    # документа, вихід рядка sourceRowKey має код колонки місяця), тож очікування - за кодом місяця тесту.
+    if ($Script) { $fc = [string]$Test.month }
     $expected = '{{"{0}":{1}}}' -f $fc, (ConvertTo-Hse400Decimal $Test.expected).ToString($inv)
     return @{ inputJson = ($input_ | ConvertTo-Json -Depth 6 -Compress); expectedJson = $expected; tolerance = (ConvertTo-Hse400Decimal $Test.tolerance) }
 }

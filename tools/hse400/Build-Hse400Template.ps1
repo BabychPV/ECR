@@ -37,6 +37,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Hse400Model.Lib.ps1')
 . (Join-Path $PSScriptRoot 'Hse400Methodology.Lib.ps1')
 . (Join-Path $PSScriptRoot 'Hse400Project.Lib.ps1')
+. (Join-Path $PSScriptRoot '..\land\LandScriptPackage.Lib.ps1')
+# ✎ integ-ms-builders-script: тексти ECR Script модуля + маніфест паритету (parity-verified.json).
+$hse400ScriptDir = Join-Path $PSScriptRoot 'script'
 
 $script:Incomplete = New-Object System.Collections.Generic.List[string]
 
@@ -175,9 +178,10 @@ function Set-Hse400Bindings {
     <# Активні прив'язки {} на якір кожної таблиці версії шаблону. Лише коли методологія має опубліковану версію
        (інакше $false): прив'язка до неопублікованої валить увесь перерахунок документа. Перенос проєкту на нову версію
        шаблону вимагає прив'язок на її якорях ДО переносу (відмова bindingsNotMapped). #>
-    param([Parameter(Mandatory)]$MethodologyId, [Parameter(Mandatory)]$VersionId)
+    param([Parameter(Mandatory)]$MethodologyId, [Parameter(Mandatory)]$VersionId, [switch]$BeforeScriptPublish)
     $published = @(Get-Hse400MethodologyVersions $MethodologyId | Where-Object { [string]$_.status -eq 'Published' })
-    if (-not $published.Count) { return $false }
+    # Script-версію сервер не публікує без активної прив'язки виходу (script.noBoundOutput): прив'язки - перед публікацією.
+    if (-not $published.Count -and -not $BeforeScriptPublish) { return $false }
     $anchors = Get-Hse400AnchorColumnIds -Structure (Get-Hse400Structure $VersionId) -Model $model
     $existing = Get-Hse400Bindings $MethodologyId
     $made = 0; $kept = 0
@@ -347,16 +351,8 @@ if ($Stage -in 'Template', 'All') {
     $mid = Get-Hse400Id $meth 'id'
     $mv = Get-Hse400MethodologyVersions $mid | Where-Object { [string]$_.versionNumber -eq $plan.Version } | Select-Object -First 1
     if ($null -eq $mv) {
-        try {
-            $mv = (Invoke-Hse400Ok -Method POST -Path ("/api/v1/methodologies/{0}/versions" -f $mid) -Body (New-Hse400MethodologyVersionBody $model)).Json
-        } catch {
-            # P-1124-1: формульний авторинг у продукті вимкнено - стенд збирання має його ввімкнути.
-            if ([string]$_ -match 'formulaEngineRetired') {
-                throw 'Стенд відхиляє формульний авторинг (err.ECR-CALC-0422.formulaEngineRetired): підніміть API з ECR_Calculations__FormulaEngineAuthoring__Enabled=true для збирання HSE400 (див. tools/hse400/README.md).'
-            }
-            throw
-        }
-        Write-Hse400Log "Створено чернетку методології $($plan.Version) рівня Module (id $($mv.id))."
+        $mv = (Invoke-Hse400Ok -Method POST -Path ("/api/v1/methodologies/{0}/versions" -f $mid) -Body (New-Hse400MethodologyVersionBody $model)).Json
+        Write-Hse400Log "Створено чернетку методології $($plan.Version) рівня Module на ECR Script (id $($mv.id))."
     }
     $mvid = Get-Hse400Id $mv 'id'
     if ([string]$mv.level -ne 'Module') { throw "Версія методології $($plan.Namespace) $($plan.Version) (id $mvid) має рівень $($mv.level); модуль місячних колонок приймає лише Module. Рівень клону не змінюється - підніміть methodology.version у hse400-model.json." }
@@ -364,15 +360,12 @@ if ($Stage -in 'Template', 'All') {
         'Published' { Write-Hse400Log "Версію методології $($plan.Version) уже опубліковано (id $mvid) - не чіпаю." }
         'Draft' {
             $base = "/api/v1/methodologies/{0}/versions/{1}" -f $mid, $mvid
-            Invoke-Hse400Ok -Method PUT -Path ("{0}/rules/{1}" -f $base, (Get-Hse400CatchAllRuleCode)) -Body (New-Hse400CatchAllRuleBody) | Out-Null
-            foreach ($c in $plan.Constants) { Invoke-Hse400Ok -Method PUT -Path ("{0}/constants/{1}" -f $base, $c.code) -Body (New-Hse400ConstantBody -Constant $c -UnitIds $unitIds) | Out-Null }
-            foreach ($f in $plan.Formulas) { Invoke-Hse400Ok -Method PUT -Path ("{0}/formulas/{1}" -f $base, $f.code) -Body (New-Hse400FormulaBody -Formula $f) | Out-Null }
-            # Виходи прив'язок і золотих тестів (Get-Hse400MethodologyPlan): після публікації їх уже не оголосити.
-            $outOrd = 0
-            foreach ($oc in @($plan.Outputs)) {
-                $outOrd++
-                Invoke-Hse400Ok -Method PUT -Path ("{0}/outputs/{1}" -f $base, $oc) -Body (New-Hse400OutputBody -UnitId $oneId -Ordinal $outOrd) | Out-Null
-            }
+            # ✎ integ-ms-builders-script (P-1124-1, людина 13.12 варіант A): модуль - одразу ECR Script. Текст - вивід конвертера
+            # для формульної версії старого шляху (формули/константи/правило "{}"/виходи з моделі), паритет доведено `parity`;
+            # маніфест script/parity-verified.json тримає SHA. Виходи матеріалізуються з тексту при збереженні.
+            $scriptItem = @(Read-LandScriptManifest -Dir $hse400ScriptDir | Where-Object { $_.Code -eq $plan.Namespace -and $_.Version -eq $plan.Version }) | Select-Object -First 1
+            if ($null -eq $scriptItem) { throw "У маніфесті $hse400ScriptDir немає тексту $($plan.Namespace) $($plan.Version): новий текст - новий доказ паритету (tools/hse400/README.md)." }
+            Invoke-Hse400Ok -Method PUT -Path ("{0}/script" -f $base) -Body @{ text = $scriptItem.Text; expectedHash = $null } | Out-Null
             if ($plan.Tests.Count) {
                 # Модуль читає комірки документа, тож золотий тест потребує документа з відомим вводом. Це окремий
                 # проєкт HSE400_GOLD: синтетичний ввід ніколи не потрапляє в робочий документ HSE400_<рік>.
@@ -383,19 +376,20 @@ if ($Stage -in 'Template', 'All') {
                 Write-Hse400GoldenInputs -Gold $gold -Tests $plan.Tests
                 foreach ($x in $plan.Tests) {
                     if (-not $gold.Instances.ContainsKey([string]$x.table)) { throw "У золотому документі немає таблиці $($x.table) (тест $($x.code))." }
-                    $tb = New-Hse400GoldenTestBody -Test $x -DocumentId $gold.DocumentId -TableInstanceId $gold.Instances[[string]$x.table] -PeriodKey $gold.PeriodKey -Namespace $plan.Namespace
+                    $tb = New-Hse400GoldenTestBody -Test $x -DocumentId $gold.DocumentId -TableInstanceId $gold.Instances[[string]$x.table] -PeriodKey $gold.PeriodKey -Namespace $plan.Namespace -Script
                     Invoke-Hse400Ok -Method PUT -Path ("{0}/tests/{1}" -f $base, $x.code) -Body $tb | Out-Null
                 }
                 $state['goldProjectId'] = $gold.ProjectId; $state['goldDocumentId'] = $gold.DocumentId
             }
-            Write-Hse400Log ("Чернетка методології: правило {0} = {{}}, констант {1}, формул {2}, тестів {3}." -f (Get-Hse400CatchAllRuleCode), $plan.Constants.Count, $plan.Formulas.Count, $plan.Tests.Count)
+            Write-Hse400Log ("Чернетка методології: скрипт {0} (SHA {1}), тестів {2}." -f $plan.Version, $scriptItem.Sha.Substring(0, 12), $plan.Tests.Count)
             if ($plan.Ready) {
+                [void](Set-Hse400Bindings -MethodologyId $mid -VersionId $vid -BeforeScriptPublish)
                 Invoke-Hse400Ok -Method POST -Path ("{0}/publish" -f $base) -Body (New-Hse400MethodologyPublishBody $model) | Out-Null
                 Write-Hse400Log "Версію методології $($plan.Version) опубліковано."
             }
             else {
                 $sample = @($plan.MissingFormulas | Select-Object -First 3 | ForEach-Object { $_.FormulaCode }) -join ', '
-                Add-Hse400Incomplete ("Методологію не опубліковано: у hse400-model.json (methodology.formulas/constants/tests) без формули {0} з {1} рядків F_ (напр. {2}), тестів {3}. Формули не вигадуються - їх має дати генератор моделі з вивантаження AF Methodologies\HSE400\V1." -f $plan.MissingFormulas.Count, $plan.Targets.Count, $sample, $plan.Tests.Count)
+                Add-Hse400Incomplete ("Методологію не опубліковано: у hse400-model.json (methodology.formulas, constants, tests) без формули {0} з {1} рядків F_ (напр. {2}), тестів {3}. Формули не вигадуються - їх має дати генератор моделі з вивантаження AF Methodologies\HSE400\V1." -f $plan.MissingFormulas.Count, $plan.Targets.Count, $sample, $plan.Tests.Count)
             }
         }
         default { throw "Версія методології $($plan.Version) (id $mvid) у стані $($mv.status) - не чіпаю." }

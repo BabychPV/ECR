@@ -149,6 +149,9 @@ Describe 'HSE400 methodology contract' {
         if ($w.Count -ne 1 -or $w[0].value -ne 20 -or $w2.Count -ne 1 -or $w2[0].value -ne 20) { throw 'аргумент WCHS' }
         if ($b.expectedJson -cne '{"HSE400_FG_Makat_H2S":1.315296778169}') { throw "очікуване $($b.expectedJson)" }
         if ($b.tolerance -isnot [decimal] -or $b.tolerance -ne 0.000000001) { throw "допуск $($b.tolerance)" }
+        # ECR Script: публікацію рахує модуль місячних колонок - очікування за кодом колонки місяця тесту.
+        $bs = New-Hse400GoldenTestBody -Test $t -DocumentId 77 -TableInstanceId 501 -PeriodKey 202601 -Namespace 'HSE400' -Script
+        if ($bs.expectedJson -cne '{"M01":1.315296778169}') { throw "очікуване скрипта $($bs.expectedJson)" }
         $o = New-Hse400OutputBody -UnitId 7 -Ordinal 2
         if ($o.unitId -ne 7 -or $o.ordinal -ne 2) { throw 'тіло виходу' }
     }
@@ -226,8 +229,8 @@ Describe 'HSE400 methodology contract' {
         if ($mb.code -cne 'HSE400' -or $mb.kind -cne 'Bespoke' -or -not $mb.nameL10n.en -or -not $mb.nameL10n.ru) { throw 'методологія' }
         $vb = New-Hse400MethodologyVersionBody $m
         if ($vb.level -cne 'Module' -or $null -ne $vb.copyFromVersionId -or $vb.versionNumber -cne [string]$m.methodology.version) { throw 'версія' }
-        # P-1124-1: рушій явно Formulas - пропущений сервер з вимкненим формульним авторингом зробив би скрипт.
-        if ($vb.engine -cne 'Formulas') { throw 'рушій версії' }
+        # integ-ms-builders-script: рушій явно Script - формульний авторинг збирачу не потрібен.
+        if ($vb.engine -cne 'Script') { throw 'рушій версії' }
         $rb = New-Hse400CatchAllRuleBody
         if ($rb.matchJson -cne '{}' -or -not $rb.isActive) { throw 'правило' }
         if ((Get-Hse400CatchAllRuleCode) -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$') { throw 'код правила' }
