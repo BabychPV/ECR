@@ -19,8 +19,12 @@ public sealed class CalcSubjectStore(
     EcrDbContext db,
     ICalculationResultStore results,
     ISourceDocumentValues? sourceDocuments = null,
-    CalcSubjectRegistryFactsCache? factsCache = null) : ICalcSubjectStore
+    CalcSubjectRegistryFactsCache? factsCache = null,
+    CalcSubjectSupersededScanMemo? supersededMemo = null) : ICalcSubjectStore
 {
+    /// <summary>✎ fx-calc-subject-superseded-scan: пам'ять звірених суб'єктів (без DI — власна на екземпляр).</summary>
+    private readonly CalcSubjectSupersededScanMemo _supersededMemo = supersededMemo ?? new CalcSubjectSupersededScanMemo();
+
     /// <summary>✎ огляд #1111 №2: записи довідників — спільний кеш процесу (без DI — власний на екземпляр).</summary>
     private readonly CalcSubjectRegistryFactsCache _facts = factsCache ?? new CalcSubjectRegistryFactsCache();
 
@@ -357,17 +361,46 @@ public sealed class CalcSubjectStore(
             return CalcSubjectSupersededPeriods.None;
         }
 
+        var mark = await VersionMarkAsync(methodologyIds, ct).ConfigureAwait(false);
+
+        // Лише відкриті періоди: погоджений не перераховується (B69) — його читати не треба.
+        var openKeys = await db.CalcSubjectPeriods.AsNoTracking()
+            .Where(p => p.CalcSubjectId == subjectId && p.Status != CalcSubjectPeriodStatus.Approved && periodKeys.Contains(p.PeriodKey))
+            .Select(p => p.PeriodKey)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var latestRun = await db.CalculationRuns.AsNoTracking()
+            .Where(run => run.CalcSubjectId == subjectId)
+            .Select(run => (int?)run.Id)
+            .MaxAsync(ct)
+            .ConfigureAwait(false) ?? 0;
+        var fingerprint = string.Join(
+            '|', superseded.Count, superseded.Max(), mark, latestRun, string.Join(',', openKeys.Order()));
+        if (openKeys.Count == 0 || _supersededMemo.IsClean(subjectId, fingerprint))
+        {
+            return new CalcSubjectSupersededPeriods(new HashSet<int>(), mark);
+        }
+
+        _supersededMemo.CountRead();
         var periods = await (
                 from r in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on r.CalculationRunId equals run.Id
                 where r.CalcSubjectId == subjectId && run.CalcSubjectId == subjectId && run.Status == CalculationRun.CurrentStatus
-                      && periodKeys.Contains(r.PeriodKey) && superseded.Contains(r.MethodologyVersionId)
+                      && openKeys.Contains(r.PeriodKey) && superseded.Contains(r.MethodologyVersionId)
                 select r.PeriodKey)
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return new CalcSubjectSupersededPeriods(
-            periods.ToHashSet(), await VersionMarkAsync(methodologyIds, ct).ConfigureAwait(false));
+        if (periods.Count == 0)
+        {
+            _supersededMemo.MarkClean(subjectId, fingerprint);
+        }
+        else
+        {
+            _supersededMemo.Forget(subjectId);
+        }
+
+        return new CalcSubjectSupersededPeriods(periods.ToHashSet(), mark);
     }
 
     /// <summary>Методології суб'єкта: своя й правил потоку.</summary>

@@ -145,6 +145,56 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         Assert.Equal(["EF1|200"], await CurrentShapeAsync(f, 209705));
     }
 
+    /// <summary>
+    /// ✎ fx-calc-subject-superseded-scan (MED-2 огляду #1167): прохід «період на заміщеній версії» не читає результати вічно. Погоджений
+    /// період на старій версії не читається й не повертається (B69); відкритий — знаходиться; після перерахунку на новій версії
+    /// суб'єкт звірено, і подальші проходи результатів не читають, доки не з'явиться новий прогін.
+    /// ⛔ Мутації (локально): прибрати <c>MarkClean</c> — «звірено» червоне (читань росте); не відсіювати погоджені — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task Прохід_заміщених_версій_зупиняється_після_звірки__погоджені_не_читаються()
+    {
+        var f = await ArrangeAsync(factor: 2m);
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        await SupersedeAsync(f);
+        var memo = new CalcSubjectSupersededScanMemo();
+
+        async Task<IReadOnlyCollection<int>> ScanAsync()
+        {
+            await using var db = f.Builder.CreateContext();
+            var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)), supersededMemo: memo);
+            return (await store.PeriodsOnSupersededVersionsAsync(f.SubjectId, [209703, 209704], default)).Periods;
+        }
+
+        // Відкритий на старій версії — знайдено; погоджений (теж на старій) — ні.
+        Assert.Equal([209703], await ScanAsync());
+        Assert.Equal(1, memo.Reads);
+        Assert.Equal([209703], await ScanAsync()); // знайдене застаріле читається знову, не запам'ятовується
+
+        await RunAsync(f, 209703, userId: null);
+        var before = memo.Reads;
+        Assert.Empty(await ScanAsync()); // звірено: одне читання підтвердило
+        Assert.Equal(before + 1, memo.Reads);
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Empty(await ScanAsync());
+        }
+
+        Assert.Equal(before + 1, memo.Reads); // далі — без читання результатів
+
+        // Новий прогін (змінився відбиток) — звірка знову, один раз.
+        await RunAsync(f, 209703, userId: null);
+        Assert.Empty(await ScanAsync());
+        Assert.Empty(await ScanAsync());
+        Assert.Equal(before + 2, memo.Reads);
+    }
+
     /// <summary>Нова версія від тієї ж дати (як `flert-provision --new-version`): стара — Deprecated, нова — Y × 10.</summary>
     private static async Task<(int OldId, int NewId)> SupersedeAsync(Fixture f)
     {
