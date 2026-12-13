@@ -138,6 +138,13 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
  */
 const FromEditBudgetMs = 20_000;
 
+/**
+ * ✎ fx-calc-issues-ui-1213 AC-3 (тестер b67: поява 7,5 с; рішення людини 13.12): поява проблеми ≤ 5 с від збереження правки —
+ * вікно злиття сервера 1,5 с (`CalculationTrigger.EditDebounce`) + опитування `calc-status` щосекунди, поки задача очікується
+ * чи йде (`CalcStatusActivePollMs`). Виміряне число пишеться в анотацію `appear-after-edit-ms` і в лог прогону.
+ */
+const AppearBudgetMs = 5_000;
+
 test('issues-fresh (tester route): on a new document the issue shows ≤ 20 s after the edit and clears ≤ 20 s after the fix — no Validate, no F5', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -176,12 +183,15 @@ test('issues-fresh (tester route): on a new document the issue shows ≤ 20 s af
     await page.keyboard.press('Enter');
     await editSaved;
     const editedAt = Date.now();
-    await expect(issuesButton, `проблема не з'явилась за ${String(FromEditBudgetMs / 1000)} с після правки`).toHaveAttribute(
+    await expect(issuesButton, `проблема не з'явилась за ${String(AppearBudgetMs / 1000)} с після правки`).toHaveAttribute(
       'data-inspector-issues',
       '1',
-      { timeout: FromEditBudgetMs },
+      { timeout: AppearBudgetMs },
     );
-    test.info().annotations.push({ type: 'appear-after-edit-ms', description: String(Date.now() - editedAt) });
+    const appearedMs = Date.now() - editedAt;
+    console.info(`[замір] issues-fresh: проблема з'явилась через ${String(appearedMs)} мс після збереження правки (бюджет ${String(AppearBudgetMs)} мс)`);
+    test.info().annotations.push({ type: 'appear-after-edit-ms', description: String(appearedMs) });
+    expect(appearedMs, 'поява проблеми після правки — не довше 5 с').toBeLessThanOrEqual(AppearBudgetMs);
 
     // AC-0: ввести A рядка 2 (на нього вказує «Fill in») — від збереження до «No issues» ≤ бюджету, без Validate і F5.
     const cell = cellAt(page, 0, 1);

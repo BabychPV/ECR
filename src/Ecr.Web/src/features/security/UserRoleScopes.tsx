@@ -149,9 +149,12 @@ export function RoleDateFields({
   selected,
   draft,
   onChange,
+  roleName = (code) => code,
 }: {
   selected: readonly string[];
   draft: DatesDraft;
+  /** Назва ролі для підписів полів (`roleLabel`); без неї — код. */
+  roleName?: ((code: string) => string) | undefined;
   onChange: (code: string, dates: RoleDates) => void;
 }): JSX.Element | null {
   if (selected.length === 0) return null;
@@ -171,13 +174,13 @@ export function RoleDateFields({
           return (
             <Group key={code} align="flex-start" gap="xs" wrap="wrap">
               <DateInput
-                label={`${t('groupRoles.validFrom')} · ${code}`}
+                label={`${t('groupRoles.validFrom')} · ${roleName(code)}`}
                 clearable
                 value={parseDateOnly(dates.from)}
                 onChange={(value: Date | null) => onChange(code, { ...dates, from: formatDateOnly(value) })}
               />
               <DateInput
-                label={`${t('groupRoles.validTo')} · ${code}`}
+                label={`${t('groupRoles.validTo')} · ${roleName(code)}`}
                 clearable
                 value={parseDateOnly(dates.to)}
                 onChange={(value: Date | null) => onChange(code, { ...dates, to: formatDateOnly(value) })}
@@ -199,8 +202,11 @@ export function RoleScopeFields({
   state,
   error,
   onChange,
+  roleName = (code) => code,
 }: {
   selected: readonly string[];
+  /** Назва ролі для підписів полів (`roleLabel`); без неї — код. */
+  roleName?: ((code: string) => string) | undefined;
   /** Чи роль - адміністратор усього: область їй не задається (лише підказка). */
   administratorRole?: ((code: string) => boolean) | undefined;
   /** Чи роль діє лише на проєкти цілком (супервізор, заступник власника). */
@@ -239,7 +245,7 @@ export function RoleScopeFields({
         if (administratorRole?.(code) === true) {
           return (
             <Text key={code} size="sm" c="dimmed" data-testid="scope-admin-role">
-              {`${code}: ${t('security.adminRoleNoScope')}`}
+              {`${roleName(code)}: ${t('security.adminRoleNoScope')}`}
             </Text>
           );
         }
@@ -251,7 +257,7 @@ export function RoleScopeFields({
               onChange={(next) => onChange(code, next)}
               projects={projects}
               sheets={sheets}
-              suffix={code}
+              suffix={roleName(code)}
               documentRole={documentRole?.(code)}
               error={error?.code === code ? error.text : undefined}
             />

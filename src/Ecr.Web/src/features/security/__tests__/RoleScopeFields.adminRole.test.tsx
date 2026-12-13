@@ -28,12 +28,15 @@ describe('RoleScopeFields: administrator role', () => {
             error={null}
             onChange={() => undefined}
             administratorRole={(code) => code === 'SystemAdministrator'}
+            roleName={(code) => (code === 'SystemAdministrator' ? 'System administrator' : 'Data entry')}
           />
         </QueryClientProvider>
       </MantineProvider>,
     );
 
-    expect(screen.getByTestId('scope-admin-role').textContent).toContain('SystemAdministrator');
+    expect(screen.getByTestId('scope-admin-role').textContent).toContain('System administrator');
+    expect(screen.getByTestId('scope-admin-role').textContent).not.toContain('SystemAdministrator');
+    expect(screen.getByLabelText(/security\.scopeProjects.* · Data entry/)).toBeTruthy();
     expect(screen.getAllByTestId('scope-fields')).toHaveLength(1);
   });
 });

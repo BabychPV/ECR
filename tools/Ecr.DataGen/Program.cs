@@ -49,7 +49,7 @@ internal static class Program
                   --cells N         зупинитися, коли в doc.CellValue стане N комірок;
                                     має пріоритет над --documents (0 — не обмежувати)
                   --fill N          заповненість комірок у відсотках (35 | 60 | 90)
-                  --year N          рік періодів (типово 2026)
+                  --year N          рік періодів (типово поточний, UTC+5)
                   --connection S    рядок підключення; без нього береться ECR_ConnectionStrings__Ecr
                   --store-bench     МІКРОБЕНЧМАРК СХОВИЩА (він же --gate): б'є у
                                     NormalizedCellStore напряму, ПОВЗ права, аудит, «дотик»
@@ -716,7 +716,9 @@ internal static class Program
                 Documents: Read(map, "documents", cells > 0 ? int.MaxValue : 300),
                 TargetCells: cells,
                 Fill: Read(map, "fill", 90),
-                Year: Read(map, "year", 2026),
+                // ⚠ Типовий рік — від годинника в поясі проєкту генератора (`Asia/Aqtau`, UTC+5 без літнього часу):
+                // літерал `2026` із січня 2027 давав би проєкт без жодного відкритого періоду.
+                Year: Read(map, "year", DateTime.UtcNow.AddHours(5).Year),
                 ConnectionString: connection,
 
                 // ⚠ `--gate` лишається синонімом `--store-bench`: його кличе
