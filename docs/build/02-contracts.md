@@ -2781,6 +2781,14 @@ Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився 
 видалені без повернення, і кількість скасованих задач; `warnings` (`hse400Tools` для HSE400_GOLD) не блокують. `aud.*` не
 чіпається.
 
+✎ project-window (етап 4, §7.8; рішення 16-B). Разом із проєктом видаляються дані НЕдовідкових потоків розрахунку за
+місяці цього проєкту (перший день місяця — у датах проєкту й не в датах іншого проєкту того самого потоку, як
+`StreamOwner`): `calc.CalcSubjectSourceRow`, запуски потоку з результатами, `calc.CalcSubjectIssue`,
+`calc.CalcSubjectPeriod`; а також записи `calc.CalcSubjectSourceProject` на проєкт (стара колонка
+`calc.CalcSubject.SourceProjectId`, що на нього вказувала, знімається). Довідкові потоки, місяці інших проєктів і `arc.*`
+не чіпаються. Кількості — у `deletion-preview` і в журналі: `calcSubjectStreamData { sourceRows, runs, results, issues,
+periods, sourceProjectYears }` (`null` — не рахувалось).
+
 ```csharp
 public interface IProjectPurgeStore
 {

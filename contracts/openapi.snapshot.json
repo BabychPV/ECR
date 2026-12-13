@@ -25359,6 +25359,17 @@
               "string"
             ]
           },
+          "calcSubjectStreamData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectPurgeStreamCounts",
+                "description": "✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці цього проєкту, що видаляються разом\nіз ним (рядки, запуски, результати, розбіжності, стани місяців; довідкові потоки не чіпаються) і записи\n«рік → проєкт-джерело» на цей проєкт; `null` — немає що показати."
+              }
+            ]
+          },
           "calcSubjectStreams": {
             "description": "✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із\nним (потік лишається); не блокує.",
             "items": {
@@ -25467,6 +25478,50 @@
         "required": [
           "deleted",
           "total"
+        ],
+        "type": "object"
+      },
+      "ProjectPurgeStreamCounts": {
+        "description": "✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці ЦЬОГО проєкту, які видаляються разом із\nним. Місяць проєкту — той, чий власник (`StreamOwner`: єдина прив'язка, у дати проєкту якої потрапляє перший день\nмісяця) — цей проєкт. Довідкові потоки (без методології й без правил рядка) не рахуються й не чіпаються.",
+        "properties": {
+          "issues": {
+            "description": "Розбіжності місяців без запуску (`calc.CalcSubjectIssue`).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periods": {
+            "description": "Стани місяців потоку (`calc.CalcSubjectPeriod`: погодження, вказівник на запуск).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "results": {
+            "description": "Результати (`calc.CalculationResult` потоку).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Запуски (`calc.CalculationRun` потоку).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sourceProjectYears": {
+            "description": "Записи «рік → проєкт-джерело документів» на цей проєкт (`calc.CalcSubjectSourceProject`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceRows": {
+            "description": "Збережені рядки потоків (`calc.CalcSubjectSourceRow`).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceRows",
+          "runs",
+          "results",
+          "issues",
+          "periods",
+          "sourceProjectYears"
         ],
         "type": "object"
       },
