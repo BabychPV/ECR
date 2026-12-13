@@ -1667,9 +1667,11 @@ function Stage-Methodologies {
     }
     # ✎ integ-ms-builders-script-2: + 34 методології C08..C12 з $LandScriptLiveDir (тексти = live, паритет - script-live/parity-report.json);
     # імпортуються лише відсутні на стенді коди (повтор - 0 змін).
-    $liveItems = @(Read-LandScriptManifest -Dir $LandScriptLiveDir)
+    # Read-LandScriptManifest повертає масив одним об'єктом (`return , $entries`): присвоєння розгортає його, @(виклик) - ні.
+    $scriptItems = Read-LandScriptManifest -Dir $LandScriptDir
+    $liveItems = Read-LandScriptManifest -Dir $LandScriptLiveDir
     $LiveCodes = @($liveItems | ForEach-Object { $_.Code })
-    $items = @(@(Read-LandScriptManifest -Dir $LandScriptDir) + $liveItems | Where-Object { -not $mid[$_.Code] })
+    $items = @(@($scriptItems) + @($liveItems) | Where-Object { -not $mid[$_.Code] })
     if ($items.Count -gt 0) {
         if (-not $docId -and @($items | Where-Object { $Tests.ContainsKey($_.Code) }).Count -gt 0) { throw 'Немає документа для golden-тестів (спершу -Stage Documents).' }
         $pkgTests = @{}
