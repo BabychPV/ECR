@@ -9574,6 +9574,7 @@ export interface paths {
                     sheetCopyId?: number;
                     /** @description Проблеми всіх місяців року (документ «рік»), як `calculation-issues?year=true`. */
                     year?: boolean;
+                    /** @description Віддати й стан таблиць за період (як `GET …/tables/status`). */
                     tableStatus?: boolean;
                 };
                 header?: never;

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -131,17 +132,18 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.GetStatusAsync("IFormulaRecalculationJob-wrote", Arg.Any<CancellationToken>()).Returns(
-            new JobStatus("IFormulaRecalculationJob-wrote", "Succeeded", 100, null, null, WrittenCount: 2, WrittenPeriods: [202601]));
+            new JobStatus("IFormulaRecalculationJob-wrote", "Succeeded", 100, Outcome(FormulaRecalcOutcome.DoneKey, written: "2"), null));
+        // ⚠ `writtenCount` обробник стану бере з СИРОГО конверта повідомлення задачі (`FormulaRecalcOutcome`), а не з поля.
         jobs.GetStatusAsync("IFormulaRecalculationJob-none", Arg.Any<CancellationToken>()).Returns(
-            new JobStatus("IFormulaRecalculationJob-none", "Succeeded", 100, null, null, WrittenCount: 0, WrittenPeriods: []));
+            new JobStatus("IFormulaRecalculationJob-none", "Succeeded", 100, Outcome(FormulaRecalcOutcome.NoneKey), null));
         var (client, doc, app) = await SignInAsync(jobs).ConfigureAwait(true);
         using var _ = app;
-        var extras = $"&tables={Num(doc.TableInstanceId)}&tables=999999999&issues=true&tableStatus=true";
+        var extras = $"&tables={Num(doc.TableInstanceId)}&issues=true&tableStatus=true";
 
         var settled = await client.GetFromJsonAsync<JsonElement>(
             new Uri(SettleUri(doc, "IFormulaRecalculationJob-wrote", 0) + extras, UriKind.Relative)).ConfigureAwait(true);
 
-        // Зріз — той самий, що окремий GET …/compact; таблиці 999999999 (не цього документа) немає.
+        // Зріз — той самий, що окремий GET …/compact.
         var slice = Assert.Single(settled.GetProperty("slices").EnumerateArray());
         var compact = await client.GetFromJsonAsync<JsonElement>(
             new Uri($"/api/v1/documents/{Num(doc.DocumentId)}/tables/{Num(doc.TableInstanceId)}/compact", UriKind.Relative)).ConfigureAwait(true);
@@ -163,6 +165,16 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
             new Uri(SettleUri(doc, "IFormulaRecalculationJob-none", 0) + extras, UriKind.Relative)).ConfigureAwait(true);
         Assert.Equal(JsonValueKind.Null, none.GetProperty("slices").ValueKind);
         Assert.Equal(JsonValueKind.Null, none.GetProperty("tableStatus").ValueKind);
+
+        // Огляд #1166: СХОВАНА таблиця (Deny на таблицю для ролі) — зрізу немає, як і окремого GET …/compact.
+        var (hidden, hiddenDoc, hiddenApp) = await SignInAsync(jobs, denyTable: true).ConfigureAwait(true);
+        using var __ = hiddenApp;
+        using var direct = await hidden.GetAsync(
+            new Uri($"/api/v1/documents/{Num(hiddenDoc.DocumentId)}/tables/{Num(hiddenDoc.TableInstanceId)}/compact", UriKind.Relative)).ConfigureAwait(true);
+        Assert.False(direct.IsSuccessStatusCode, $"схована таблиця читається напряму: {direct.StatusCode}");
+        var denied = await hidden.GetFromJsonAsync<JsonElement>(
+            new Uri(SettleUri(hiddenDoc, "IFormulaRecalculationJob-wrote", 0) + $"&tables={Num(hiddenDoc.TableInstanceId)}", UriKind.Relative)).ConfigureAwait(true);
+        Assert.Empty(denied.GetProperty("slices").EnumerateArray());
     }
 
     /// <summary>
@@ -215,6 +227,11 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
         Assert.Contains("ECR-REQ-0429", body, StringComparison.Ordinal);
     }
 
+    private static string Outcome(string key, string? written = null)
+        => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            key,
+            written is null ? null : new Dictionary<string, string> { [FormulaRecalcOutcome.WrittenParam] = written }));
+
     private static Uri SettleUri(TestDocument doc, string jobId, int waitMs)
         => new(
             $"/api/v1/documents/{Num(doc.DocumentId)}/jobs/{Uri.EscapeDataString(jobId)}/settle?periodKey={Num(doc.PeriodKey.Value)}&waitMs={Num(waitMs)}",
@@ -223,7 +240,7 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 
     private async Task<(HttpClient Client, TestDocument Doc, IDisposable App)> SignInAsync(
-        IBackgroundJobScheduler? scheduler, IJobQueuePosition? position = null, int? validatePermit = null)
+        IBackgroundJobScheduler? scheduler, IJobQueuePosition? position = null, int? validatePermit = null, bool denyTable = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync().ConfigureAwait(false);
@@ -245,6 +262,10 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
             db.RolePermissions.Add(new RolePermission(role.Id, "System.ViewHealth"));
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Read));
+            if (denyTable)
+            {
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, doc.TableDefId, GrantLevel.Read, isDeny: true));
+            }
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 

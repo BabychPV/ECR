@@ -58930,6 +58930,7 @@
             }
           },
           {
+            "description": "Віддати й стан таблиць за період (як `GET …/tables/status`).",
             "in": "query",
             "name": "tableStatus",
             "schema": {

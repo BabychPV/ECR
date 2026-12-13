@@ -33,7 +33,7 @@ public sealed class DocumentAfterSaveController(
     GetDocumentCalcStatusHandler calcStatus,
     ValidateDocumentHandler validate,
     GetValidationResultHandler validationResult,
-    GetTableStatusHandler tableStatus,
+    GetTableStatusHandler tableStatusHandler,
     IBackgroundJobScheduler scheduler,
     GetTableSliceHandler slices,
     GetCalculationIssuesHandler calculationIssues,
@@ -75,7 +75,7 @@ public sealed class DocumentAfterSaveController(
     /// <param name="issues">Віддати й проблеми розрахунку (як <c>GET …/calculation-issues</c> з <paramref name="sheetCopyId"/> і <paramref name="year"/>).</param>
     /// <param name="sheetCopyId">Копія аркуша для <paramref name="issues"/>; <c>null</c> — оригінал.</param>
     /// <param name="year">Проблеми всіх місяців року (документ «рік»), як <c>calculation-issues?year=true</c>.</param>
-    /// <param name="withTableStatus">Віддати й стан таблиць за період (як <c>GET …/tables/status</c>).</param>
+    /// <param name="tableStatus">Віддати й стан таблиць за період (як <c>GET …/tables/status</c>).</param>
     /// <remarks>
     /// Не дочекався — відповідь із поточним станом задачі (<c>Queued</c>/<c>Running</c>), клієнт питає знову. Задачі немає —
     /// <c>404</c>, як і <c>GET /jobs/{jobId}</c>.
@@ -99,7 +99,7 @@ public sealed class DocumentAfterSaveController(
         [FromQuery] bool issues = false,
         [FromQuery] long? sheetCopyId = null,
         [FromQuery] bool year = false,
-        [FromQuery(Name = "tableStatus")] bool withTableStatus = false)
+        [FromQuery] bool tableStatus = false)
     {
         var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -137,8 +137,8 @@ public sealed class DocumentAfterSaveController(
         var calcIssues = issues
             ? await calculationIssues.HandleAsync(id, periodKey, sheetCopyId, ct, year).ConfigureAwait(false)
             : null;
-        var tablesStatus = withTableStatus
-            ? await tableStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false)
+        var tablesStatus = tableStatus
+            ? await tableStatusHandler.HandleAsync(id, periodKey, ct).ConfigureAwait(false)
             : null;
         return Ok(new JobSettleResponse(job, status, fresh, calcIssues, tablesStatus));
     }
@@ -261,7 +261,7 @@ public sealed class DocumentAfterSaveController(
                     ValidatedPeriods: stored.ValidatedPeriods);
         }
 
-        var tables = await tableStatus.HandleAsync(id, anchor.Value, ct).ConfigureAwait(false);
+        var tables = await tableStatusHandler.HandleAsync(id, anchor.Value, ct).ConfigureAwait(false);
         var status = await calcStatus.HandleAsync(id, anchor.Value, ct).ConfigureAwait(false);
         Response.Headers[HeaderNames.CacheControl] = "no-store";
         return Ok(new RevalidateResponse(validations, year, tables, status));

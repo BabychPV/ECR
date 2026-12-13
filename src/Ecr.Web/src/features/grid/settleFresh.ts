@@ -25,12 +25,16 @@ export interface SettleAsked {
   readonly issuesKey: QueryKey | null;
   /** Чи просили стан таблиць. */
   readonly tableStatus: boolean;
+  /** Попрошені зрізи → лічильник змін їхніх даних у кеші в мить запиту (огляд #1166: запис без задачі між читанням і відповіддю). */
+  readonly sliceUpdates: ReadonlyMap<number, number>;
 }
 
 /** Відповідь `settle`, готова до кешу. */
 export interface SettleFresh extends FreshAfterSettle {
   /** Зрізи (розгорнуті з компактної форми); `null` — сервер їх не віддав (задача нічого не записала чи не просили). */
   readonly slices: readonly TableSliceDto[] | null;
+  /** `SettleAsked.sliceUpdates` запиту, що приніс `slices`. */
+  readonly sliceUpdates: ReadonlyMap<number, number>;
 }
 
 /**
@@ -60,7 +64,8 @@ function activeIssuesKey(queryClient: QueryClient, documentId: number, periodKey
 /** Що попросити в `settle` задачі правки документа за період. */
 export function settleQueryOf(queryClient: QueryClient, documentId: number, periodKey: number): SettleAsked {
   const parts: string[] = [];
-  for (const id of visibleSlicesOf(queryClient, documentId, periodKey, MaxSettleTables)) parts.push(`tables=${String(id)}`);
+  const sliceUpdates = visibleSlicesOf(queryClient, documentId, periodKey, MaxSettleTables);
+  for (const id of sliceUpdates.keys()) parts.push(`tables=${String(id)}`);
   const issuesKey = activeIssuesKey(queryClient, documentId, periodKey);
   if (issuesKey !== null) {
     parts.push('issues=true');
@@ -70,13 +75,14 @@ export function settleQueryOf(queryClient: QueryClient, documentId: number, peri
   const tableStatus = queryClient.getQueryCache().find({ queryKey: tableStatusKey(documentId, periodKey), exact: true })?.isActive() === true;
   if (tableStatus) parts.push('tableStatus=true');
 
-  return { query: parts.map((part) => `&${part}`).join(''), issuesKey, tableStatus };
+  return { query: parts.map((part) => `&${part}`).join(''), issuesKey, tableStatus, sliceUpdates };
 }
 
 /** Відповідь `settle` → те, що стане в кеш (лише попрошене). */
 export function freshOfSettle(settled: JobSettleResponse, asked: SettleAsked, periodKey: number): SettleFresh {
   return {
     slices: settled.slices == null ? null : settled.slices.map(expandCompactSlice),
+    sliceUpdates: asked.sliceUpdates,
     issues: asked.issuesKey !== null && settled.calculationIssues != null ? { key: asked.issuesKey, data: settled.calculationIssues } : null,
     tableStatus: asked.tableStatus && settled.tableStatus != null ? { periodKey, data: settled.tableStatus } : null,
   };

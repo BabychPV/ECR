@@ -13,7 +13,9 @@ import { compactSlice } from '../sliceFetch';
  * `tables/status`. Чого відповідь не покриває — перечитується, як доти.
  *
  * ⛔ Мутаційний доказ: у `settleRecalculation` `const fromSettle = false` — «покриває всі видимі» червоний (зріз перечитано
- * запитом); `refreshCalcIssues(…, {})` замість `fresh` — червоний (перелік і стан таблиць перечитано запитом).
+ * запитом); `refreshCalcIssues(…, {})` замість `fresh` — червоний (перелік і стан таблиць перечитано запитом); в
+ * `applyFreshSlices` прибрати перевірку `dataUpdateCount` — червоний «запис без задачі між запитом і відповіддю»; прибрати
+ * `fetchStatus === 'fetching'` — червоний «зріз у польоті».
  */
 const Doc = 7;
 const Period = 202609;
@@ -106,7 +108,7 @@ describe('settle приносить те, що перечитувалось по
 
   it('відповідь покриває НЕ всі видимі зрізи — перечитуються, як доти (не гірше, ніж було)', async () => {
     const { qc, fetched } = page();
-    const fresh: SettleFresh = { slices: [slice(11, '8')], issues: null, tableStatus: null };
+    const fresh: SettleFresh = { slices: [slice(11, '8')], issues: null, tableStatus: null, sliceUpdates: settleQueryOf(qc, Doc, Period).sliceUpdates };
 
     settleRecalculation(qc, jobId(), Doc, Period, 2, [Period], true, fresh);
     await flush();
@@ -130,5 +132,35 @@ describe('settle приносить те, що перечитувалось по
         JSON.stringify(tableStatusKey(Doc, Period)),
       ]),
     );
+  });
+
+  /*
+   * ⛔ Огляд #1166 (MED): запис БЕЗ задачі (текст якоря AN-142, додавання/видалення рядка) закомічено між читанням сервера й
+   * відповіддю `settle` — у кеші він уже є, у відповіді ні. Зріз відповіді стер би його й відкотив rowVersion (далі 409).
+   */
+  it('запис у зріз між запитом settle і відповіддю — зріз відповіді НЕ береться, перечитується', async () => {
+    const { qc, fetched } = page();
+    const asked = settleQueryOf(qc, Doc, Period);
+    qc.setQueryData(['table-slice', 11, Period], slice(11, 'anchor'));
+    const fresh: SettleFresh = { slices: [slice(11, '8'), slice(12, '9')], issues: null, tableStatus: null, sliceUpdates: asked.sliceUpdates };
+
+    settleRecalculation(qc, jobId(), Doc, Period, 2, [Period], true, fresh);
+
+    expect(qc.getQueryData<TableSliceDto>(['table-slice', 11, Period])?.rows[0]?.cells).toEqual({ F1: 'anchor' });
+    await flush();
+    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(['table-slice', 11, Period])]));
+  });
+
+  it('видимий зріз саме читається — зріз відповіді не береться (старіше читання перезаписало б свіже), перечитується', async () => {
+    const { qc, fetched } = page();
+    const asked = settleQueryOf(qc, Doc, Period);
+    void qc.fetchQuery({ queryKey: ['table-slice', 12, Period], queryFn: () => new Promise<never>(() => undefined), staleTime: 0 });
+    const fresh: SettleFresh = { slices: [slice(11, '8'), slice(12, '9')], issues: null, tableStatus: null, sliceUpdates: asked.sliceUpdates };
+
+    settleRecalculation(qc, jobId(), Doc, Period, 2, [Period], true, fresh);
+
+    expect(qc.getQueryData<TableSliceDto>(['table-slice', 11, Period])?.rows[0]?.cells).toEqual({ F1: '1' });
+    await flush();
+    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(['table-slice', 11, Period])]));
   });
 });

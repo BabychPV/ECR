@@ -176,7 +176,7 @@ export function settleRecalculation(
     const alreadyRead = !runAhead && periods.every((period) => period === periodKey) && runEndAlreadyRead(documentId, periodKey, registeredAt);
     if (!alreadyRead) {
       // ✎ fx-cell-commit-3-requests: зрізи, прочитані `settle` після кінця задачі, — у кеш без окремого `GET …/compact`.
-      const fromSettle = fresh?.slices != null && applyFreshSlices(queryClient, documentId, periods, fresh.slices);
+      const fromSettle = fresh?.slices != null && applyFreshSlices(queryClient, documentId, periods, fresh.slices, fresh.sliceUpdates);
       if (!fromSettle) void invalidateSlicesForPeriods(queryClient, documentId, periods);
       noteSettleRead(documentId, periodKey, runAhead);
       // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
