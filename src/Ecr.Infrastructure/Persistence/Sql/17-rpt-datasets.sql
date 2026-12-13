@@ -1867,7 +1867,7 @@ SELECT z.CalcSubjectId, z.SubjectCode, z.RowKey, z.EventId, z.SourceTime, z.RowD
                        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus, r.ValuesJson, s.PermitTypeCode,
                        fv.FormValue AS PermitFormValue, pr.Ordinal AS PermitRuleOrdinal, pr.PermitFlagField,
                        run.Id AS CalculationRunId, COALESCE(r.LocalDate, CAST(COALESCE(r.RowDate, r.SourceTime) AS date)) AS MatchDate,   -- місцевий день (огляд #1112 №4)
-                       sc.ProjectId, sc.ProjectCode
+                       sc.ProjectId AS ProjectId, sc.ProjectCode AS ProjectCode
                   FROM calc.CalcSubjectSourceRow AS r
                   JOIN calc.CalcSubject AS s ON s.Id = r.CalcSubjectId
                  -- ✎ project-window (етап 4d, §7.5): проєкт-власник місяця рядка; рядок «без проєкту» під новими правилами
