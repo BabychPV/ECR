@@ -824,9 +824,7 @@ class ToxAgrCtx(Ctx):
             raise KeyError(f'AGR argument {name} names no stream')
         prop = name[:-len(stream) - 1]
         if prop in ('Volume', 'OperTime'):
-            column = f'{"V" if prop == "Volume" else "OT"}_{stream}'
-            self.row_columns.add(column)
-            return f'row.{column}'
+            return f'{"v" if prop == "Volume" else "ot"}_{stream}'   # declared once per stream: SOR wins (tox_agr_script)
         self.stream_args.add((prop, stream))
         return f's_{stream}_{prop}'
 
@@ -840,7 +838,7 @@ def tox_agr_stream_lines(ctx, streams):
         conc = [p for p in props if p.startswith('Conc')]
         if stream in TOX_FG_TABLES:
             sub = Ctx(ctx.when, {})
-            sub.arg_ref = lambda n, t=stream: f'row.{"V" if n == "Volume" else "OT"}_{t}' if n in ('Volume', 'OperTime') \
+            sub.arg_ref = lambda n, t=stream: f'{"v" if n == "Volume" else "ot"}_{t}' if n in ('Volume', 'OperTime') \
                 else tox_fg_table_value(t, n)
             body = [f'var {n} = {x};' for n, x in chain([same_for_types(f'HSE_TO_FG_SOR_{p}', ctx.when) for p in conc], sub, set())]
             body += [f'var s_<S>_{p} = HSE_TO_FG_SOR_{p};' for p in conc]
@@ -881,8 +879,9 @@ def tox_agr_script(code, when, subject):
     lines = header(code, when, [
         'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type: the AVG row (key EFID;DayKey;Type;Train;Mode;AVG;).',
         'Arguments <Prop>_<stream> = what the stream row gives: FG/LPG - its HSE400 table (crossed Density20 = HSE400 Density0),',
-        'SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime - of the SOR rows of the group if there are any,',
-        'else of the row type (CLR: first key wins, SOR rows first). Computed here (Q3), not read from FLERT_TOX_SG/FG results.',
+        'SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if',
+        'there is one (HasSor, SV_/SOT_), else the row own V_/OT_ (CLR General: !ContainsKey, SOR rows first, so the EOR AVG',
+        'reads SOR values). Computed here (Q3), not read from FLERT_TOX_SG/FG results.',
         'No HSE400 table for the month, or no stream/SOR case of a stream of the mode -> row rejected (D-580), also for a stream',
         'with volume 0: legacy SG rows are built for every column and a missing case fails the whole legacy run (NRE), no result.',
         'Volume = HSE_TO_AGR_<mode>_Volume.',
@@ -916,11 +915,19 @@ def tox_agr_script(code, when, subject):
     lines += sorted(consts.values(), key=lambda s: s.split()[1].lower())
     lines.append('var flare = row.Category;')
     # Every FG/LPG table the AVG reads must be in the month's HSE400 document (Density0 of each), else no result (D-580).
+    # Stricter than legacy on purpose: the legacy HSE400 record is one row with ALL tables (month missing -> continue, no
+    # result); an ECR document can lack a table, and reading it as 0 would be a silent zero the legacy never produced.
     missing = ' || '.join(f'DOCVALUE("HSE400", "{t}", "{tox_fg_indicator(t, "Density0")}") == null' for t in TOX_FG_TABLES)
     lines.append(f'var hse400_composition_missing = {missing};')
     lines.append('reject when hse400_composition_missing;')
     lines += ['output IsSour : one = 2;', 'output NumCol : one = row.NumCol;']
     lines += [f'var cid_{c} = REGFIND("COMPONENT", "{c}");' for c in sorted(set(COMPONENT_ID.findall('\n'.join(top + sum(own.values(), [])))))]
+    all_streams = TOX_FG_TABLES + [s for s in TOX_AGR_STREAMS['Bypass'] + TOX_AGR_STREAMS['Normal'] if s not in TOX_FG_TABLES]
+    for s in dict.fromkeys(all_streams):
+        lines.append(f'var v_{s} = row.HasSor == 1 ? row.SV_{s} : row.V_{s};')
+        lines.append(f'var ot_{s} = row.HasSor == 1 ? row.SOT_{s} : row.OT_{s};')
+    shared.row_columns |= {f'{p}_{s}' for s in all_streams for p in ('V', 'OT', 'SV', 'SOT')} | {'HasSor'}
+    check_columns(code, shared, subject)
     lines += [COMPONENT_ID.sub(r'cid_\1', s) for s in top]
     for i, (mode, per_type) in enumerate(branches):
         streams = [COMPONENT_ID.sub(r'cid_\1', s) for s in own[mode]]

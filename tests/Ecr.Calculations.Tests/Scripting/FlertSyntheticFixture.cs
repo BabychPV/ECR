@@ -404,58 +404,70 @@ internal static class FlertSyntheticFixture
         [
             .. ToxFgCopied, "ConcNitrogenOxides", "ConcCarbonMonoxide", "Sr", "CalculateMethodResult", "CO2_tonne", .. ToxZero, "OperTime", "FCID_SG",
         ];
+        var streams = ToxAgrStreams.Values.SelectMany(s => s).Distinct().ToList();
         for (var day = 1; day <= (monthly ? 1 : 3); day++)
         {
             var date = first.AddDays(day - 1).ToDateTime(TimeOnly.MinValue);
             var dayKey = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            foreach (var (train, mode, type) in new[] { ("Train 1", "Normal", "SOR"), ("Train 2", "Bypass", "EOR") })
+
+            // Група Train 2 / Normal має і SOR, і EOR: CLR (General, !ContainsKey) кладе рядки SOR першими, тож AVG EOR читає об'єми SOR.
+            foreach (var (train, mode, types) in new[] { ("Train 1", "Normal", new[] { "SOR" }), ("Train 2", "Bypass", ["EOR"]), ("Train 2", "Normal", ["SOR", "EOR"]) })
             {
                 var category = $"TO{train[^1]}_{mode}";
                 var join = $"{train};{mode};AVG;";
-                var row = new Dictionary<string, object?>
+                var own = types.ToDictionary(t => t, _ => streams.ToDictionary(
+                    s => s,
+                    s => ToxAgrStreams[mode].Contains(s)
+                        ? ((double)(s != "416" ? Amount(random, 100, 30000) : 0m), (double)random.Next(1, monthly ? 600 : 24))
+                        : (0.0, 0.0)));
+                foreach (var type in types)
                 {
-                    ["EFID"] = "EX-TOX-01", ["Day"] = date, ["DayKey"] = dayKey, ["Train"] = train, ["Mode"] = mode, ["Type"] = type,
-                    ["Category"] = category, ["NumCol"] = mode == "Normal" ? 11 : 13, ["DataForJoin"] = join,
-                };
-                foreach (var (stream, id) in ToxAgrStreamIds)
-                {
-                    row[$"Sid_{stream}"] = id;
-                }
-
-                double volume = 0, operTimeMax = 0, h2s = 0, methane = 0, nox = 0;
-                foreach (var stream in ToxAgrStreams.Values.SelectMany(s => s).Distinct())
-                {
-                    var inMode = ToxAgrStreams[mode].Contains(stream);
-                    var v = (double)(inMode && stream != "416" ? Amount(random, 100, 30000) : 0m);
-                    var ot = inMode ? random.Next(1, monthly ? 600 : 24) : 0;
-                    row[$"V_{stream}"] = (decimal)v;
-                    row[$"OT_{stream}"] = (decimal)ot;
-                    if (!inMode)
+                    var hasSor = own.ContainsKey("SOR");
+                    var row = new Dictionary<string, object?>
                     {
-                        continue;
+                        ["EFID"] = "EX-TOX-01", ["Day"] = date, ["DayKey"] = dayKey, ["Train"] = train, ["Mode"] = mode, ["Type"] = type,
+                        ["Category"] = category, ["NumCol"] = mode == "Normal" ? 11 : 13, ["DataForJoin"] = join, ["HasSor"] = hasSor ? 1 : 0,
+                    };
+                    foreach (var (stream, id) in ToxAgrStreamIds)
+                    {
+                        row[$"Sid_{stream}"] = id;
                     }
 
-                    var (h, m) = ToxFgTables.Contains(stream)
-                        ? ((double)ToxFgRow(hse400, first.Month, stream, "H2S"), (double)ToxFgRow(hse400, first.Month, stream, "Methane"))
-                        : StreamComposition(registry.Case(ToxAgrStreamIds[stream], "Unit SOR Example"), stream == "481");
-                    volume += v;
-                    operTimeMax = Math.Max(operTimeMax, ot);
-                    h2s += h * v;
-                    methane += m * v;
-                    nox += ToxFgTables.Contains(stream) ? ToNox[category] * v : 0;
-                }
+                    foreach (var stream in streams)
+                    {
+                        row[$"V_{stream}"] = (decimal)own[type][stream].Item1;
+                        row[$"OT_{stream}"] = (decimal)own[type][stream].Item2;
+                        row[$"SV_{stream}"] = hasSor ? (decimal)own["SOR"][stream].Item1 : 0m;
+                        row[$"SOT_{stream}"] = hasSor ? (decimal)own["SOR"][stream].Item2 : 0m;
+                    }
 
-                rows.Add(row);
-                var values = allColumns.ToDictionary(c => c, _ => 0m, StringComparer.Ordinal);
-                values["IsSour"] = 2;
-                values["NumCol"] = mode == "Normal" ? 11 : 13;
-                values["Volume"] = (decimal)volume;
-                values["H2S"] = (decimal)(h2s / volume);
-                values["Methane"] = (decimal)(methane / volume);
-                values["ConcNitrogenOxides"] = (decimal)(nox / volume);
-                values["EC_SO2_gsec"] = (decimal)(h2s / volume * volume * (double)ToxFgRow(hse400, first.Month, "FG_Internal", "Density20")
-                    / operTimeMax / (type == "SOR" ? 1000 : 500));
-                expected[$"EX-TOX-01;{dayKey};{type};{join}"] = values;
+                    rows.Add(row);
+                    var win = own[hasSor ? "SOR" : type];   // перший ключ виграє: значення SOR, формули свого типу
+                    double volume = 0, operTimeMax = 0, h2s = 0, methane = 0, nox = 0;
+                    foreach (var stream in ToxAgrStreams[mode])
+                    {
+                        var (v, ot) = win[stream];
+                        var (h, m) = ToxFgTables.Contains(stream)
+                            ? ((double)ToxFgRow(hse400, first.Month, stream, "H2S"), (double)ToxFgRow(hse400, first.Month, stream, "Methane"))
+                            : StreamComposition(registry.Case(ToxAgrStreamIds[stream], "Unit SOR Example"), stream == "481");
+                        volume += v;
+                        operTimeMax = Math.Max(operTimeMax, ot);
+                        h2s += h * v;
+                        methane += m * v;
+                        nox += ToxFgTables.Contains(stream) ? ToNox[category] * v : 0;
+                    }
+
+                    var values = allColumns.ToDictionary(c => c, _ => 0m, StringComparer.Ordinal);
+                    values["IsSour"] = 2;
+                    values["NumCol"] = mode == "Normal" ? 11 : 13;
+                    values["Volume"] = (decimal)volume;
+                    values["H2S"] = (decimal)(h2s / volume);
+                    values["Methane"] = (decimal)(methane / volume);
+                    values["ConcNitrogenOxides"] = (decimal)(nox / volume);
+                    values["EC_SO2_gsec"] = (decimal)(h2s / volume * volume * (double)ToxFgRow(hse400, first.Month, "FG_Internal", "Density20")
+                        / operTimeMax / (type == "SOR" ? 1000 : 500));
+                    expected[$"EX-TOX-01;{dayKey};{type};{join}"] = values;
+                }
             }
         }
 

@@ -2,8 +2,9 @@
 // AF_Formulas/AF_Constants extract of its catalog folder. Do not edit by hand: change the generator and rerun it.
 // Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type: the AVG row (key EFID;DayKey;Type;Train;Mode;AVG;).
 // Arguments <Prop>_<stream> = what the stream row gives: FG/LPG - its HSE400 table (crossed Density20 = HSE400 Density0),
-// SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime - of the SOR rows of the group if there are any,
-// else of the row type (CLR: first key wins, SOR rows first). Computed here (Q3), not read from FLERT_TOX_SG/FG results.
+// SG - its SOR case (481: H2S = HSE_TO_SG_481_SOR_H2S); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if
+// there is one (HasSor, SV_/SOT_), else the row own V_/OT_ (CLR General: !ContainsKey, SOR rows first, so the EOR AVG
+// reads SOR values). Computed here (Q3), not read from FLERT_TOX_SG/FG results.
 // No HSE400 table for the month, or no stream/SOR case of a stream of the mode -> row rejected (D-580), also for a stream
 // with volume 0: legacy SG rows are built for every column and a missing case fails the whole legacy run (NRE), no result.
 // Volume = HSE_TO_AGR_<mode>_Volume.
@@ -21,6 +22,32 @@ var cid_CO = REGFIND("COMPONENT", "CO");
 var cid_Ethane = REGFIND("COMPONENT", "Ethane");
 var cid_H2S = REGFIND("COMPONENT", "H2S");
 var cid_Methane = REGFIND("COMPONENT", "Methane");
+var v_FG_Makat = row.HasSor == 1 ? row.SV_FG_Makat : row.V_FG_Makat;
+var ot_FG_Makat = row.HasSor == 1 ? row.SOT_FG_Makat : row.OT_FG_Makat;
+var v_FG_HMB = row.HasSor == 1 ? row.SV_FG_HMB : row.V_FG_HMB;
+var ot_FG_HMB = row.HasSor == 1 ? row.SOT_FG_HMB : row.OT_FG_HMB;
+var v_FG_Export = row.HasSor == 1 ? row.SV_FG_Export : row.V_FG_Export;
+var ot_FG_Export = row.HasSor == 1 ? row.SOT_FG_Export : row.OT_FG_Export;
+var v_FG_Internal = row.HasSor == 1 ? row.SV_FG_Internal : row.V_FG_Internal;
+var ot_FG_Internal = row.HasSor == 1 ? row.SOT_FG_Internal : row.OT_FG_Internal;
+var v_LPG_HMB = row.HasSor == 1 ? row.SV_LPG_HMB : row.V_LPG_HMB;
+var ot_LPG_HMB = row.HasSor == 1 ? row.SOT_LPG_HMB : row.OT_LPG_HMB;
+var v_LPG_Internal = row.HasSor == 1 ? row.SV_LPG_Internal : row.V_LPG_Internal;
+var ot_LPG_Internal = row.HasSor == 1 ? row.SOT_LPG_Internal : row.OT_LPG_Internal;
+var v_453 = row.HasSor == 1 ? row.SV_453 : row.V_453;
+var ot_453 = row.HasSor == 1 ? row.SOT_453 : row.OT_453;
+var v_481 = row.HasSor == 1 ? row.SV_481 : row.V_481;
+var ot_481 = row.HasSor == 1 ? row.SOT_481 : row.OT_481;
+var v_14 = row.HasSor == 1 ? row.SV_14 : row.V_14;
+var ot_14 = row.HasSor == 1 ? row.SOT_14 : row.OT_14;
+var v_412 = row.HasSor == 1 ? row.SV_412 : row.V_412;
+var ot_412 = row.HasSor == 1 ? row.SOT_412 : row.OT_412;
+var v_415 = row.HasSor == 1 ? row.SV_415 : row.V_415;
+var ot_415 = row.HasSor == 1 ? row.SOT_415 : row.OT_415;
+var v_416 = row.HasSor == 1 ? row.SV_416 : row.V_416;
+var ot_416 = row.HasSor == 1 ? row.SOT_416 : row.OT_416;
+var v_417 = row.HasSor == 1 ? row.SV_417 : row.V_417;
+var ot_417 = row.HasSor == 1 ? row.SOT_417 : row.OT_417;
 var HSE_TO_FG_SOR_ConcNitrogenOxides_FG_Makat = Ex_ToNox[flare];
 var s_FG_Makat_ConcNitrogenOxides = HSE_TO_FG_SOR_ConcNitrogenOxides_FG_Makat;
 var s_FG_Makat_H2S = 0;
@@ -111,11 +138,11 @@ if (row.Mode == "Normal") {
     var s_417_H2S = GCV_H2S_x_417;
     var s_417_Methane = GCV_Methane_417;
     if (row.Type == "SOR") {
-        var agr_Volume = (((((((((row.V_FG_Makat + row.V_FG_HMB) + row.V_FG_Export) + row.V_FG_Internal) + row.V_LPG_HMB) + row.V_LPG_Internal) + row.V_417) + row.V_453) + row.V_481) + row.V_14);
-        var agr_SOR_H2S = (((((((((((s_FG_Makat_H2S * row.V_FG_Makat) + (s_FG_HMB_H2S * row.V_FG_HMB)) + (s_FG_Export_H2S * row.V_FG_Export)) + (s_FG_Internal_H2S * row.V_FG_Internal)) + (s_LPG_HMB_H2S * row.V_LPG_HMB)) + (s_LPG_Internal_H2S * row.V_LPG_Internal)) + (s_417_H2S * row.V_417)) + (s_453_H2S * row.V_453)) + (s_481_H2S * row.V_481)) + (s_14_H2S * row.V_14)) / agr_Volume);
-        var agr_SOR_Methane = (((((((((((s_FG_Makat_Methane * row.V_FG_Makat) + (s_FG_HMB_Methane * row.V_FG_HMB)) + (s_FG_Export_Methane * row.V_FG_Export)) + (s_FG_Internal_Methane * row.V_FG_Internal)) + (s_LPG_HMB_Methane * row.V_LPG_HMB)) + (s_LPG_Internal_Methane * row.V_LPG_Internal)) + (s_417_Methane * row.V_417)) + (s_453_Methane * row.V_453)) + (s_481_Methane * row.V_481)) + (s_14_Methane * row.V_14)) / agr_Volume);
-        var agr_SOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * row.V_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * row.V_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * row.V_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * row.V_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * row.V_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * row.V_LPG_Internal)) / agr_Volume);
-        var agr_OperTime_Max = Max(row.OT_FG_Makat, Max(row.OT_FG_HMB, Max(row.OT_FG_Export, Max(row.OT_FG_Internal, Max(row.OT_LPG_HMB, Max(row.OT_LPG_Internal, Max(row.OT_417, Max(row.OT_453, Max(row.OT_481, row.OT_14)))))))));
+        var agr_Volume = (((((((((v_FG_Makat + v_FG_HMB) + v_FG_Export) + v_FG_Internal) + v_LPG_HMB) + v_LPG_Internal) + v_417) + v_453) + v_481) + v_14);
+        var agr_SOR_H2S = (((((((((((s_FG_Makat_H2S * v_FG_Makat) + (s_FG_HMB_H2S * v_FG_HMB)) + (s_FG_Export_H2S * v_FG_Export)) + (s_FG_Internal_H2S * v_FG_Internal)) + (s_LPG_HMB_H2S * v_LPG_HMB)) + (s_LPG_Internal_H2S * v_LPG_Internal)) + (s_417_H2S * v_417)) + (s_453_H2S * v_453)) + (s_481_H2S * v_481)) + (s_14_H2S * v_14)) / agr_Volume);
+        var agr_SOR_Methane = (((((((((((s_FG_Makat_Methane * v_FG_Makat) + (s_FG_HMB_Methane * v_FG_HMB)) + (s_FG_Export_Methane * v_FG_Export)) + (s_FG_Internal_Methane * v_FG_Internal)) + (s_LPG_HMB_Methane * v_LPG_HMB)) + (s_LPG_Internal_Methane * v_LPG_Internal)) + (s_417_Methane * v_417)) + (s_453_Methane * v_453)) + (s_481_Methane * v_481)) + (s_14_Methane * v_14)) / agr_Volume);
+        var agr_SOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * v_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * v_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * v_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * v_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * v_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * v_LPG_Internal)) / agr_Volume);
+        var agr_OperTime_Max = Max(ot_FG_Makat, Max(ot_FG_HMB, Max(ot_FG_Export, Max(ot_FG_Internal, Max(ot_LPG_HMB, Max(ot_LPG_Internal, Max(ot_417, Max(ot_453, Max(ot_481, ot_14)))))))));
         var agr_SOR_EC_SO2_gsec = ((((agr_SOR_H2S * agr_Volume) * s_FG_Internal_Density20) / agr_OperTime_Max) / 1000);
         output Volume : one = agr_Volume;
         output H2S : one = agr_SOR_H2S;
@@ -244,11 +271,11 @@ if (row.Mode == "Normal") {
         output MonthlyAvgSO2 : one = 0;
         output TotalFlowStack : one = 0;
     } else {
-        var agr_Volume = (((((((((row.V_FG_Makat + row.V_FG_HMB) + row.V_FG_Export) + row.V_FG_Internal) + row.V_LPG_HMB) + row.V_LPG_Internal) + row.V_417) + row.V_453) + row.V_481) + row.V_14);
-        var agr_EOR_H2S = (((((((((((s_FG_Makat_H2S * row.V_FG_Makat) + (s_FG_HMB_H2S * row.V_FG_HMB)) + (s_FG_Export_H2S * row.V_FG_Export)) + (s_FG_Internal_H2S * row.V_FG_Internal)) + (s_LPG_HMB_H2S * row.V_LPG_HMB)) + (s_LPG_Internal_H2S * row.V_LPG_Internal)) + (s_417_H2S * row.V_417)) + (s_453_H2S * row.V_453)) + (s_481_H2S * row.V_481)) + (s_14_H2S * row.V_14)) / agr_Volume);
-        var agr_EOR_Methane = (((((((((((s_FG_Makat_Methane * row.V_FG_Makat) + (s_FG_HMB_Methane * row.V_FG_HMB)) + (s_FG_Export_Methane * row.V_FG_Export)) + (s_FG_Internal_Methane * row.V_FG_Internal)) + (s_LPG_HMB_Methane * row.V_LPG_HMB)) + (s_LPG_Internal_Methane * row.V_LPG_Internal)) + (s_417_Methane * row.V_417)) + (s_453_Methane * row.V_453)) + (s_481_Methane * row.V_481)) + (s_14_Methane * row.V_14)) / agr_Volume);
-        var agr_EOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * row.V_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * row.V_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * row.V_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * row.V_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * row.V_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * row.V_LPG_Internal)) / agr_Volume);
-        var agr_OperTime_Max = Max(row.OT_FG_Makat, Max(row.OT_FG_HMB, Max(row.OT_FG_Export, Max(row.OT_FG_Internal, Max(row.OT_LPG_HMB, Max(row.OT_LPG_Internal, Max(row.OT_417, Max(row.OT_453, Max(row.OT_481, row.OT_14)))))))));
+        var agr_Volume = (((((((((v_FG_Makat + v_FG_HMB) + v_FG_Export) + v_FG_Internal) + v_LPG_HMB) + v_LPG_Internal) + v_417) + v_453) + v_481) + v_14);
+        var agr_EOR_H2S = (((((((((((s_FG_Makat_H2S * v_FG_Makat) + (s_FG_HMB_H2S * v_FG_HMB)) + (s_FG_Export_H2S * v_FG_Export)) + (s_FG_Internal_H2S * v_FG_Internal)) + (s_LPG_HMB_H2S * v_LPG_HMB)) + (s_LPG_Internal_H2S * v_LPG_Internal)) + (s_417_H2S * v_417)) + (s_453_H2S * v_453)) + (s_481_H2S * v_481)) + (s_14_H2S * v_14)) / agr_Volume);
+        var agr_EOR_Methane = (((((((((((s_FG_Makat_Methane * v_FG_Makat) + (s_FG_HMB_Methane * v_FG_HMB)) + (s_FG_Export_Methane * v_FG_Export)) + (s_FG_Internal_Methane * v_FG_Internal)) + (s_LPG_HMB_Methane * v_LPG_HMB)) + (s_LPG_Internal_Methane * v_LPG_Internal)) + (s_417_Methane * v_417)) + (s_453_Methane * v_453)) + (s_481_Methane * v_481)) + (s_14_Methane * v_14)) / agr_Volume);
+        var agr_EOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * v_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * v_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * v_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * v_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * v_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * v_LPG_Internal)) / agr_Volume);
+        var agr_OperTime_Max = Max(ot_FG_Makat, Max(ot_FG_HMB, Max(ot_FG_Export, Max(ot_FG_Internal, Max(ot_LPG_HMB, Max(ot_LPG_Internal, Max(ot_417, Max(ot_453, Max(ot_481, ot_14)))))))));
         var agr_EOR_EC_SO2_gsec = ((((agr_EOR_H2S * agr_Volume) * s_FG_Internal_Density20) / agr_OperTime_Max) / 500);
         output Volume : one = agr_Volume;
         output H2S : one = agr_EOR_H2S;
@@ -424,11 +451,11 @@ if (row.Mode == "Normal") {
     var s_416_H2S = GCV_H2S_x_416;
     var s_416_Methane = GCV_Methane_416;
     if (row.Type == "SOR") {
-        var agr_Volume = (((((((((((row.V_FG_Makat + row.V_FG_HMB) + row.V_FG_Export) + row.V_FG_Internal) + row.V_LPG_HMB) + row.V_LPG_Internal) + row.V_453) + row.V_481) + row.V_14) + row.V_412) + row.V_415) + row.V_416);
-        var agr_SOR_H2S = (((((((((((((s_FG_Makat_H2S * row.V_FG_Makat) + (s_FG_HMB_H2S * row.V_FG_HMB)) + (s_FG_Export_H2S * row.V_FG_Export)) + (s_FG_Internal_H2S * row.V_FG_Internal)) + (s_LPG_HMB_H2S * row.V_LPG_HMB)) + (s_LPG_Internal_H2S * row.V_LPG_Internal)) + (s_453_H2S * row.V_453)) + (s_481_H2S * row.V_481)) + (s_14_H2S * row.V_14)) + (s_412_H2S * row.V_412)) + (s_415_H2S * row.V_415)) + (s_416_H2S * row.V_416)) / agr_Volume);
-        var agr_SOR_Methane = (((((((((((((s_FG_Makat_Methane * row.V_FG_Makat) + (s_FG_HMB_Methane * row.V_FG_HMB)) + (s_FG_Export_Methane * row.V_FG_Export)) + (s_FG_Internal_Methane * row.V_FG_Internal)) + (s_LPG_HMB_Methane * row.V_LPG_HMB)) + (s_LPG_Internal_Methane * row.V_LPG_Internal)) + (s_453_Methane * row.V_453)) + (s_481_Methane * row.V_481)) + (s_14_Methane * row.V_14)) + (s_412_Methane * row.V_412)) + (s_415_Methane * row.V_415)) + (s_416_Methane * row.V_416)) / agr_Volume);
-        var agr_SOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * row.V_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * row.V_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * row.V_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * row.V_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * row.V_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * row.V_LPG_Internal)) / agr_Volume);
-        var agr_OperTime_Max = Max(row.OT_FG_Makat, Max(row.OT_FG_HMB, Max(row.OT_FG_Export, Max(row.OT_FG_Internal, Max(row.OT_LPG_HMB, Max(row.OT_LPG_Internal, Max(row.OT_453, Max(row.OT_481, Max(row.OT_14, Max(row.OT_412, Max(row.OT_415, row.OT_416)))))))))));
+        var agr_Volume = (((((((((((v_FG_Makat + v_FG_HMB) + v_FG_Export) + v_FG_Internal) + v_LPG_HMB) + v_LPG_Internal) + v_453) + v_481) + v_14) + v_412) + v_415) + v_416);
+        var agr_SOR_H2S = (((((((((((((s_FG_Makat_H2S * v_FG_Makat) + (s_FG_HMB_H2S * v_FG_HMB)) + (s_FG_Export_H2S * v_FG_Export)) + (s_FG_Internal_H2S * v_FG_Internal)) + (s_LPG_HMB_H2S * v_LPG_HMB)) + (s_LPG_Internal_H2S * v_LPG_Internal)) + (s_453_H2S * v_453)) + (s_481_H2S * v_481)) + (s_14_H2S * v_14)) + (s_412_H2S * v_412)) + (s_415_H2S * v_415)) + (s_416_H2S * v_416)) / agr_Volume);
+        var agr_SOR_Methane = (((((((((((((s_FG_Makat_Methane * v_FG_Makat) + (s_FG_HMB_Methane * v_FG_HMB)) + (s_FG_Export_Methane * v_FG_Export)) + (s_FG_Internal_Methane * v_FG_Internal)) + (s_LPG_HMB_Methane * v_LPG_HMB)) + (s_LPG_Internal_Methane * v_LPG_Internal)) + (s_453_Methane * v_453)) + (s_481_Methane * v_481)) + (s_14_Methane * v_14)) + (s_412_Methane * v_412)) + (s_415_Methane * v_415)) + (s_416_Methane * v_416)) / agr_Volume);
+        var agr_SOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * v_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * v_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * v_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * v_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * v_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * v_LPG_Internal)) / agr_Volume);
+        var agr_OperTime_Max = Max(ot_FG_Makat, Max(ot_FG_HMB, Max(ot_FG_Export, Max(ot_FG_Internal, Max(ot_LPG_HMB, Max(ot_LPG_Internal, Max(ot_453, Max(ot_481, Max(ot_14, Max(ot_412, Max(ot_415, ot_416)))))))))));
         var agr_SOR_EC_SO2_gsec = ((((agr_SOR_H2S * agr_Volume) * s_FG_Internal_Density20) / agr_OperTime_Max) / 1000);
         output Volume : one = agr_Volume;
         output H2S : one = agr_SOR_H2S;
@@ -557,11 +584,11 @@ if (row.Mode == "Normal") {
         output MonthlyAvgSO2 : one = 0;
         output TotalFlowStack : one = 0;
     } else {
-        var agr_Volume = (((((((((((row.V_FG_Makat + row.V_FG_HMB) + row.V_FG_Export) + row.V_FG_Internal) + row.V_LPG_HMB) + row.V_LPG_Internal) + row.V_453) + row.V_481) + row.V_14) + row.V_412) + row.V_415) + row.V_416);
-        var agr_EOR_H2S = (((((((((((((s_FG_Makat_H2S * row.V_FG_Makat) + (s_FG_HMB_H2S * row.V_FG_HMB)) + (s_FG_Export_H2S * row.V_FG_Export)) + (s_FG_Internal_H2S * row.V_FG_Internal)) + (s_LPG_HMB_H2S * row.V_LPG_HMB)) + (s_LPG_Internal_H2S * row.V_LPG_Internal)) + (s_453_H2S * row.V_453)) + (s_481_H2S * row.V_481)) + (s_14_H2S * row.V_14)) + (s_412_H2S * row.V_412)) + (s_415_H2S * row.V_415)) + (s_416_H2S * row.V_416)) / agr_Volume);
-        var agr_EOR_Methane = (((((((((((((s_FG_Makat_Methane * row.V_FG_Makat) + (s_FG_HMB_Methane * row.V_FG_HMB)) + (s_FG_Export_Methane * row.V_FG_Export)) + (s_FG_Internal_Methane * row.V_FG_Internal)) + (s_LPG_HMB_Methane * row.V_LPG_HMB)) + (s_LPG_Internal_Methane * row.V_LPG_Internal)) + (s_453_Methane * row.V_453)) + (s_481_Methane * row.V_481)) + (s_14_Methane * row.V_14)) + (s_412_Methane * row.V_412)) + (s_415_Methane * row.V_415)) + (s_416_Methane * row.V_416)) / agr_Volume);
-        var agr_EOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * row.V_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * row.V_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * row.V_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * row.V_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * row.V_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * row.V_LPG_Internal)) / agr_Volume);
-        var agr_OperTime_Max = Max(row.OT_FG_Makat, Max(row.OT_FG_HMB, Max(row.OT_FG_Export, Max(row.OT_FG_Internal, Max(row.OT_LPG_HMB, Max(row.OT_LPG_Internal, Max(row.OT_453, Max(row.OT_481, Max(row.OT_14, Max(row.OT_412, Max(row.OT_415, row.OT_416)))))))))));
+        var agr_Volume = (((((((((((v_FG_Makat + v_FG_HMB) + v_FG_Export) + v_FG_Internal) + v_LPG_HMB) + v_LPG_Internal) + v_453) + v_481) + v_14) + v_412) + v_415) + v_416);
+        var agr_EOR_H2S = (((((((((((((s_FG_Makat_H2S * v_FG_Makat) + (s_FG_HMB_H2S * v_FG_HMB)) + (s_FG_Export_H2S * v_FG_Export)) + (s_FG_Internal_H2S * v_FG_Internal)) + (s_LPG_HMB_H2S * v_LPG_HMB)) + (s_LPG_Internal_H2S * v_LPG_Internal)) + (s_453_H2S * v_453)) + (s_481_H2S * v_481)) + (s_14_H2S * v_14)) + (s_412_H2S * v_412)) + (s_415_H2S * v_415)) + (s_416_H2S * v_416)) / agr_Volume);
+        var agr_EOR_Methane = (((((((((((((s_FG_Makat_Methane * v_FG_Makat) + (s_FG_HMB_Methane * v_FG_HMB)) + (s_FG_Export_Methane * v_FG_Export)) + (s_FG_Internal_Methane * v_FG_Internal)) + (s_LPG_HMB_Methane * v_LPG_HMB)) + (s_LPG_Internal_Methane * v_LPG_Internal)) + (s_453_Methane * v_453)) + (s_481_Methane * v_481)) + (s_14_Methane * v_14)) + (s_412_Methane * v_412)) + (s_415_Methane * v_415)) + (s_416_Methane * v_416)) / agr_Volume);
+        var agr_EOR_ConcNitrogenOxides = (((((((s_FG_Makat_ConcNitrogenOxides * v_FG_Makat) + (s_FG_HMB_ConcNitrogenOxides * v_FG_HMB)) + (s_FG_Export_ConcNitrogenOxides * v_FG_Export)) + (s_FG_Internal_ConcNitrogenOxides * v_FG_Internal)) + (s_LPG_HMB_ConcNitrogenOxides * v_LPG_HMB)) + (s_LPG_Internal_ConcNitrogenOxides * v_LPG_Internal)) / agr_Volume);
+        var agr_OperTime_Max = Max(ot_FG_Makat, Max(ot_FG_HMB, Max(ot_FG_Export, Max(ot_FG_Internal, Max(ot_LPG_HMB, Max(ot_LPG_Internal, Max(ot_453, Max(ot_481, Max(ot_14, Max(ot_412, Max(ot_415, ot_416)))))))))));
         var agr_EOR_EC_SO2_gsec = ((((agr_EOR_H2S * agr_Volume) * s_FG_Internal_Density20) / agr_OperTime_Max) / 500);
         output Volume : one = agr_Volume;
         output H2S : one = agr_EOR_H2S;

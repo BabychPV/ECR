@@ -90,8 +90,8 @@
         "2024-11",
         "2025-07"
       ],
-      "rows": 12,
-      "sha256": "a7cf44e67ca06d89faceaf27028c00c884534fc93675f2b8db1e965e34d2e84b"
+      "rows": 24,
+      "sha256": "32f2eb6e2181e5e166a73d59b537cc2901df64c6be2ee4429cb934dc3d0bee6f"
     },
     {
       "script": "FLERT_TOX_AGR_M@2024-01-01",
@@ -100,8 +100,8 @@
         "2024-11",
         "2025-07"
       ],
-      "rows": 4,
-      "sha256": "cdb392db0a60a6f1824141ff2b5361a0413025dfdbb0064cf6ed7925e91496c9"
+      "rows": 8,
+      "sha256": "cc725901a0d489006ffa12761f231656aa61e563c693158467163f099dab053a"
     },
     {
       "script": "FLERT_TOX_FG@2024-01-01",
