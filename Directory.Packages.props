@@ -62,6 +62,12 @@
     <!-- GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj, GHSA-r955-8q5j-3h83: виправлено в 10.0.13.
          Видалити після оновлення залежності, що тягне Xml (ClosedXML / SqlClient), до виправленої версії. -->
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
+
+    <!-- Microsoft.Extensions.Caching.SqlServer 11.x тягне Azure.Identity 1.11.4 / MSAL 4.61.3
+         (SqlClient 7 Azure більше не тягне) — без піну це тихий відкат з 1.17.1 / 4.84.2.
+         Тримаємо версії, що були в графі до оновлення (огляд L #1161, M1). -->
+    <PackageVersion Include="Azure.Identity" Version="1.17.1" />
+    <PackageVersion Include="Microsoft.Identity.Client" Version="4.84.2" />
   </ItemGroup>
 
   <ItemGroup Label="Домен і обчислення">
