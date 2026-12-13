@@ -197,6 +197,42 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     }
 
     /// <inheritdoc />
+    public async Task<StreamOwnerlessMonths> OwnerlessMonthsAsync(int projectId, CancellationToken ct)
+    {
+        // Набір 4 звіту перед-перевірки, звужений до потоків цього проєкту: власник — тим самим правилом (StreamOwner),
+        // що й calc.fn_StreamOwner.
+        var months = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join r in db.CalcSubjectSourceRows.AsNoTracking() on mine.CalcSubjectId equals r.CalcSubjectId
+                group r by new { r.CalcSubjectId, r.PeriodKey } into g
+                select new { g.Key.CalcSubjectId, g.Key.PeriodKey, Rows = g.Count() })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return new StreamOwnerlessMonths(0, 0);
+        }
+
+        var links = await (
+                from mine in db.CalcSubjectProjects.AsNoTracking()
+                where mine.ProjectId == projectId
+                join l in db.CalcSubjectProjects.AsNoTracking() on mine.CalcSubjectId equals l.CalcSubjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.CalcSubjectId, p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var bySubject = links.ToLookup(
+            l => l.CalcSubjectId,
+            l => new CalcSubjectProjectLink(l.Id, l.Code, l.PeriodStart, l.PeriodEnd, l.TimeZoneId, 0, 0, 0, []));
+
+        var ownerless = months
+            .Where(m => StreamOwner.OwnerOf(m.PeriodKey, [.. bySubject[m.CalcSubjectId]]) is null)
+            .ToList();
+        return new StreamOwnerlessMonths(ownerless.Count, ownerless.Sum(m => m.Rows));
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct) => sync.ProjectsAsync(subjectId, ct);
 
     /// <inheritdoc />

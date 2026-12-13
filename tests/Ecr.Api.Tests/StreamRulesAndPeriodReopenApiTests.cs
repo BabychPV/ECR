@@ -47,6 +47,15 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         var other = await OtherProjectAsync(s, GrantLevel.Read);
         var stream = await StreamAsync(s.Tag, "S", methodology: true, s.ProjectId, other);
 
+        // Збережені рядки: січень 2026 накривають ОБИДВА проєкти (власника немає), грудень 2099 — жоден.
+        await ExecuteAsync(
+            $"""
+            INSERT calc.CalcSubjectSourceRow (CalcSubjectId, RowKey, EventId, SourceTime, PeriodKey, ValuesJson, ValuesHash, SyncedAt)
+            VALUES ({stream.Id}, N'r1', N'r1', '2026-01-10', 202601, N'[]', 'h', SYSUTCDATETIME()),
+                   ({stream.Id}, N'r2', N'r2', '2026-01-11', 202601, N'[]', 'h', SYSUTCDATETIME()),
+                   ({stream.Id}, N'r3', N'r3', '2099-12-10', 209912, N'[]', 'h', SYSUTCDATETIME())
+            """);
+
         // Довідковий потік на тих самих двох проєктах — не порушення (рішення 12-A).
         await StreamAsync(s.Tag, "R", methodology: false, s.ProjectId, other);
 
@@ -61,6 +70,8 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         Assert.Equal(stream.Code, violation.GetProperty("streamCode").GetString());
         Assert.Equal("DatesOverlap", violation.GetProperty("kind").GetString());
         Assert.Equal(other, violation.GetProperty("otherProjectId").GetInt32());
+        Assert.Equal(2, preview.GetProperty("monthsWithoutOwner").GetInt32());
+        Assert.Equal(3, preview.GetProperty("rowsWithoutOwner").GetInt32());
 
         await AssertErrorAsync(
             await client.PutAsJsonAsync(Url($"{s.ProjectId}/stream-enforcement"), new { level = "Enforced", reason = "Лист №7" }),
@@ -73,6 +84,10 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         var clean = await JsonAsync(app, await client.PostAsync(Url($"{s.ProjectId}/stream-enforcement/preview"), null));
         Assert.True(clean.GetProperty("canEnable").GetBoolean());
         Assert.Empty(clean.GetProperty("violations").EnumerateArray());
+
+        // Місяць без власника лишився (грудень 2099) — це довідка: увімкненню не заважає.
+        Assert.Equal(1, clean.GetProperty("monthsWithoutOwner").GetInt32());
+        Assert.Equal(1, clean.GetProperty("rowsWithoutOwner").GetInt32());
 
         var enabled = await JsonAsync(app, await client.PutAsJsonAsync(
             Url($"{s.ProjectId}/stream-enforcement"), new { level = "Enforced", reason = "  Лист №7  " }));

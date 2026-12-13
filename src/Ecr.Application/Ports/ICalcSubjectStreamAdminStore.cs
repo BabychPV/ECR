@@ -67,6 +67,15 @@ public interface ICalcSubjectStreamAdminStore
     /// <returns>Рядок на кожну пару «потік проєкту × проєкт цього потоку» (сам проєкт теж), за кодом потоку й Id проєкту.</returns>
     public Task<IReadOnlyList<StreamEnforcementBinding>> EnforcementBindingsAsync(int projectId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ project-window (етап 4, рішення 13.12): місяці зі збереженими рядками потоків проєкту, що не мають єдиного
+    /// проєкту-власника (<c>StreamOwner.OwnerOf</c>) — набір 4 звіту перед-перевірки, звужений до потоків, прив'язаних до
+    /// цього проєкту. Довідка для перегляду перед увімкненням правил: увімкнення вона не блокує.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<StreamOwnerlessMonths> OwnerlessMonthsAsync(int projectId, CancellationToken ct);
+
     /// <summary>Звʼязки потоку з проєктами (живі періоди проєктів).</summary>
     /// <param name="subjectId">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -106,3 +115,8 @@ public sealed record StreamEnforcementBinding(int CalcSubjectId, string StreamCo
 /// <param name="Enforced">На проєкті ввімкнено нові правила потоків (<c>StreamEnforcement = 1</c>).</param>
 public sealed record StreamBindingProject(
     int ProjectId, string ProjectCode, DateOnly PeriodStart, DateOnly PeriodEnd, string TimeZoneId, bool Enforced);
+
+/// <summary>Місяці потоків проєкту без єдиного проєкту-власника.</summary>
+/// <param name="Months">Скільки пар «потік × місяць» зі збереженими рядками не мають єдиного власника.</param>
+/// <param name="Rows">Скільки збережених рядків у цих місяцях.</param>
+public sealed record StreamOwnerlessMonths(int Months, int Rows);

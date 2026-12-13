@@ -38,12 +38,19 @@ public sealed record ProjectStreamEnforcementViolation(
 /// <param name="Violations">Порушення (до <see cref="ProjectStreamEnforcementPlan.MaxViolations"/>).</param>
 /// <param name="TotalViolations">Скільки порушень усього.</param>
 /// <param name="CanEnable">Суворі правила можна ввімкнути: порушень немає.</param>
+/// <param name="MonthsWithoutOwner">
+/// ДОВІДКА (не блокує): скільки місяців потоків проєкту зі збереженими рядками не мають єдиного проєкту-власника
+/// (набір 4 звіту перед-перевірки).
+/// </param>
+/// <param name="RowsWithoutOwner">ДОВІДКА (не блокує): скільки збережених рядків у цих місяцях.</param>
 public sealed record ProjectStreamEnforcementPreview(
     int ProjectId,
     StreamEnforcement Level,
     IReadOnlyList<ProjectStreamEnforcementViolation> Violations,
     int TotalViolations,
-    bool CanEnable);
+    bool CanEnable,
+    int MonthsWithoutOwner,
+    int RowsWithoutOwner);
 
 /// <summary>Правила потоків на проєкті після зміни.</summary>
 /// <param name="ProjectId">Проєкт.</param>
@@ -133,12 +140,17 @@ public sealed class PreviewStreamEnforcementHandler(
 
         var bindings = await streams.EnforcementBindingsAsync(projectId, ct).ConfigureAwait(false);
         var violations = ProjectStreamEnforcementPlan.Violations(projectId, bindings, id => ProjectVisibility.IsVisible(profile, id));
+
+        // Довідка, не умова: місяці без власника увімкнення не блокують (рішення координатора 13.12).
+        var ownerless = await streams.OwnerlessMonthsAsync(projectId, ct).ConfigureAwait(false);
         return new ProjectStreamEnforcementPreview(
             projectId,
             project.Enforced ? StreamEnforcement.Enforced : StreamEnforcement.Legacy,
             [.. violations.Take(ProjectStreamEnforcementPlan.MaxViolations)],
             violations.Count,
-            violations.Count == 0);
+            violations.Count == 0,
+            ownerless.Months,
+            ownerless.Rows);
     }
 }
 

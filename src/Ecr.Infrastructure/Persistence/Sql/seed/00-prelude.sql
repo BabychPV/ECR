@@ -150,6 +150,10 @@ USING (VALUES
   -- `Calculation.ManageSourceBinding`: з вбудованих ролей його бере лише `SystemAdministrator` шаблоном `%`; решті ролей
   -- адміністратор видає свідомо. Кожне застосування — з обов'язковою причиною й записом у журнал аркушів.
   (N'Calculation.RecalculateApprovedDependents', N'Calculation', 0),
+  -- CALCSUBJ:period-reopen ── право «Повертати погоджений місяць потоку в роботу» (project-window, етап 4, §7.6; 13.12) ──
+  -- Глобальне (`PermissionScopes.Global`), не небезпечне (0): з вбудованих ролей його бере лише `SystemAdministrator`
+  -- шаблоном `%`; решті ролей адміністратор видає свідомо. Кожне застосування — причина й запис у журнал структури.
+  (N'Calculation.ReopenSubjectPeriod', N'Calculation', 0),
   -- B80:source-binding ── кінець секції ──
   -- GAS:composition ── права сторінки «Склад газу» (D-NEW, людина 24.11: власник складу газу — ECR) ──
   -- Глобальні (`PermissionScopes.Global`), не небезпечні (0): перегляд — довідкові дані розрахунків; зміна — версії з

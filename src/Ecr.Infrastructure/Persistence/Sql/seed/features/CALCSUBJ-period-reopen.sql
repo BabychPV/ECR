@@ -2,26 +2,7 @@
 -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Calculation.RecalculateApprovedDependents`: жоден шаблон
 -- вбудованих ролей, крім `%` системного адміністратора, його не покриває; решті ролей адміністратор видає свідомо. Кожне
 -- застосування — обов'язкова причина й запис у журнал структурних змін (`CalcSubjectPeriod` / `Reopen`).
--- ⚠ Каталог прав і роздача `%` стоять у прелюдії, тобто ДО цього файла: тому тут і рядок каталогу, і явна пара для
--- вбудованого `SystemAdministrator` (інакше на свіжій базі він отримав би право лише з другого старту).
-MERGE sec.Permission AS t
-USING (VALUES
-  (N'Calculation.ReopenSubjectPeriod', N'Calculation', 0)
-) AS s (Code, [Group], IsDangerous)
-ON t.Code = s.Code
-WHEN NOT MATCHED THEN INSERT (Code, [Group], NameL10n, IsDangerous)
-     VALUES (s.Code, s.[Group], N'{"en":"' + s.Code + N'"}', s.IsDangerous);
-GO
-MERGE sec.RolePermission AS t
-USING (
-    SELECT r.Id AS RoleId, p.Code AS PermissionCode
-    FROM sec.Role AS r
-    JOIN sec.Permission AS p ON p.Code = N'Calculation.ReopenSubjectPeriod' AND p.IsDangerous = 0
-    WHERE r.Code = N'SystemAdministrator' AND r.IsBuiltIn = 1
-) AS s
-ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
-WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
-GO
+-- ⚠ Рядок каталогу прав — у 00-prelude.sql (секція CALCSUBJ:period-reopen); тут лише тексти.
 -- CALCSUBJ:period-reopen ── кінець секції ──
 -- CALCSUBJ:period-reopen ── ru/kz: повернення погодженого місяця потоку в роботу (project-window, етап 4, §7.6); власна порція ──
 INSERT INTO #I18N ([Key], Lang, Val)
