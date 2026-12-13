@@ -98,10 +98,11 @@ public sealed class FlertParityTests(ITestOutputHelper log)
         foreach (var subject in catalog.Subjects)
         {
             var part = data.Subjects.Single(s => s.Code == subject.Code);
-            if (part.Rows.Count == 0 && part.Expected.Count == 0)
+            if (part.Rows.Count == 0 && part.Expected.Count == 0 && subject.Code.StartsWith("FLERT_TOX_", StringComparison.Ordinal))
             {
-                // ✎ integ-flert-tox: місяць, де ні запит, ні стара система нічого не мають (напр. TOX у 2025-03: дані TOX у legacy — з 2026-01). Витяг TOX бере
-                // ВСІ результати старої системи за місяць, а не лише ключі запиту: запит, що загубив рядки, тут не сховається.
+                // ✎ integ-flert-tox: лише TOX — місяць, де ні запит, ні стара система нічого не мають (напр. 2025-03: TOX у legacy — з 2026-01).
+                // Витяг TOX бере ВСІ результати старої системи за місяць, а не лише ключі запиту: запит, що загубив рядки, тут не
+                // сховається. Решта суб'єктів (INT/CONT) без рядків лишаються червоними, як і до цієї lane.
                 log.WriteLine($"{data.Month} {subject.Code}: no source rows and no legacy results in the month");
                 continue;
             }
