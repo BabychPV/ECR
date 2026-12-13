@@ -111,8 +111,11 @@ public interface ICalcSubjectStore
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="periodKeys">Періоди РРРРММ.</param>
     /// <param name="ct">Скасування.</param>
-    /// <returns>Періоди на заміщених версіях; немає таких версій у методологій суб'єкта — порожньо без читання результатів.</returns>
-    public Task<IReadOnlySet<int>> PeriodsOnSupersededVersionsAsync(
+    /// <returns>
+    /// Періоди на заміщених версіях і позначка поточного набору версій; немає таких версій у методологій суб'єкта — порожньо без
+    /// читання результатів.
+    /// </returns>
+    public Task<CalcSubjectSupersededPeriods> PeriodsOnSupersededVersionsAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
@@ -145,6 +148,15 @@ public interface ICalcSubjectStore
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Скасування.</param>
     public Task<string?> FailedAttemptStampAsync(int subjectId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ fx-flert-fg-new-version (MED-1): позначка версій (<see cref="CalcSubjectSupersededPeriods.VersionMark"/>) НАЙНОВІШОГО
+    /// прогону суб'єкта × періоду, якщо той прогін упав; інакше (чи прогін до позначок) <c>null</c>.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<int?> FailedAttemptVersionMarkAsync(int subjectId, int periodKey, CancellationToken ct);
 
     /// <summary>
     /// ✎ integ-flert-ui: рядки експорту результатів розрахунків-суб'єктів за період з <c>rpt.v_FlaringResults</c> (той самий
@@ -594,3 +606,12 @@ public sealed record CalcSubjectEvaluation(
 /// <param name="Reason">Причина: умова <c>reject when</c> або причина <c>registry as of</c>.</param>
 /// <param name="RowNumber">✎ AC-7: номер рядка в результаті запиту джерела, з 1; 0 — невідомо.</param>
 public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0);
+
+/// <summary>✎ fx-flert-fg-new-version (AC-2, MED-1): періоди на заміщених версіях і позначка набору версій суб'єкта.</summary>
+/// <param name="Periods">Відкриті й погоджені періоди, чиї актуальні результати — на заміщеній версії.</param>
+/// <param name="VersionMark">Найбільший Id опублікованої версії методологій суб'єкта: нова версія — нова позначка.</param>
+public sealed record CalcSubjectSupersededPeriods(IReadOnlySet<int> Periods, int VersionMark)
+{
+    /// <summary>Немає заміщених версій.</summary>
+    public static CalcSubjectSupersededPeriods None { get; } = new(new HashSet<int>(), 0);
+}

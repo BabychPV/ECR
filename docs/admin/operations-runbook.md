@@ -1028,9 +1028,11 @@ GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
 
 **Новий текст методології від тієї ж дати** (напр. FG 61/62/64, `fx-flert-fg-new-version`): без прапорця `flert-provision`
 відмовляє («has another text; not replaced»). `flert-provision … --new-version` (спершу без `--apply`, далі з ним) публікує
-звірений за `parity-verified.json` текст **новою версією** від тієї ж дати; попередня лишається з текстом і результатами як
-`Deprecated`. Відкриті періоди, пораховані старою версією, ставить на перерахунок прохід складу (до 10 хв); погоджені не
-змінюються. Після публікації — `tools\flert\Compare-FlertParity.ps1`.
+текст **новою версією** від тієї ж дати лише для FG-суб'єктів (`FLERT_CONT_FG`, `FLERT_INT_FG`, `FLERT_INT_FG_N2`); інші —
+лише явно: `--new-version <КОД,КОД…>`. ⚠ Маніфест `parity-verified.json` каталогу має містити SHA-256 саме **нових** текстів
+(після звірки паритету); інакше версія SKIPPED, і чинною лишається стара. Попередня версія лишається з текстом і результатами
+як `Deprecated`. Відкриті періоди, пораховані старою версією, прохід складу ставить на перерахунок (до ~20 хв: розклад кожні
+10 хв + черга); погоджені не змінюються. Після публікації — `tools\flert\Compare-FlertParity.ps1`.
 
 **Результат** — `itg.MaintenanceRun` з кодом `flert-composition-sync` (останній прогін видно на сторінці), `DetailsJson`:
 `added`/`updated`/`unchanged` по довідниках, `issues` (перші 50):

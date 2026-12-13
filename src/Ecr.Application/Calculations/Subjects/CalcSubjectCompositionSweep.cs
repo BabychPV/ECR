@@ -81,7 +81,7 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                 .ConfigureAwait(false);
             foreach (var period in periods)
             {
-                var onSuperseded = superseded.Contains(period.PeriodKey);
+                var onSuperseded = superseded.Periods.Contains(period.PeriodKey);
                 if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {
                     if (!onSuperseded || period.Status == CalcSubjectPeriodStatus.Approved)
@@ -134,10 +134,14 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
 
                 // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
                 // (інший штамп) чи кнопка «Перерахувати» спробують знову.
+                // ✎ fx-flert-fg-new-version (MED-1): період на заміщеній версії — так само, але «той самий» означає ще й ту саму
+                // позначку версій: прогін, що впав ДО нової версії, повторюється один раз на кожну нову версію, а не щоразу.
                 if (string.Equals(
                         await store.FailedAttemptStampAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false),
                         stamp,
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal)
+                    && (!onSuperseded
+                        || await store.FailedAttemptVersionMarkAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false) >= superseded.VersionMark))
                 {
                     failedSameStamp++;
                     continue;

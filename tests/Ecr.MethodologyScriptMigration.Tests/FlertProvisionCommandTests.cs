@@ -224,6 +224,62 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         Assert.Contains($"{code} from {fg.EffectiveFrom:yyyy-MM-dd}: unchanged (version {newNumber})", again.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ огляд #1167 LOW: <c>--new-version</c> без кодів — лише FG-суб'єкти; інший звірений текст SG від тієї ж дати — відмова,
+    /// нічого не записано; явно названий код SG — нова версія. ⛔ Мутація: <c>AllowsNewVersion</c> → завжди <c>true</c> — червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task New_version_без_кодів__лише_FG__SG_лише_явно_названим_кодом()
+    {
+        var source = "FLERT_" + _tag;
+        var project = await EnvironmentAsync(source);
+        string[] common = ["flert-provision", "--connection", sql.ConnectionString, "--catalog", _catalog, "--data-source", source, "--hse400-project", project.ToString(System.Globalization.CultureInfo.InvariantCulture), "--code-suffix", _tag];
+        var first = await CliAsync([.. common, "--apply"]);
+        Assert.True(first.Code == MigrationCli.Ok, first.Error + first.Output);
+
+        var sg = Example.Versions.First(v => IsVerified(v) && !FlertProvisionOptions.IsFuelGas(v.Code));
+        var code = $"{sg.Code}_{_tag}";
+        var (oldId, oldNumber, _) = await PublishedOnAsync(code, sg.EffectiveFrom);
+        var path = Path.Combine(_catalog, "scripts", sg.Name + ".ecrs");
+        var newText = "// another SG text\n" + await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, newText);
+        var manifest = Path.Combine(_catalog, FlertCatalog.ManifestFile);
+        await File.WriteAllTextAsync(manifest, (await File.ReadAllTextAsync(manifest)).Replace(
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(sg.Text)),
+            Convert.ToHexStringLower(Ecr.Scripting.ScriptCompiler.Hash(newText)),
+            StringComparison.Ordinal));
+
+        var fgOnly = await CliAsync([.. common, "--new-version", "--apply"]);
+        Assert.Equal(MigrationCli.UsageOrEnvironment, fgOnly.Code);
+        Assert.Contains($"{code}: a published version from {sg.EffectiveFrom:yyyy-MM-dd} ({oldNumber}) has another text", fgOnly.Error, StringComparison.Ordinal);
+        Assert.Equal(oldId, (await PublishedOnAsync(code, sg.EffectiveFrom)).Id);
+
+        var named = await CliAsync([.. common, "--new-version", sg.Code, "--apply"]);
+        Assert.True(named.Code == MigrationCli.Ok, named.Error + named.Output);
+        Assert.Contains($"version {oldNumber} kept as Deprecated", named.Output, StringComparison.Ordinal);
+        Assert.NotEqual(oldId, (await PublishedOnAsync(code, sg.EffectiveFrom)).Id);
+    }
+
+    [Theory]
+    [InlineData("FLERT_CONT_FG", true)]
+    [InlineData("FLERT_INT_FG", true)]
+    [InlineData("FLERT_INT_FG_N2", true)]
+    [InlineData("FLERT_INT_SG", false)]
+    [InlineData("FLERT_TOX_SG_M", false)]
+    [InlineData("FLERT_FGX", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void FG_суб_єкт__сегмент_FG_у_коді(string code, bool fuelGas)
+    {
+        Assert.Equal(fuelGas, FlertProvisionOptions.IsFuelGas(code));
+        var options = new FlertProvisionOptions(Example, "FLERT", null, false, NewVersion: []);
+        Assert.Equal(fuelGas, options.AllowsNewVersion(code));
+        Assert.True((options with { NewVersion = [code] }).AllowsNewVersion(code));
+        Assert.False((options with { NewVersion = null }).AllowsNewVersion(code));
+    }
+
     private async Task<(int Id, string Number, string? Text)> PublishedOnAsync(string code, DateOnly effectiveFrom)
     {
         await using var db = Context();
