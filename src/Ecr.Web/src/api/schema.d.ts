@@ -22225,6 +22225,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/rollover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Стан переходу року: попередній і наступний рік, чи створено чернетку, пропонований код. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverView"];
+                        "text/json": components["schemas"]["ProjectRolloverView"];
+                        "text/plain": components["schemas"]["ProjectRolloverView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Створює проєкт наступного року чернеткою: налаштування, шаблони, маршрути, доступи, прив'язки потоків — як у
+         *     цього проєкту; документи й дані не переносяться.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт-попередник. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["CreateNextYearProjectRequest"];
+                    "application/json": null | components["schemas"]["CreateNextYearProjectRequest"];
+                    "text/json": null | components["schemas"]["CreateNextYearProjectRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverView"];
+                        "text/json": components["schemas"]["ProjectRolloverView"];
+                        "text/plain": components["schemas"]["ProjectRolloverView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/settings/current-period": {
         parameters: {
             query?: never;
@@ -40802,6 +40944,11 @@ export interface components {
             /** @description Region code (`ATYRAU`); normalised to upper case. */
             regionCode: string;
         };
+        /** @description Запит створення чернетки наступного року. */
+        CreateNextYearProjectRequest: {
+            /** @description Код наступника; `null` — за правилом (рік у коді замінюється, інакше суфікс `_РРРР`). */
+            code?: null | string;
+        };
         /** @description Тіло створення каналу. */
         CreateNotificationChannelRequest: {
             /** @description Транспорт; після створення не змінюється. */
@@ -49366,6 +49513,63 @@ export interface components {
              * @description Період; `null` — повний рік, усі документи проєкту.
              */
             periodKey: null | number;
+        };
+        /** @description Сусідній рік проєкту. */
+        ProjectRolloverNeighbour: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /** @description Стан. */
+            status: components["schemas"]["ProjectStatus"];
+        };
+        /** @enum {unknown} */
+        ProjectRolloverStatus: "Created" | "DeletedByUser" | "ManualExists" | "Skipped" | "Failed" | null;
+        /** @description Стан переходу проєкту на наступний рік — для вкладки життєвого циклу. */
+        ProjectRolloverView: {
+            /**
+             * Format: date-time
+             * @description Момент активації наступника (UTC).
+             */
+            activatedAt: null | string;
+            /** @description Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає. */
+            canCreate: boolean;
+            /**
+             * Format: date-time
+             * @description Момент останнього рішення про створення (UTC).
+             */
+            createdAt: null | string;
+            /** @description Чернетку створило завдання, а не людина. */
+            createdAutomatically: boolean;
+            /** @description Проєкт на один календарний рік (інакше наступник не створюється). */
+            eligible: boolean;
+            /** @description Пояснення (що не перенесено, чому не створено). */
+            message: null | string;
+            predecessor: null | components["schemas"]["ProjectRolloverNeighbour"];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /** @description Автоматичний перехід на проєкті; `null` — «як у системі». */
+            rolloverEnabled: null | boolean;
+            /**
+             * Format: int32
+             * @description Випередження на проєкті, днів; `null` — «як у системі».
+             */
+            rolloverLeadDays: null | number;
+            status: null | components["schemas"]["ProjectRolloverStatus"];
+            successor: null | components["schemas"]["ProjectRolloverNeighbour"];
+            /** @description Код, який отримає наступник за правилом; `null` — не вміщається в правило коду. */
+            suggestedCode: null | string;
+            /**
+             * Format: int32
+             * @description Рік наступника.
+             */
+            targetYear: null | number;
         };
         /**
          * @description Стан проєкту: `Draft → Active → Archived`.

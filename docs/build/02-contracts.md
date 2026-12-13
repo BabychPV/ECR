@@ -5367,6 +5367,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/projects/{id}/window` | `Project.Manage` + грант Manage | 8 |
 | `PUT` | `/api/v1/projects/{id}/templates/{projectTemplateId}/rule` | `Project.Manage` + грант Manage | 8 |
 | `PUT` | `/api/v1/projects/{id}/owner` | `Project.Manage` + грант Manage | 8 |
+| `GET` | `/api/v1/projects/{id}/rollover` | `Project.Manage` + грант Manage (✎ project-window, етап 5: стан переходу року) | 8 |
+| `POST` | `/api/v1/projects/{id}/rollover` | глобальне `Project.Manage` + грант Manage на попередника (чернетка наступного року) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404; ✎ policy-calendar 12.12: адитивне `yearEditWindow` — прапорець шаблону D-579) | 8 |
@@ -7862,3 +7864,42 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   (`GET /projects/{id}/templates`) — `ruleKind`, `periodPolicyId`, `windowOffsetDays`, `yearEndAutoReopen`,
   `templateWindowEndsAtUtc`.
 - Клієнт: типізовані виклики `features/projects/windowApi.ts`; екранів у цій порції немає (§5.3 — окремою порцією).
+
+## ✎ 2026-12-13 Проєкт наступного року (project-window, етап 5a, сервер; DESIGN-PROJECT-WINDOW-2026-12-12 §8)
+
+- Міграція `PW03ProjectRollover` (M3): `doc.Project.PredecessorProjectId int NULL` (FK на `doc.Project`, унікальний
+  фільтрований індекс `UQ_Project_Predecessor` — один наступник), `RolloverEnabled bit NULL`, `RolloverLeadDays smallint NULL`
+  (1…366; `NULL` — «як у системі»; поки без поведінки — їх читатиме завдання переходу року); таблиця `doc.ProjectRollover`
+  (`PredecessorProjectId` PK, `TargetYear`, `SuccessorProjectId NULL`, `Status` 1 Created / 2 DeletedByUser / 3 ManualExists /
+  4 Skipped / 5 Failed, `CreatedAt`, `CreatedByUserId NULL` — система, `ActivatedAt`, `RemindedAt`, `Message`).
+- `GET /projects/{id}/rollover` → `ProjectRolloverView` `{ projectId, predecessor, successor, status, targetYear,
+  createdAutomatically, createdAt, activatedAt, message, rolloverEnabled, rolloverLeadDays, eligible, suggestedCode,
+  canCreate }`; `predecessor` / `successor` — `{ projectId, code, status }` або `null` (немає чи читач його не бачить).
+  Право — `Project.Manage` у проєкті і грант Manage (як вікно проєкту).
+- `POST /projects/{id}/rollover` — тіло `{ code?: string|null }` → `ProjectRolloverView`. Створює проєкт наступного року
+  ЧЕРНЕТКОЮ (`ProjectSuccessorFactory`, однією транзакцією). Право — глобальне `Project.Manage` і грант Manage на
+  попередника (як клон). Відмови: 409 `err.ECR-PRD-0409.rolloverNotSingleYear` (проєкт не на один календарний рік),
+  409 `err.ECR-PRD-0409.rolloverSuccessorExists`, 409 `err.ECR-PRD-0409.rolloverCodeTaken`,
+  422 `err.ECR-REQ-0422.rolloverCodeInvalid`.
+  - Переноситься: дати +1 рік; код і назва (рік замінюється, інакше суфікс `_РРРР`); політика, пояс, вид періоду,
+    кількість нестандартних періодів, режим доступу до документів, власник, зміщення вікна («власне/як у системі»),
+    `StreamEnforcement`, налаштування переходу року; шаблони з тією самою версією та правилами; маршрути погодження з
+    `ProjectId` попередника з кроками (маршрут області `PRJ_{id}…` отримує код області наступника, решта — `<код>_РРРР`);
+    `sec.ResourceGrant` виду `Project` (надані й заборонені); `sec.RoleAssignment.ScopeJson` — наступник додається в
+    перелік проєктів, де був попередник (аркуші й межі періодів не змінюються); `calc.CalcSubjectProject` (зміщення
+    читання; прив'язка, що порушила б `StreamBindingRule`, пропускається — лічильник у `Message`);
+    `calc.CalcSubjectSourceProject` на рік наступника (наявний запис не змінюється).
+  - Не переноситься: документи, дані, періоди, повторні відкриття, закріплений поточний період, часова шкала версій,
+    журнал перейменувань колонок, фільтри прив'язок потоків.
+  - Журнал: `aud.StructureChange` (`Project` / `Rollover`, причина — конверт `audit.reason.projectRolledOver`), рядок
+    `doc.ProjectRollover` (`Created`), `aud.SecurityEvent` `ProjectRolloverAccessCopied` (якщо перенесено доступи чи
+    області); після коміту кеш профілів доступу скидається повністю.
+- `DELETE /projects/{id}` (і остаточне видалення): разом із проєктом видаляються його `calc.CalcSubjectProject`,
+  `calc.CalcSubjectProjectFilter`, `calc.CalcSubjectSourceProject`; рядок переходу, де проєкт був наступником, стає
+  `DeletedByUser` (наступника знято); власний рядок переходу видаляється; у його наступника `PredecessorProjectId` → `NULL`.
+- `POST /projects/{id}/activate`: проєкт, створений переходом року, отримує `doc.ProjectRollover.ActivatedAt`.
+- Порт `IProjectRolloverStore` (замок на попередника, рядок переходу, пошук наступника, перенесення прив'язаних до
+  проєкту налаштувань); реалізація — `ProjectRolloverStore`.
+- Клієнт: типізовані виклики `features/projects/rolloverApi.ts`; екранів у цій порції немає (§8.5 — окремою порцією).
+- Не в цій порції: завдання `ProjectRolloverJob`, системні налаштування `Projects.Rollover.*`, нагадування, перевірки перед
+  активацією (§8.3–8.4).
