@@ -183,25 +183,33 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
         var foreign = $"cs_FOREIGN_{_tag}";
         await ExecAsync($"CREATE VIEW rpt.[{foreign}] AS SELECT 1 AS X;");
+        try
+        {
+            var renamed = $"CSR_{_tag}";
+            await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{renamed}' WHERE Id = {kit.SubjectId};");
+            var results = await GenerateAsync(kit.SubjectId);
 
-        var renamed = $"CSR_{_tag}";
-        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{renamed}' WHERE Id = {kit.SubjectId};");
-        var results = await GenerateAsync(kit.SubjectId);
+            Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
+            Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_" + renamed);
+            Assert.False(await ViewExistsAsync(kit.ViewName));
 
-        Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
-        Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_" + renamed);
-        Assert.False(await ViewExistsAsync(kit.ViewName));
+            // Повний прогін: чужу (не згенеровану) вʼюху rpt.cs_* не прибирає.
+            var all = await GenerateAsync(null);
+            Assert.DoesNotContain(all, r => r.ViewName == foreign);
+            Assert.True(await ViewExistsAsync(foreign));
+            Assert.True(await ViewExistsAsync("cs_" + renamed));
 
-        // Повний прогін: чужу (не згенеровану) вʼюху rpt.cs_* не прибирає.
-        var all = await GenerateAsync(null);
-        Assert.DoesNotContain(all, r => r.ViewName == foreign);
-        Assert.True(await ViewExistsAsync(foreign));
-        Assert.True(await ViewExistsAsync("cs_" + renamed));
-
-        // Ім'я, зайняте чужою вʼюхою, не перезаписується.
-        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'FOREIGN_{_tag}' WHERE Id = {kit.SubjectId};");
-        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Failed" && r.ViewName == foreign);
-        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{foreign}] WHERE X = 1"));
+            // Ім'я, зайняте чужою вʼюхою, не перезаписується.
+            await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'FOREIGN_{_tag}' WHERE Id = {kit.SubjectId};");
+            Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Failed" && r.ViewName == foreign);
+            Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{foreign}] WHERE X = 1"));
+        }
+        finally
+        {
+            // Чужа вʼюха без пари проєкту — навмисна; у спільній базі колекції її бачить сторож RptProjectFieldTests
+            // (кожна rpt.cs_* має ProjectId/ProjectCode), тож тест прибирає її після себе.
+            await ExecAsync($"DROP VIEW IF EXISTS rpt.[{foreign}];");
+        }
     }
 
     [Fact]
