@@ -100,7 +100,7 @@ public sealed class FlertParityTests(ITestOutputHelper log)
             var part = data.Subjects.Single(s => s.Code == subject.Code);
             if (part.Rows.Count == 0 && part.Expected.Count == 0)
             {
-                // ✎ integ-flert-tox: місяць, де ні запит, ні стара система нічого не мають (TOX — лише 2026-01…08). Витяг TOX бере
+                // ✎ integ-flert-tox: місяць, де ні запит, ні стара система нічого не мають (напр. TOX у 2025-03: дані TOX у legacy — з 2026-01). Витяг TOX бере
                 // ВСІ результати старої системи за місяць, а не лише ключі запиту: запит, що загубив рядки, тут не сховається.
                 log.WriteLine($"{data.Month} {subject.Code}: no source rows and no legacy results in the month");
                 continue;
