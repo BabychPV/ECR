@@ -107,9 +107,10 @@ public sealed class CalculationTrigger(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-0/AC-3): рішення — <see cref="RecalculationWritePolicy.PermitsAfterEdit"/> над ефективним
-    /// станом періоду. Відкритий (чи перевідкритий для документа) — звичайна постановка правки (увесь документ за період).
-    /// Закритий — ПРАВКУ в ньому дозволено (вона закомічена), тож перераховуються лише аркуші правки: по задачі на аркуш
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-0/AC-3): правку закомічено ⇒ перерахунок дозволено. ✎ recalc-window (рішення людини
+    /// 12.12): рішення — <see cref="RecalculationWritePolicy.Check"/> над вікном проєкту й ефективним станом періоду. Місяць
+    /// у вікні (відкритий, перевідкритий чи закритий для вводу) — звичайна постановка правки (увесь документ за період).
+    /// Закритий ПОЗА вікном — правку в ньому дозволено (вона закомічена), тож перераховуються лише аркуші правки: по задачі на аркуш
     /// (<see cref="AutoSheetTargetOf"/> — злиття двох аркушів в одну задачу загубило б другий аркуш), payload із
     /// <c>SheetDefId</c> і <c>AdminClosedPeriods</c> = цей період. Аркуші невідомі — увесь документ за період (як обхід AC-45 доти).
     /// </remarks>
@@ -117,9 +118,11 @@ public sealed class CalculationTrigger(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? editedSheetDefIds,
         IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
     {
+        // ⚠ Стан — першим: вікно після нього читається з пам'яті сховища (той самий рядок), без нового запиту.
         var state = await periods.FindPeriodStateAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
-        if (state != PeriodState.Closed
-            || RecalculationWritePolicy.PermitsAfterEdit(state.Value, editCommittedInPeriod: true) != RecalculationWriteDenial.None)
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+        if (state is not { } known
+            || RecalculationWritePolicy.Check(window, known, hasSubmittedSheets: false) == RecalculationWriteDenial.None)
         {
             return await EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: false, ct).ConfigureAwait(false);
         }
@@ -490,7 +493,8 @@ public sealed class CalculationTrigger(
             $"{RecalculateDocumentHandler.TargetOf(documentId, periodKey)}-auto");
 
     /// <summary>
-    /// Чи є що перераховувати без людини: період відомий, не <c>Scheduled</c> і не закритий, проєкт не архівований і не
+    /// Чи є що перераховувати без людини: період відомий, не <c>Scheduled</c> і не «закритий поза вікном проєкту»
+    /// (✎ recalc-window: закритий для вводу місяць у вікні — перераховується), проєкт не архівований і не
     /// архівується, і хоч один аркуш складу (оригінал чи копія) ще не затверджений.
     /// </summary>
     /// <remarks>
@@ -510,11 +514,25 @@ public sealed class CalculationTrigger(
         var state = document?.States is { } states && states.TryGetValue(periodKey.Value, out var known)
             ? known
             : await periods.FindPeriodStateAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
-        if (state is not { } periodState || periodState == PeriodState.Scheduled
-            || (!adminClosed
-                && RecalculationWritePolicy.Check(periodState, hasSubmittedSheets: false) != RecalculationWriteDenial.None))
+        if (state is not { } periodState || periodState == PeriodState.Scheduled)
         {
             return false;
+        }
+
+        // ✎ recalc-window: вікно — після стану (з пам'яті сховища, без нового запиту); раз на документ пакета.
+        if (!adminClosed)
+        {
+            var window = document?.Window
+                         ?? await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+            if (document is not null)
+            {
+                document.Window = window;
+            }
+
+            if (RecalculationWritePolicy.Check(window, periodState, hasSubmittedSheets: false) != RecalculationWriteDenial.None)
+            {
+                return false;
+            }
         }
 
         var archived = document?.Archived
@@ -604,6 +622,9 @@ public sealed class CalculationTrigger(
         public IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>? Sheets { get; set; }
 
         public bool? Archived { get; set; }
+
+        /// <summary>✎ recalc-window: стан вікна проєкту документа — один на пакет.</summary>
+        public RecalculationWindowState? Window { get; set; }
 
         public IReadOnlyList<int>? Included { get; set; }
 

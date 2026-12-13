@@ -127,6 +127,35 @@ public static class NightlyRecalculationScheduling
         return projectIds.Count;
     }
 
+    /// <summary>
+    /// ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 7): той самий тригер для ОДНОГО проєкту — у момент його активації.
+    /// </summary>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="projectId">Щойно активований проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>true</c> — поставлено; <c>false</c> — нічний перерахунок вимкнено.</returns>
+    /// <remarks>
+    /// Той самий cron і payload, що на старті (<see cref="ScheduleAsync"/>): ключ періодичної задачі — тип плюс payload,
+    /// тож повторна постановка на наступному старті служби замінює цей тригер, а не плодить двійника.
+    /// </remarks>
+    public static async Task<bool> ScheduleProjectAsync(
+        IConfiguration configuration, IBackgroundJobScheduler scheduler, int projectId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(scheduler);
+
+        if (!IsEnabled(configuration))
+        {
+            return false;
+        }
+
+        await scheduler
+            .ScheduleAsync<IRecalculationJob>(Cron, PayloadOf(projectId, SkipsUnchanged(configuration)), ct)
+            .ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>Payload тригера проєкту — та сама форма, що розбирає <c>RecalculationJob</c> (<c>RecalculationRequest</c>).</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="skipUnchanged">Пропускати незмінні документи.</param>
@@ -146,4 +175,18 @@ public static class NightlyRecalculationScheduling
 
         return !bool.TryParse(configuration[key], out var value) || value;
     }
+}
+
+/// <summary>
+/// ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 7): <see cref="INightlyRecalculationRegistrar"/> над
+/// <see cref="NightlyRecalculationScheduling.ScheduleProjectAsync"/> — активація проєкту ставить його нічний тригер.
+/// </summary>
+/// <param name="configuration">Конфігурація (вимикач і режим пропуску незмінних).</param>
+/// <param name="scheduler">Планувальник.</param>
+public sealed class NightlyRecalculationRegistrar(IConfiguration configuration, IBackgroundJobScheduler scheduler)
+    : INightlyRecalculationRegistrar
+{
+    /// <inheritdoc />
+    public Task<bool> RegisterAsync(int projectId, CancellationToken ct)
+        => NightlyRecalculationScheduling.ScheduleProjectAsync(configuration, scheduler, projectId, ct);
 }

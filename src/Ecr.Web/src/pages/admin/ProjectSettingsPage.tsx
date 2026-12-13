@@ -6,6 +6,7 @@ import type { ChangeProjectTimeZoneRequest, PeriodCalendarDto } from '@/api/type
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { CurrentPeriodSetting } from '@/features/projects/CurrentPeriodSetting';
+import { ProjectWindowSection } from '@/features/projects/ProjectWindowSection';
 import { SettingsAction } from '@/features/projects/SettingsAction';
 import { timeZones } from '@/features/projects/timeZones';
 import { t } from '@/shared/i18n';
@@ -42,7 +43,8 @@ function Section({ id, title, children }: { readonly id: string; readonly title:
  * ✎ Projects (макет 08.11, рядок f5): налаштування проєкту. ✎ 24.11 (рішення людини «Одна таблиця шаблонів»):
  * колишня вкладка Settings розділена на дві —
  * - `templates`: маршрут погодження проєкту одним рядком і одна таблиця шаблонів з погодженням (`ProjectTemplatesTab`);
- * - `general`: поточний період (Automatic / Pin), політика закриття місяців і часовий пояс.
+ * - `general`: поточний період (Automatic / Pin), вікно проєкту з власником (✎ project-window, етап 2), політика
+ *   закриття місяців і часовий пояс.
  * Життєвий цикл (активація, клон, архів, видалення) — на вкладці Lifecycle.
  *
  * ⛔ `F-19`: право каже, ЩО можна, а грант — НАД ЧИМ. Кожна дія над проєктом вимагає ще й гранта Manage на нього —
@@ -121,6 +123,17 @@ export function ProjectSettingsPage({
               projectId={selected.id}
               readOnly={selected.status === 'Archived' || !managesProject}
               managesProject={managesProject}
+              // ✎ project-window: правило шаблону на рядку — лише коли сервер віддає вікно проєкту.
+              rules={
+                selected.effectiveWindowOffsetDays === undefined
+                  ? undefined
+                  : {
+                      projectOffsetDays: selected.effectiveWindowOffsetDays,
+                      timeZoneId: selected.timeZoneId,
+                      monthlyProject: selected.periodKind === 'Monthly',
+                      canEdit: managesProject && selected.status !== 'Archived',
+                    }
+              }
             />
           </Suspense>
         </Section>
@@ -137,6 +150,18 @@ export function ProjectSettingsPage({
         <CurrentPeriodSetting projectId={selected.id} calendar={periods.data} canConfigure={configures} />
       </Section>
 
+      {/* ✎ project-window (етап 2): вікно проєкту — рік, зміщення, кінець вікна, власник; зміна — з причиною й переглядом. */}
+      <Section id="window" title={t('projects.window.title')}>
+        <ProjectWindowSection
+          project={selected}
+          calendar={periods.data}
+          canManage={managesProject}
+          canManageDefault={manages}
+          me={session.data ?? undefined}
+          canListUsers={can(session.data, 'Security.ManageUsers')}
+        />
+      </Section>
+
       {/* Політика закриття місяців (T6/#37): зміна одразу оновлює стани місяців на вкладці Periods (рядок e1). */}
       {manages && (
         <Section id="policy" title={t('projects.settings.policy')}>
@@ -151,6 +176,8 @@ export function ProjectSettingsPage({
                   projectCode={selected.code}
                   // ✎ policy-calendar: стани місяців при збереженні перераховуються лише в активному проєкті.
                   projectActive={selected.status === 'Active'}
+                  // ✎ project-window: доріжка шаблону — місце, де редагується його правило (ті самі права, що на Templates).
+                  canEditRules={managesProject && selected.status !== 'Archived'}
                 />
               </Suspense>
             )}

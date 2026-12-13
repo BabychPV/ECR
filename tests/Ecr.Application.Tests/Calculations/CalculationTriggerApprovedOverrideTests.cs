@@ -92,6 +92,9 @@ public sealed class CalculationTriggerApprovedOverrideTests
     [Trait("Directive", "B80")]
     public async Task Закритий_чи_невідомий_період_перекриття_не_обходить(PeriodState? state)
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        _periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(RecalculationWindowState.Ended);
         State(state);
 
         Assert.Null(await Trigger().RequestDependentsAsync(DocumentId, Period, sourceHop: 1, Override, CancellationToken.None));

@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Integration/RegistrySyncPlannerTests.cs
 using Ecr.Application.Integration.RegistrySync;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Xunit;
@@ -734,6 +735,32 @@ public sealed class RegistrySyncPlannerTests
         Assert.Empty(plan.Events);
         Assert.Empty(plan.MissingMarks);
         Assert.Empty(plan.Deactivations);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-8.10")]
+    public void Перестворений_елемент_вьюхи_переприв_язується_за_іменем_як_шляхом()
+    {
+        // fx-low-followups-1312 (огляд #1104 LOW): рядки вʼюхи несуть шлях = імʼя елемента. Мутація: SnapshotOfViewRows з
+        // Path = null → перепривʼязки немає (елемент «неприв'язаний»), тест червоний.
+        var (elements, _, _) = RegistrySyncRows.SnapshotOfViewRows(
+            [new SourceRow("NEW-GUID", "FL-01", new Dictionary<string, object?>())], complete: true, keyAttribute: null);
+        var input = new RegistrySyncInput(
+            RegistryDefId,
+            RegistrySourceKind.External,
+            IsCompleteSnapshot: true,
+            Elements: elements,
+            Links: [new RegistrySyncLink(Guid1, EntryId, "FL-01")],
+            Entries: [new RegistrySyncEntryState(EntryId, Values())],
+            Mappings: [Limit],
+            CodeMode: RegistryCodeMode.Auto,
+            OnMissingInSource: RegistryMissingPolicy.Deactivate);
+
+        var plan = RegistrySyncPlanner.Plan(input);
+
+        Assert.Equal(new RegistrySyncRelink(EntryId, Guid1, "NEW-GUID", "FL-01"), Assert.Single(plan.Relinks));
+        Assert.Empty(plan.Creates);
     }
 
     [Fact]

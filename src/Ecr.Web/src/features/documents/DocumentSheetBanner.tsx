@@ -25,6 +25,11 @@ interface DocumentSheetBannerProps {
    * погоджувач має знати, що числа зрушили. Зникає з повторним поданням або затвердженням.
    */
   readonly recalculatedAfterSubmission?: boolean;
+  /**
+   * ✎ recalc-window (рішення людини 12.12): чернетку перераховано в місяці, ЗАКРИТОМУ для вводу (GET /documents/{id} →
+   * sheets[].recalculatedAfterInputClosed): числа закритого місяця зрушили — позначка є слідом. Зникає з поданням аркуша.
+   */
+  readonly recalculatedAfterInputClosed?: boolean;
   /** Приймальна 08.11 (i1): дія закритого періоду для `DocumentLockBanner`. */
   readonly periodAction?: JSX.Element | null;
   /** ✎ LAND-YEAR L7a: документ «рік» — ширші причини банера називають «Year YYYY» (`DocumentLockBanner`). */
@@ -60,7 +65,33 @@ interface DocumentSheetBannerProps {
  * — заголовок без «хто/коли», а не вигадане ім'я. Код — лише активного
  * видимого аркуша, тож аркуш, прихований від ролі, сюди не потрапляє.
  */
-export function DocumentSheetBanner({
+export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Element | null {
+  const banner = <SheetBannerBody {...props} />;
+  // Позначка чернетки — у частині «чипи» (рядок стану), поруч із будь-яким банером чи без нього.
+  if (props.recalculatedAfterInputClosed !== true || props.part === 'alerts') return banner;
+
+  const warn = badgeLook('warning');
+  return (
+    <>
+      {banner}
+      <Badge
+        size="sm"
+        variant="transparent"
+        radius="xs"
+        c={warn.text}
+        bg={warn.bg}
+        styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 700 } }}
+        title={t('sheet.recalculatedAfterInputClosedHint')}
+        data-recalculated-after-input-closed=""
+      >
+        {t('sheet.recalculatedAfterInputClosed')}
+        <VisuallyHidden>{`: ${t('sheet.recalculatedAfterInputClosedHint')}`}</VisuallyHidden>
+      </Badge>
+    </>
+  );
+}
+
+function SheetBannerBody({
   documentId,
   periodKey,
   sheetCode,

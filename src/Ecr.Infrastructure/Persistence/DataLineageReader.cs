@@ -11,12 +11,38 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Призупинені мапінги (<c>EntityFieldMap.IsActive = 0</c>) у родоводі лишаються: вони пояснюють уже зібрані дані.
 /// Сутності — лише активні (вимкнена сутність нічого не збирає й у каталозі джерела не показується).
 /// </remarks>
-public sealed class DataLineageReader(EcrDbContext db) : IDataLineageReader
+public sealed class DataLineageReader(EcrDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache? memory = null) : IDataLineageReader
 {
+    private const string CollectLinksKey = "data-lineage:collect-links";
+
+    /// <summary>✎ fx-low-followups-1312 (огляд #1101 MED): сутності й джерела — раз на виклик, а не на кожну адресу й методологію.</summary>
+    private sealed record Catalog(Dictionary<int, EntityRow> Entities, Dictionary<int, string> Sources);
+
     private sealed record EntityRow(int Id, int DataSourceId, SourceEntityKind Kind, string? OwnerCode, string Code, int? RegistryDefId);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ fx-low-followups-1312 (огляд #1092 LOW): ~6 запитів на кожен GET графа — тепер знімок у спільному кеші процесу на вікно
+    /// ревізії графа (<c>CacheLifetimes.DefaultRevision</c>, 5 с — та сама межа несвіжості, що в самого графа).
+    /// </remarks>
     public async Task<CollectionLinks> ReadCollectLinksAsync(CancellationToken ct)
+    {
+        if (memory is null)
+        {
+            return await LoadCollectLinksAsync(ct).ConfigureAwait(false);
+        }
+
+        if (memory.TryGetValue(CollectLinksKey, out var cached) && cached is CollectionLinks hit)
+        {
+            return hit;
+        }
+
+        var links = await LoadCollectLinksAsync(ct).ConfigureAwait(false);
+        Microsoft.Extensions.Caching.Memory.CacheExtensions.Set(memory, CollectLinksKey, links, Ecr.Infrastructure.Caching.CacheLifetimes.DefaultRevision);
+        return links;
+    }
+
+    private async Task<CollectionLinks> LoadCollectLinksAsync(CancellationToken ct)
     {
         var entities = await EntitiesAsync(ct).ConfigureAwait(false);
         var sourceIds = entities.Select(e => e.DataSourceId).Distinct().ToList();
@@ -78,6 +104,9 @@ public sealed class DataLineageReader(EcrDbContext db) : IDataLineageReader
     {
         ArgumentNullException.ThrowIfNull(addresses);
         var result = new List<LineageColumn>(addresses.Count);
+        var catalog = new Catalog(
+            (await EntitiesAsync(ct).ConfigureAwait(false)).ToDictionary(e => e.Id),
+            await db.DataSources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Code, ct).ConfigureAwait(false));
 
         foreach (var a in addresses)
         {
@@ -97,18 +126,18 @@ public sealed class DataLineageReader(EcrDbContext db) : IDataLineageReader
                 continue;
             }
 
-            var collectors = await CollectorsAsync(columns, ct).ConfigureAwait(false);
+            var collectors = await CollectorsAsync(columns, catalog, ct).ConfigureAwait(false);
             result.Add(new LineageColumn(
                 a,
                 true,
                 collectors.Values.SelectMany(x => x).DistinctBy(x => (x.EntityId, x.SourceField)).ToList(),
-                await WritersAsync(columns, ct).ConfigureAwait(false)));
+                await WritersAsync(columns, catalog, ct).ConfigureAwait(false)));
         }
 
         return result;
     }
 
-    private async Task<List<LineageMethodology>> WritersAsync(List<int> columns, CancellationToken ct)
+    private async Task<List<LineageMethodology>> WritersAsync(List<int> columns, Catalog catalog, CancellationToken ct)
     {
         var bindings = await (
             from b in db.CalculationBindings.AsNoTracking()
@@ -138,7 +167,7 @@ public sealed class DataLineageReader(EcrDbContext db) : IDataLineageReader
                     .ToListAsync(ct).ConfigureAwait(false);
             var collectors = inputColumns.Count == 0
                 ? []
-                : await CollectorsAsync([.. inputColumns.Select(c => c.Id)], ct).ConfigureAwait(false);
+                : await CollectorsAsync([.. inputColumns.Select(c => c.Id)], catalog, ct).ConfigureAwait(false);
 
             writers.Add(new LineageMethodology(
                 methodologyId,
@@ -155,10 +184,10 @@ public sealed class DataLineageReader(EcrDbContext db) : IDataLineageReader
     }
 
     /// <summary>Хто збирає колонки: мапінги полів і мапи подій; ключ — колонка.</summary>
-    private async Task<Dictionary<int, List<LineageCollector>>> CollectorsAsync(List<int> columns, CancellationToken ct)
+    private async Task<Dictionary<int, List<LineageCollector>>> CollectorsAsync(List<int> columns, Catalog catalog, CancellationToken ct)
     {
-        var entities = (await EntitiesAsync(ct).ConfigureAwait(false)).ToDictionary(e => e.Id);
-        var sources = await db.DataSources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Code, ct).ConfigureAwait(false);
+        var entities = catalog.Entities;
+        var sources = catalog.Sources;
 
         var maps = await db.EntityFieldMaps.AsNoTracking()
             .Where(m => m.TargetColumnDefId != null && columns.Contains(m.TargetColumnDefId.Value))

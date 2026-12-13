@@ -98,6 +98,40 @@ public sealed class NightlyRecalculationSchedulingTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 7): реєстратор активації ставить нічний тригер ОДНОГО проєкту —
+    /// тим самим cron і payload, що старт сервера (ключ періодичної задачі — тип плюс payload: повторна постановка на
+    /// старті замінює тригер, а не плодить двійника); вимкнений нічний перерахунок — нічого.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>ScheduleProjectAsync</c> без постановки — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Реєстратор_активації_ставить_тригер_проєкту_як_старт_сервера_а_вимкнений_ні()
+    {
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        var enabled = new NightlyRecalculationRegistrar(new ConfigurationBuilder().Build(), scheduler);
+
+        Assert.True(await enabled.RegisterAsync(77, CancellationToken.None));
+        await scheduler.Received(1)
+            .ScheduleAsync<IRecalculationJob>(
+                NightlyRecalculationScheduling.Cron,
+                Arg.Is<object?>(p => Is(p, "ProjectId", 77) && Is(p, "Nightly", true) && Is(p, "NightlySkipUnchanged", true)),
+                Arg.Any<CancellationToken>());
+        Assert.Equal(
+            System.Text.Json.JsonSerializer.Serialize(NightlyRecalculationScheduling.PayloadOf(77, skipUnchanged: true)),
+            System.Text.Json.JsonSerializer.Serialize(scheduler.ReceivedCalls().Single().GetArguments()[1]));
+
+        scheduler.ClearReceivedCalls();
+        var disabled = new NightlyRecalculationRegistrar(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [NightlyRecalculationScheduling.EnabledKey] = "false" })
+                .Build(),
+            scheduler);
+        Assert.False(await disabled.RegisterAsync(77, CancellationToken.None));
+        Assert.Empty(scheduler.ReceivedCalls());
+    }
+
+    /// <summary>
     /// ✎ PSS-15: 00:30 — ДО типового вікна прибирання замінених прогонів (01:00–05:00, задача о 02:15) і до нічних перевірок
     /// (02:15): перерахунок і пакетне видалення з <c>calc.*</c> не йдуть одночасно.
     /// </summary>

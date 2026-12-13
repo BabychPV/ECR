@@ -10895,6 +10895,11 @@
             "$ref": "#/components/schemas/LocalizedText",
             "description": "Назва аркуша мовами каталогу."
           },
+          "recalculatedAfterInputClosed": {
+            "default": false,
+            "description": "✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): аркуш НЕ поданий і НЕ затверджений, чиї числа\nперерахунок змінив у місяці, закритому для вводу (вікно проєкту ще відкрите) — слід того, що числа закритого місяця\nзрушили. З журналу (`aud.StructureChange`, `SheetRecalc/RecalculatedAfterInputClosed`), без окремого\nстовпця; зникає з поданням аркуша. Лише картка документа (`GET /documents/{id}`); у переліку — `false`.",
+            "type": "boolean"
+          },
           "recalculatedAfterSubmission": {
             "default": false,
             "description": "✎ UAT-recalc-ux (07.11, слово людини: «тільки погоджені не мають перераховуватися»): аркуш у стані\n`Submitted`, який перерахунок змінив ПІСЛЯ останнього подання — погоджувач має знати, що числа зрушили.\nВиводиться з журналу (`aud.StructureChange`, `SheetRecalc/RecalculatedAfterSubmission` пізніше за\n`SubmittedAt`), без окремого стовпця; зникає з повторним поданням або затвердженням. Лише картка документа\n(`GET /documents/{id}`); у переліку — `false`.",
@@ -37558,7 +37563,7 @@
             ]
           },
           "reason": {
-            "description": "✎ Чому період у переліку: `sourceMonth` — володіє зміненим місяцем джерела; `sourceYear` — зміну не звужено до\nмісяців (string? SourceImpactDto.WholeYearReason); `readsYear` — шаблон читає джерело за рік; `crossMonth` —\nформули читають обчислені числа місяця ReadsPeriodKey; `annualAnchor` — закритий якір року (річні\nзначення); `readerPass` — методологія читає числа перерахованого місяця.",
+            "description": "✎ Чому період у переліку: `sourceMonth` — володіє зміненим місяцем джерела; `sourceYear` — зміну не звужено до\nмісяців (string? SourceImpactDto.WholeYearReason); `readsYear` — шаблон читає джерело за рік; `crossMonth` —\nформули читають обчислені числа місяця ReadsPeriodKey; `readerPass` — методологія читає числа\nперерахованого місяця.",
             "type": "string"
           },
           "sheets": {
@@ -37569,7 +37574,7 @@
             "type": "array"
           },
           "skipReason": {
-            "description": "Чому не буде перераховано: `approved` — затверджений період перерахунок пропускає (D-493/D-510); `dependentsOff` —\nзв'язка не перераховує залежних; `notWritable` — у період писати не можна; інакше `null`.",
+            "description": "Чому не буде перераховано: `approved` — затверджений період перерахунок пропускає (D-493/D-510); `dependentsOff` —\nзв'язка не перераховує залежних; `notWritable` — у період писати не можна; `closed` — період закритий, а вікно\nпроєкту закінчилось чи проєкт в архіві (закритий для вводу місяць У ВІКНІ перераховується); інакше `null`.",
             "type": [
               "null",
               "string"

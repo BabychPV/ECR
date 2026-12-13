@@ -217,7 +217,7 @@ public sealed class ActivateProjectTests
         return project;
     }
 
-    private ActivateProjectHandler Handler()
+    private ActivateProjectHandler Handler(INightlyRecalculationRegistrar? nightly = null, IAuditWriter? audit = null)
         => new(
             _periods,
             _access,
@@ -226,7 +226,66 @@ public sealed class ActivateProjectTests
             new PeriodStateCalculator(),
             _clock,
             new Application.Periods.PeriodCalendarMaterializer(_periods),
-            _materialization);
+            _materialization,
+            nightly: nightly,
+            audit: audit);
+
+    /// <summary>
+    /// ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 7): активація ставить нічний тригер перерахунку проєкту одразу
+    /// (доти — лише старт сервера, і проєкт, активований пізніше, не перераховувався вночі до перезапуску) — ПІСЛЯ
+    /// збереження активації, і лишає запис журналу <c>ProjectActivated</c>.
+    /// </summary>
+    /// <remarks>Мутація (локально): прибрати <c>RegisterNightlyAsync</c> / запис журналу в обробнику — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Активація_ставить_нічний_тригер_після_збереження_і_пише_журнал()
+    {
+        var project = Arrange();
+        var order = new List<string>();
+        _uow.When(u => u.SaveChangesAsync(Arg.Any<CancellationToken>())).Do(_ => order.Add("save"));
+        var nightly = Substitute.For<INightlyRecalculationRegistrar>();
+        nightly.RegisterAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                order.Add("nightly");
+                return true;
+            });
+        var audit = Substitute.For<IAuditWriter>();
+
+        await Handler(nightly, audit).HandleAsync(project.Id, CancellationToken.None);
+
+        await nightly.Received(1).RegisterAsync(project.Id, Arg.Any<CancellationToken>());
+        Assert.Equal("nightly", order[^1]);
+        Assert.Contains("save", order);
+        await audit.Received(1).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == ActivateProjectHandler.ActivatedEventType
+                                             && e.ChangedByUserId == 9
+                                             && e.DetailsJson!.Contains("\"projectId\":10", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ recalc-window: відхилена активація (немає гранта) не ставить тригера й не пише журналу.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Відхилена_активація_не_ставить_нічного_тригера_і_не_пише_журналу()
+    {
+        var project = Arrange();
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 9 }
+                .Permission("Project.Manage")
+                .Grant(ResourceKind.Project, project.Id, GrantLevel.Read)
+                .Build());
+        var nightly = Substitute.For<INightlyRecalculationRegistrar>();
+        var audit = Substitute.For<IAuditWriter>();
+
+        await Assert.ThrowsAsync<Application.Errors.AccessDeniedException>(
+            () => Handler(nightly, audit).HandleAsync(project.Id, CancellationToken.None));
+
+        await nightly.DidNotReceiveWithAnyArgs().RegisterAsync(default, default);
+        await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
+    }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

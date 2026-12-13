@@ -146,15 +146,13 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
-    /// Закритий якір у відкритому році (B24): задача за названий січень пише лише підсумок під агрегатом року. Поданий
+    /// Закритий якір у вікні проєкту (рішення людини 12.12): задача за названий січень пише підсумок під агрегатом року. Поданий
     /// БЕРЕЗЕНЬ лежить поза областю задачі — і все одно отримує запис «перераховано після подання»: число, яке бачить
     /// його погоджувач, змінилось. Січень (не поданий) — без запису.
     /// </summary>
     /// <remarks>
     /// ⛔ ДОКАЗ (локально): у <c>SheetLogAsync</c> не додавати <c>changes.PeriodsOf</c> до періодів — запису березня
-    /// немає, червоний; у <c>RunAsync</c> прибрати <c>NoteAnnualWrite</c> для <c>annualPeriods</c> — те саме; у
-    /// <c>EnterSheetsAsync</c> прибрати <c>!annualAggregate</c> — зайвого запису тут не дає (агрегат — чернетка), тому
-    /// окремого твердження немає: умова лише не дає приписати агрегат «поданий» періоду прогону.
+    /// немає, червоний; у <c>RunAsync</c> прибрати <c>NoteAnnualWrite</c> — те саме.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -168,6 +166,7 @@ public sealed partial class YearLayoutTailSqlTests
             await SeedInputsAsync(world);
             await SetCellAsync(world, 9, world.CalcMonth[9], 9 * Input, calculated: true);
             await SetCellAsync(world, Anchor, world.Total, 0m, calculated: true);
+            await ActivateAsync(world);
             await CloseAsync(world, Anchor);
             await SubmitAsync(world, 3);
 
@@ -184,6 +183,81 @@ public sealed partial class YearLayoutTailSqlTests
             // Та сама задача вдруге: підсумок не змінився — нового запису березню немає.
             await RunJobAsync(world, periodKey: Period(Anchor), year: null, States(closed: [Anchor]), audit: true);
             Assert.Equal(1, await SheetLogAsync(world, 3, RecalculationSkips.AuditRecalculatedAfterSubmission));
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12–13.12, план §1.2): річна розкладка, якір (січень) ЗАКРИТИЙ ДЛЯ ВВОДУ у вікні
+    /// проєкту, річна задача міняє його підсумок TOT. Поданий березень (власне число актуальне) отримує «перераховано після
+    /// подання» — змінилось річне число, яке бачить його погоджувач; затверджений травень пропущено, його застаріле CM5
+    /// лишається (розбіжність, як і досі) і позначки він не має; чернетки закритих для вводу січня (змінився лише TOT) і
+    /// лютого (змінилось CM2) отримують нову позначку «перераховано після закриття вводу»; відкрита чернетка жовтня
+    /// перерахована без жодної позначки. Друга така сама задача нових записів не дає.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ ДОКАЗ (локально): у <c>RecalculationWritePolicy.Check</c> відмовляти закритому періоду й у вікні — TOT і CM2
+    /// лишаються застарілими, червоний; у <c>RecalculationJob</c> не кликати <c>NoteInputClosedFormulaChangesAsync</c> —
+    /// записів січня й лютого немає, червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task Вікно_закритий_якір_підсумок_змінився_подані_позначено_затверджені_пропущено_закриті_чернетки_з_новою_позначкою()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await SeedInputsAsync(world);
+
+            // Усе пораховано, поки рік відкритий і нічого не подано.
+            await RunJobAsync(world, periodKey: null, year: Year, States(closed: []), audit: true);
+
+            // Застаріле: підсумок якоря, CM2 закритого лютого, CM5 затвердженого травня, CM10 відкритого жовтня.
+            await SetCellAsync(world, Anchor, world.Total, 0m, calculated: true);
+            await SetCellAsync(world, 2, world.CalcMonth[2], -2m, calculated: true);
+            await SetCellAsync(world, 5, world.CalcMonth[5], -5m, calculated: true);
+            await SetCellAsync(world, 10, world.CalcMonth[10], -10m, calculated: true);
+            await ActivateAsync(world);
+            await CloseAsync(world, Anchor);
+            await CloseAsync(world, 2);
+            await SubmitAsync(world, 3);
+            await ApproveAsync(world, 5);
+
+            var states = States(closed: [Anchor, 2]);
+            await RunJobAsync(world, periodKey: null, year: Year, states, audit: true);
+
+            // Закриті для вводу місяці у вікні перераховано; затверджений — ні (розбіжність лишається).
+            Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
+            Assert.Equal(2 * Input, await PhysicalAsync(world, 2, world.CalcMonth[2]));
+            Assert.Equal(10 * Input, await PhysicalAsync(world, 10, world.CalcMonth[10]));
+            Assert.Equal(-5m, await PhysicalAsync(world, 5, world.CalcMonth[5]));
+
+            // Поданий місяць року — «перераховано після подання»; затверджений, чернетки — ні.
+            Assert.Equal(1, await SheetLogAsync(world, 3, RecalculationSkips.AuditRecalculatedAfterSubmission));
+            foreach (var month in new[] { Anchor, 2, 5, 10 })
+            {
+                Assert.Equal(0, await SheetLogAsync(world, month, RecalculationSkips.AuditRecalculatedAfterSubmission));
+            }
+
+            // Чернетки закритих для вводу місяців — нова позначка; поданий, затверджений і відкритий — ні.
+            Assert.Equal(1, await SheetLogAsync(world, Anchor, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            Assert.Equal(1, await SheetLogAsync(world, 2, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            foreach (var month in new[] { 3, 5, 10 })
+            {
+                Assert.Equal(0, await SheetLogAsync(world, month, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            }
+
+            // Та сама задача вдруге: нічого не змінилось — нових записів немає.
+            await RunJobAsync(world, periodKey: null, year: Year, states, audit: true);
+            Assert.Equal(1, await SheetLogAsync(world, 3, RecalculationSkips.AuditRecalculatedAfterSubmission));
+            Assert.Equal(1, await SheetLogAsync(world, Anchor, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            Assert.Equal(1, await SheetLogAsync(world, 2, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            Assert.Equal(-5m, await PhysicalAsync(world, 5, world.CalcMonth[5]));
         }
         finally
         {
@@ -223,13 +297,15 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
-    /// Закритий якір (B24), агрегат року «поданий»: січень ЗАТВЕРДЖЕНО, решта місяців подано. Підсумок пишеться (агрегат
+    /// Закритий якір, агрегат року «поданий»: січень ЗАТВЕРДЖЕНО, решта місяців подано. Підсумок пишеться (агрегат
     /// дозволяє), позначку отримують одинадцять поданих місяців; затверджений січень — період прогону — ні в набір
     /// аркушів, ні в набір місяців не потрапляє.
     /// </summary>
-    /// <remarks>⛔ ДОКАЗ (локально): у <c>EnterSheetsAsync</c> прибрати <c>!annualAggregate</c> — аркуш періоду прогону
-    /// (затверджений січень) потрапляє в набір аркушів, червоний; у <c>NoteSubmittedMonth</c> прибрати перевірку стану
-    /// місяця — січень у наборі місяців, червоний.</remarks>
+    /// <remarks>
+    /// ⛔ ДОКАЗ (локально): у <c>NoteSubmittedMonth</c> прибрати перевірку стану місяця — січень у наборі місяців, червоний.
+    /// ✎ recalc-window (рішення людини 12.12, план §1.2 і §6 п. 5): окремого шляху «закритий якір — лише не-місячні цілі»
+    /// (B24, параметр <c>annualPeriods</c>) більше немає — прогін іде звичайним шляхом якоря (B60); очікування ті самі.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -249,8 +325,7 @@ public sealed partial class YearLayoutTailSqlTests
                 await SubmitAsync(world, m);
             }
 
-            var (sheets, months) = await RecalculateAnchorWithSinksAsync(
-                world, States(closed: [Anchor]), [.. Enumerable.Range(1, 12).Select(Period)]);
+            var (sheets, months) = await RecalculateAnchorWithSinksAsync(world, States(closed: [Anchor]));
 
             Assert.Equal(9 * Input, await PhysicalAsync(world, Anchor, world.Total));
             Assert.Empty(sheets);
@@ -300,10 +375,9 @@ public sealed partial class YearLayoutTailSqlTests
     /// <summary>Повний прогін формул якоря із записом поданих — так, як його кличе <c>RecalculationJob.FormulasAsync</c>.</summary>
     /// <param name="world">Стенд.</param>
     /// <param name="states">Стани місяців; <c>null</c> — усі відкриті.</param>
-    /// <param name="annualPeriods">Місяці року для прогону ЗАКРИТОГО якоря (B24); <c>null</c> — відкритий якір.</param>
     private static async Task<(HashSet<(int SheetDefId, long? CopyId)> Sheets, HashSet<(int PeriodKey, int SheetDefId)> Months)>
         RecalculateAnchorWithSinksAsync(
-            World world, Dictionary<int, PeriodState>? states = null, IReadOnlyList<int>? annualPeriods = null)
+            World world, Dictionary<int, PeriodState>? states = null)
     {
         var sheets = new HashSet<(int SheetDefId, long? CopyId)>();
         var months = new HashSet<(int PeriodKey, int SheetDefId)>();
@@ -314,7 +388,7 @@ public sealed partial class YearLayoutTailSqlTests
         await Formulas(db, world, store, router, Periods(world, states ?? States(closed: [])))
             .RecalculateAllAsync(
                 world.Doc.DocumentId, Key(Anchor), CancellationToken.None,
-                writeSubmitted: true, annualPeriods: annualPeriods,
+                writeSubmitted: true,
                 submittedWritten: sheets, submittedYearWritten: months);
 
         return (sheets, months);

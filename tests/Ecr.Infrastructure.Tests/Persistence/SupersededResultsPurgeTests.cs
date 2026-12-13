@@ -251,6 +251,53 @@ public sealed class SupersededResultsPurgeTests(SqlServerFixture sql)
         Assert.True(await PurgeKit.RunExistsAsync(db, current));
     }
 
+    /// <remarks>
+    /// ✎ fx-calc-issues-purge AC-1 (огляд L #1102, MED): прогін суб'єкта розрахунку не має проєкту (<c>ProjectId</c> NULL),
+    /// тож умова «новіший <c>Current</c> того самого проєкту» його <c>Failed</c>-прогонів не бачила ніколи — вони й рядки
+    /// <c>calc.CalculationIssue</c> відхилених рядків накопичувалися без межі. Тепер вісь «суб'єкт × період»: старіший за
+    /// актуальний <c>Failed</c> зникає повністю (результати, проблеми, рядок прогону), остання спроба й актуальний — цілі;
+    /// прогін ІНШОГО суб'єкта не рахується «новішим актуальним».
+    /// Мутація: прибрати гілку <c>cs.CalcSubjectId</c> з <c>EligibleSql</c> — червоніє (повертає 0, прогін лишається).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-calc-issues-purge AC-1")]
+    public async Task Failed_прогін_суб_єкта_старіший_за_актуальний_прибирається_разом_із_проблемами()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202610);
+        await using var db = f.Builder.CreateContext();
+        var subject = await PurgeKit.AddSubjectAsync(db, f);
+        var other = await PurgeKit.AddSubjectAsync(db, f);
+
+        var failedOld = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Failed", T0.AddHours(-1), results: 2, issues: 2);
+        var current = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Current", T0, results: 3, issues: 0);
+        var failedNew = await PurgeKit.AddSubjectRunAsync(db, f, subject, "Failed", T0.AddHours(1), results: 1, issues: 1);
+
+        // Інший суб'єкт: його Failed старіший за актуальний ПЕРШОГО суб'єкта, але свого актуального не має — лишається.
+        var otherFailed = await PurgeKit.AddSubjectRunAsync(db, f, other, "Failed", T0.AddHours(-2), results: 1, issues: 1);
+
+        SupersededRun[] passed =
+        [
+            new(failedOld, f.Period, null), new(current, f.Period, null), new(failedNew, f.Period, null),
+            new(otherFailed, f.Period, null),
+        ];
+
+        var later = new CalculationResultStore(db, new TestClock(T0.AddDays(2)), purgeOptions: PurgeKit.On());
+        Assert.Equal(2, await later.PurgeSupersededRunsAsync(passed, CancellationToken.None));
+
+        Assert.False(await PurgeKit.RunExistsAsync(db, failedOld), "Failed суб'єкта, старіший за актуальний, мав зникнути");
+        Assert.Equal(0, await db.CalculationIssues.AsNoTracking().CountAsync(i => i.CalculationRunId == failedOld));
+        Assert.Equal(0, await db.CalculationResults.AsNoTracking().CountAsync(r => r.CalculationRunId == failedOld));
+
+        Assert.True(await PurgeKit.RunExistsAsync(db, current));
+        Assert.Equal(3, await db.CalculationResults.AsNoTracking().CountAsync(r => r.CalculationRunId == current));
+        Assert.True(await PurgeKit.RunExistsAsync(db, failedNew));
+        Assert.Equal(1, await db.CalculationIssues.AsNoTracking().CountAsync(i => i.CalculationRunId == failedNew));
+        Assert.True(await PurgeKit.RunExistsAsync(db, otherFailed));
+        Assert.Equal(1, await db.CalculationIssues.AsNoTracking().CountAsync(i => i.CalculationRunId == otherFailed));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -524,6 +571,57 @@ internal static class PurgeKit
               FROM (SELECT TOP ({inputs}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS Num
                       FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
             """);
+    }
+
+    /// <summary>Суб'єкт розрахунку (без документа й проєкту) на методології стенда; власне джерело даних.</summary>
+    public static async Task<int> AddSubjectAsync(EcrDbContext db, PurgeStand f)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var source = new Ecr.Domain.Entities.External.DataSource(
+            EcrCode.Create("PGS_" + tag), new LocalizedText(new Dictionary<string, string> { ["en"] = "purge source" }),
+            Ecr.Domain.Enums.ExternalTransport.Sql, "sql://test", "secret-" + tag);
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+
+        var subject = new CalcSubject(
+            "PG_SUBJ_" + tag, "Purge " + tag, source.Id, "SELECT K FROM t", "K", null, f.MethodologyId,
+            CalcSubjectGrain.Event);
+        db.CalcSubjects.Add(subject);
+        await db.SaveChangesAsync();
+        return subject.Id;
+    }
+
+    /// <summary>Прогін суб'єкта в заданому статусі з результатами (власник — суб'єкт) і проблемами відхилених рядків.</summary>
+    public static async Task<long> AddSubjectRunAsync(
+        EcrDbContext db, PurgeStand f, int subjectId, string status, DateTime startedAt, int results, int issues)
+    {
+        var run = CalculationRun.ForSubject(subjectId, f.Period, triggeredByUserId: null, startedAt);
+        run.Complete(status == "Current" ? "Succeeded" : status, startedAt.AddMinutes(1), "{}", errorMessage: null);
+        if (status == "Current")
+        {
+            run.MakeCurrent();
+        }
+
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO calc.CalculationResult
+                (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, CalcSubjectId, SourceRowKey, OutputCode, Value, UnitId, Kind)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, {f.Period}, {run.Id}, {f.VersionId}, NULL, {subjectId},
+                   CONCAT(N'S-', n.Num), N'Y', 1, {f.UnitId}, 0
+              FROM (SELECT TOP ({results}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS Num FROM sys.all_objects) AS n;
+            """);
+
+        for (var i = 1; i <= issues; i++)
+        {
+            db.CalculationIssues.Add(CalculationIssue.ForSubject(
+                subjectId, f.Period, $"EF{i}", i, f.MethodologyId, run.Id, startedAt,
+                CalculationIssue.CategoryRuleRejectedKind, "rejected by rule"));
+        }
+
+        await db.SaveChangesAsync();
+        return run.Id;
     }
 
     /// <summary>Чи є ще рядок <c>calc.CalculationRun</c> (D-560: прибраний прогін зникає повністю).</summary>

@@ -53,6 +53,11 @@ public sealed class CalculationTriggerTests
     private void State(PeriodState? state)
         => _periods.FindPeriodStateAsync(DocumentId, Period.Value, Arg.Any<CancellationToken>()).Returns(state);
 
+    /// <summary>✎ recalc-window: вікно проєкту закінчилось (типово в цих тестах — відкрите).</summary>
+    private void WindowEnded()
+        => _periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns(RecalculationWindowState.Ended);
+
     [Theory]
     [InlineData(PeriodState.Open)]
     [InlineData(PeriodState.Grace)]
@@ -113,6 +118,8 @@ public sealed class CalculationTriggerTests
         // ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати перевірку `RecalculationWritePolicy` у
         // тригері → `Closed` ставить задачу, яка впаде в `RecalculationJob`
         // і лишить у журналі провалений перерахунок на кожен пізній збір.
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        WindowEnded();
         State(state);
 
         var jobId = await Trigger().RequestAsync(DocumentId, Period, CancellationToken.None);
@@ -143,6 +150,8 @@ public sealed class CalculationTriggerTests
     public async Task Правка_закритого_місяця_ставить_лише_адміністраторові_поза_архівом_і_затвердженим(
         PeriodState? state, bool admin, bool archived, bool allApproved, bool enqueued)
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        WindowEnded();
         State(state);
         _periods.IsDocumentProjectArchivedOrArchivingAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(archived);
         if (allApproved)
@@ -386,12 +395,55 @@ public sealed class CalculationTriggerTests
     [Trait("Finding", "B63")]
     public async Task Залежний_у_закритому_чи_не_відкритому_періоді_нуль_задач(PeriodState? state)
     {
+        // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий період відмовляє лише ПОЗА вікном проєкту.
+        WindowEnded();
         State(state);
         Sheets(Draft(1));
 
         Assert.Null(await Trigger().RequestDependentsAsync(DocumentId, Period, CancellationToken.None));
         await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IRecalculationJob>(
             default!, default, default, default);
+    }
+
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1–2): місяць, ЗАКРИТИЙ для вводу, у відкритому
+    /// вікні проєкту — автоперерахунок ставиться всіма шляхами тригера: після збору (<c>RequestAsync</c>), каскад залежного
+    /// документа (<c>RequestDependentsAsync</c>) і після правки (<c>RequestAfterEditAsync</c>, без <c>AdminClosedPeriods</c>:
+    /// обхід адміністратора тут не потрібен). Запланований і невідомий період не ставляться й у вікні.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>RecalculationWritePolicy.Check</c> відмовляє за самим <c>Closed</c> — три червоні рядки.</remarks>
+    [Theory]
+    [InlineData("collect")]
+    [InlineData("dependents")]
+    [InlineData("edit")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RECALC-WINDOW")]
+    public async Task Закритий_для_вводу_місяць_у_вікні_проєкту_ставить_автоперерахунок(string path)
+    {
+        State(PeriodState.Closed);
+        Sheets(Draft(1));
+        object? payload = null;
+        _jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                Arg.Any<string>(), Arg.Do<object?>(p => payload = p), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("job");
+        _jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
+                Arg.Any<string>(), Arg.Do<object?>(p => payload = p), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("job");
+
+        var jobId = path switch
+        {
+            "collect" => await Trigger().RequestAsync(DocumentId, Period, CancellationToken.None),
+            "dependents" => await Trigger().RequestDependentsAsync(DocumentId, Period, CancellationToken.None),
+            _ => await Trigger().RequestAfterEditAsync(DocumentId, Period, CancellationToken.None),
+        };
+
+        Assert.Equal("job", jobId);
+        var json = System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web);
+        Assert.DoesNotContain("\"adminClosedPeriods\":[", json, StringComparison.Ordinal);
+
+        // Контроль: запланований період не ставиться й у вікні.
+        State(PeriodState.Scheduled);
+        Assert.Null(await Trigger().RequestAsync(DocumentId, Period, CancellationToken.None));
     }
 
     private void Sheets(params ApprovalState[] states)

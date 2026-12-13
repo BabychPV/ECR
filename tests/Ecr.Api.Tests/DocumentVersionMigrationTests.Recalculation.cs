@@ -120,11 +120,19 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, await ProjectRecalcJobsAsync(s, systemOnly: false).ConfigureAwait(true));
     }
 
-    [Fact]
+    /// <summary>
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): закритий для вводу період після переносу
+    /// перераховується, доки відкрите вікно проєкту (нова обчислювана колонка заповнена); вікно закінчилось — як раніше:
+    /// задача відсіює закритий період, колонка лишається порожньою.
+    /// </summary>
+    /// <param name="windowOpen">Вікно проєкту відкрите на мить прогону.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task Закритий_період_після_переносу_не_перераховується_нова_колонка_лишається_порожньою()
+    public async Task Закритий_період_після_переносу_перераховується_лише_у_вікні_проєкту(bool windowOpen)
     {
         var s = await ArrangeAsync(Target.AddsFormulaColumn).ConfigureAwait(true);
 
@@ -140,6 +148,20 @@ public sealed partial class DocumentVersionMigrationTests
             }
 
             await db.SaveChangesAsync().ConfigureAwait(true);
+
+            // Вікно не має залежати від дня запуску: відкрите — найдовше зміщення; закінчилось — проєкт минулих років.
+            if (windowOpen)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET WindowOffsetDays = {Ecr.Domain.Entities.Documents.Project.MaxWindowOffsetDays} WHERE Id = {s.Doc.ProjectId};")
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET PeriodStart = '2024-01-01', PeriodEnd = '2024-12-31', WindowOffsetDays = 0 WHERE Id = {s.Doc.ProjectId};")
+                    .ConfigureAwait(true);
+            }
         }
 
         using var app = new EcrApiFactory(sql);
@@ -149,7 +171,7 @@ public sealed partial class DocumentVersionMigrationTests
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
 
-        // Перерахунок поставлено (колонка нова), але сама задача відсіює закритий період зі скоупу запису.
+        // Перерахунок поставлено (колонка нова); поза вікном проєкту сама задача відсіює закритий період зі скоупу запису.
         Assert.Equal(1, await ProjectRecalcJobsAsync(s, systemOnly: true).ConfigureAwait(true));
         await WaitRecalcSettledAsync(s).ConfigureAwait(true);
 
@@ -158,7 +180,7 @@ public sealed partial class DocumentVersionMigrationTests
         var written = await read.CellValues.AsNoTracking()
             .CountAsync(c => c.PeriodKeyValue == s.Doc.PeriodKey.Value && c.ColumnDefId == c4 && c.ValueNumeric != null)
             .ConfigureAwait(true);
-        Assert.Equal(0, written);
+        Assert.True(windowOpen ? written > 0 : written == 0, $"вікно відкрите: {windowOpen}; записано комірок C4: {written}");
     }
 
     private async Task<string> DumpJobsAsync()

@@ -96,7 +96,7 @@ Goal: set how many days after the start of a month it opens, moves into the grac
 
 1. Open the project card and the “General” tab.
 2. Click “Manage period policies…”.
-3. In the table, for the policy you need (for example `ECR-Standard` or `LAND_OPEN`), change “Open offset (days)”, “Grace offset (days)”, “Hard-close offset (days)” and “Year grace (days)”.
+3. In the table, for the policy you need (for example `ECR-Standard` or `LAND_OPEN`), change “Open offset (days)”, “Grace offset (days)” and “Hard-close offset (days)”. How long after the year ends the project accepts late edits is set separately, in the “Project window” section of the project settings.
 4. Click “Save” in that policy’s row.
 5. Below the table, check the dates for each month of the project, which are recalculated from the values you entered.
 

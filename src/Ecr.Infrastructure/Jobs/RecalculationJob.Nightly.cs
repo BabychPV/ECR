@@ -10,9 +10,10 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// ✎ PSS-15 (<c>D-562</c>, рішення людини 21.11): нічний перерахунок проєкту — ПОТОЧНИЙ рік (і попередній, поки триває
-/// його пільговий строк <c>Project.YearGraceOffsetDays</c>, <see cref="NightlyYears"/>) і лише документи, входи яких
-/// змінилися після їхнього актуального прогону.
+/// ✎ PSS-15 (<c>D-562</c>, рішення людини 21.11): нічний перерахунок проєкту — лише документи, входи яких змінилися
+/// після їхнього актуального прогону. ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 6): роки —
+/// кожен рік проєкту, поки відкрите ВІКНО ПРОЄКТУ, відлічене від <c>Project.PeriodEnd</c> (<see cref="NightlyYears"/>),
+/// а не «поточний і попередній за 31.12».
 /// </summary>
 /// <remarks>
 /// <para>
@@ -108,25 +109,36 @@ public sealed partial class RecalculationJob
         => NightlyToday(timeZoneId, utcNow).Year;
 
     /// <summary>
-    /// ✎ PSS-15 (рішення людини 21.11, уточнення обсягу): роки нічного розкладу проєкту за зростанням — поточний рік і, поки
-    /// триває річний пільговий строк, попередній.
+    /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 6): роки нічного розкладу проєкту за зростанням —
+    /// кожен календарний рік проєкту (не пізніший за поточний), поки відкрите вікно проєкту.
     /// </summary>
-    /// <param name="timeZoneId">Пояс проєкту (IANA, <c>Project.TimeZoneId</c>).</param>
+    /// <param name="project">Поля проєкту (межі, пояс).</param>
+    /// <param name="window">Вікно проєкту з <see cref="IProjectWindowResolver"/>.</param>
     /// <param name="utcNow">Момент запуску (UTC).</param>
-    /// <param name="yearGraceOffsetDays">Чинне зміщення вікна проєкту (✎ project-window: власне або системне типове, 45).</param>
     /// <remarks>
-    /// Попередній рік — у обсязі, поки <c>сьогодні ≤ 31.12 попереднього року + YearGraceOffsetDays</c> (дати в поясі проєкту,
-    /// без часу): дані року ще правлять, тож і перераховувати їх треба. Той самий відлік, що у вікні року
-    /// (<see cref="Domain.Services.YearGraceWindow"/>: «+45 до 31.12.2026» — останній день 14.02.2027 включно); нуль днів —
-    /// лише поточний рік.
+    /// Доти (PSS-15, уточнення 21.11): «поточний рік і попередній, поки <c>сьогодні ≤ 31.12 + зміщення</c>» — рік проєкту з
+    /// хвостом понад рік (зміщення 400 днів) випадав із розкладу 1 січня позанаступного року, хоча його дані ще правили й
+    /// перераховували. Тепер відлік — від <c>Project.PeriodEnd</c>: рік у обсязі рівно доти, доки відкрите вікно
+    /// (<c>[…; PeriodEnd + зміщення)</c>, той самий момент, що в гейті перерахунку); зміщення понад 365 днів дає три роки
+    /// проєктів у розкладі однієї ночі. Після кінця вікна — порожньо (перерахунок поза вікном однаково відмовляє).
+    /// Майбутній рік проєкту (ще не настав у поясі майданчика) не рахується: відкритих періодів у ньому немає.
     /// </remarks>
-    public static IReadOnlyList<int> NightlyYears(string timeZoneId, DateTime utcNow, int yearGraceOffsetDays)
+    public static IReadOnlyList<int> NightlyYears(ProjectWindowFacts project, ProjectWindow window, DateTime utcNow)
     {
-        var today = NightlyToday(timeZoneId, utcNow);
-        var previousYearEnd = new DateOnly(today.Year - 1, 12, 31);
-        return today <= previousYearEnd.AddDays(Math.Max(0, yearGraceOffsetDays))
-            ? [today.Year - 1, today.Year]
-            : [today.Year];
+        ArgumentNullException.ThrowIfNull(project);
+        var utc = utcNow.Kind == DateTimeKind.Utc ? utcNow : DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        if (utc >= window.EndsAtUtc)
+        {
+            return [];
+        }
+
+        var currentYear = NightlyToday(project.TimeZoneId, utc).Year;
+        return
+        [
+            .. Enumerable
+                .Range(project.PeriodStart.Year, Math.Max(0, project.PeriodEnd.Year - project.PeriodStart.Year + 1))
+                .Where(year => year <= currentYear),
+        ];
     }
 
     private static DateOnly NightlyToday(string timeZoneId, DateTime utcNow)
@@ -167,7 +179,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>
-    /// Нічний розклад проєкту: документні задачі поточного року (і попереднього в пільговому строку, <see cref="NightlyYears"/>)
+    /// Нічний розклад проєкту: документні задачі кожного року проєкту, поки відкрите його вікно (<see cref="NightlyYears"/>),
     /// й лише для документів, які треба рахувати; рішення — на документ і рік.
     /// </summary>
     /// <param name="scheduler">Планувальник.</param>
@@ -197,21 +209,26 @@ public sealed partial class RecalculationJob
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // ✎ project-window: чинне зміщення — своє або системне типове (прочитане раз на прогін розкладу проєкту).
-        var offsetDays = project?.WindowOffsetDays
-            ?? await Application.Projects.ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
-
-        // ✎ PSS-15 (уточнення людини 21.11): поточний рік і попередній, поки триває його пільговий строк
-        // (чинне зміщення вікна проєкту). Явний Year у завданні — лише він (ручний запуск, тести).
+        // ✎ recalc-window (план §6 п. 6): роки — кожен рік проєкту, поки відкрите вікно проєкту (резолвер; системне типове
+        // читається раз на прогін розкладу й лише коли проєкт його успадковує). Явний Year у завданні — лише він (ручний
+        // запуск, тести).
+        var facts = project is null
+            ? null
+            : new ProjectWindowFacts(project.PeriodStart, project.PeriodEnd, project.WindowOffsetDays, project.TimeZoneId);
+        // Поточний рік проєкту — лише для підсумку прогону (журнал обслуговування, повідомлення), як доти.
         var current = project is null ? clock.UtcNow.Year : NightlyYear(project.TimeZoneId, clock.UtcNow);
         IReadOnlyList<int> window = request.Year is { } explicitYear
             ? [explicitYear]
-            : project is null
-                ? [current]
-                : NightlyYears(project.TimeZoneId, clock.UtcNow, offsetDays);
+            : facts is null
+                ? []
+                : NightlyYears(
+                    facts,
+                    await Application.Projects.ProjectWindowResolution
+                        .ResolveAsync(windowResolver, windowDefaults, facts, ct)
+                        .ConfigureAwait(false),
+                    clock.UtcNow);
 
-        // Роки, яких межі проєкту не зачіпають (минулорічний проєкт після пільгового строку), — нічого рахувати, без
-        // запитів по документах.
+        // Роки, яких межі проєкту не зачіпають (явний Year поза проєктом), — нічого рахувати, без запитів по документах.
         List<int> years = project is null
             ? []
             : [.. window.Where(y => project.PeriodStart.Year <= y && project.PeriodEnd.Year >= y)];
@@ -350,11 +367,10 @@ public sealed partial class RecalculationJob
             await probe(child).ConfigureAwait(false);
         }
 
-        var annualOnly = new Dictionary<int, IReadOnlyList<int>>();
         IReadOnlySet<int> refused;
         try
         {
-            refused = await RefusedPeriodsAsync(child, ct, annualOnly).ConfigureAwait(false);
+            refused = await RefusedPeriodsAsync(child, ct).ConfigureAwait(false);
         }
         catch (Ecr.Application.Errors.BusinessRuleException archived)
             when (archived.Details is { } details
@@ -375,7 +391,7 @@ public sealed partial class RecalculationJob
             return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Forced);
         }
 
-        var measured = periods.Where(p => !annualOnly.ContainsKey(p)).ToList();
+        var measured = periods.ToList();
         if (measured.Count == 0)
         {
             return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline);

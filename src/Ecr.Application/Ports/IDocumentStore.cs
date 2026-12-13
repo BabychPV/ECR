@@ -292,8 +292,15 @@ public enum ResultsStaleUndeterminedReason
 /// <c>SubmittedAt</c>), без окремого стовпця; зникає з повторним поданням або затвердженням. Лише картка документа
 /// (<c>GET /documents/{id}</c>); у переліку — <c>false</c>.
 /// </param>
+/// <param name="RecalculatedAfterInputClosed">
+/// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): аркуш НЕ поданий і НЕ затверджений, чиї числа
+/// перерахунок змінив у місяці, закритому для вводу (вікно проєкту ще відкрите) — слід того, що числа закритого місяця
+/// зрушили. З журналу (<c>aud.StructureChange</c>, <c>SheetRecalc/RecalculatedAfterInputClosed</c>), без окремого
+/// стовпця; зникає з поданням аркуша. Лише картка документа (<c>GET /documents/{id}</c>); у переліку — <c>false</c>.
+/// </param>
 public sealed record DocumentSheetState(
-    string Code, LocalizedText NameL10n, string State, bool RecalculatedAfterSubmission = false);
+    string Code, LocalizedText NameL10n, string State, bool RecalculatedAfterSubmission = false,
+    bool RecalculatedAfterInputClosed = false);
 
 /// <summary>Фільтри переліку документів (<c>BE-09b</c>); <c>default</c> — без фільтрів.</summary>
 /// <param name="State">

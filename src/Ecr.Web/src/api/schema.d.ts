@@ -42236,6 +42236,14 @@ export interface components {
             /** @description Назва аркуша мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
             /**
+             * @description ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): аркуш НЕ поданий і НЕ затверджений, чиї числа
+             *     перерахунок змінив у місяці, закритому для вводу (вікно проєкту ще відкрите) — слід того, що числа закритого місяця
+             *     зрушили. З журналу (`aud.StructureChange`, `SheetRecalc/RecalculatedAfterInputClosed`), без окремого
+             *     стовпця; зникає з поданням аркуша. Лише картка документа (`GET /documents/{id}`); у переліку — `false`.
+             * @default false
+             */
+            recalculatedAfterInputClosed: boolean;
+            /**
              * @description ✎ UAT-recalc-ux (07.11, слово людини: «тільки погоджені не мають перераховуватися»): аркуш у стані
              *     `Submitted`, який перерахунок змінив ПІСЛЯ останнього подання — погоджувач має знати, що числа зрушили.
              *     Виводиться з журналу (`aud.StructureChange`, `SheetRecalc/RecalculatedAfterSubmission` пізніше за
@@ -54969,15 +54977,16 @@ export interface components {
             /**
              * @description ✎ Чому період у переліку: `sourceMonth` — володіє зміненим місяцем джерела; `sourceYear` — зміну не звужено до
              *     місяців (string? SourceImpactDto.WholeYearReason); `readsYear` — шаблон читає джерело за рік; `crossMonth` —
-             *     формули читають обчислені числа місяця ReadsPeriodKey; `annualAnchor` — закритий якір року (річні
-             *     значення); `readerPass` — методологія читає числа перерахованого місяця.
+             *     формули читають обчислені числа місяця ReadsPeriodKey; `readerPass` — методологія читає числа
+             *     перерахованого місяця.
              */
             reason: string;
             /** @description Аркуші залежного документа за період: які буде, а які не буде перераховано (затверджені пропускаються). */
             sheets: components["schemas"]["SourceImpactSheetDto"][];
             /**
              * @description Чому не буде перераховано: `approved` — затверджений період перерахунок пропускає (D-493/D-510); `dependentsOff` —
-             *     зв'язка не перераховує залежних; `notWritable` — у період писати не можна; інакше `null`.
+             *     зв'язка не перераховує залежних; `notWritable` — у період писати не можна; `closed` — період закритий, а вікно
+             *     проєкту закінчилось чи проєкт в архіві (закритий для вводу місяць У ВІКНІ перераховується); інакше `null`.
              */
             skipReason: null | string;
             /** @description Код шаблону залежного документа. */
