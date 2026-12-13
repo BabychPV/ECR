@@ -44,18 +44,15 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
         await using var host = NewHost();
         var trigger = Trigger(host, PeriodState.Open);
 
+        // ✎ fx-calc-issues-ui-1213: детермінізм без годинника хоста — усі моменти беруться з годинника SQL (як і `AvailableAt`):
+        // вікно ЗЛИТТЯ = AvailableAt − «до виклику» лежить у [EditDebounce, EditDebounce + тривалість першого виклику], а сплеск
+        // не зсуває AvailableAt (злиття лишає раніший момент). Холодний хост подовжує лише верхню межу, а не ламає тест.
+        var before = await SqlNowAsync();
         var first = await trigger.RequestAfterEditAsync(Document, Period, CancellationToken.None);
+        var afterFirst = await SqlNowAsync();
         Assert.NotNull(first);
-
-        // Вікно злиття — до EditDebounce від першої правки; зараз claim задачі не бере. ✎ fx-calc-issues-ui-1213: вікно 1,5 с, а десять
-        // постановок на повільному SQL можуть його перетнути, тож «вікно ще йде» міряємо одразу після першої, до сплеску.
-        var delay = await AvailableInAsync(first!);
-        Assert.True(delay <= CalculationTrigger.EditDebounce, $"вікно злиття довше за EditDebounce: {delay}");
-        // Холодний старт хоста може сам з'їсти 1,5 с вікна — тоді задача вже законно доступна; перевіряємо «claim не бере» лише поки вікно йде.
-        if (delay > TimeSpan.FromMilliseconds(250))
-        {
-            Assert.Null(await host.Queue.ClaimAsync([JobLanes.Recalc], "test/host", JobQueueLimits.DefaultLease, CancellationToken.None));
-        }
+        var availableAt = await AvailableAtAsync(first!);
+        Assert.InRange(availableAt - before, CalculationTrigger.EditDebounce, CalculationTrigger.EditDebounce + (afterFirst - before) + TimeSpan.FromMilliseconds(10));
 
         for (var i = 0; i < 9; i++)
         {
@@ -70,6 +67,9 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             Assert.Null(row.CreatedByUserId);
             Assert.Contains("\"recalculateSubmitted\":true", row.Payload!, StringComparison.OrdinalIgnoreCase);
         }
+
+        // Злиття: сплеск лишив ТОЙ САМИЙ момент доступності (не зсунув вікно від кожної нової правки — інакше шторм без кінця).
+        Assert.Equal(availableAt, await AvailableAtAsync(first!));
     }
 
     [Fact]
@@ -503,15 +503,23 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
         return (await db.JobProgresses.AsNoTracking().SingleAsync(p => p.JobId == jobId)).Payload!;
     }
 
-    private async Task<TimeSpan> AvailableInAsync(string jobId)
+    private async Task<DateTime> SqlNowAsync()
     {
         await using var connection = new SqlConnection(Sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText =
-            "SELECT DATEDIFF_BIG(millisecond, CAST(SYSUTCDATETIME() AS datetime2(3)), AvailableAt) FROM itg.JobProgress WHERE JobId = @id;";
+        command.CommandText = "SELECT CAST(SYSUTCDATETIME() AS datetime2(3));";
+        return (DateTime)(await command.ExecuteScalarAsync())!;
+    }
+
+    private async Task<DateTime> AvailableAtAsync(string jobId)
+    {
+        await using var connection = new SqlConnection(Sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT AvailableAt FROM itg.JobProgress WHERE JobId = @id;";
         command.Parameters.AddWithValue("@id", jobId);
-        return TimeSpan.FromMilliseconds((long)(await command.ExecuteScalarAsync())!);
+        return (DateTime)(await command.ExecuteScalarAsync())!;
     }
 
     private static CalculationTrigger Trigger(Host host, PeriodState state)
