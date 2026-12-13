@@ -261,6 +261,27 @@ NaePhase`):
 (`@Land_NAE`, `@Land_TypeFuelOrStream`, `@Land_Streams`, `@Land_InvNumEqp`, `@Land_TypeStoredMaterial`); наявні
 аргументи, очікуване й допуск не змінюються. Чиста логіка — `LandParityRuleArgs.Lib.ps1` (тест у Architecture).
 
+### Методології на ECR Script (integ-ms-builders-script, P-1124-1)
+
+✎ 13.12 (людина, варіант A): `-Stage Methodologies` заводить методології **одразу на ECR Script** — пакетом
+`ecr-methodology-package` v2 (`POST /api/v1/methodologies/package/import`, план → `planHash` → запис), далі прив'язки й
+публікація другою особою, як і раніше. Формульних дій (`methodologies/import`, `formulas`, `outputs`, `rules`,
+`category-rule`, `constants`) і ключа `Calculations:FormulaEngineAuthoring:Enabled` збирач не потребує.
+
+- Тексти — `docs/delivery/reference-data/land-template/script/*.ecrs` + маніфест `parity-verified.json` (SHA-256 кожного
+  тексту, рівень, режими, `publish`). Це вивід наявного конвертера для формульних версій старого шляху (AF-пакет +
+  правила рядків, правило категорії, виходи й текстові формули етапу): `Ecr.MethodologyScriptMigration convert` +
+  `Apply-LandScriptUnits.ps1`, тобто рівно фаза вікна «формули → Script».
+- Паритет доведено інструментом `parity` (ParityRunner: старий рушій проти скрипта) на документах збирача — 0 розбіжностей;
+  мутація (змінене число в тексті) дає розбіжності. Текст із SHA, відмінним від маніфесту, збирач відхиляє
+  (`LandScriptPackage.Lib.ps1`); сторожі CI — `BuilderScriptManifestTests` (Architecture), `Land-ScriptPackage.Tests.ps1`.
+- Змінити методологію = нова Script-версія в редакторі; новий текст у цій теці — лише з новим доказом `parity`.
+- `-AfPackage` прибрано (замість нього `-ScriptDir`). Етапи, що правили ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`,
+  `MassFraction`, `SubstanceApplicability`, `ParityBranch`, `OptionalArguments`, `ArgumentSuffix`, `LookupCompare`, `NaeType`,
+  `BranchGate`, `LegacyRules`, `LegacyBindings`, `LegacyPublish`), відмовляють до будь-якої дії: на live формульних версій
+  немає (13.12: 182 версії, усі Script); їх код прибирає картка `integ-ms-formulas-api-retire`. Розділи нижче про ці етапи —
+  історія.
+
 ### Порядок етапів: LandParity ДО Methodologies
 
 `-Stage Methodologies` створює прив'язки колонок результатів C08/C09/C11/C12 (LP-08; до чернеток - вимкнені), а серверна
