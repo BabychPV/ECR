@@ -2114,7 +2114,7 @@
     },
     {
       "code": "ECW_C11_12_03",
-      "scriptSha256": "604a068d53c2bf220d1b5cc0ed64c7ae8ac89a1ef9075291b022f4e8affd28a1",
+      "scriptSha256": "f6def1b3bb941229eaa0881690461441cc4ccaa8e46f117bf8ab6ba13de6fa05",
       "identityWithLive": true,
       "liveVersionId": 179,
       "liveVersion": "V4",
@@ -2399,7 +2399,7 @@
     },
     {
       "code": "ECW_C11_17",
-      "scriptSha256": "fd758d71b85cea621a24043082feaafa5ccdcd6f362348aeaeee1ca76b3ad8e7",
+      "scriptSha256": "2a62dbdf128de0dae04d58e9c06301b16668bab45ab148ff0eedac48e608f76a",
       "identityWithLive": true,
       "liveVersionId": 67,
       "liveVersion": "V2",

@@ -449,6 +449,7 @@ public sealed class UnitTable
         table.Add("g_per_min", dimension: 8, factorToBase: 0.000016666666666667m);
         table.Add("mg_per_s", dimension: 8, factorToBase: 0.000001m);
         table.Add("g_per_t", dimension: 9, factorToBase: 0.000001m);
+        table.Add("t_per_day", dimension: 8, factorToBase: 0.011574074074074074m);
 
         // Похідні одиниці сіду: чисельник і знаменник (колонки `NumCode`/`DenCode` секцій сіду; Z2-05).
         table.AddRate("g_per_s", "g", "s");
@@ -480,6 +481,7 @@ public sealed class UnitTable
         table.AddRate("g_per_min", "g", "min");
         table.AddRate("mg_per_s", "mg", "s");
         table.AddRate("g_per_t", "g", "t");
+        table.AddRate("t_per_day", "t", "day");
 
         return table;
     }

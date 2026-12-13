@@ -14,7 +14,7 @@ const k7_ECW_C11_17_ : one = 0.7;
 const q_ECW_C11_17_ : one = 0.002;
 const S_ECW_C11_17_ : one = 12384.6153846154000000;
 const k_ECW_C11_17_ : one = 0.4;
-const EF_ECW_C11_17_ : one = 0.053248249;
+const EF_ECW_C11_17_ : t_per_day = 0.053248249;
 
 foreach substance S in ("331") {
     output ECW_EC_gsec_XXX per S : g_per_s = row.Land_Measure_OperatingTimeDays == 0 ? 0 : k3_ECW_C11_17_ * k4_ECW_C11_17_ * k5_ECW_C11_17_ * k6_ECW_C11_17_ * k7_ECW_C11_17_ * q_ECW_C11_17_ * S_ECW_C11_17_ * k_ECW_C11_17_;

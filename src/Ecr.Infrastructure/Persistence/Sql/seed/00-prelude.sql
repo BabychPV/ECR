@@ -548,6 +548,7 @@ GO
 
 -- LAND:units-ef-scale ── одиниці коефіцієнтів методологій Land C05_03 і C11_15 (integ-ms-builders-script-2, §4c (в)) ──
 --
+-- C11_12_03 (kp) і C11_17 (EF): т/добу × тривалість у добах = т.
 -- C05_03: EF_tons_* — г/хв (а не т/год, як стояло, щоб пройти перевірку одиниць), k3 = 60 хв/год, k4 = 10⁶ г/т:
 --   т = год × г/хв × хв/год ÷ г/т. C11_15: добуток a·b·N·v·C·k — мг/с (gsec = … ÷ 1000 мг/г), тож C — мг/с.
 -- ⚠ Не у features/: файл фічі лише наповнює тимчасові таблиці (SeedSplitLayoutTests), MERGE uom.Unit - у пролозі.
@@ -569,7 +570,8 @@ MERGE uom.Unit AS t
 USING (VALUES
   (N'g_per_min',  8, N'g',  N'min', 0.000016666666666667),   -- 0.001 / 60
   (N'mg_per_s',   8, N'mg', N's',   0.000001),
-  (N'g_per_t',    9, N'g',  N't',   0.000001)                -- 0.001 / 1000
+  (N'g_per_t',    9, N'g',  N't',   0.000001),               -- 0.001 / 1000
+  (N't_per_day',  8, N't',  N'day', 0.011574074074074074)    -- 1000 / 86400
 ) AS s (Code, DimensionId, NumCode, DenCode, Factor)
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
@@ -592,7 +594,9 @@ JOIN (VALUES
   (N'mg_per_s',  N'{"en":"mg/s","ru":"мг/с","kz":"мг/с"}',
                  N'{"en":"Milligram per second","ru":"Миллиграмм в секунду","kz":"Секундына миллиграмм"}'),
   (N'g_per_t',   N'{"en":"g/t","ru":"г/т","kz":"г/т"}',
-                 N'{"en":"Gram per tonne","ru":"Грамм на тонну","kz":"Тоннаға грамм"}')
+                 N'{"en":"Gram per tonne","ru":"Грамм на тонну","kz":"Тоннаға грамм"}'),
+  (N't_per_day', N'{"en":"t/day","ru":"т/сут","kz":"т/тәул"}',
+                 N'{"en":"Tonne per day","ru":"Тонна в сутки","kz":"Тәулігіне тонна"}')
 ) AS s (Code, Symbol, Name) ON s.Code = u.Code
 WHERE u.SymbolL10n = N'{"en":"' + u.Code + N'"}' AND u.NameL10n = N'{"en":"' + u.Code + N'"}';
 GO

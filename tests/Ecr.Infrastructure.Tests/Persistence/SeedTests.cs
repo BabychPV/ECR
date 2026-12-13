@@ -886,8 +886,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         // 14 (ФВ-16.2 і HSE301:F1) + mg_per_Sm3 і Sm3_per_day (UNITS:ecr-derived)
         // + Nm3_per_s/_h/_day і mg_per_Nm3 (HSE301:NM3)
         // + rpm, m3_per_h, l_per_h, kg_per_h, t_per_h, mg_per_l (LAND:units)
-        // + g_per_min, mg_per_s, g_per_t (LAND:units-ef-scale).
-        Assert.Equal(29, await ScalarAsync(
+        // + g_per_min, mg_per_s, g_per_t, t_per_day (LAND:units-ef-scale).
+        Assert.Equal(30, await ScalarAsync(
             "SELECT COUNT(*) FROM uom.Unit WHERE NumeratorUnitId IS NOT NULL AND DenominatorUnitId IS NOT NULL"));
 
         // UNITS:ecr-derived: чисельник і знаменник — саме ті, що в коді, а не

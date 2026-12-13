@@ -336,7 +336,8 @@
       "traceLevel": "ErrorsOnly",
       "publish": true,
       "file": "ECW_C11_12_03-V1.ecrs",
-      "sha256": "604a068d53c2bf220d1b5cc0ed64c7ae8ac89a1ef9075291b022f4e8affd28a1",
+      "sha256": "f6def1b3bb941229eaa0881690461441cc4ccaa8e46f117bf8ab6ba13de6fa05",
+      "unitChanges": [ { "const": "kp_ECW_C11_12_03_", "from": "one", "to": "t_per_day" } ],
       "live": {
         "versionId": 179,
         "version": "V4",
@@ -427,7 +428,8 @@
       "traceLevel": "ErrorsOnly",
       "publish": true,
       "file": "ECW_C11_17-V1.ecrs",
-      "sha256": "fd758d71b85cea621a24043082feaafa5ccdcd6f362348aeaeee1ca76b3ad8e7",
+      "sha256": "2a62dbdf128de0dae04d58e9c06301b16668bab45ab148ff0eedac48e608f76a",
+      "unitChanges": [ { "const": "EF_ECW_C11_17_", "from": "one", "to": "t_per_day" } ],
       "live": {
         "versionId": 67,
         "version": "V2",
