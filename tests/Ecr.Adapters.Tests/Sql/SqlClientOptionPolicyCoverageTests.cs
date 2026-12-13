@@ -246,18 +246,22 @@ public sealed class SqlClientOptionPolicyCoverageTests
 
     /// <summary>
     /// Усі написання ключів, які розбирає драйвер, з канонічним ключем. Синоніми SqlClient публічно не
-    /// віддає, тож — внутрішній <c>SqlConnectionString.GetParseSynonyms()</c>.
-    /// ⛔ Якщо його перейменують в оновленні пакета, тест червоніє явно, а не тихо звужується до
+    /// віддає, тож — внутрішня властивість <c>SqlConnectionString.KeywordMap</c> (SqlClient 7.x; у 6.x це
+    /// був метод <c>GetParseSynonyms()</c> з тим самим вмістом — 71 написання, звірено 13.12).
+    /// ⛔ Якщо її перейменують в оновленні пакета, тест червоніє явно, а не тихо звужується до
     /// канонічних ключів: гейт не має слабшати мовчки.
     /// </summary>
     private static List<(string Spelling, string Canonical)> DriverSpellings()
     {
         var type = typeof(SqlConnectionStringBuilder).Assembly.GetType("Microsoft.Data.SqlClient.SqlConnectionString")
                    ?? throw new InvalidOperationException("Microsoft.Data.SqlClient.SqlConnectionString не знайдено — онови DriverSpellings");
-        var method = type.GetMethod("GetParseSynonyms", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                     ?? throw new InvalidOperationException("SqlConnectionString.GetParseSynonyms не знайдено — онови DriverSpellings");
+        var property = type.GetProperty("KeywordMap", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                       ?? throw new InvalidOperationException("SqlConnectionString.KeywordMap не знайдено — онови DriverSpellings");
 
-        var synonyms = (IReadOnlyDictionary<string, string>)method.Invoke(null, null)!;
+        var synonyms = (IReadOnlyDictionary<string, string>)property.GetValue(null)!;
+
+        // Карта має містити і синоніми, і канонічні ключі: інакше тест звузився б мовчки.
+        Assert.True(synonyms.Count > new SqlConnectionStringBuilder().Keys.Count, $"KeywordMap несподівано малий: {synonyms.Count}");
 
         return synonyms.Select(e => (e.Key, e.Value)).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
     }

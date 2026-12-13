@@ -58,3 +58,11 @@ HSE_TO_SG_EOR_H2S_mass~Thermaloxidizer~2024-01-01~2099-12-31~@GCV_EOR_H2S * 34 /
 HSE_TO_SG_EOR_CalculateMethodResult~Thermaloxidizer~2024-01-01~2099-12-31~@Volume * !HSE_TO_SG_EOR_Density0
 HSE_TO_SG_EOR_CO2_tonne~Thermaloxidizer~2024-01-01~2099-12-31~@Volume * !HSE_TO_SG_EOR_Density0 * CST.Ex_ToCO2Factor / 500
 HSE_TO_SG_481_EOR_H2S~Thermaloxidizer~2024-01-01~2099-12-31~CST.Ex_ToTotal - (@GCV_EOR_Methane + @GCV_EOR_Ethane + @GCV_EOR_CO)
+HSE_TO_FG_SOR_ConcNitrogenOxides~Thermaloxidizer~2024-01-01~2099-12-31~CST.Ex_ToNox
+HSE_TO_FG_SOR_ConcCarbonMonoxide~Thermaloxidizer~2024-01-01~2099-12-31~CST.Ex_ToCo
+HSE_TO_FG_SOR_CalculateMethodResult~Thermaloxidizer~2024-01-01~2099-12-31~@Volume * @Density0
+HSE_TO_FG_SOR_CO2_tonne~Thermaloxidizer~2024-01-01~2099-12-31~(@Volume * @Density0 / 1000) * @GHGEmissionFactor + (@Volume * @Density0 / 1000) * (@CO2_mass / 100)
+HSE_TO_FG_EOR_ConcNitrogenOxides~Thermaloxidizer~2024-01-01~2099-12-31~CST.Ex_ToNox
+HSE_TO_FG_EOR_ConcCarbonMonoxide~Thermaloxidizer~2024-01-01~2099-12-31~CST.Ex_ToCo
+HSE_TO_FG_EOR_CalculateMethodResult~Thermaloxidizer~2024-01-01~2099-12-31~@Volume * @Density0
+HSE_TO_FG_EOR_CO2_tonne~Thermaloxidizer~2024-01-01~2099-12-31~(@Volume * @Density0 / 500) * @GHGEmissionFactor
