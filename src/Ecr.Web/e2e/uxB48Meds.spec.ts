@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { signIn } from './multiSheet';
-import { arrange, createEditor, Editor, editorContext, type Arranged } from './missingInputsFixture';
+import { arrange, createEditor, Editor, editorContext, ok, type Arranged } from './missingInputsFixture';
 
 /**
  * ✎ ux-b48-meds (тестер b48 AC-1/AC-3/AC-4) на живому стенді: (1) коміт комірки не перечитує картку документа (8+6 -> 5+3 запитів);
@@ -121,4 +121,123 @@ test('ux-b48-meds: Submit right after an edit never gets 422 ECR-SUB-4221 and th
     console.log(`MEASURE submit-statuses=${JSON.stringify(statuses)}`);
     expect(statuses, 'Submit одразу після правки дав 422').not.toContain(422);
   });
+});
+
+/**
+ * ✎ fx-cell-commit-3-requests: документ із ФОРМУЛОЮ шаблону (F1 = [A]*2) — задача формул правки ЗАПИСУЄ значення, тож доти по її
+ * кінцю сітка перечитувала зріз окремим `GET …/compact` (і переліки проблем, `tables/status`): 4–6 запитів на коміт. Тепер це несе
+ * `settle`: PATCH + settle + тиха перевірка ≤ 3, а перераховане F1 видно без F5.
+ */
+async function arrangeFormula(page: Page): Promise<{ documentId: number; periodKey: number }> {
+  const stamp = `${String(Date.now())}${String(Math.floor(Math.random() * 1000))}`;
+  const template = await ok<{ templateId: number }>(
+    await page.request.post('/api/v1/templates', { data: { code: `E2EC3${stamp}`, nameL10n: { en: `E2E commit 3 ${stamp}` } } }),
+    'шаблон',
+  );
+  const version = await ok<{ versionId: number }>(
+    await page.request.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }),
+    'версія шаблону',
+  );
+  const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  await ok(
+    await page.request.put(`${base}/sheets/S1`, { data: { nameL10n: { en: 'Sheet 1' }, ordinal: 1, isMandatory: true, isVisible: true, sheetGroup: null } }),
+    'аркуш',
+  );
+  const table = await ok<{ id: number }>(
+    await page.request.put(`${base}/sheets/S1/tables/T1`, {
+      data: { nameL10n: { en: 'Readings' }, ordinal: 0, layoutKind: 'PerPeriodInstance', rowMode: 'Dynamic', maxDynamicRows: 50 },
+    }),
+    'таблиця',
+  );
+  for (const [index, [code, dataType]] of ([['A', 'Decimal'], ['F1', 'Formula']] as const).entries()) {
+    await ok(
+      await page.request.put(`${base}/tables/${String(table.id)}/columns/${code}`, {
+        data: {
+          headerL10n: { en: code }, ordinal: index, dataType, isRequired: false, isReadOnly: false, isHidden: false, precision: 18, scale: 2,
+          defaultValue: null, displayFormat: null, lookupFilter: null, lookupRegistryDefId: null, styleId: null, unitId: null,
+        },
+      }),
+      `колонка ${code}`,
+    );
+  }
+  const draft = await ok<{ sheets: { tables: { columns: { id: number; code: string }[] }[] }[] }>(await page.request.get(`${base}/structure`), 'структура');
+  const f1 = draft.sheets[0]?.tables[0]?.columns.find((column) => column.code === 'F1')?.id ?? 0;
+  await ok(
+    await page.request.put(`${base}/tables/${String(table.id)}/formulas/column/${String(f1)}`, { data: { dialect: 'Template', expression: '[A]*2' } }),
+    'формула F1',
+  );
+  await ok(await page.request.post(`${base}/publish`, { data: { reason: 'e2e: fx-cell-commit-3-requests' } }), 'публікація');
+  const policies = await ok<{ id: number; code: string }[]>(await page.request.get('/api/v1/projects/period-policies'), 'політики');
+  const project = await ok<{ projectId: number }>(
+    await page.request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy',
+        code: `E2EC3Prj${stamp}`,
+        nameL10n: { en: `E2E commit 3 ${stamp}` },
+        periodKind: 'Monthly',
+        timeZoneId: 'UTC',
+        templateVersionId: version.versionId,
+        periodPolicyId: (policies.find((item) => item.code === 'ECR-Standard') ?? policies[0])?.id,
+        year: new Date().getUTCFullYear(),
+      },
+    }),
+    'проєкт',
+  );
+  await ok(await page.request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація проєкту');
+  const structure = await ok<{ sheets: { id: number }[] }>(await page.request.get(`${base}/structure`), 'структура версії');
+  const document = await ok<{ documentId: number }>(
+    await page.request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((sheet) => sheet.id), templateVersionId: version.versionId },
+    }),
+    'документ',
+  );
+  const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
+    await page.request.get(`/api/v1/projects/${String(project.projectId)}/periods`),
+    'календар',
+  );
+  const periodKey = (calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
+  const url = `/api/v1/documents/${String(document.documentId)}`;
+  const tables = await ok<{ tableInstanceId: number }[]>(await page.request.get(`${url}/tables?periodKey=${String(periodKey)}`), 'таблиці');
+  const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
+  await ok(await page.request.post(`${url}/rows`, { data: { tableInstanceId, rowKey: null } }), 'рядок');
+
+  return { documentId: document.documentId, periodKey };
+}
+
+test('fx-cell-commit-3-requests: formula document — commit is ≤ 3 requests, no separate slice re-read, recalculated value shown without F5', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const arranged = await arrangeFormula(page);
+  await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
+  await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(8_000);
+  const seen: string[] = [];
+  const onRequest = (request: Request): void => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) seen.push(`${request.method()} ${url.pathname.replace(/\d{3,}/g, 'N')}`);
+  };
+  const commit = async (value: string, expected: RegExp): Promise<string[]> => {
+    await cellAt(page, 0, 0).click();
+    await page.waitForTimeout(300);
+    seen.length = 0;
+    page.on('request', onRequest);
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+    await expect(cellAt(page, 0, 0)).toHaveText(value, { timeout: 10_000 });
+    // Перераховане значення формули — на екрані без перезавантаження (з відповіді settle).
+    await expect(cellAt(page, 1, 0)).toHaveText(expected, { timeout: 20_000 });
+    await page.waitForTimeout(6_000);
+    page.off('request', onRequest);
+    return [...seen];
+  };
+  const first = await commit('7', /^14([.,]0+)?$/);
+  const second = await commit('8', /^16([.,]0+)?$/);
+  const NL = String.fromCharCode(10);
+  console.log(`MEASURE formula-commit-requests first=${String(first.length)} second=${String(second.length)}${NL}--first${NL}${first.join(NL)}${NL}--second${NL}${second.join(NL)}`);
+  await shot(page, 'fx-cell-commit-3-formula-1366');
+  const perCommit = (list: string[]): string[] => list.filter((line) => !/source-impact|GET \/api\/v1\/jobs$/.test(line));
+  for (const [name, list] of [['перший', first], ['другий', second]] as const) {
+    expect(perCommit(list).filter((line) => /\/compact$/.test(line)), `${name} коміт: окреме перечитування зрізу`).toEqual([]);
+    expect(perCommit(list).length, `${name} коміт:${NL}${perCommit(list).join(NL)}`).toBeLessThanOrEqual(3);
+  }
 });

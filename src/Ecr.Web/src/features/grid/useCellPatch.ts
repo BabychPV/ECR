@@ -11,7 +11,8 @@ import { MoreConflictsExtension } from '@/api/types';
 import { jobRefetchInterval, outcomeOf, pollInterval, type JobOutcome } from '@/features/workflow/jobFollow';
 import { formatTime } from '@/shared/format';
 import { QueuedPollSteps, randomJittered, stepOf } from '@/shared/polling/pollBackoff';
-import { invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCache';
+import { applyFreshSlices, invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCache';
+import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
@@ -137,6 +138,8 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
  * @param writtenPeriods `JobStatus.writtenPeriods` завершеної задачі (`yyyyMM`).
  * @param calcStatusFresh ✎ perf phase 2: `calc-status` уже покладено в кеш відповіддю `…/settle`, прочитаною ПІСЛЯ кінця задачі —
  *   повторний запит не потрібен.
+ * @param fresh ✎ fx-cell-commit-3-requests: зрізи, проблеми розрахунку й стан таблиць, які `…/settle` прочитав ПІСЛЯ кінця задачі, —
+ *   стають у кеш замість перезапиту (коміт комірки ≤ 3 запити); чого відповідь не покриває — перечитується, як доти.
  */
 export function settleRecalculation(
   queryClient: QueryClient,
@@ -146,6 +149,7 @@ export function settleRecalculation(
   writtenCount?: number | null,
   writtenPeriods?: readonly number[] | null,
   calcStatusFresh = false,
+  fresh: SettleFresh | null = null,
 ): boolean {
   const previous = settledJobs.get(jobId);
   if (previous === 'refetched') return false;
@@ -171,12 +175,14 @@ export function settleRecalculation(
     // того самого періоду (`useDocumentIssues`) — другий раз ті самі запити не потрібні (ні зрізи, ні переліки).
     const alreadyRead = !runAhead && periods.every((period) => period === periodKey) && runEndAlreadyRead(documentId, periodKey, registeredAt);
     if (!alreadyRead) {
-      void invalidateSlicesForPeriods(queryClient, documentId, periods);
+      // ✎ fx-cell-commit-3-requests: зрізи, прочитані `settle` після кінця задачі, — у кеш без окремого `GET …/compact`.
+      const fromSettle = fresh?.slices != null && applyFreshSlices(queryClient, documentId, periods, fresh.slices);
+      if (!fromSettle) void invalidateSlicesForPeriods(queryClient, documentId, periods);
       noteSettleRead(documentId, periodKey, runAhead);
       // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
       // ✎ integ-fx-grid-freshness AC-1: … якщо прогону методологій, що їх перепише, не видно в `calc-status`: його кінець сам
       // перечитує переліки і зрізи (`useDocumentIssues`) — тут вони ще проміжні (запит на правку менше, а не більше).
-      if (!runAhead) refreshCalcIssues(queryClient, documentId);
+      if (!runAhead) refreshCalcIssues(queryClient, documentId, fresh ?? {});
     }
   }
   // ✎ integ-issues-stale-header-2 (тестер b57c, новий документ): задача формул ПРАВКИ ставить автоперерахунок методологій
@@ -232,15 +238,17 @@ async function settleJob(
   periodKey: number,
   jobId: string,
   savedAt: number | null,
-): Promise<JobStatus> {
+): Promise<{ job: JobStatus; fresh: SettleFresh }> {
   const askedAt = Date.now();
+  // ✎ fx-cell-commit-3-requests: і що сторінка перечитала б по кінцю задачі (видимі зрізи, перелік проблем, стан таблиць).
+  const asked = settleQueryOf(queryClient, documentId, periodKey);
   const settled = await apiFetch<JobSettleResponse>(
-    `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}`,
+    `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}${asked.query}`,
   );
   // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
   if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
   setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
-  return settled.job;
+  return { job: settled.job, fresh: freshOfSettle(settled, asked, periodKey) };
 }
 
 /**
@@ -306,6 +314,8 @@ export function followRecalculation(
   void (async () => {
     let polledJob = follower.jobId;
     let settled = false;
+    /** ✎ fx-cell-commit-3-requests: що приніс останній `settle` (для задачі `jobId`). */
+    const lastFresh: { current: { jobId: string; fresh: SettleFresh } | null } = { current: null };
     try {
       const startedAt = Date.now();
       let attempt = 0;
@@ -330,7 +340,11 @@ export function followRecalculation(
         const job = await queryClient.fetchQuery({
           queryKey: ['job', current],
           queryFn: settle
-            ? () => settleJob(queryClient, documentId, periodKey, current, followedSave)
+            ? async () => {
+                const answer = await settleJob(queryClient, documentId, periodKey, current, followedSave);
+                lastFresh.current = { jobId: current, fresh: answer.fresh };
+                return answer.job;
+              }
             : () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(current)}`),
           staleTime: 0,
           retry: false,
@@ -339,7 +353,8 @@ export function followRecalculation(
         if (follower.jobId !== current) continue;
         if (pollInterval(job.state) === false) {
           settled = true;
-          settleRecalculation(queryClient, current, documentId, periodKey, job.writtenCount, job.writtenPeriods, settle);
+          const fresh = lastFresh.current?.jobId === current ? lastFresh.current.fresh : null;
+          settleRecalculation(queryClient, current, documentId, periodKey, job.writtenCount, job.writtenPeriods, settle, fresh);
           return;
         }
         lastQueued = job.state === 'Queued';

@@ -1,6 +1,6 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isSliceKey, queryKeys, sliceAddressOf } from '@/api/queryKeys';
-import type { DocumentTableDto } from '@/api/types';
+import type { DocumentTableDto, TableSliceDto } from '@/api/types';
 
 /**
  * Адресна інвалідація зрізів (`CL-02`, `DIRECTIVE-14-ARCH.md` §3.5).
@@ -348,4 +348,62 @@ export async function markDocumentPeriodStale(client: QueryClient, documentId: n
     },
     refetchType: 'none',
   });
+}
+
+/**
+ * ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): видимі змонтовані зрізи документа за період — ті, що перечитала б
+ * інвалідація по кінцю задачі правки. Їх `settle` прочитає на сервері разом із кінцем задачі (`…/settle?tables=`).
+ *
+ * ⚠ Порожньо (нічого не просити — по кінцю задачі перечитується, як доти), коли вкладка прихована, перелік таблиць документа
+ * ще не прочитано або видимих зрізів більше за `max` (сервер віддає не більше; частина однаково дала б окремі запити).
+ */
+export function visibleSlicesOf(client: QueryClient, documentId: number, periodKey: number, max: number): number[] {
+  if (isTabHidden()) return [];
+  const ids = tablesInScope(client, { documentId, periodKey });
+  if (ids === null) return [];
+  const found = new Set<number>();
+  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => isSliceKey(candidate.queryKey) })) {
+    const address = sliceAddressOf(query.queryKey);
+    if (address === null || address.periodKey !== periodKey || !ids.has(address.tableInstanceId)) continue;
+    if (!query.isActive() || isHiddenSlice(query)) continue;
+    found.add(address.tableInstanceId);
+  }
+
+  return found.size > max ? [] : [...found];
+}
+
+/**
+ * ✎ fx-cell-commit-3-requests: кінець задачі правки приніс зрізи, прочитані сервером ПІСЛЯ неї (`settle`), — вони стають у кеш
+ * замість перезапиту (`invalidateSlicesForPeriods`). Повертає `false` (нічого не змінено — перечитати, як доти), якщо
+ * отримане покриває НЕ всі видимі змонтовані зрізи записаних періодів або котрийсь із них саме читається (старіше читання,
+ * що доїде пізніше, перезаписало б свіже).
+ *
+ * ⚠ Решта зрізів (приховані, незмонтовані, поза наміром) — як і в `runInvalidate`: застарілі без запиту.
+ */
+export function applyFreshSlices(
+  client: QueryClient,
+  documentId: number,
+  periodKeys: readonly number[],
+  slices: readonly TableSliceDto[],
+): boolean {
+  if (isTabHidden()) return false;
+  const scopes = [...new Set(periodKeys)].map((periodKey) => ({ periodKey, ids: tablesInScope(client, { documentId, periodKey }) }));
+  if (scopes.some((scope) => scope.ids === null)) return false;
+  const byTable = new Map(slices.map((slice) => [slice.tableInstanceId, slice]));
+  const targets: { query: Query; slice: TableSliceDto }[] = [];
+  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => isSliceKey(candidate.queryKey) })) {
+    const address = sliceAddressOf(query.queryKey);
+    if (address === null || !scopes.some((scope) => scope.periodKey === address.periodKey && scope.ids?.has(address.tableInstanceId) === true)) continue;
+    if (!query.isActive() || isHiddenSlice(query)) continue;
+    const slice = byTable.get(address.tableInstanceId);
+    if (slice === undefined || slice.periodKey !== address.periodKey || query.state.fetchStatus === 'fetching') return false;
+    targets.push({ query, slice });
+  }
+
+  for (const { query, slice } of targets) client.setQueryData(query.queryKey, slice);
+  const fresh = new Set(targets.map(({ query }) => query));
+  recordMissedWhileHidden(client);
+  void client.invalidateQueries({ predicate: (query) => isSliceKey(query.queryKey) && !fresh.has(query), refetchType: 'none' });
+
+  return true;
 }

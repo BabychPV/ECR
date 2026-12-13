@@ -34,8 +34,18 @@ public sealed class DocumentAfterSaveController(
     ValidateDocumentHandler validate,
     GetValidationResultHandler validationResult,
     GetTableStatusHandler tableStatus,
-    IBackgroundJobScheduler scheduler) : ControllerBase
+    IBackgroundJobScheduler scheduler,
+    GetTableSliceHandler slices,
+    GetCalculationIssuesHandler calculationIssues,
+    Ecr.Application.Security.IAccessDecisionService access,
+    Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
+    /// <summary>
+    /// ✎ fx-cell-commit-3-requests: найбільше зрізів, що <c>settle</c> віддає разом із кінцем задачі. Сітка перечитує лише
+    /// видимі змонтовані таблиці аркуша; понад межу клієнт їх не просить, а перечитує, як раніше.
+    /// </summary>
+    public const int MaxSettleTables = 8;
+
     /// <summary>Найдовше сервер тримає запит, чекаючи кінця задачі.</summary>
     public const int MaxWaitMs = 20_000;
 
@@ -58,15 +68,38 @@ public sealed class DocumentAfterSaveController(
     /// <param name="periodKey">Період екрана.</param>
     /// <param name="waitMs">Скільки чекати кінця (0..20000); 0 — відповісти одразу.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="tables">
+    /// ✎ fx-cell-commit-3-requests: екземпляри таблиць, чиї зрізи сітка перечитала б по кінцю задачі (≤ <see cref="MaxSettleTables"/>,
+    /// решта відкидається) — тоді вони в <see cref="JobSettleResponse.Slices"/> (компактна форма, як <c>GET …/tables/{id}/compact</c>).
+    /// </param>
+    /// <param name="issues">Віддати й проблеми розрахунку (як <c>GET …/calculation-issues</c> з <paramref name="sheetCopyId"/> і <paramref name="year"/>).</param>
+    /// <param name="sheetCopyId">Копія аркуша для <paramref name="issues"/>; <c>null</c> — оригінал.</param>
+    /// <param name="year">Проблеми всіх місяців року (документ «рік»), як <c>calculation-issues?year=true</c>.</param>
+    /// <param name="withTableStatus">Віддати й стан таблиць за період (як <c>GET …/tables/status</c>).</param>
     /// <remarks>
     /// Не дочекався — відповідь із поточним станом задачі (<c>Queued</c>/<c>Running</c>), клієнт питає знову. Задачі немає —
     /// <c>404</c>, як і <c>GET /jobs/{jobId}</c>.
+    ///
+    /// ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): те, що сторінка перечитувала ОКРЕМИМИ запитами по кінцю задачі
+    /// (зрізи, проблеми розрахунку, стан таблиць), — у цій самій відповіді, прочитане ПІСЛЯ кінця задачі тими самими
+    /// обробниками (ті самі права: таблиці, якої людина не бачить, у відповіді просто немає). Лише коли задача завершилась і
+    /// щось записала (<c>writtenCount</c> ≠ 0 або невідомо): нічого не записано — клієнт нічого й не перечитує. Читання без
+    /// побічних дій — тому лишається <c>GET</c>.
     /// </remarks>
     [HttpGet("{id:long}/jobs/{jobId}/settle")]
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Settle(
-        long id, string jobId, [FromQuery] int periodKey, [FromQuery] int? waitMs, CancellationToken ct)
+        long id,
+        string jobId,
+        [FromQuery] int periodKey,
+        [FromQuery] int? waitMs,
+        CancellationToken ct,
+        [FromQuery] long[]? tables = null,
+        [FromQuery] bool issues = false,
+        [FromQuery] long? sheetCopyId = null,
+        [FromQuery] bool year = false,
+        [FromQuery(Name = "tableStatus")] bool withTableStatus = false)
     {
         var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -95,7 +128,50 @@ public sealed class DocumentAfterSaveController(
 
         var status = await calcStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false);
         Response.Headers[HeaderNames.CacheControl] = "no-store";
-        return Ok(new JobSettleResponse(job, status));
+        if (IsPending(job) || job.WrittenCount == 0)
+        {
+            return Ok(new JobSettleResponse(job, status));
+        }
+
+        var fresh = await SlicesAsync(id, tables, ct).ConfigureAwait(false);
+        var calcIssues = issues
+            ? await calculationIssues.HandleAsync(id, periodKey, sheetCopyId, ct, year).ConfigureAwait(false)
+            : null;
+        var tablesStatus = withTableStatus
+            ? await tableStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false)
+            : null;
+        return Ok(new JobSettleResponse(job, status, fresh, calcIssues, tablesStatus));
+    }
+
+    /// <summary>
+    /// Зрізи названих таблиць після кінця задачі; таблиця, якої людина не бачить чи якої в документі немає, пропускається
+    /// (клієнт перечитає її сам — і отримає ту саму відмову, що й доти).
+    /// </summary>
+    private async Task<IReadOnlyList<CompactTableSliceDto>?> SlicesAsync(long documentId, long[]? tables, CancellationToken ct)
+    {
+        if (tables is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var userId = currentUser.UserId
+            ?? throw new Ecr.Application.Errors.AccessDeniedException(Ecr.Domain.Errors.ErrorCodes.Unauthorized, "Сесія не містить користувача.");
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var read = new List<CompactTableSliceDto>();
+        foreach (var tableInstanceId in tables.Distinct().Take(MaxSettleTables))
+        {
+            try
+            {
+                var slice = await slices.HandleAsync(documentId, tableInstanceId, profile, currentUser.Language, ct).ConfigureAwait(false);
+                read.Add(CompactTableSliceDto.From(slice));
+            }
+            catch (Ecr.Application.Errors.EcrException)
+            {
+                // Відмова (право, чужа таблиця) — без зрізу: клієнт перечитає його окремо, як доти.
+            }
+        }
+
+        return read;
     }
 
     /// <summary>
@@ -200,7 +276,18 @@ public sealed class DocumentAfterSaveController(
 /// <summary>Кінець перерахунку правки (<c>GET …/jobs/{jobId}/settle</c>).</summary>
 /// <param name="Job">Стан задачі — той самий, що <c>GET /jobs/{jobId}</c>.</param>
 /// <param name="CalcStatus">Стан розрахунку документа за період — той самий, що <c>calc-status</c>, прочитаний після задачі.</param>
-public sealed record JobSettleResponse(JobStatus Job, DocumentCalcStatusDto CalcStatus);
+/// <param name="Slices">
+/// ✎ fx-cell-commit-3-requests: зрізи названих у запиті таблиць (<c>tables</c>), прочитані після кінця задачі, — лише коли вона
+/// завершилась і щось записала; інакше <c>null</c>. Таблиці, якої людина не бачить, тут немає.
+/// </param>
+/// <param name="CalculationIssues">Проблеми розрахунку (запит <c>issues=true</c>) після кінця задачі; інакше <c>null</c>.</param>
+/// <param name="TableStatus">Стан таблиць за період (запит <c>tableStatus=true</c>) після кінця задачі; інакше <c>null</c>.</param>
+public sealed record JobSettleResponse(
+    JobStatus Job,
+    DocumentCalcStatusDto CalcStatus,
+    IReadOnlyList<CompactTableSliceDto>? Slices = null,
+    Ecr.Application.Calculations.Dto.CalculationIssuesDto? CalculationIssues = null,
+    IReadOnlyList<TableStatusDto>? TableStatus = null);
 
 /// <summary>Тиха перевірка після збереження (<c>POST …/revalidate</c>).</summary>
 /// <param name="PeriodKey">Період екрана (якір).</param>
