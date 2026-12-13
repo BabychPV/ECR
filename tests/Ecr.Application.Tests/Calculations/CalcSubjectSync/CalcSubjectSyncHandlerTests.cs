@@ -1015,6 +1015,154 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal((202601, (DateTime?)new DateTime(2026, 2, 1)), (row.PeriodKey, row.RowDate));
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): місяць, чий власник поза вікном проєкту, заморожено — змінений рядок не пишеться,
+    /// зникла подія не видаляється, обидві лише фіксуються розбіжністю потоку «після закриття вікна»; прогін не ставиться.
+    /// Той самий проєкт під старими правилами — як доти: запис і видалення.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): у обробнику лишити погоджені замість «заморожено» — червоний випадок <c>true</c>; заморожувати
+    /// без огляду на <c>Enforced</c> — червоний <c>false</c>; не перекласифіковувати розбіжності — червоні причина й вид.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Місяць_власника_поза_вікном_проєкту_заморожено_лише_під_новими_правилами(bool enforced)
+    {
+        var closed = Project2026 with { Enforced = enforced, WindowEndsAtUtc = Now.AddDays(-1) };
+        var (handler, store, source, _) = Create(links: [closed]);
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 6, 5, 0, 0, 0, DateTimeKind.Utc), 202606, "x"),
+            new CalcSubjectRowHead("E2", "E2", new DateTime(2026, 6, 6, 0, 0, 0, DateTimeKind.Utc), 202606, "x"),
+        ]);
+        source.Rows =
+        [
+            ["E1", new DateTime(2026, 6, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc), 7m],
+            ["E3", new DateTime(2026, 7, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc), 1m],
+        ];
+        var writes = Capture(store);
+
+        var result = await handler.SyncAsync(SubjectId, null, default);
+
+        var conflicts = writes.SelectMany(w => w.Conflicts).OrderBy(c => c.RowKey, StringComparer.Ordinal).ToList();
+        if (!enforced)
+        {
+            Assert.Equal(["E1", "E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey).Order());
+            Assert.Equal(["E2"], writes.SelectMany(w => w.DeleteKeys));
+            Assert.Empty(conflicts);
+            Assert.Equal([202606, 202607], result.EnqueuedPeriods);
+            Assert.All(writes, w => Assert.Empty(w.Freeze!.WindowClosed));
+            return;
+        }
+
+        Assert.Empty(writes.SelectMany(w => w.Upserts));
+        Assert.Empty(writes.SelectMany(w => w.DeleteKeys));
+        Assert.Empty(writes.SelectMany(w => w.ChangedPeriods ?? []));
+        Assert.Equal(
+            [
+                new CalcSubjectSyncConflict("E1", 202606, StreamFreeze.ChangedAfterWindowReason) { StreamIssueKind = CalcSubjectIssue.SourceChangedAfterWindowKind },
+                new CalcSubjectSyncConflict("E2", 202606, StreamFreeze.MissingAfterWindowReason) { StreamIssueKind = CalcSubjectIssue.SourceChangedAfterWindowKind },
+                new CalcSubjectSyncConflict("E3", 202607, StreamFreeze.ChangedAfterWindowReason) { StreamIssueKind = CalcSubjectIssue.SourceChangedAfterWindowKind },
+            ],
+            conflicts);
+        Assert.Empty(result.EnqueuedPeriods);
+        Assert.All(writes, w => Assert.Equal(12, w.Freeze!.WindowClosed.Count));
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4c, рішення 14-D): архівний проєкт під новими правилами поза синхронізацією — його інтервал не
+    /// читається й не звіряється; рядок архівного місяця, який дістає запас читання сусіднього року, не чіпається і
+    /// розбіжністю не стає. Під старими правилами архівний проєкт читається, як доти.
+    /// </summary>
+    /// <remarks>Мутація (локально): читати всі прив'язки (без <c>StreamFreeze.Readable</c>) — червоні межі читань.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Архівний_проєкт_під_новими_правилами_не_читається_і_його_рядки_не_чіпаються(bool enforced)
+    {
+        var archived = new CalcSubjectProjectLink(1, "P25", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), "UTC", 0, 0, 0, [])
+        {
+            Enforced = enforced,
+            Archived = true,
+        };
+        var open = new CalcSubjectProjectLink(2, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "UTC", 0, 10, 0, [])
+        {
+            Enforced = enforced,
+        };
+        var (handler, store, source, _) = Create(links: [archived, open]);
+
+        // D1 — грудень 2025 у запасі читання 2026-го (10 днів до початку): у нас «x», у джерелі змінено. D2 — там само, у
+        // джерелі зник. J1 — січень 2026, новий.
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CalcSubjectRowHead("D1", "D1", new DateTime(2025, 12, 25, 0, 0, 0, DateTimeKind.Utc), 202512, "x"),
+            new CalcSubjectRowHead("D2", "D2", new DateTime(2025, 12, 26, 0, 0, 0, DateTimeKind.Utc), 202512, "x"),
+        ]);
+        source.Rows =
+        [
+            ["D1", new DateTime(2025, 12, 25, 0, 0, 0, DateTimeKind.Utc), null, 9m],
+            ["J1", new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc), null, 1m],
+        ];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var earliest = source.Calls.Min(c => (DateTime)c.Parameters["PeriodStart"]!);
+        if (!enforced)
+        {
+            Assert.Equal(new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc), earliest);
+            Assert.Equal(["D1", "J1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey).Order());
+            Assert.Equal(["D2"], writes.SelectMany(w => w.DeleteKeys));
+            return;
+        }
+
+        Assert.Equal(new DateTime(2025, 12, 22, 0, 0, 0, DateTimeKind.Utc), earliest);
+        Assert.Equal(["J1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        Assert.Empty(writes.SelectMany(w => w.DeleteKeys));
+        Assert.Empty(writes.SelectMany(w => w.Conflicts));
+        Assert.Equal([202601], writes.SelectMany(w => w.ChangedPeriods ?? []).Distinct());
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): розморожування — вікно проєкту продовжено, і відкладений місяць уже не
+    /// заморожений: синк читає без водяного знаку (зміну, яку знак уже пройшов, не загублено) і знімає відкладене.
+    /// </summary>
+    /// <remarks>Мутація (локально): рахувати «повернені» лише за погодженими — під закритим вікном тест червоний.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    public async Task Відкладена_зміна_замороженого_місяця_доходить_коли_вікно_проєкту_знову_відкрите(int windowEndsInDays, bool applied)
+    {
+        var link = Project2026 with { Enforced = true, WindowEndsAtUtc = Now.AddDays(windowEndsInDays) };
+        var (handler, store, source, _) = Create(links: [link]);
+        var mark = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        var writes = Capture(store);
+
+        // Чинний підпис діапазону — з першого (порожнього) синку: водяний знак стану з ним діє.
+        await handler.SyncAsync(SubjectId, null, default);
+        var signature = writes[^1].RangeSignature;
+        writes.Clear();
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns([new CalcSubjectRowHead("E1", "E1", new DateTime(2026, 6, 5, 0, 0, 0, DateTimeKind.Utc), 202606, "x")]);
+        store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSyncStateInfo(signature, mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null) { DeferredPeriods = [202606] });
+
+        // Зміна старша за водяний знак: дельта зі знаком її не поверне.
+        source.Rows = [["E1", new DateTime(2026, 6, 5, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), 7m]];
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(applied ? ["E1"] : [], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
+        Assert.Equal(applied ? [202606] : [], writes[^1].ResolvedDeferred ?? []);
+    }
+
     private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
     {
         var writes = new List<CalcSubjectSyncWrite>();

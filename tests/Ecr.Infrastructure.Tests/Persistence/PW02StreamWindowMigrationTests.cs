@@ -202,6 +202,17 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
             Assert.Equal([(a, true), (b, false)], synced.Select(l => (l.ProjectId, l.Enforced)));
         }
 
+        // ✎ етап 4c: архів (або «архівується») і кінець вікна проєкту на прив'язці; кінець вікна — лише під новими правилами.
+        await ExecuteAsync(cs, $"UPDATE doc.Project SET IsArchiving = 1 WHERE Code = N'B{tag}'");
+        await using (var db = CreateContext(cs))
+        {
+            var s1 = await ScalarAsync<int>(cs, $"SELECT Id FROM calc.CalcSubject WHERE Code = N'S1{tag}'");
+            var synced = await new CalcSubjectSyncStore(db, null!).ProjectsAsync(s1, default);
+            Assert.Equal(
+                [(a, false, (DateTime?)new DateTime(2027, 2, 14, 19, 0, 0, DateTimeKind.Utc)), (b, true, null)],
+                synced.Select(l => (l.ProjectId, l.Archived, l.WindowEndsAtUtc)));
+        }
+
         // Після зміни пояса проєкту B та сама пара S1 (A × B) стає порушенням «різні пояси».
         await ExecuteAsync(cs, $"UPDATE doc.Project SET TimeZoneId = N'Europe/Kyiv' WHERE Code = N'B{tag}'");
         var zones = (await ReadSetsAsync(cs, script))[0];

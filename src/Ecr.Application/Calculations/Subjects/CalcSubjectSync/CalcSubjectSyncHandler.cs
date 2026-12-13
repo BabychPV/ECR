@@ -168,7 +168,11 @@ public sealed partial class CalcSubjectSyncHandler(
     {
         var subject = config.Subject;
         var stream = config.Stream;
-        var intervals = SyncRange.Union(config.Projects);
+
+        // ✎ project-window (етап 4c, §7.4): архівний проєкт під новими правилами не читається й не звіряється (14-D) — його
+        // прив'язки немає серед читаних; власник місяця й далі рахується серед УСІХ прив'язок (config.Projects).
+        var readable = StreamFreeze.Readable(config.Projects);
+        var intervals = SyncRange.Union(readable);
         // ✎ pi-sql-local-time (огляд #1126 MED): водяний знак, записаний до переведення часу драйвера, — місцевий час клієнта з
         // позначкою UTC; пішов би в запит зсунутим на пояс клієнта і загубив би зміни. Мітка в підписі діапазону — підпис
         // старого формату не збігається, перший синк читає повністю (одноразово, без міграції).
@@ -184,11 +188,18 @@ public sealed partial class CalcSubjectSyncHandler(
             : null;
 
         var heads = await store.ListRowHeadsAsync(subject.Id, ct).ConfigureAwait(false);
-        var approved = await store.ApprovedPeriodsAsync(subject.Id, ct).ConfigureAwait(false);
+        var approvedOnly = await store.ApprovedPeriodsAsync(subject.Id, ct).ConfigureAwait(false);
+
+        // ✎ project-window (етап 4c, §7.4): «заморожено» замість «погоджено» — погоджені ∪ місяці, чий власник поза вікном
+        // проєкту ∪ місяці архівного власника. Проєкт заморожує лише під новими правилами (StreamEnforcement = 1); без
+        // таких прив'язок множина дорівнює погодженим, як доти.
+        var freeze = StreamFreeze.Of(config.Projects, clock.UtcNow);
+        var approved = freeze.With(approvedOnly);
         var inRange = heads.Where(h => intervals.Any(i => i.Contains(h.SourceTime))).ToList();
 
         // review MED-4: відкладені зміни погодженого періоду водяний знак уже пройшов — коли період знову відкритий, діапазон
         // перечитується повністю (без водяного знаку), і відкладене знімається лише після запису.
+        // ✎ етап 4c: те саме для розмороженого місяця (вікно проєкту продовжено).
         var reopened = (state?.DeferredPeriods ?? []).Where(p => !approved.Contains(p)).ToList();
         if (reopened.Count > 0)
         {
@@ -200,7 +211,7 @@ public sealed partial class CalcSubjectSyncHandler(
             // Жодного проєкту: читати нічого, видаляти теж нічого — рядки лишаються «поза проєктами».
             var idle = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(subject.Id, [], [], [], signature, state?.WatermarkModified, false, 0, 0, 0,
-                    "stream is linked to no project: nothing to read", clock.UtcNow), ct).ConfigureAwait(false);
+                    "stream is linked to no project: nothing to read", clock.UtcNow) { Freeze = freeze }, ct).ConfigureAwait(false);
             var leftovers = await EnqueueDirtyAsync(subject, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
             return new CalcSubjectSyncResult(0, 0, 0, 0, 0, idle.Conflicts, 0, leftovers);
         }
@@ -264,7 +275,7 @@ public sealed partial class CalcSubjectSyncHandler(
         var keptRows = 0;
         var idReads = new List<IntervalIds>();
         var monthIds = new List<(SyncInterval Month, HashSet<string> Ids, bool Truncated)>();
-        var projectIntervals = ProjectIntervals(config.Projects);
+        var projectIntervals = ProjectIntervals(readable);
         var monthReads = new Dictionary<SyncInterval, (HashSet<string> Ids, bool Truncated)>();
         var cappedInterval = false;
         var reads = 0;
@@ -339,7 +350,7 @@ public sealed partial class CalcSubjectSyncHandler(
         // читанням били б у стелю рядків); рядок із перекриття хвостів сусідніх інтервалів береться один раз (Overlap). Повне
         // читання звірки того ж шматка використовується ще раз, без другого запиту до джерела.
         var chunks = splittable
-            ? SyncChunks.Plan(intervals, config.Projects, clock.UtcNow + SyncChunks.FutureMargin)
+            ? SyncChunks.Plan(intervals, readable, clock.UtcNow + SyncChunks.FutureMargin)
                 .Where(c => progress is null || c.ToUtc > progress.DoneUntilUtc)
                 .ToList()
             : [.. projectIntervals.Select(p => p.Interval)];
@@ -470,6 +481,12 @@ public sealed partial class CalcSubjectSyncHandler(
                     .Select(h => new CalcSubjectSyncConflict(h.RowKey, h.PeriodKey, SyncPlan.MissingAfterApprovalReason)))
                 .GroupBy(c => c.RowKey, StringComparer.Ordinal)
                 .Select(g => g.First())
+                // ✎ етап 4c: причина й вид розбіжності — за тим, ЩО заморозило місяць (погодження, вікно); архівний місяць
+                // розбіжностей не фіксує взагалі.
+                .Select(c => freeze.Classify(
+                    c.RowKey, c.PeriodKey, string.Equals(c.Reason, SyncPlan.MissingAfterApprovalReason, StringComparison.Ordinal),
+                    approvedOnly.Contains(c.PeriodKey)))
+                .OfType<CalcSubjectSyncConflict>()
                 .ToList();
 
             runningMark = SyncPlan.Watermark(runningMark, rows);
@@ -502,7 +519,10 @@ public sealed partial class CalcSubjectSyncHandler(
             commit = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(
                     subject.Id, delta.Upserts, deletes, conflicts, stateSignature, runningMark, last && reconcile.Reconciled, keysAfter.Count,
-                    last ? reconcile.SkippedDeletes : 0, dropped, message, clock.UtcNow, changed, last ? reopened : null),
+                    last ? reconcile.SkippedDeletes : 0, dropped, message, clock.UtcNow, changed, last ? reopened : null)
+                {
+                    Freeze = freeze,
+                },
                 ct).ConfigureAwait(false);
             conflictCount += commit.Conflicts;
         }
