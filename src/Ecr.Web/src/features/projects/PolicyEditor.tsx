@@ -159,7 +159,7 @@ export function PolicyEditor({
 
       <PolicyCalendar basis={basis} offsets={offsets} lanes={lanes} />
 
-      <Group justify="space-between" align="flex-end" wrap="nowrap" gap="md">
+      <Group className="ecr-polcal-footer" justify="space-between" align="flex-end" wrap="nowrap" gap="md">
         <div>{dirty && <SaveImpact basis={basis} offsets={offsets} projectCode={impactsProject ? projectCode : undefined} />}</div>
         {footer}
       </Group>

@@ -102,6 +102,22 @@ public sealed class DataSourceHandlersTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "BE-21")]
+    public async Task Порожнє_імя_секрету_не_валить_перелік_а_дає_секрет_не_налаштовано()
+    {
+        // Рядок із порожнім SecretName (стара/ручна правка бази) раніше давав 500 на весь перелік.
+        var bad = Add("PI_BAD");
+        typeof(DataSource).GetProperty(nameof(DataSource.SecretName))!.SetValue(bad, "");
+        Add("PI_OK");
+
+        var rows = await List().HandleAsync(default);
+
+        Assert.Equal(2, rows.Count);
+        Assert.False(rows.Single(r => r.Code == "PI_BAD").HasSecret);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "BE-21")]
     public async Task Адреса_з_обліковими_даними_відхиляється_і_в_базу_не_потрапляє()
     {
         // ⛔ Це і є «write-only» у тому вигляді, який лишився після Q15-06:
@@ -719,8 +735,11 @@ public sealed class DataSourceHandlersTests
     {
         public Dictionary<string, string> Values { get; } = [];
 
+        // Як справжній провайдер: порожнє ім'я — виняток, а не «не знайдено».
         public string? Find(string secretName)
-            => Values.TryGetValue(secretName, out var value) ? value : null;
+            => string.IsNullOrWhiteSpace(secretName)
+                ? throw new ArgumentException("Порожнє ім'я секрету.", nameof(secretName))
+                : Values.TryGetValue(secretName, out var value) ? value : null;
     }
 
     /// <summary>

@@ -150,7 +150,7 @@ public sealed class SourcesHealthCheck(
                 continue;
             }
 
-            var bound = secrets.Find(source.SecretName);
+            var bound = string.IsNullOrWhiteSpace(source.SecretName) ? null : secrets.Find(source.SecretName);
 
             if (string.IsNullOrWhiteSpace(bound)
                 || string.Equals(bound.Trim(), "Negotiate", StringComparison.OrdinalIgnoreCase))

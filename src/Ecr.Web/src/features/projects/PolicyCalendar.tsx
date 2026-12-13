@@ -213,7 +213,9 @@ function AxisRow({ axis, today }: { readonly axis: Axis; readonly today: string 
               className="ecr-polcal-month-label"
               style={{ insetInlineStart: `${String(axisFraction(axis, month) * 100)}%` }}
             >
-              {formatDate(at, withYear ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'short', timeZone: 'UTC' })}
+              {formatDate(at, { month: 'short', timeZone: 'UTC' })}
+              {/* Рік — окремим рядком над місяцем: «Jan 27» в одному рядку ширший за крок осі й наповзав на сусіда. */}
+              {withYear && <span className="ecr-polcal-year-label">{formatDate(at, { year: '2-digit', timeZone: 'UTC' })}</span>}
             </span>
           );
         })}

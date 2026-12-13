@@ -1555,6 +1555,8 @@ issue `SourceChangedAfterApproval` (B69). Ендпоінти — у таблиц
 `…/sync-state`, `…/pipeline`, `GET /api/v1/sources/{id}/views/{name}/preview`). Ключі:
 `err.ECR-INT-0422.querySelectOnly`, `err.ECR-INT-0422.queryParameterMissing`.
 
+✎ 2026-12-13 (integ-pi-sync-own-query, D-32): порт `ICalcSubjectSourceLock` — лок синку потоків одного джерела між інстансами (applock `ecr.calc-subject-sync:source:{Id}`, спроба без очікування; зайнято — задача синку відкладається).
+
 ✎ 2026-12-11 (calc-pi-2b): довідкові потоки в скрипті методології — `STREAMVALUE(потік, колонка, asOf [, ключ, значення …])`
 (до 8 пар; найпізніший збережений рядок потоку з часом `RowDate ?? SourceTime` ≤ asOf за ключами; немає рядка — `#N/A`;
 потік не літералом — `#REF`; без підготовлених потоків — `null`). Порт `ICalcSubjectReferenceRows` (рядки потоків за кодами
