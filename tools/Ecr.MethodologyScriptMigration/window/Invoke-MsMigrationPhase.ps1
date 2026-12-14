@@ -496,7 +496,12 @@ FROM calc.MethodologyVersion v JOIN calc.Methodology m ON m.Id = v.MethodologyId
         $refF = if (Test-Path -LiteralPath (Join-Path $Work 'ref-cases.json')) { Join-Path $Work 'ref-cases.json' } else { Join-Path $RealCasesDir 'ref-cases.json' }
         if (-not (Test-Path -LiteralPath $refF)) { Stop-Phase "reference cases $refF not found (real ECR values, kept outside git: Reference stage into -Work or -RealCasesDir)" $null }
         $synF = if (Test-Path -LiteralPath (Join-Path $Work 'syn-cases.json')) { Join-Path $Work 'syn-cases.json' } else { Join-Path $bundle 'syn-cases.json' }
-        if ($ExtraCases.Count -eq 0) { $ExtraCases = @(Get-ChildItem -LiteralPath $bundle -Filter '*-*.json' | Where-Object { $_.Name -match '-(synthetic|legacy)\.json$' } | ForEach-Object { $_.FullName }) }
+        if ($ExtraCases.Count -eq 0) {
+            # ✎ 16.12: синтетика - у теці фази (git), legacy (рядки старої системи ECR) - лише в -RealCasesDir, поза git.
+            $legacy = @(Get-ChildItem -LiteralPath $RealCasesDir -Filter '*-legacy.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            if ($legacy.Count -eq 0) { Stop-Phase "no *-legacy.json in $RealCasesDir (old-system rows, e.g. ECW_C09_02_01-legacy.json, kept outside git: -RealCasesDir or -ExtraCases)" $null }
+            $ExtraCases = @(Get-ChildItem -LiteralPath $bundle -Filter '*-synthetic.json' | ForEach-Object { $_.FullName }) + $legacy
+        }
         $sources = @(@{ f = $refF; s = 'reference' }, @{ f = $synF; s = 'synthetic' }) + @($ExtraCases | ForEach-Object { @{ f = $_; s = $(if ($_ -match 'synthetic') { 'synthetic' } else { 'legacy' }) } })
         foreach ($src in $sources) {
             if (-not (Test-Path -LiteralPath $src.f)) { Write-Phase "no case file $($src.f) - skipped" $null; continue }

@@ -21,18 +21,20 @@ namespace Ecr.Calculations.Tests.Registries;
 
 /// <summary>
 /// Золотий тест форми 301 (FEATURE-REGISTRY-TABLES AC-1, крок RT-23a): методологія
-/// <c>Strict</c> із формулами §5.6 читає склад потоку зі ЗНІМКА довідників і дає числа
-/// файлу <c>hse301.xlsx</c> (<c>AI_Int_SG_V8</c>, подія 1).
+/// <c>Strict</c> із формулами §5.6 читає склад потоку зі ЗНІМКА довідників і дає числа,
+/// пораховані незалежно (Python Decimal) за тими самими формулами.
 /// </summary>
 /// <remarks>
-/// ⚠ Дані — з фікстури <c>flert-1d2-370-winter.json</c> (склад кейсу <c>1D-2 / 370 Winter</c>,
+/// ✎ 16.12 (рішення людини 14.12: даних замовника в публічному git немає): фікстура
+/// <c>hse301-synthetic-flare.json</c> — синтетичний склад тієї самої форми (34 компоненти в порядку FLERT,
+/// книжкові молярні маси); справжній кейс з hse301.xlsx — лише локально.
+/// ⚠ Дані — з фікстури (склад кейсу <c>1D-2 / 370 Winter</c>,
 /// молярні маси HYSYS, <c>N_C</c>/<c>N_S</c> з підписів компонентів), а не з коду тесту:
 /// правка очікування має бути видимою в диффі даних.
 ///
 /// ⛔ Формули й точність не підганяються (AC-1). Константи — за рішенням <c>D-192</c>
 /// (<c>M_S = 32.064</c>, <c>M_CO2 = 44.00</c>, <c>EF = Round(…, 3)</c>). Розбір
-/// <c>excel-analysis.md</c> брав 44.01 і давав <c>EF_RAW = 2.08743</c>; з 44.00 сире значення —
-/// <c>2.0869542</c>, округлене — те саме <c>2.087</c> файлу.
+/// <c>excel-analysis.md</c> брав 44.01; очікування фікстури пораховано з 44.00.
 ///
 /// Мутаційні докази (§9.2): передавати <c>EntryRef</c> і в <c>Legacy</c>
 /// (<c>CalculationInputBuilder</c>) — <see cref="Legacy_побітно_як_до_кроку"/> червоний;
@@ -95,7 +97,7 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
     // ——— AC-1: числа файлу ———
 
     /// <remarks>
-    /// μ = 23.0544679165262 (<c>C26</c>) з допуском 1e-9 відносно — жорсткіше за ±1e-7 з
+    /// μ (<c>expected.MU</c>) з допуском 1e-9 відносно — жорсткіше за ±1e-7 з
     /// DoD кроку. Мутація «<c>ROW.COMPONENT.MW</c> → <c>MW</c> кейсу» дає <c>#REF</c>
     /// (у рядка складу поля <c>MW</c> немає), і виходу <c>MU</c> немає зовсім.
     /// </remarks>
@@ -120,10 +122,10 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
 
         var output = await stand.Module.ExecuteAsync(stand.Input(NumericMode.Strict), CancellationToken.None);
 
-        // S = 17.2965446772043 мас.% (C27) — перехід ROW.COMPONENT.N_S.
+        // S, мас.% — перехід ROW.COMPONENT.N_S.
         AssertRelative(Expected("S_WT"), Value(output, "S_WT"), 1e-9m);
 
-        // EF: сире — з K = 44.00 (D-192), у звіті — Round(…, 3) = 2.087 (C103) ТОЧНО.
+        // EF: сире — з K = 44.00 (D-192), у звіті — Round(…, 3) ТОЧНО.
         Assert.Equal(Expected("EF_RAW"), Round(Value(output, "EF_RAW"), Digits("EF_RAW")));
         Assert.Equal(Expected("EF"), Value(output, "EF"));
     }
@@ -137,8 +139,7 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
 
         var output = await stand.Module.ExecuteAsync(stand.Input(NumericMode.Strict), CancellationToken.None);
 
-        // M = 269.258 · 0.9589 кг → т (C104); SO2 (C112) і г/с (C129); CO2 — з EF,
-        // ОКРУГЛЕНИМ до 2.087 (C105). Файл показує ці числа з 7 і 3 знаками.
+        // M = V · ρ кг → т; SO2 і г/с; CO2 — з EF, ОКРУГЛЕНИМ до 3 знаків. Очікування — з 7 і 3 знаками.
         foreach (var code in new[] { "M", "SO2", "SO2_GS", "CO2_GHG" })
         {
             Assert.Equal(Expected(code), Round(Value(output, code), Digits(code)));
@@ -377,10 +378,10 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
         CalculationArgument[] before =
         [
             new("Stream", null, null, null, Stream1D2),
-            new("HmbCase", null, "370 Winter", null),
-            new("Volume", 269.258m, null, null),
-            new("Duration", 930m, null, null),
-            new("Density", 0.9589m, null, null),
+            new("HmbCase", null, Fixture.GetProperty("event").GetProperty("hmbCase").GetString(), null),
+            new("Volume", Event("volumeSm3"), null, null),
+            new("Duration", Event("durationS"), null, null),
+            new("Density", Event("densityKgPerSm3"), null, null),
         ];
 
         Assert.Equal(before, legacy.Arguments.OrderBy(a => ArgumentOrder(a.ArgumentCode)).ToArray());
@@ -443,7 +444,7 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
 
     private static JsonElement LoadFixture()
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(TestFixtures.Path("flert-1d2-370-winter.json")));
+        using var document = JsonDocument.Parse(File.ReadAllText(TestFixtures.Path("hse301-synthetic-flare.json")));
         return document.RootElement.Clone();
     }
 
