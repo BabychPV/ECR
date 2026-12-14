@@ -152,6 +152,12 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// <summary>Типова загальна межа читання одного синку — 60 хв.</summary>
     public const int DefaultReadBudgetMinutes = 60;
 
+    /// <summary>Найбільша загальна межа читання одного синку — доба.</summary>
+    public const int MaxReadBudgetMinutes = 1440;
+
+    /// <summary>Ключ загальної межі читання одного синку, хвилин.</summary>
+    public const string ReadBudgetMinutesKey = "PiSqlClient:SyncReadBudgetMinutes";
+
     /// <summary>Типова межа очікування покинутого читання — 300 с.</summary>
     public const int DefaultAbandonLimitSeconds = 300;
 
@@ -190,12 +196,14 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// <param name="timeoutSeconds">Тайм-аут, с.</param>
     /// <param name="pauseMilliseconds">Пауза, мс.</param>
     /// <param name="cooldownSeconds">Охолодження після тайм-ауту, с; відʼємне чи відсутнє — типове, понад годину — година.</param>
-    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds, int? cooldownSeconds = null)
+    /// <param name="readBudgetMinutes">Загальна межа читання синку, хв; не додатна чи відсутня — типова, понад добу — доба.</param>
+    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds, int? cooldownSeconds = null, int? readBudgetMinutes = null)
         => new(
             TimeSpan.FromSeconds(timeoutSeconds is > 0 and var t ? Math.Min(t, MaxChunkTimeoutSeconds) : DefaultChunkTimeoutSeconds),
             TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds))
         {
             TimeoutCooldown = TimeSpan.FromSeconds(cooldownSeconds is >= 0 and var c ? Math.Min(c, MaxChunkTimeoutSeconds) : DefaultTimeoutCooldownSeconds),
+            ReadBudget = TimeSpan.FromMinutes(readBudgetMinutes is > 0 and var b ? Math.Min(b, MaxReadBudgetMinutes) : DefaultReadBudgetMinutes),
         };
 }
 

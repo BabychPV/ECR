@@ -151,7 +151,11 @@ public sealed partial class CalcSubjectSyncHandler(
                 LogSyncFailed(logger, subjectId, correlationId, SafeLogException.Of(ex, null));
             }
 
-            var text = SafeErrorText.For(ex, correlationId, "the stream sync");
+            // ✎ integ-pi-sync-b71 (AC-2): власний виняток із конвертом ключа каталогу — у стан конверт (текст мовою читача дає стан
+            // потоку), а не український текст винятку.
+            var text = ex is EcrException { Details: { } details } && details.TryGetValue(StateMessageDetail, out var encoded) && encoded is string envelope
+                ? envelope
+                : SafeErrorText.For(ex, correlationId, "the stream sync");
             var message = text.Length <= CalcSubjectSyncState.MaxMessageLength ? text : text[..CalcSubjectSyncState.MaxMessageLength];
             await store.RecordSyncFailureAsync(subjectId, message, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
@@ -337,6 +341,12 @@ public sealed partial class CalcSubjectSyncHandler(
             var newOnly = false;
             if (chunk is not null)
             {
+                // ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку — перед кожним місяцем (і перед кожним читанням частин).
+                if (sizes.OverBudget(settings.ReadBudget))
+                {
+                    throw BudgetExceeded(subject, chunk, saved);
+                }
+
                 ExternalTable result;
                 if (splittable)
                 {
@@ -600,6 +610,11 @@ public sealed partial class CalcSubjectSyncHandler(
     {
         private readonly Dictionary<string, TimeSpan> tooLong = new(StringComparer.Ordinal);
 
+        private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        /// <summary>✎ integ-pi-sync-b71 (огляд L): чи вичерпано загальну межу читання синку (від початку читань цього синку).</summary>
+        public bool OverBudget(TimeSpan budget) => System.Diagnostics.Stopwatch.GetElapsedTime(started) >= budget;
+
         /// <summary>Чи ділити шматок <paramref name="length"/> гілки <paramref name="query"/> без читання.</summary>
         public bool ShouldSplit(string query, TimeSpan length) => tooLong.TryGetValue(query, out var limit) && length >= limit;
 
@@ -642,6 +657,10 @@ public sealed partial class CalcSubjectSyncHandler(
 
             return total!;
         }
+        catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested && IsBudget(error))
+        {
+            throw BudgetExceeded(subject, chunk, saved);
+        }
         catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested)
         {
             // Власний виняток продукту (SafeErrorText показує його текст): лише код потоку, межі місяця і чесний стан записаного.
@@ -654,8 +673,66 @@ public sealed partial class CalcSubjectSyncHandler(
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"Потік {subject.Code}: місяць {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с{(IsAbandoned(error) ? $", а скасоване читання джерела не завершилось за {settings.AbandonLimit.TotalSeconds:0} с — нового запиту не відкрито" : " навіть частинами")} — {kept}; {next}."),
-                new Dictionary<string, object?> { ["code"] = subject.Code, [AbandonedKey] = IsAbandoned(error) });
+                new Dictionary<string, object?>
+                {
+                    ["code"] = subject.Code,
+                    [AbandonedKey] = IsAbandoned(error),
+                    [StateMessageDetail] = Envelope(
+                        IsAbandoned(error) ? AbandonedKeys : TimeoutKeys, subject.Code, chunk, saved),
+                });
         }
+    }
+
+    /// <summary>Ключі каталогу тайм-ауту місяця: (повтор продовжить із {resume}, повтор почне з першого місяця).</summary>
+    private static readonly (string Resume, string Restart) TimeoutKeys = ("extcalc.syncTimeout.resume", "extcalc.syncTimeout.restart");
+
+    /// <summary>Ключі каталогу покинутого читання, що не завершилось.</summary>
+    private static readonly (string Resume, string Restart) AbandonedKeys = ("extcalc.syncAbandoned.resume", "extcalc.syncAbandoned.restart");
+
+    /// <summary>Ключі каталогу загальної межі читання синку.</summary>
+    private static readonly (string Resume, string Restart) BudgetKeys = ("extcalc.syncBudget.resume", "extcalc.syncBudget.restart");
+
+    private const string BudgetKey = "readBudget";
+
+    private static bool IsBudget(SourceReadTimeoutException error)
+        => error.Details is { } d && d.TryGetValue(BudgetKey, out var v) && v is true;
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку вичерпана — зупинка з записаним (лок джерела звільняється, повтор
+    /// продовжить із межі); у стан — ключ каталогу.
+    /// </summary>
+    private SourceReadTimeoutException BudgetExceeded(CalcSubjectInfo subject, SyncInterval chunk, SavedProgress saved)
+        => new(
+            ErrorCodes.SourceUnavailable,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Stream {subject.Code}: reading stopped after {settings.ReadBudget.TotalMinutes:0} min at {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z."),
+            new Dictionary<string, object?>
+            {
+                ["code"] = subject.Code,
+                [BudgetKey] = true,
+                [StateMessageDetail] = Envelope(BudgetKeys, subject.Code, chunk, saved),
+            });
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): конверт стану синку — ключ за тим, чи є записане, з параметрами місяця й меж.</summary>
+    private string Envelope((string Resume, string Restart) keys, string code, SyncInterval chunk, SavedProgress saved)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = code,
+            ["from"] = chunk.FromUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["to"] = chunk.ToUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["seconds"] = settings.ChunkTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+            ["abandon"] = settings.AbandonLimit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+            ["minutes"] = settings.ReadBudget.TotalMinutes.ToString("0", CultureInfo.InvariantCulture),
+        };
+        if (saved.ResumeFromUtc is { } resume)
+        {
+            parameters["resume"] = resume.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        return JobProgressMessageCodec.Encode(
+            new JobProgressMessageEnvelope(saved.ResumeFromUtc is null ? keys.Restart : keys.Resume, parameters));
     }
 
     /// <summary>
@@ -666,6 +743,13 @@ public sealed partial class CalcSubjectSyncHandler(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval part, DateTime? modified,
         TimeoutBudget budget, SplitMemory sizes, CancellationToken ct)
     {
+        if (sizes.OverBudget(settings.ReadBudget))
+        {
+            // Повідомлення будує ReadChunkAsync (місяць і записане знає він).
+            throw new SourceReadTimeoutException(
+                ErrorCodes.SourceUnavailable, $"Stream {subject.Code}: read budget exceeded.", new Dictionary<string, object?> { [BudgetKey] = true });
+        }
+
         var middle = Middle(part);
         if (middle is not null && sizes.ShouldSplit(query, part.ToUtc - part.FromUtc))
         {
