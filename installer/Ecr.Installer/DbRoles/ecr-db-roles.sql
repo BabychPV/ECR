@@ -270,6 +270,12 @@ END;
 ';
 IF @ServiceAccount = N'' SET @ServiceAccount = NULL;
 IF @LegacyDatabase = N'' SET @LegacyDatabase = NULL;
+IF LEN(@ServiceAccount) > 128 OR LEN(@LegacyDatabase) > 128
+BEGIN
+    SET @msg = CONCAT(N'ECR-DB-ROLES: service account or legacy database name is longer than 128 characters (sysname): ',
+        LEFT(@ServiceAccount, 140), N' / ', LEFT(@LegacyDatabase, 140), N'.');
+    THROW 50006, @msg, 1;
+END;
 -- 1. Checks only: rights of the installing user and schema objects, nothing changes yet.
 EXEC sys.sp_executesql @service, @params, @ServiceAccount, 1, @Changes OUTPUT;
 IF @LegacyDatabase IS NULL
