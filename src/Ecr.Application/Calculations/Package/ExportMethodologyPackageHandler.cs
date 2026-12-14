@@ -44,6 +44,7 @@ public sealed record MethodologyPackageFile(byte[] Content, string FileBaseName,
 /// </remarks>
 public sealed class ExportMethodologyPackageHandler(
     IMethodologyDraftStore drafts,
+    IRegistryStore registries,
     IAuditWriter audit,
     IAccessDecisionService access,
     ICurrentUser currentUser,
@@ -281,6 +282,21 @@ public sealed class ExportMethodologyPackageHandler(
             }
         }
 
+        // ✎ integ-ms-builders-script-2: склад речовин - за кодами (довідник, запис), не за Id: інша база розв'язує ними код
+        // речовини, який є в кількох довідниках, так само, як джерело.
+        var substances = new List<MethodologyScriptPackageSubstanceDto>();
+        var registryCodes = new Dictionary<int, string?>();
+        foreach (var row in (await drafts.ListSubstanceRowsAsync(version.Id, ct).ConfigureAwait(false)).OrderBy(r => r.Ordinal))
+        {
+            if (!registryCodes.TryGetValue(row.RegistryDefId, out var registryCode))
+            {
+                registryCode = (await registries.FindDefinitionByIdAsync(row.RegistryDefId, ct).ConfigureAwait(false))?.Code;
+                registryCodes[row.RegistryDefId] = registryCode;
+            }
+
+            substances.Add(new MethodologyScriptPackageSubstanceDto(registryCode, row.Code));
+        }
+
         var rules = await drafts.GetAllRulesAsync(version.Id, ct).ConfigureAwait(false);
         var requiredInputs = await drafts.GetAllRequiredInputsAsync(version.Id, ct).ConfigureAwait(false);
 
@@ -303,7 +319,10 @@ public sealed class ExportMethodologyPackageHandler(
                 Convert.ToHexStringLower(ScriptCompiler.Hash(text)),
                 RequestedImports(text, version.NumericMode, methodology.Kind == MethodologyKind.Library),
                 tests,
-                new MethodologyScriptPackageNotTransferredDto(rules.Count(r => r.IsActive), requiredInputs.Count)));
+                new MethodologyScriptPackageNotTransferredDto(rules.Count(r => r.IsActive), requiredInputs.Count))
+            {
+                Substances = substances.Count == 0 ? null : substances,
+            });
     }
 
     private static bool TryParse(string json, out JsonElement element)

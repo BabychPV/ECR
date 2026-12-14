@@ -71,5 +71,10 @@ public sealed class ExternalRegistryGuardGasCompositionTests
     [Fact]
     [Trait("Acceptance", "AC-1")]
     public void Код_без_ролі_складу_не_робить_довідник_складом_газу()
-        => ExternalRegistryGuard.EnsureManualEditAllowed(Registry("STREAM_CASE", RegistrySourceKind.Local));
+    {
+        var registry = Registry("STREAM_CASE", RegistrySourceKind.Local);
+
+        Assert.Null(registry.SystemRole);
+        Assert.Null(Record.Exception(() => ExternalRegistryGuard.EnsureManualEditAllowed(registry)));
+    }
 }

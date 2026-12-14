@@ -516,6 +516,10 @@ IF @@ROWCOUNT = 0
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
 | `Startup:WarmFirstEdit` | ні | `true` | `true` або `false`. |
+| `SystemRegistries:gas.case` | ні | `STREAM_CASE` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.component` | ні | `COMPONENT` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.composition` | ні | `GAS_COMPOSITION` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.stream` | ні | `STREAM` | Значення на старті не перевіряється. |
 | `Telemetry:Enabled` | ні | `false` | `true` або `false`. |
 | `Telemetry:ExportIntervalSeconds` | ні | `60` | Ціле число, не менше 5. |
 | `Telemetry:OtlpEndpoint` | так, якщо `Telemetry:Enabled` = true | *порожньо* | Формат перевіряється на старті (див. текст відмови служби). |

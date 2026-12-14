@@ -1,0 +1,5770 @@
+{
+  "format": "ecr-builder-script-live-tests",
+  "note": "integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code, expected keys output@<registry>:<entry code>; the builder maps them to its stand. Synthetic only (SYN_/PARITY_), human decision 14.12: real-value cases (LEG*) are local-only (Export -RealOutFile, Build-LandTemplate -RealTestsFile); hand-written synthetic cases: tests-synthetic.json.",
+  "methodologies": [
+    {
+      "code": "ECW_C08_04_02",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0,
+            "ECW_EC_tons_331": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C08_04_03",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_AccountLoading"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_CoarsenessMaterial"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_Fraction"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_LocalConditions"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_LocalMeteorologicalConditions"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_LocalMeteorologicalConditionsMax"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_MaterialsGrabber"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_MoistureMaterial"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_SalvoEmission"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Agent_Transforming"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_TrappingEfficienty"
+              }
+            ],
+            "periodKey": {
+              "value": 202609
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_2902": -56888.8888888889,
+            "ECW_EC_gsec_2908": -56888.8888888889,
+            "ECW_EC_tons_2902": -409.6,
+            "ECW_EC_tons_2908": -409.6
+          },
+          "tolerance": 0.0000010000000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C09_02_01",
+      "substances": [],
+      "tests": []
+    },
+    {
+      "code": "ECW_C11_01",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E330"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E334"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E370"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E627"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1702"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1707"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1715"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1720"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1728"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1852"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1880"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C11_02",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E334"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E370"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E627"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1702"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1707"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1715"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1720"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1728"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C11_03",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_FuelSubstanceConsumptionOrPumpedVolume"
+              },
+              {
+                "unitId": null,
+                "valueString": "708",
+                "value": null,
+                "argumentCode": "Land_Power"
+              },
+              {
+                "unitId": null,
+                "valueString": "0920",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_1325": 0.0236,
+            "ECW_EC_gsec_2754": 0.570333333333,
+            "ECW_EC_gsec_301": 1.5104,
+            "ECW_EC_gsec_304": 0.24544,
+            "ECW_EC_gsec_328": 0.098333333333,
+            "ECW_EC_gsec_330": 0.236,
+            "ECW_EC_gsec_337": 1.219333333333,
+            "ECW_EC_gsec_703": 2.36E-06,
+            "ECW_EC_gsec_NOx": 1.888,
+            "ECW_EC_tons_1325": 0,
+            "ECW_EC_tons_2754": 0,
+            "ECW_EC_tons_301": 0,
+            "ECW_EC_tons_304": 0,
+            "ECW_EC_tons_328": 0,
+            "ECW_EC_tons_330": 0,
+            "ECW_EC_tons_337": 0,
+            "ECW_EC_tons_703": 0,
+            "ECW_EC_tons_NOx": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_04",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumptionKgH"
+              },
+              {
+                "unitId": null,
+                "valueString": "0.000000",
+                "value": null,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumptionKg"
+              },
+              {
+                "unitId": null,
+                "valueString": "Fuel Gas (Internal) - Топливный газ (Внутренний)",
+                "value": null,
+                "argumentCode": "Land_TypeFuelOrStream"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_301": 0,
+            "ECW_EC_gsec_304": 0,
+            "ECW_EC_gsec_330": 0,
+            "ECW_EC_gsec_337": 0,
+            "ECW_EC_gsec_415": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_05",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumptionSm3H"
+              },
+              {
+                "unitId": null,
+                "valueString": "0.000000",
+                "value": null,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumptionSm3"
+              },
+              {
+                "unitId": null,
+                "valueString": "LPG (HMB) - СУГ (МТБ)",
+                "value": null,
+                "argumentCode": "Land_TypeFuel"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_301": 0,
+            "ECW_EC_gsec_304": 0,
+            "ECW_EC_gsec_330": 0,
+            "ECW_EC_gsec_337": 0,
+            "ECW_EC_gsec_415": 0,
+            "ECW_EC_gsec_703": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_06",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Measure_SubstanceConsumptionKg"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Measure_SubstanceConsumptionKgH"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "TotalSulphurContent"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Vddg"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Vwdg"
+              }
+            ],
+            "periodKey": {
+              "value": 202609
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_301": 5.31018881119E-05,
+            "ECW_EC_gsec_304": 8.6290568182E-06,
+            "ECW_EC_gsec_330": 0.0222222222222222,
+            "ECW_EC_gsec_337": 2.42844000512E-05,
+            "ECW_EC_gsec_415": 6.4913820297E-06,
+            "ECW_EC_tons_301": 1.91013986E-07,
+            "ECW_EC_tons_304": 3.10397727E-08,
+            "ECW_EC_tons_330": 8E-05,
+            "ECW_EC_tons_337": 8.7353957E-08,
+            "ECW_EC_tons_415": 2.33502951E-08
+          },
+          "tolerance": 0.0000010000000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_07",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumption"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0900(002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_301": 0,
+            "ECW_EC_gsec_304": 0,
+            "ECW_EC_gsec_328": 0,
+            "ECW_EC_gsec_330": 0,
+            "ECW_EC_gsec_337": 0,
+            "ECW_EC_tons_301": 0,
+            "ECW_EC_tons_304": 0,
+            "ECW_EC_tons_328": 0,
+            "ECW_EC_tons_330": 0,
+            "ECW_EC_tons_337": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_08",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_GasConsumption"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0907 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_301": 0,
+            "ECW_EC_gsec_304": 0,
+            "ECW_EC_gsec_330": 0,
+            "ECW_EC_gsec_337": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_10",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E334"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E370"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E627"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1702"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1707"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1715"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1720"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1728"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C11_11_01",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_OperTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Winter"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_FuelSubstanceConsumptionOrPumpedVolume"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 365,
+                "argumentCode": "DaysInCalcYear"
+              },
+              {
+                "unitId": null,
+                "valueString": "0923",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_2735": 0,
+            "ECW_EC_gsec_2754": 0,
+            "ECW_EC_gsec_333": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_02",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E322"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1078"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": "0903",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_SubstanceConsumption__ECW_C11_11_02"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_1052_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_1078_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_2754_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_322_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_gsec_333_type1@LAND_AIR_SUBSTANCE:E1078": 0,
+            "ECW_EC_SumXiDivMi_0560@LAND_AIR_SUBSTANCE:E1078": 0.0326854943664427,
+            "ECW_EC_SumXiDivRi_0560@LAND_AIR_SUBSTANCE:E1078": 0.978792485549133,
+            "ECW_EC_tons_1078_type1@LAND_AIR_SUBSTANCE:E1078": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_03",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": "6800",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 744.0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E333": 4.72491E-07,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.002530696099,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E333": 6.17651E-07,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E2754": 0.003087636726
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_04",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1716"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6401",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6401",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6402",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6402",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V04",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V05",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V06",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V07",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V08",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V09",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V10",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V11",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V12",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V13",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V14",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V15",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V16",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V17",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V19",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_SumMethylEthylMercaptans"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_gsec_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07,
+            "ECW_EC_tons_XXX_type3@LAND_AIR_SUBSTANCE:E1716": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V20",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0415"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0416"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0602"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0616"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_MassFraction_0621"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountOil"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_Density20"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_HydrogenSulfide"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_ReidVapourPressure"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6400",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.659032193499,
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.659032193499,
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E333": 6.5903219E-05,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E415": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E416": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E602": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E616": 0.001024528549,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E621": 0.001024528549,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E333": 1.02453E-07
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_05",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E330"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0483",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0483",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E330": 0.000166666667,
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E333": 0.000166666667,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E330": 0.000833333333,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000833333333,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E330": 7.5E-06,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E333": 7.5E-06,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E330": 3.75E-05,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 3.75E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0483",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0483",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E330": 0.000166666667,
+            "ECW_EC_gsec_330@LAND_AIR_SUBSTANCE:E333": 0.000166666667,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E330": 0.000833333333,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000833333333,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E330": 7.5E-06,
+            "ECW_EC_tons_330@LAND_AIR_SUBSTANCE:E333": 7.5E-06,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E330": 3.75E-05,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 3.75E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0481",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0481",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000552777778,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.4875E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R04",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (001)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000498333333,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.2425E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R05",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0480",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0480",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0.000552777778,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.4875E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.5E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V04",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0482",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_tons_333@LAND_AIR_SUBSTANCE:E333": 2.5E-05
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_12_01",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6909",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2754": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2754": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_12_03",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 2.391E-08
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6481",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6481",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 2.391E-08
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": -1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": -1.913E-09
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6480",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 2.2139E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 1.913E-09
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_13",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1078"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2735"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": "6674",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.9,
+                "argumentCode": "Land_Measure_OperatingTime"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_2754@LAND_AIR_SUBSTANCE:E333": 5.4444444E-05,
+            "ECW_EC_gsec_2754@LAND_AIR_SUBSTANCE:E2754": 0.01939,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E333": 5.4444444E-05,
+            "ECW_EC_gsec_333@LAND_AIR_SUBSTANCE:E2754": 0.01939,
+            "ECW_EC_tons_2754_type2@LAND_AIR_SUBSTANCE:E333": 1.764E-07,
+            "ECW_EC_tons_2754_type2@LAND_AIR_SUBSTANCE:E2754": 6.28236E-05,
+            "ECW_EC_tons_333_type2@LAND_AIR_SUBSTANCE:E333": 1.764E-07,
+            "ECW_EC_tons_333_type2@LAND_AIR_SUBSTANCE:E2754": 6.28236E-05
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_14",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.000416666667,
+            "ECW_EC_tons_331": 1.875E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0,
+            "ECW_EC_tons_331": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0,
+            "ECW_EC_tons_331": 1.875E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V04",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6490",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_tons_331": 1.875E-05
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_15",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.01876875,
+            "ECW_EC_gsec_333": 4.34E-10,
+            "ECW_EC_tons_331": 0.02027025,
+            "ECW_EC_tons_333": 4.69E-10
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0,
+            "ECW_EC_gsec_333": 0,
+            "ECW_EC_tons_331": 0,
+            "ECW_EC_tons_333": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": -1,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.01876875,
+            "ECW_EC_gsec_333": 4.34E-10,
+            "ECW_EC_tons_331": -0.00162162,
+            "ECW_EC_tons_333": -3.8E-11
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 1,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.01876875,
+            "ECW_EC_gsec_333": 4.34E-10,
+            "ECW_EC_tons_331": 0.00162162,
+            "ECW_EC_tons_333": 3.8E-11
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V06",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.01876875,
+            "ECW_EC_gsec_333": 0,
+            "ECW_EC_tons_331": 0.02027025,
+            "ECW_EC_tons_333": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V07",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0.01876875,
+            "ECW_EC_tons_331": 0.02027025
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V10",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_NumberFilledSulfurBlocks"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_331": 0,
+            "ECW_EC_gsec_333": 4.34E-10,
+            "ECW_EC_tons_331": 0,
+            "ECW_EC_tons_333": 4.69E-10
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V11",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_AmountSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_DurationSulfurPlacement"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_333": 4.34E-10,
+            "ECW_EC_tons_333": 4.69E-10
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_16",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E331"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.011805555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6493",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6493",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type2@LAND_AIR_SUBSTANCE:E331": 0.495833333333,
+            "ECW_EC_tons_XXX_type2@LAND_AIR_SUBSTANCE:E331": 0.0118125
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": -1,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": -0.147569444444,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 1,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.147569444444,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V05",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.000375
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V07",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482(004)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482(004)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.007555555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.00024
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V08",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (004)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (004)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.007555555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.00024
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V09",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482(005)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482(005)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.002115555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 6.72E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V10",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (005)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6482 (005)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0.002115555556,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 6.72E-05
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V16",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_FlowRateSulfur"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTime"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6491",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX_type1@LAND_AIR_SUBSTANCE:E331": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_17",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E331"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              }
+            ],
+            "periodKey": {
+              "value": 202609
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX": 1.53272,
+            "ECW_EC_tons_XXX": 0.106496498
+          },
+          "tolerance": 0.0000010000000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_18",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E331"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.09372672
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (002)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.11130048,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.1202045184
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (003)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (003)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.048816,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.05272128
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": -1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": -0.0074981376
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "6492 (001)",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.086784,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.0074981376
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_19",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E330"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E331"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0485",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0485",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0485",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0485",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0486",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0486",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R04",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0487",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0487",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R05",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0488",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0488",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R06",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0489",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0489",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_R07",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 12.5,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0490",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0490",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E330": 0.1,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E331": 0.066666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.01,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E330": 0.108,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E331": 0.072,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0.0108
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V01",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 0
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V02",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": -1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000114166667,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": -9.864E-06
+          },
+          "tolerance": 0.0000000010000000
+        },
+        {
+          "code": "SYN_V03",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 1,
+                "argumentCode": "Land_Measure_OperatingTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              },
+              {
+                "unitId": null,
+                "valueString": "0484",
+                "value": null,
+                "argumentCode": "IDCodeNAEProject"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000114166667,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E333": 9.864E-06
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_20_01",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1281"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1327"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2734"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E3219"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 31.0,
+                "argumentCode": "Land_OperTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6830 (001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1281": 0.000126314094,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1327": 7.9732E-08,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2734": 3.3826E-08,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E3219": 1.2081E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1281": 0.00023765964,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1327": 1.5283E-07,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2734": 6.355E-08,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E3219": 2.542E-08
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_20_02",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1281"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1327"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2734"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E3219"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 13.0,
+                "argumentCode": "Land_OperTimeDays"
+              },
+              {
+                "unitId": null,
+                "valueString": "6830 (002)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1281": 0.846113333333,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1327": 0.088666666667,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2734": 0.082973333333,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E3219": 0.098933333333,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1281": 0.95035445752,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1327": 0.09959043744,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E2734": 0.09319561277,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E3219": 0.11112188256
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C12_01",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E334"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E370"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E627"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1001"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1023"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1040"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1051"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1129"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1408"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1702"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1707"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1715"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1720"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1728"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1860"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2735"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2750"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2853"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C12_02",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E301"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E304"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E330"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E337"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C12_03",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E334"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E370"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E415"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E416"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E602"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E627"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1702"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1707"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1715"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1720"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1728"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "code": "ECW_C12_04_01",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E616"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E621"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1001"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1023"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1040"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1051"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1052"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1129"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1408"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E1860"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2750"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2853"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 29.822,
+                "argumentCode": "Land_Measure_QuantityLiquid"
+              },
+              {
+                "unitId": null,
+                "valueString": "B4-120-TA-101",
+                "value": null,
+                "argumentCode": "Land_InvNumEqp"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1001": 5.99779E-07,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1051": 0.037943638239,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1052": 2.517025780193,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E1860": 0.162028095282,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1001": 2.203E-09,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1051": 0.000157354647,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1052": 0.011213432927,
+            "ECW_EC_tons_XXX@LAND_AIR_SUBSTANCE:E1860": 0.000811122689
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C12_04_02",
+      "substances": [
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E333"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2735"
+        },
+        {
+          "registry": "LAND_AIR_SUBSTANCE",
+          "entry": "E2754"
+        }
+      ],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.77,
+                "argumentCode": "Land_Kpmax"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 50.0,
+                "argumentCode": "Land_Vhmax"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 7,
+                "argumentCode": "CalculationMonth"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_QuantityLiquid"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.26,
+                "argumentCode": "Land_Gxp"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 365,
+                "argumentCode": "DaysInCalcYear"
+              },
+              {
+                "unitId": null,
+                "valueString": "Diesel - Дизель",
+                "value": null,
+                "argumentCode": "Land_TypeStoredMaterial"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E333": 0.000117382222,
+            "ECW_EC_gsec_XXX@LAND_AIR_SUBSTANCE:E2754": 0.04180484
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    },
+    {
+      "code": "ECW_C12_05",
+      "substances": [],
+      "tests": [
+        {
+          "code": "PARITY_1",
+          "input": {
+            "arguments": [
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_RunningHours"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 0.0,
+                "argumentCode": "Land_Measure_FuelConsumption"
+              },
+              {
+                "unitId": null,
+                "valueString": null,
+                "value": 2145.0,
+                "argumentCode": "Land_Power"
+              },
+              {
+                "unitId": null,
+                "valueString": "0046(001)",
+                "value": null,
+                "argumentCode": "Land_NAE"
+              }
+            ],
+            "periodKey": {
+              "value": 202601
+            },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": {
+            "ECW_EC_gsec_1325": 0,
+            "ECW_EC_gsec_2754": 0,
+            "ECW_EC_gsec_301": 0,
+            "ECW_EC_gsec_304": 0,
+            "ECW_EC_gsec_328": 0,
+            "ECW_EC_gsec_330": 0,
+            "ECW_EC_gsec_337": 0,
+            "ECW_EC_gsec_703": 0,
+            "ECW_EC_gsec_NOx": 6.435,
+            "ECW_EC_tons_1325": 0,
+            "ECW_EC_tons_2754": 0,
+            "ECW_EC_tons_301": 0,
+            "ECW_EC_tons_304": 0,
+            "ECW_EC_tons_328": 0,
+            "ECW_EC_tons_330": 0,
+            "ECW_EC_tons_337": 0,
+            "ECW_EC_tons_703": 0,
+            "ECW_EC_tons_NOx": 0
+          },
+          "tolerance": 0.0000000010000000
+        }
+      ]
+    }
+  ]
+}
