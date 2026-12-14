@@ -151,7 +151,10 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
             db.TableDefs.Add(stream);
             await db.SaveChangesAsync();
             db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));
-            db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
+            // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
+            var density = new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item);
+            density.SetExportName("Density20");
+            db.RowDefs.Add(density);
             await db.SaveChangesAsync();
             current.Publish(1, Now);
             await db.SaveChangesAsync();

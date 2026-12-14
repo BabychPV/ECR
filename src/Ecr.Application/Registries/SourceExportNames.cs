@@ -65,6 +65,32 @@ public static class SourceExportNames
         return result;
     }
 
+    /// <summary>Рядок-джерело з колонок <c>cfg.RowDef</c> (<c>ExportAliasesJson</c> — як його пише <c>RowDef.SetExportAliases</c>).</summary>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="exportName">Назва для розрахунків.</param>
+    /// <param name="aliasesJson">Запасні імена JSON; непридатний — як «немає» (розрахунок не падає через конфігурацію).</param>
+    public static SourceExportRow Row(string rowKey, string? exportName, string? aliasesJson)
+    {
+        IReadOnlyDictionary<string, int> aliases = NoAliases;
+        if (!string.IsNullOrWhiteSpace(aliasesJson))
+        {
+            try
+            {
+                aliases = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(aliasesJson) is { Count: > 0 } map
+                    ? new Dictionary<string, int>(map, StringComparer.Ordinal)
+                    : NoAliases;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                aliases = NoAliases;
+            }
+        }
+
+        return new SourceExportRow(rowKey, exportName, aliases);
+    }
+
+    private static readonly IReadOnlyDictionary<string, int> NoAliases = new Dictionary<string, int>(StringComparer.Ordinal);
+
     /// <summary>Усі імена, які таблиця може дати (для перевірки «показник існує»).</summary>
     /// <param name="rows">Рядки таблиці.</param>
     /// <returns>Імена без регістру.</returns>

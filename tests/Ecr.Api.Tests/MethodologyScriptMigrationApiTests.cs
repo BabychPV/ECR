@@ -440,7 +440,10 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
                 .ExecuteUpdateAsync(x => x.SetProperty(v => v.Status, TemplateVersionStatus.Draft)).ConfigureAwait(true);
             db.TableDefs.Add(stream);
             await db.SaveChangesAsync().ConfigureAwait(true);
-            db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
+            // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
+            var density = new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item);
+            density.SetExportName("Density20");
+            db.RowDefs.Add(density);
             await db.SaveChangesAsync().ConfigureAwait(true);
             await db.TemplateVersions.Where(v => v.Id == s.Document.TemplateVersionId)
                 .ExecuteUpdateAsync(x => x
