@@ -5,23 +5,33 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>Налаштування разового імпорту складу газу FLERT → ECR (<c>D-476</c> F2; D-NEW: імпорт, не щоденний синк).</summary>
 /// <param name="Enabled">Чи застосовувати знімок (рушій; задача імпорту завжди передає <c>true</c> — це явна дія людини).</param>
-/// <param name="DataSourceCode">Код джерела <c>ext.DataSource</c> (транспорт <c>Sql</c>) — з'єднання з FLERT.</param>
+/// <param name="DataSourceCode">
+/// Код джерела <c>ext.DataSource</c> (транспорт <c>Sql</c>) з <see cref="DataSourceCodeKey"/>; <c>null</c> — не налаштовано:
+/// задача нічого не читає (no-hardcode-sources AC-2).
+/// </param>
 /// <param name="MaxDeactivatePercent">Частка чинних кейсів (0–100 %), яку один прогін може вимкнути (<see cref="DeactivationLimit"/>).</param>
-/// <param name="CompositionQuery">Текст запиту знімка FLERT за замовчуванням (<see cref="CompositionQueryKey"/>); канал секретів його перекриває.</param>
+/// <param name="CompositionQuery">
+/// Текст запиту знімка з <see cref="CompositionQueryKey"/>; канал секретів його перекриває; <c>null</c> — лише канал секретів,
+/// а без нього — «не налаштовано» (адаптер відмовляє до звернення до джерела).
+/// </param>
 /// <remarks>
 /// ⚠ Ключі — ЛІТЕРАЛАМИ (сторож <c>ConfigurationKeysTests</c> шукає повний рядок ключа).
 /// <para>
 /// ⛔ D-NEW: ключа «увімкнено» і розкладу більше немає — FLERT читається один раз, кнопкою на сторінці «Склад газу», і лише
 /// в порожню базу. З'єднання — джерело <c>ext.DataSource</c> з кодом <see cref="DataSourceCodeKey"/>; запит — несекретний
-/// <see cref="CompositionQueryKey"/> з appsettings (еталон <see cref="DefaultCompositionQuery"/>), який перекриває канал секретів
+/// <see cref="CompositionQueryKey"/> з налаштувань майданчика, який перекриває канал секретів
 /// <c>Secrets:Sql:&lt;код&gt;:CompositionQuery</c>, якщо там щось задано.
+/// </para>
+/// <para>
+/// ⛔ no-hardcode-sources AC-2 (людина 14.12): ні коду джерела, ні тексту запиту замовника в коді немає — обидва лише з
+/// конфігурації. Не задано — імпорт не читає нічого й пише попередження (<c>notConfigured</c>).
 /// </para>
 /// </remarks>
 public sealed record FlertCompositionSyncOptions(
     bool Enabled,
-    string DataSourceCode,
+    string? DataSourceCode,
     int MaxDeactivatePercent = FlertCompositionSyncOptions.DefaultMaxDeactivatePercent,
-    string CompositionQuery = FlertCompositionSyncOptions.DefaultCompositionQuery)
+    string? CompositionQuery = null)
 {
     /// <summary>
     /// Ключ: текст запиту знімка складу газу. Не секрет (у ньому немає ні адреси, ні облікових даних) — тому в appsettings,
@@ -29,8 +39,6 @@ public sealed record FlertCompositionSyncOptions(
     /// </summary>
     public const string CompositionQueryKey = "Flert:Sync:CompositionQuery";
 
-    /// <summary>Дефолт запиту: процедура FLERT, на яку логіну FLERT видано лише <c>EXECUTE</c>.</summary>
-    public const string DefaultCompositionQuery = "EXEC dbo.usp_GetAllStreamDataFlattened;";
 
     /// <summary>
     /// Ключ: яку частку (0–100 %) ЧИННИХ кейсів дзеркала один прогін може вимкнути. Більше — знімок вважається
@@ -55,8 +63,6 @@ public sealed record FlertCompositionSyncOptions(
     /// <summary>Ключ: код джерела FLERT.</summary>
     public const string DataSourceCodeKey = "Flert:Sync:DataSourceCode";
 
-    /// <summary>Дефолт коду джерела.</summary>
-    public const string DefaultDataSourceCode = "FLERT";
 
     /// <summary>
     /// Стеля рядків знімка. На копії 11.11 їх 982; більше — знімок неповний, і синк його НЕ застосовує
@@ -64,7 +70,10 @@ public sealed record FlertCompositionSyncOptions(
     /// </summary>
     public const int MaxRows = 100_000;
 
-    /// <summary>Читає налаштування; порожнє значення — дефолт.</summary>
+    /// <summary>Чи задано код джерела — без нього задача не читає нічого.</summary>
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(DataSourceCode);
+
+    /// <summary>Читає налаштування; порожній код чи запит — <c>null</c> (не налаштовано), а не умовчання замовника.</summary>
     /// <param name="configuration">Конфігурація процесу.</param>
     public static FlertCompositionSyncOptions Read(IConfiguration configuration)
     {
@@ -74,7 +83,7 @@ public sealed record FlertCompositionSyncOptions(
             Enabled: true,
             DataSourceCode: configuration[DataSourceCodeKey] is { Length: > 0 } code && !string.IsNullOrWhiteSpace(code)
                 ? code.Trim()
-                : DefaultDataSourceCode,
+                : null,
             MaxDeactivatePercent: int.TryParse(
                 configuration[MaxDeactivatePercentKey],
                 System.Globalization.NumberStyles.Integer,
@@ -84,6 +93,6 @@ public sealed record FlertCompositionSyncOptions(
                 : DefaultMaxDeactivatePercent,
             CompositionQuery: configuration[CompositionQueryKey] is { Length: > 0 } query && !string.IsNullOrWhiteSpace(query)
                 ? query.Trim()
-                : DefaultCompositionQuery);
+                : null);
     }
 }

@@ -534,10 +534,14 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
 
         public string? LastFallbackQuery { get; private set; }
 
+        /// <summary>Скільки разів задача зверталася до джерела.</summary>
+        public int Reads { get; private set; }
+
         public Task<ExternalTable> ReadTableAsync(
             int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
         {
             Assert.Equal(FlertCompositionSchema.QueryKey, queryKey);
+            Reads++;
             LastFallbackQuery = fallbackQuery;
             return Failure is null ? Task.FromResult(Table) : Task.FromException<ExternalTable>(Failure);
         }

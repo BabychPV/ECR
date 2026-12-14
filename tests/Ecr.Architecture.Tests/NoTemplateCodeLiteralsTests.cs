@@ -48,7 +48,7 @@ public sealed partial class NoTemplateCodeLiteralsTests
     /// скорочується»). Кожне зменшення baseline вимагає зменшити сталу в тому ж коміті — тож «прибрав одне, додав інше пізніше»
     /// червоне: новий рядок піднімає суму над зафіксованою сталою. Підняти сталу — видима в рев'ю зміна рішення.
     /// </summary>
-    private const int MaxBaselineTotal = 88;
+    private const int MaxBaselineTotal = 83;
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
