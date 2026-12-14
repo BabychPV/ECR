@@ -186,6 +186,32 @@ public sealed class GetJobStatusHandlerTests
     }
 
     /// <summary>
+    /// fx-live-1214-texts AC-2: помилка проваленої задачі, записана конвертом із ключем каталогу, читається мовою користувача
+    /// (раніше — готове українське речення на будь-якому інтерфейсі).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task Помилка_задачі_конвертом_резолвиться_мовою_читача()
+    {
+        const string FailedJobId = "job-failed";
+        _catalog.Add("en", "err.ECR-CALC-0422.calcSubjectNoResults", "Calculation {code} for {periodKey}: none of the {sourceRows} rows produced a result.");
+        var envelope = new JobProgressMessageEnvelope(
+            "err.ECR-CALC-0422.calcSubjectNoResults",
+            new Dictionary<string, string> { ["code"] = "FLERT", ["periodKey"] = "202612", ["sourceRows"] = "360" });
+        _jobs.GetStatusAsync(FailedJobId, Arg.Any<CancellationToken>())
+            .Returns(new JobStatus(FailedJobId, "Failed", 0, null, JobProgressMessageCodec.Encode(envelope), ErrorCode: "ECR-CALC-0422"));
+        _user.UserId.Returns(Author);
+        _user.Language.Returns("en");
+        _access.BuildProfileAsync(Author, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Author }.Build());
+        _jobs.GetCreatedByUserIdAsync(FailedJobId, Arg.Any<CancellationToken>()).Returns(Author);
+
+        var status = await Handler().HandleAsync(FailedJobId, CancellationToken.None);
+
+        Assert.Equal("Calculation FLERT for 202612: none of the 360 rows produced a result.", status!.Error);
+    }
+
+    /// <summary>
     /// Q-326: старий прямий запис (готовий український текст, ДО цієї
     /// картки) не є JSON-конвертом — лишається читабельним як є, а не
     /// перетворюється на ключ каталогу чи порожнечу.

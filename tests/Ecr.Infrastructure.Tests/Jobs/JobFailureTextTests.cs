@@ -81,6 +81,22 @@ public sealed class JobFailureTextTests
             JobRetryPolicy.FailureText(new NotFoundException("ECR-PRD-0404", "немає"), Correlation));
     }
 
+    /// <summary>fx-live-1214-texts AC-2: виняток із <c>messageKey</c> іде в журнал задачі конвертом ключа каталогу, а не українським реченням.</summary>
+    [Fact]
+    public void Виняток_із_ключем_каталогу_пишеться_конвертом_без_українського_тексту()
+    {
+        var error = new BusinessRuleException(
+            ErrorCodes.MethodologyInvalid,
+            "Розрахунок X за 202612: жоден із 360 рядків не дав результату.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.calcSubjectNoResults", ["code"] = "X", ["sourceRows"] = "360" });
+
+        var text = JobRetryPolicy.FailureText(error, Correlation);
+
+        Assert.Contains("\"k\":\"err.ECR-CALC-0422.calcSubjectNoResults\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"sourceRows\":\"360\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("жоден", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Сторож_стека_виразу_називає_свій_код()
     {
