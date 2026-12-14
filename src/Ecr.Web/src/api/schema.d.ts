@@ -53093,6 +53093,10 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            exportName?: null | string;
             /** Format: int32 */
             id: number;
             isReadOnly: boolean;
@@ -53937,6 +53941,19 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            /**
+             * @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). `null` — не чіпати;
+             *     `{}` — прибрати.
+             */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /**
+             * @description ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+             *     (`DOCVALUE`); `""` — рядок не експортується; ключ рядка — назва за замовчуванням. `null`/відсутній — НЕ
+             *     чіпати наявну.
+             */
+            exportName?: null | string;
             /** @description Заборона ручного вводу. */
             isReadOnly: boolean;
             /** @description Підпис рядка мовами каталогу. */
@@ -57785,6 +57802,12 @@ export interface components {
              *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
              */
             allowManualOverride?: boolean;
+            /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /** @description ✎ no-hardcode-templates: «назва для розрахунків» (`null` — ключ рядка, `""` — не експортується). */
+            exportName?: null | string;
             formulaDialect: null | components["schemas"]["ExpressionDialect"];
             /**
              * @description Текст наявної формули рядка, якщо вона є; `null` — формули ще
