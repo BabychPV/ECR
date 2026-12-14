@@ -38,8 +38,6 @@ src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|FLERT
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncOptions.cs|FLERT
 src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs|FLERT
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00
 src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs|HSE400

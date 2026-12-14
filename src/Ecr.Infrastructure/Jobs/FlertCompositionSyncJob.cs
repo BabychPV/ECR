@@ -12,6 +12,8 @@ using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -38,14 +40,17 @@ namespace Ecr.Infrastructure.Jobs;
 /// «лише в порожню базу» — правило задачі (<see cref="ExecuteAsync"/>), тож тести рушія кличуть його напряму.
 /// ⚠ Одночасний другий прогін — <see cref="JobDeferredException"/> за applock-ом.
 /// </remarks>
-public sealed class FlertCompositionSyncJob(
+public sealed partial class FlertCompositionSyncJob(
     EcrDbContext db,
     IEnumerable<IExternalTableSource> sources,
     IntegrationActor actor,
     IClock clock,
     IServiceScopeFactory scopes,
-    IConfiguration configuration) : IFlertCompositionSyncJob
+    IConfiguration configuration,
+    ILogger<FlertCompositionSyncJob>? logger = null) : IFlertCompositionSyncJob
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     /// <summary>Код задачі в журналі обслуговування (<c>itg.MaintenanceRun</c>).</summary>
     public static string Code => "flert-composition-sync";
 
@@ -101,6 +106,20 @@ public sealed class FlertCompositionSyncJob(
         }
     }
 
+    /// <summary>Причина відмови: імпорт не налаштовано — немає коду джерела чи запиту (no-hardcode-sources AC-2).</summary>
+    public const string NotConfiguredReason = "notConfigured";
+
+    private FlertSyncOutcome NotConfigured(string missingKey)
+    {
+        LogNotConfigured(_logger, missingKey);
+        return FlertSyncOutcome.Refused(Degraded, NotConfiguredReason, 0, []);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Імпорт складу газу не налаштовано: задайте {SettingKey} у налаштуваннях майданчика — джерело не читалось.")]
+    private static partial void LogNotConfigured(ILogger logger, string settingKey);
+
     /// <summary>Причина відмови: у ECR уже є потоки складу газу (D-NEW: імпорт лише в порожню базу).</summary>
     public const string AlreadyImportedReason = "alreadyImported";
 
@@ -137,6 +156,12 @@ public sealed class FlertCompositionSyncJob(
             return FlertSyncOutcome.Disabled();
         }
 
+        // ⛔ no-hardcode-sources AC-2: без коду джерела в конфігурації — нічого не читаємо й не вигадуємо імен замовника.
+        if (!options.IsConfigured)
+        {
+            return NotConfigured(FlertCompositionSyncOptions.DataSourceCodeKey);
+        }
+
         using var author = await actor.EnterAsync(ct).ConfigureAwait(false);
 
         var dataSource = await db.DataSources
@@ -144,9 +169,9 @@ public sealed class FlertCompositionSyncJob(
                              .FirstOrDefaultAsync(s => s.Code == options.DataSourceCode && s.IsActive, ct)
                              .ConfigureAwait(false)
                          ?? throw Unavailable(
-                             $"Джерела FLERT «{options.DataSourceCode}» ({FlertCompositionSyncOptions.DataSourceCodeKey}) немає або воно вимкнене.",
+                             $"Джерела складу газу «{options.DataSourceCode}» ({FlertCompositionSyncOptions.DataSourceCodeKey}) немає або воно вимкнене.",
                              "err.ECR-INT-0503.sourceMissing",
-                             ("dataSourceId", options.DataSourceCode));
+                             ("dataSourceId", options.DataSourceCode!));
 
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
                       ?? throw Unavailable(
@@ -154,11 +179,20 @@ public sealed class FlertCompositionSyncJob(
                           "err.ECR-INT-0503.transportNotRegistered",
                           ("transport", dataSource.Transport.ToString()));
 
-        // ⛔ Читання ДО будь-якого запису: недоступний FLERT кидає тут, копія незмінна.
-        var table = await adapter
-            .ReadTableAsync(
-                dataSource.Id, FlertCompositionSchema.QueryKey, options.CompositionQuery, FlertCompositionSyncOptions.MaxRows, ct)
-            .ConfigureAwait(false);
+        // ⛔ Читання ДО будь-якого запису: недоступний FLERT кидає тут, копія незмінна. Запиту немає ні в налаштуваннях, ні в
+        // каналі секретів — адаптер відмовляє ДО звернення до джерела: попередження, не збій (no-hardcode-sources AC-2).
+        ExternalTable table;
+        try
+        {
+            table = await adapter
+                .ReadTableAsync(
+                    dataSource.Id, FlertCompositionSchema.QueryKey, options.CompositionQuery, FlertCompositionSyncOptions.MaxRows, ct)
+                .ConfigureAwait(false);
+        }
+        catch (SourceNotConfiguredException)
+        {
+            return NotConfigured(FlertCompositionSyncOptions.CompositionQueryKey);
+        }
 
         if (table.Truncated)
         {
@@ -239,7 +273,7 @@ public sealed class FlertCompositionSyncJob(
 
         var detail = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"Знімок FLERT вимкнув би {missing} з {active.Count} чинних кейсів, дозволено {limit} ({FlertCompositionSyncOptions.MaxDeactivatePercentKey} = {options.MaxDeactivatePercent} %, не менше {FlertCompositionSyncOptions.DeactivateFloor}): знімок не застосовано, копія незмінна.");
+            $"Знімок складу газу вимкнув би {missing} з {active.Count} чинних кейсів, дозволено {limit} ({FlertCompositionSyncOptions.MaxDeactivatePercentKey} = {options.MaxDeactivatePercent} %, не менше {FlertCompositionSyncOptions.DeactivateFloor}): знімок не застосовано, копія незмінна.");
         return FlertSyncOutcome.Refused(Degraded, "deactivationLimit", mirror.SourceRows,
             [.. mirror.Issues, new FlertMappingIssue(FlertIssueSeverity.Error, "deactivationLimit", codes.Case, detail)]);
     }
@@ -431,7 +465,7 @@ public sealed class FlertCompositionSyncJob(
         if (result.Errors.Count > 0)
         {
             throw new InvalidOperationException(
-                $"Синк FLERT: увімкнення/вимкнення записів довідника {registryDefId} відхилено ({result.Errors[0].MessageKey}).");
+                $"Синк складу газу: увімкнення/вимкнення записів довідника {registryDefId} відхилено ({result.Errors[0].MessageKey}).");
         }
 
         return (updates.Count(u => u.IsActive == false), updates.Count(u => u.IsActive == true));
@@ -510,7 +544,7 @@ public sealed class FlertCompositionSyncJob(
         }
 
         return await SqlDistributedLock.TryAcquireAsync(connectionString, LockResource, ct).ConfigureAwait(false)
-               ?? throw new JobDeferredException(TimeSpan.FromSeconds(60), "Синк FLERT уже виконується; відкладено на 60 с.", LockResource);
+               ?? throw new JobDeferredException(TimeSpan.FromSeconds(60), "Синк складу газу уже виконується; відкладено на 60 с.", LockResource);
     }
 
     private static BusinessRuleException Unavailable(string message, string messageKey, (string Key, string Value) param)
