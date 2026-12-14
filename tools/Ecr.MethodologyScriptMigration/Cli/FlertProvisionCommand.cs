@@ -380,9 +380,23 @@ public static class FlertProvisionCommand
             return null;
         }
 
-        db.CalcSubjects.Add(new CalcSubject(
-            code, subject.Name, sourceId, FlertMethodologies.QueryFor(subject, legacyDb), subject.Key, subject.Date, methodology.Id, subject.Grain, project));
+        var created = new CalcSubject(
+            code, subject.Name, sourceId, FlertMethodologies.QueryFor(subject, legacyDb), subject.Key, subject.Date, methodology.Id, subject.Grain, project);
+        db.CalcSubjects.Add(created);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // ✎ project-window (етап 4, §7.7): запуск бере проєкт документів із запису на РІК (calc.CalcSubjectSourceProject), а не
+        // зі старої колонки — запис на рік проєкту пишеться разом із нею (те саме правило року, що в міграції PW02StreamWindow).
+        if (project is { } sourceProject)
+        {
+            var year = await db.Projects.AsNoTracking()
+                .Where(x => x.Id == sourceProject)
+                .Select(x => x.Year ?? (short)x.PeriodStart.Year)
+                .SingleAsync(ct).ConfigureAwait(false);
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(created.Id, year, sourceProject));
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
         report.Subjects++;
         report.Lines.Add(string.Create(
             CultureInfo.InvariantCulture,

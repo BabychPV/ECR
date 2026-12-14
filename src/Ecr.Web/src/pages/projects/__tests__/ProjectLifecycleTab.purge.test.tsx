@@ -31,6 +31,11 @@ interface Preview {
   readonly incomplete?: { deleted: number; total: number } | null;
   /** ✎ b29 AC-5: POST /purge відмовляє 409 (збій посередині). */
   readonly purgeFails?: boolean;
+  /** ✎ project-window (§7.8): дані потоків розрахунку за місяці проєкту. */
+  readonly streamData?: {
+    sourceRows: number; runs: number; results: number; issues: number; periods: number; sourceProjectYears: number;
+    approvedPeriods: number;
+  } | null;
 }
 
 function respond(
@@ -93,6 +98,8 @@ function respond(
           warnings: preview.warnings ?? [],
           blocker: preview.blocker,
           incomplete: preview.incomplete ?? null,
+          calcSubjectStreams: preview.streamData == null ? [] : ['STREAM_A', 'STREAM_B'],
+          calcSubjectStreamData: preview.streamData ?? null,
         });
       }
       if (url.includes('/documents/summary')) {
@@ -343,6 +350,55 @@ describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => 
 
       await waitFor(() => expect(state.listReads()).toBeGreaterThan(before));
       expect(screen.queryByRole('dialog')).not.toBeNull();
+    },
+    Slow,
+  );
+
+  /**
+   * ✎ project-window (§7.8; рішення 14.12): кількості даних потоків за місяці проєкту видно до підтвердження; погоджені
+   * місяці потоку НЕ блокують видалення — лише окремий рядок із числом. Без даних потоків (null або самі нулі) блоку немає.
+   * Мутації: прибрати `streamTotal > 0` — червоніє «самі нулі»; прибрати умову `approvedPeriods > 0` — червоніє «без погоджених».
+   */
+  it(
+    'дані потоків розрахунку: кількості й погоджені місяці видно, видалення доступне; без даних блоку немає',
+    async () => {
+      respond(Admin, {
+        blocker: null, dependants: [],
+        streamData: { sourceRows: 310, runs: 12, results: 96, issues: 4, periods: 11, sourceProjectYears: 1, approvedPeriods: 3 },
+      });
+      show();
+      const dialog = await openDialog();
+
+      await waitFor(() => expect(dialog.querySelector('[data-purge-stream-data]')).not.toBeNull());
+      expect(dialog.querySelector('[data-purge-streams]')?.textContent).toContain('streams=STREAM_A, STREAM_B');
+      const counts = dialog.querySelector('[data-purge-stream-data]')?.textContent ?? '';
+      for (const part of ['rows=310', 'runs=12', 'results=96', 'issues=4', 'periods=11', 'years=1']) {
+        expect(counts).toContain(part);
+      }
+      expect(dialog.querySelector('[data-purge-stream-approved]')?.textContent).toContain('count=3');
+
+      // Погоджені місяці потоку не блокують: точний код і причина — кнопка доступна.
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.typeCode/ }), 'HSE401_2026');
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.reason/ }), 'причина');
+      expect(within(dialog).getByRole('button', { name: '⟦projects.purge.confirm⟧' }).hasAttribute('disabled')).toBe(false);
+    },
+    Slow,
+  );
+
+  it.each([
+    ['без погоджених — рядка про погоджені немає', { sourceRows: 5, runs: 1, results: 2, issues: 0, periods: 1, sourceProjectYears: 0, approvedPeriods: 0 }, true],
+    ['самі нулі — блоку немає', { sourceRows: 0, runs: 0, results: 0, issues: 0, periods: 0, sourceProjectYears: 0, approvedPeriods: 0 }, false],
+    ['null — блоку немає', null, false],
+  ] as const)(
+    'дані потоків розрахунку: %s',
+    async (_name, streamData, shown) => {
+      respond(Admin, { blocker: null, dependants: [], streamData });
+      show();
+      const dialog = await openDialog();
+
+      await waitFor(() => expect(dialog.querySelector('[data-purge-counts]')).not.toBeNull());
+      expect(dialog.querySelector('[data-purge-stream-data]') !== null).toBe(shown);
+      expect(dialog.querySelector('[data-purge-stream-approved]')).toBeNull();
     },
     Slow,
   );

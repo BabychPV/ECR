@@ -84,22 +84,90 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         }
 
         var (positional, values) = Positional(RequireSelectOnly(text), parameters);
-        return await WithConnectionAsync(
-                source,
-                async connection =>
-                {
-                    using var command = NewCommand(connection, eventQueryTimeoutSeconds);
-                    command.CommandText = positional;
-                    for (var i = 0; i < values.Count; i++)
+        try
+        {
+            return await WithConnectionAsync(
+                    source,
+                    async connection =>
                     {
-                        command.Parameters.Add(Parameter(i, values[i]));
-                    }
+                        using var command = NewCommand(connection, eventQueryTimeoutSeconds);
+                        command.CommandText = positional;
+                        for (var i = 0; i < values.Count; i++)
+                        {
+                            command.Parameters.Add(Parameter(i, values[i]));
+                        }
 
-                    using var reader = await ExecuteNamedAsync(command, source.Code, null, ct).ConfigureAwait(false);
-                    return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
-                },
-                ct)
-            .ConfigureAwait(false);
+                        // ✎ integ-pi-sync-live-load (live b67: покинутий запит жив на AF після тайм-ауту ECR): базовий
+                        // ExecuteReaderAsync скасовує команду лише під час виконання, а ReadAsync драйвера ODBC синхронний і токена
+                        // не чує — скасування має зупиняти команду (SQLCancel) і поки читаються рядки.
+                        using var cancel = ct.Register(static c => CancelQuietly((OdbcCommand)c!), command);
+                        using var reader = await ExecuteNamedAsync(command, source.Code, null, ct, IsTransientTableFailure).ConfigureAwait(false);
+                        return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
+                    },
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (OdbcException error) when (!ct.IsCancellationRequested && IsQueryTimeoutOf(ErrorsOf(error)))
+        {
+            // ✎ integ-pi-sync-live-load (огляд #1149 LOW): тайм-аут команди — той самий «шматок не прочитано вчасно», що й тайм-аут
+            // синку: без повтору адаптером і без повтору фонової задачі (повтор поверх недочитаного запиту AF лише множить запити).
+            throw new SourceReadTimeoutException(
+                SourceUnavailable,
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"Запит {queryKey} джерела {source.Code} не вклався в тайм-аут команди {eventQueryTimeoutSeconds} с."),
+                new Dictionary<string, object?> { ["dataSource"] = source.Code });
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: SQLSTATE тайм-ауту запиту (<c>HYT00</c>) чи з'єднання (<c>HYT01</c>) — читання таблиці не
+    /// повторюється, а стає <see cref="SourceReadTimeoutException"/>. Публічний для тестів (OdbcException ззовні збірки не
+    /// сконструюєш).
+    /// </summary>
+    /// <param name="states">SQLSTATE усіх помилок драйвера.</param>
+    public static bool IsQueryTimeout(IReadOnlyList<string> states)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+        return states.Any(s => string.Equals(s, "HYT00", StringComparison.OrdinalIgnoreCase) || string.Equals(s, "HYT01", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-timeout: тайм-аут запиту за помилками драйвера — <see cref="IsQueryTimeout"/> за SQLSTATE або текст
+    /// тайм-ауту PI SQL Client. Live b65/b67 (12–13.12): драйвер віддає тайм-аут команди станом <c>42000</c> з текстом
+    /// <c>Command timeout has expired.</c> чи <c>The operation has timed out.</c>, а не <c>HYT00</c>; інша <c>42000</c>
+    /// (синтаксис, відсутній об'єкт) — не тайм-аут. Публічний для тестів (OdbcException ззовні збірки не сконструюєш).
+    /// </summary>
+    /// <param name="errors">SQLSTATE і текст кожної помилки драйвера.</param>
+    public static bool IsQueryTimeoutOf(IReadOnlyList<(string State, string Message)> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        return IsQueryTimeout([.. errors.Select(e => e.State)])
+               || errors.Any(e => e.Message is { } text && TimeoutTexts.Any(t => text.Contains(t, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Тексти тайм-ауту команди PI SQL Client (стан 42000).</summary>
+    private static readonly string[] TimeoutTexts = ["timeout has expired", "operation has timed out"];
+
+    /// <summary>SQLSTATE і текст усіх помилок драйвера.</summary>
+    private static IReadOnlyList<(string State, string Message)> ErrorsOf(OdbcException error)
+        => [.. error.Errors.Cast<OdbcError>().Select(e => (e.SQLState ?? string.Empty, e.Message ?? string.Empty))];
+
+    /// <summary>Транзитивна відмова читання таблиці: як <see cref="IsTransientOdbcFailure"/>, але тайм-аут — ні.</summary>
+    private static bool IsTransientTableFailure(Exception ex)
+        => IsTransientOdbcFailure(ex) && !(ex is OdbcException odbc && IsQueryTimeoutOf(ErrorsOf(odbc)));
+
+    /// <summary>SQLCancel команди; відмова скасування (команда вже завершилась, з'єднання закрито) не важлива.</summary>
+    private static void CancelQuietly(OdbcCommand command)
+    {
+        try
+        {
+            command.Cancel();
+        }
+        catch (Exception ex) when (ex is OdbcException or InvalidOperationException or ObjectDisposedException)
+        {
+            // Скасовувати вже нічого.
+        }
     }
 
     /// <inheritdoc />

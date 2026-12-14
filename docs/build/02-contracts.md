@@ -2781,6 +2781,15 @@ Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився 
 видалені без повернення, і кількість скасованих задач; `warnings` (`hse400Tools` для HSE400_GOLD) не блокують. `aud.*` не
 чіпається.
 
+✎ project-window (етап 4, §7.8; рішення 16-B). Разом із проєктом видаляються дані НЕдовідкових потоків розрахунку за
+місяці цього проєкту (перший день місяця — у датах проєкту й не в датах іншого проєкту того самого потоку, як
+`StreamOwner`): `calc.CalcSubjectSourceRow`, запуски потоку з результатами, `calc.CalcSubjectIssue`,
+`calc.CalcSubjectPeriod`; а також записи `calc.CalcSubjectSourceProject` на проєкт (стара колонка
+`calc.CalcSubject.SourceProjectId`, що на нього вказувала, знімається). Довідкові потоки, місяці інших проєктів і `arc.*`
+не чіпаються. Кількості — у `deletion-preview` і в журналі: `calcSubjectStreamData { sourceRows, runs, results, issues,
+periods, sourceProjectYears, approvedPeriods }` (`null` — не рахувалось); `approvedPeriods` — скільки з `periods` погоджені:
+не блокують (рішення 14.12), діалог видалення показує кількості й окремий рядок про погоджені місяці потоків.
+
 ```csharp
 public interface IProjectPurgeStore
 {
@@ -5011,6 +5020,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft`, `column` (✎ D-600: колонки немає в наборі) |
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
+| `ECR-CALC-4091` | 409 | project-window (етап 4, §7.7): запуск розрахунку (суб'єкта, потоку) за період неможливий через проєкт-джерело документів року періоду (`calc.CalcSubjectSourceProject`): методології читають документи (`DOCVALUE`), а запису на рік немає (`sourceProjectMissing`), або проєкт року в архіві чи архівується (`sourceProjectArchived`). Прогін стає `Failed` (текст — у стані періоду й журналі задачі), чинні результати періоду лишаються; деталі `code`, `periodKey`, `year`, для архіву — `projectCode`. Константа — `ErrorCodes.CalcSubjectSourceProject` |
 
 ### 7.1 Суфікси `messageKey` (`err.<код>.<суфікс>`) нових випадків
 
@@ -5136,6 +5146,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.documentLimitInvalid` | 422 | P-1129-ACCESS (AC-7): ліміт поза 1..10000 |
 | `err.ECR-PRJ-4091.accessModeBusy` | 409 | див. `ECR-PRJ-4091` |
 | `err.ECR-REQ-0422.discussionSheetRequired` | 422 | P-1129-ACCESS (AC-2): чат таблиці, чий код є в кількох аркушах, без `sheetCode` |
+| `err.ECR-CALC-4091.sourceProjectMissing` | 409 | див. `ECR-CALC-4091`: на рік періоду запису проєкту-джерела немає; деталі `code`, `periodKey`, `year` |
+| `err.ECR-CALC-4091.sourceProjectArchived` | 409 | див. `ECR-CALC-4091`: проєкт-джерело року в архіві; деталі `code`, `periodKey`, `year`, `projectCode` |
 
 ---
 

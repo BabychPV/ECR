@@ -60,6 +60,12 @@ public sealed class RunCalcSubjectHandler(
     /// <summary>✎ fx-calc-subject-followups AC-3: актуальним уже є новіший прогін — результати старішого не записано.</summary>
     public const string NewerRunKey = "err.ECR-CALC-0409.calcSubjectNewerRun";
 
+    /// <summary>✎ project-window (§7.7): на рік періоду не задано проєкт-джерело документів.</summary>
+    public const string SourceProjectMissingKey = "err.ECR-CALC-4091.sourceProjectMissing";
+
+    /// <summary>✎ project-window (§7.7): проєкт-джерело документів року в архіві.</summary>
+    public const string SourceProjectArchivedKey = "err.ECR-CALC-4091.sourceProjectArchived";
+
     /// <summary>Ключ: рядків джерела більше за стелю.</summary>
     public const string SourceTruncatedKey = "err.ECR-CALC-0422.calcSubjectSourceTruncated";
 
@@ -99,6 +105,9 @@ public sealed class RunCalcSubjectHandler(
         IReadOnlyList<CalcSubjectRejection> rejections = [];
         try
         {
+            // ✎ project-window (§7.7): проєкт документів-джерел — за роком періоду; немає запису чи проєкт в архіві —
+            // відмова з поясненням (прогін Failed, чинні числа періоду лишаються), а не мовчазні порожні входи.
+            var sourceProjectId = await SourceProjectAsync(subject, periodKey, ct).ConfigureAwait(false);
             IReadOnlyList<CalcSubjectRow> rows;
             CalcSubjectEvaluation evaluation;
             if (subject.SourceEntityId is null)
@@ -106,12 +115,12 @@ public sealed class RunCalcSubjectHandler(
                 var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
                 rows = RowsOf(subject, table, periodKey);
                 evaluation = await evaluator
-                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId!.Value, periodKey, bounds, subject.SourceProjectId, rows), ct)
+                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId!.Value, periodKey, bounds, sourceProjectId, rows), ct)
                     .ConfigureAwait(false);
             }
             else
             {
-                (rows, evaluation) = await EvaluateStreamAsync(subject, periodKey, bounds, ct).ConfigureAwait(false);
+                (rows, evaluation) = await EvaluateStreamAsync(subject, periodKey, bounds, sourceProjectId, ct).ConfigureAwait(false);
             }
 
             var resultRows = evaluation.Outputs.Sum(o => o.Values.Count);
@@ -174,7 +183,7 @@ public sealed class RunCalcSubjectHandler(
     /// рушія. Рядок без методології — відхилений з причиною, як рядок, відхилений скриптом.
     /// </summary>
     private async Task<(IReadOnlyList<CalcSubjectRow> Rows, CalcSubjectEvaluation Evaluation)> EvaluateStreamAsync(
-        CalcSubjectInfo subject, int periodKey, PeriodBounds bounds, CancellationToken ct)
+        CalcSubjectInfo subject, int periodKey, PeriodBounds bounds, int? sourceProjectId, CancellationToken ct)
     {
         var stored = await streamRows.ReadRowsAsync(subject.Id, periodKey, ct).ConfigureAwait(false);
         var rules = await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false);
@@ -208,7 +217,7 @@ public sealed class RunCalcSubjectHandler(
         {
             var groupRows = indexes.Select(i => rows[i]).ToList();
             var evaluation = await evaluator
-                .EvaluateAsync(new CalcSubjectEvaluationRequest(methodologyId, periodKey, bounds, subject.SourceProjectId, groupRows), ct)
+                .EvaluateAsync(new CalcSubjectEvaluationRequest(methodologyId, periodKey, bounds, sourceProjectId, groupRows), ct)
                 .ConfigureAwait(false);
             outputs.AddRange(evaluation.Outputs);
             withoutVersion += evaluation.RowsWithoutVersion;
@@ -275,6 +284,46 @@ public sealed class RunCalcSubjectHandler(
                 ["messageKey"] = NotFoundKey,
                 ["calcSubjectId"] = subjectId.ToString(CultureInfo.InvariantCulture),
             });
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.7; рішення 15-A): проєкт документів-джерел суб'єкта на рік періоду
+    /// (<c>calc.CalcSubjectSourceProject</c>); <c>null</c> — методології документів не читають.
+    /// </summary>
+    /// <exception cref="BusinessRuleException"><c>ECR-CALC-4091</c>: запису на рік немає або проєкт року в архіві.</exception>
+    private async Task<int?> SourceProjectAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
+    {
+        var year = periodKey / 100;
+        var choice = await store.SourceProjectAsync(subject.Id, year, ct).ConfigureAwait(false);
+        return choice.State switch
+        {
+            CalcSubjectSourceState.Missing => throw SourceProject(
+                SourceProjectMissingKey,
+                $"Розрахунок {subject.Code} за {periodKey}: на {year} рік не задано проєкт-джерело документів — запуск неможливий.",
+                subject.Code, periodKey, null),
+            CalcSubjectSourceState.Archived => throw SourceProject(
+                SourceProjectArchivedKey,
+                $"Розрахунок {subject.Code} за {periodKey}: проєкт-джерело документів {choice.ProjectCode} на {year} рік в архіві — запуск неможливий.",
+                subject.Code, periodKey, choice.ProjectCode),
+            _ => choice.ProjectId,
+        };
+    }
+
+    private static BusinessRuleException SourceProject(string key, string message, string subjectCode, int periodKey, string? projectCode)
+    {
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = key,
+            ["code"] = subjectCode,
+            ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            ["year"] = (periodKey / 100).ToString(CultureInfo.InvariantCulture),
+        };
+        if (projectCode is not null)
+        {
+            details["projectCode"] = projectCode;
+        }
+
+        return new BusinessRuleException(ErrorCodes.CalcSubjectSourceProject, message, details);
+    }
 
     private async Task EnsureOpenAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
     {

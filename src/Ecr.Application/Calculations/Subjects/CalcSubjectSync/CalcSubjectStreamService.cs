@@ -155,7 +155,9 @@ public sealed class CalcSubjectStreamService(
         var config = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
         var links = await admin.ProjectsAsync(id, ct).ConfigureAwait(false);
         var state = await syncStore.FindSyncStateAsync(id, ct).ConfigureAwait(false);
-        var range = SyncRange.Union(links);
+        // ✎ project-window (етап 4c): той самий діапазон, що читає синк, — без архівних проєктів під новими правилами
+        // (інакше підпис стану ніколи не збігався б із чинним, і стан показував би «діапазон змінився»).
+        var range = SyncRange.Union(StreamFreeze.Readable(links));
 
         // ✎ integ-pi-sync-own-query: той самий підпис, що пише синк (SyncSignature: діапазон + мітка UTC транспорту + відбиток
         // конфігурації). Раніше тут збирався лише діапазон — для транспорту з міткою UTC «змінився» було істиною завжди.
