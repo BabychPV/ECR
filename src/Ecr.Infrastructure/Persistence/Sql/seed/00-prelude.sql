@@ -550,6 +550,62 @@ WHERE u.SymbolL10n = N'{"en":"' + u.Code + N'"}' AND u.NameL10n = N'{"en":"' + u
 GO
 -- LAND:units ── кінець секції ──────────────────────────────────────────────────
 
+-- LAND:units-ef-scale ── одиниці коефіцієнтів методологій Land C05_03 і C11_15 (integ-ms-builders-script-2, §4c (в)) ──
+--
+-- C11_12_03 (kp) і C11_17 (EF): т/добу × тривалість у добах = т.
+-- C05_03: EF_tons_* — г/хв (а не т/год, як стояло, щоб пройти перевірку одиниць), k3 = 60 хв/год, k4 = 10⁶ г/т:
+--   т = год × г/хв × хв/год ÷ г/т. C11_15: добуток a·b·N·v·C·k — мг/с (gsec = … ÷ 1000 мг/г), тож C — мг/с.
+-- ⚠ Не у features/: файл фічі лише наповнює тимчасові таблиці (SeedSplitLayoutTests), MERGE uom.Unit - у пролозі.
+-- Числа методологій не змінюються: одиниця константи скрипта — лише розмірність для перевірки, значення не
+-- перераховуються. Лише дописування: MERGE вставляє відсутні, наявні одиниці не чіпає. Дзеркало воркера —
+-- `UnitTable.Seed` (MethodologyEvaluationContext), звіряє `Hse301UnitsTests`.
+-- ⚠ Множники — як їх зберігає decimal(38,18): 0.001 / 60 = 0.000016666666666667, 60 / 3600 = 0.016666666666666667.
+MERGE uom.Unit AS t
+USING (VALUES
+  (N'min_per_h', 7, 0, 0.016666666666666667, 0.0)
+) AS s (Code, DimensionId, IsBase, Factor, [Offset])
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase)
+     VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
+             s.DimensionId, s.IsBase, s.Factor, s.[Offset]);
+GO
+
+MERGE uom.Unit AS t
+USING (VALUES
+  (N'g_per_min',  8, N'g',  N'min', 0.000016666666666667),   -- 0.001 / 60
+  (N'mg_per_s',   8, N'mg', N's',   0.000001),
+  (N'g_per_t',    9, N'g',  N't',   0.000001),               -- 0.001 / 1000
+  (N't_per_day',  8, N't',  N'day', 0.011574074074074074)    -- 1000 / 86400
+) AS s (Code, DimensionId, NumCode, DenCode, Factor)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT
+     (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
+      NumeratorUnitId, DenominatorUnitId)
+     VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
+             s.DimensionId, 0, s.Factor, 0,
+             (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+GO
+
+-- en/ru/kz символи й назви: лише поки стоїть вставлений код-заглушка (правку адміністратора не затирає).
+UPDATE u SET SymbolL10n = s.Symbol, NameL10n = s.Name
+FROM uom.Unit u
+JOIN (VALUES
+  (N'min_per_h', N'{"en":"min/h","ru":"мин/ч","kz":"мин/сағ"}',
+                 N'{"en":"Minutes per hour","ru":"Минут в час","kz":"Сағатына минут"}'),
+  (N'g_per_min', N'{"en":"g/min","ru":"г/мин","kz":"г/мин"}',
+                 N'{"en":"Gram per minute","ru":"Грамм в минуту","kz":"Минутына грамм"}'),
+  (N'mg_per_s',  N'{"en":"mg/s","ru":"мг/с","kz":"мг/с"}',
+                 N'{"en":"Milligram per second","ru":"Миллиграмм в секунду","kz":"Секундына миллиграмм"}'),
+  (N'g_per_t',   N'{"en":"g/t","ru":"г/т","kz":"г/т"}',
+                 N'{"en":"Gram per tonne","ru":"Грамм на тонну","kz":"Тоннаға грамм"}'),
+  (N't_per_day', N'{"en":"t/day","ru":"т/сут","kz":"т/тәул"}',
+                 N'{"en":"Tonne per day","ru":"Тонна в сутки","kz":"Тәулігіне тонна"}')
+) AS s (Code, Symbol, Name) ON s.Code = u.Code
+WHERE u.SymbolL10n = N'{"en":"' + u.Code + N'"}' AND u.NameL10n = N'{"en":"' + u.Code + N'"}';
+GO
+-- LAND:units-ef-scale ── кінець секції ──
+
 -- Політика паролів і вбудовані ролі
 MERGE sec.PasswordPolicy AS t USING (VALUES (N'Default')) AS s (Code) ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT (Code) VALUES (s.Code);
