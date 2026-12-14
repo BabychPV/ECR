@@ -173,8 +173,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Місяць не вклався в тайм-аут шматка навіть частинами (✎ integ-pi-sync-live-load: місяць → половина → чверть, не більше трьох
-    /// тайм-аутів, далі <c>SourceReadTimeoutException</c> без повтору задачі):
+    /// Місяць не вклався в тайм-аут шматка навіть частинами (✎ integ-pi-sync-b71: поділ на половини до доби, не більше шести
+    /// тайм-аутів на гілку, далі <c>SourceReadTimeoutException</c> без повтору задачі):
     /// лок джерела звільнено — наступний «інстанс» синхронізує одразу, стан потоку — <c>Failed</c>.
     /// </summary>
     /// <remarks>Мутація: лок не звільняється на винятку — стороння сесія його не бере.</remarks>
@@ -196,7 +196,7 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(
             () => SyncAsync(f, ownGate: true, options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(200), TimeSpan.Zero)));
 
-        Assert.Equal(3, Volatile.Read(ref attempts)); // місяць, його половина і чверть — три тайм-аути на місяць
+        Assert.Equal(6, Volatile.Read(ref attempts)); // місяць і перші половини вглиб — межа шести тайм-аутів на гілку
         await using (var probe = await Ecr.Infrastructure.Jobs.SqlDistributedLock.TryAcquireAsync(
             sql.ConnectionString, Ecr.Infrastructure.Jobs.CalcSubjectSourceLock.Resource(await DataSourceIdAsync(f)), CancellationToken.None))
         {
