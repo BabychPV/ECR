@@ -163,6 +163,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Закритий місяць, відкритий для ОДНОГО документа (приймальна 08.11 (i)).</summary>
     public DbSet<DocumentPeriodReopen> DocumentPeriodReopens => Set<DocumentPeriodReopen>();
 
+    /// <summary>✎ project-window (етап 7, §10.2): аркуш (документ) знято з очікування за період (рік) — «не подається».</summary>
+    public DbSet<SheetPeriodWaiver> SheetPeriodWaivers => Set<SheetPeriodWaiver>();
+
     /// <summary>✎ B75: блокування рядків таблиці документа на проміжок дат.</summary>
     public DbSet<RowLock> RowLocks => Set<RowLock>();
 
