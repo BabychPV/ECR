@@ -30,6 +30,29 @@ public sealed class Hse400CompositionMappingTests
         => Hse400CompositionMapping.ToCompositionRows(cells, Raw(stream, rowKeys))
             .ToDictionary(r => r.Indicator, r => r.Value, StringComparer.Ordinal);
 
+    /// <summary>
+    /// ✎ fx-fg-density-alias: псевдонім ключа <c>F_X</c> опублікованих версій — рівно той показник, під яким читач віддає значення
+    /// саме цього рядка (не рядка вводу <c>X</c> поруч); ключ без <c>F_</c> псевдоніма не має.
+    /// </summary>
+    /// <remarks>Мутація: без гілки суфікса версії — F_H2S читає ввід H2S (червоне).</remarks>
+    [Theory]
+    [InlineData("FG_Internal", "F_Density20")]
+    [InlineData("FG_Makat", "F_Density_20")]
+    [InlineData("FG_Internal", "F_H2S")]
+    [InlineData("FG_HMB", "F_Nitrogen")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void Псевдонім_ключа_F_опублікованої_версії_дає_значення_саме_цього_рядка(string stream, string rowKey)
+    {
+        string[] keys = ["H2S", "Nitrogen", rowKey, "F_H2S_mass"];
+        var rows = Rows(stream, keys, [.. keys.Select((k, i) => Cell(stream, k, i + 1))]);
+
+        var alias = Hse400CompositionMapping.LegacyCalculatedIndicator(stream, rowKey, rows.ContainsKey);
+
+        Assert.NotNull(alias);
+        Assert.Equal(Array.IndexOf(keys, rowKey) + 1, rows[alias]);
+        Assert.Null(Hse400CompositionMapping.LegacyCalculatedIndicator(stream, "H2S", rows.ContainsKey));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public void Розрахунковий_рядок_із_тим_самим_іменем_що_рядок_вводу_дістає_суфікс_версії()

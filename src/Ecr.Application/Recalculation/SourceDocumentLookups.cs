@@ -1,6 +1,7 @@
 // src/Ecr.Application/Recalculation/SourceDocumentLookups.cs
 using System.Collections.Concurrent;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Evaluation;
 
@@ -90,6 +91,11 @@ public sealed class PreparedSourceDocuments : ISourceDocumentLookup
 
     private readonly ConcurrentDictionary<(string Template, SourceDocumentMiss Miss), byte> _misses = new();
 
+    /// <summary>Показники кожної таблиці за будь-який місяць — для псевдоніма ключа <c>F_X</c> (суфікс версії).</summary>
+    private readonly Dictionary<string, HashSet<(string Table, string Row)>?> _indicators = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<(string Template, string Table, string Row), string?> _aliases = new();
+
     /// <summary>Створює набір.</summary>
     /// <param name="projectId">Проєкт документа прогону.</param>
     /// <param name="year">Рік.</param>
@@ -105,16 +111,20 @@ public sealed class PreparedSourceDocuments : ISourceDocumentLookup
             if (document is null)
             {
                 _values[code] = null;
+                _indicators[code] = null;
                 continue;
             }
 
             var byKey = new Dictionary<(int, string, string), decimal>(KeyComparer.Instance);
+            var indicators = new HashSet<(string, string)>(PairComparer.Instance);
             foreach (var value in document.Values)
             {
                 byKey.TryAdd((value.Month, value.Table, value.Row), value.Value);
+                indicators.Add((value.Table, value.Row));
             }
 
             _values[code] = byKey;
+            _indicators[code] = indicators;
         }
     }
 
@@ -135,13 +145,35 @@ public sealed class PreparedSourceDocuments : ISourceDocumentLookup
             return new SourceDocumentRead(null, SourceDocumentMiss.NoSourceDocument);
         }
 
-        return values.TryGetValue((month, table, row), out var value)
-            ? new SourceDocumentRead(value, null)
+        if (values.TryGetValue((month, table, row), out var value))
+        {
+            return new SourceDocumentRead(value, null);
+        }
+
+        // ✎ fx-fg-density-alias (live b71): опубліковані версії незмінні й читають ключем рядка шаблону F_X — той самий
+        // показник, що читач віддає для цього рядка (Hse400CompositionMapping); нові версії перевірка публікації пускає лише
+        // з іменами показників.
+        var alias = _aliases.GetOrAdd((templateCode, table, row), key => Hse400CompositionMapping.LegacyCalculatedIndicator(
+            key.Table, key.Row, indicator => _indicators[key.Template]!.Contains((key.Table, indicator))));
+        return alias is not null && values.TryGetValue((month, table, alias), out var aliased)
+            ? new SourceDocumentRead(aliased, null)
             : new SourceDocumentRead(null, SourceDocumentMiss.NoValue);
     }
 
     /// <inheritdoc />
     public void Note(string templateCode, SourceDocumentMiss miss) => _misses.TryAdd((templateCode, miss), 0);
+
+    /// <summary>Пара (таблиця, показник) без регістру.</summary>
+    private sealed class PairComparer : IEqualityComparer<(string Table, string Row)>
+    {
+        public static readonly PairComparer Instance = new();
+
+        public bool Equals((string Table, string Row) x, (string Table, string Row) y)
+            => StringComparer.OrdinalIgnoreCase.Equals(x.Table, y.Table) && StringComparer.OrdinalIgnoreCase.Equals(x.Row, y.Row);
+
+        public int GetHashCode((string Table, string Row) obj)
+            => HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Table), StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Row));
+    }
 
     /// <summary>Ключ (місяць, таблиця, рядок) без регістру — як ключ довідника складу.</summary>
     private sealed class KeyComparer : IEqualityComparer<(int Month, string Table, string Row)>

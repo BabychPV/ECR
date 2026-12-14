@@ -94,6 +94,37 @@ public static partial class Hse400CompositionMapping
         return map;
     }
 
+    /// <summary>
+    /// ✎ fx-fg-density-alias: показник, під яким читач віддає значення розрахункового рядка шаблону <c>F_X</c>, — для
+    /// <c>DOCVALUE</c> уже ОПУБЛІКОВАНИХ версій методологій, що звертаються ключем рядка (live 196/197/199:
+    /// <c>"F_Density20"</c>, <c>"F_Density_20"</c>). Ті самі правила, що в <see cref="RawIndicators"/> і
+    /// <see cref="ToCompositionRows"/>: без <c>F_</c>, <c>X</c> із суфіксом версії, коли в таблиці є й рядок вводу <c>X</c>
+    /// (тоді показник версії є в таблиці), далі канонічне ім'я.
+    /// </summary>
+    /// <param name="stream">Код таблиці.</param>
+    /// <param name="rowKey">Ключ із виразу.</param>
+    /// <param name="tableHas">Чи віддає читач такий показник у цій таблиці.</param>
+    /// <returns>Показник; <c>null</c> — ключ не <c>F_…</c>.</returns>
+    /// <remarks>
+    /// ⛔ Лише для обчислення: перелік показників редактора й перевірка публікації (<c>MethodologySourceChecks</c>) ключів
+    /// <c>F_…</c> не знають — нова версія пишеться іменами показників.
+    /// </remarks>
+    public static string? LegacyCalculatedIndicator(string stream, string rowKey, Func<string, bool> tableHas)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(rowKey);
+        ArgumentNullException.ThrowIfNull(tableHas);
+
+        if (!IsCalculated(rowKey))
+        {
+            return null;
+        }
+
+        var name = rowKey[CalculatedPrefix.Length..];
+        var versioned = Canonical(name + (stream.EndsWith("_Internal", StringComparison.OrdinalIgnoreCase) ? "_V2" : "V2"));
+        return tableHas(versioned) ? versioned : Canonical(name);
+    }
+
     /// <summary>Чи це ключ розрахункового рядка.</summary>
     /// <param name="rowKey">Ключ рядка.</param>
     /// <returns><c>true</c> — рядок <c>F_&lt;X&gt;</c>.</returns>
