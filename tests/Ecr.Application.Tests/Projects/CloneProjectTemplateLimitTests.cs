@@ -37,7 +37,7 @@ public sealed class CloneProjectTemplateLimitTests
         var source = new Project(
             EcrCode.Create("SRC_2026"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Src" }),
             new DateOnly(2026, 1, 1), multiYear ? new DateOnly(2027, 12, 31) : new DateOnly(2026, 12, 31),
-            TemplateVersionId, PeriodKind.Monthly, 1, "Asia/Almaty");
+            TemplateVersionId, PeriodKind.Monthly, 1, "Asia/Atyrau");
         source.AttachTemplate(7, TemplateVersionId);
 
         var template = new Template(
