@@ -9,7 +9,7 @@ import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
-import { useJobTracker, useTrackedJobState } from './jobTracker';
+import { useJobTracker, useTrackedJobState, type ActiveJobState } from './jobTracker';
 import {
   getCalcSubjectPipeline,
   getCalcSubjectSyncState,
@@ -74,6 +74,8 @@ function syncStatusText(status: string | undefined): string {
       return t('extcalc.syncStatus.Queued');
     case 'Running':
       return t('extcalc.syncStatus.Running');
+    case 'Unknown':
+      return t('extcalc.syncStatus.Unknown');
     case 'Succeeded':
       return t('extcalc.syncStatus.Succeeded');
     case 'Failed':
@@ -97,7 +99,7 @@ function stepBody(
   key: ChainKey,
   pipeline: CalcSubjectPipeline,
   sync: CalcSubjectSyncState | undefined,
-  active: 'Queued' | 'Running' | undefined,
+  active: ActiveJobState | undefined,
 ): ReactNode {
   const n = (name: string): number => pipeline.steps.filter((s) => s.step === name).reduce((sum, s) => sum + s.count, 0);
   switch (key) {

@@ -146,7 +146,10 @@ public sealed class CalcSubjectStreamService(
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
 
         // ✎ integ-pi-sync-b71 (AC-3; live b71: другий клік — друга задача після першої): синк потоку, що чекає чи виконується, —
-        // та сама задача; нова не ставиться.
+        // та сама задача; нова не ставиться. ✎ огляд L (MED): пошук і постановка — не одна дія. Вікно між ними — мілісекунди, і
+        // друга задача в ньому можлива лише так: інший клієнт поставив задачу І виконавець уже забрав її. Тоді наша стане за нею
+        // в чергу — одна, бо постановка зливається з тією, що чекає (UX_JobProgress_Target_Queued), — і нешкідлива: синк
+        // ідемпотентний (дельта від водяного знаку й підпису, звірка), а лок джерела не дає двом синкам читати одночасно.
         if (await jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(id), ct).ConfigureAwait(false) is { Length: > 0 } active)
         {
             return active;
@@ -329,6 +332,13 @@ public sealed class CalcSubjectStreamService(
     }
 
     /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2): повідомлення стану синку — конверт ключа каталогу (тайм-аут місяця, межа синку) мовою читача;
+    /// готовий текст і без каталогу — як є.
+    /// </summary>
+    private Task<string?> LocalizedAsync(string? message, CancellationToken ct)
+        => catalog is null ? Task.FromResult(message) : Integration.JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, message, ct);
+
+    /// <summary>
     /// ✎ SRC-4/AZ-4 (аудит джерел 2026-12): потік — не лише з'єднання з джерелом. Конфігурація задає методологію, правила
     /// рядків, дозволи й проєкти розрахунку, а синк ставить перерахунки змінених періодів (<c>ICalcSubjectRunJob</c>) —
     /// тобто прив'язує джерело до розрахунку. Тому запис і синк вимагають, крім <see cref="ManagePermission"/>, права
@@ -336,13 +346,6 @@ public sealed class CalcSubjectStreamService(
     /// адміністратор інтеграцій сам по собі не перевизначає розрахунки. Раніше рішенням як навмисне це не записано (D-202 —
     /// про синк реєстру).
     /// </summary>
-    /// <summary>
-    /// ✎ integ-pi-sync-b71 (AC-2): повідомлення стану синку — конверт ключа каталогу (тайм-аут місяця) мовою читача; готовий текст
-    /// і без каталогу — як є.
-    /// </summary>
-    private Task<string?> LocalizedAsync(string? message, CancellationToken ct)
-        => catalog is null ? Task.FromResult(message) : Integration.JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, message, ct);
-
     private async Task<AccessProfile> RequireWriteAsync(CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);

@@ -1534,28 +1534,25 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     }
 
     /// <inheritdoc />
-    /// <remarks>✎ integ-pi-sync-b71 (AC-3): два пошуки за фільтрованими індексами цілі (виконувана — унікальна на ціль), виконувана першою.</remarks>
-    public Task<string?> FindActiveByTargetAsync(string targetKey, CancellationToken ct)
+    /// <remarks>
+    /// ✎ integ-pi-sync-b71 (AC-3; огляд L MED): два ОКРЕМІ запити за фільтрованими індексами цілі — спершу <c>Queued</c>, потім
+    /// <c>Running</c>. Задача стає виконуваною лише з черги, тож перехід Queued → Running між запитами не губить її: перший запит
+    /// бачить її в черзі, або другий — уже виконуваною (один запит з UNION ALL двох індексів такої гарантії не дає).
+    /// </remarks>
+    public async Task<string?> FindActiveByTargetAsync(string targetKey, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetKey);
 
-        return RunAsync<string?>(
-            """
-            SELECT TOP (1) a.JobId
-            FROM (
-                SELECT r.JobId, 0 AS Ord
+        return await FindQueuedByTargetAsync(targetKey, ct).ConfigureAwait(false)
+            ?? await RunAsync<string?>(
+                """
+                SELECT r.JobId
                 FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running))
-                WHERE r.TargetKey = @target AND r.TargetKey IS NOT NULL AND r.[State] = 'Running' AND r.Lane IS NOT NULL
-                UNION ALL
-                SELECT q.JobId, 1 AS Ord
-                FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued))
-                WHERE q.TargetKey = @target AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued' AND q.Lane IS NOT NULL
-            ) AS a
-            ORDER BY a.Ord;
-            """,
-            p => p.Add("@target", SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength).Value = targetKey,
-            async r => await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetString(0) : null,
-            ct);
+                WHERE r.TargetKey = @target AND r.TargetKey IS NOT NULL AND r.[State] = 'Running' AND r.Lane IS NOT NULL;
+                """,
+                p => p.Add("@target", SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength).Value = targetKey,
+                async r => await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetString(0) : null,
+                ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

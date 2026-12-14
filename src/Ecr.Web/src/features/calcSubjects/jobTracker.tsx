@@ -186,10 +186,11 @@ export type ActiveJobState = "Queued" | "Running" | "Unknown";
 export function activeStateOf(
   tracked: boolean,
   state: string | undefined,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- шов [TEST]: використовується у [FIX]
   unreadable: boolean,
 ): ActiveJobState | undefined {
   if (!tracked) return undefined;
+  // ✎ огляд L (LOW): запит стану впав — «не прочитано», а не «у черзі».
+  if (unreadable) return "Unknown";
   if (state === undefined || state === "Queued") return "Queued";
   return state === "Running" ? "Running" : undefined;
 }
