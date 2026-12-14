@@ -161,6 +161,94 @@ public sealed class DocumentYearsApiTests(SqlServerFixture sql) : IAsyncLifetime
         Assert.Equal([2026], await YearsAsync(app, oneClient).ConfigureAwait(true));
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "b27-documents-years")]
+    public async Task Власник_без_ViewAll_не_бачить_року_проєкту_режиму_власника_без_документів()
+    {
+        // ✎ fx-doc-years-scope (огляд #1226, MED 1): «повний» грант для року без документів — лише ReadableProjects; проєкт
+        // режиму власника без Document.ViewAll до нього не входить, тож його порожній рік не називається.
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var bare = await CreateBareProjectAsync(s.ProjectB, 2029, ownerScoped: true).ConfigureAwait(true);
+        var owner = await NewUserAsync(Permission, s.ProjectB, bare).ConfigureAwait(true);
+        await MakeOwnerScopedAsync(s.ProjectB, owner).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, owner).ConfigureAwait(true);
+
+        // Allow: рік власного документа (2027). Deny: рік проєкту режиму власника без документів (2029) із грантом.
+        Assert.Equal([2027], await YearsAsync(app, client).ConfigureAwait(true));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "b27-documents-years")]
+    public async Task Звужений_заступник_не_бачить_року_проєкту_без_документів_у_своїй_області()
+    {
+        // ✎ fx-doc-years-scope (огляд #1226, MED 2): заступник на аркуш і місяць бачить документи в області, але проєкт без
+        // документів (ProjectsSeenWithinScope) не робить «повним» — його рік не називається.
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var bare = await CreateBareProjectAsync(s.ProjectB, 2029, ownerScoped: true).ConfigureAwait(true);
+        var deputyName = $"yrsd_{Guid.NewGuid():N}"[..20];
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {s.ProjectB}").ConfigureAwait(true);
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.DocumentB.DocumentId, s.DocumentB.SheetDefId));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var user = new User(deputyName, deputyName, AuthProvider.Local);
+            user.SetPassword(new PasswordHasher().Hash(Password));
+            db.Users.Add(user);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var deputyRole = await db.Roles.Where(r => r.Code == EcrCode.Create("DocumentDeputy")).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+            var assignment = new RoleAssignment(deputyRole, user.Id, null);
+            assignment.SetScope(RoleAssignmentScope.Create([s.ProjectB, bare], [s.DocumentB.SheetCode], null, null));
+            db.RoleAssignments.Add(assignment);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, deputyName).ConfigureAwait(true);
+
+        // Allow: рік документа в області (2027). Deny: рік проєкту області без документів (2029).
+        Assert.Equal([2027], await YearsAsync(app, client).ConfigureAwait(true));
+    }
+
+    private async Task MakeOwnerScopedAsync(int projectId, string ownerUserName)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var ownerId = await db.Users.Where(u => u.UserName == ownerUserName).Select(u => u.Id).SingleAsync().ConfigureAwait(true);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {projectId}").ConfigureAwait(true);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Document SET CreatedByUserId = {ownerId} WHERE ProjectId = {projectId}").ConfigureAwait(true);
+    }
+
+    /// <summary>Проєкт без документів з одним періодом січня року <paramref name="year"/> (режим власника — за потреби).</summary>
+    private async Task<int> CreateBareProjectAsync(int sourceProjectId, int year, bool ownerScoped)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var source = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == sourceProjectId).ConfigureAwait(true);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var project = new Ecr.Domain.Entities.Documents.Project(
+            EcrCode.Create($"YRSBARE{tag}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Project without documents" }),
+            new DateOnly(year, 1, 1), new DateOnly(year, 12, 31),
+            source.TemplateVersionId, PeriodKind.Monthly, source.PeriodPolicyId, source.TimeZoneId);
+        db.Projects.Add(project);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        db.Periods.Add(new Ecr.Domain.Entities.Documents.Period(
+            project.Id, new PeriodKey((year * 100) + 1), 1, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31)));
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        if (ownerScoped)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {project.Id}").ConfigureAwait(true);
+        }
+
+        return project.Id;
+    }
+
     private static async Task<List<int>> YearsAsync(EcrApiFactory app, HttpClient client)
     {
         using var response = await client.GetAsync(new Uri("/api/v1/documents/years", UriKind.Relative)).ConfigureAwait(false);
@@ -213,8 +301,8 @@ public sealed class DocumentYearsApiTests(SqlServerFixture sql) : IAsyncLifetime
         var a = await builder.BuildAsync(periodKey: 202601, columnCount: 1, rowCount: 1).ConfigureAwait(false);
         var b = await builder.BuildAsync(periodKey: 202701, columnCount: 1, rowCount: 1).ConfigureAwait(false);
         var c = await builder.BuildAsync(periodKey: 203101, columnCount: 1, rowCount: 1).ConfigureAwait(false);
-        return new Scenario(a.ProjectId, b.ProjectId, c.ProjectId);
+        return new Scenario(a.ProjectId, b.ProjectId, c.ProjectId, b);
     }
 
-    private sealed record Scenario(int ProjectA, int ProjectB, int ProjectC);
+    private sealed record Scenario(int ProjectA, int ProjectB, int ProjectC, TestDocument DocumentB);
 }
