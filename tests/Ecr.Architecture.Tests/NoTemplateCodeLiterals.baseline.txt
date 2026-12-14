@@ -34,8 +34,6 @@ src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE|1
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT|2
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT|2
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|FLERT|4
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncOptions.cs|FLERT|1
 src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs|FLERT|20
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
 src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|FG_Internal|1

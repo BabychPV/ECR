@@ -50,8 +50,10 @@ public enum ProjectSuccessorOutcome
 /// <param name="Code">Код наступника (створеного або того, що не вдалося зайняти).</param>
 /// <param name="SuccessorProjectId">Створений наступник (або наявний — для <see cref="ProjectSuccessorOutcome.SuccessorExists"/>).</param>
 /// <param name="Copied">Що перенесено.</param>
+/// <param name="Templates">Скільки шаблонів приєднано до наступника.</param>
 public sealed record ProjectSuccessorResult(
-    ProjectSuccessorOutcome Outcome, string? Code = null, int? SuccessorProjectId = null, ProjectRolloverCopy? Copied = null);
+    ProjectSuccessorOutcome Outcome, string? Code = null, int? SuccessorProjectId = null, ProjectRolloverCopy? Copied = null,
+    int Templates = 0);
 
 /// <summary>
 /// ✎ project-window (план 12.12, етап 5, §8.2): створює проєкт наступного року як ЧЕРНЕТКУ — спільно для дії людини й
@@ -259,7 +261,8 @@ public sealed class ProjectSuccessorFactory(
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        return new ProjectSuccessorResult(ProjectSuccessorOutcome.Created, successor.Code, successor.Id, copied);
+        return new ProjectSuccessorResult(
+            ProjectSuccessorOutcome.Created, successor.Code, successor.Id, copied, successor.Templates.Count);
     }
 
     /// <summary>Пояснення в рядку переходу: лише те, що НЕ перенесено (порожньо — перенесено все).</summary>

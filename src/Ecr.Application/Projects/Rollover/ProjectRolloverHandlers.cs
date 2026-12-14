@@ -36,6 +36,10 @@ public sealed record ProjectRolloverNeighbour(int ProjectId, string Code, Projec
 /// <param name="EffectiveRolloverEnabled">Чинний перемикач: проєкту або, якщо не задано, системний.</param>
 /// <param name="EffectiveRolloverLeadDays">Чинне випередження: проєкту або системне.</param>
 /// <param name="ActivationWarnings">Попередження перед активацією чернетки (коди); не відмова.</param>
+/// <param name="Copied">
+/// Що перенесла дія «створити» — лише у відповіді на неї (<c>POST</c>); у читанні стану <c>null</c>. Скільки не перенесено
+/// після — у <paramref name="Message"/>.
+/// </param>
 public sealed record ProjectRolloverView(
     int ProjectId,
     ProjectRolloverNeighbour? Predecessor,
@@ -53,7 +57,27 @@ public sealed record ProjectRolloverView(
     bool CanCreate,
     bool EffectiveRolloverEnabled,
     int EffectiveRolloverLeadDays,
-    IReadOnlyList<string> ActivationWarnings);
+    IReadOnlyList<string> ActivationWarnings,
+    ProjectRolloverCopySummary? Copied = null);
+
+/// <summary>✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.</summary>
+/// <param name="Templates">Приєднано шаблонів.</param>
+/// <param name="Routes">Маршрутів погодження проєкту.</param>
+/// <param name="Grants">Доступів до проєкту (наданих і заборонених).</param>
+/// <param name="RoleScopes">Областей дії ролей, куди додано новий проєкт.</param>
+/// <param name="StreamBindings">Прив'язок потоків.</param>
+/// <param name="StreamBindingsSkipped">Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).</param>
+/// <param name="SourceProjects">Записів «проєкт-джерело документів» на новий рік.</param>
+/// <param name="SourceProjectsSkipped">Записів «проєкт-джерело», які вже були (не змінено).</param>
+public sealed record ProjectRolloverCopySummary(
+    int Templates,
+    int Routes,
+    int Grants,
+    int RoleScopes,
+    int StreamBindings,
+    int StreamBindingsSkipped,
+    int SourceProjects,
+    int SourceProjectsSkipped);
 
 /// <summary>Налаштування переходу року на проєкті; <c>null</c> — як у системі.</summary>
 /// <param name="Enabled">Чи створювати чернетку наступного року саму.</param>
@@ -266,7 +290,15 @@ public sealed class ProjectRolloverHandlers(
         }
 
         // ⚠ Профіль читача знято ДО створення: щойно створеного наступника він ще не містить, а автор його знає.
-        return await ReadAsync(profile, projectId, result.SuccessorProjectId, ct).ConfigureAwait(false);
+        var view = await ReadAsync(profile, projectId, result.SuccessorProjectId, ct).ConfigureAwait(false);
+        return result.Copied is { } c
+            ? view with
+            {
+                Copied = new ProjectRolloverCopySummary(
+                    result.Templates, c.Routes, c.Grants, c.RoleScopes, c.StreamBindings, c.StreamBindingsSkipped,
+                    c.SourceProjects, c.SourceProjectsSkipped),
+            }
+            : view;
     }
 
     private async Task<ProjectRolloverView> ReadAsync(
