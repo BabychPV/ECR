@@ -56,9 +56,13 @@ public sealed class SourceObjectCatalogHandler(
     SourceCatalogPolicy policy,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    SourceReadGate? readGate = null)
+    SourceReadGate? readGate = null,
+    SourceColumnHints? columnHints = null)
 {
     private readonly SourceReadGate gate = readGate ?? SourceReadGate.Shared;
+
+    // no-hardcode-sources AC-1: імена для підказок ролей — з конфігурації (Integration:SourceColumnHints:*), типово — стандарт RTQP.
+    private readonly SourceColumnHints hints = columnHints ?? SourceColumnHints.Default;
 
     /// <summary>Типова кількість рядків перегляду (макет: «5 latest»).</summary>
     public const int DefaultRows = 5;
@@ -99,7 +103,7 @@ public sealed class SourceObjectCatalogHandler(
         var columns = await BoundedAsync(source, policy.Timeout, t => catalog.ColumnsAsync(source.Id, kind, name!.Trim(), t), ct)
             .ConfigureAwait(false);
 
-        var roles = SuggestRoles(columns.Where(c => !c.IsParameter).Select(c => (c.Name, c.DataType)).ToList());
+        var roles = SuggestRoles(columns.Where(c => !c.IsParameter).Select(c => (c.Name, c.DataType)).ToList(), hints);
         return [.. columns.Select(c => new SourceObjectColumnDto(
             c.Name, c.DataType, c.Nullable, c.Ordinal, c.IsParameter, c.IsParameter ? null : RoleOf(roles, c.Name)))];
     }
@@ -141,7 +145,7 @@ public sealed class SourceObjectCatalogHandler(
             var columns = await BoundedAsync(
                     source, timeout, t => catalog.ColumnsAsync(source.Id, SourceCatalogKinds.TemplateView, request.View!.Trim(), t), ct)
                 .ConfigureAwait(false);
-            order = SuggestRoles([.. columns.Select(c => (c.Name, c.DataType))])
+            order = SuggestRoles([.. columns.Select(c => (c.Name, c.DataType))], hints)
                 .FirstOrDefault(r => r.Value == SourceColumnRole.Start).Key;
         }
 
@@ -149,7 +153,7 @@ public sealed class SourceObjectCatalogHandler(
         var preview = await BoundedAsync(source, timeout, t => catalog.PreviewAsync(source.Id, query, t), ct).ConfigureAwait(false);
         watch.Stop();
 
-        var roles = SuggestRoles([.. preview.Columns.Select(c => (c.Name, c.DataType))]);
+        var roles = SuggestRoles([.. preview.Columns.Select(c => (c.Name, c.DataType))], hints);
         return new SourceObjectPreviewDto(
             [.. preview.Columns.Select(c => new SourceObjectPreviewColumnDto(c.Name, c.DataType, RoleOf(roles, c.Name)))],
             preview.Rows,
@@ -158,17 +162,28 @@ public sealed class SourceObjectCatalogHandler(
     }
 
     /// <summary>
-    /// Підказка ролей за іменем і типом (макет, крок 2): <c>ID</c>/<c>EventId</c>/<c>EFID</c>/<c>EventFrameID</c>/<c>ElementId</c> —
-    /// Key (перший знайдений, один); <c>StartTime</c> — Start; <c>EndTime</c> — End; <c>Modified</c> — ChangedAt; числа —
-    /// Value; текст — Text; решта (інші GUID, інші часи) — без ролі («не читати»). Остаточно ролі обирає людина.
+    /// Підказка ролей за іменем і типом (макет, крок 2) з типовими іменами (<see cref="SourceColumnHints.Default"/>).
     /// </summary>
     /// <param name="columns">Колонки: ім'я і тип джерела.</param>
     public static IReadOnlyDictionary<string, SourceColumnRole> SuggestRoles(IReadOnlyList<(string Name, string? DataType)> columns)
+        => SuggestRoles(columns, SourceColumnHints.Default);
+
+    /// <summary>
+    /// Підказка ролей за іменем і типом (макет, крок 2): перший наявний кандидат <see cref="SourceColumnHints.Key"/> — Key (один);
+    /// імена <see cref="SourceColumnHints.Start"/>/<see cref="SourceColumnHints.End"/>/<see cref="SourceColumnHints.ChangedAt"/> —
+    /// Start/End/ChangedAt; числа — Value; текст — Text; решта (інші кандидати ключа, інші часи) — без ролі («не читати»).
+    /// Остаточно ролі обирає людина; імена — з конфігурації (no-hardcode-sources AC-1), не з коду.
+    /// </summary>
+    /// <param name="columns">Колонки: ім'я і тип джерела.</param>
+    /// <param name="hints">Імена колонок для підказок.</param>
+    public static IReadOnlyDictionary<string, SourceColumnRole> SuggestRoles(
+        IReadOnlyList<(string Name, string? DataType)> columns, SourceColumnHints hints)
     {
         ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(hints);
 
         var result = new Dictionary<string, SourceColumnRole>(StringComparer.OrdinalIgnoreCase);
-        var key = KeyCandidates
+        var key = hints.Key
             .Select(k => columns.FirstOrDefault(c => string.Equals(c.Name, k, StringComparison.OrdinalIgnoreCase)).Name)
             .FirstOrDefault(n => n is not null);
         if (key is not null)
@@ -183,14 +198,12 @@ public sealed class SourceObjectCatalogHandler(
                 continue;
             }
 
-            SourceColumnRole? role = name switch
+            SourceColumnRole? role = hints.RoleOf(name) switch
             {
-                _ when string.Equals(name, "StartTime", StringComparison.OrdinalIgnoreCase) => SourceColumnRole.Start,
-                _ when string.Equals(name, "EndTime", StringComparison.OrdinalIgnoreCase) => SourceColumnRole.End,
-                _ when string.Equals(name, "Modified", StringComparison.OrdinalIgnoreCase) => SourceColumnRole.ChangedAt,
-                _ when KeyCandidates.Contains(name, StringComparer.OrdinalIgnoreCase) => null,
-                _ when IsNumeric(type) => SourceColumnRole.Value,
-                _ when IsText(type) => SourceColumnRole.Text,
+                { } named => named,
+                null when hints.IsKeyCandidate(name) => null,
+                null when IsNumeric(type) => SourceColumnRole.Value,
+                null when IsText(type) => SourceColumnRole.Text,
                 _ => null,
             };
 
@@ -206,8 +219,6 @@ public sealed class SourceObjectCatalogHandler(
     /// <summary>Роль колонки; немає в підказках — <c>null</c> («не читати»), а не нульове значення переліку.</summary>
     private static SourceColumnRole? RoleOf(IReadOnlyDictionary<string, SourceColumnRole> roles, string name)
         => roles.TryGetValue(name, out var role) ? role : null;
-
-    private static readonly string[] KeyCandidates = ["ID", "EventId", "EFID", "EventFrameID", "ElementId"];
 
     /// <summary>Числові типи .NET і SQL/ODBC (огляд #1121 LOW5: bigint/smallint/tinyint/real/numeric/Float32/Float64).</summary>
     private static readonly HashSet<string> NumericTypes = new(StringComparer.OrdinalIgnoreCase)

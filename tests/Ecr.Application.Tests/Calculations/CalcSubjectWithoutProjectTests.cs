@@ -140,7 +140,7 @@ public sealed class CalcSubjectWithoutProjectTests
             .Returns(new Dictionary<int, string> { [Period] = "stamp" });
         var clock = Substitute.For<IClock>();
         var handler = new RunCalcSubjectHandler(
-            store, Substitute.For<ICalcSubjectEvaluator>(), [], clock, Substitute.For<ICalcSubjectRowSource>());
+            store, Substitute.For<ICalcSubjectEvaluator>(), [], clock, Substitute.For<ICalcSubjectRowSource>(), NoLinks());
 
         var failure = await Record.ExceptionAsync(() => handler.RunAsync(1, Period, null, default));
 
@@ -181,7 +181,7 @@ public sealed class CalcSubjectWithoutProjectTests
             .Returns(withoutProject ? new HashSet<int> { Period } : new HashSet<int>());
         var jobs = Substitute.For<IBackgroundJobScheduler>();
 
-        var result = await new CalcSubjectCompositionSweep(store, jobs).RunAsync(default);
+        var result = await new CalcSubjectCompositionSweep(store, jobs, NoLinks(), Substitute.For<IClock>()).RunAsync(default);
 
         Assert.Equal(queued, result.Queued);
         await jobs.Received(withoutProject ? 0 : 1).EnqueueCoalescedAsync<ICalcSubjectRunJob>(
@@ -218,6 +218,14 @@ public sealed class CalcSubjectWithoutProjectTests
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(new DateTime(2026, 4, 10, 9, 0, 0, DateTimeKind.Utc));
-        return (new CalcSubjectService(store, access, user, jobs, clock), store, jobs);
+        return (new CalcSubjectService(store, access, user, jobs, clock, NoLinks()), store, jobs);
+    }
+
+    /// <summary>Прив'язок проєктів немає: сторож закритого вікна (рішення 14.12) нічого не блокує — тест перевіряє лише 4d.</summary>
+    private static ICalcSubjectSyncStore NoLinks()
+    {
+        var links = Substitute.For<ICalcSubjectSyncStore>();
+        links.ProjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<CalcSubjectProjectLink>());
+        return links;
     }
 }

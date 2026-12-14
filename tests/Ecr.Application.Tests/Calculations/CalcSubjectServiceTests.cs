@@ -273,6 +273,10 @@ public sealed class CalcSubjectServiceTests
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(new DateTime(2098, 3, 10, 9, 0, 0, DateTimeKind.Utc));
-        return (new CalcSubjectService(store, access, user, jobs, clock), store, jobs);
+
+        // ✎ project-window (закрите вікно): суб'єкти цих тестів без прив'язок до проєктів — сторож вікна нічого не блокує.
+        var links = Substitute.For<ICalcSubjectSyncStore>();
+        links.ProjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        return (new CalcSubjectService(store, access, user, jobs, clock, links), store, jobs);
     }
 }

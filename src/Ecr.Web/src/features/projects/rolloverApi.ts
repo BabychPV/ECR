@@ -5,13 +5,23 @@ type Schemas = components['schemas'];
 
 /**
  * ✎ project-window (етап 5): типізовані виклики переходу проєкту на наступний рік — стан і дія «Створити чернетку
- * наступного року». Екранів ще немає (§8.5 плану — окремою порцією); права перевіряє сервер.
+ * наступного року». Екрани — `NextYearPanel` (Lifecycle) і `ProjectRolloverSection` (General); права перевіряє сервер.
  *
  * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
  */
 export type ProjectRolloverView = Schemas['ProjectRolloverView'];
 export type ProjectRolloverNeighbour = Schemas['ProjectRolloverNeighbour'];
 export type ProjectRolloverStatus = Schemas['ProjectRolloverStatus'];
+export type ProjectRolloverCopySummary = Schemas['ProjectRolloverCopySummary'];
+
+/**
+ * ✎ §8.5: ключ стану переходу року проєкту — ПОЗА префіксом `['projects']` (сторож `projectsQueryKey.guard`). Екрани
+ * інвалідують його самі після активації, створення наступника й зміни налаштувань.
+ */
+export const projectRolloverKey = (projectId: number): readonly ['project-rollover', number] => ['project-rollover', projectId];
+
+/** Ключ системних налаштувань переходу року. */
+export const projectRolloverDefaultsKey = ['project-rollover-defaults'] as const;
 
 /**
  * `GET /api/v1/projects/{id}/rollover` — попередній і наступний рік, стан переходу, пропонований код, чи можна
