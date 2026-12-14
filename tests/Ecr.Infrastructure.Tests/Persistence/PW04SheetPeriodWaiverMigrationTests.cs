@@ -15,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 public sealed class PW04SheetPeriodWaiverMigrationTests(SqlServerFixture sql)
 {
-    private const string BeforeMigration = "20261214122957_NH01NoHardcodeFoundation";
+    private const string BeforeMigration = "20261214154211_NH03SourceReadEdges";
 
     private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
 

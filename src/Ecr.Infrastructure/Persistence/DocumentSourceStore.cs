@@ -97,7 +97,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
         return found;
     }
 
-    /// <summary>Обраний документ-джерело року (найбільший Id, без проєкту золотих тестів).</summary>
+    /// <summary>Обраний документ-джерело року (найбільший Id, без проєктів, виключених із джерел (ExcludeFromSources)).</summary>
     /// <param name="tableIds">Таблиці джерела.</param>
     /// <param name="year">Рік.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -146,13 +146,12 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
 
     /// <summary>
     /// Обраний документ-джерело року, перенесеного в архів (✎ project-window, етап 7, §10.6 п. 4): те саме правило, що й
-    /// для гарячих екземплярів (найбільший Id, без проєкту золотих тестів), але над <c>arc.TableInstance</c>.
+    /// для гарячих екземплярів (найбільший Id, без проєктів, виключених із джерел (ExcludeFromSources)), але над <c>arc.TableInstance</c>.
     /// </summary>
     private async Task<SourceDocumentFacts?> ArchivedSourceDocumentAsync(
         IReadOnlyCollection<int> tableIds, int yearStart, int yearEnd, int? projectId, CancellationToken ct)
     {
         var tables = System.Text.Json.JsonSerializer.Serialize(tableIds);
-        var gold = Hse400CompositionMapping.GoldProjectCode;
         var rows = await db.Database
             .SqlQuery<ArchivedSourceRow>($"""
                 SELECT TOP (1) a.DocumentId, a.TableDefId
@@ -162,7 +161,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
                 WHERE a.SheetCopyId IS NULL AND a.PeriodKey >= {yearStart} AND a.PeriodKey < {yearEnd}
                   AND a.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) j)
                   AND ({projectId} IS NULL OR d.ProjectId = {projectId})
-                  AND p.Code <> {gold}
+                  AND p.ExcludeFromSources = 0
                 ORDER BY a.DocumentId DESC, a.TableDefId DESC
                 """)
             .ToListAsync(ct).ConfigureAwait(false);

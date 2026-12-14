@@ -229,7 +229,10 @@ internal static partial class DirectSourceProjectCheck
                         join t in db.Templates.AsNoTracking() on v.TemplateId equals t.Id
                         select new { d.Id, t.Code })
                     .ToDictionaryAsync(x => x.Id, x => x.Code, ct).ConfigureAwait(false);
-                if (projectCode != Hse400CompositionMapping.GoldProjectCode)
+                // Проєкт, виключений із джерел (doc.Project.ExcludeFromSources, no-hardcode PR6), — не джерело, як і гарячий шлях.
+                var excluded = await db.Projects.AsNoTracking()
+                    .Where(p => p.Id == projectId).Select(p => p.ExcludeFromSources).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (!excluded)
                 {
                     foreach (var a in archivedDefs)
                     {
