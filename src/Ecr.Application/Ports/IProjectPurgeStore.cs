@@ -160,6 +160,24 @@ public sealed record ProjectPurgeCounts(
     long SubmissionSnapshots,
     long Periods);
 
+/// <summary>
+/// ✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці ЦЬОГО проєкту, які видаляються разом із
+/// ним. Місяць проєкту — той, чий власник (<c>StreamOwner</c>: єдина прив'язка, у дати проєкту якої потрапляє перший день
+/// місяця) — цей проєкт. Довідкові потоки (без методології й без правил рядка) не рахуються й не чіпаються.
+/// </summary>
+/// <param name="SourceRows">Збережені рядки потоків (<c>calc.CalcSubjectSourceRow</c>).</param>
+/// <param name="Runs">Запуски (<c>calc.CalculationRun</c> потоку).</param>
+/// <param name="Results">Результати (<c>calc.CalculationResult</c> потоку).</param>
+/// <param name="Issues">Розбіжності місяців без запуску (<c>calc.CalcSubjectIssue</c>).</param>
+/// <param name="Periods">Стани місяців потоку (<c>calc.CalcSubjectPeriod</c>: погодження, вказівник на запуск).</param>
+/// <param name="SourceProjectYears">Записи «рік → проєкт-джерело документів» на цей проєкт (<c>calc.CalcSubjectSourceProject</c>).</param>
+/// <param name="ApprovedPeriods">
+/// Скільки з <paramref name="Periods"/> ПОГОДЖЕНІ — видаляються без повернення в роботу (рішення людини 14.12: не блокує,
+/// але людина бачить число до підтвердження).
+/// </param>
+public sealed record ProjectPurgeStreamCounts(
+    long SourceRows, long Runs, long Results, long Issues, long Periods, int SourceProjectYears, long ApprovedPeriods = 0);
+
 /// <summary>Усе, з чого обробник вирішує, чи проєкт можна видалити з даними, і що показати людині.</summary>
 /// <param name="Code">Код проєкту.</param>
 /// <param name="Status">Стан.</param>
@@ -176,7 +194,9 @@ public sealed record ProjectPurgeCounts(
 /// <param name="Incomplete">✎ b29 AC-5: попереднє видалення порціями обірвалось — скільки вже видалено; <c>null</c> — ні.</param>
 /// <param name="CalcSubjectStreams">
 /// ✎ integ-calc-pi-1 (review MED-3): коди потоків розрахунку, привʼязаних до проєкту (<c>calc.CalcSubjectProject</c>) —
-/// звʼязки видаляються разом із проєктом, потік і його рядки лишаються; не блокує видалення.
+/// звʼязки видаляються разом із проєктом; не блокує видалення. ✎ project-window (§7.8): рядки, запуски, результати й
+/// розбіжності місяців цього проєкту в НЕдовідкових потоках видаляються теж — кількості в
+/// <see cref="ProjectPurgeFacts.CalcSubjectStreamData"/>.
 /// </param>
 public sealed record ProjectPurgeFacts(
     string Code,
@@ -192,4 +212,8 @@ public sealed record ProjectPurgeFacts(
     IReadOnlyList<int> ApprovedMonths,
     IReadOnlyList<string> Warnings,
     ProjectPurgeProgress? Incomplete = null,
-    IReadOnlyList<string>? CalcSubjectStreams = null);
+    IReadOnlyList<string>? CalcSubjectStreams = null)
+{
+    /// <summary>✎ project-window (§7.8): що з даних потоків розрахунку піде разом із проєктом; <c>null</c> — не рахувалось.</summary>
+    public ProjectPurgeStreamCounts? CalcSubjectStreamData { get; init; }
+}

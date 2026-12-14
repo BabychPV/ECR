@@ -49583,6 +49583,7 @@ export interface components {
             archivedPeriodKeys: number[];
             /** @description Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у відмові 409). */
             blocker: null | string;
+            calcSubjectStreamData?: null | components["schemas"]["ProjectPurgeStreamCounts"];
             /**
              * @description ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту — їхні звʼязки з проєктом видаляються разом із
              *     ним (потік лишається); не блокує.
@@ -49626,6 +49627,50 @@ export interface components {
              * @description Документів було на початку видалення.
              */
             total: number;
+        };
+        /**
+         * @description ✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці ЦЬОГО проєкту, які видаляються разом із
+         *     ним. Місяць проєкту — той, чий власник (`StreamOwner`: єдина прив'язка, у дати проєкту якої потрапляє перший день
+         *     місяця) — цей проєкт. Довідкові потоки (без методології й без правил рядка) не рахуються й не чіпаються.
+         */
+        ProjectPurgeStreamCounts: {
+            /**
+             * Format: int64
+             * @description Скільки з Periods ПОГОДЖЕНІ — видаляються без повернення в роботу (рішення людини 14.12: не блокує,
+             *     але людина бачить число до підтвердження).
+             * @default 0
+             */
+            approvedPeriods: number;
+            /**
+             * Format: int64
+             * @description Розбіжності місяців без запуску (`calc.CalcSubjectIssue`).
+             */
+            issues: number;
+            /**
+             * Format: int64
+             * @description Стани місяців потоку (`calc.CalcSubjectPeriod`: погодження, вказівник на запуск).
+             */
+            periods: number;
+            /**
+             * Format: int64
+             * @description Результати (`calc.CalculationResult` потоку).
+             */
+            results: number;
+            /**
+             * Format: int64
+             * @description Запуски (`calc.CalculationRun` потоку).
+             */
+            runs: number;
+            /**
+             * Format: int32
+             * @description Записи «рік → проєкт-джерело документів» на цей проєкт (`calc.CalcSubjectSourceProject`).
+             */
+            sourceProjectYears: number;
+            /**
+             * Format: int64
+             * @description Збережені рядки потоків (`calc.CalcSubjectSourceRow`).
+             */
+            sourceRows: number;
         };
         /** @description Прийнятий у чергу перерахунок УСЬОГО проєкту (Q-151). */
         ProjectRecalculationAcceptedResponse: {

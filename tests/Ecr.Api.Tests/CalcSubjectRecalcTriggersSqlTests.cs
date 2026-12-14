@@ -213,6 +213,112 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ project-window (етап 4, §7.7; рішення 15-A): проєкт документів-джерел запуск бере із запису на РІК періоду
+    /// (<c>calc.CalcSubjectSourceProject</c>), стара колонка <c>calc.CalcSubject.SourceProjectId</c> не читається. Року без
+    /// запису — відмова <c>ECR-CALC-4091 sourceProjectMissing</c> (прогін Failed, результатів немає) замість мовчазних порожніх
+    /// входів; запис на рік з'явився — той самий період рахується (парний «дозволено»).
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): запуск знову читає стару колонку — червоніє «2097 рахується з порожньою колонкою» й «2098 відмовляє
+    /// попри колонку»; прибрати відмову Missing — червоніє <c>ThrowsAsync</c>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Проєкт_джерело_береться_за_роком_періоду_а_рік_без_запису_відмовляє_з_поясненням()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(5, 2m);
+
+        // Рік запису: рахується як доти — і тоді, коли стару колонку спорожнено (її не читають).
+        await RunAsync(f, 209705);
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209705));
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE calc.CalcSubject SET SourceProjectId = NULL WHERE Id = {f.SubjectId}"));
+        }
+
+        f.Documents.Set(5, 3m);
+        await RunAsync(f, 209705);
+        Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209705));
+
+        // Інший рік: запису немає — відмова, хоча стара колонка знову вказує на проєкт.
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.CalcSubject SET SourceProjectId = {f.Documents.ProjectId} WHERE Id = {f.SubjectId}"));
+        }
+
+        var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => RunAsync(f, 209805));
+        Assert.Equal(Ecr.Domain.Errors.ErrorCodes.CalcSubjectSourceProject, refused.ErrorCode);
+        Assert.Equal(RunCalcSubjectHandler.SourceProjectMissingKey, refused.Details!["messageKey"]);
+        Assert.Equal("2098", refused.Details!["year"]);
+        Assert.Empty(await CurrentShapeAsync(f, 209805));
+        await using (var db = f.Builder.CreateContext())
+        {
+            var run = await db.CalculationRuns.AsNoTracking().SingleAsync(r => r.CalcSubjectId == f.SubjectId && r.PeriodKey == 209805);
+            Assert.Equal("Failed", run.Status);
+            Assert.Contains("2098", run.ErrorMessage, StringComparison.Ordinal);
+
+            // Дозволено: запис на 2098 рік з'явився — період рахується.
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(f.SubjectId, 2098, f.Documents.ProjectId));
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(f, 209805);
+        Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209805));
+    }
+
+    /// <summary>
+    /// ✎ project-window (§7.7): проєкт-джерело року в архіві (або архівується) — явна відмова
+    /// <c>ECR-CALC-4091 sourceProjectArchived</c> (читачі HSE400 про архів ще не знають — етап 7); чинні числа періоду
+    /// лишаються; проєкт знову чинний — період рахується.
+    /// </summary>
+    [Theory]
+    [InlineData("Status")]
+    [InlineData("IsArchiving")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Архівний_проєкт_джерело_відмовляє_явно_а_чинний_рахується(string how)
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(5, 2m);
+        await RunAsync(f, 209705);
+
+        int status;
+        await using (var db = f.Builder.CreateContext())
+        {
+            status = await db.Database.SqlQuery<int>($"SELECT CAST(Status AS int) AS Value FROM doc.Project WHERE Id = {f.Documents.ProjectId}").SingleAsync();
+            _ = how == "Status"
+                ? await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Archived} WHERE Id = {f.Documents.ProjectId}")
+                : await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET IsArchiving = 1 WHERE Id = {f.Documents.ProjectId}");
+        }
+
+        try
+        {
+            f.Documents.Set(5, 4m);
+            var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => RunAsync(f, 209705));
+            Assert.Equal(Ecr.Domain.Errors.ErrorCodes.CalcSubjectSourceProject, refused.ErrorCode);
+            Assert.Equal(RunCalcSubjectHandler.SourceProjectArchivedKey, refused.Details!["messageKey"]);
+            Assert.NotNull(refused.Details!["projectCode"]);
+            Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209705));
+        }
+        finally
+        {
+            await using var db = f.Builder.CreateContext();
+            _ = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET Status = {status}, IsArchiving = 0 WHERE Id = {f.Documents.ProjectId}");
+        }
+
+        await RunAsync(f, 209705);
+        Assert.Equal(["EF1|40"], await CurrentShapeAsync(f, 209705));
+    }
+
+    /// <summary>
     /// ✎ calc-pi-2b (item 7): ребро <see cref="CalcSubjectEdgeKind.ReferenceStream"/> — скрипт читає довідковий потік
     /// <c>STREAMVALUE</c>; новий рядок потоку з часом у березні робить застарілим відкритий березень (перерахунок бере нове
     /// значення), погоджений квітень лише лічиться; рядок червня березня й квітня не чіпає. RED до фіксу (потоку не було в штампі).
@@ -449,6 +555,10 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         var template = "RSRC_" + tag;
         var text = $"rows from FLERT;\nvar g = DOCVALUE(\"{template}\", \"T1\", \"R1\");\noutput Y: kg = row.Volume * g;";
         var (subjectId, versionId) = await SubjectAsync(db, tag, text, document.ProjectId);
+
+        // ✎ project-window (§7.7): запуск бере проєкт документів із запису на РІК періоду — тести ходять у 2097.
+        db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, 2097, document.ProjectId));
+        await db.SaveChangesAsync();
         return new Fixture(builder, subjectId, versionId, 0, 0, 0, 0, new FakeTableSource(), new FakeSourceDocuments(template) { ProjectId = document.ProjectId });
     }
 
