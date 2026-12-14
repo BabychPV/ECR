@@ -171,6 +171,13 @@ function documentKeyResolution(queryClient: QueryClient, params: CrumbParams): C
   return fetching ? { status: 'loading' } : { status: 'unavailable' };
 }
 
+/** ✎ fx-live-b72-meds (AC-4): назва документа (`nameL10n`) з кешу сторінки; немає назви — `undefined`. */
+export function resolveDocumentName(queryClient: QueryClient, params: CrumbParams): string | undefined {
+  const { data } = documentQueryData(queryClient, 'document', params);
+  const name = localized((data as DocumentSummary | undefined)?.nameL10n);
+  return name.length > 0 ? name : undefined;
+}
+
 /**
  * UI-32: назва аркуша документа, на якому стоїть сторінка, — той самий вибір,
  * що в `DocumentPage` (`?sheet=`, інакше перший за порядком).

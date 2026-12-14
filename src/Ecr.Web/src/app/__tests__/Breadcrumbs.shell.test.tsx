@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { Breadcrumbs, buildCrumbChain, type CrumbMatch } from '@/app/Breadcrumbs';
+import { formatDocumentTitle } from '@/app/useRouteTransitionFocus';
 import { routes } from '@/app/routes';
 import type { DocumentSummary, DocumentTableDto } from '@/api/types';
 import { testTheme } from '@/test/render';
@@ -185,5 +186,31 @@ describe('UI-32: документ — «Documents › DOC-… › аркуш», 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('fx-live-b72-meds AC-4: заголовок вкладки документа — назва документа, а не аркуша', () => {
+  function titleFor(summary: Partial<DocumentSummary>): string {
+    const qc = client();
+    qc.setQueryData(['document', 5, 202609], { businessKey: 'P1-V9-0001', ...summary } as DocumentSummary);
+    qc.setQueryData(['document-tables', 5, 202609], [table('A', 1, 'Stationary Equipment')]);
+    const matches: CrumbMatch[] = [
+      { pathname: '/documents/5', params: { id: '5' }, handle: routes.documentDetail.handle },
+    ];
+    return formatDocumentTitle(buildCrumbChain(matches, qc));
+  }
+
+  it('є назва — «Назва · Ключ · …», назви аркуша в заголовку немає', () => {
+    const title = titleFor({ nameL10n: { values: { en: 'LAND-TEST-ALL-METHODOLOGIES' } } });
+
+    expect(title).toContain('LAND-TEST-ALL-METHODOLOGIES · P1-V9-0001');
+    expect(title).not.toContain('Stationary Equipment');
+  });
+
+  it('назви немає — ключ документа, аркуш усе одно не в заголовку', () => {
+    const title = titleFor({});
+
+    expect(title).toContain('P1-V9-0001');
+    expect(title).not.toContain('Stationary Equipment');
   });
 });

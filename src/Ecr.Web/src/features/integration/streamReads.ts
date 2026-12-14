@@ -1,5 +1,5 @@
 import { apiFetch } from '@/api/client';
-import type { CalcSubjectList, CalcSubjectPipeline, CalcSubjectStream } from '@/features/calcSubjects/api';
+import type { CalcSubjectList, CalcSubjectPipeline, CalcSubjectStream, CalcSubjectSyncState } from '@/features/calcSubjects/api';
 
 /**
  * Читання потоків розрахунку для екранів джерел (картки з'єднань, сторінка сутності, майстер PI).
@@ -14,6 +14,7 @@ import type { CalcSubjectList, CalcSubjectPipeline, CalcSubjectStream } from '@/
 export const streamReadKeys = {
   stream: (id: number) => ['calcSubjects', 'subject', id, 'stream'] as const,
   pipeline: (id: number) => ['calcSubjects', 'subject', id, 'pipeline'] as const,
+  syncState: (id: number) => ['calcSubjects', 'subject', id, 'sync-state'] as const,
 };
 
 export const listStreams = (): Promise<CalcSubjectList> => apiFetch<CalcSubjectList>('/api/v1/calc-subjects');
@@ -28,3 +29,6 @@ export const readPipeline = (id: number): Promise<CalcSubjectPipeline> =>
 export function chainIsEmpty(pipeline: CalcSubjectPipeline | undefined): boolean {
   return pipeline !== undefined && pipeline.steps.length === 0;
 }
+
+export const readSyncState = (id: number): Promise<CalcSubjectSyncState> =>
+  apiFetch<CalcSubjectSyncState>(`/api/v1/calc-subjects/${String(id)}/sync-state`);

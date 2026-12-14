@@ -11,7 +11,7 @@ import { listDataSources } from '../dataSourceApi';
 import { DataSourcesQueryKey } from '../dataSourcesKey';
 import { SourceEntitiesQueryKey } from '../sourceEntityApi';
 import { sourceEntityLabel } from '../sourceEntityKind';
-import { chainIsEmpty, readPipeline, readStream, streamReadKeys } from '../streamReads';
+import { chainIsEmpty, readPipeline, readStream, readSyncState, streamReadKeys } from '../streamReads';
 import { LazyPiSourceWizard, supportsPiWizard } from './LazyPiSourceWizard';
 
 /**
@@ -40,6 +40,14 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
     retry: false,
     enabled: chain.data !== undefined && !chainIsEmpty(chain.data),
   });
+  // ✎ fx-live-b72-meds (AC-3): «останнє читання» потоку — і час синку потоку, а не лише збору сутності (lastRun порожній, коли
+  // рядки прийшли синком потоку). Ті самі ключ і адреса, що в шторці потоку (`streamReads.test.ts` звіряє ключі).
+  const syncState = useQuery({
+    queryKey: streamReadKeys.syncState(subject.id),
+    queryFn: () => readSyncState(subject.id),
+    retry: false,
+    enabled: stream.data !== undefined,
+  });
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
@@ -54,6 +62,7 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
   if (stream.data === undefined) return null;
   const input = entities.data?.find((entity) => entity.id === stream.data.sourceEntityId);
   const connection = connections.data?.find((candidate) => candidate.id === stream.data.dataSourceId);
+  const lastRead = input?.lastRun?.finishedAt ?? syncState.data?.lastSyncAt ?? null;
 
   return (
     <Paper withBorder radius="md" p="sm" mb="md" data-stream-inputs={subject.code}>
@@ -78,13 +87,13 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
                 <Text size="sm">{input === undefined ? String(stream.data.sourceEntityId) : sourceEntityLabel(input)}</Text>
               </Table.Td>
               <Table.Td>
-                {input?.lastRun == null ? (
+                {lastRead === null ? (
                   <Text size="sm" c="dimmed">
                     {t('sources.never')}
                   </Text>
                 ) : (
                   <Text size="sm">
-                    <Timestamp value={input.lastRun.finishedAt} />
+                    <Timestamp value={lastRead} />
                   </Text>
                 )}
               </Table.Td>

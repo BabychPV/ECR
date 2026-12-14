@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/JobFailureText.cs
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
@@ -69,6 +70,17 @@ internal static class JobFailureText
             Ecr.Domain.Abstractions.DomainException domain => domain.Details,
             _ => null,
         };
+        // ✎ fx-live-b72-meds AC-2: синк потоку (тайм-аут місяця, межа читання) уже несе конверт ключа каталогу в `stateMessage` — той
+        // самий, що йде в стан потоку; у `/jobs` він теж мовою читача й з датою, з якої продовжить повтор, а не англійським
+        // реченням розробника.
+        if (details is not null
+            && details.TryGetValue(CalcSubjectSyncHandler.StateMessageDetail, out var state)
+            && state is string stateEnvelope
+            && JobProgressMessageCodec.TryDecode(stateEnvelope, out _))
+        {
+            return stateEnvelope;
+        }
+
         if (details is not null
             && details.TryGetValue("messageKey", out var key)
             && key is string messageKey

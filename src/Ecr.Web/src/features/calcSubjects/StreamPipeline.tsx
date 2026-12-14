@@ -110,7 +110,7 @@ function stepBody(
           <Text size="sm">
             {t('extcalc.syncStatus')}: {syncStatusText(active ?? sync?.lastStatus)}
           </Text>
-          {message !== null && message !== undefined && (
+          {active === undefined && message !== null && message !== undefined && (
             <Text size="sm" c="dimmed">
               {message}
             </Text>
@@ -225,7 +225,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   }
   if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
 
-  const chain = chainOf(pipeline.data, syncState.data);
+  const chain = chainOf(pipeline.data, syncState.data, active !== undefined);
   const openTab: Readonly<Record<ChainKey, StreamTab>> = {
     source: 'settings',
     receive: 'settings',
@@ -254,7 +254,8 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
       {CHAIN.map((key, i) => {
         const step = chain.find((c) => c.key === key);
         if (step === undefined) return null;
-        const todo = whatToDo(step);
+        // ✎ fx-live-b72-meds (AC-1): синк іде — «що зробити» за минулим станом джерела не показується.
+        const todo = key === 'source' && active !== undefined ? undefined : whatToDo(step);
         const action = (
           <Anchor component="button" type="button" size="sm" onClick={() => onOpen(openTab[key])} data-testid={`extcalc-open-${key}`}>
             {key === 'calc' ? t('extcalc.openPeriods') : t('extcalc.openSettings')}
