@@ -41,6 +41,8 @@ interface JobTracker {
   track: (key: string, jobId: string, options: TrackOptions) => void;
   /** Чи іде задача, ключ якої починається з `prefix` (`sync:7`, `run:7:`). */
   isRunning: (prefix: string) => boolean;
+  /** ✎ integ-pi-sync-b71 (AC-3): id задачі, за якою стежимо під ключем `key`. */
+  jobOf: (key: string) => string | undefined;
 }
 
 const Storage = "extcalc-jobs";
@@ -55,6 +57,18 @@ function restore(): Record<string, Tracked> {
   }
 }
 
+/** Стан задачі на сервері з опитуванням — один запис кешу на задачу (його ж читає шторка). */
+function useTrackedJob(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ["job", jobId],
+    queryFn: () =>
+      apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId ?? "")}`),
+    refetchInterval: (query) => jobRefetchInterval(query),
+    retry: false,
+    enabled: jobId !== undefined,
+  });
+}
+
 function Watcher({
   trackedKey,
   tracked,
@@ -65,13 +79,7 @@ function Watcher({
   readonly onFinished: (key: string) => void;
 }): null {
   const queryClient = useQueryClient();
-  const job = useQuery({
-    queryKey: ["job", tracked.jobId],
-    queryFn: () =>
-      apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(tracked.jobId)}`),
-    refetchInterval: (query) => jobRefetchInterval(query),
-    retry: false,
-  });
+  const job = useTrackedJob(tracked.jobId);
   const outcome = outcomeOf(job.data?.state, job.isError);
   const reported = useRef(false);
 
@@ -141,6 +149,7 @@ export function JobTrackerProvider({
       },
       isRunning: (prefix) =>
         Object.keys(jobs).some((k) => k.startsWith(prefix)),
+      jobOf: (key) => jobs[key]?.jobId,
     }),
     [jobs],
   );
@@ -158,6 +167,32 @@ export function JobTrackerProvider({
       ))}
     </Context.Provider>
   );
+}
+
+/**
+ * ✎ integ-pi-sync-b71 (AC-3): стан задачі під ключем — `Queued` / `Running`, поки вона йде; `undefined` — задачі немає або
+ * вона завершилась (тоді діє останній результат). До першої відповіді сервера — `Queued`.
+ */
+export function useTrackedJobState(key: string): ActiveJobState | undefined {
+  const jobId = useJobTracker().jobOf(key);
+  const job = useTrackedJob(jobId);
+  return activeStateOf(jobId !== undefined, job.data?.state, job.isError);
+}
+
+/** Стан задачі, за якою стежимо, для шторки. */
+export type ActiveJobState = "Queued" | "Running" | "Unknown";
+
+/** Стан задачі для шторки з відповіді сервера (чиста функція — під тест). */
+export function activeStateOf(
+  tracked: boolean,
+  state: string | undefined,
+  unreadable: boolean,
+): ActiveJobState | undefined {
+  if (!tracked) return undefined;
+  // ✎ огляд L (LOW): запит стану впав — «не прочитано», а не «у черзі».
+  if (unreadable) return "Unknown";
+  if (state === undefined || state === "Queued") return "Queued";
+  return state === "Running" ? "Running" : undefined;
 }
 
 export function useJobTracker(): JobTracker {

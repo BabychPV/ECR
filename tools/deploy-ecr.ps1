@@ -397,6 +397,14 @@
     Свідомий виняток DBA: дозволити власника завдань із роллю sysadmin
     (EcrAllowSysadminJobOwner=1). Без нього такий власник відхиляється.
 
+.PARAMETER LegacyDatabase
+    D-602: база старої системи (AF_Flarings*, AF_Air_HSE_Thermaloxidizer), де MSI створює роль лише
+    читання ecr_legacy_reader і додає до неї -ServiceAccount. Не задано — типове MSI (ECR); такої бази на
+    сервері немає — крок пропускається з рядком у ecr-install.log. Ролі (і ecr_service у -Database) MSI
+    видає від імені того, хто запускає скрипт (Windows-автентифікація): йому потрібен db_owner в обох базах
+    і ALTER ANY LOGIN, якщо логіну служби ще немає. З -SqlLogin ролі MSI не видає (попередження) — тоді
+    скрипт DBA з інструкції встановлення, п. 2.3.
+
 .EXAMPLE
     # Побачити повний план, нічого не роблячи в системі
     .\tools\deploy-ecr.ps1 -SqlInstance ECRUAT01 -Database ECR `
@@ -435,12 +443,12 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)] [string] $SqlInstance,
+    [Parameter(Mandatory)] [ValidatePattern('^[^"\r\n]+$')] [string] $SqlInstance,
     [string] $SqlLogin,
     [System.Security.SecureString] $SqlPassword,
     [switch] $TrustServerCertificate,
-    [Parameter(Mandatory)] [string] $Database,
-    [string] $ServiceAccount,
+    [Parameter(Mandatory)] [ValidatePattern('^[^"\r\n]+$')] [string] $Database,
+    [ValidatePattern('^[^"\r\n]+$')] [string] $ServiceAccount,
     [System.Security.SecureString] $ServicePassword,
     [System.Security.SecureString] $ConnectionString,
     [System.Security.SecureString] $BootstrapPassword,
@@ -475,7 +483,9 @@ param(
     # AN-10 (D-265): довірений акаунт для ролі БД `ecr_viewer` («бачить усе»,
     # лише читання; роль створює 05-rpt-views.sql). Порожньо — роль порожня.
     # НЕ акаунт служби EcrApi/EcrWorker.
-    [string] $ViewerAccount
+    [string] $ViewerAccount,
+    # D-602: база старої системи для ролі ecr_legacy_reader (MSI LEGACY_DB); лапки заборонені — йде в командний рядок msiexec.
+    [ValidatePattern('^[^"\r\n]{1,128}$')] [string] $LegacyDatabase
 )
 
 $ErrorActionPreference = 'Stop'
@@ -2357,6 +2367,18 @@ $msiArgsShown += "WORKER_ENABLED=$workerFlag"
 if (-not $workerEnabled -and (Get-Service -Name EcrWorker -ErrorAction SilentlyContinue)) {
     Write-Warning ("Служба EcrWorker зараз встановлена, а воркер вимкнено ($($workerDecision.Reason)): MSI її ПРИБЕРЕ, " +
         "а EcrApi перейде на Jobs:Recalculation:Executor = InProcess (крок 5).")
+}
+# D-602: ролі БД видає MSI (DbRoles.wxs) від імені того, хто встановлює, — лише за Windows-автентифікації.
+if ($SqlLogin) {
+    Write-Warning ("-SqlLogin: MSI ролей БД не видає (його дія йде під Windows-входом того, хто встановлює). " +
+        "Права служби — скрипт DBA з інструкції встановлення, п. 2.3.")
+}
+else {
+    $dbRoleArgs = @("DB_SERVER=`"$SqlInstance`"", "DB_NAME=`"$Database`"")
+    if ($PSBoundParameters.ContainsKey('LegacyDatabase')) { $dbRoleArgs += "LEGACY_DB=`"$LegacyDatabase`"" }
+    if ($TrustServerCertificate) { $dbRoleArgs += 'DB_TRUST_SERVER_CERTIFICATE=1' }
+    $msiArgs      += $dbRoleArgs
+    $msiArgsShown += $dbRoleArgs
 }
 if ($ServicePassword) {
     $msiArgs      += "SERVICE_PASSWORD=$(ConvertFrom-SecureStringPlain $ServicePassword)"

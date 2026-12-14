@@ -145,6 +145,22 @@ export function useRouteTransitionFocus(mainContentId: string): RefObject<HTMLDi
     document.title = title;
   }, [title]);
 
+  // ✎ fx-live-b70-meds (b70: вкладка кожного документа казала «Documents · ECR»): документ/таблиці дочитуються ПІСЛЯ рендера
+  // каркаса, а каркас сам не перемальовується — крихта (ключ документа) лишалась нерозв'язаною. Тому зміна кешу
+  // запитів документа перераховує заголовок із АКТУАЛЬНИХ збігів маршруту (ref, а не замикання).
+  const latest = useRef({ matches, search: location.search });
+  latest.current = { matches, search: location.search };
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        const root = event.query.queryKey[0];
+        if (event.type !== 'updated' || (root !== 'document' && root !== 'document-tables')) return;
+        const next = formatDocumentTitle(buildCrumbChain(latest.current.matches, queryClient, latest.current.search));
+        if (document.title !== next) document.title = next;
+      }),
+    [queryClient],
+  );
+
   useEffect(() => {
     if (previousPathname.current === location.pathname) return;
     const previous = previousPathname.current;

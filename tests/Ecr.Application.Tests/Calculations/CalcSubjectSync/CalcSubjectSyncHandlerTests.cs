@@ -526,8 +526,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
     /// <summary>
     /// ✎ integ-pi-sync-live-load (AC-8; live b67: травень не вкладався в 300 с, повтор того самого місяця — теж): місяць, що не
-    /// встиг, читається двома половинами, половина, що знову не встигла, — двома чвертями; не більше трьох тайм-аутів на місяць,
-    /// далі синк невдалий винятком, якого фонова задача не повторює, і з чесним текстом (лютий не записано, повтор — з лютого).
+    /// встиг, читається двома половинами, половина, що знову не встигла, — двома чвертями; ✎ integ-pi-sync-b71 (live b71: травень
+    /// FLERT_INT_FG_PI не встиг і чвертю) — і далі навпіл до доби; шматок не довший за добу, що не встиг, — синк невдалий винятком,
+    /// якого фонова задача не повторює, і з чесним текстом (лютий не записано, повтор — з лютого).
     /// </summary>
     /// <remarks>
     /// Мутації: повтор того самого місяця замість половин — межі спроб червоні; без межі тайм-аутів — 7 спроб.
@@ -563,10 +564,70 @@ public sealed partial class CalcSubjectSyncHandlerTests
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)),
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)),
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 8, 0)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 4, 12)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 2, 18)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 1, 21)),
             ],
             attempts);
         Assert.Single(writes); // січень записано, лютий — ні
         Assert.Contains("записане раніше лишається; повтор продовжить із 2026-02-01 00:00Z", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2; live b71: «місяць … не прочитано за 300 с навіть частинами» українською в англійському UI): стан
+    /// синку отримує не готовий текст, а конверт ключа каталогу з параметрами — текст мовою читача дає стан потоку.
+    /// </summary>
+    /// <remarks>Мутація: у стан — текст винятку (як до правки) — конверт не розбирається, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Тайм_аут_місяця_пише_в_стан_ключ_каталогу_а_не_текст()
+    {
+        var (handler, store, source, _) = Create();
+        source.BeforeRead = (_, interval, _) => interval.FromUtc.Month == 2 ? HeavyTimeout(interval) : Task.CompletedTask;
+        string? recorded = null;
+        store.When(s => s.RecordSyncFailureAsync(SubjectId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()))
+            .Do(ci => recorded = ci.ArgAt<string>(1));
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.True(JobProgressMessageCodec.TryDecode(recorded, out var envelope), recorded);
+        Assert.Equal("extcalc.syncTimeout.resume", envelope.Key);
+        Assert.Equal("2026-02-01 00:00", envelope.Params!["from"]);
+        Assert.Equal("2026-03-01 00:00", envelope.Params["to"]);
+        Assert.Equal("2026-02-01 00:00", envelope.Params["resume"]);
+        Assert.False(string.IsNullOrEmpty(envelope.Params["code"]));
+        Assert.False(string.IsNullOrEmpty(envelope.Params["seconds"]));
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (огляд L, MED): межа тайм-аутів — на гілку й місяць, тож без загальної межі синк міг читати годинами,
+    /// тримаючи лок джерела. Загальна межа читання одного синку (<see cref="CalcSubjectSyncOptions.ReadBudget"/>) зупиняє синк із
+    /// записаним, повтор продовжує з межі; у стані — ключ каталогу.
+    /// </summary>
+    /// <remarks>Мутація: без перевірки межі — синк дочитує всі місяці, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Загальна_межа_читання_зупиняє_синк_із_записаним()
+    {
+        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+        {
+            ReadBudget = TimeSpan.FromMilliseconds(1000),
+        });
+        source.BeforeRead = (_, _, ct) => Task.Delay(400, ct); // січень (≤ 2 читання) вкладається в межу, далі — ні
+        var writes = Capture(store);
+        string? recorded = null;
+        store.When(s => s.RecordSyncFailureAsync(SubjectId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()))
+            .Do(ci => recorded = ci.ArgAt<string>(1));
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.True(JobProgressMessageCodec.TryDecode(recorded, out var envelope), recorded);
+        Assert.Equal("extcalc.syncBudget.resume", envelope.Key);
+        Assert.NotEmpty(writes);
+        var progress = SyncProgress.Parse(writes[^1].RangeSignature, Sig([Project2026]));
+        Assert.NotNull(progress);
+        Assert.Equal(progress!.DoneUntilUtc.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), envelope.Params!["resume"]);
+        Assert.True(progress.DoneUntilUtc < Utc(2026, 12, 1, 0), "синк мав зупинитися до кінця року");
     }
 
     /// <summary>
@@ -592,10 +653,94 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(14, source.Calls.Count); // 12 місяців + 2 половини лютого
+        Assert.Equal(23, source.Calls.Count); // 12 місяців + 2 половини лютого; ✎ integ-pi-sync-b71: березень–листопад (≥ 28 діб, як лютий, що не встиг) — одразу половинами; грудень обрізано до «зараз» — коротший, цілим
         Assert.Equal(["E1", "E2"], writes[1].Upserts.Select(u => u.RowKey).Order());
         Assert.Equal(12, writes.Count);
         Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1; live b71, 14.12: FLERT_INT_FG_PI — травень не встиг ні цілим, ні половиною, ні чвертю, синк
+    /// невдалий після 4 із 12 місяців; проба PI: вʼюха FlareEventFull_Auto_Day_V у травні ≈ 0,8–1,9 с на подію проти ≈ 0,26 с у
+    /// січні, доба — 15–37 с): місяць, що читається лише шматками до двох діб, дочитується — синк успішний, рядки місяця записано.
+    /// </summary>
+    /// <remarks>Мутація: поділ лише до чвертей (глибина 2) — синк невдалий, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Важкий_місяць_дочитується_шматками_до_доби()
+    {
+        var (handler, store, source, _) = Create();
+        source.Rows = [["E1", Utc(2026, 2, 3, 0), null, 1m], ["E2", Utc(2026, 2, 20, 0), null, 2m]];
+        source.BeforeRead = (_, interval, _) => interval.FromUtc.Month == 2 && interval.ToUtc - interval.FromUtc > TimeSpan.FromDays(2)
+            ? HeavyTimeout(interval)
+            : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.Equal(["E1", "E2"], writes[1].Upserts.Select(u => u.RowKey).Order());
+        Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1): межа тайм-аутів — на КОЖНУ гілку UNION ALL окремо. Live b71: власний запит FLERT_INT_FG_PI — чотири
+    /// вʼюхи; спільна на місяць межа (3) вичерпувалась, навіть коли кожна гілка окремо дочитувалась половинами.
+    /// </summary>
+    /// <remarks>Мутація: одна межа на місяць для всіх гілок — третя гілка вичерпує її, синк невдалий.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Межа_тайм_аутів_діє_на_кожну_гілку_окремо()
+    {
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM A_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM B_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM C_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM D_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+        var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = query });
+        source.BeforeRead = (_, interval, _) => interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0))
+            ? HeavyTimeout(interval)
+            : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1): шматок, що не встиг, вчить синк розміру для своєї гілки — наступний місяць тієї ж гілки
+    /// читається одразу шматками не довшими за прочитані, без нового тайм-ауту (кожен тайм-аут на live — 300 с + охолодження 120 с).
+    /// </summary>
+    /// <remarks>Мутація: без памʼяті розміру — березень знову не встигає цілим і половинами (3 тайм-аути), червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Після_поділу_наступний_місяць_гілки_читається_одразу_шматками()
+    {
+        var (handler, store, source, _) = Create();
+        var timeouts = new List<SyncInterval>();
+        source.BeforeRead = (_, interval, _) =>
+        {
+            if (interval.FromUtc.Month is 2 or 3 && interval.ToUtc - interval.FromUtc > TimeSpan.FromDays(8))
+            {
+                lock (timeouts)
+                {
+                    timeouts.Add(interval);
+                }
+
+                return HeavyTimeout(interval);
+            }
+
+            return Task.CompletedTask;
+        };
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.Equal(
+            [new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)), new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0))],
+            timeouts);
     }
 
     /// <summary>
@@ -1059,7 +1204,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, Sig([Project2026]));
         Assert.Equal(Utc(2026, 2, 1, 0), progress!.DoneUntilUtc);
-        await store.Received(1).RecordSyncFailureAsync(SubjectId, error.Message, Now, Arg.Any<CancellationToken>()); // власний текст — як є
+        // ✎ integ-pi-sync-b71 (AC-2): у стан — конверт ключа каталогу (текст мовою читача), а не український текст винятку.
+        await store.Received(1).RecordSyncFailureAsync(
+            SubjectId, (string)error.Details![CalcSubjectSyncHandler.StateMessageDetail]!, Now, Arg.Any<CancellationToken>());
     }
 
     /// <summary>

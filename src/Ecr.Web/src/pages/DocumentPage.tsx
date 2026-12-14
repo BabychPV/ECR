@@ -674,7 +674,7 @@ function DocumentPageBody(): JSX.Element {
 
   // ✎ UAT 08.11 b2: той самий шлях відкриває рядок із банера «рядки без правила» (`columnCode = null` - перша колонка).
   const revealRow = useCallback(
-    (tableInstanceId: number, rowKey: string, columnCode: string | null): void => {
+    (tableInstanceId: number, rowKey: string, columnCode: string | null, keepPage = false): void => {
       const target = tables.data?.find((table) => table.tableInstanceId === tableInstanceId);
       if (target === undefined) return;
 
@@ -686,6 +686,7 @@ function DocumentPageBody(): JSX.Element {
           tableInstanceId: target.tableInstanceId,
           rowKey,
           columnCode,
+          ...(keepPage ? { keepPage: true } : {}),
         }),
       );
     },
@@ -699,6 +700,11 @@ function DocumentPageBody(): JSX.Element {
     // ✎ 10.11: відхилений правилом категорії рядок відкривається на колонці, яку треба заповнити.
     (tableInstanceId: number, rowKey: string, columnCode: string | null = null): void =>
       revealRow(tableInstanceId, rowKey, columnCode),
+    [revealRow],
+  );
+  // ✎ fx-live-b70-meds AC-2: «Go to» з Issues інспектора не зсуває сторінку (прокручується лише сітка).
+  const revealFromIssues = useCallback(
+    (tableInstanceId: number, rowKey: string, columnCode: string | null): void => revealRow(tableInstanceId, rowKey, columnCode, true),
     [revealRow],
   );
   const navigate = useNavigate();
@@ -1481,7 +1487,7 @@ function DocumentPageBody(): JSX.Element {
           calcIssues={issuePanels}
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
-          onRevealCell={openUnmatchedRow}
+          onRevealCell={revealFromIssues}
           onOpenHse400={openHse400}
           onOpenSource={openSource}
           canViewCalculation={can(session.data, 'Calculation.View')}

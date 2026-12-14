@@ -31,6 +31,11 @@ export interface CellNavigationTarget {
   readonly rowKey: string | null;
   /** `null` — зауваження до рядка: фокус на першу колонку даних. */
   readonly columnCode: string | null;
+  /**
+   * ✎ fx-live-b70-meds AC-2: `true` — сторінка лишається на місці, прокручується лише сітка до комірки («Go to» з Issues:
+   * `keepInUpperThird` зсував усю сторінку на 251 px, шапка документа йшла за екран). Без прапора — як доти (банер рядків).
+   */
+  readonly keepPage?: boolean;
 }
 
 /**
@@ -60,6 +65,7 @@ export function requestCellNavigation(target: CellNavigationTarget): void {
     ...(target.tableInstanceId === undefined ? {} : { tableInstanceId: target.tableInstanceId }),
     rowKey: target.rowKey,
     columnCode: target.columnCode,
+    ...(target.keepPage === true ? { keepPage: true } : {}),
     seq: sequence,
   };
   notify();
@@ -176,9 +182,12 @@ export async function revealGridCell(
   pinnedStart = 0,
   /** ✎ integ-fx-grid-freshness AC-4: клавіша сітки (Home/End/PageDown) лишає сторінку на місці — без «верхньої третини». */
   upperThird = true,
+  /** ✎ fx-live-b70-meds AC-2: «Go to» з Issues — сторінка не рухається, навіть якщо RevoGrid сам прокрутив її до рамки фокуса. */
+  holdPage = false,
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
   if (grid === null) return false;
+  if (holdPage) holdPageScroll(window);
 
   const target = viewportOfColumn(coordinate.x, pinnedStart);
   const local: GridCellCoordinate = { x: target.x, y: coordinate.y };
@@ -218,6 +227,38 @@ export async function revealGridCell(
   if (upperThird) keepInUpperThird(() => visibleTargetOf(grid));
 
   return true;
+}
+
+/** Скільки після переходу сторінка утримується на місці. */
+const HoldPageMs = 1500;
+
+/**
+ * ✎ fx-live-b70-meds AC-2: `RevogrFocus.componentDidRender` викликає `scrollIntoView({ block: 'nearest' })` рамки фокуса —
+ * нативно зсуває СТОРІНКУ (live: +251 px, шапка документа йшла за екран). Сітка прокручується власним в'юпортом, тож
+ * сторінку на час переходу вертаємо на збережену позицію. Людина, що прокрутила сама (колесо, дотик, клавіша, клік), —
+ * важливіша: утримання знімається. Повертає функцію зняття.
+ */
+export function holdPageScroll(
+  win: Pick<Window, 'scrollX' | 'scrollY' | 'scrollTo' | 'addEventListener' | 'removeEventListener'>,
+  ms = HoldPageMs,
+): () => void {
+  const left = win.scrollX;
+  const top = win.scrollY;
+  const user = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
+  let timer = 0;
+  const onScroll = (): void => {
+    if (win.scrollX !== left || win.scrollY !== top) win.scrollTo({ left, top });
+  };
+  const release = (): void => {
+    window.clearTimeout(timer);
+    win.removeEventListener('scroll', onScroll);
+    for (const type of user) win.removeEventListener(type, release);
+  };
+  win.addEventListener('scroll', onScroll, { passive: true });
+  for (const type of user) win.addEventListener(type, release, { passive: true, once: true });
+  timer = window.setTimeout(release, ms);
+
+  return release;
 }
 
 const ColumnScrollChecks = 8;

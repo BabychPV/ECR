@@ -14,6 +14,11 @@ public sealed class InstallerSecurityTests
     private static readonly XNamespace Wix = "http://wixtoolset.org/schemas/v4/wxs";
     private static readonly XNamespace Util = "http://wixtoolset.org/schemas/v4/wxs/util";
 
+    private static readonly string[] DbRolesArguments =
+        ["\"[#EcrDbRolesPs1]\" \"=[DB_SERVER]\" \"=[DB_NAME]\" \"=[SERVICE_ACCOUNT]\" \"=[LEGACY_DB]\" \"=[DB_TRUST_SERVER_CERTIFICATE]\""];
+
+    private static readonly string[] DbRolesProperties = ["DB_SERVER", "DB_NAME", "LEGACY_DB", "DB_TRUST_SERVER_CERTIFICATE"];
+
     /// <remarks>
     /// L10-02/N5-05/N5-02: logs, config і батьківська ECR — ядровий <c>PermissionEx</c> з SDDL
     /// <c>O:BAG:SYD:P…</c> (власник Administrators, захищений DACL), Users — лише читання, жодного
@@ -137,6 +142,55 @@ public sealed class InstallerSecurityTests
         Assert.DoesNotContain(deploy, line => !line.TrimStart().StartsWith('#') && line.Contains("START_SERVICES", StringComparison.Ordinal));
     }
 
+    /// <remarks>
+    /// D-602: ролі БД видає відкладена дія EcrDbRoles від імені ТОГО, ХТО ВСТАНОВЛЮЄ (<c>Impersonate="yes"</c>: Windows-вхід
+    /// людини, а не SYSTEM), на кожній установці/оновленні/відновленні, крім видалення, і лише з <c>DB_SERVER</c>/<c>DB_NAME</c>;
+    /// збій — відкат (<c>Return="check"</c>). Значення йдуть параметрами скрипту, а не текстом T-SQL. Мутація:
+    /// <c>Impersonate="no"</c> — скрипт пішов би під SYSTEM, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Ролі_БД_видає_відкладена_дія_від_імені_того_хто_встановлює_на_кожній_установці()
+    {
+        var document = Load("DbRoles.wxs");
+        var action = document.Descendants(Wix + "CustomAction").Single(a => (string?)a.Attribute("Id") == "EcrDbRoles");
+        Assert.Equal("deferred", (string?)action.Attribute("Execute"));
+        Assert.Equal("yes", (string?)action.Attribute("Impersonate"));
+        Assert.Equal("check", (string?)action.Attribute("Return"));
+
+        var command = (string?)document.Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Id") == "EcrDbRoles").Attribute("Value") ?? string.Empty;
+        Assert.Contains("[#EcrDbRolesPs1]", command, StringComparison.Ordinal);
+        // ICE03: CustomAction.Target (тип 51 — SetProperty) вміщує не більше 255 символів; довший рядок валить збірку MSI.
+        Assert.True(command.Length <= 255, $"SetProperty EcrDbRoles: {command.Length} символів > 255 (ICE03)");
+        foreach (var argument in DbRolesArguments)
+        {
+            Assert.Contains(argument, command, StringComparison.Ordinal);
+        }
+
+        var custom = document.Descendants(Wix + "Custom").Single(c => (string?)c.Attribute("Action") == "EcrDbRoles");
+        Assert.Equal("InstallServices", (string?)custom.Attribute("After"));
+        Assert.Equal("DB_SERVER AND DB_NAME AND NOT (REMOVE~=\"ALL\")", (string?)custom.Attribute("Condition"));
+
+        var package = Load("Package.wxs");
+        Assert.Contains(package.Descendants(Wix + "ComponentGroupRef"), r => (string?)r.Attribute("Id") == "DbRoles");
+        foreach (var name in DbRolesProperties)
+        {
+            var property = package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == name);
+            Assert.Equal("yes", (string?)property.Attribute("Secure"));
+        }
+
+        Assert.Equal(ServiceAccountGrants.DefaultLegacyDatabase, (string?)package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == "LEGACY_DB").Attribute("Value"));
+
+        // Огляд #1200: члени ролей — усі облікові записи служб MSI (EcrApi, EcrWorker, їх віртуальні записи), а не лише
+        // SERVICE_ACCOUNT; скрипт — лише той, що лежить поруч (без перевизначення шляху).
+        var runner = File.ReadAllText(Path.Combine(InstallerDirectory(), "DbRoles", "Invoke-EcrDbRoles.ps1"));
+        Assert.Contains("Win32_Service", runner, StringComparison.Ordinal);
+        Assert.Contains("@('EcrApi', 'EcrWorker')", runner, StringComparison.Ordinal);
+        Assert.Contains("\"NT SERVICE\\$name\"", runner, StringComparison.Ordinal);
+        Assert.DoesNotContain("$ScriptPath", runner, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
@@ -146,7 +200,9 @@ public sealed class InstallerSecurityTests
         Assert.Equal(Ecr.Setup.ServiceAccountMode.Gmsa, new Ecr.Setup.WizardState().ServiceAccountMode);
     }
 
-    private static XDocument Load(string fileName)
+    private static XDocument Load(string fileName) => XDocument.Load(Path.Combine(InstallerDirectory(), fileName));
+
+    private static string InstallerDirectory()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "installer")))
@@ -155,6 +211,6 @@ public sealed class InstallerSecurityTests
         }
 
         Assert.NotNull(directory);
-        return XDocument.Load(Path.Combine(directory.FullName, "installer", "Ecr.Installer", fileName));
+        return Path.Combine(directory.FullName, "installer", "Ecr.Installer");
     }
 }

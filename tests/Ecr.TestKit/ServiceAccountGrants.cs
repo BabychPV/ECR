@@ -8,12 +8,13 @@ namespace Ecr.TestKit;
 /// (<c>ServiceAccountGrantsRunbookTests</c>, Ecr.Architecture.Tests).
 /// </summary>
 /// <remarks>
-/// ⚠ Скрипти розгортання цих прав НЕ видають (D-66: DDL і права — DBA). Тому перелік тут — це те, що
+/// ✎ D-602: MSI видає ці права роллю <c>ecr_service</c> (<see cref="MsiRolesScript"/>) на кожній установці й оновленні;
+/// ручний скрипт DBA лишається. Перелік тут — це те, що
 /// runbook (<c>docs/admin/operations-runbook.md</c>, абзац «Права облікового запису служби») просить
 /// видати, і рівно те, під чим тест ганяє реальні шляхи застосунку. Новий табличний тип чи процедура, яку
 /// застосунок викликає, без рядка тут і в runbook — червоний сторож.
 /// </remarks>
-public static class ServiceAccountGrants
+public static partial class ServiceAccountGrants
 {
     /// <summary>Фіксовані ролі бази: читання й запис усіх таблиць (сід виконується на кожному старті).</summary>
     public static readonly IReadOnlyList<string> Roles = ["db_datareader", "db_datawriter"];

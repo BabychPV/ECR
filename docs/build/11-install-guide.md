@@ -491,9 +491,21 @@ $svcPass = Read-Host -AsSecureString -Prompt 'Пароль облікового 
 
 #### DBA: виконати скрипт прав облікового запису служби (перед першим стартом служби) {#2-3-права-служби}
 
-`deploy-ecr.ps1` і MSI прав служби в базі **не видають** (`D-66`): логін служби (`-ServiceAccount`, напр.
-`DOMAIN\ecr-svc$`) має бути на SQL Server (`CREATE LOGIN … FROM WINDOWS` — DBA), а в базі ECR — користувачем рівно з
-правами нижче. `db_owner` не потрібен; достатність перевіряє тест `ServiceAccountLeastPrivilegeTests` (старт, сід,
+✎ 2026-12-14 (`D-602`, частково замінює `D-66` для MSI): **MSI видає ці права сам** — на кожній установці, оновленні
+й відновленні, ідемпотентно: роль `ecr_service` у базі ECR (рівно права нижче), логін служби (`CREATE LOGIN … FROM
+WINDOWS`, якщо його немає), користувач і членство в ролі; плюс роль `ecr_legacy_reader` у базі старої системи (п. 2.9).
+Члени обох ролей — **усі облікові записи служб MSI**: `SERVICE_ACCOUNT` і фактичні облікові записи служб `EcrApi`/`EcrWorker`
+(для локального SQL Server — ще й їх віртуальні `NT SERVICE\EcrApi`/`NT SERVICE\EcrWorker`; для віддаленого
+LocalSystem/NetworkService/`NT SERVICE\*` — обліковий запис комп'ютера `ДОМЕН\ІМ'Я$`). Наявний користувач служби з прямими
+правами (напр. ручні `GRANT SELECT` 14.12) лишається тим самим користувачем і просто стає членом ролі.
+Скрипт MSI — `installer/Ecr.Installer/DbRoles/ecr-db-roles.sql`, згенерований з того самого переліку, що й блок нижче.
+Іде **від імені того, хто встановлює** (Windows-автентифікація; `deploy-ecr.ps1` передає `DB_SERVER`/`DB_NAME`): йому
+потрібен `db_owner` у базі ECR (і в базі старої системи) та `ALTER ANY LOGIN`, якщо логіну служби ще немає. Бракує
+права — установка зупиняється з назвою права в `ecr-install.log` (рядки `ECR-DB-ROLES:`) і відкочується. Скрипт нижче
+лишається для DBA, коли той, хто встановлює, прав на SQL Server не має (або `deploy-ecr.ps1 -SqlLogin`).
+
+Ручний шлях: логін служби (`-ServiceAccount`, напр. `DOMAIN\ecr-svc$`) має бути на SQL Server (`CREATE LOGIN … FROM
+WINDOWS` — DBA), а в базі ECR — користувачем рівно з правами нижче. `db_owner` не потрібен; достатність перевіряє тест `ServiceAccountLeastPrivilegeTests` (старт, сід,
 рядки, комірки, подання, нічні задачі). Скрипт посилається на об'єкти, які створює крок 2 (схема) `deploy-ecr.ps1`:
 на чистій базі — виконати одразу після кроку 2 і до старту служб; якщо служба вже стартувала й упала на правах
 («The EXECUTE permission was denied…»), — після скрипту стартувати `EcrApi` і `EcrWorker` повторно. Повторне
@@ -910,15 +922,22 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`).** Суб'єкти розрахунку факелів читають події факелів старої
 системи через те саме джерело `FLERT` — таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша —
 `Ecr.MethodologyScriptMigration flert-provision … --legacy-db <база>`). Логіну джерела потрібен `SELECT` саме на ці три
-таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого):
+таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого).
+
+✎ 2026-12-14 (`D-602`): роль `ecr_legacy_reader` з рівно цими чотирма `SELECT` **створює MSI** на кожній установці й
+оновленні (властивість `LEGACY_DB`, типово `ECR`; `deploy-ecr.ps1 -LegacyDatabase`) і додає до неї обліковий запис
+служби — для джерела з Windows-входом служби нічого руками не потрібно. Бази на сервері немає — крок пропускається з
+рядком у `ecr-install.log`. Окремий SQL-логін джерела (`ecr_flert_reader`) DBA додає до тієї самої ролі:
 
 ```sql
 USE [ECR];   -- база старої системи з AF_Flarings*
+IF DATABASE_PRINCIPAL_ID(N'ecr_legacy_reader') IS NULL CREATE ROLE [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_legacy_reader];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
+ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.

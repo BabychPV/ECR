@@ -3,7 +3,6 @@ import { Alert, Anchor, Box, Button, Group, Modal, Stack, Text } from '@mantine/
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { EcrApiError } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
@@ -20,14 +19,7 @@ import { StepSource } from './StepSource';
 import { MaximizeButton, ResizeHandles, useWizardFrame } from './wizardFrame';
 import { TestReadPanel } from './TestReadPanel';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
-import { createWizardEntity, NoProgress, prepareEntity, saveWizard, type SaveProgress } from './wizardSave';
-
-/** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
-const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
-
-function isEntityDuplicate(error: unknown): boolean {
-  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === EntityDuplicateKey;
-}
+import { createWizardEntity, isEntityDuplicate, NoProgress, prepareEntity, saveWizard, type SaveProgress } from './wizardSave';
 
 /** Кроки майстра (макет 11.12: екрани 2–5). */
 const StepCount = 4;
@@ -95,13 +87,13 @@ export function PiSourceWizard({
   const entityPromise = useRef<Promise<number> | null>(null);
   const createEntity = useCallback((): Promise<number> => {
     if (picked === null) return Promise.reject(new Error('wizard incomplete'));
-    entityPromise.current ??= createWizardEntity({ dataSourceId, picked }).catch((error: unknown) => {
+    entityPromise.current ??= createWizardEntity({ dataSourceId, picked }, existing).catch((error: unknown) => {
       entityPromise.current = null;
       throw error;
     });
 
     return entityPromise.current;
-  }, [dataSourceId, picked]);
+  }, [dataSourceId, picked, existing]);
   // ✎ integ-pi-wizard-inline-create: «+ New stream» на кроці 3 — потоку потрібна сутність-вхід; заводиться тим самим шляхом
   // і обліком, що й пробне читання (`prepareEntity`), тож «Create» продовжить з того ж місця.
   const ensureEntity = useCallback((): Promise<number> => {
