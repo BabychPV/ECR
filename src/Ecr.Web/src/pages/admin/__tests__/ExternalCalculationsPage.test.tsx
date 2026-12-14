@@ -264,6 +264,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
   it('«Синхронізувати»: крок «Джерело» одразу показує, що синк іде (стан задачі з сервера), а не останній результат', async () => {
     // ✎ integ-pi-sync-b71 (AC-3; live b71: після кліку шторка показувала «failed» минулого синку, тестер клікнув удруге).
     // ⛔ Доказ: у `syncStatusText` не брати стан активної задачі — червоне.
+    sessionStorage.removeItem('extcalc-jobs'); // задача з попереднього тесту файлу — не наша
     serve();
     await loadCatalog('en', 'private');
     show('/admin/external-calculations?panel=subject-7');
