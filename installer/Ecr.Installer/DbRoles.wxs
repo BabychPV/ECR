@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <!--
+    D-602 (рішення людини 14.12, частково замінює D-66 для MSI): ролі БД і права служби видає MSI — на КОЖНІЙ
+    установці, оновленні й відновленні, ідемпотентно (другий прогін = 0 змін).
+
+    ecr-db-roles.sql ГЕНЕРУЄТЬСЯ з tests/Ecr.TestKit/ServiceAccountGrants.cs (tools/gen-install-docs.ps1; сторож
+    ServiceAccountGrantsRunbookTests): роль ecr_service у базі ECR Web = рівно перелік прав служби, роль
+    ecr_legacy_reader у базі старої системи (LEGACY_DB, типово ECR) = лише SELECT на AF_Flarings* і
+    AF_Air_HSE_Thermaloxidizer; обліковий запис служби (SERVICE_ACCOUNT) — член обох. Немає бази старої
+    системи чи її таблиці — пропуск із рядком у журналі MSI.
+
+    ⛔ Impersonate="yes": скрипт іде від імені ТОГО, ХТО ВСТАНОВЛЮЄ (Windows-автентифікація), а не SYSTEM. Немає в нього
+    db_owner у базі (чи ALTER ANY LOGIN, коли логіну служби ще немає) — дія падає з назвою права в журналі
+    (рядки «ECR-DB-ROLES: …», WixQuietExec), і установка відкочується. Паролів тут немає взагалі.
+
+    Умова — DB_SERVER і DB_NAME (їх передає deploy-ecr.ps1): msiexec без них (стенд, CI без SQL) ролей не чіпає.
+    Після InstallServices, як EcrLogsServiceAccountGrant: файли скрипту вже на місці. Відкату немає свідомо: права
+    лише додаються/вирівнюються до переліку, а повторна установка дасть той самий стан.
+  -->
+  <Fragment>
+    <DirectoryRef Id="COMPANYFOLDER">
+      <Directory Id="DBROLESFOLDER" Name="DbRoles" />
+    </DirectoryRef>
+
+    <ComponentGroup Id="DbRoles" Directory="DBROLESFOLDER">
+      <Component Id="DbRolesScript">
+        <File Id="EcrDbRolesSql" Source="$(sys.SOURCEFILEDIR)DbRoles\ecr-db-roles.sql" KeyPath="yes" />
+      </Component>
+      <Component Id="DbRolesRunner">
+        <File Id="EcrDbRolesPs1" Source="$(sys.SOURCEFILEDIR)DbRoles\Invoke-EcrDbRoles.ps1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <SetProperty Id="EcrDbRoles" Sequence="execute" Before="EcrDbRoles"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#EcrDbRolesPs1]&quot; -Server &quot;=[DB_SERVER]&quot; -Database &quot;=[DB_NAME]&quot; -ServiceAccount &quot;=[SERVICE_ACCOUNT]&quot; -LegacyDatabase &quot;=[LEGACY_DB]&quot; -TrustServerCertificate &quot;=[DB_TRUST_SERVER_CERTIFICATE]&quot;" />
+    <CustomAction Id="EcrDbRoles" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="EcrDbRoles" After="InstallServices"
+              Condition="DB_SERVER AND DB_NAME AND NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

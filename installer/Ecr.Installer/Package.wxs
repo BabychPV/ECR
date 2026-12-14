@@ -84,6 +84,17 @@
     -->
     <Property Id="START_SERVICES" Secure="yes" />
 
+    <!--
+      D-602: ролі БД (DbRoles.wxs). DB_SERVER/DB_NAME — SQL Server і база ECR Web (передає deploy-ecr.ps1);
+      без них ролей MSI не чіпає. LEGACY_DB — база старої системи (роль лише SELECT), порожньо — пропуск.
+      DB_TRUST_SERVER_CERTIFICATE=1 — не перевіряти сертифікат SQL (лише стенд, D-333). Не запам'ятовуються між
+      установками: стан командного рядка = бажаний стан, як WORKER_ENABLED.
+    -->
+    <Property Id="DB_SERVER" Secure="yes" />
+    <Property Id="DB_NAME" Secure="yes" />
+    <Property Id="LEGACY_DB" Value="ECR" Secure="yes" />
+    <Property Id="DB_TRUST_SERVER_CERTIFICATE" Secure="yes" />
+
     <!-- ───────────── Склад ───────────── -->
 
     <Feature Id="Main" Title="!(loc.FeatureMain)" Level="1" AllowAbsent="no">
@@ -92,6 +103,7 @@
       <ComponentGroupRef Id="AppService" />
       <!-- Умовна всередині (WORKER_ENABLED), тому окрема фіча не потрібна. -->
       <ComponentGroupRef Id="WorkerService" />
+      <ComponentGroupRef Id="DbRoles" />
     </Feature>
 
     <!-- ───────────── UI ───────────── -->

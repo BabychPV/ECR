@@ -14,6 +14,11 @@ public sealed class InstallerSecurityTests
     private static readonly XNamespace Wix = "http://wixtoolset.org/schemas/v4/wxs";
     private static readonly XNamespace Util = "http://wixtoolset.org/schemas/v4/wxs/util";
 
+    private static readonly string[] DbRolesArguments =
+        ["-Server \"=[DB_SERVER]\"", "-Database \"=[DB_NAME]\"", "-ServiceAccount \"=[SERVICE_ACCOUNT]\"", "-LegacyDatabase \"=[LEGACY_DB]\""];
+
+    private static readonly string[] DbRolesProperties = ["DB_SERVER", "DB_NAME", "LEGACY_DB", "DB_TRUST_SERVER_CERTIFICATE"];
+
     /// <remarks>
     /// L10-02/N5-05/N5-02: logs, config і батьківська ECR — ядровий <c>PermissionEx</c> з SDDL
     /// <c>O:BAG:SYD:P…</c> (власник Administrators, захищений DACL), Users — лише читання, жодного
@@ -135,6 +140,45 @@ public sealed class InstallerSecurityTests
 
         var deploy = File.ReadAllLines(Path.Combine(SourceTree.Root, "tools", "deploy-ecr.ps1"));
         Assert.DoesNotContain(deploy, line => !line.TrimStart().StartsWith('#') && line.Contains("START_SERVICES", StringComparison.Ordinal));
+    }
+
+    /// <remarks>
+    /// D-602: ролі БД видає відкладена дія EcrDbRoles від імені ТОГО, ХТО ВСТАНОВЛЮЄ (<c>Impersonate="yes"</c>: Windows-вхід
+    /// людини, а не SYSTEM), на кожній установці/оновленні/відновленні, крім видалення, і лише з <c>DB_SERVER</c>/<c>DB_NAME</c>;
+    /// збій — відкат (<c>Return="check"</c>). Значення йдуть параметрами скрипту, а не текстом T-SQL. Мутація:
+    /// <c>Impersonate="no"</c> — скрипт пішов би під SYSTEM, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Ролі_БД_видає_відкладена_дія_від_імені_того_хто_встановлює_на_кожній_установці()
+    {
+        var document = Load("DbRoles.wxs");
+        var action = document.Descendants(Wix + "CustomAction").Single(a => (string?)a.Attribute("Id") == "EcrDbRoles");
+        Assert.Equal("deferred", (string?)action.Attribute("Execute"));
+        Assert.Equal("yes", (string?)action.Attribute("Impersonate"));
+        Assert.Equal("check", (string?)action.Attribute("Return"));
+
+        var command = (string?)document.Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Id") == "EcrDbRoles").Attribute("Value") ?? string.Empty;
+        Assert.Contains("[#EcrDbRolesPs1]", command, StringComparison.Ordinal);
+        foreach (var argument in DbRolesArguments)
+        {
+            Assert.Contains(argument, command, StringComparison.Ordinal);
+        }
+
+        var custom = document.Descendants(Wix + "Custom").Single(c => (string?)c.Attribute("Action") == "EcrDbRoles");
+        Assert.Equal("InstallServices", (string?)custom.Attribute("After"));
+        Assert.Equal("DB_SERVER AND DB_NAME AND NOT (REMOVE~=\"ALL\")", (string?)custom.Attribute("Condition"));
+
+        var package = Load("Package.wxs");
+        Assert.Contains(package.Descendants(Wix + "ComponentGroupRef"), r => (string?)r.Attribute("Id") == "DbRoles");
+        foreach (var name in DbRolesProperties)
+        {
+            var property = package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == name);
+            Assert.Equal("yes", (string?)property.Attribute("Secure"));
+        }
+
+        Assert.Equal(ServiceAccountGrants.DefaultLegacyDatabase, (string?)package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == "LEGACY_DB").Attribute("Value"));
     }
 
     [Fact]
