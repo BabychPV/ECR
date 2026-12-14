@@ -3183,7 +3183,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
     }
 
-    void revealGridCell(node, coordinate, pinnedStartRef.current, navigateTo.keepPage !== true)
+    void revealGridCell(node, coordinate, pinnedStartRef.current, navigateTo.keepPage !== true, navigateTo.keepPage === true)
       .then((revealed) => {
         // ⛔ Програмний `setCellsFocus` НЕ шле DOM-подію `focuscell` (її шле лише курсор людини), тож без цього
         // рядок формули й інспектор (History «This cell», Info) не бачили б комірки, до якої перейшли від
