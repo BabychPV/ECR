@@ -48,22 +48,28 @@ public sealed class DbJobQueueQueuedByTargetTests(SqlServerFixture sql) : DbJobQ
     }
 
     /// <summary>
-    /// ✎ integ-pi-sync-b71 (AC-3): активна задача на ціль — виконувана першою, інакше та, що чекає; іншої цілі й без задачі — немає.
-    /// Основа «повторне Синхронізувати повертає ту саму задачу».
+    /// ✎ integ-pi-sync-b71 (AC-3; огляд L MED): активна задача на ціль — спершу та, що ЧЕКАЄ (її результат і є відповіддю на клік),
+    /// інакше виконувана; іншої цілі й без задачі — немає. Порядок «чекає → виконується» двома окремими запитами не губить задачу,
+    /// яку саме забрав виконавець (Queued → Running між запитами: перший бачить її в черзі, або другий — уже виконуваною).
     /// </summary>
-    /// <remarks>Мутація: лише <c>Queued</c> (як FindQueuedByTargetAsync) — замість виконуваної повертається та, що чекає, червоне.</remarks>
+    /// <remarks>Мутації: лише Queued — виконувану без черги не знайдено; спершу Running — замість тієї, що чекає, виконувана.</remarks>
     [Fact]
-    public async Task Активна_задача_на_ціль_спершу_виконувана_потім_та_що_чекає()
+    public async Task Активна_задача_на_ціль_спершу_та_що_чекає_потім_виконувана()
     {
-        var target = Target();
-        var running = await EnqueueAsync(target);
+        var both = Target();
+        _ = await EnqueueAsync(both);
         await using var host = NewHost();
         await host.ClaimAsync();
-        _ = await EnqueueAsync(target, delay: TimeSpan.FromHours(1));
+        var waiting = await EnqueueAsync(both, delay: TimeSpan.FromHours(1));
+        var runningOnly = Target();
+        var running = await EnqueueAsync(runningOnly);
+        await host.ClaimAsync();
         var queuedTarget = Target();
         var queued = await EnqueueAsync(queuedTarget, delay: TimeSpan.FromHours(1));
 
-        Assert.Equal(running, await host.Queue.FindActiveByTargetAsync(target, CancellationToken.None));
+        Assert.Equal("Running", (await RowAsync(running))!.State);
+        Assert.Equal(waiting, await host.Queue.FindActiveByTargetAsync(both, CancellationToken.None));
+        Assert.Equal(running, await host.Queue.FindActiveByTargetAsync(runningOnly, CancellationToken.None));
         Assert.Equal(queued, await host.Queue.FindActiveByTargetAsync(queuedTarget, CancellationToken.None));
         Assert.Null(await host.Queue.FindActiveByTargetAsync($"{Code}~nope-{Guid.NewGuid():N}", CancellationToken.None));
     }

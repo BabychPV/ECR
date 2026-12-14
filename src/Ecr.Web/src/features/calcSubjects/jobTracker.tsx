@@ -173,11 +173,23 @@ export function JobTrackerProvider({
  * ✎ integ-pi-sync-b71 (AC-3): стан задачі під ключем — `Queued` / `Running`, поки вона йде; `undefined` — задачі немає або
  * вона завершилась (тоді діє останній результат). До першої відповіді сервера — `Queued`.
  */
-export function useTrackedJobState(key: string): "Queued" | "Running" | undefined {
+export function useTrackedJobState(key: string): ActiveJobState | undefined {
   const jobId = useJobTracker().jobOf(key);
   const job = useTrackedJob(jobId);
-  if (jobId === undefined) return undefined;
-  const state = job.data?.state;
+  return activeStateOf(jobId !== undefined, job.data?.state, job.isError);
+}
+
+/** Стан задачі, за якою стежимо, для шторки. */
+export type ActiveJobState = "Queued" | "Running" | "Unknown";
+
+/** Стан задачі для шторки з відповіді сервера (чиста функція — під тест). */
+export function activeStateOf(
+  tracked: boolean,
+  state: string | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- шов [TEST]: використовується у [FIX]
+  unreadable: boolean,
+): ActiveJobState | undefined {
+  if (!tracked) return undefined;
   if (state === undefined || state === "Queued") return "Queued";
   return state === "Running" ? "Running" : undefined;
 }
