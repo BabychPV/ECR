@@ -203,6 +203,37 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
             HttpStatusCode.Conflict, RegistryDeletionHandler.SystemKey, app).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// ✎ no-hardcode-templates PR6: захист — ДАНІ довідника (системна роль або політика Protected), не перелік кодів у коді.
+    /// </summary>
+    /// <remarks>Мутація: сховище не читає <c>SystemRole</c>/<c>DeletionPolicy</c> — обидва випадки червоні.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Довідник_із_системною_роллю_чи_політикою_Protected_системний_409(bool byRole)
+    {
+        var target = await AddRegistryAsync(byRole ? "RR" : "RP", entries: 1).ConfigureAwait(true);
+        var role = "test.role." + target.Id.ToString(CultureInfo.InvariantCulture);
+        await using (var db = Context())
+        {
+            await (byRole
+                ? db.Database.ExecuteSqlAsync($"UPDATE cfg.RegistryDef SET SystemRole = {role} WHERE Id = {target.Id}")
+                : db.Database.ExecuteSqlAsync($"UPDATE cfg.RegistryDef SET DeletionPolicy = 1 WHERE Id = {target.Id}")).ConfigureAwait(true);
+        }
+
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+
+        var preview = await PreviewAsync(client, target.Code, app).ConfigureAwait(true);
+        Assert.Equal(RegistryDeletionHandler.SystemKey, preview.GetProperty("archiveBlocker").GetString());
+        await AssertProblemAsync(
+            await ActAsync(client, target.Code, "archive", "x").ConfigureAwait(true),
+            HttpStatusCode.Conflict, RegistryDeletionHandler.SystemKey, app).ConfigureAwait(true);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
