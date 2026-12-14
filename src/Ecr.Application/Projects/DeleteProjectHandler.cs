@@ -99,6 +99,11 @@ public sealed class DeleteProjectHandler(
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
 
+            // ✎ project-window (рішення власника 14.12): проєкт зникає й з областей дії ролей — та сама транзакція.
+            await ProjectRoleScopeCleanup
+                .RunAsync(projects, audit, projectId, clock.UtcNow, userId, currentUser.CorrelationId, innerCt)
+                .ConfigureAwait(false);
+
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
             await projects.DeleteAsync(projectId, innerCt).ConfigureAwait(false);

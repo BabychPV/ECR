@@ -70,7 +70,7 @@ public sealed class PurgePreviewHiddenTests
                 ProjectId, "P", ProjectStatus.Active, false, "DOC-A", "T", new DocumentPurgeCounts(1, 0, 0, 0, 0, 0, 0, 0),
                 [], [], dependants ?? [], eventMaps ?? [], []));
 
-    private PurgeProjectHandler Project() => new(_projects, _gate, _access, _user, _uow, Substitute.For<IAuditWriter>(), Substitute.For<IClock>());
+    private PurgeProjectHandler Project() => new(_projects, _gate, _access, _user, _uow, Substitute.For<IAuditWriter>(), Substitute.For<IClock>(), Substitute.For<IProjectStore>());
 
     private PurgeDocumentHandler Document() => new(_documents, _gate, _access, _user, _uow, Substitute.For<IAuditWriter>(), Substitute.For<IClock>());
 

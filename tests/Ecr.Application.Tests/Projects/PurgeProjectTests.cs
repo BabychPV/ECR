@@ -79,7 +79,9 @@ public sealed class PurgeProjectTests
                 [202602],
                 warnings ?? []));
 
-    private PurgeProjectHandler Handler() => new(_purge, _gate, _access, _user, _uow, _audit, _clock);
+    private readonly IProjectStore _projectStore = Substitute.For<IProjectStore>();
+
+    private PurgeProjectHandler Handler() => new(_purge, _gate, _access, _user, _uow, _audit, _clock, _projectStore);
 
     private static PurgeProjectRequest Request(string? code = Code, string? reason = "тестовий проєкт, дані не потрібні")
         => new(code, reason);

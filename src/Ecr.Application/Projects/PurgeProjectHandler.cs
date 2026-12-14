@@ -94,7 +94,8 @@ public sealed class PurgeProjectHandler(
     ICurrentUser currentUser,
     IUnitOfWork uow,
     IAuditWriter audit,
-    IClock clock)
+    IClock clock,
+    IProjectStore projects)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Project.DeleteWithData";
@@ -297,6 +298,11 @@ public sealed class PurgeProjectHandler(
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
+
+            // ✎ project-window (рішення власника 14.12): проєкт зникає й з областей дії ролей — та сама транзакція.
+            await ProjectRoleScopeCleanup
+                .RunAsync(projects, audit, projectId, clock.UtcNow, userId, currentUser.CorrelationId, innerCt)
+                .ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
@@ -512,6 +518,11 @@ public sealed class PurgeProjectHandler(
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
+
+            // ✎ project-window (рішення власника 14.12): проєкт зникає й з областей дії ролей — та сама транзакція.
+            await ProjectRoleScopeCleanup
+                .RunAsync(projects, audit, projectId, clock.UtcNow, userId, currentUser.CorrelationId, innerCt)
+                .ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
