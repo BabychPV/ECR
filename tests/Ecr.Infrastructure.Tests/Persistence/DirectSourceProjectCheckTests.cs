@@ -107,10 +107,9 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
             Assert.Empty((await DirectSourceProjectCheck.FindAsync(db, consumer.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
 
             // ⛔ Рішення AC-18: той самий проєкт як ЗОЛОТИЙ — джерелом не буває (AC-10), споживач заблокований з причиною.
-            await db.Projects.Where(p => p.Code == Hse400CompositionMapping.GoldProjectCode)
-                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, $"OLDGOLD{_tag}"));
+            // ✎ no-hardcode-templates PR6: «золотий» — прапор ExcludeFromSources, не код проєкту.
             await db.Projects.Where(p => p.Id == consumer.ProjectId)
-                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, Hse400CompositionMapping.GoldProjectCode));
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.ExcludeFromSources, true));
         }
 
         await using (var db = sql.CreateContext())
@@ -122,9 +121,7 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
             finally
             {
                 await db.Projects.Where(p => p.Id == consumer.ProjectId)
-                    .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, $"WASGOLD{_tag}"));
-                await db.Projects.Where(p => p.Code == $"OLDGOLD{_tag}")
-                    .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, Hse400CompositionMapping.GoldProjectCode));
+                    .ExecuteUpdateAsync(x => x.SetProperty(p => p.ExcludeFromSources, false));
             }
         }
     }

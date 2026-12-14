@@ -17,6 +17,10 @@ namespace Ecr.Application.Calculations.Subjects;
 /// (перший день, включно) і <c>@PeriodEnd</c> (перший день наступного місяця, виключно).</item>
 /// <item>⛔ Погоджений період (B69, AC-3) — відмова 409 до читання джерела, і ще раз під блокуванням у
 /// <see cref="ICalcSubjectStore.CompleteRunAsync"/>: погодження між читанням і записом теж не дає замінити числа.</item>
+/// <item>⛔ project-window (рішення власника 14.12): під новими правилами потоків закрите вікно проєкту-власника місяця —
+/// відмова 409 <see cref="CalcSubjectWindowGuard.RunKey"/> ДО створення прогону (<see cref="CalcSubjectWindowGuard"/>). Через
+/// цей метод іде КОЖЕН запуск (кнопка, синхронізація потоку, прохід перерахунку), тож обійти заборону немає чим; задача
+/// автоматичного запуску таку відмову не вважає збоєм — пропускає місяць (<c>CalcSubjectRunJob</c>).</item>
 /// <item>Права тут не перевіряються: їх перевіряє <see cref="CalcSubjectService"/> перед постановкою задачі.</item>
 /// </list>
 /// </remarks>
@@ -25,7 +29,8 @@ public sealed class RunCalcSubjectHandler(
     ICalcSubjectEvaluator evaluator,
     IEnumerable<IExternalTableSource> sources,
     IClock clock,
-    ICalcSubjectRowSource streamRows)
+    ICalcSubjectRowSource streamRows,
+    ICalcSubjectSyncStore streamLinks)
 {
     /// <summary>Стеля рядків джерела за період; більше — відмова (знімок неповний).</summary>
     public const int MaxSourceRows = 200_000;
@@ -82,7 +87,9 @@ public sealed class RunCalcSubjectHandler(
     /// <param name="ct">Скасування.</param>
     /// <returns>Підсумок прогону.</returns>
     /// <exception cref="NotFoundException">Суб'єкта немає.</exception>
-    /// <exception cref="BusinessRuleException">Період погоджено, суб'єкт вимкнено, неправильний період чи джерело.</exception>
+    /// <exception cref="BusinessRuleException">
+    /// Період погоджено, вікно проєкту-власника місяця закрите (нові правила), суб'єкт вимкнено, неправильний період чи джерело.
+    /// </exception>
     public async Task<CalcSubjectRunResult> RunAsync(int subjectId, int periodKey, int? userId, CancellationToken ct)
     {
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw NotFound(subjectId);
@@ -108,6 +115,10 @@ public sealed class RunCalcSubjectHandler(
         {
             throw WithoutProject(subject, periodKey);
         }
+
+        // ✎ project-window (рішення власника 14.12): закрите вікно проєкту-власника місяця під новими правилами — прогону немає
+        // (ні рядка прогону, ні читання джерела). Єдине місце заборони для всіх шляхів запуску.
+        await CalcSubjectWindowGuard.EnsureRunAllowedAsync(streamLinks, subject, periodKey, clock.UtcNow, ct).ConfigureAwait(false);
 
         // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
         // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.

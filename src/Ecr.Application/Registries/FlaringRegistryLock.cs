@@ -60,9 +60,6 @@ public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecis
     /// <summary>Ролі довідників під запобіжником.</summary>
     public static IReadOnlyList<string> Roles { get; } = [SplitRole, PinRole, LocationRole];
 
-    /// <summary>⚠ Лише для <c>RegistryDeletionHandler</c> (PR6 переводить його на дані); запобіжник — за <see cref="Roles"/>.</summary>
-    public static IReadOnlyList<string> RegistryCodes { get; } = ["LP_SOUR_SPLIT", "TOX_GAS_STREAM", "FLARE_LOCATION"];
-
     /// <summary>Чи довідник під запобіжником факелів — за системною роллю (дані), а не за кодом.</summary>
     /// <param name="definition">Довідник.</param>
     public static bool Applies(RegistryDef definition)

@@ -104,8 +104,13 @@ public sealed class TemplatePackageGraph
 
                 foreach (var rowDto in tableDto.Rows)
                 {
-                    var row = graph.Try(problems, $"{where}/{rowDto.RowKey}", () => new RowDef(
-                        table.Id, RowKey.Create(rowDto.RowKey), rowDto.Ordinal, rowDto.LabelL10n ?? new LocalizedText(), rowDto.RowKind));
+                    var row = graph.Try(problems, $"{where}/{rowDto.RowKey}", () =>
+                    {
+                        // ✎ L-огляд #1208: та сама перевірка, що в збереженні рядка — блокер сухого прогону, а не 500 у записі.
+                        RowExportRules.Validate(rowDto.RowKey, rowDto.ExportName, rowDto.ExportAliases);
+                        return new RowDef(
+                            table.Id, RowKey.Create(rowDto.RowKey), rowDto.Ordinal, rowDto.LabelL10n ?? new LocalizedText(), rowDto.RowKind);
+                    });
                     if (row is null)
                     {
                         continue;

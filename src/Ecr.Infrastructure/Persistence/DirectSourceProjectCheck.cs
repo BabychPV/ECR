@@ -27,7 +27,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// одним запитом текстів (і ще одним — наявність джерел, коли DOCVALUE є), а не два запити на період (річний Land — 24).
 /// </para>
 /// <para>
-/// ⛔ AC-18, рішення щодо проєкту золотих тестів (<see cref="Hse400CompositionMapping.GoldProjectCode"/>): він джерелом НЕ
+/// ⛔ AC-18, рішення щодо проєкту золотих тестів (<c>doc.Project.ExcludeFromSources</c>, no-hardcode-templates PR6): він джерелом НЕ
 /// буває ніде (AC-10 — читач його не обирає), тож споживач із <c>DOCVALUE</c> у самому золотому проєкті отримує «немає даних»
 /// і блок подання — чесно: числа там справді порожні (подати порожнє мовчки гірше). Золотий проєкт — синтетичний ввід
 /// тестів паритету, не звітний; документи Land у ньому не подаються.
@@ -186,7 +186,7 @@ internal static partial class DirectSourceProjectCheck
                     join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                     where doc.ProjectId == projectId
                     join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
-                    where project.Code != Hse400CompositionMapping.GoldProjectCode
+                    where !project.ExcludeFromSources
                     join d in db.TableDefs.AsNoTracking() on i.TableDefId equals d.Id
                     join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id

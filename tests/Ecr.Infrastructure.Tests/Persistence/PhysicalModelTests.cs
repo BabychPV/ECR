@@ -253,7 +253,9 @@ public sealed class PhysicalModelTests(SqlServerFixture sql)
             """);
 
         Assert.Equal(
-            "FormulaDefId,SortOrder|BindingId,ColumnDefId,DependsOnKind,FilterJson,PeriodOffset,RowKey,SourceKind,SourceTemplateId,TableDefId",
+            // ✎ no-hardcode PR3: + посилки DOCVALUE (MethodologyVersionId, SourceTable*/SourceRegistry*) — індекс лишається покривним.
+            "FormulaDefId,SortOrder|BindingId,ColumnDefId,DependsOnKind,FilterJson,MethodologyVersionId,PeriodOffset,RowKey,"
+            + "SourceKind,SourceRegistryDefId,SourceRegistryField,SourceTableDefId,SourceTableKind,SourceTemplateId,TableDefId",
             shape);
     }
 

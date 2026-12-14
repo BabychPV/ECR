@@ -133,6 +133,8 @@ public sealed record RegistryTextSource(
 /// <param name="References">Посилання з таблиць бази (зовнішні ключі й стовпці-посилання).</param>
 /// <param name="Texts">Тексти, у яких трапляється код довідника (перевіряє застосунок).</param>
 /// <param name="ReportedReferences">✎ P4: посилання неживих версій на виведений довідник (ребра використання) — не блокують.</param>
+/// <param name="DeletionPolicy">✎ no-hardcode-templates PR6: політика видалення довідника (дані, не перелік кодів).</param>
+/// <param name="SystemRole">✎ no-hardcode-templates PR6: системна роль — довідник функції застосунку, отже захищений.</param>
 public sealed record RegistryDeletionFacts(
     int RegistryDefId,
     string Code,
@@ -142,7 +144,9 @@ public sealed record RegistryDeletionFacts(
     RegistryDeletionCounts Counts,
     IReadOnlyList<RegistryDeletionBlocker> References,
     IReadOnlyList<RegistryTextSource> Texts,
-    IReadOnlyList<RegistryDeletionBlocker>? ReportedReferences = null);
+    IReadOnlyList<RegistryDeletionBlocker>? ReportedReferences = null,
+    Ecr.Domain.Enums.RegistryDeletionPolicy DeletionPolicy = Ecr.Domain.Enums.RegistryDeletionPolicy.Normal,
+    string? SystemRole = null);
 
 /// <summary>Архівований довідник у переліку.</summary>
 /// <param name="Id">Довідник.</param>

@@ -272,6 +272,170 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ project-window (екран «рік → проєкт-джерело»): запис на рік, доданий З ЕКРАНА (служба <see cref="CalcSubjectService"/>,
+    /// справжні права й сховище), знімає відмову <c>ECR-CALC-4091</c> — період того року рахується з документів цього проєкту.
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>CalcSubjectStore.SetSourceYearAsync</c> не додавати запис — червоніє другий запуск.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Запис_року_доданий_з_екрана_знімає_відмову_запуску_періоду_цього_року()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(5, 3m);
+
+        var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => RunAsync(f, 209805));
+        Assert.Equal(Ecr.Domain.Errors.ErrorCodes.CalcSubjectSourceProject, refused.ErrorCode);
+        Assert.Equal(RunCalcSubjectHandler.SourceProjectMissingKey, refused.Details!["messageKey"]);
+
+        int userId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            // Проєкт будівника — 2026 рік; підпис року 2098 робить його проєктом 2098 року (правило року — як у міграції 4f).
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET [Year] = 2098 WHERE Id = {f.Documents.ProjectId}"));
+
+            var name = $"sy_{Guid.NewGuid():N}"[..20];
+            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+            user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash($"T-{Guid.NewGuid():N}!"));
+            var role = new Ecr.Domain.Entities.Security.Role(EcrCode.Create($"SY_{Guid.NewGuid():N}"[..24]), Name("source years"));
+            db.Users.Add(user);
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            db.RolePermissions.Add(new Ecr.Domain.Entities.Security.RolePermission(role.Id, CalcSubjectStreamService.ManagePermission));
+            db.RolePermissions.Add(new Ecr.Domain.Entities.Security.RolePermission(role.Id, CalcSubjectStreamService.SourceBindingPermission));
+            db.RoleAssignments.Add(new Ecr.Domain.Entities.Security.RoleAssignment(role.Id, user.Id, null));
+            db.ResourceGrants.Add(new Ecr.Domain.Entities.Security.ResourceGrant(role.Id, ResourceKind.Project, f.Documents.ProjectId, GrantLevel.Read));
+            await db.SaveChangesAsync();
+            userId = user.Id;
+        }
+
+        await using (var provider = Provider(f, Substitute.For<IBackgroundJobScheduler>(), userId))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var years = await scope.ServiceProvider.GetRequiredService<CalcSubjectService>()
+                .SetSourceYearAsync(f.SubjectId, 2098, f.Documents.ProjectId, "Проєкт 2098 року", CancellationToken.None);
+            Assert.Contains(years.Items, y => y.Year == 2098 && y.ProjectId == f.Documents.ProjectId);
+        }
+
+        await RunAsync(f, 209805);
+        Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209805));
+    }
+
+    /// <summary>
+    /// ✎ project-window (рішення власника): «якщо користувач перевідкрив місяць і ми в періоді (з офсетом), то оновлення даних
+    /// та їх перерахунок має бути дозволено». Наскрізно службами застосунку на справжньому SQL: місяць погоджено — заміна
+    /// проєкту року відмовляє 409; місяць повернуто в роботу (вікно проєкту-власника відкрите) — заміна проходить, запуск
+    /// місяця не дає <c>ECR-CALC-4091</c> і рахує з документів НОВОГО проєкту.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): у <c>CalcSubjectService.SetSourceYearAsync</c> не відмовляти на погоджених місяцях — червоний
+    /// перший крок; у <c>CalcSubjectStore.SetSourceYearAsync</c> не оновлювати проєкт наявного запису — останній прогін
+    /// дає старе число (EF1|20 замість EF1|50).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Погоджений_місяць_тримає_проєкт_року_а_повернутий_у_роботу_рахується_з_нового_проєкту()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        var first = f.Documents.ProjectId;
+        var second = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync()).ProjectId;
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(3, 2m);
+        f.Documents.SetOther(second, 3, 5m);
+
+        int userId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            // Обидва проєкти — 2097 рік (кандидатів на рік кілька); перший — власник місяців потоку, його вікно відкрите на Now.
+            Assert.Equal(2, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE doc.Project
+                   SET PeriodStart = '2097-01-01', PeriodEnd = '2097-12-31', WindowOffsetDays = 45, TimeZoneId = N'UTC'
+                 WHERE Id IN ({first}, {second})
+                """));
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({f.SubjectId}, {first}, 0, 0)"));
+
+            var name = $"sy_{Guid.NewGuid():N}"[..20];
+            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+            user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash($"T-{Guid.NewGuid():N}!"));
+            var role = new Ecr.Domain.Entities.Security.Role(EcrCode.Create($"SY_{Guid.NewGuid():N}"[..24]), Name("source years"));
+            db.Users.Add(user);
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            foreach (var permission in new[]
+                     {
+                         CalcSubjectStreamService.ManagePermission, CalcSubjectStreamService.SourceBindingPermission,
+                         ReopenCalcSubjectPeriodHandler.Permission,
+                     })
+            {
+                db.RolePermissions.Add(new Ecr.Domain.Entities.Security.RolePermission(role.Id, permission));
+            }
+
+            db.RoleAssignments.Add(new Ecr.Domain.Entities.Security.RoleAssignment(role.Id, user.Id, null));
+            db.ResourceGrants.Add(new Ecr.Domain.Entities.Security.ResourceGrant(role.Id, ResourceKind.Project, first, GrantLevel.Read));
+            db.ResourceGrants.Add(new Ecr.Domain.Entities.Security.ResourceGrant(role.Id, ResourceKind.Project, second, GrantLevel.Read));
+            await db.SaveChangesAsync();
+            userId = user.Id;
+        }
+
+        // Пораховано з першого проєкту й погоджено.
+        await RunAsync(f, 209703);
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209703));
+        await ApproveAsync(f, 209703);
+
+        async Task<T> AsUserAsync<T>(Func<IServiceProvider, Task<T>> act)
+        {
+            await using var provider = Provider(f, Substitute.For<IBackgroundJobScheduler>(), userId);
+            await using var scope = provider.CreateAsyncScope();
+            return await act(scope.ServiceProvider);
+        }
+
+        async Task<int> ProjectOfYearAsync()
+        {
+            await using var db = f.Builder.CreateContext();
+            return await db.CalcSubjectSourceProjects.AsNoTracking()
+                .Where(x => x.CalcSubjectId == f.SubjectId && x.Year == 2097).Select(x => x.ProjectId).SingleAsync();
+        }
+
+        // ⛔ Погоджений місяць: заміна проєкту року — 409, запис і числа на місці.
+        var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => AsUserAsync(sp =>
+            sp.GetRequiredService<CalcSubjectService>().SetSourceYearAsync(f.SubjectId, 2097, second, "Документи перенесено", CancellationToken.None)));
+        Assert.Equal(Ecr.Domain.Errors.ErrorCodes.MethodologyConflict, refused.ErrorCode);
+        Assert.Equal(CalcSubjectService.SourceYearApprovedKey, refused.Details!["messageKey"]);
+        Assert.Equal("209703", refused.Details!["periods"]);
+        Assert.Equal(first, await ProjectOfYearAsync());
+
+        // Місяць повернуто в роботу: вікно проєкту-власника (2097 рік + 45 днів) на 10.03.2097 відкрите.
+        var reopened = await AsUserAsync(sp =>
+            sp.GetRequiredService<ReopenCalcSubjectPeriodHandler>().HandleAsync(f.SubjectId, 209703, "Виправлення джерела", CancellationToken.None));
+        Assert.Equal("Open", reopened.Status);
+
+        // Тепер заміна проходить — із причиною в журналі.
+        var years = await AsUserAsync(sp =>
+            sp.GetRequiredService<CalcSubjectService>().SetSourceYearAsync(f.SubjectId, 2097, second, " Документи перенесено ", CancellationToken.None));
+        Assert.Contains(years.Items, y => y.Year == 2097 && y.ProjectId == second && y.ApprovedMonths == 0);
+        Assert.Equal(second, await ProjectOfYearAsync());
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.SqlQuery<int>(
+                $"""
+                SELECT COUNT(*) AS Value FROM aud.StructureChange
+                 WHERE EntityType = N'CalcSubjectSourceProject' AND EntityId = {f.SubjectId} AND Operation = N'Set'
+                   AND ChangeReason = N'Документи перенесено' AND ChangedByUserId = {userId}
+                """).SingleAsync());
+        }
+
+        // Запуск місяця: не 4091, і входи — з документів нового проєкту (5, а не 2).
+        await RunAsync(f, 209703);
+        Assert.Equal(["EF1|50"], await CurrentShapeAsync(f, 209703));
+    }
+
+    /// <summary>
     /// ✎ project-window (§7.7): проєкт-джерело року в архіві (або архівується) — явна відмова
     /// <c>ECR-CALC-4091 sourceProjectArchived</c> (читачі HSE400 про архів ще не знають — етап 7); чинні числа періоду
     /// лишаються; проєкт знову чинний — період рахується.
@@ -682,7 +846,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         return [.. rows.Select(r => $"{r.SourceRowKey}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
     }
 
-    private ServiceProvider Provider(Fixture f, IBackgroundJobScheduler jobs)
+    private ServiceProvider Provider(Fixture f, IBackgroundJobScheduler jobs, int? userId = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -693,7 +857,9 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         services.AddEcrInfrastructure(configuration);
         services.AddEcrCalculations();
         services.AddEcrApplication();
-        services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
+        var currentUser = Substitute.For<ICurrentUser>();
+        currentUser.UserId.Returns(userId);
+        services.AddSingleton(currentUser);
         services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(Now));
         services.AddScoped(_ => jobs);
         services.AddSingleton<IExternalTableSource>(f.Source);
@@ -708,12 +874,24 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     private sealed class FakeSourceDocuments(string template) : ISourceDocumentValues
     {
         private readonly Dictionary<int, decimal> _months = [];
+        private readonly Dictionary<int, Dictionary<int, decimal>> _others = [];
         private readonly Dictionary<(int Month, int Part), DateTime> _approved = [];
         private DateTime _clock = new(2097, 6, 1, 8, 0, 0, DateTimeKind.Utc);
 
         public int ProjectId { get; init; }
 
         public void Set(int month, decimal value) => _months[month] = value;
+
+        /// <summary>Значення T1/R1 за місяць у документі ІНШОГО проєкту (той самий шаблон).</summary>
+        public void SetOther(int projectId, int month, decimal value)
+        {
+            if (!_others.TryGetValue(projectId, out var months))
+            {
+                _others[projectId] = months = [];
+            }
+
+            months[month] = value;
+        }
 
         /// <summary>✎ fx-calc-subject-approve-trigger: частину місяця затверджено (кожне затвердження — новий момент).</summary>
         public void Approve(int month, int part = 1) => _approved[(month, part)] = _clock = _clock.AddMinutes(1);
@@ -730,9 +908,12 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         public Task<int?> ProjectOfDocumentAsync(long documentId, CancellationToken ct) => Task.FromResult<int?>(ProjectId);
 
         public Task<SourceDocumentData?> GetAsync(int projectId, string templateCode, int year, CancellationToken ct)
-            => Task.FromResult(projectId == ProjectId && string.Equals(templateCode, template, StringComparison.OrdinalIgnoreCase)
-                ? new SourceDocumentData([.. _months.Select(m => new SourceDocumentValue(m.Key, "T1", "R1", m.Value))])
+        {
+            var months = projectId == ProjectId ? _months : _others.GetValueOrDefault(projectId);
+            return Task.FromResult(months is not null && string.Equals(templateCode, template, StringComparison.OrdinalIgnoreCase)
+                ? new SourceDocumentData([.. months.Select(m => new SourceDocumentValue(m.Key, "T1", "R1", m.Value))])
                 : null);
+        }
 
         public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct)
             => Task.FromResult<IReadOnlyList<SourceTemplateShape>>([]);

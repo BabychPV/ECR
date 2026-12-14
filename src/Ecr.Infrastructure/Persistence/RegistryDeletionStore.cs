@@ -166,7 +166,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
 
         var def = await db.RegistryDefs.AsNoTracking()
             .Where(d => d.Code == code)
-            .Select(d => new { d.Id, d.Code, d.NameL10n, d.IsActive, d.SourceKind })
+            .Select(d => new { d.Id, d.Code, d.NameL10n, d.IsActive, d.SourceKind, d.DeletionPolicy, d.SystemRole })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (def is null)
         {
@@ -174,13 +174,15 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         }
 
         var counts = await CountsAsync(def.Id, ct).ConfigureAwait(false);
-        var live = RegistryDeletionHandler.RetiredCodes.Contains(def.Code) ? await LiveVersionsAsync(ct).ConfigureAwait(false) : null;
+        // ✎ no-hardcode-templates PR6: «виведений» — політика довідника (дані), не перелік кодів.
+        var live = def.DeletionPolicy == RegistryDeletionPolicy.Retired ? await LiveVersionsAsync(ct).ConfigureAwait(false) : null;
         var references = await ReferencesAsync(def.Id, lockForChange, live is not null, ct).ConfigureAwait(false);
         var texts = await TextsAsync(def.Id, def.Code, live, ct).ConfigureAwait(false);
         var reported = live is null ? [] : await ReportedUsesAsync(def.Id, ct).ConfigureAwait(false);
 
         return new RegistryDeletionFacts(
-            def.Id, def.Code, def.NameL10n, !def.IsActive, def.SourceKind, counts, references, texts, reported);
+            def.Id, def.Code, def.NameL10n, !def.IsActive, def.SourceKind, counts, references, texts, reported,
+            def.DeletionPolicy, def.SystemRole);
     }
 
     /// <inheritdoc />
@@ -211,10 +213,10 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     public async Task<RegistryDeletionCounts> PurgeAsync(int registryDefId, CancellationToken ct)
     {
         var counts = await CountsAsync(registryDefId, ct).ConfigureAwait(false);
-        var code = await db.RegistryDefs.AsNoTracking().Where(d => d.Id == registryDefId).Select(d => d.Code)
+        var policy = await db.RegistryDefs.AsNoTracking().Where(d => d.Id == registryDefId).Select(d => (RegistryDeletionPolicy?)d.DeletionPolicy)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var deadUses = string.Empty;
-        if (code is not null && RegistryDeletionHandler.RetiredCodes.Contains(code))
+        if (policy == RegistryDeletionPolicy.Retired)
         {
             // ✎ P4: ребра неживих версій (їх тримає FK) — з довідником; живе ребро лишається й валить DELETE на 547.
             deadUses = $"DELETE r FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {DeadUse};";

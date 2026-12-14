@@ -320,7 +320,7 @@ public sealed class SourceCascadePendingGate(
     }
 
     /// <summary>✎ hse400-direct-ref P2: документ-джерело прямого посилання за кожен рік — у ПРОЄКТІ споживача (фільтр ДО вибору).</summary>
-    private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
+    internal async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
         HashSet<int> edgeKeys, int projectId, CancellationToken ct)
     {
         var ids = edgeKeys.Select(k => -k).ToList();
@@ -337,7 +337,7 @@ public sealed class SourceCascadePendingGate(
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 where doc.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id
-                where p.Code != Ecr.Application.Registries.Hse400CompositionMapping.GoldProjectCode
+                where !p.ExcludeFromSources
                 group i.DocumentId by new { v.TemplateId, Year = i.PeriodKeyValue / 100 } into g
                 select new { g.Key.TemplateId, g.Key.Year, DocumentId = g.Max() })
             .ToListAsync(ct).ConfigureAwait(false);

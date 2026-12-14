@@ -79,6 +79,7 @@ public sealed class SaveRowDefHandler(
         var table = SaveColumnDefHandler.FindTable(version, tableDefId);
 
         var rowKey = RowKey.Create(code);
+        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases);
         var label = new LocalizedText(new Dictionary<string, string>(command.LabelL10n, StringComparer.OrdinalIgnoreCase));
 
         // ⛔ Не видалені (аудит 2026-09-16, §4.4) — і з тією самою причиною, що
@@ -191,6 +192,7 @@ public sealed class SaveRowDefHandler(
                 existing.SetParent(parentRowDefId);
                 existing.SetStyle(command.StyleId);
                 existing.SetCellDefaults(command.CellDefaults);
+                ApplyExport(existing, command);
 
                 table.AddRow(existing);
 
@@ -223,6 +225,8 @@ public sealed class SaveRowDefHandler(
                 {
                     existing.SetCellDefaults(defaults);
                 }
+
+                ApplyExport(existing, command);
             }
 
             await audit.WriteStructureChangeAsync(
@@ -364,6 +368,23 @@ public sealed class SaveRowDefHandler(
         return new BusinessRuleException(ErrorCodes.TemplateInvalid, message, details);
     }
 
+    /// <summary>
+    /// ✎ no-hardcode-templates: назва для розрахунків і запасні імена — як стиль: <c>null</c> не чіпає; назва, що збігається з
+    /// ключем, зберігається як <c>null</c> (назва за замовчуванням).
+    /// </summary>
+    private static void ApplyExport(RowDef row, SaveRowDefCommand command)
+    {
+        if (command.ExportName is { } name)
+        {
+            row.SetExportName(string.Equals(name, row.RowKeyValue, StringComparison.Ordinal) ? null : name);
+        }
+
+        if (command.ExportAliases is { } aliases)
+        {
+            row.SetExportAliases(aliases);
+        }
+    }
+
     /// <summary>Складає DTO рядка для відповіді.</summary>
     internal static RowDefDto Map(RowDef row, TableDef table)
     {
@@ -373,7 +394,9 @@ public sealed class SaveRowDefHandler(
 
         return new RowDefDto(
             row.Id, row.RowKeyValue, row.LabelL10n, row.Ordinal, row.RowKind, parentKey, row.IsReadOnly, row.StyleId,
-            row.CellDefaults.Count == 0 ? null : row.CellDefaults);
+            row.CellDefaults.Count == 0 ? null : row.CellDefaults,
+            row.ExportName,
+            row.ExportAliases.Count == 0 ? null : row.ExportAliases);
     }
 
     /// <summary>Стан рядка для аудиту.</summary>
@@ -401,6 +424,17 @@ public sealed class SaveRowDefHandler(
             state["CellDefaults"] = row.CellDefaults;
         }
 
+        // ✎ no-hardcode-templates: так само — лише коли задані.
+        if (row.ExportName is not null)
+        {
+            state["ExportName"] = row.ExportName;
+        }
+
+        if (row.ExportAliases.Count > 0)
+        {
+            state["ExportAliases"] = row.ExportAliases;
+        }
+
         return System.Text.Json.JsonSerializer.Serialize(state);
     }
 }
@@ -420,6 +454,15 @@ public sealed class SaveRowDefHandler(
 /// прибрати дефолт колонки в цьому рядку). <c>null</c>/відсутній — НЕ чіпати наявні; <c>{}</c> — прибрати всі.
 /// Лише в чернетці; підставляються при читанні, у комірки не пишуться.
 /// </param>
+/// <param name="ExportName">
+/// ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+/// (<c>DOCVALUE</c>); <c>""</c> — рядок не експортується; ключ рядка — назва за замовчуванням. <c>null</c>/відсутній — НЕ
+/// чіпати наявну.
+/// </param>
+/// <param name="ExportAliases">
+/// ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). <c>null</c> — не чіпати;
+/// <c>{}</c> — прибрати.
+/// </param>
 public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -427,7 +470,9 @@ public sealed record SaveRowDefCommand(
     string? ParentRowKey,
     bool IsReadOnly,
     int? StyleId = null,
-    IReadOnlyDictionary<string, string>? CellDefaults = null);
+    IReadOnlyDictionary<string, string>? CellDefaults = null,
+    string? ExportName = null,
+    IReadOnlyDictionary<string, int>? ExportAliases = null);
 
 /// <summary>Рядок у відповіді на запис/читання через цей обробник.</summary>
 /// <remarks>
@@ -444,7 +489,9 @@ public sealed record RowDefDto(
     string? ParentRowKey,
     bool IsReadOnly,
     int? StyleId = null,
-    IReadOnlyDictionary<string, string>? CellDefaults = null);
+    IReadOnlyDictionary<string, string>? CellDefaults = null,
+    string? ExportName = null,
+    IReadOnlyDictionary<string, int>? ExportAliases = null);
 
 /// <summary>
 /// Прибирає рядок із таблиці версії-чернетки — м'яко (<c>ФВ-7.6</c>).

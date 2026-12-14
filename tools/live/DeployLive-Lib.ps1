@@ -178,3 +178,68 @@ function Get-DeployGrantStatements([string]$Markdown, [string]$Principal) {
     if (-not $out.Count) { throw 'REFUSED: the grants block has no GRANT statements' }
     , $out
 }
+
+# ---------- 14.12 (fx-live-tools-hardcode): no user paths, no data ids in the live kit ----------
+
+# dotnet root candidates: explicit env/parameter first, then the current user's own profile, then Program Files.
+# No user-name path literal: the elevated task and any other machine resolve the same way.
+function Get-DeployDotnetRootCandidates([string]$LocalAppData = $env:LOCALAPPDATA, [string]$ExplicitRoot = $env:ECR_DOTNET_ROOT, [string]$ProgramFiles = $env:ProgramFiles) {
+    $pk = if ($LocalAppData) { [IO.Path]::Combine($LocalAppData, 'Packages') } else { '' }
+    $store = if ($pk -and [IO.Directory]::Exists($pk)) { [IO.Directory]::GetDirectories($pk, 'Claude_*') | ForEach-Object { [IO.Path]::Combine($_, 'LocalCache', 'Local', 'Microsoft', 'dotnet') } }
+    @($ExplicitRoot) + @($store) + @($(if ($LocalAppData) { [IO.Path]::Combine($LocalAppData, 'Microsoft', 'dotnet') }), $(if ($ProgramFiles) { [IO.Path]::Combine($ProgramFiles, 'dotnet') })) | Where-Object { $_ }
+}
+
+function Get-DeployDotnetExeCandidates([string]$LocalAppData = $env:LOCALAPPDATA, [string]$ExplicitExe = $env:ECR_DOTNET_EXE, [string]$ProgramFiles = $env:ProgramFiles) {
+    @($ExplicitExe) + @(Get-DeployDotnetRootCandidates $LocalAppData '' $ProgramFiles | ForEach-Object { [IO.Path]::Combine($_, 'dotnet.exe') }) | Where-Object { $_ }
+}
+
+function ConvertTo-DeployItems($Json) {
+    if ($null -eq $Json) { return @() }
+    if ($Json -is [array]) { return @($Json) }
+    if ($null -ne $Json.PSObject.Properties['items']) { return @($Json.items) }
+    @($Json)
+}
+
+# What Step-Verify probes is discovered from the API of the stand being verified: documents of the active project(s),
+# their current periods and the sheets of a document. $Get = { param([string]$Path) <parsed JSON of a GET, or $null> }.
+function Get-DeployVerifyPlan([scriptblock]$Get) {
+    $projects = @(ConvertTo-DeployItems (& $Get '/api/v1/projects'))
+    $active = @($projects | Where-Object { "$($_.status)" -match '^(Active|1)$' })
+    if (-not $active.Count) { $active = $projects }
+    $plan = [pscustomobject]@{ Projects = @(); Documents = @(); DocumentsWithTables = @(); PeriodKey = 0; YearPeriodKey = 0; IssuesDocumentId = 0; SheetDefIds = @() }
+    foreach ($p in $active) {
+        $pid_ = [int]$p.id
+        $cal = & $Get "/api/v1/projects/$pid_/periods"
+        $periods = @(@($cal.periods) | Where-Object { $_ })
+        $cur = $periods | Where-Object { $p.currentPeriodId -and [int]$_.id -eq [int]$p.currentPeriodId } | Select-Object -First 1
+        if (-not $cur) { $cur = $periods | Sort-Object { [int]$_.periodKey } -Descending | Select-Object -First 1 }
+        $key = if ($cur) { [int]$cur.periodKey } else { 0 }
+        $docs = @(ConvertTo-DeployItems (& $Get "/api/v1/documents?projectId=$pid_&limit=200") | ForEach-Object { [int64]$_.id })
+        $plan.Projects += [pscustomobject]@{ Id = $pid_; PeriodKey = $key; DocumentIds = $docs }
+        $plan.Documents += $docs
+        if ($docs.Count) { $plan.DocumentsWithTables += [pscustomobject]@{ Id = $docs[0]; PeriodKey = $key } }
+        if (-not $plan.PeriodKey -and $key) { $plan.PeriodKey = $key }
+        if (-not $plan.IssuesDocumentId -and $docs.Count -and $key) {
+            $plan.IssuesDocumentId = $docs[0]; $plan.YearPeriodKey = [int]([math]::Floor($key / 100) * 100 + 1)
+            $tb = & $Get "/api/v1/documents/$($docs[0])/tables?periodKey=$key"
+            $tables = if ($null -ne $tb -and $null -ne $tb.PSObject.Properties['tables']) { @($tb.tables) } else { @(ConvertTo-DeployItems $tb) }
+            $plan.SheetDefIds = @($tables | ForEach-Object { $_.sheetDefId } | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+        }
+    }
+    $plan
+}
+
+# Authenticated key GETs of Step-Verify for a discovered plan (the fixed, id-free ones stay literal).
+function Get-DeployVerifyKeys($Plan) {
+    $k = New-Object Collections.Generic.List[string]
+    $k.Add('/api/v1/documents?limit=200'); $k.Add('/api/v1/documents/years')
+    foreach ($d in $Plan.Documents) { $k.Add("/api/v1/documents/$d") }
+    foreach ($d in $Plan.DocumentsWithTables) { $k.Add("/api/v1/documents/$($d.Id)/header"); if ($d.PeriodKey) { $k.Add("/api/v1/documents/$($d.Id)/tables?periodKey=$($d.PeriodKey)") } }
+    if ($Plan.PeriodKey) { $k.Add("/api/v1/documents/summary?periodKey=$($Plan.PeriodKey)") }
+    foreach ($u in '/api/v1/projects', '/api/v1/methodologies', '/api/v1/data-sources', '/api/v1/calc-subjects', '/api/v1/sources', '/api/v1/report-datasets', '/api/v1/report-datasets/calc-subjects', '/api/v1/report-datasets/coverage') { $k.Add($u) }
+    foreach ($p in $Plan.Projects) { $k.Add("/api/v1/projects/$($p.Id)/periods"); $k.Add("/api/v1/projects/$($p.Id)/templates") }
+    foreach ($u in '/api/v1/projects/period-policies') { $k.Add($u) }
+    foreach ($p in $Plan.Projects) { $k.Add("/api/v1/projects/$($p.Id)/document-reopens") }
+    $k.Add('/api/v1/settings/project-window')
+    , @($k | Select-Object -Unique)
+}

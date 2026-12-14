@@ -1453,6 +1453,9 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             {
                 dependency.BindSourceTemplate(templateIds[dependency.RowKey!]);
             }
+
+            // ✎ no-hardcode PR3: таблиця / довідник R читання DOCVALUE — кодами з виразу → id.
+            await SourceReadBinder.BindAsync(db, kept, ct).ConfigureAwait(false);
         }
 
         db.FormulaDependencies.RemoveRange(stale);

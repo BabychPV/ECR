@@ -256,6 +256,83 @@ public interface ICalcSubjectStore
     /// <param name="maxRows">Стеля рядків.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ project-window (екран «рік → проєкт-джерело»): записи <c>calc.CalcSubjectSourceProject</c> суб'єкта з проєктом і
+    /// кількістю погоджених місяців року, від старих років до нових.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectSourceYear>> ListSourceYearsAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>✎ project-window: проєкт — кандидат у джерело документів (дати, рік, стан); <c>null</c> — проєкту немає.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CalcSubjectSourceCandidate?> FindSourceCandidateAsync(int projectId, CancellationToken ct);
+
+    /// <summary>✎ project-window: проєкти не в архіві — кандидати в джерело документів, за кодом.</summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectSourceCandidate>> ListSourceCandidatesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// ✎ project-window: погоджені місяці суб'єкта за рік (YYYYMM, за зростанням) — під блоком діапазону періодів року, тож
+    /// погодження місяця цього року чекає кінця транзакції.
+    /// </summary>
+    /// <remarks>⛔ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.</remarks>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<int>> LockApprovedPeriodsOfYearAsync(int subjectId, int year, CancellationToken ct);
+
+    /// <summary>✎ project-window: ставить проєкт-джерело суб'єкта на рік (додає запис або заміняє проєкт).</summary>
+    /// <remarks>⛔ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>: зміну зберігає сам, комітить викликач.</remarks>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Проєкт, що стояв до зміни; <c>null</c> — запису на рік не було.</returns>
+    /// <exception cref="Errors.BusinessRuleException">
+    /// 409 <c>calcSubjectSourceYearConcurrent</c> — запис на рік щойно створив інший запит (програш гонки на первинному ключі).
+    /// </exception>
+    public Task<int?> SetSourceYearAsync(int subjectId, short year, int projectId, CancellationToken ct);
+
+    /// <summary>✎ project-window: прибирає запис проєкту-джерела суб'єкта на рік.</summary>
+    /// <remarks>⛔ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.</remarks>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Проєкт прибраного запису; <c>null</c> — запису не було.</returns>
+    public Task<int?> RemoveSourceYearAsync(int subjectId, short year, CancellationToken ct);
+}
+
+/// <summary>✎ project-window: запис «рік → проєкт-джерело» суб'єкта для екрана.</summary>
+/// <param name="Year">Рік періоду.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="Archived">Проєкт в архіві або архівується.</param>
+/// <param name="ApprovedMonths">Скільки місяців суб'єкта цього року погоджено.</param>
+public sealed record CalcSubjectSourceYear(int Year, int ProjectId, string ProjectCode, bool Archived, int ApprovedMonths);
+
+/// <summary>✎ project-window: проєкт — кандидат у джерело документів суб'єкта.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код.</param>
+/// <param name="Year">Рік проєкту; <c>null</c> — не задано (рік — із дат).</param>
+/// <param name="PeriodStart">Перший день проєкту.</param>
+/// <param name="PeriodEnd">Останній день проєкту.</param>
+/// <param name="Archived">В архіві або архівується.</param>
+public sealed record CalcSubjectSourceCandidate(
+    int ProjectId, string ProjectCode, short? Year, DateOnly PeriodStart, DateOnly PeriodEnd, bool Archived)
+{
+    /// <summary>
+    /// Чи відповідає проєкт рокові запису: рік потрапляє в дати проєкту (<c>PeriodStart…PeriodEnd</c>) або дорівнює рокові
+    /// проєкту (<c>doc.Project.[Year]</c> — підпис, не ідентичність, тому він лише розширює правило дат).
+    /// </summary>
+    /// <remarks>
+    /// Міграція <c>PW02StreamWindow</c> і провізія пишуть запис на <c>COALESCE([Year], YEAR(PeriodStart))</c> — такий запис
+    /// це правило приймає завжди.
+    /// </remarks>
+    /// <param name="year">Рік запису.</param>
+    public bool Covers(int year) => Year == year || (year >= PeriodStart.Year && year <= PeriodEnd.Year);
 }
 
 /// <summary>✎ project-window (§7.7): стан проєкту-джерела документів суб'єкта на рік.</summary>
@@ -331,6 +408,15 @@ public interface ICalcSubjectSyncStore
     /// <param name="subjectId">Потік.</param>
     /// <param name="ct">Скасування.</param>
     public Task<CalcSubjectStreamConfig?> FindStreamAsync(int subjectId, CancellationToken ct);
+
+    /// <summary>
+    /// Прив'язки суб'єкта до проєктів: дати й пояс проєкту, ознака нових правил, архів і кінець вікна. З них рахуються
+    /// власник місяця (<c>StreamOwner.OwnerOf</c>) і «вікно закрите» (<c>StreamFreeze</c>) — і для синхронізації, і для
+    /// заборони запуску розрахунку та зміни запису «рік → проєкт-джерело». Суб'єкт без прив'язок — порожньо.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct);
 
     /// <summary>Активні потоки з розкладом (для <c>RecurringScheduleService</c>).</summary>
     /// <param name="ct">Скасування.</param>
