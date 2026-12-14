@@ -88,13 +88,10 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
         var s = await ArrangeAsync();
         await using (var db = sql.CreateContext())
         {
-            var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-            await db.Projects
-                .Where(p => p.Code == Hse400CompositionMapping.GoldProjectCode)
-                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, $"OLDGOLD{tag}"));
+            // ✎ no-hardcode-templates PR6: «золотий» — прапор ExcludeFromSources, не код проєкту.
             await db.Projects
                 .Where(p => p.Id == s.ProjectB)
-                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, Hse400CompositionMapping.GoldProjectCode));
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.ExcludeFromSources, true));
         }
 
         Assert.Null(await ReadAsync(s, s.ProjectB));
