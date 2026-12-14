@@ -126,6 +126,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ project-window (M1): журнал зміни зміщення вікна проєкту.</summary>
     public DbSet<ProjectWindowChange> ProjectWindowChanges => Set<ProjectWindowChange>();
 
+    /// <summary>✎ project-window (M3): стан переходу проєкту на наступний рік.</summary>
+    public DbSet<ProjectRollover> ProjectRollovers => Set<ProjectRollover>();
+
     /// <summary>Псевдоніми аргументів методологій на місячні колонки (Land-year L0, таблиця з PT01).</summary>
     public DbSet<MonthInputAlias> MonthInputAliases => Set<MonthInputAlias>();
 

@@ -135,6 +135,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/CreateDocumentHandler.cs"] = (2, "новий документ створюється на чинній версії пари"),
         ["src/Ecr.Application/Documents/GetDocumentTemplateHandler.cs"] = (1, "шаблон для створення нового документа — чинна версія"),
         ["src/Ecr.Application/Projects/CloneProjectHandler.cs"] = (2, "клон проєкту приєднує шаблони з їхньою чинною версією (запис)"),
+        ["src/Ecr.Application/Projects/Rollover/ProjectSuccessorFactory.cs"] = (1, "проєкт наступного року приєднує шаблони з чинною версією пари попередника (запис; рішення 18-A)"),
         ["src/Ecr.Application/Projects/ProjectTemplateHandlers.cs"] = (3, "адмін-екран шаблонів проєкту: пара і її чинна версія; журнал відʼєднання"),
         ["src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs"] = (2, "версії відкритих періодів — кроки шкали; чинна лише запасна для пари без кроку"),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "живі версії: основна, чинна пари і ВСІ версії шкали (B2 L3, знахідка 11)"),
