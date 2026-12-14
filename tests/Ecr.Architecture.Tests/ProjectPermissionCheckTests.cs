@@ -210,6 +210,7 @@ public sealed class ProjectPermissionCheckTests
             [
                 "Ecr.Application.Projects.CreateProjectHandler::HandleAsync",
                 "Ecr.Application.Projects.CloneProjectHandler::HandleAsync",
+                "Ecr.Application.Projects.Rollover.ProjectRolloverHandlers::CreateAsync", // ✎ етап 5: наступник — новий проєкт
                 "Ecr.Application.Projects.CreatePeriodPolicyHandler::HandleAsync",
                 "Ecr.Application.Projects.ListPeriodPoliciesHandler::HandleAsync",
                 "Ecr.Application.Projects.UpdatePeriodPolicyHandler::HandleAsync",
@@ -223,6 +224,8 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::GetAsync",
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::PreviewAsync",
                 "Ecr.Application.Projects.ProjectWindowSettingsHandlers::SaveAsync",
+                "Ecr.Application.Projects.Rollover.ProjectRolloverSettingsHandlers::GetAsync", // ✎ етап 5b: системні типові переходу року
+                "Ecr.Application.Projects.Rollover.ProjectRolloverSettingsHandlers::SaveAsync",
             ]),
         (
             "Project.Manage",

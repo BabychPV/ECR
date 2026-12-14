@@ -195,6 +195,10 @@ public static class DependencyInjection
         services.AddScoped<Projects.SetProjectTemplateRuleHandler>();
         services.AddScoped<Projects.SetProjectOwnerHandler>();
         services.AddScoped<Projects.ProjectWindowSettingsHandlers>();
+        services.AddScoped<Projects.Rollover.ProjectSuccessorFactory>();  // project-window (етап 5)
+        services.AddScoped<Projects.Rollover.ProjectRolloverHandlers>();
+        services.AddScoped<Projects.Rollover.ProjectRolloverSettingsHandlers>();
+        services.AddScoped<Projects.Rollover.ProjectRolloverRunner>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<Projects.PreviewStreamEnforcementHandler>();  // project-window (етап 4): суворі правила потоків на проєкті
         services.AddScoped<Projects.ChangeStreamEnforcementHandler>();

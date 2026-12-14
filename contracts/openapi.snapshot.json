@@ -7873,6 +7873,19 @@
         ],
         "type": "object"
       },
+      "CreateNextYearProjectRequest": {
+        "description": "Запит створення чернетки наступного року.",
+        "properties": {
+          "code": {
+            "description": "Код наступника; `null` — за правилом (рік у коді замінюється, інакше суфікс `_РРРР`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "CreateNotificationChannelRequest": {
         "description": "Тіло створення каналу.",
         "properties": {
@@ -25629,6 +25642,221 @@
         ],
         "type": "object"
       },
+      "ProjectRolloverNeighbour": {
+        "description": "Сусідній рік проєкту.",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProjectStatus",
+            "description": "Стан."
+          }
+        },
+        "required": [
+          "projectId",
+          "code",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ProjectRolloverSettingsView": {
+        "description": "Системні налаштування переходу року.",
+        "properties": {
+          "enabled": {
+            "description": "Завдання створює чернетки наступного року саме.",
+            "type": "boolean"
+          },
+          "leadDays": {
+            "description": "За скільки днів до кінця року проєкту (N).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxDays": {
+            "description": "Верхня межа N і K.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "minDays": {
+            "description": "Нижня межа N і K.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reminderDays": {
+            "description": "За скільки днів до 1 січня нагадати про неактивовану чернетку (K).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "leadDays",
+          "reminderDays",
+          "minDays",
+          "maxDays"
+        ],
+        "type": "object"
+      },
+      "ProjectRolloverStatus": {
+        "enum": [
+          "Created",
+          "DeletedByUser",
+          "ManualExists",
+          "Skipped",
+          "Failed",
+          null
+        ]
+      },
+      "ProjectRolloverView": {
+        "description": "Стан переходу проєкту на наступний рік — для вкладки життєвого циклу.",
+        "properties": {
+          "activatedAt": {
+            "description": "Момент активації наступника (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activationWarnings": {
+            "description": "Попередження перед активацією чернетки (коди); не відмова.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "canCreate": {
+            "description": "Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "Момент останнього рішення про створення (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAutomatically": {
+            "description": "Чернетку створило завдання, а не людина.",
+            "type": "boolean"
+          },
+          "effectiveRolloverEnabled": {
+            "description": "Чинний перемикач: проєкту або, якщо не задано, системний.",
+            "type": "boolean"
+          },
+          "effectiveRolloverLeadDays": {
+            "description": "Чинне випередження: проєкту або системне.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "eligible": {
+            "description": "Проєкт на один календарний рік (інакше наступник не створюється).",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Пояснення (що не перенесено, чому не створено).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "predecessor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverNeighbour",
+                "description": "Проєкт попереднього року; `null` — немає або його не видно читачеві."
+              }
+            ]
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rolloverEnabled": {
+            "description": "Автоматичний перехід на проєкті; `null` — «як у системі».",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "rolloverLeadDays": {
+            "description": "Випередження на проєкті, днів; `null` — «як у системі».",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverStatus",
+                "description": "Стан переходу; `null` — рішення ще не було."
+              }
+            ]
+          },
+          "successor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverNeighbour",
+                "description": "Проєкт наступного року; `null` — немає або його не видно читачеві."
+              }
+            ]
+          },
+          "suggestedCode": {
+            "description": "Код, який отримає наступник за правилом; `null` — не вміщається в правило коду.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetYear": {
+            "description": "Рік наступника.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "predecessor",
+          "successor",
+          "status",
+          "targetYear",
+          "createdAutomatically",
+          "createdAt",
+          "activatedAt",
+          "message",
+          "rolloverEnabled",
+          "rolloverLeadDays",
+          "eligible",
+          "suggestedCode",
+          "canCreate",
+          "effectiveRolloverEnabled",
+          "effectiveRolloverLeadDays",
+          "activationWarnings"
+        ],
+        "type": "object"
+      },
       "ProjectStatus": {
         "description": "Стан проєкту: `Draft → Active → Archived`.",
         "enum": [
@@ -33476,6 +33704,52 @@
         "required": [
           "columns"
         ],
+        "type": "object"
+      },
+      "SaveProjectRolloverDefaultsRequest": {
+        "description": "Нові системні налаштування переходу року.",
+        "properties": {
+          "enabled": {
+            "description": "Перемикач.",
+            "type": "boolean"
+          },
+          "leadDays": {
+            "description": "N.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reminderDays": {
+            "description": "K.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "leadDays",
+          "reminderDays"
+        ],
+        "type": "object"
+      },
+      "SaveProjectRolloverSettingsRequest": {
+        "description": "Налаштування переходу року на проєкті; `null` — як у системі.",
+        "properties": {
+          "enabled": {
+            "description": "Чи створювати чернетку наступного року саму.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "leadDays": {
+            "description": "За скільки днів до кінця року.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
         "type": "object"
       },
       "SaveProjectWindowSettingsRequest": {
@@ -77040,6 +77314,375 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/rollover": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Стан переходу року: попередній і наступний рік, чи створено чернетку, пропонований код.",
+        "tags": [
+          "ProjectRollover"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "description": "Проєкт-попередник.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateNextYearProjectRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateNextYearProjectRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateNextYearProjectRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Токен скасування."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Створює проєкт наступного року чернеткою: налаштування, шаблони, маршрути, доступи, прив'язки потоків — як у\nцього проєкту; документи й дані не переносяться.",
+        "tags": [
+          "ProjectRollover"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/rollover/settings": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverSettingsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverSettingsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverSettingsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає налаштування переходу року на проєкті (`null` — як у системі).",
+        "tags": [
+          "ProjectRollover"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/settings/current-period": {
       "get": {
         "description": "✎ 2026-11-07 (Period clarity, п. c). Поточний період — підказка UI, не правило доступу (`D-77`).",
@@ -86740,6 +87383,145 @@
         "summary": "Сигнал «людина діє» — клацання й клавіші, що не дійшли до сервера (D-471).",
         "tags": [
           "Auth"
+        ]
+      }
+    },
+    "/api/v1/settings/project-rollover": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Чинні системні налаштування переходу року.",
+        "tags": [
+          "ProjectRolloverSettings"
+        ]
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverDefaultsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverDefaultsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectRolloverDefaultsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRolloverSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає системні налаштування переходу року.",
+        "tags": [
+          "ProjectRolloverSettings"
         ]
       }
     },
@@ -98322,6 +99104,12 @@
     },
     {
       "name": "ProjectDocumentReopens"
+    },
+    {
+      "name": "ProjectRollover"
+    },
+    {
+      "name": "ProjectRolloverSettings"
     },
     {
       "name": "Projects"

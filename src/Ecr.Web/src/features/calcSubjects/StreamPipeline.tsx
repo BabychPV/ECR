@@ -9,7 +9,7 @@ import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
-import { useJobTracker } from './jobTracker';
+import { useJobTracker, useTrackedJobState, type ActiveJobState } from './jobTracker';
 import {
   getCalcSubjectPipeline,
   getCalcSubjectSyncState,
@@ -70,6 +70,12 @@ function whatToDo(step: ChainStep): string | undefined {
 /** Стан останнього синку словами — ключі літералами (сторож каталогу бачить кожен). */
 function syncStatusText(status: string | undefined): string {
   switch (status) {
+    case 'Queued':
+      return t('extcalc.syncStatus.Queued');
+    case 'Running':
+      return t('extcalc.syncStatus.Running');
+    case 'Unknown':
+      return t('extcalc.syncStatus.Unknown');
     case 'Succeeded':
       return t('extcalc.syncStatus.Succeeded');
     case 'Failed':
@@ -89,7 +95,12 @@ function Counter({ label, value }: { readonly label: string; readonly value: num
   );
 }
 
-function stepBody(key: ChainKey, pipeline: CalcSubjectPipeline, sync: CalcSubjectSyncState | undefined): ReactNode {
+function stepBody(
+  key: ChainKey,
+  pipeline: CalcSubjectPipeline,
+  sync: CalcSubjectSyncState | undefined,
+  active: ActiveJobState | undefined,
+): ReactNode {
   const n = (name: string): number => pipeline.steps.filter((s) => s.step === name).reduce((sum, s) => sum + s.count, 0);
   switch (key) {
     case 'source': {
@@ -97,7 +108,7 @@ function stepBody(key: ChainKey, pipeline: CalcSubjectPipeline, sync: CalcSubjec
       return (
         <Stack gap="xs">
           <Text size="sm">
-            {t('extcalc.syncStatus')}: {syncStatusText(sync?.lastStatus)}
+            {t('extcalc.syncStatus')}: {syncStatusText(active ?? sync?.lastStatus)}
           </Text>
           {message !== null && message !== undefined && (
             <Text size="sm" c="dimmed">
@@ -197,6 +208,8 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   });
   // «Іде» — зі стану задачі на сервері (див. `jobTracker.tsx`), а не з локального стану вкладки.
   const running = tracker.isRunning(`sync:${String(subjectId)}`);
+  // ✎ integ-pi-sync-b71 (AC-3): крок «Джерело» одразу показує «у черзі / іде», а не результат минулого синку.
+  const active = useTrackedJobState(`sync:${String(subjectId)}`);
 
   const syncLoading = usePendingLoading(sync.isPending);
   const busy = sync.isPending || running;
@@ -280,7 +293,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
               zeroHint={todo}
             >
               <Stack gap="xs">
-                {stepBody(key, pipeline.data, syncState.data)}
+                {stepBody(key, pipeline.data, syncState.data, active)}
                 {todo !== undefined && step.state !== 'zero' && (
                   <Text size="sm" data-testid={`extcalc-todo-${key}`}>
                     {todo}
