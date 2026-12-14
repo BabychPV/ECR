@@ -1036,4 +1036,12 @@ public static class ErrorCodes
     /// <c>diagnostics</c> з ключами <c>rds.check.*</c>.
     /// </summary>
     public const string ReportDatasetInvalid = "ECR-RDS-0422";
+
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.7; рішення 15-A) — <c>ECR-CALC-4091</c>: запуск розрахунку (суб'єкта, потоку) неможливий
+    /// через проєкт-джерело документів року періоду (<c>calc.CalcSubjectSourceProject</c>): запису на рік немає
+    /// (<c>sourceProjectMissing</c>) або проєкт року в архіві (<c>sourceProjectArchived</c>). Прогін стає <c>Failed</c>,
+    /// чинні числа періоду лишаються. 409 — правилом суфікса в <c>ExceptionHandlingMiddleware</c>.
+    /// </summary>
+    public const string CalcSubjectSourceProject = "ECR-CALC-4091";
 }

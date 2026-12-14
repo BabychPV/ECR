@@ -100,6 +100,32 @@ public sealed class CalcSubjectStreamStatusTests
         Assert.Equal(expected, (await service.PipelineAsync(Id, default)).Steps.Single(s => s.Step == "source").Message);
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4c, рішення 14-D): стан потоку рахує діапазон так само, як синк, — без архівного проєкту під
+    /// новими правилами; інакше підпис стану ніколи не збігався б із чинним. Під старими правилами архівний проєкт у
+    /// діапазоні, як доти.
+    /// </summary>
+    /// <remarks>Мутація (локально): діапазон стану з усіх прив'язок — червоний випадок <c>true</c>.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Діапазон_стану_той_самий_що_читає_синк_без_архівного_проєкту_під_новими_правилами(bool enforced)
+    {
+        var archived = new CalcSubjectProjectLink(2, "P24", new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31), "UTC", 0, 0, 0, [])
+        {
+            Enforced = enforced,
+            Archived = true,
+        };
+        var (service, sync, view) = Create(Query, [archived, Project]);
+        var setup = await SyncSignature.ForAsync(Config(Query), [view], [view], default);
+        IReadOnlyList<CalcSubjectProjectLink> read = enforced ? [Project] : [archived, Project];
+        State(sync, setup.Signature(SyncRange.Union(read)));
+
+        Assert.False((await service.SyncStateAsync(Id, default)).RangeChanged);
+    }
+
     private static void State(ICalcSubjectSyncStore sync, string signature, string? message = null)
         => sync.FindSyncStateAsync(Id, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, null, null, null, "Succeeded", 0, 0, 0, 0, 0, message));
@@ -114,14 +140,15 @@ public sealed class CalcSubjectStreamStatusTests
             [],
             [Project]);
 
-    private static (CalcSubjectStreamService Service, ICalcSubjectSyncStore Sync, FakeView View) Create(string? query)
+    private static (CalcSubjectStreamService Service, ICalcSubjectSyncStore Sync, FakeView View) Create(
+        string? query, IReadOnlyList<CalcSubjectProjectLink>? links = null)
     {
         var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
         admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
         admin.LoadAsync(Id, Arg.Any<CancellationToken>()).Returns(new CalcSubjectStreamDto(
             Id, "S_A", "Stream A", 2, 9, ["EFID"], "StartTime", 4, "Event", true, "EFID", "Modified", "StartTime", null, null, null,
             "None", null, null, false, null, [], [], [], [], [], query));
-        admin.ProjectsAsync(Id, Arg.Any<CancellationToken>()).Returns([Project]);
+        admin.ProjectsAsync(Id, Arg.Any<CancellationToken>()).Returns(links ?? [Project]);
         admin.ReadAllRowsAsync(Id, Arg.Any<CancellationToken>()).Returns([]);
         admin.PeriodCountsAsync(Id, Arg.Any<CancellationToken>()).Returns(new CalcSubjectPeriodCounts(0, 0, 0, 0, 0));
         var sync = Substitute.For<ICalcSubjectSyncStore>();

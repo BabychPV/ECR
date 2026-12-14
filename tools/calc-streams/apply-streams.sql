@@ -18,9 +18,13 @@
 --     вʼюхи; ✎ AC-1: запит — у визначенні потоку, а не в Secrets); SourceProjectId НЕ чіпає — крім тіньового <code>_PI
 --     (✎ fx-shadow-stream-binding): він бере SourceProjectId старого суб'єкта (проєкт документів DOCVALUE, HSE400 для FG),
 --     і порожній SourceProjectId уже записаної тіні заповнюється так само; інакше FG-методології відхиляють кожен рядок;
+--     ✎ project-window (§7.7): запуск читає проєкт DOCVALUE із записів на рік (calc.CalcSubjectSourceProject) — тінь бере й
+--     записи років старого суб'єкта (відсутні роки);
 --   * слоти, правила методології, правила дозволу й колонки вʼюхи — заміна цілком (як збереження з екрана потоку);
 --   * ✎ AC-3: "projects": [ { "code", "offsetBeforeDays", "offsetAfterDays", "filters": [ … ] } ] — звʼязки з проєктами
 --     заміна цілком; ключа "projects" немає — звʼязки НЕ чіпає (їх веде адміністратор на екрані потоку);
+--   * ✎ project-window (§7.3): «один потік — один об'єкт» — потік ПРОПУСКАЄТЬСЯ, якщо серед проєктів його прив'язок є пара з
+--     перетином дат або в різних поясах і хоча б один із двох має doc.Project.StreamEnforcement = 1 (довідкові — без перевірки);
 --   * наприкінці — rpt.usp_GenerateCalcSubjectViews для кожного застосованого потоку.
 -- Повторний запуск того самого каталогу нічого не змінює (Action = Unchanged).
 -- Результат: (Code, CalcSubjectId, Action ∈ Inserted|Updated|Unchanged|Skipped, Message).
@@ -65,6 +69,9 @@ SELECT CAST(j.[key] AS int), x.Code, COALESCE(x.Name, x.Code), x.DataSource, x.S
 
 DECLARE @ord int = (SELECT MIN(Ordinal) FROM @s);
 DECLARE @applied TABLE (Id int NOT NULL);
+-- ✎ project-window (етап 4, §7.3): проєкти прив'язок потоку ПІСЛЯ запису — для правила «один потік — один об'єкт».
+DECLARE @bind TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(64) NOT NULL, PeriodStart date NOT NULL, PeriodEnd date NOT NULL,
+                     TimeZoneId nvarchar(128) NOT NULL, Enforced bit NOT NULL);
 
 WHILE @ord IS NOT NULL
 BEGIN
@@ -176,6 +183,42 @@ BEGIN
                  WHERE (SELECT COUNT(*) FROM OPENJSON(@body, N'$.projects') WITH (Code nvarchar(64) N'$.code') AS z WHERE z.Code = x.Code) > 1
             ) AS bad ORDER BY o, k);
 
+    -- ✎ project-window (етап 4, §7.3; рішення 12-A): «один потік — один об'єкт» — та сама логіка, що StreamBindingRule у C#
+    -- (CalcSubjectStreamService.EnsureOneObjectAsync). Проєкти прив'язок після запису (каталог називає "projects" — вони,
+    -- інакше чинні прив'язки цілі) перевіряються парами за зростанням Id: пара рахується, лише коли ХОЧА Б ОДИН із двох
+    -- проєктів має StreamEnforcement = 1; спершу перетин ДАТ (PeriodStart…PeriodEnd, без зміщень), потім різні пояси.
+    -- Довідковий потік (без методології потоку й без методологій у правилах рядка) не перевіряється.
+    DELETE FROM @bind;
+    IF @why IS NULL
+       AND NOT (@met IS NULL AND NOT EXISTS (SELECT 1 FROM OPENJSON(@body, N'$.rowMethodologies')
+                                                WITH (Methodology nvarchar(128) N'$.methodology') AS x
+                                               WHERE x.Methodology IS NOT NULL))
+    BEGIN
+        IF @links = 1
+            INSERT INTO @bind (Id, Code, PeriodStart, PeriodEnd, TimeZoneId, Enforced)
+            SELECT p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, CASE WHEN p.StreamEnforcement = 1 THEN 1 ELSE 0 END
+              FROM doc.Project AS p
+             WHERE p.Code IN (SELECT x.Code FROM OPENJSON(@body, N'$.projects') WITH (Code nvarchar(64) N'$.code') AS x);
+        ELSE
+            INSERT INTO @bind (Id, Code, PeriodStart, PeriodEnd, TimeZoneId, Enforced)
+            SELECT p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, CASE WHEN p.StreamEnforcement = 1 THEN 1 ELSE 0 END
+              FROM calc.CalcSubjectProject AS l
+              JOIN calc.CalcSubject AS c ON c.Id = l.CalcSubjectId AND c.Code = @target
+              JOIN doc.Project AS p ON p.Id = l.ProjectId;
+
+        SET @why = (
+            SELECT TOP (1) CONCAT(
+                       N'projects ', a.Code, N' and ', b.Code,
+                       CASE WHEN a.PeriodStart <= b.PeriodEnd AND b.PeriodStart <= a.PeriodEnd
+                            THEN N' have overlapping dates' ELSE N' are in different time zones' END,
+                       N': one stream — one object (StreamEnforcement)')
+              FROM @bind AS a
+              JOIN @bind AS b ON a.Id < b.Id
+             WHERE (a.Enforced = 1 OR b.Enforced = 1)
+               AND ((a.PeriodStart <= b.PeriodEnd AND b.PeriodStart <= a.PeriodEnd) OR UPPER(a.TimeZoneId) <> UPPER(b.TimeZoneId))
+             ORDER BY a.Id, b.Id);
+    END
+
     IF @why IS NOT NULL
     BEGIN
         INSERT INTO @out VALUES (COALESCE(@target, @code, N''), NULL, N'Skipped', @why);
@@ -194,6 +237,7 @@ BEGIN
                                       (SELECT Ordinal, [Column], Op, Value FROM calc.CalcSubjectProjectFilter AS f
                                         WHERE f.CalcSubjectId = c.Id AND f.ProjectId = l.ProjectId ORDER BY Ordinal FOR JSON PATH) AS f
                                  FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = c.Id ORDER BY ProjectId FOR JSON PATH) AS pl,
+                              (SELECT [Year], ProjectId FROM calc.CalcSubjectSourceProject WHERE CalcSubjectId = c.Id ORDER BY [Year] FOR JSON PATH) AS sp,
                               (SELECT Ordinal, Name, DataType FROM calc.CalcSubjectSlot WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS sl,
                               (SELECT Ordinal, [Column], Op, Value, MethodologyId FROM calc.CalcSubjectMethodologyRule WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS mr,
                               (SELECT Ordinal, Op, Value, PermitFlagField FROM calc.CalcSubjectPermitRule WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS pr,
@@ -223,6 +267,15 @@ BEGIN
 
         DECLARE @new bit = CASE WHEN @id IS NULL THEN 1 ELSE 0 END;
         SET @id = (SELECT Id FROM calc.CalcSubject WHERE Code = @target);
+
+        -- ✎ project-window (етап 4, §7.7): запуск бере проєкт DOCVALUE із запису на РІК (calc.CalcSubjectSourceProject), а не
+        -- зі старої колонки. Тінь бере записи років старого суб'єкта (лише відсутні роки — свої не переписує).
+        IF @shadowOf IS NOT NULL
+            INSERT INTO calc.CalcSubjectSourceProject (CalcSubjectId, [Year], ProjectId)
+            SELECT @id, o.[Year], o.ProjectId
+              FROM calc.CalcSubjectSourceProject AS o
+              JOIN calc.CalcSubject AS old ON old.Id = o.CalcSubjectId AND old.Code = @shadowOf
+             WHERE NOT EXISTS (SELECT 1 FROM calc.CalcSubjectSourceProject AS x WHERE x.CalcSubjectId = @id AND x.[Year] = o.[Year]);
 
         DELETE FROM calc.CalcSubjectSlot WHERE CalcSubjectId = @id;
         DELETE FROM calc.CalcSubjectMethodologyRule WHERE CalcSubjectId = @id;
@@ -299,6 +352,7 @@ BEGIN
                                      (SELECT Ordinal, [Column], Op, Value FROM calc.CalcSubjectProjectFilter AS f
                                        WHERE f.CalcSubjectId = c.Id AND f.ProjectId = l.ProjectId ORDER BY Ordinal FOR JSON PATH) AS f
                                 FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = c.Id ORDER BY ProjectId FOR JSON PATH) AS pl,
+                             (SELECT [Year], ProjectId FROM calc.CalcSubjectSourceProject WHERE CalcSubjectId = c.Id ORDER BY [Year] FOR JSON PATH) AS sp,
                              (SELECT Ordinal, Name, DataType FROM calc.CalcSubjectSlot WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS sl,
                              (SELECT Ordinal, [Column], Op, Value, MethodologyId FROM calc.CalcSubjectMethodologyRule WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS mr,
                              (SELECT Ordinal, Op, Value, PermitFlagField FROM calc.CalcSubjectPermitRule WHERE CalcSubjectId = c.Id ORDER BY Ordinal FOR JSON PATH) AS pr,
