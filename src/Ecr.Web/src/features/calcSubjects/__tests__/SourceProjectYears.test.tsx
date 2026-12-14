@@ -1,0 +1,275 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SourceProjectYears } from '@/features/calcSubjects/SourceProjectYears';
+import type { CalcSubjectSourceYear, CalcSubjectSourceYears } from '@/features/calcSubjects/api';
+import { loadCatalog } from '@/shared/i18n';
+import { testTheme } from '@/test/render';
+import { readSeedEnCatalog } from '@/test/seedSql';
+
+/**
+ * ✎ project-window (після етапу 4f): блок «рік → проєкт-джерело документів» у налаштуваннях розрахунку — таблиця
+ * «Year · Project», «Add year», видалення з підтвердженням; стани завантаження / порожньо / помилка різні; без права
+ * зміни — лише перегляд; рік із погодженими місяцями не змінюється. Тексти — справжній en-каталог.
+ *
+ * ⛔ Мутації (локально): у `SourceProjectYears` прибрати `data.canManage` з умови колонки дій — червоний «без права зміни…»;
+ * слати `remove.mutate` без діалогу підтвердження (одразу з кнопки рядка) — червоний «видалення — лише після підтвердження…»;
+ * `isEmpty` завжди `false` — червоний «порожньо…».
+ */
+
+configure({ asyncUtilTimeout: 30_000 });
+
+const Catalog: Record<string, string> = {};
+for (const row of readSeedEnCatalog().matchAll(/\(N'([^']+)',\s*N'[a-z]{2}',\s*N'((?:[^']|'')*)'/g)) {
+  Catalog[row[1] ?? ''] = (row[2] ?? '').replace(/''/g, "'");
+}
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
+  });
+}
+
+const Row2026: CalcSubjectSourceYear = { year: 2026, projectId: 11, projectCode: 'TEST_2026', projectArchived: false, approvedMonths: 0 };
+const Row2025: CalcSubjectSourceYear = { year: 2025, projectId: 10, projectCode: 'TEST_2025', projectArchived: true, approvedMonths: 2 };
+
+function years(items: readonly CalcSubjectSourceYear[], canManage = true): CalcSubjectSourceYears {
+  return { calcSubjectId: 7, items: [...items], canManage, minYear: 1900, maxYear: 9999 };
+}
+
+interface Server {
+  readonly sent: Sent[];
+  /** Скільки разів запитано перелік. */
+  readonly lists: () => number;
+}
+
+function serve(options: {
+  readonly items?: readonly CalcSubjectSourceYear[];
+  readonly canManage?: boolean;
+  /** Перші стільки запитів переліку відповідають 500. */
+  readonly failLists?: number;
+  readonly refuseRemove?: boolean;
+}): Server {
+  const sent: Sent[] = [];
+  let items = [...(options.items ?? [])];
+  let lists = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split('?')[0] ?? '';
+      const method = String(init?.method ?? 'GET');
+      const body = init?.body === undefined || init.body === null ? null : (JSON.parse(String(init.body)) as unknown);
+
+      if (path.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Catalog });
+      if (method !== 'GET') sent.push({ method, path, body });
+
+      if (path.endsWith('/calc-subjects/7/source-projects')) {
+        lists += 1;
+        return lists <= (options.failLists ?? 0)
+          ? json({ status: 500, errorCode: 'ECR-SYS-0500', title: 'Server failed', correlationId: 'c-1' }, 500)
+          : json(years(items, options.canManage ?? true));
+      }
+      if (path.endsWith('/source-projects/2027/candidates')) {
+        return json([{ projectId: 12, projectCode: 'TEST_2027', periodStart: '2027-01-01', periodEnd: '2027-12-31' }]);
+      }
+      if (path.endsWith('/source-projects/2027') && method === 'PUT') {
+        items = [...items, { year: 2027, projectId: 12, projectCode: 'TEST_2027', projectArchived: false, approvedMonths: 0 }];
+        return json(years(items));
+      }
+      if (path.endsWith('/source-projects/2026') && method === 'DELETE') {
+        if (options.refuseRemove === true) {
+          return json(
+            {
+              status: 409, errorCode: 'ECR-CALC-0409', messageKey: 'err.ECR-CALC-0409.calcSubjectSourceYearApproved',
+              title: 'refused', code: 'TEST_STREAM_A', year: '2026', count: '1', periods: '202603',
+            },
+            409,
+          );
+        }
+        items = items.filter((row) => row.year !== 2026);
+        return json(years(items));
+      }
+      return json(null, 404);
+    }),
+  );
+  return { sent, lists: () => lists };
+}
+
+async function show(): Promise<void> {
+  await loadCatalog('en', 'private');
+  render(
+    <MantineProvider theme={testTheme}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SourceProjectYears subjectId={7} subjectName="Test stream A" />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  await screen.findByTestId('extcalc-src-years');
+}
+
+/** Блок із завантаженою таблицею. */
+async function showTable(): Promise<void> {
+  await show();
+  await screen.findByTestId('extcalc-src-years-table');
+}
+
+const rowOf = (year: number): HTMLElement => {
+  const row = screen.getByTestId('extcalc-src-years-table').querySelector(`tr[data-year="${String(year)}"]`);
+  if (row === null) throw new Error(`немає рядка ${String(year)}`);
+  return row as HTMLElement;
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('блок «рік → проєкт-джерело» розрахунку', () => {
+  it('показує таблицю «Year · Project» із позначками архіву й погоджених місяців', async () => {
+    serve({ items: [Row2025, Row2026] });
+    await show();
+
+    const table = await screen.findByRole('table', { name: 'Source projects of documents by year' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Year', 'Project', 'Actions']);
+    expect(within(rowOf(2026)).getByRole('rowheader').textContent).toBe('2026');
+    expect(rowOf(2026).textContent).toContain('TEST_2026');
+    expect(rowOf(2025).textContent).toContain('TEST_2025');
+    expect(rowOf(2025).textContent).toContain('Archived');
+    expect(rowOf(2025).textContent).toContain('Approved months: 2');
+
+    // Рік із погодженими місяцями не змінюється й не видаляється; вільний рік — так.
+    expect((within(rowOf(2025)).getByRole('button', { name: 'Delete the record of 2025' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(rowOf(2025)).getByRole('button', { name: 'Change the project of 2025' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add year' })).toBeTruthy();
+  });
+
+  it('без права зміни — лише перегляд: ні «Add year», ні дій у рядках', async () => {
+    serve({ items: [Row2026], canManage: false });
+    await show();
+
+    const table = await screen.findByRole('table', { name: 'Source projects of documents by year' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Year', 'Project']);
+    expect(screen.queryByRole('button', { name: 'Add year' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete the record of 2026' })).toBeNull();
+    expect(screen.getByTestId('extcalc-src-years-readonly').textContent).toBe('Records can be changed by users with stream setup rights.');
+  });
+
+  it('порожньо — пояснення й «Add year», а не порожня таблиця', async () => {
+    serve({ items: [] });
+    await show();
+
+    expect(await screen.findByText('No records by year')).toBeTruthy();
+    expect(screen.getByText(/add a year and a project/)).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add year' })).toBeTruthy();
+  });
+
+  it('помилка читання — не «порожньо»: текст відмови й повтор', async () => {
+    const server = serve({ items: [Row2026], failLists: 1 });
+    await show();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('ECR-SYS-0500');
+    expect(screen.queryByText('No records by year')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button'));
+    await screen.findByRole('table', { name: 'Source projects of documents by year' });
+    expect(server.lists()).toBe(2);
+  });
+
+  it('«Add year»: наступний рік, проєкти цього року з сервера, збереження додає рядок', async () => {
+    const server = serve({ items: [Row2026] });
+    await show();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add year' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a year for Test stream A' });
+    expect((within(dialog).getByRole('textbox', { name: 'Year' }) as HTMLInputElement).value).toBe('2027');
+
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(server.sent).toEqual([]);
+
+    const project = within(dialog).getByRole('textbox', { name: 'Project' });
+    await waitFor(() => expect((project as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(project);
+    fireEvent.click(await screen.findByRole('option', { name: 'TEST_2027' }));
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(server.sent.length).toBe(1));
+    expect(server.sent[0]).toEqual({ method: 'PUT', path: '/api/v1/calc-subjects/7/source-projects/2027', body: { projectId: 12 } });
+    await waitFor(() => expect(rowOf(2027).textContent).toContain('TEST_2027'));
+    // Перелік узято з відповіді — другого читання немає.
+    expect(server.lists()).toBe(1);
+  });
+
+  it('зайнятий рік у «Add year» не зберігається', async () => {
+    const server = serve({ items: [Row2026] });
+    await show();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add year' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a year for Test stream A' });
+    // Mantine `NumberInput` слухає введення, а не `change`: рік набирається, як це робить людина.
+    const user = userEvent.setup();
+    const yearInput = within(dialog).getByRole('textbox', { name: 'Year' });
+    await user.clear(yearInput);
+    await user.type(yearInput, '2026');
+
+    // Той самий текст — під полем і в підказці вимкненої кнопки.
+    expect((await within(dialog).findAllByText('A record for 2026 already exists — change it in the table')).length).toBeGreaterThan(0);
+    expect((within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(server.sent).toEqual([]);
+  });
+
+  it('видалення — лише після підтвердження; рядок зникає', async () => {
+    const server = serve({ items: [Row2025, Row2026] });
+    await showTable();
+
+    fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
+    expect(server.sent).toEqual([]);
+    expect(dialog.textContent).toContain('Periods of 2026 of Test stream A will stop running');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete record' }));
+    await waitFor(() => expect(server.sent.length).toBe(1));
+    expect(server.sent[0]).toEqual({ method: 'DELETE', path: '/api/v1/calc-subjects/7/source-projects/2026', body: null });
+    await waitFor(() => expect(screen.getByTestId('extcalc-src-years-table').querySelector('tr[data-year="2026"]')).toBeNull());
+    expect(rowOf(2025)).toBeTruthy();
+  });
+
+  it('скасування підтвердження нічого не шле', async () => {
+    const server = serve({ items: [Row2026] });
+    await showTable();
+
+    fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.sent).toEqual([]);
+    expect(rowOf(2026)).toBeTruthy();
+  });
+
+  it('відмова сервера (рік погоджено) лишається в діалозі, рядок на місці', async () => {
+    serve({ items: [Row2026], refuseRemove: true });
+    await showTable();
+
+    fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete record' }));
+
+    expect(await within(dialog).findByText(/has approved months in 2026 \(1\): 202603/)).toBeTruthy();
+    expect(rowOf(2026).textContent).toContain('TEST_2026');
+  });
+});
