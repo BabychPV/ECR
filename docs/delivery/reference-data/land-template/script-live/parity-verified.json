@@ -48,8 +48,8 @@
       "traceLevel": "ErrorsOnly",
       "publish": true,
       "file": "ECW_C09_02_01-V1.ecrs",
-      "sha256": "6577fcc21f9486721bac7cd2ccbc8d7db703032e4cdf8239d76d4c4d39f419af",
-      "unitChanges": [{"text": "rows from T7b_00\n    where row.key != \"S3_9\"\n    active when row.key == \"S3_9\" || row.Land_Status == entry(\"LAND_GENERIC_EQUIPSTATUS\", \"RUNNING\");", "live": "rows from T7b_00\n    active when row.Land_Status == entry(\"LAND_GENERIC_EQUIPSTATUS\", \"RUNNING\");", "why": "script-row-key: S3_9 (volume row) excluded by row.key, not reported RowInactive"}],
+      "sha256": "32a0e34b69def1fee9a6942d4d07ea6b524d250d0d9d0db4385da85438f4e84e",
+      "unitChanges": [{"text": "rows from T7b_00\n    where row.key != \"S3_9\"\n    active when row.Land_Status == entry(\"LAND_GENERIC_EQUIPSTATUS\", \"RUNNING\");", "live": "rows from T7b_00\n    active when row.Land_Status == entry(\"LAND_GENERIC_EQUIPSTATUS\", \"RUNNING\");", "why": "script-row-key: S3_9 (volume row) excluded by row.key, not reported RowInactive"}],
       "live": {
         "versionId": 126,
         "version": "V2",

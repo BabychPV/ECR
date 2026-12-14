@@ -3,7 +3,7 @@
 
 rows from T7b_00
     where row.key != "S3_9"
-    active when row.key == "S3_9" || row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
+    active when row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
 const k1_ECW_C09_02_01_ : one = 1000000;
 
