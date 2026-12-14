@@ -114,6 +114,9 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // ✎ project-window (M3): власні налаштування переходу року; NULL — «як у системі».
         builder.Property(x => x.RolloverEnabled);
         builder.Property(x => x.RolloverLeadDays);
+
+        // ✎ no-hardcode-templates (квіз 14.12 п. 3): «не є джерелом даних» — замість коду проєкту в читачах джерел.
+        builder.Property(x => x.ExcludeFromSources).HasDefaultValue(false, "DF_Project_ExcludeFromSources");
         builder.Navigation(x => x.Periods).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Templates).UsePropertyAccessMode(PropertyAccessMode.Field);
 

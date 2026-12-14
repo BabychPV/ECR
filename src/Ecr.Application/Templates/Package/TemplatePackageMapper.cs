@@ -422,7 +422,11 @@ public static class TemplatePackageMapper
                 StyleCode(r.StyleId, owner),
                 defaults.Count == 0
                     ? null
-                    : new SortedDictionary<string, string>(defaults.ToDictionary(), StringComparer.Ordinal));
+                    : new SortedDictionary<string, string>(defaults.ToDictionary(), StringComparer.Ordinal),
+                r.ExportName,
+                r.ExportAliases.Count == 0
+                    ? null
+                    : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal));
         }
 
         private List<TemplatePackageFormulaDto> Formulas(

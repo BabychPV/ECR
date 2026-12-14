@@ -103,7 +103,7 @@ public static class TemplatePackageFieldMap
 
         [typeof(RowDef)] = Make(
             ["RowKeyValue", "Ordinal", "LabelL10n", "RowKind", "ParentRowDefId", "IsReadOnly", "StyleId",
-             "CellDefaultsJson"],
+             "CellDefaultsJson", "ExportName", "ExportAliasesJson"],
             new()
             {
                 ["Id"] = DbId,

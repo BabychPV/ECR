@@ -205,6 +205,16 @@ public sealed class Project : Entity<int>
         RolloverLeadDays = leadDays;
     }
 
+    /// <summary>
+    /// ✎ no-hardcode-templates (квіз 14.12 п. 3): документи проєкту НЕ є джерелом даних для інших шаблонів (проєкт
+    /// золотих тестів із синтетичним вводом) — замість коду проєкту в коді читачів джерел.
+    /// </summary>
+    public bool ExcludeFromSources { get; private set; }
+
+    /// <summary>✎ no-hardcode-templates: позначає проєкт «не є джерелом даних».</summary>
+    /// <param name="exclude">Нове значення.</param>
+    public void SetExcludeFromSources(bool exclude) => ExcludeFromSources = exclude;
+
     /// <summary>✎ P-1129-ACCESS: режим доступу до документів проєкту; типово <see cref="DocumentAccessMode.Legacy"/>.</summary>
     public DocumentAccessMode DocumentAccessMode { get; private set; }
 
