@@ -140,6 +140,7 @@ if ($RealTestsFile -and -not (Test-Path -LiteralPath $RealTestsFile)) {
 . (Join-Path $here 'EcrApi.ps1')
 . (Join-Path $here 'Land-CfRules.ps1')
 . (Join-Path $here 'Land-RowCellDefaults.ps1')
+. (Join-Path $here 'Land-FormulaCells.ps1')
 . (Join-Path $here 'LandTemplateDiff.Lib.ps1')
 . (Join-Path $here 'LandMonthBands.Lib.ps1')
 . (Join-Path $here 'LandTemplateDraft.Lib.ps1')
@@ -2317,6 +2318,7 @@ function Fill-FullDocument([int]$docId) {
             $key = "$($sh.code)/$($tb.code)"
             if (-not $ti.ContainsKey($key)) { continue }
             $cols = @($tb.columns | Where-Object { -not $_.hidden -and -not $_.readOnly -and $_.dataType -in 'Decimal', 'Int', 'String', 'Lookup' -and $_.excel -and -not $_.service } | Select-Object -First 60)
+            $formulaCells = Get-LandFormulaCellSet $tb
             $mk = {
                 param($rowIdx)
                 $cells = @()
@@ -2337,7 +2339,7 @@ function Fill-FullDocument([int]$docId) {
             }
             $rows = @()
             if ([string]$tb.rowMode -eq 'Dynamic') {
-                foreach ($i in 0, 1) { $rows += , @{ rowKey = ('S{0:00}' -f ($i + 1)); baseVersion = $null; cells = (& $mk $i) } }
+                foreach ($i in 0, 1) { $dynRowKey = ('S{0:00}' -f ($i + 1)); $rows += , @{ rowKey = $dynRowKey; baseVersion = $null; cells = @(Remove-LandFormulaCells $formulaCells $dynRowKey (& $mk $i)) } }
             }
             else {
                 $g = (Api GET "/api/v1/documents/$docId/tables/$($ti[$key])?periodKey=$period").Json
@@ -2352,6 +2354,8 @@ function Fill-FullDocument([int]$docId) {
                     $tv = $tb.rowValues.PSObject.Properties[[string]$rw.rowKey]
                     $ro = @($tb.columns | Where-Object { $_.readOnly -or $_.hidden } | ForEach-Object { [string]$_.code })
                     if ($null -ne $tv) { foreach ($pv in ($tv.Value.PSObject.Properties | Where-Object { $ro -notcontains $_.Name })) { $cells += Cell ([string]$pv.Name) ([Math]::Round([double]::Parse([string]$pv.Value, [Globalization.CultureInfo]::InvariantCulture), 10)) } }
+                    # комірки з формулою комірки шаблон рахує сам: запис у них - 403 deniedCells (fx-builder-denied-cells)
+                    $cells = @(Remove-LandFormulaCells $formulaCells ([string]$rw.rowKey) $cells)
                     if ($cells.Count -gt 0) { $rows += , @{ rowKey = [string]$rw.rowKey; baseVersion = [string]$rw.rowVersion; cells = $cells } }
                     if ($i -ge 40) { break }
                 }
