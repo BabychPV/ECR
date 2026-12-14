@@ -30,6 +30,15 @@ public static class CalcSubjectWindowGuard
     /// <summary>Ключ: рік має місяці, чий проєкт-власник поза вікном, — запис «рік → проєкт-джерело» незмінний.</summary>
     public const string SourceYearKey = "err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed";
 
+    /// <summary>
+    /// Ключ: те саме, що <see cref="RunKey"/>, але проєкт-власник закритого місяця в архіві — продовження вікна не допоможе
+    /// (рішення власника 14.12). Поведінка блокування та сама, відрізняється лише текст.
+    /// </summary>
+    public const string RunArchivedKey = "err.ECR-CALC-0409.calcSubjectRunProjectArchived";
+
+    /// <summary>Ключ: те саме, що <see cref="SourceYearKey"/>, але всі проєкти-власники закритих місяців року в архіві.</summary>
+    public const string SourceYearArchivedKey = "err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived";
+
     /// <summary>Відмовляє, якщо вікно проєкту-власника місяця закрите (нові правила).</summary>
     /// <param name="links">Сховище прив'язок.</param>
     /// <param name="subject">Суб'єкт.</param>
@@ -59,24 +68,37 @@ public static class CalcSubjectWindowGuard
         ArgumentNullException.ThrowIfNull(owner);
         return new BusinessRuleException(
             ErrorCodes.MethodologyConflict,
-            $"Вікно проєкту {owner.ProjectCode} — власника місяця {periodKey} розрахунку {subject.Code} — закрите: розрахунок за цей місяць "
-            + "не запускається. Адміністратор може продовжити вікно проєкту.",
+            owner.Archived
+                ? $"Проєкт {owner.ProjectCode} — власник місяця {periodKey} розрахунку {subject.Code} — в архіві: розрахунок за цей місяць "
+                  + "не запускається."
+                : $"Вікно проєкту {owner.ProjectCode} — власника місяця {periodKey} розрахунку {subject.Code} — закрите: розрахунок за цей місяць "
+                  + "не запускається. Адміністратор може продовжити вікно проєкту.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = RunKey,
+                ["messageKey"] = owner.Archived ? RunArchivedKey : RunKey,
                 ["code"] = subject.Code,
                 ["periodKey"] = Text(periodKey),
                 ["projectCode"] = owner.ProjectCode,
             });
     }
 
-    /// <summary>Чи це відмова <see cref="RunKey"/> (автоматичний запуск її не вважає збоєм — пропускає місяць).</summary>
+    /// <summary>
+    /// Чи це відмова <see cref="RunKey"/> або <see cref="RunArchivedKey"/> (автоматичний запуск її не вважає збоєм — пропускає місяць).
+    /// </summary>
     /// <param name="exception">Виняток запуску.</param>
     public static bool IsRunRefusal(Exception? exception)
         => exception is BusinessRuleException { Details: { } details }
            && details.TryGetValue("messageKey", out var key)
            && key is string text
-           && string.Equals(text, RunKey, StringComparison.Ordinal);
+           && (string.Equals(text, RunKey, StringComparison.Ordinal) || string.Equals(text, RunArchivedKey, StringComparison.Ordinal));
+
+    /// <summary>Чи відмова запуску — через архівного власника (<see cref="RunArchivedKey"/>).</summary>
+    /// <param name="exception">Виняток запуску.</param>
+    public static bool IsRunArchivedRefusal(Exception? exception)
+        => exception is BusinessRuleException { Details: { } details }
+           && details.TryGetValue("messageKey", out var key)
+           && key is string text
+           && string.Equals(text, RunArchivedKey, StringComparison.Ordinal);
 
     /// <summary>
     /// Місяці року, які закрите вікно вже зупинило: місяць рахується, якщо його проєкт-власник під новими правилами й поза
@@ -119,13 +141,17 @@ public static class CalcSubjectWindowGuard
         ArgumentNullException.ThrowIfNull(closed);
         var projects = string.Join(", ", closed.Select(c => c.Owner.ProjectCode).Distinct(StringComparer.Ordinal));
         var periods = string.Join(", ", closed.Select(c => Text(c.PeriodKey)));
+        var archived = closed.All(c => c.Owner.Archived);
         return new BusinessRuleException(
             ErrorCodes.MethodologyConflict,
-            $"Розрахунок {subject.Code}: вікно проєкту {projects} закрите, місяці {year} року ({periods}) більше не рахуються — "
-            + "проєкт-джерело цього року не додається, не заміняється й не видаляється. Адміністратор може продовжити вікно проєкту.",
+            archived
+                ? $"Розрахунок {subject.Code}: проєкт {projects} в архіві, місяці {year} року ({periods}) більше не рахуються — "
+                  + "проєкт-джерело цього року не додається, не заміняється й не видаляється."
+                : $"Розрахунок {subject.Code}: вікно проєкту {projects} закрите, місяці {year} року ({periods}) більше не рахуються — "
+                  + "проєкт-джерело цього року не додається, не заміняється й не видаляється. Адміністратор може продовжити вікно проєкту.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = SourceYearKey,
+                ["messageKey"] = archived ? SourceYearArchivedKey : SourceYearKey,
                 ["code"] = subject.Code,
                 ["year"] = Text(year),
                 ["projectCode"] = projects,

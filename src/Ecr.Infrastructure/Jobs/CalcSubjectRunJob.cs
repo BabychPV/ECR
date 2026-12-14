@@ -39,15 +39,16 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
 
     /// <summary>Запис журналу задачі про пропущений автоматичний запуск: вікно проєкту-власника місяця закрите.</summary>
     /// <param name="request">Завдання.</param>
-    /// <param name="refusal">Відмова запуску (<see cref="CalcSubjectWindowGuard.RunKey"/>).</param>
+    /// <param name="refusal">Відмова запуску (<see cref="CalcSubjectWindowGuard.RunKey"/> чи <see cref="CalcSubjectWindowGuard.RunArchivedKey"/>).</param>
     public static string SkippedWindowClosedMessage(CalcSubjectRunRequest request, BusinessRuleException refusal)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(refusal);
         var project = refusal.Details is { } details && details.TryGetValue("projectCode", out var code) ? code as string : null;
+        var reason = CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? "project archived" : "project window closed";
         return string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"skipped: project window closed (period {request.PeriodKey}, project {project ?? "?"}); no run was started");
+            $"skipped: {reason} (period {request.PeriodKey}, project {project ?? "?"}); no run was started");
     }
 
     /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>

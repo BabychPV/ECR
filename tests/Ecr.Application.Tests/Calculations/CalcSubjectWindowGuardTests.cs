@@ -119,6 +119,13 @@ public sealed class CalcSubjectWindowGuardTests
             refusal.Details["code"], refusal.Details["year"], refusal.Details["projectCode"], refusal.Details["count"], refusal.Details["periods"]));
         Assert.False(CalcSubjectWindowGuard.IsRunRefusal(refusal));
 
+        // Усі власники закритих місяців в архіві — ключ «власник в архіві»; хоч один не в архіві — старий ключ.
+        var allArchived = CalcSubjectWindowGuard.SourceYearRefused(subject, 2026, [.. closed.Select(c => (c.PeriodKey, c.Owner with { Archived = true }))]);
+        Assert.Equal(CalcSubjectWindowGuard.SourceYearArchivedKey, allArchived.Details!["messageKey"]);
+        Assert.Equal(("P1", "6"), (allArchived.Details["projectCode"], allArchived.Details["count"]));
+        var mixed = CalcSubjectWindowGuard.SourceYearRefused(subject, 2026, [(closed[0].PeriodKey, closed[0].Owner with { Archived = true }), closed[1]]);
+        Assert.Equal(CalcSubjectWindowGuard.SourceYearKey, mixed.Details!["messageKey"]);
+
         // Вікно першого проєкту продовжено — рік знову відкритий.
         Assert.Empty(CalcSubjectWindowGuard.ClosedMonthsOfYear([first with { WindowEndsAtUtc = End2026 }, second], 2026, now));
     }
@@ -135,6 +142,14 @@ public sealed class CalcSubjectWindowGuardTests
         Assert.Equal((CalcSubjectWindowGuard.RunKey, "TEST_STREAM", "202606", "P26"), (
             refusal.Details!["messageKey"], refusal.Details["code"], refusal.Details["periodKey"], refusal.Details["projectCode"]));
         Assert.True(CalcSubjectWindowGuard.IsRunRefusal(refusal));
+
+        // Архівний власник: окремий ключ, ті самі деталі; автоматичний запуск пропускає й таку відмову.
+        var archived = CalcSubjectWindowGuard.RunRefused(Subject(), 202606, owner with { Archived = true });
+        Assert.Equal((CalcSubjectWindowGuard.RunArchivedKey, "TEST_STREAM", "202606", "P26"), (
+            archived.Details!["messageKey"], archived.Details["code"], archived.Details["periodKey"], archived.Details["projectCode"]));
+        Assert.True(CalcSubjectWindowGuard.IsRunRefusal(archived));
+        Assert.True(CalcSubjectWindowGuard.IsRunArchivedRefusal(archived));
+        Assert.False(CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal));
 
         // Інші відмови запуску (погоджено, без ключа, не наш тип) — збій, а не пропуск.
         Assert.False(CalcSubjectWindowGuard.IsRunRefusal(RunCalcSubjectHandler.Approved(Subject(), 202606)));

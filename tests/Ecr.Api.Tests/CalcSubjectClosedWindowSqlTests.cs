@@ -257,6 +257,57 @@ public sealed class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
         Assert.DoesNotContain((await RemoveYearAsync(f, Closed)).Items, y => y.Year == 2097);
     }
 
+    /// <summary>
+    /// Рішення власника 14.12: архівний проєкт-власник із закритим вікном блокує так само, але відмова має окремий ключ
+    /// (продовження вікна не допоможе): запуск (прогін і кнопка), запис року (заміна, видалення), автоматична задача — запис
+    /// про архів. Неархівний власник — старі ключі (покривають решта тестів цього класу).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Архівний_власник_із_закритим_вікном_блокує_з_окремим_ключем()
+    {
+        var f = await ArrangeAsync(enforced: true);
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(2, 2m);
+        await RunAsync(f, 209702, Open);
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET Status = {(byte)ProjectStatus.Archived} WHERE Id = {f.ProjectId}"));
+        }
+
+        // Закрите вікно + архів: запуск відмовляє, ключ «в архіві», ті самі поля деталей; прогону немає.
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, 209702, Closed));
+        Assert.Equal(ErrorCodes.MethodologyConflict, refused.ErrorCode);
+        Assert.Equal((CalcSubjectWindowGuard.RunArchivedKey, f.SubjectCode, "209702", f.ProjectCode), (
+            refused.Details!["messageKey"], refused.Details["code"], refused.Details["periodKey"], refused.Details["projectCode"]));
+        Assert.Equal(1, await RunsAsync(f, 209702));
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var button = await Assert.ThrowsAsync<BusinessRuleException>(() => StartAsync(f, 209702, Closed, jobs));
+        Assert.Equal(CalcSubjectWindowGuard.RunArchivedKey, button.Details!["messageKey"]);
+        Assert.Empty(jobs.ReceivedCalls());
+
+        // Автоматична задача — пропуск із причиною «архів», людина — відмова з тим самим ключем.
+        Assert.Equal(
+            $"skipped: project archived (period 209702, project {f.ProjectCode}); no run was started",
+            await JobAsync(f, 209702, Closed, userId: null));
+        var manual = await Assert.ThrowsAsync<BusinessRuleException>(() => JobAsync(f, 209702, Closed, userId: 7));
+        Assert.Equal(CalcSubjectWindowGuard.RunArchivedKey, manual.Details!["messageKey"]);
+
+        // Запис року: заміна й видалення — відмова з ключем «власник в архіві».
+        var replace = await Assert.ThrowsAsync<BusinessRuleException>(() => SetYearAsync(f, f.OtherProjectId, Closed));
+        Assert.Equal((CalcSubjectWindowGuard.SourceYearArchivedKey, f.SubjectCode, "2097", f.ProjectCode, "2", "209701, 209702"), (
+            replace.Details!["messageKey"], replace.Details["code"], replace.Details["year"], replace.Details["projectCode"],
+            replace.Details["count"], replace.Details["periods"]));
+        var remove = await Assert.ThrowsAsync<BusinessRuleException>(() => RemoveYearAsync(f, Closed));
+        Assert.Equal(CalcSubjectWindowGuard.SourceYearArchivedKey, remove.Details!["messageKey"]);
+        Assert.Equal(f.ProjectId, await YearProjectAsync(f, 2097));
+    }
+
     // ─── Допоміжне ────────────────────────────────────────────────────────────
 
     private sealed record Fixture(
