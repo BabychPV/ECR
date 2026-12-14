@@ -96,6 +96,9 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // ✎ project-window (M2, §7.1): рівень правил потоків PI; 0 = старі правила (міграція поведінку не змінює). Той самий
         // прийом, що й DocumentAccessMode: DEFAULT схеми з іменем, значення CLR завжди надсилається.
         builder.Property(x => x.StreamEnforcement).HasDefaultValueSql("0", "DF_Project_StreamEnforcement").ValueGeneratedNever();
+
+        // ✎ no-hardcode-templates (квіз 14.12 п. 3): «не є джерелом даних» — замість коду проєкту в читачах джерел.
+        builder.Property(x => x.ExcludeFromSources).HasDefaultValue(false, "DF_Project_ExcludeFromSources");
         builder.Navigation(x => x.Periods).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Templates).UsePropertyAccessMode(PropertyAccessMode.Field);
 

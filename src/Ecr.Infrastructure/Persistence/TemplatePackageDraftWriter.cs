@@ -168,6 +168,8 @@ public sealed class TemplatePackageDraftWriter(
                     var row = new RowDef(0, RowKey.Create(r.RowKey), r.Ordinal, r.LabelL10n, r.RowKind);
                     row.SetReadOnly(r.IsReadOnly);
                     row.SetCellDefaults(r.CellDefaults);
+                    row.SetExportName(r.ExportName);
+                    row.SetExportAliases(r.ExportAliases);
                     table.AddRow(row);
                 }
             }
