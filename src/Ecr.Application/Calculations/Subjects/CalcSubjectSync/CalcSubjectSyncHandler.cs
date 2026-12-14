@@ -586,7 +586,7 @@ public sealed partial class CalcSubjectSyncHandler(
     private const int MaxChunkTimeouts = 6;
 
     /// <summary>
-    /// ✎ integ-pi-sync-b71 (live b71: травень FLERT_INT_FG_PI не встиг і чвертю; доба вʼюхи — 15–37 с): шматок не довший за добу
+    /// ✎ integ-pi-sync-b71 (live b71: важкий травень потоку подій не встиг і чвертю; доба вʼюхи — 15–37 с): шматок не довший за добу
     /// далі не ділиться — його тайм-аут означає невдачу синку.
     /// </summary>
     private static readonly TimeSpan MinSplitLength = TimeSpan.FromDays(1);
