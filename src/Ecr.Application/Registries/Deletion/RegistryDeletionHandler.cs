@@ -129,17 +129,15 @@ public sealed class RegistryDeletionHandler(
 
     /// <summary>
     /// ✎ no-hardcode-templates PR6 (людина 14.12): захищений — за ДАНИМИ довідника (<c>DeletionPolicy = Protected</c> або
-    /// системна роль <c>SystemRole</c>), а не за переліком кодів у коді. Довідники факелів, які провізор створює на свіжій
-    /// базі без ролі, лишаються захищеними за переліком провізора, доки провізор не ставить роль сам (PR8 картки).
+    /// системна роль <c>SystemRole</c>), а не за переліком кодів у коді. Провізори (FLERT, факели, AIR_AREA — PR7/PR8 картки)
+    /// ставлять роль довіднику, який створюють, тож свіжа база захищена одразу (<c>ProvisionedRegistryProtectionTests</c>).
     /// </summary>
     /// <param name="facts">Факти довідника.</param>
     /// <returns><c>true</c> — видалення й архівування заборонені.</returns>
     public static bool IsProtected(RegistryDeletionFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        return facts.DeletionPolicy == RegistryDeletionPolicy.Protected
-            || facts.SystemRole is not null
-            || FlaringRegistryLock.RegistryCodes.Contains(facts.Code, StringComparer.OrdinalIgnoreCase);
+        return facts.DeletionPolicy == RegistryDeletionPolicy.Protected || facts.SystemRole is not null;
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ public sealed partial class NoTemplateCodeLiteralsTests
     /// ✎ L-огляд #1206 (MED): стеля суми входжень baseline — лише ЗМЕНШУЄТЬСЯ (людина 14.12: «лише скорочується»). Новий рядок
     /// baseline чи більше число в наявному піднімає суму над стелею — червоне; підняти саму стелю — видима в рев'ю зміна рішення.
     /// </summary>
-    private const int MaxBaselineTotal = 95;
+    private const int MaxBaselineTotal = 88;
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]

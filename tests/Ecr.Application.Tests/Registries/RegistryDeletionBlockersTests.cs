@@ -19,7 +19,7 @@ public sealed class RegistryDeletionBlockersTests
 {
     /// <remarks>
     /// ✎ no-hardcode-templates PR6: системність — дані довідника (<c>DeletionPolicy = Protected</c> або <c>SystemRole</c>), не
-    /// перелік кодів; <c>FLARE_LOCATION</c> без ролі — перелік провізора факелів (до PR8). Мутація: <c>IsProtected</c> без
+    /// перелік кодів (довідники факелів — за роллю <c>flare.*</c>, яку ставить провізор PR8). Мутація: <c>IsProtected</c> без
     /// ролі — червоне на рядку з роллю; з переліком кодів замість даних — червоне в тесті нижче.
     /// </remarks>
     [Theory]
@@ -27,7 +27,7 @@ public sealed class RegistryDeletionBlockersTests
     [InlineData("STREAM", RegistryDeletionPolicy.Normal, "gas.stream")]
     [InlineData("stream_case", RegistryDeletionPolicy.Protected, null)]
     [InlineData("LAND_GENERIC_EQUIPSTATUS", RegistryDeletionPolicy.Protected, null)]
-    [InlineData("FLARE_LOCATION", RegistryDeletionPolicy.Normal, null)]
+    [InlineData("FLARE_LOCATION", RegistryDeletionPolicy.Normal, "flare.location")]
     [InlineData("ANY_CODE", RegistryDeletionPolicy.Normal, "nae.tree")]
     public void Системні_довідники_завжди_відмова(string code, RegistryDeletionPolicy policy, string? role)
     {
@@ -46,6 +46,7 @@ public sealed class RegistryDeletionBlockersTests
     [InlineData("STREAM")]
     [InlineData("NAE_TREE")]
     [InlineData("LAND_GENERIC_EQUIPSTATUS")]
+    [InlineData("FLARE_LOCATION")]
     public void Системність_не_з_коду(string code)
         => Assert.DoesNotContain(
             RegistryDeletionHandler.Blockers(Facts(code, archived: true)), b => b.Kind == RegistryDeletionHandler.SystemKind);
