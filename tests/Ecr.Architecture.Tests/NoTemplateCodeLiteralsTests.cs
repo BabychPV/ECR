@@ -44,8 +44,9 @@ public sealed partial class NoTemplateCodeLiteralsTests
     }
 
     /// <summary>
-    /// ✎ L-огляд #1206 (MED): стеля суми входжень baseline — лише ЗМЕНШУЄТЬСЯ (людина 14.12: «лише скорочується»). Новий рядок
-    /// baseline чи більше число в наявному піднімає суму над стелею — червоне; підняти саму стелю — видима в рев'ю зміна рішення.
+    /// ✎ L-огляд #1206 (MED): сума входжень baseline — РІВНО ця стала, і стала лише ЗМЕНШУЄТЬСЯ (людина 14.12: «лише
+    /// скорочується»). Кожне зменшення baseline вимагає зменшити сталу в тому ж коміті — тож «прибрав одне, додав інше пізніше»
+    /// червоне: новий рядок піднімає суму над зафіксованою сталою. Підняти сталу — видима в рев'ю зміна рішення.
     /// </summary>
     private const int MaxBaselineTotal = 88;
 
@@ -101,7 +102,14 @@ public sealed partial class NoTemplateCodeLiteralsTests
         // Входжень стало менше — baseline треба зменшити (червоне, доки рядок не оновлено).
         var fewer = new Dictionary<string, int>(StringComparer.Ordinal) { ["src/A.cs|HSE400"] = 1, ["src/B.cs|F_"] = 1 };
         Assert.Contains(Compare(fewer, baseline, 3), v => v.Contains("зменш", StringComparison.Ordinal));
-        Assert.Empty(Compare(fewer, fewer, 3));
+
+        // ✎ L-огляд #1207 (MED): baseline зменшено, а стелю — ні — червоне (стеля мусить точно дорівнювати сумі).
+        Assert.Contains(Compare(fewer, fewer, 3), v => v.Contains("MaxBaselineTotal", StringComparison.Ordinal));
+        Assert.Empty(Compare(fewer, fewer, 2));
+
+        // «Прибрав одне, додав інше деінде»: після зменшення стела 2; новий код у новому файлі з рядком baseline — червоне.
+        var swapped = new Dictionary<string, int>(fewer, StringComparer.Ordinal) { ["src/C.cs|LAND_X"] = 1 };
+        Assert.NotEmpty(Compare(swapped, swapped, 2));
     }
 
     /// <summary>Порушення храповика: нові пари, більше входжень, сума baseline над стелею, незафіксоване зменшення.</summary>
@@ -114,6 +122,11 @@ public sealed partial class NoTemplateCodeLiteralsTests
         {
             result.Add($"Сума входжень baseline {total} вища за стелю {maxTotal}: baseline лише скорочується, нові рядки чи "
                 + "більші числа заборонені (no-hardcode-templates, людина 14.12).");
+        }
+        else if (total < maxTotal)
+        {
+            result.Add($"Сума входжень baseline {total} нижча за стелю {maxTotal}: зменш MaxBaselineTotal до {total} у тому ж "
+                + "коміті — інакше звільнене місце дозволило б додати новий код (храповик фіксує кожне зменшення).");
         }
 
         foreach (var (key, count) in found.OrderBy(x => x.Key, StringComparer.Ordinal))

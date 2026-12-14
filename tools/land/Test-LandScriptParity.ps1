@@ -34,7 +34,9 @@ param(
     [string[]]$LiveText = @('ECW_C07_07_01', 'ECW_C07_16'),
     [hashtable]$CategoryOverlay = @{ ECW_C07_07 = @{ From = 'V2'; Drop = 'Fuel' } },
     [int]$Fuzz = 1000,
-    [switch]$ConfirmScratchCopy
+    [switch]$ConfirmScratchCopy,
+    # ✎ 16.12: ref-cases.json (реальні значення ECR) - лише локально, поза git.
+    [string]$RealCasesDir = 'C:\EcrData\land-legacy\finalize-cases'
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -46,6 +48,8 @@ if (@('ECR', 'EcrLandUi', 'FLERT', 'EcrLegacyProd') -contains $Database) { throw
 if (-not $ConfirmScratchCopy) { throw 'Скрипт змінює Engine і правило категорії версій-оракулів (з поверненням): підтвердіть копію -ConfirmScratchCopy.' }
 . (Join-Path $here 'LandScriptPackage.Lib.ps1')
 $window = Join-Path $root 'tools\Ecr.MethodologyScriptMigration\window'
+$refCases = Join-Path $RealCasesDir 'ref-cases.json'
+if (-not (Test-Path -LiteralPath $refCases)) { throw "Немає $refCases (випадки з реальними значеннями ECR - лише локально, поза git; -RealCasesDir)." }
 $cs = "Server=$Server;Database=$Database;Integrated Security=true;TrustServerCertificate=True"
 $utf8 = New-Object Text.UTF8Encoding($false)
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -122,7 +126,7 @@ try {
         if ($e) { $e.rules = $v.rules; $e.conditions = $v.conditions; $e.uncovered = @($v.uncovered) }
     }
     # A.3 parity-cases на кожен набір випадків (версії одного коду зводяться в одну - оракул один)
-    $bundles = @((Join-Path $window 'finalize-cases\ref-cases.json'), (Join-Path $window 'finalize-cases\syn-cases.json'), (Join-Path $window 'finalize-cases\ECW_C07_07-synthetic.json'), $syn)
+    $bundles = @($refCases, (Join-Path $window 'finalize-cases\syn-cases.json'), (Join-Path $window 'finalize-cases\ECW_C07_07-synthetic.json'), $syn)
     foreach ($b in $bundles) {
         $doc = Get-Content -LiteralPath $b -Raw -Encoding UTF8 | ConvertFrom-Json
         $vers = @(foreach ($g in @($doc.versions | Where-Object { $formulaCodes -contains [string]$_.methodologyCode } | Group-Object { [string]$_.methodologyCode })) {
@@ -152,7 +156,7 @@ try {
 
 # B. Тексти з live: чинний текст копії проти тексту маніфесту (рушій Script, побітно)
 $caseArgs = @()
-foreach ($b in @((Join-Path $window 'finalize-cases\ref-cases.json'), (Join-Path $window 'finalize-cases\syn-cases.json'))) { $caseArgs += @('--cases', $b) }
+foreach ($b in @($refCases, (Join-Path $window 'finalize-cases\syn-cases.json'))) { $caseArgs += @('--cases', $b) }
 foreach ($c in @($codes | Where-Object { $target[$_].Kind -eq 'live-text' })) {
     $rep = Join-Path $Out "report-live-$c.json"
     & dotnet $dll optimize-parity --connection $cs --methodology $c --candidate $texts @caseArgs --fuzz $Fuzz --out $rep 2>&1 | Select-Object -Last 1 | ForEach-Object { "  ${c}: $_" } | Out-Host
