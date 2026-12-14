@@ -2,7 +2,6 @@
 # Храповик: лише видаляти рядки (no-hardcode-templates, людина 14.12). Новий рядок сюди = порушення рішення.
 src/Ecr.Application/Calculations/MethodologyPackagePlanner.cs|HSE400
 src/Ecr.Application/Calculations/MonthRowResultOverlay.cs|F_
-src/Ecr.Application/GasComposition/GasCompositionService.cs|FLERT
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_AREA
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_LIMITS
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCES

@@ -27,20 +27,38 @@ public static class FlertCompositionSchema
     public const string QueryKey = "Sql:CompositionQuery";
 
     // ─── Довідники ECR ──────────────────────────────────────────────────────
+    // ✎ no-hardcode-templates PR7 (людина 14.12): код знаходить довідники складу за СИСТЕМНОЮ РОЛЛЮ
+    // (cfg.RegistryDef.SystemRole); їхні коди — дані (міграція NH01 для наявних баз, налаштування SystemRegistries — ім'я
+    // при створенні провізією).
 
-    /// <summary>Потоки FLERT (master — FLERT).</summary>
+    /// <summary>Роль довідника потоків.</summary>
+    public const string StreamRole = "gas.stream";
+
+    /// <summary>Роль довідника кейсів потоку (версія складу з вікном дії).</summary>
+    public const string CaseRole = "gas.case";
+
+    /// <summary>Роль довідника рядків складу «кейс × компонент → мол.%».</summary>
+    public const string CompositionRole = "gas.composition";
+
+    /// <summary>Роль довідника компонентів (властивості M, nC, nS, група).</summary>
+    public const string ComponentRole = "gas.component";
+
+    /// <summary>Ролі довідників, які пише лише сторінка «Склад газу» (<c>ExternalRegistryGuard</c>).</summary>
+    public static IReadOnlyList<string> PageOwnedRoles { get; } = [StreamRole, CaseRole, CompositionRole];
+
+    /// <summary>⚠ Лише для <c>RegistryDeletionHandler.SystemCodes</c>, який замінює <c>DeletionPolicy</c> (PR6); далі — геть.</summary>
     public const string StreamRegistry = "STREAM";
 
-    /// <summary>Кейси потоку (версія складу з вікном дії; master — FLERT).</summary>
+    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
     public const string CaseRegistry = "STREAM_CASE";
 
-    /// <summary>Рядки складу «кейс × компонент → мол.%» (master — FLERT).</summary>
+    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
     public const string CompositionRegistry = "GAS_COMPOSITION";
 
-    /// <summary>Компоненти (властивості M, nC, nS — з Add Stream; master — ECR).</summary>
+    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
     public const string ComponentRegistry = "COMPONENT";
 
-    /// <summary>Правило «Σ мол.% = 100 ± 0.5» на <see cref="CaseRegistry"/> (<c>D-195</c>, <c>D-197</c>).</summary>
+    /// <summary>Правило «Σ мол.% = 100 ± 0.5» на довіднику кейсів (<c>D-195</c>, <c>D-197</c>).</summary>
     public const string Sum100Rule = "SUM_100";
 
     // ─── Поля ───────────────────────────────────────────────────────────────
@@ -123,6 +141,35 @@ public static class FlertCompositionSchema
 
     /// <summary>COMPONENT: ім'я колонки FLERT / HYSYS (псевдонім імпорту).</summary>
     public const string ComponentHysysName = "HYSYS_NAME";
+
+    /// <summary>
+    /// COMPONENT: група для показу в редакторі (<c>inert</c>, <c>hydrocarbon</c>, <c>aromatic</c>, <c>sulphur</c>,
+    /// <c>other</c>). ✎ no-hardcode-templates PR7: група — дані довідника; провізія заповнює її з
+    /// <see cref="InitialGroups"/> лише там, де значення порожнє, — правку адміністратора не перетирає.
+    /// </summary>
+    public const string ComponentGroup = "GROUP";
+
+    /// <summary>Група компонента, якого немає в <see cref="InitialGroups"/>, і компонента з порожнім полем.</summary>
+    public const string OtherGroup = "other";
+
+    /// <summary>
+    /// Початкові групи компонентів FLERT — дані першого заповнення поля <see cref="ComponentGroup"/> (як
+    /// <see cref="ComponentColumns"/> — дані першого заповнення довідника), а не правило показу.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> InitialGroups { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Nitrogen"] = "inert", ["CO2"] = "inert", ["H2O"] = "inert", ["O2"] = "inert", ["H2"] = "inert", ["CO"] = "inert",
+        ["NH3"] = "inert",
+        ["Methane"] = "hydrocarbon", ["Ethane"] = "hydrocarbon", ["Propane"] = "hydrocarbon", ["IC4_1"] = "hydrocarbon",
+        ["NC4_1"] = "hydrocarbon", ["IC5_1"] = "hydrocarbon", ["NC5_1"] = "hydrocarbon", ["C6_1"] = "hydrocarbon",
+        ["C7_1"] = "hydrocarbon", ["C8_1"] = "hydrocarbon", ["C9_1"] = "hydrocarbon", ["C10_1"] = "hydrocarbon",
+        ["C11_1"] = "hydrocarbon", ["C12_1"] = "hydrocarbon", ["C13_1"] = "hydrocarbon", ["C14_1"] = "hydrocarbon",
+        ["CN1_2"] = "hydrocarbon", ["CN2_2"] = "hydrocarbon", ["CN3_1"] = "hydrocarbon",
+        ["Benzene"] = "aromatic", ["Toluene"] = "aromatic", ["pXylene"] = "aromatic", ["EBenzene"] = "aromatic",
+        ["H2S"] = "sulphur", ["MMercaptan"] = "sulphur", ["EMercaptan"] = "sulphur", ["nPMercaptan"] = "sulphur",
+        ["nBMercaptan"] = "sulphur", ["CS2"] = "sulphur", ["COS"] = "sulphur", ["SO2"] = "sulphur", ["Sulfur"] = "sulphur",
+        ["C2H6S2"] = "sulphur", ["C3H8S2"] = "sulphur", ["C4H10S2"] = "sulphur",
+    };
 
     // ─── Колонки FLERT ──────────────────────────────────────────────────────
 
