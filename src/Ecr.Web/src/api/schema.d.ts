@@ -41515,6 +41515,11 @@ export interface components {
              */
             customPeriodCount?: null | number;
             documentAccessMode?: null | components["schemas"]["DocumentAccessMode"];
+            /**
+             * @description ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
+             * @default false
+             */
+            excludeFromSources: boolean;
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;

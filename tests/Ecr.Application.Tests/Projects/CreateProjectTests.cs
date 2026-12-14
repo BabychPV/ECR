@@ -243,6 +243,32 @@ public sealed class CreateProjectTests
         Assert.Equal(180, project.WindowOffsetDays);
     }
 
+    /// <summary>✎ no-hardcode-templates PR6: «не є джерелом даних» — прапор проєкту при створенні (за замовчуванням — ні).</summary>
+    /// <remarks>Мутація: обробник не ставить прапор — червоне.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Прапор_не_є_джерелом_даних_ставиться_при_створенні(bool exclude)
+    {
+        await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
+            .HandleAsync(
+                "GOLD_2026",
+                new Dictionary<string, string> { ["en"] = "Gold" },
+                "Asia/Atyrau",
+                PeriodKind.Yearly,
+                year: 2026,
+                templateVersionId: 42,
+                periodPolicyId: 7,
+                CancellationToken.None,
+                excludeFromSources: exclude);
+
+        var call = _periods.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync));
+        Assert.Equal(exclude, ((Project)call.GetArguments()[0]!).ExcludeFromSources);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task Неіснуюча_політика_дає_ECR_PRD_0422_замість_падіння_на_SaveChanges_T6_37()

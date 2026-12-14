@@ -556,6 +556,9 @@ public sealed class CreateProjectHandler(
     /// ✎ project-window (етап 2): власне зміщення вікна проєкту; <c>null</c> — «як у системі»: проєкт успадковує
     /// системне типове <c>Projects.WindowOffsetDays</c> (рішення 13.12; число політики на вікно не впливає).
     /// </param>
+    /// <param name="excludeFromSources">
+    /// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
+    /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
     /// <c>ECR-PRD-4224</c> — <paramref name="customPeriodCount"/> поза межами
@@ -573,7 +576,8 @@ public sealed class CreateProjectHandler(
         int? customPeriodCount = null,
         IReadOnlyList<int>? additionalTemplateVersionIds = null,
         DocumentAccessMode? documentAccessMode = null,
-        int? windowOffsetDays = null)
+        int? windowOffsetDays = null,
+        bool excludeFromSources = false)
     {
         ArgumentNullException.ThrowIfNull(name);
 
@@ -756,6 +760,7 @@ public sealed class CreateProjectHandler(
                 }
 
                 project.ChangeDocumentAccessMode(accessMode); // AC-35
+                project.SetExcludeFromSources(excludeFromSources); // ✎ no-hardcode-templates PR6
 
                 // ✎ project-window (етап 2, рішення 24-A): власник — творець.
                 project.AssignOwner(profile.UserId);

@@ -337,7 +337,7 @@ public sealed class SourceCascadePendingGate(
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 where doc.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id
-                where p.Code != Ecr.Application.Registries.Hse400CompositionMapping.GoldProjectCode
+                where !p.ExcludeFromSources
                 group i.DocumentId by new { v.TemplateId, Year = i.PeriodKeyValue / 100 } into g
                 select new { g.Key.TemplateId, g.Key.Year, DocumentId = g.Max() })
             .ToListAsync(ct).ConfigureAwait(false);

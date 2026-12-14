@@ -103,7 +103,7 @@ function Get-Hse400PolicyId {
 function Get-Hse400ProjectDocument {
     <# Річний проєкт з одним документом на версії шаблону: наявні не створюються вдруге. Повертає адреси документа. #>
     param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][int]$ProjectYear,
-        [Parameter(Mandatory)]$VersionId, [Parameter(Mandatory)]$PolicyId, [switch]$Work)
+        [Parameter(Mandatory)]$VersionId, [Parameter(Mandatory)]$PolicyId, [switch]$Work, [switch]$ExcludeFromSources)
     $st = Get-Hse400Structure $VersionId
     $sheetDef = @($st.sheets) | Where-Object { [string]$_.code -eq [string]$model.sheet.code } | Select-Object -First 1
     if ($null -eq $sheetDef) { throw "У версії $VersionId немає аркуша $($model.sheet.code)." }
@@ -115,7 +115,9 @@ function Get-Hse400ProjectDocument {
     if ($null -eq $proj) {
         $proj = (Invoke-Hse400Ok -Method POST -Path '/api/v1/projects' -Body @{
                 code = $Code; nameL10n = @{ en = $Title; ru = $Title }; timeZoneId = 'Asia/Atyrau'
-                periodKind = 'Yearly'; year = $ProjectYear; templateVersionId = $VersionId; periodPolicyId = $PolicyId; customPeriodCount = $null }).Json
+                periodKind = 'Yearly'; year = $ProjectYear; templateVersionId = $VersionId; periodPolicyId = $PolicyId; customPeriodCount = $null
+                # no-hardcode-templates PR6: проєкт золотих тестів - "не є джерелом даних" прапором, не кодом у читачах.
+                excludeFromSources = [bool]$ExcludeFromSources }).Json
         $projectId = Get-Hse400Id $proj 'projectId', 'id'
         # ✎ project-window (рішення 13.12): новий проєкт успадковує системне вікно (45 днів); «year grace» політики на нього
         # не діє. Широке вікно задає явна дія «вікно проєкту» - до активації, тим самим числом днів, що й політика.
@@ -393,7 +395,7 @@ if ($Stage -in 'Template', 'All') {
                 # Наявний золотий проєкт на старішій версії шаблону переноситься, а перенос вимагає прив'язок на якорях
                 # нової версії - їх дає попередня опублікована версія методології (якщо є).
                 [void](Set-Hse400Bindings -MethodologyId $mid -VersionId $vid)
-                $gold =Get-Hse400ProjectDocument -Code $goldCode -Title 'HSE400 golden test (do not edit)' -ProjectYear $Year -VersionId $vid -PolicyId (Get-Hse400PolicyId $policyCode)
+                $gold =Get-Hse400ProjectDocument -Code $goldCode -Title 'HSE400 golden test (do not edit)' -ProjectYear $Year -VersionId $vid -PolicyId (Get-Hse400PolicyId $policyCode) -ExcludeFromSources
                 Write-Hse400GoldenInputs -Gold $gold -Tests $plan.Tests
                 foreach ($x in $plan.Tests) {
                     if (-not $gold.Instances.ContainsKey([string]$x.table)) { throw "У золотому документі немає таблиці $($x.table) (тест $($x.code))." }

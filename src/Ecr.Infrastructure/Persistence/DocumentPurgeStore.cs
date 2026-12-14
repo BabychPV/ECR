@@ -50,6 +50,7 @@ public sealed class DocumentPurgeStore(
                     d.ProjectId,
                     d.BusinessKey,
                     ProjectCode = p.Code,
+                    p.ExcludeFromSources,
                     p.Status,
                     p.IsArchiving,
                     TemplateCode = t == null ? null : t.Code,
@@ -101,7 +102,7 @@ public sealed class DocumentPurgeStore(
 
         // B80: читачі — будь-який ІНШИЙ документ, зокрема того самого проєкту (проєкт лишається, тож і його споживачі).
         var dependants = await ProjectPurgeStore
-            .SourceDependantsAsync(db, graph, excludeProjectId: null, row.ProjectCode, docIds, ct).ConfigureAwait(false);
+            .SourceDependantsAsync(db, graph, excludeProjectId: null, row.ExcludeFromSources, docIds, ct).ConfigureAwait(false);
 
         var approvedMonths = await db.ApprovalStates.AsNoTracking()
             .Where(s => s.DocumentId == documentId && s.Status == Domain.Enums.DocumentStatus.Approved)
