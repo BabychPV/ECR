@@ -13,6 +13,7 @@ import { projectTabPath } from '@/features/projects/projectPaths';
 import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
+import { NextYearPanel } from '@/features/projects/NextYearPanel';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
@@ -131,6 +132,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
     await queryClient.invalidateQueries({ queryKey: ['periods', projectId] });
+    // ✎ §8.5: активація чернетки наступного року знімає попередження і змінює стан сусіда в блоці «Next year».
+    await queryClient.invalidateQueries({ queryKey: ['project-rollover'] });
     // ⚠ Сторінка документа бере статус проєкту з `['document', id, …]` (PSS-19a), а staleTime глобальний (30 с):
     // без цього після архівації документ ще до 30 с без банера, з увімкненими діями.
     await queryClient.invalidateQueries({ queryKey: ['document'] });
@@ -316,6 +319,9 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           {t('projects.lifecycle.documents', { count: documents })}
         </Text>
       )}
+
+      {/* ✎ project-window (етап 5, §8.5): попередній / наступний рік, дія «створити проєкт наступного року». */}
+      <NextYearPanel projectId={projectId} projectStatus={project.status} canManage={manages} />
 
       {/* c1: видалення чернетки — лише після набору коду проєкту; незворотне, сервер пише запис аудиту. */}
       <Modal opened={deleting} onClose={() => setDeleting(false)} title={t('projects.delete.title', { code: project.code })}>

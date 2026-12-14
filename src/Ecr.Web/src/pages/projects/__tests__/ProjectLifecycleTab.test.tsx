@@ -78,6 +78,14 @@ function respond(
           periods,
         });
       }
+      // ✎ §8.5: блок «Next-year project» читає стан переходу року — без нього рядок впав би в перелік проєктів.
+      if (url.includes('/rollover')) {
+        return json({
+          projectId: 7, predecessor: null, successor: null, status: null, targetYear: 2027, createdAutomatically: false,
+          createdAt: null, activatedAt: null, message: null, rolloverEnabled: null, rolloverLeadDays: null, eligible: true,
+          suggestedCode: null, canCreate: false, effectiveRolloverEnabled: true, effectiveRolloverLeadDays: 60, activationWarnings: [],
+        });
+      }
       if (url.includes('/api/v1/projects')) {
         return json({
           items: [{ id: 7, code: 'LANDUI2026', status, periodKind: 'Monthly', periodCount: 12, currentPeriodId: null, timeZoneId: 'Asia/Aqtau' }],

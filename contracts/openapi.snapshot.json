@@ -25677,6 +25677,62 @@
         ],
         "type": "object"
       },
+      "ProjectRolloverCopySummary": {
+        "description": "✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.",
+        "properties": {
+          "grants": {
+            "description": "Доступів до проєкту (наданих і заборонених).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "roleScopes": {
+            "description": "Областей дії ролей, куди додано новий проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "routes": {
+            "description": "Маршрутів погодження проєкту.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjects": {
+            "description": "Записів «проєкт-джерело документів» на новий рік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjectsSkipped": {
+            "description": "Записів «проєкт-джерело», які вже були (не змінено).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindings": {
+            "description": "Прив'язок потоків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindingsSkipped": {
+            "description": "Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templates": {
+            "description": "Приєднано шаблонів.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templates",
+          "routes",
+          "grants",
+          "roleScopes",
+          "streamBindings",
+          "streamBindingsSkipped",
+          "sourceProjects",
+          "sourceProjectsSkipped"
+        ],
+        "type": "object"
+      },
       "ProjectRolloverNeighbour": {
         "description": "Сусідній рік проєкту.",
         "properties": {
@@ -25769,6 +25825,17 @@
           "canCreate": {
             "description": "Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.",
             "type": "boolean"
+          },
+          "copied": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverCopySummary",
+                "description": "Що перенесла дія «створити» — лише у відповіді на неї (`POST`); у читанні стану `null`. Скільки не перенесено\nпісля — у Message."
+              }
+            ]
           },
           "createdAt": {
             "description": "Момент останнього рішення про створення (UTC).",
