@@ -378,10 +378,6 @@ IF @@ROWCOUNT = 0
 
 | Ключ | Обов'язковий | Типово | Значення |
 |---|---|---|---|
-| `AirLimits:AreaRegistryCode` | ні | `AIR_AREA` | Значення на старті не перевіряється. |
-| `AirLimits:NaeRegistryCode` | ні | `NAE_TREE` | Значення на старті не перевіряється. |
-| `AirLimits:RegionRegistryCode` | ні | `LAND_REGION` | Значення на старті не перевіряється. |
-| `AirLimits:SubstanceRegistryCode` | ні | `LAND_AIR_SUBSTANCE` | Значення на старті не перевіряється. |
 | `AllowedHosts` | ні | `*` | Формат перевіряється на старті (див. текст відмови служби). |
 | `Audit:ExportMaxRows` | ні | `100000` | Ціле число, не менше 1. |
 | `Auth:CookieName` | ні | `ecr.auth` | Значення на старті не перевіряється. |
@@ -461,7 +457,6 @@ IF @@ROWCOUNT = 0
 | `Logging:LogLevel:Default` | ні | `Information` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.AspNetCore` | ні | `Warning` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command` | ні | `Warning` | Значення на старті не перевіряється. |
-| `NaeTree:RegionSourceRegistryCode` | ні | `LAND_REGION` | Значення на старті не перевіряється. |
 | `Notifications:PublicBaseUrl` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Notifications:WebhookAllowedHostSuffixes` | ні | `.webhook.office.com;.logic.azure.com;.powerplatform.com` | Значення на старті не перевіряється. |
 | `PiSqlClient:CommandTimeoutSeconds` | ні | — | Ціле число, не менше 1. |
@@ -516,6 +511,17 @@ IF @@ROWCOUNT = 0
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
 | `Startup:WarmFirstEdit` | ні | `true` | `true` або `false`. |
+| `SystemRegistries:air.area` | ні | `AIR_AREA` | Значення на старті не перевіряється. |
+| `SystemRegistries:air.region` | ні | `LAND_REGION` | Значення на старті не перевіряється. |
+| `SystemRegistries:air.substance` | ні | `LAND_AIR_SUBSTANCE` | Значення на старті не перевіряється. |
+| `SystemRegistries:flare.location` | ні | `FLARE_LOCATION` | Значення на старті не перевіряється. |
+| `SystemRegistries:flare.lpSourSplit` | ні | `LP_SOUR_SPLIT` | Значення на старті не перевіряється. |
+| `SystemRegistries:flare.toxGasStream` | ні | `TOX_GAS_STREAM` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.case` | ні | `STREAM_CASE` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.component` | ні | `COMPONENT` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.composition` | ні | `GAS_COMPOSITION` | Значення на старті не перевіряється. |
+| `SystemRegistries:gas.stream` | ні | `STREAM` | Значення на старті не перевіряється. |
+| `SystemRegistries:nae.tree` | ні | `NAE_TREE` | Значення на старті не перевіряється. |
 | `Telemetry:Enabled` | ні | `false` | `true` або `false`. |
 | `Telemetry:ExportIntervalSeconds` | ні | `60` | Ціле число, не менше 5. |
 | `Telemetry:OtlpEndpoint` | так, якщо `Telemetry:Enabled` = true | *порожньо* | Формат перевіряється на старті (див. текст відмови служби). |

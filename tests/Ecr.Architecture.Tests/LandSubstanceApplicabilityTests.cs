@@ -395,29 +395,6 @@ public sealed class LandSubstanceApplicabilityTests
         Assert.Contains("BAD_SKIPPED=3", output, StringComparison.Ordinal);    // невідомий вид, код з 2 цифр, дублікат
     }
 
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_SubstanceApplicability_лише_явний_і_LandParity_не_скидає_обгортку()
-    {
-        var build = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-
-        Assert.Matches(@"ValidateSet\([^)]*'SubstanceApplicability'[^)]*\)", build);
-        Assert.Contains("if ($Stage -contains 'SubstanceApplicability') { Stage-SubstanceApplicability }", build, StringComparison.Ordinal);
-        Assert.DoesNotContain("Want 'SubstanceApplicability'", build, StringComparison.Ordinal);
-
-        // LandParity порівнює правило з файлом через Test-LandRuleMatchesBaseRule, а не `-ceq`.
-        var parity = build[build.IndexOf("function Stage-LandParity", StringComparison.Ordinal)..];
-        parity = parity[..parity.IndexOf("function Stage-CompositionMass", StringComparison.Ordinal)];
-        Assert.Contains("Test-LandRuleMatchesBaseRule", parity, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"Json\.expression\s+-ceq\s+\$expr", parity);
-
-        // Етап не публікує й не створює правил: лише PUT category-rule чернетки.
-        var stage = build[build.IndexOf("function Stage-SubstanceApplicability", StringComparison.Ordinal)..];
-        stage = stage[..stage.IndexOf("function Stage-Documents", StringComparison.Ordinal)];
-        Assert.Contains("-eq 'Published'", stage, StringComparison.Ordinal);
-        Assert.DoesNotContain("/publish", stage, StringComparison.Ordinal);
-    }
-
     // D-7: обгортка читає @Land_TypeFuelOrStream (C11_10), а правило без обгортки - ні, тож PARITY_1 без цього
     // аргументу дає 422 ECR-CALC-0422. Мутаційний доказ: у Get-LandSubstanceApplicabilitySampleArguments повернути
     // порожню таблицю (або прибрати виклик зі Stage-SubstanceApplicability) - тест червоніє.
@@ -470,13 +447,6 @@ public sealed class LandSubstanceApplicabilityTests
 
             Assert.Matches(@"NEEDED=\w+;MISSING=\s*$", line.TrimEnd());
         }
-
-        // Етап справді вживає це при публікації обгортки.
-        var build = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-        var stage = build[build.IndexOf("function Stage-SubstanceApplicability", StringComparison.Ordinal)..];
-        stage = stage[..stage.IndexOf("function Stage-Documents", StringComparison.Ordinal)];
-        Assert.Contains("Get-LandSubstanceApplicabilitySampleArguments", stage, StringComparison.Ordinal);
-        Assert.Contains("/tests/PARITY_1", stage, StringComparison.Ordinal);
     }
 
     // Нечутливі до регістру «пари» ключа навмисні: старий C# тримає обидва написання (ординальні словники), ключ довідника

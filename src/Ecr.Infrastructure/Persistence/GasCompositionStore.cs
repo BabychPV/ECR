@@ -21,24 +21,25 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     /// <inheritdoc />
     public async Task<GasRegistryIds?> FindRegistriesAsync(CancellationToken ct)
     {
-        var codes = new[]
+        // ✎ no-hardcode-templates PR7: довідники знаходяться за системною роллю (дані), а не за кодом у коді.
+        var roles = new[]
         {
-            FlertCompositionSchema.StreamRegistry, FlertCompositionSchema.CaseRegistry,
-            FlertCompositionSchema.CompositionRegistry, FlertCompositionSchema.ComponentRegistry,
+            FlertCompositionSchema.StreamRole, FlertCompositionSchema.CaseRole,
+            FlertCompositionSchema.CompositionRole, FlertCompositionSchema.ComponentRole,
         };
         var found = await db.RegistryDefs.AsNoTracking()
-            .Where(d => codes.Contains(d.Code))
-            .Select(d => new { d.Code, d.Id })
+            .Where(d => d.SystemRole != null && roles.Contains(d.SystemRole))
+            .Select(d => new { d.SystemRole, d.Id })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var byCode = found.ToDictionary(d => d.Code, d => d.Id, StringComparer.OrdinalIgnoreCase);
+        var byRole = found.ToDictionary(d => d.SystemRole!, d => d.Id, StringComparer.Ordinal);
 
-        return codes.All(byCode.ContainsKey)
+        return roles.All(byRole.ContainsKey)
             ? new GasRegistryIds(
-                byCode[FlertCompositionSchema.StreamRegistry],
-                byCode[FlertCompositionSchema.CaseRegistry],
-                byCode[FlertCompositionSchema.CompositionRegistry],
-                byCode[FlertCompositionSchema.ComponentRegistry])
+                byRole[FlertCompositionSchema.StreamRole],
+                byRole[FlertCompositionSchema.CaseRole],
+                byRole[FlertCompositionSchema.CompositionRole],
+                byRole[FlertCompositionSchema.ComponentRole])
             : null;
     }
 
@@ -174,7 +175,8 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         return [.. entries.Select(e =>
         {
             var v = new Row(values, fields, e.Id);
-            return new GasComponentRecord(e.Id, e.Code, NamesOf(e.Code, e.DisplayL10n), v.Text("FORMULA"), v.Number("MW"), e.Ordinal);
+            return new GasComponentRecord(e.Id, e.Code, NamesOf(e.Code, e.DisplayL10n), v.Text("FORMULA"), v.Number("MW"), e.Ordinal,
+                v.Text(FlertCompositionSchema.ComponentGroup));
         })];
     }
 

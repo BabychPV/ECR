@@ -1,6 +1,7 @@
 // tools/Ecr.MethodologyScriptMigration/Flaring/SgFlaringBinding.cs
 using System.Text;
 using System.Text.RegularExpressions;
+using Ecr.Application.Registries;
 using Ecr.Application.Registries.Flert;
 
 namespace Ecr.MethodologyScriptMigration.Flaring;
@@ -57,14 +58,20 @@ public enum SgFlaringConsumer
 /// </remarks>
 public static partial class SgFlaringBinding
 {
-    /// <summary>Довідник місць факела (AF Location → TypeReportID / суша).</summary>
-    public const string LocationRegistry = "FLARE_LOCATION";
+    /// <summary>
+    /// Довідник місць факела (AF Location → TypeReportID / суша). ✎ no-hardcode-templates PR8: коди довідників факелів —
+    /// одне джерело інструмента (<see cref="Cli.SgfProvisionCommand.SystemRegistries"/>, роль → код), як у налаштуваннях Api.
+    /// </summary>
+    public static string LocationRegistry => Code(FlaringRegistryLock.LocationRole);
 
     /// <summary>Довідник розподілу LP-аналізаторів острова D (слоти 1–3, темпоральний).</summary>
-    public const string SplitRegistry = "LP_SOUR_SPLIT";
+    public static string SplitRegistry => Code(FlaringRegistryLock.SplitRole);
 
     /// <summary>Довідник закріплень «стовпець газу ТОх × поїзд → потік + кейси SOR/EOR» (+ рядок постійних суші).</summary>
-    public const string PinRegistry = "TOX_GAS_STREAM";
+    public static string PinRegistry => Code(FlaringRegistryLock.PinRole);
+
+    private static string Code(string role)
+        => Cli.SgfProvisionCommand.SystemRegistries[$"{Ecr.Infrastructure.Jobs.SystemRegistryCodes.Section}:{role}"]!;
 
     /// <summary>Ключ закріплення постійних факелів суші в <see cref="PinRegistry"/>.</summary>
     public const string ContOnshorePin = "CONT_ONSHORE";
