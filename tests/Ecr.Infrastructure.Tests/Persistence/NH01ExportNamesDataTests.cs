@@ -82,9 +82,44 @@ public sealed class NH01ExportNamesDataTests(SqlServerFixture sql)
         Assert.False(flags[other.ProjectId]);
     }
 
-    private static string Scoped(string sqlText, string literal, string replacement)
+    /// <summary>
+    /// ✎ L-огляд #1206 (LOW): заповнення довідників ставить політику видалення й системну роль за кодом; довідник поза
+    /// переліком лишається звичайним. Мутація: прибрати SET SystemRole чи переплутати політику — червоне.
+    /// </summary>
+    [Fact]
+    public async Task Заповнення_ставить_довідникам_політику_видалення_і_системну_роль()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var system = new RegistryDef(EcrCode.Create($"NH01S_{tag}"), Name("system"), isTemporal: false);
+        var retired = new RegistryDef(EcrCode.Create($"NH01R_{tag}"), Name("retired"), isTemporal: false);
+        var other = new RegistryDef(EcrCode.Create($"NH01O_{tag}"), Name("other"), isTemporal: false);
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        db.RegistryDefs.AddRange(system, retired, other);
+        await db.SaveChangesAsync();
+
+        var fill = NH01ExportNamesData.Registries;
+        var sqlText = Scoped(Scoped(fill, "N'STREAM'", $"N'{system.Code}'", wrap: false),
+            "N'LAND_HSE400_COMPOSITION'", $"N'{retired.Code}'");
+        await db.Database.ExecuteSqlRawAsync(sqlText);
+        await db.Database.ExecuteSqlRawAsync(sqlText);
+
+        var rows = await db.RegistryDefs.AsNoTracking()
+            .Where(d => d.Id == system.Id || d.Id == retired.Id || d.Id == other.Id)
+            .ToDictionaryAsync(d => d.Id, d => (d.DeletionPolicy, d.SystemRole));
+        Assert.Equal((RegistryDeletionPolicy.Protected, "gas.stream"), rows[system.Id]);
+        Assert.Equal((RegistryDeletionPolicy.Retired, (string?)null), rows[retired.Id]);
+        Assert.Equal((RegistryDeletionPolicy.Normal, (string?)null), rows[other.Id]);
+    }
+
+    private static string Scoped(string sqlText, string literal, string replacement, bool wrap = true)
     {
         Assert.Equal(1, sqlText.Split(literal).Length - 1);
+        if (!wrap)
+        {
+            return sqlText.Replace(literal, replacement, StringComparison.Ordinal);
+        }
+
         // ExecuteSqlRaw читає «{n}» як параметр — дужки JSON подвоюємо (сама міграція йде сирим SQL).
         // Та сама форма EXEC(N'…'), що йде в міграцію (ідемпотентний скрипт).
         return NH01ExportNamesData.Deferred(sqlText.Replace(literal, replacement, StringComparison.Ordinal))

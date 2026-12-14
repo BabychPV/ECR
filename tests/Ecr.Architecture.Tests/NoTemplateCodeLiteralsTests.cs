@@ -17,9 +17,9 @@ namespace Ecr.Architecture.Tests;
 /// <c>__tests__/</c>, <c>src/test/</c>, <c>*.test.ts(x)</c>.
 /// </para>
 /// <para>
-/// Храповик: наявні входження — у <c>NoTemplateCodeLiterals.baseline.txt</c> (<c>файл|код</c>). Нове входження — червоне;
-/// входження, що зникло з коду, але лишилося в baseline, — теж червоне: рядок треба видалити, тож список лише
-/// скорочується. Наприкінці картки no-hardcode-templates baseline порожній.
+/// Храповик: наявні входження — у <c>NoTemplateCodeLiterals.baseline.txt</c> (<c>файл|код|кількість</c>). Нова пара чи ще
+/// одне входження — червоне; входжень стало менше — теж червоне, доки рядок не зменшено; сума baseline не вища за стелю
+/// (лише спадає). Наприкінці картки no-hardcode-templates baseline порожній.
 /// </para>
 /// </remarks>
 public sealed partial class NoTemplateCodeLiteralsTests
@@ -43,6 +43,12 @@ public sealed partial class NoTemplateCodeLiteralsTests
         Assert.Empty(Codes("var x = \"FLERTING STREAMS COMPONENTS HSE40 T1\";"));
     }
 
+    /// <summary>
+    /// ✎ L-огляд #1206 (MED): стеля суми входжень baseline — лише ЗМЕНШУЄТЬСЯ (людина 14.12: «лише скорочується»). Новий рядок
+    /// baseline чи більше число в наявному піднімає суму над стелею — червоне; підняти саму стелю — видима в рев'ю зміна рішення.
+    /// </summary>
+    private const int MaxBaselineTotal = 96;
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [Trait(TestCategories.Check, TestCategories.Static)]
@@ -53,27 +59,103 @@ public sealed partial class NoTemplateCodeLiteralsTests
         Assert.True(found.Count > 0, "Сканування нічого не знайшло — перевір обхід src/ (baseline ще не порожній).");
 
         var baselinePath = Path.Combine(SourceTree.Root, BaselineFile);
-        var baseline = File.ReadAllLines(baselinePath)
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0 && !l.StartsWith('#'))
-            .ToHashSet(StringComparer.Ordinal);
+        var lines = File.ReadAllLines(baselinePath);
+        if (Environment.GetEnvironmentVariable("ECR_UPDATE_NO_HARDCODE_BASELINE") == "1")
+        {
+            // ⚠ Як знімок OpenAPI: перезапис — явна дія, тест однаково падає; стеля MaxBaselineTotal не дає baseline рости.
+            File.WriteAllLines(baselinePath, [.. lines.TakeWhile(l => l.StartsWith('#')),
+                .. found.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}|{x.Value}")]);
+            Assert.Fail($"Baseline перезаписано: {baselinePath}. Перевір діф (лише менше) і закоміть.");
+        }
 
-        var added = found.Except(baseline, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        var gone = baseline.Except(found, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-
-        Assert.True(added.Count == 0,
-            "Код конкретного шаблону/довідника/таблиці/рядка в src/ — винеси в дані (RowDef.ExportName, RegistryDef.SystemRole, "
-            + "ребра DOCVALUE методології, налаштування проєкту). Нові входження:" + Environment.NewLine
-            + string.Join(Environment.NewLine, added));
-        Assert.True(gone.Count == 0,
-            $"Входження зникли з коду — видали ці рядки з {BaselineFile} (список лише скорочується):" + Environment.NewLine
-            + string.Join(Environment.NewLine, gone));
+        var violations = Compare(found, ParseBaseline(lines), MaxBaselineTotal);
+        Assert.True(violations.Count == 0, string.Join(Environment.NewLine, violations));
     }
 
-    /// <summary>Усі пари <c>файл|код</c> у коді <c>src/</c>.</summary>
-    private static HashSet<string> Scan()
+    /// <summary>
+    /// ✎ L-огляд #1206: храповик рахує входження на (файл, код). Мутаційні докази — на чистій функції <see cref="Compare"/>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait(TestCategories.Check, TestCategories.Static)]
+    [Trait("Acceptance", "AC-3")]
+    public void Храповик_червоніє_на_новому_рядку_baseline_і_на_ще_одному_входженні()
     {
-        var result = new HashSet<string>(StringComparer.Ordinal);
+        var baseline = new Dictionary<string, int>(StringComparer.Ordinal) { ["src/A.cs|HSE400"] = 2, ["src/B.cs|F_"] = 1 };
+
+        // Без змін — чисто.
+        Assert.Empty(Compare(new Dictionary<string, int>(baseline, StringComparer.Ordinal), baseline, 3));
+
+        // Ще одне входження в уже внесеному файлі — червоне.
+        var more = new Dictionary<string, int>(baseline, StringComparer.Ordinal) { ["src/A.cs|HSE400"] = 3 };
+        Assert.Contains(Compare(more, baseline, 3), v => v.Contains("src/A.cs|HSE400", StringComparison.Ordinal));
+
+        // Новий код у новому файлі — червоне.
+        var added = new Dictionary<string, int>(baseline, StringComparer.Ordinal) { ["src/C.cs|LAND_X"] = 1 };
+        Assert.Contains(Compare(added, baseline, 3), v => v.Contains("src/C.cs|LAND_X", StringComparison.Ordinal));
+
+        // Новий рядок baseline разом із кодом (спроба «узаконити») — сума над стелею, червоне.
+        var widened = new Dictionary<string, int>(added, StringComparer.Ordinal);
+        Assert.Contains(Compare(widened, widened, 3), v => v.Contains("стел", StringComparison.Ordinal));
+
+        // Входжень стало менше — baseline треба зменшити (червоне, доки рядок не оновлено).
+        var fewer = new Dictionary<string, int>(StringComparer.Ordinal) { ["src/A.cs|HSE400"] = 1, ["src/B.cs|F_"] = 1 };
+        Assert.Contains(Compare(fewer, baseline, 3), v => v.Contains("зменш", StringComparison.Ordinal));
+        Assert.Empty(Compare(fewer, fewer, 3));
+    }
+
+    /// <summary>Порушення храповика: нові пари, більше входжень, сума baseline над стелею, незафіксоване зменшення.</summary>
+    private static List<string> Compare(
+        IReadOnlyDictionary<string, int> found, IReadOnlyDictionary<string, int> baseline, int maxTotal)
+    {
+        var result = new List<string>();
+        var total = baseline.Values.Sum();
+        if (total > maxTotal)
+        {
+            result.Add($"Сума входжень baseline {total} вища за стелю {maxTotal}: baseline лише скорочується, нові рядки чи "
+                + "більші числа заборонені (no-hardcode-templates, людина 14.12).");
+        }
+
+        foreach (var (key, count) in found.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            var allowed = baseline.GetValueOrDefault(key);
+            if (count > allowed)
+            {
+                result.Add($"Код конкретного шаблону/довідника/таблиці/рядка в src/ — винеси в дані (RowDef.ExportName, "
+                    + $"RegistryDef.SystemRole, ребра DOCVALUE методології, налаштування проєкту): {key} — {count} входжень, "
+                    + $"дозволено {allowed}.");
+            }
+        }
+
+        foreach (var (key, count) in baseline.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            var now = found.GetValueOrDefault(key);
+            if (now < count)
+            {
+                result.Add($"Входжень стало менше — зменш рядок у {BaselineFile}: {key}|{now} (було {count}; 0 — видали рядок).");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Рядки <c>файл|код|кількість</c> baseline.</summary>
+    private static Dictionary<string, int> ParseBaseline(IEnumerable<string> lines)
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')))
+        {
+            var cut = line.LastIndexOf('|');
+            result.Add(line[..cut], int.Parse(line[(cut + 1)..], System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return result;
+    }
+
+    /// <summary>Кількість входжень <c>файл|код</c> у коді <c>src/</c>.</summary>
+    private static Dictionary<string, int> Scan()
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var file in SourceTree.Walk(Path.Combine(SourceTree.Root, "src")))
         {
             var relative = Path.GetRelativePath(SourceTree.Root, file).Replace('\\', '/');
@@ -82,9 +164,10 @@ public sealed partial class NoTemplateCodeLiteralsTests
                 continue;
             }
 
-            foreach (var code in Codes(File.ReadAllText(file)))
+            foreach (var code in AllCodes(File.ReadAllText(file)))
             {
-                result.Add($"{relative}|{code}");
+                var key = $"{relative}|{code}";
+                result[key] = result.GetValueOrDefault(key) + 1;
             }
         }
 
@@ -109,8 +192,11 @@ public sealed partial class NoTemplateCodeLiteralsTests
     }
 
     /// <summary>Коди в тексті без коментарів, у порядку першої появи, без повторів.</summary>
-    private static List<string> Codes(string text)
-        => Token().Matches(CodeOnly(text)).Select(m => m.Value).Where(t => CodePattern().IsMatch(t)).Distinct().ToList();
+    private static List<string> Codes(string text) => AllCodes(text).Distinct().ToList();
+
+    /// <summary>Усі входження кодів у тексті без коментарів (з повторами).</summary>
+    private static IEnumerable<string> AllCodes(string text)
+        => Token().Matches(CodeOnly(text)).Select(m => m.Value).Where(t => CodePattern().IsMatch(t));
 
     [GeneratedRegex("[A-Za-z0-9_]+")]
     private static partial Regex Token();
