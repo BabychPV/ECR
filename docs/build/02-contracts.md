@@ -3658,6 +3658,20 @@ public interface IRegistryUseStore
 }
 ```
 
+#### `IMethodologySourceReadStore`
+
+✎ no-hardcode PR3: ребра `DOCVALUE` версії методології в `cfg.FormulaDependency` (`SourceKind = 2`,
+`DependsOnKind = 6`): шаблон-джерело, таблиця (`SourceTableDefId`) або довідник R і поле F
+(`SourceRegistryDefId`/`SourceRegistryField`), вид — `SourceTableKind` (0 усі таблиці, 1 літерал,
+2 довідник). Публікація переписує ребра версії; зберігає `IUnitOfWork` публікації.
+
+```csharp
+public interface IMethodologySourceReadStore
+{
+    public Task<int> ReplaceAsync(int methodologyVersionId, IReadOnlyList<SourceTableRead> reads, CancellationToken ct);
+}
+```
+
 #### `IRegistryImpactStore`
 
 «Які документи зачепила правка довідника» (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи

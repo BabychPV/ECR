@@ -2140,6 +2140,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("FormulaDefId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("MethodologyVersionId")
+                        .HasColumnType("int");
+
                     b.Property<short?>("PeriodOffset")
                         .HasColumnType("smallint");
 
@@ -2153,6 +2156,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("SourceKind")
                         .HasColumnType("tinyint");
 
+                    b.Property<int?>("SourceRegistryDefId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceRegistryField")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int?>("SourceTableDefId")
+                        .HasColumnType("int");
+
+                    b.Property<byte?>("SourceTableKind")
+                        .HasColumnType("tinyint");
+
                     b.Property<int?>("SourceTemplateId")
                         .HasColumnType("int");
 
@@ -2161,6 +2177,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("MethodologyVersionId")
+                        .HasDatabaseName("IX_FormulaDependency_MethodologyVersion")
+                        .HasFilter("[MethodologyVersionId] IS NOT NULL");
+
                     b.HasIndex("SourceTemplateId")
                         .HasDatabaseName("IX_FormulaDependency_SourceTemplate")
                         .HasFilter("[SourceTemplateId] IS NOT NULL");
@@ -2168,16 +2188,18 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("FormulaDefId", "SortOrder")
                         .HasDatabaseName("IX_FormulaDependency_Formula");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("FormulaDefId", "SortOrder"), new[] { "SourceKind", "BindingId", "DependsOnKind", "TableDefId", "RowKey", "ColumnDefId", "FilterJson", "PeriodOffset", "SourceTemplateId" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("FormulaDefId", "SortOrder"), new[] { "SourceKind", "BindingId", "DependsOnKind", "TableDefId", "RowKey", "ColumnDefId", "FilterJson", "PeriodOffset", "SourceTemplateId", "MethodologyVersionId", "SourceTableKind", "SourceTableDefId", "SourceRegistryDefId", "SourceRegistryField" });
 
                     b.HasIndex("TableDefId", "RowKey", "ColumnDefId")
                         .HasDatabaseName("IX_FormulaDependency_Reverse");
 
                     b.ToTable("FormulaDependency", "cfg", t =>
                         {
-                            t.HasCheckConstraint("CK_FDep_Source", "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)");
+                            t.HasCheckConstraint("CK_FDep_Source", "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL) OR (SourceKind = 2 AND MethodologyVersionId IS NOT NULL AND DependsOnKind = 6 AND SourceTableKind IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_FDep_SourceDocument", "(DependsOnKind = 6 AND SourceTemplateId IS NOT NULL) OR (DependsOnKind <> 6 AND SourceTemplateId IS NULL)");
+
+                            t.HasCheckConstraint("CK_FDep_SourceRead", "(SourceTableKind IS NULL AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (DependsOnKind = 6 AND ((SourceTableKind = 0 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (SourceTableKind = 1 AND SourceTableDefId IS NOT NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (SourceTableKind = 2 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NOT NULL AND SourceRegistryField IS NOT NULL)))");
                         });
                 });
 
