@@ -634,12 +634,11 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var month = started.Single(s => s.Interval == february);
+        Assert.Single(started, s => s.Interval == february);
         var half = started.Single(s => s.Interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)));
         Assert.Equal(1, source.MaxConcurrent);
         Assert.True(half.At >= Interlocked.Read(ref orphanDone), "half started before the abandoned read completed");
-        var gap = System.Diagnostics.Stopwatch.GetElapsedTime(month.At, half.At);
-        Assert.True(gap >= TimeSpan.FromMilliseconds(500), $"half started {gap.TotalMilliseconds:0} ms after the month (timeout 100 + cooldown 500)");
+        AssertCooldownSinceJanuary(started, half.At);
     }
 
     /// <summary>
@@ -668,10 +667,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var month = started.Single(s => s.Interval == february);
+        Assert.Single(started, s => s.Interval == february);
         var half = started.Single(s => s.Interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)));
-        var gap = System.Diagnostics.Stopwatch.GetElapsedTime(month.At, half.At);
-        Assert.True(gap >= TimeSpan.FromMilliseconds(500), $"half started {gap.TotalMilliseconds:0} ms after the month (timeout 100 + cooldown 500)");
+        AssertCooldownSinceJanuary(started, half.At);
     }
 
     /// <summary>
@@ -681,7 +679,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
     /// <remarks>
     /// Мутація: черга не памʼятає покинутого читання — другий синк читає лютий поверх живого (MaxConcurrent 2).
     /// ✎ fx-pi-sync-heavy-month-flake: проєкт — з лютого: перед «важким» місяцем немає звичайного, який під навантаженням CI теж
-    /// не вкладався б у справжні 100 мс і змінював би кількість читань.
+    /// не вкладався б у справжні 100 мс і змінював би кількість читань. Читання лютого — ворота (release), скасування не чує:
+    /// покинуте назавжди незалежно від годинника (CI 8c14c24f3: тайм-аут раніше за старт Task.Run давав скасовану задачу без
+    /// виклику — «покинутого» не було, лютий ділився, винятку не було; виправлено Task.Run без токена).
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -1199,6 +1199,18 @@ public sealed partial class CalcSubjectSyncHandlerTests
         => Task.FromException(new Ecr.Application.Errors.SourceReadTimeoutException(
             Ecr.Domain.Errors.ErrorCodes.SourceUnavailable,
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"command timeout {interval.FromUtc:yyyy-MM-dd}..{interval.ToUtc:yyyy-MM-dd}")));
+
+    /// <summary>
+    /// ✎ fx-pi-sync-heavy-month-flake: нижня межа охолодження, що не залежить від того, коли потік пулу взяв читання лютого:
+    /// лютий запитано ПІСЛЯ початку січня, тайм-аут (100 мс) — не раніше за запит, охолодження (500 мс) — від тайм-ауту; отже
+    /// половина стартує не раніше ніж через 600 мс від початку січня (під навантаженням — лише пізніше).
+    /// </summary>
+    private static void AssertCooldownSinceJanuary(List<(SyncInterval Interval, long At)> started, long halfAt)
+    {
+        var january = started.First(s => s.Interval.FromUtc == Utc(2026, 1, 1, 0));
+        var gap = System.Diagnostics.Stopwatch.GetElapsedTime(january.At, halfAt);
+        Assert.True(gap >= TimeSpan.FromMilliseconds(580), $"half started {gap.TotalMilliseconds:0} ms after January (timeout 100 + cooldown 500, 20 ms timer slack)");
+    }
 
     private static List<CalcSubjectSyncWrite> Capture(ICalcSubjectSyncStore store)
     {
