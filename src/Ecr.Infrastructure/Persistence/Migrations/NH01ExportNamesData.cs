@@ -18,6 +18,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations;
 /// </remarks>
 internal static class NH01ExportNamesData
 {
+    /// <summary>
+    /// ⛔ EXEC: в ідемпотентному скрипті (<c>migrations script --idempotent</c>) пакет компілюється цілком, коли нових колонок
+    /// ще немає, і прямий UPDATE падає «Invalid column name» (той самий прийом, що в B14 <c>Hse401YearWindowSql</c>).
+    /// </summary>
+    /// <param name="sql">Текст пакета.</param>
+    /// <returns><c>EXEC(N'…')</c> з подвоєними лапками.</returns>
+    internal static string Deferred(string sql) => "EXEC(N'" + sql.Replace("'", "''", StringComparison.Ordinal) + "');";
+
     /// <summary>Назви для розрахунків і запасні імена рядків HSE400.</summary>
     public const string RowExportNames = """
         UPDATE r

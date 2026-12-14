@@ -75,9 +75,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "RegistryDef",
                 sql: "DeletionPolicy IN (0, 1, 2)");
 
-            migrationBuilder.Sql(NH01ExportNamesData.RowExportNames);
-            migrationBuilder.Sql(NH01ExportNamesData.GoldProject);
-            migrationBuilder.Sql(NH01ExportNamesData.Registries);
+            migrationBuilder.Sql(NH01ExportNamesData.Deferred(NH01ExportNamesData.RowExportNames));
+            migrationBuilder.Sql(NH01ExportNamesData.Deferred(NH01ExportNamesData.GoldProject));
+            migrationBuilder.Sql(NH01ExportNamesData.Deferred(NH01ExportNamesData.Registries));
         }
 
         /// <inheritdoc />

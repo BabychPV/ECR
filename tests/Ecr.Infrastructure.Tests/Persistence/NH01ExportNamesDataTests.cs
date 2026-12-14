@@ -86,7 +86,8 @@ public sealed class NH01ExportNamesDataTests(SqlServerFixture sql)
     {
         Assert.Equal(1, sqlText.Split(literal).Length - 1);
         // ExecuteSqlRaw читає «{n}» як параметр — дужки JSON подвоюємо (сама міграція йде сирим SQL).
-        return sqlText.Replace(literal, replacement, StringComparison.Ordinal)
+        // Та сама форма EXEC(N'…'), що йде в міграцію (ідемпотентний скрипт).
+        return NH01ExportNamesData.Deferred(sqlText.Replace(literal, replacement, StringComparison.Ordinal))
             .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
     }
 
