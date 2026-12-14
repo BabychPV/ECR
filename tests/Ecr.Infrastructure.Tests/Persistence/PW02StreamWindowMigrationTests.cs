@@ -58,6 +58,19 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
                                ORDER BY s.Code FOR XML PATH(N'')), 1, 1, N'')
                 """));
 
+        // ✎ §7.7 «жодної зміни поведінки в день викочування»: після оновлення запуск (CalcSubjectStore.SourceProjectAsync —
+        // єдине місце вибору проєкту-джерела) для року СВОГО проєкту бере той самий проєкт, що стояв у старій колонці.
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(cs).Options))
+        {
+            var store = new CalcSubjectStore(db, NSubstitute.Substitute.For<ICalculationResultStore>());
+            foreach (var (subject, year) in new[] { ($"S1{tag}", 2026), ($"S2{tag}", 2027) })
+            {
+                var legacy = await db.CalcSubjects.AsNoTracking().Where(x => x.Code == subject).Select(x => new { x.Id, x.SourceProjectId }).SingleAsync();
+                var choice = await store.SourceProjectAsync(legacy.Id, year, CancellationToken.None);
+                Assert.Equal((legacy.SourceProjectId, CalcSubjectSourceState.Found), (choice.ProjectId, choice.State));
+            }
+        }
+
         // Жодної зміни поведінки: стара колонка на місці й не змінена, правило вимкнене всюди, журнал повернення порожній,
         // фільтр об'єкта не зачеплено.
         Assert.Equal(2, await ScalarAsync<int>(cs, $"SELECT COUNT(*) FROM calc.CalcSubject WHERE Code LIKE N'__{tag}' AND SourceProjectId IS NOT NULL"));
@@ -195,6 +208,22 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
                     new StreamBindingProject(b, $"B{tag}", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), "Asia/Atyrau", false),
                 ],
                 bound);
+
+            // ✎ етап 4b: синхронізація бачить рівень правил проєкту на прив'язці потоку.
+            var s1 = await ScalarAsync<int>(cs, $"SELECT Id FROM calc.CalcSubject WHERE Code = N'S1{tag}'");
+            var synced = await new CalcSubjectSyncStore(db, null!).ProjectsAsync(s1, default);
+            Assert.Equal([(a, true), (b, false)], synced.Select(l => (l.ProjectId, l.Enforced)));
+        }
+
+        // ✎ етап 4c: архів (або «архівується») і кінець вікна проєкту на прив'язці; кінець вікна — лише під новими правилами.
+        await ExecuteAsync(cs, $"UPDATE doc.Project SET IsArchiving = 1 WHERE Code = N'B{tag}'");
+        await using (var db = CreateContext(cs))
+        {
+            var s1 = await ScalarAsync<int>(cs, $"SELECT Id FROM calc.CalcSubject WHERE Code = N'S1{tag}'");
+            var synced = await new CalcSubjectSyncStore(db, null!).ProjectsAsync(s1, default);
+            Assert.Equal(
+                [(a, false, (DateTime?)new DateTime(2027, 2, 14, 19, 0, 0, DateTimeKind.Utc)), (b, true, null)],
+                synced.Select(l => (l.ProjectId, l.Archived, l.WindowEndsAtUtc)));
         }
 
         // Після зміни пояса проєкту B та сама пара S1 (A × B) стає порушенням «різні пояси».
@@ -212,6 +241,78 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
 
         Assert.DoesNotMatch(WriteStatement(), code);
         Assert.Contains("calc.fn_StreamOwner", code, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ етап 4b (§7.2): звіт <c>precheck-stream-period-keys.sql</c> називає рядки, чий збережений місяць не дорівнює місяцю
+    /// місцевого початку події (колонка діапазону у значеннях рядка), рядки без початку — окремо, і нічого не пише.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): порівнювати з місяцем <c>SourceTime</c> (UTC) замість місцевого початку зі значень — r2 перестає
+    /// бути зсувом, червоне; прибрати <c>ISJSON</c> — звіт падає на рядку з непридатним JSON.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Звіт_місяців_рядків_називає_зсуви_за_місцевим_початком_події_і_нічого_не_пише()
+    {
+        await using var database = await OwnDatabaseBeforeMigrationAsync();
+        var cs = database.ConnectionString;
+        var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        await SeedAsync(cs, tag);
+        await MigrateAsync(cs, UnderTest);
+
+        // S1 (A 2026, B 2027): колонка діапазону типова (StartTime), колонка дати — Day. R1: колонка діапазону — Time.
+        //   r1 — початок і місяць збігаються; r2 — початок 31.12.2026 23:30 місцевого, збережено в січні 2027 (колонка дати);
+        //   r3 — такий самий зсув (разом із r2 — один рядок набору 2); r4 — у значеннях немає початку; r5 — JSON непридатний;
+        //   r6 (R1) — власна колонка діапазону, іншим регістром; початок у червні, збережено в липні.
+        await ExecuteAsync(cs, $$$"""
+            UPDATE calc.CalcSubject SET DateColumn = N'Day' WHERE Code = N'S1{{{tag}}}';
+            UPDATE calc.CalcSubject SET RangeColumn = N'Time' WHERE Code = N'R1{{{tag}}}';
+            UPDATE doc.Project SET StreamEnforcement = 1 WHERE Code = N'A{{{tag}}}';
+            INSERT calc.CalcSubjectPeriod (CalcSubjectId, PeriodKey, Status, SourceRows, ResultRows)
+            SELECT Id, 202701, 1, 0, 0 FROM calc.CalcSubject WHERE Code = N'S1{{{tag}}}';
+            INSERT calc.CalcSubjectSourceRow (CalcSubjectId, RowKey, EventId, SourceTime, PeriodKey, ValuesJson, ValuesHash, SyncedAt)
+            SELECT s.Id, v.RowKey, v.RowKey, v.SourceTime, v.PeriodKey, v.ValuesJson, 'h', SYSUTCDATETIME()
+              FROM (VALUES
+                (N'S1{{{tag}}}', N'r1', CAST('2026-06-10T05:00:00' AS datetime2(3)), 202606, N'{"EFID":"r1","StartTime":{"$date":"2026-06-10T10:00:00.000"},"Day":{"$date":"2026-06-10T00:00:00.000"}}'),
+                (N'S1{{{tag}}}', N'r2', CAST('2026-12-31T18:30:00' AS datetime2(3)), 202701, N'{"EFID":"r2","StartTime":{"$date":"2026-12-31T23:30:00.000"},"Day":{"$date":"2027-01-01T00:00:00.000"}}'),
+                (N'S1{{{tag}}}', N'r3', CAST('2026-12-31T18:45:00' AS datetime2(3)), 202701, N'{"EFID":"r3","StartTime":{"$date":"2026-12-31T23:45:00.000"},"Day":{"$date":"2027-01-01T00:00:00.000"}}'),
+                (N'S1{{{tag}}}', N'r4', CAST('2026-06-11T05:00:00' AS datetime2(3)), 202606, N'{"EFID":"r4","StartTime":"not a date"}'),
+                (N'S1{{{tag}}}', N'r5', CAST('2026-06-12T05:00:00' AS datetime2(3)), 202606, N'not json'),
+                (N'R1{{{tag}}}', N'r6', CAST('2026-06-30T20:00:00' AS datetime2(3)), 202607, N'{"EFID":"r6","StartTime":{"$date":"2026-09-09T00:00:00.000"},"time":{"$date":"2026-06-30T23:00:00.000"}}')
+              ) AS v (Code, RowKey, SourceTime, PeriodKey, ValuesJson)
+              JOIN calc.CalcSubject AS s ON s.Code = v.Code;
+            """);
+
+        var path = ScriptPath("precheck-stream-period-keys.sql");
+        var script = await File.ReadAllTextAsync(path);
+        var before = await ChecksumAsync(cs);
+        var sets = await ReadSetsAsync(cs, script);
+        Assert.Equal(before, await ChecksumAsync(cs));
+        Assert.Equal(2, sets.Count);
+
+        // 1. Потоки з рядками: R1 — 1 рядок, 1 зсув; S1 — 5 рядків, 2 зсуви, 2 без початку; під новими правилами — проєкт A.
+        Assert.Equal(
+            $"R1{tag}:Time:1:1:0:1;S1{tag}:StartTime:5:2:2:1",
+            string.Join(';', sets[0].Select(r => $"{r["StreamCode"]}:{r["RangeColumn"]}:{r["Rows"]}:{r["ShiftedRows"]}:{r["RowsWithoutStart"]}:{r["EnforcedProjects"]}")));
+
+        // 2. Зсуви: R1 липень → червень (місяць із двома прив'язками A і C з липня — власника немає; червень — A);
+        //    S1 січень 2027 (погоджений, власник B) → грудень 2026 (не рахувався, власник A — під новими правилами).
+        Assert.Equal(2, sets[1].Count);
+        var (r1, s1) = (sets[1][0], sets[1][1]);
+        Assert.Equal(
+            ($"R1{tag}", 202607, 202606, 1, null, $"A{tag}"),
+            (r1["StreamCode"], r1["PeriodKey"], r1["StartPeriodKey"], r1["Rows"], r1["PeriodOwner"], r1["StartPeriodOwner"]));
+        Assert.Equal(
+            ($"S1{tag}", 202701, 202612, 2, $"B{tag}", $"A{tag}", (byte)1),
+            (s1["StreamCode"], s1["PeriodKey"], s1["StartPeriodKey"], s1["Rows"], s1["PeriodOwner"], s1["StartPeriodOwner"], s1["StartPeriodOwnerEnforcement"]));
+        Assert.NotNull(s1["PeriodStatus"]);
+        Assert.Null(s1["StartPeriodStatus"]);
+
+        // Лише читання — той самий сторож, що й для звіту правила прив'язок.
+        var code = string.Join('\n', (await File.ReadAllLinesAsync(path)).Where(l => !l.TrimStart().StartsWith("--", StringComparison.Ordinal)));
+        Assert.DoesNotMatch(WriteStatement(), code);
     }
 
     /// <summary>
@@ -277,7 +378,7 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
                 (SELECT COUNT(*) FROM tempdb.sys.tables WHERE name LIKE N'#%' AND object_id = OBJECT_ID(N'tempdb..' + name)))
             """);
 
-    private static string ScriptPath()
+    private static string ScriptPath(string file = "precheck-stream-enforcement.sql")
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Ecr.sln")))
@@ -286,7 +387,7 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
         }
 
         return Path.Combine(
-            directory?.FullName ?? throw new InvalidOperationException("Немає Ecr.sln."), "tools", "calc-streams", "precheck-stream-enforcement.sql");
+            directory?.FullName ?? throw new InvalidOperationException("Немає Ecr.sln."), "tools", "calc-streams", file);
     }
 
     [GeneratedRegex(@"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|ALTER|CREATE|EXEC|EXECUTE|INTO)\b", RegexOptions.IgnoreCase)]

@@ -14,7 +14,7 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// старі дані з перетином) власника не має — <c>null</c>.
 /// <para>
 /// Місяць події — за МІСЦЕВИМ часом її ПОЧАТКУ (рішення людини §1.3): подія через північ 31.12 цілком належить року
-/// початку. Етап 4a — лише помічник; синхронізація й далі рахує місяць рядка як доти (перемикання — окрема порція).
+/// початку. Місяць рядка синхронізація бере з <see cref="RowPeriodKey"/> (етап 4b): нове правило — лише під новими правилами потоків.
 /// </para>
 /// </remarks>
 public static class StreamOwner
@@ -91,6 +91,36 @@ public static class StreamOwner
         return owner;
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 4b, §7.2): місяць РЯДКА потоку. Під новими правилами — місяць місцевого часу ПОЧАТКУ події
+    /// (колонка діапазону): подія через північ 31.12 цілком у році початку, а колонка дати лишається лише датою «станом на».
+    /// Під старими — як доти (<paramref name="legacyDay"/>: колонка дати, без неї — день події).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Жодної зміни поведінки в день викочування: нове правило діє, лише коли проєкт-власник місяця початку має
+    /// <see cref="CalcSubjectProjectLink.Enforced"/>; місяць без власника (поза проєктами або з кількома) — лише коли
+    /// під новими правилами ВСІ прив'язки потоку. Місяці збігаються — рішення не потрібне.
+    /// </remarks>
+    /// <param name="localStart">Початок події в місцевому часі проєкту.</param>
+    /// <param name="legacyDay">День рядка за старим правилом (колонка дати, інакше день події).</param>
+    /// <param name="links">Прив'язки потоку.</param>
+    /// <returns>Ключ місяця (YYYYMM).</returns>
+    public static int RowPeriodKey(DateTime localStart, DateTime legacyDay, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        var byStart = (localStart.Year * 100) + localStart.Month;
+        var legacy = (legacyDay.Year * 100) + legacyDay.Month;
+        if (byStart == legacy)
+        {
+            return byStart;
+        }
+
+        var enforced = OwnerOf(byStart, links) is { } owner
+            ? links.First(l => l.ProjectId == owner).Enforced
+            : links.Count > 0 && links.All(l => l.Enforced);
+        return enforced ? byStart : legacy;
+    }
+
     /// <summary>Перший день місяця; <c>null</c> — ключ не є місяцем.</summary>
     private static DateOnly? FirstDay(int periodKey)
     {
@@ -129,19 +159,36 @@ public static class StreamBindingRule
                     continue;
                 }
 
-                if (a.PeriodStart <= b.PeriodEnd && b.PeriodStart <= a.PeriodEnd)
+                if (Between(a, b) is { } kind)
                 {
-                    return new StreamBindingViolation(StreamBindingViolationKind.DatesOverlap, a, b);
-                }
-
-                if (!string.Equals(a.TimeZoneId, b.TimeZoneId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new StreamBindingViolation(StreamBindingViolationKind.TimeZonesDiffer, a, b);
+                    return new StreamBindingViolation(kind, a, b);
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Порушення між двома проєктами одного потоку БЕЗ огляду на <see cref="StreamBindingProject.Enforced"/>: перетин дат,
+    /// інакше — різні пояси; <c>null</c> — пара чиста. Те саме правило, що у звіті перед-перевірки
+    /// (<c>tools/calc-streams/precheck-stream-enforcement.sql</c>) і в перегляді перед увімкненням правил на проєкті.
+    /// </summary>
+    /// <param name="a">Перший проєкт.</param>
+    /// <param name="b">Другий проєкт.</param>
+    /// <returns>Вид порушення або <c>null</c>.</returns>
+    public static StreamBindingViolationKind? Between(StreamBindingProject a, StreamBindingProject b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        if (a.PeriodStart <= b.PeriodEnd && b.PeriodStart <= a.PeriodEnd)
+        {
+            return StreamBindingViolationKind.DatesOverlap;
+        }
+
+        return string.Equals(a.TimeZoneId, b.TimeZoneId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : StreamBindingViolationKind.TimeZonesDiffer;
     }
 }
 

@@ -48,6 +48,35 @@ public sealed class CalcSubjectStore(
         => await Query(id).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } row ? Info(row) : null;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// «Читає документи-джерела» — ребро <c>SourceDocument</c> будь-якої опублікованої чи виведеної версії методологій суб'єкта
+    /// (той самий перелік, що в штампі входів). Архів — <c>Status = Archived</c> або <c>IsArchiving</c>: обізнаність читачів
+    /// HSE400 про архів — етап 7, доти запуск відмовляє явно.
+    /// </remarks>
+    public async Task<CalcSubjectSourceChoice> SourceProjectAsync(int subjectId, int year, CancellationToken ct)
+    {
+        var row = year is < CalcSubjectSourceProject.MinYear or > CalcSubjectSourceProject.MaxYear
+            ? null
+            : await (
+                    from x in db.CalcSubjectSourceProjects.AsNoTracking()
+                    where x.CalcSubjectId == subjectId && x.Year == (short)year
+                    join p in db.Projects.AsNoTracking() on x.ProjectId equals p.Id
+                    select new { x.ProjectId, p.Code, Archived = p.Status == Domain.Enums.ProjectStatus.Archived || p.IsArchiving })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+        if (row is { Archived: false })
+        {
+            return new CalcSubjectSourceChoice(row.ProjectId, row.Code, CalcSubjectSourceState.Found);
+        }
+
+        var resolved = await ResolveRegistryInputsAsync(subjectId, false, ct).ConfigureAwait(false);
+        var reads = resolved is { } r && r.Edges.Exists(e => e.Kind == CalcSubjectEdgeKind.SourceDocument);
+        return row is null
+            ? new CalcSubjectSourceChoice(null, null, reads ? CalcSubjectSourceState.Missing : CalcSubjectSourceState.NotNeeded)
+            : new CalcSubjectSourceChoice(row.ProjectId, row.Code, reads ? CalcSubjectSourceState.Archived : CalcSubjectSourceState.Found);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectPeriodInfo>> ListPeriodsAsync(int subjectId, CancellationToken ct)
     {
         var rows = await db.CalcSubjectPeriods.AsNoTracking()
@@ -270,6 +299,52 @@ public sealed class CalcSubjectStore(
         });
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectOwnerProject>> OwnerProjectsAsync(int subjectId, CancellationToken ct)
+        => await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.CalcSubjectId == subjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                orderby p.Id
+                select new CalcSubjectOwnerProject(
+                    p.Id, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.WindowOffsetDays, p.Status, p.IsArchiving))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectReopenedPeriod?> ReopenPeriodAsync(
+        int subjectId, int periodKey, int userId, string reason, DateTime utcNow, CancellationToken ct)
+    {
+        _ = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException(
+                "ReopenPeriodAsync викликано поза транзакцією: блок рядка періоду звільнився б одразу.");
+
+        // Той самий блок, що в погодженні й записі прогону: повернення серіалізується з ними на рядку періоду.
+        var period = await db.CalcSubjectPeriods
+            .FromSql($"""
+                SELECT * FROM calc.CalcSubjectPeriod WITH (UPDLOCK, HOLDLOCK)
+                 WHERE CalcSubjectId = {subjectId} AND PeriodKey = {periodKey}
+                """)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (period is null)
+        {
+            return null;
+        }
+
+        // Відстежений раніше екземпляр міг застаріти — стан беремо з бази під блоком.
+        await db.Entry(period).ReloadAsync(ct).ConfigureAwait(false);
+        if (!period.IsApproved)
+        {
+            return null;
+        }
+
+        var before = new CalcSubjectReopenedPeriod(period.ApprovedAt, period.ApprovedByUserId);
+        period.Reopen(userId, utcNow, reason);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return before;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(
         int subjectId, int periodKey, int maxRows, CancellationToken ct)
     {
@@ -455,10 +530,23 @@ public sealed class CalcSubjectStore(
         var sources = new List<CalcSubjectSourceDocumentFact>();
         var templates = edges.Where(e => e.Kind == CalcSubjectEdgeKind.SourceDocument).Select(e => e.Code)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (templates.Count > 0 && sourceDocuments is not null && subject.SourceProjectId is { } projectId)
+        if (templates.Count > 0 && sourceDocuments is not null)
         {
-            foreach (var year in periodKeys.Select(p => p / 100).Distinct())
+            // ✎ project-window (§7.7): проєкт документів — за РОКОМ періоду (calc.CalcSubjectSourceProject); року без запису
+            // документи не читаються взагалі (запуск такого періоду відмовляє — SourceProjectAsync).
+            var years = periodKeys.Select(p => p / 100).Distinct().ToList();
+            var yearKeys = years.Select(y => (short)Math.Clamp(y, short.MinValue, short.MaxValue)).ToList();
+            var projects = await db.CalcSubjectSourceProjects.AsNoTracking()
+                .Where(x => x.CalcSubjectId == subjectId && yearKeys.Contains(x.Year))
+                .ToDictionaryAsync(x => (int)x.Year, x => x.ProjectId, ct)
+                .ConfigureAwait(false);
+            foreach (var year in years)
             {
+                if (!projects.TryGetValue(year, out var projectId))
+                {
+                    continue;
+                }
+
                 foreach (var template in templates)
                 {
                     sources.Add(new CalcSubjectSourceDocumentFact(
@@ -509,7 +597,7 @@ public sealed class CalcSubjectStore(
         return resolved is { } r && r.RegistryIds.Exists(registryIds.Contains);
     }
 
-    private sealed record SubjectHead(int? MethodologyId, int? SourceProjectId);
+    private sealed record SubjectHead(int? MethodologyId);
 
     /// <summary>
     /// ✎ fx-low-followups-1312: довідники входів суб'єкта (ребра <c>cfg.RegistryUse</c> версій і <c>REG*</c> скриптів) — спільне
@@ -520,7 +608,7 @@ public sealed class CalcSubjectStore(
     {
         var subject = await db.CalcSubjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => new SubjectHead(s.MethodologyId, s.SourceProjectId))
+            .Select(s => new SubjectHead(s.MethodologyId))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         if (subject is null || noPeriods)

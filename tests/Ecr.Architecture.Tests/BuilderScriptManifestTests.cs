@@ -24,6 +24,7 @@ public sealed partial class BuilderScriptManifestTests
     private static readonly string[] ManifestDirs =
     [
         "docs/delivery/reference-data/land-template/script",
+        "tools/hse400/script",
     ];
 
     [GeneratedRegex(@"/(formulas|outputs|rules|category-rule|constants|categories)\b|methodologies/import", RegexOptions.CultureInvariant)]
@@ -69,7 +70,7 @@ public sealed partial class BuilderScriptManifestTests
                 .Select(f => $"{relative}/{f}: текст поза маніфестом паритету"));
         }
 
-        Assert.True(total >= 12, $"У маніфестах підозріло мало текстів: {total}.");
+        Assert.True(total >= 13, $"У маніфестах підозріло мало текстів: {total}.");
         Assert.True(
             problems.Count == 0,
             "Тексти методологій збирачів не збігаються з маніфестом паритету (новий текст - новий доказ `parity`, "
@@ -83,6 +84,7 @@ public sealed partial class BuilderScriptManifestTests
     public void Шлях_збирачів_що_будує_методології_не_кличе_формульних_дій()
     {
         var land = File.ReadAllText(Path.Combine(SolutionRoot(), "tools", "land", "Build-LandTemplate.ps1"));
+        var hse400 = File.ReadAllText(Path.Combine(SolutionRoot(), "tools", "hse400", "Build-Hse400Template.ps1"));
 
         var offenders = new List<string>();
         foreach (var function in new[] { "Stage-Methodologies", "Bind-ResultColumns" })
@@ -92,8 +94,15 @@ public sealed partial class BuilderScriptManifestTests
                 .Select(l => $"Build-LandTemplate.ps1 {function}: {l.Trim()}"));
         }
 
+        offenders.AddRange(CodeLines(hse400)
+            .Where(l => FormulaAction().IsMatch(l))
+            .Select(l => $"Build-Hse400Template.ps1: {l.Trim()}"));
+
         Assert.True(offenders.Count == 0, "Формульні дії у шляху збирання методологій:\n" + string.Join("\n", offenders));
         Assert.Contains("/methodologies/package/import", FunctionBody(land, "Stage-Methodologies"), StringComparison.Ordinal);
+        Assert.Contains("{0}/script", hse400, StringComparison.Ordinal);
+        // Огляд L LOW-1: впала публікація Script-чернетки HSE400 -> прив'язки, увімкнені перед нею, вимикаються.
+        Assert.Matches(new Regex(@"/publish""[^\r\n]*\}\s*catch\s*\{\s*\[void\]\(Disable-Hse400DraftBindings[^\r\n]*;\s*throw\s*\}"), hse400);
     }
 
     /// <summary>

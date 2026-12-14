@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { Suspense, lazy, useState, type JSX } from 'react';
 import { Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -23,10 +23,15 @@ import {
   type CalcSubjectPeriod,
 } from './api';
 
+/* Діалог повернення місяця — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
+const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
+
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
   readonly canRun: boolean;
   readonly canApprove: boolean;
+  /** ✎ project-window (§7.6): право `Calculation.ReopenSubjectPeriod` — «Return to work» на погодженому місяці. */
+  readonly canReopen?: boolean;
   /** Адреса «Звітних наборів» (шар `features` не знає про маршрути — її дає сторінка). */
   readonly reportDatasetsPath: string;
 }
@@ -44,11 +49,20 @@ function statusText(status: string): string {
  * відмовить 409. Відкритий період зі зміненим складом перераховується сам (прохід штампів складу) — позначка лише каже, що
  * числа зараз оновляться.
  */
-export function CalcSubjectPanel({ subject, canRun, canApprove, reportDatasetsPath }: CalcSubjectPanelProps): JSX.Element {
+export function CalcSubjectPanel({
+  subject,
+  canRun,
+  canApprove,
+  canReopen = false,
+  reportDatasetsPath,
+}: CalcSubjectPanelProps): JSX.Element {
   const queryClient = useQueryClient();
   const [newPeriod, setNewPeriod] = useState<number | null>(() => previousMonthKey());
   const [selected, setSelected] = useState<number | null>(null);
   const [approving, setApproving] = useState<number | null>(null);
+  // Діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
+  const [reopenAsked, setReopenAsked] = useState(false);
+  const [reopening, setReopening] = useState<number | null>(null);
 
   const periods = useQuery({
     queryKey: queryKeys.calcSubjects.periods(subject.id),
@@ -203,6 +217,20 @@ export function CalcSubjectPanel({ subject, canRun, canApprove, reportDatasetsPa
                 {t('flaring.approve')}
               </Button>
             </Tooltip>
+            {/* ✎ project-window (§7.6): повернути погоджений місяць у роботу — лише з правом; умови вікна знає сервер. */}
+            {approved && canReopen && (
+              <Button
+                size="xs"
+                variant="default"
+                data-testid={`flaring-reopen-${String(p.periodKey)}`}
+                onClick={() => {
+                  setReopenAsked(true);
+                  setReopening(p.periodKey);
+                }}
+              >
+                {t('flaring.reopen')}
+              </Button>
+            )}
           </Group>
         );
       },
@@ -313,6 +341,12 @@ export function CalcSubjectPanel({ subject, canRun, canApprove, reportDatasetsPa
       >
         <Text size="sm">{t('flaring.approveText')}</Text>
       </ConfirmModal>
+
+      {reopenAsked && (
+        <Suspense fallback={null}>
+          <ReopenPeriodDialog subject={subject} periodKey={reopening} onClose={() => setReopening(null)} />
+        </Suspense>
+      )}
     </Stack>
   );
 }

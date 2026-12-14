@@ -1,0 +1,18 @@
+{
+  "format": "ecr-builder-script-manifest",
+  "note": "integ-ms-builders-script 13.12: Ecr.MethodologyScriptMigration convert of HSE400 1.0.1.0 built by origin/main a0f05374c Build-Hse400Template (369 formulas, 224 constants) on a scratch stand; document parity 0 mismatches / 38 values over 500 rows.",
+  "methodologies": [
+    {
+      "code": "HSE400",
+      "kind": "Bespoke",
+      "version": "1.0.1.0",
+      "level": "Module",
+      "numericMode": "Legacy",
+      "calendarMode": "Actual",
+      "traceLevel": "ErrorsOnly",
+      "publish": true,
+      "file": "HSE400-1.0.1.0.ecrs",
+      "sha256": "11f64c6e3cd1a27298c01be572da1de749feabc8643da1cce15cb9dba89b9162"
+    }
+  ]
+}

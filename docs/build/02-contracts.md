@@ -2781,6 +2781,15 @@ Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився 
 видалені без повернення, і кількість скасованих задач; `warnings` (`hse400Tools` для HSE400_GOLD) не блокують. `aud.*` не
 чіпається.
 
+✎ project-window (етап 4, §7.8; рішення 16-B). Разом із проєктом видаляються дані НЕдовідкових потоків розрахунку за
+місяці цього проєкту (перший день місяця — у датах проєкту й не в датах іншого проєкту того самого потоку, як
+`StreamOwner`): `calc.CalcSubjectSourceRow`, запуски потоку з результатами, `calc.CalcSubjectIssue`,
+`calc.CalcSubjectPeriod`; а також записи `calc.CalcSubjectSourceProject` на проєкт (стара колонка
+`calc.CalcSubject.SourceProjectId`, що на нього вказувала, знімається). Довідкові потоки, місяці інших проєктів і `arc.*`
+не чіпаються. Кількості — у `deletion-preview` і в журналі: `calcSubjectStreamData { sourceRows, runs, results, issues,
+periods, sourceProjectYears, approvedPeriods }` (`null` — не рахувалось); `approvedPeriods` — скільки з `periods` погоджені:
+не блокують (рішення 14.12), діалог видалення показує кількості й окремий рядок про погоджені місяці потоків.
+
 ```csharp
 public interface IProjectPurgeStore
 {
@@ -5011,6 +5020,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft`, `column` (✎ D-600: колонки немає в наборі) |
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
+| `ECR-CALC-4091` | 409 | project-window (етап 4, §7.7): запуск розрахунку (суб'єкта, потоку) за період неможливий через проєкт-джерело документів року періоду (`calc.CalcSubjectSourceProject`): методології читають документи (`DOCVALUE`), а запису на рік немає (`sourceProjectMissing`), або проєкт року в архіві чи архівується (`sourceProjectArchived`). Прогін стає `Failed` (текст — у стані періоду й журналі задачі), чинні результати періоду лишаються; деталі `code`, `periodKey`, `year`, для архіву — `projectCode`. Константа — `ErrorCodes.CalcSubjectSourceProject` |
 
 ### 7.1 Суфікси `messageKey` (`err.<код>.<суфікс>`) нових випадків
 
@@ -5136,6 +5146,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.documentLimitInvalid` | 422 | P-1129-ACCESS (AC-7): ліміт поза 1..10000 |
 | `err.ECR-PRJ-4091.accessModeBusy` | 409 | див. `ECR-PRJ-4091` |
 | `err.ECR-REQ-0422.discussionSheetRequired` | 422 | P-1129-ACCESS (AC-2): чат таблиці, чий код є в кількох аркушах, без `sheetCode` |
+| `err.ECR-CALC-4091.sourceProjectMissing` | 409 | див. `ECR-CALC-4091`: на рік періоду запису проєкту-джерела немає; деталі `code`, `periodKey`, `year` |
+| `err.ECR-CALC-4091.sourceProjectArchived` | 409 | див. `ECR-CALC-4091`: проєкт-джерело року в архіві; деталі `code`, `periodKey`, `year`, `projectCode` |
 
 ---
 
@@ -5365,6 +5377,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/projects/{id}/document-access-mode` | `Project.Manage` ∧ `Security.ManageRoles` (грант Manage; обробник) | 8 |
 | `POST` | `/api/v1/projects/{id}/window/preview` | `Project.Manage` + грант Manage (✎ project-window: нічого не змінює) | 8 |
 | `PUT` | `/api/v1/projects/{id}/window` | `Project.Manage` + грант Manage | 8 |
+| `POST` | `/api/v1/projects/{id}/stream-enforcement/preview` | `Project.Manage` + грант Manage (✎ project-window, етап 4: порушення «один потік — один об'єкт»; нічого не змінює) | 8 |
+| `PUT` | `/api/v1/projects/{id}/stream-enforcement` | `Project.Manage` + грант Manage (причина обов'язкова; увімкнення з порушеннями — 409) | 8 |
 | `PUT` | `/api/v1/projects/{id}/templates/{projectTemplateId}/rule` | `Project.Manage` + грант Manage | 8 |
 | `PUT` | `/api/v1/projects/{id}/owner` | `Project.Manage` + грант Manage | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
@@ -5620,6 +5634,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
+| `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen` | `Calculation.ReopenSubjectPeriod` (✎ project-window §7.6: погоджений місяць знову відкритий; причина обов'язкова; 409 — не погоджено, немає проєкту-власника, вікно власника закрите або він в архіві) | 5 |
 | `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків; 429 — межа частоти `DocumentExportRateLimitPolicy`, кошик спільний з іншими вивантаженнями, AZ-7) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік; ✎ SRC-4/AZ-4: `query` і `queryOverridden` — лише з `Integration.View` чи `Integration.Manage`, інакше `null`/`false`) | 5 |
 | `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` + `Calculation.ManageSourceBinding` (✎ SRC-4/AZ-4: потік прив'язує джерело до розрахунку — методологія/правила/проєкти, синк ставить перерахунки; створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна, зокрема `scheduleCron` частіший за раз на 5 хв — SRC-5) | 5 |
@@ -7836,6 +7851,30 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   користувач — `422 projectOwnerUnknown`. Журнал — `aud.StructureChange` (`Project` / `ChangeOwner`). Власника при
   створенні й клонуванні проєкту ставить сервер (той, хто створює чи клонує); наявним проєктам його заповнила міграція
   `PW01ProjectWindow`.
+- `POST /projects/{id}/stream-enforcement/preview` (✎ етап 4, рішення 13.12; без тіла) → `{ projectId, level:
+  "Legacy"|"Enforced", violations[], totalViolations, canEnable, monthsWithoutOwner, rowsWithoutOwner }`. `violations[]` — `{ calcSubjectId, streamCode, kind:
+  "DatesOverlap"|"TimeZonesDiffer", otherProjectId, otherProjectCode, otherPeriodStart, otherPeriodEnd, otherTimeZoneId }`:
+  потоки з методологією, прив'язані до цього проєкту й до іншого, дати якого перетинаються або пояс інший (те саме
+  правило, що набори 1–2 `tools/calc-streams/precheck-stream-enforcement.sql`; рівень правил іншого проєкту не важить;
+  довідкові потоки не рахуються). Інший проєкт, невидимий викликачеві, — поля `other*` = `null`. Перелік — до 200 рядків,
+  `totalViolations` — усі. `monthsWithoutOwner`/`rowsWithoutOwner` — ДОВІДКА, що не блокує (`canEnable` від неї не
+  залежить): місяці зі збереженими рядками потоків цього проєкту без єдиного проєкту-власника і рядки в них (набір 4
+  звіту, звужений до потоків проєкту). Перелік проєктів (`GET /projects`) віддає `streamEnforcement`.
+- `PUT /projects/{id}/stream-enforcement` — `{ level, reason }` (причина обов'язкова, до 400 символів — `422
+  streamEnforcementReasonRequired`; рівня немає — `422 streamEnforcementLevelInvalid`) → `{ projectId, level }`.
+  `Enforced` за наявних порушень — `409 ECR-PRD-0409 streamEnforcementViolations` (деталі `projectCode`, `count`,
+  `streams`), нічого не змінено; `Legacy` дозволено завжди; архівований проєкт — `409 projectArchivedStreamEnforcement`;
+  той самий рівень — без змін і без журналу. Журнал — `aud.StructureChange` (`Project` / `ChangeStreamEnforcement`,
+  причина). Перевірка й запис — під блоком рядка проєкту, однією транзакцією.
+- `POST /calc-subjects/{id}/periods/{periodKey}/reopen` (✎ етап 4, §7.6) — `{ reason }` (обов'язкова, до 400 символів —
+  `422 calcSubjectReopenReasonRequired`) → `CalcSubjectPeriodDto` зі станом `Open`. Право — глобальне
+  `Calculation.ReopenSubjectPeriod` (сід `seed/features/CALCSUBJ-period-reopen.sql`; із вбудованих ролей — лише
+  SystemAdministrator); `GET /calc-subjects` віддає `canReopen`. Відмови `409 ECR-CALC-0409`: `calcSubjectPeriodNotApproved`
+  (місяць не погоджено або його немає), `calcSubjectReopenNoOwner` (місяць не має єдиного проєкту-власника —
+  `StreamOwner`), `calcSubjectReopenOutsideWindow` (зараз поза вікном проєкту-власника), `calcSubjectReopenOwnerArchived`
+  (власник в архіві чи архівується). Однією транзакцією: `calc.CalcSubjectPeriod` → `Open` (погодження очищено,
+  `ReopenedByUserId`/`ReopenedAt`/`ReopenReason`) і `aud.StructureChange` (`CalcSubjectPeriod` / `Reopen`, `EntityId` —
+  суб'єкт, причина). Синхронізацію дія не ставить — зміни джерела застосує наступна.
 - `GET /settings/project-window` → `{ offsetDays, yearEndAutoReopen, minOffsetDays, maxOffsetDays }`.
   `POST /settings/project-window/preview` — тіло `{ offsetDays, yearEndAutoReopen? }`; `PUT /settings/project-window` —
   `{ offsetDays, yearEndAutoReopen?, reason }` (`yearEndAutoReopen` не передано — не змінюється; `reason` обов'язкова,

@@ -5,8 +5,8 @@ namespace Ecr.Domain.Entities.Calculations;
 /// таблиця «рік → проєкт» замість одного <see cref="CalcSubject.SourceProjectId"/>.
 /// </summary>
 /// <remarks>
-/// Етап 4a — лише таблиця й перенесення чинних значень: прогін і далі читає <see cref="CalcSubject.SourceProjectId"/>;
-/// читання перемикається окремою порцією (§7.7).
+/// Етап 4a — таблиця й перенесення чинних значень; з етапу 4 (§7.7) прогін і штамп входів беруть проєкт звідси за роком
+/// періоду, <see cref="CalcSubject.SourceProjectId"/> для запуску не читається (рік без запису — відмова ECR-CALC-4091).
 /// </remarks>
 public sealed class CalcSubjectSourceProject
 {

@@ -78,6 +78,8 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             INSERT @m SELECT Id FROM calc.Methodology WHERE Code LIKE '%[_]' + {0};
             DECLARE @v TABLE (Id int PRIMARY KEY);
             INSERT @v SELECT Id FROM calc.MethodologyVersion WHERE MethodologyId IN (SELECT Id FROM @m);
+            DELETE calc.CalcSubjectSourceProject WHERE CalcSubjectId IN
+                (SELECT Id FROM calc.CalcSubject WHERE MethodologyId IN (SELECT Id FROM @m) OR Code LIKE '%[_]' + {0});
             DELETE calc.CalcSubject WHERE MethodologyId IN (SELECT Id FROM @m) OR Code LIKE '%[_]' + {0};
             DELETE calc.CategoryRule WHERE MethodologyVersionId IN (SELECT Id FROM @v);
             DELETE calc.MethodologyCategory WHERE MethodologyVersionId IN (SELECT Id FROM @v);
@@ -318,6 +320,18 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             Assert.Equal(subject.Grain, calc.Grain);
             Assert.Equal(subject.Key, calc.RowKeyColumns);
             Assert.Equal(subject.UsesHse400 ? project : null, calc.SourceProjectId);
+
+            // ✎ project-window (§7.7): запуск читає запис на рік проєкту — він пишеться разом зі старою колонкою.
+            var years = await db.CalcSubjectSourceProjects.AsNoTracking().Where(x => x.CalcSubjectId == calc.Id).ToListAsync();
+            if (subject.UsesHse400)
+            {
+                var sourceYear = await db.Projects.AsNoTracking().Where(p => p.Id == project).Select(p => p.Year ?? (short)p.PeriodStart.Year).SingleAsync();
+                Assert.Equal((sourceYear, project), (Assert.Single(years).Year, years[0].ProjectId));
+            }
+            else
+            {
+                Assert.Empty(years);
+            }
             Assert.DoesNotContain(FlertMethodologies.LegacyDbPlaceholder, calc.SourceQuery, StringComparison.Ordinal);
             Assert.Contains("[LEGACY_" + _tag + "].[dbo].[EX_", calc.SourceQuery, StringComparison.Ordinal);
         }
