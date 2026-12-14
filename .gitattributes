@@ -13,3 +13,4 @@ src/Ecr.Infrastructure/Persistence/Migrations/*.Designer.cs linguist-generated=t
 src/Ecr.Infrastructure/Persistence/Migrations/EcrDbContextModelSnapshot.cs linguist-generated=true
 src/Ecr.Web/src/api/schema.d.ts linguist-generated=true
 contracts/openapi.snapshot.json linguist-generated=true
+installer/Ecr.Installer/DbRoles/ecr-db-roles.sql linguist-generated=true

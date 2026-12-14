@@ -1015,15 +1015,18 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —
 таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша — `flert-provision … --legacy-db <база>`). Логіну джерела
 потрібен `SELECT` саме на ці три таблиці і на `AF_Air_HSE_Thermaloxidizer` (термоокислювач, `FLERT_TOX_*`; те саме, що `11-install-guide.md` п. 2.9; сторож `FlertSourceGrantsRunbookTests`);
-тоді логін для них не вимикається:
+тоді логін для них не вимикається. ✎ 2026-12-14 (`D-602`): роль `ecr_legacy_reader` з рівно цими `SELECT` створює MSI
+(`LEGACY_DB`, типово `ECR`) і додає до неї обліковий запис служби; окремий SQL-логін джерела DBA додає до ролі:
 
 ```sql
 USE [ECR];   -- база старої системи з AF_Flarings*
+IF DATABASE_PRINCIPAL_ID(N'ecr_legacy_reader') IS NULL CREATE ROLE [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_legacy_reader];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
+ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.

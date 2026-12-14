@@ -910,15 +910,22 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`).** Суб'єкти розрахунку факелів читають події факелів старої
 системи через те саме джерело `FLERT` — таблиці `AF_Flarings*` бази старої системи (типово `ECR`; інша —
 `Ecr.MethodologyScriptMigration flert-provision … --legacy-db <база>`). Логіну джерела потрібен `SELECT` саме на ці три
-таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого):
+таблиці і, для термоокислювача (суб'єкти `FLERT_TOX_*`), на `AF_Air_HSE_Thermaloxidizer` (лише читання, нічого іншого).
+
+✎ 2026-12-14 (`D-602`): роль `ecr_legacy_reader` з рівно цими чотирма `SELECT` **створює MSI** на кожній установці й
+оновленні (властивість `LEGACY_DB`, типово `ECR`; `deploy-ecr.ps1 -LegacyDatabase`) і додає до неї обліковий запис
+служби — для джерела з Windows-входом служби нічого руками не потрібно. Бази на сервері немає — крок пропускається з
+рядком у `ecr-install.log`. Окремий SQL-логін джерела (`ecr_flert_reader`) DBA додає до тієї самої ролі:
 
 ```sql
 USE [ECR];   -- база старої системи з AF_Flarings*
+IF DATABASE_PRINCIPAL_ID(N'ecr_legacy_reader') IS NULL CREATE ROLE [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_legacy_reader];
+GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_legacy_reader];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_SG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsIntermittent_FG] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_FlaringsContinuous] TO [ecr_flert_reader];
-GRANT SELECT ON OBJECT::[dbo].[AF_Air_HSE_Thermaloxidizer] TO [ecr_flert_reader];
+ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 ```
 
 Без цього прогін суб'єкта закінчується `Failed` із помилкою доступу джерела, а попередні результати періоду лишаються чинними.
