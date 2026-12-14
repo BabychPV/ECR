@@ -195,6 +195,48 @@ describe('useRouteTransitionFocus: document.title (PR nav-arch #7)', () => {
   });
 });
 
+describe('useRouteTransitionFocus: заголовок вкладки документа (fx-live-b70-meds)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('документ дочитався ПІСЛЯ рендера каркаса — заголовок вкладки бере його ключ, а не лишається «Documents · ECR»', async () => {
+    stubFetch({ 'docs.label': 'Documents', 'doc.label': 'Document' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: <AppLayout />,
+          children: [
+            { path: 'documents', element: <PlainPage />, handle: { labelKey: 'docs.label' } },
+            {
+              path: 'documents/:id',
+              element: <PlainPage />,
+              handle: { labelKey: 'doc.label', crumb: { ancestorIds: [], resolveParam: 'id', resolveWith: 'documentKey' } },
+            },
+          ],
+        },
+      ],
+      { initialEntries: ['/documents/5'] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    await screen.findByTestId('plain-page');
+
+    await act(async () => {
+      client.setQueryData(['document', 5, 202601], { businessKey: 'LAND-TEST · P1-V9-0001' });
+    });
+
+    expect(document.title).toBe('LAND-TEST · P1-V9-0001 · ECR');
+  });
+});
+
 describe('useRouteTransitionFocus: резервний фокус на <main> (PR nav-arch #7)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

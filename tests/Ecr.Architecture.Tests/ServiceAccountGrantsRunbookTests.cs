@@ -136,6 +136,46 @@ public sealed partial class ServiceAccountGrantsRunbookTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems) + Environment.NewLine + "Виправлення: " + FixCommand);
     }
 
+    /// <summary>
+    /// D-602: скрипт ролей, який MSI виконує на кожній установці й оновленні, ГЕНЕРУЄТЬСЯ з того самого переліку
+    /// (<see cref="ServiceAccountGrants.MsiRolesScript"/>) — перелік, скрипт MSI й інструкції не розходяться. Під
+    /// <c>ECR_REGENERATE_DOCS=1</c> тест переписує файл. Ще звіряє: MSI справді ставить цей файл і запускає його відкладеною
+    /// дією від імені того, хто встановлює; §2.9 інструкції називає рівно таблиці ролі старої бази.
+    /// </summary>
+    /// <remarks>Мутація: дописати право в <see cref="ServiceAccountGrants.Procedures"/> без регенерації — червоне тут.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Скрипт_ролей_MSI_згенеровано_з_переліку_прав_і_MSI_його_виконує()
+    {
+        var root = SolutionRoot();
+        var path = Path.Combine(root, ServiceAccountGrants.RolesScriptPath);
+        var expected = ServiceAccountGrants.MsiRolesScript();
+        var actual = File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal) : null;
+        if (actual != expected && Environment.GetEnvironmentVariable("ECR_REGENERATE_DOCS") == "1")
+        {
+            File.WriteAllText(path, expected);
+            actual = expected;
+        }
+
+        Assert.True(actual == expected, $"{ServiceAccountGrants.RolesScriptPath} розійшовся з ServiceAccountGrants. Виправлення: {FixCommand}");
+        foreach (var grant in ServiceAccountGrants.ServiceRoleGrants().Concat(ServiceAccountGrants.LegacyReaderGrants()))
+        {
+            Assert.Contains($"N''{grant.Name}'', N''{grant.Permission}''", expected, StringComparison.Ordinal);
+        }
+
+        var wxs = File.ReadAllText(Path.Combine(root, "installer", "Ecr.Installer", "DbRoles.wxs"));
+        Assert.Contains("DbRoles\\ecr-db-roles.sql", wxs, StringComparison.Ordinal);
+        Assert.Contains("DbRoles\\Invoke-EcrDbRoles.ps1", wxs, StringComparison.Ordinal);
+
+        // §2.9: ручний скрипт ролі старої бази — рівно таблиці переліку (жодного іншого AF_*).
+        var guide = File.ReadAllText(Path.Combine(root, "docs", "build", "11-install-guide.md"));
+        var legacy = LegacyGrant().Matches(guide).Select(m => "dbo." + m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        Assert.True(
+            legacy.SetEquals(ServiceAccountGrants.LegacyTables),
+            $"§2.9 інструкції: [{string.Join(", ", legacy)}]; перелік: [{string.Join(", ", ServiceAccountGrants.LegacyTables)}]");
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
@@ -215,6 +255,9 @@ public sealed partial class ServiceAccountGrantsRunbookTests
     /// <summary>Рядок СКРИПТУ (не згадка в тексті): повна копія прав починається з ролей і TVP.</summary>
     [GeneratedRegex(@"^\s*(GRANT EXECUTE ON TYPE::|ALTER ROLE db_datawriter ADD MEMBER)", RegexOptions.Multiline)]
     private static partial Regex ScriptLineCopy();
+
+    [GeneratedRegex(@"GRANT SELECT ON OBJECT::\[dbo\]\.\[(AF_\w+)\] TO \[ecr_legacy_reader\]")]
+    private static partial Regex LegacyGrant();
 
     [GeneratedRegex(@"`(\w+\.(?:\w+Tvp|usp_\w+|fn_?\w+))`")]
     private static partial Regex BacktickedObject();

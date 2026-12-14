@@ -141,8 +141,16 @@ function Get-Hse400ProjectDocument {
         if ($null -ne $own) { $doc = $tplDocs | Where-Object { [string]$_.id -eq [string]$own } | Select-Object -First 1 }
     }
     if ($null -eq $doc) {
+        # ✎ integ-ms-builders-script-2 (рішення координатора 14.12, варіант 1): у наявному проєкті іншого шаблону (LANDUI2026 -
+        # Land) HSE400 стає парою проєкт-шаблон (B74 P3), і документ заводиться на ній: templateId + версія пари.
+        $templateId = Get-Hse400Id (Find-Hse400Template ([string]$model.template.code)) 'id', 'templateId'
+        $pairs = @((Invoke-Hse400Ok -Method GET -Path ("/api/v1/projects/{0}/templates" -f $projectId)).Json)
+        if (-not @($pairs | Where-Object { [string]$_.templateId -eq [string]$templateId }).Count) {
+            Invoke-Hse400Ok -Method POST -Path ("/api/v1/projects/{0}/templates" -f $projectId) -Body @{ templateVersionId = $VersionId } | Out-Null
+            Write-Hse400Log "Шаблон $($model.template.code) приєднано до проєкту $Code (версія $VersionId)."
+        }
         $doc = (Invoke-Hse400Ok -Method POST -Path '/api/v1/documents' -Body @{
-                name = @{ en = $Title }; projectId = $projectId; sheetDefIds = @($sheetDef.id); templateVersionId = $VersionId }).Json
+                name = @{ en = $Title }; projectId = $projectId; sheetDefIds = @($sheetDef.id); templateId = $templateId; templateVersionId = $VersionId }).Json
         Write-Hse400Log "Створено документ проєкту $Code."
     }
     $documentId = Get-Hse400Id $doc 'documentId', 'id'

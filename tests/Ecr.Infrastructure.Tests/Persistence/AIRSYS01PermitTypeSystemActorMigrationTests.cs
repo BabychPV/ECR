@@ -39,10 +39,13 @@ public sealed class AIRSYS01PermitTypeSystemActorMigrationTests(SqlServerFixture
                 var user = new User("airsys01", "airsys01", AuthProvider.Local);
                 user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash("Airsys01-Test-2026!"));
                 db.Users.Add(user);
-                var header = new RegistryDef(EcrCode.Create("PRM_AIRSYS01"), Name("Header"), isTemporal: true);
-                db.RegistryDefs.Add(header);
                 await db.SaveChangesAsync();
-                var type = new PermitTypeDef(EcrCode.Create("AIRSYS01"), Name("Type"), PermitCategory.Air, header.Id);
+
+                // ✎ no-hardcode-templates: заголовок — сирим SQL старої схеми; EF поточної моделі вставив би колонки,
+                // яких до цієї міграції ще немає (DeletionPolicy, SystemRole).
+                var headerId = await ScalarAsync<int>(connectionString,
+                    "INSERT cfg.RegistryDef (Code, NameL10n, IsTemporal) OUTPUT INSERTED.Id VALUES (N'PRM_AIRSYS01', N'{\"en\":\"Header\"}', 1);");
+                var type = new PermitTypeDef(EcrCode.Create("AIRSYS01"), Name("Type"), PermitCategory.Air, headerId);
                 type.SaveDraft("{}", user.Id, DateTime.UtcNow);
                 type.Publish(user.Id, DateTime.UtcNow);
                 db.PermitTypeDefs.Add(type);

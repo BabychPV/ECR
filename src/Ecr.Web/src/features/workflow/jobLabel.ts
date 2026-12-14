@@ -62,6 +62,8 @@ const KindKeys: Record<string, string> = {
   NotificationJob: 'jobs.kind.notification',
   PartitionCheckJob: 'jobs.kind.partitionCheck',
   PeriodStateJob: 'jobs.kind.periodState',
+  // ✎ project-window (етап 5b): щогодинне завдання переходу року.
+  ProjectRolloverJob: 'jobs.kind.projectRollover',
   RegistrySyncJob: 'jobs.kind.registrySync',
   ReportRetentionJob: 'jobs.kind.reportRetention',
   RowWindowRefetchJob: 'jobs.kind.rowWindowRefetch',

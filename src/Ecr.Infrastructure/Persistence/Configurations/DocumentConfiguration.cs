@@ -40,6 +40,10 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
 
             // ✎ project-window (M2): рівень правил потоків PI — 0 (старі правила) або 1 (нові).
             t.HasCheckConstraint("CK_Project_StreamEnforcement", "StreamEnforcement IN (0, 1)");
+
+            // ✎ project-window (M3): випередження переходу року — NULL («як у системі») або 1…366.
+            t.HasCheckConstraint(
+                "CK_Project_RolloverLeadDays", "RolloverLeadDays IS NULL OR RolloverLeadDays BETWEEN 1 AND 366");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
@@ -96,6 +100,23 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // ✎ project-window (M2, §7.1): рівень правил потоків PI; 0 = старі правила (міграція поведінку не змінює). Той самий
         // прийом, що й DocumentAccessMode: DEFAULT схеми з іменем, значення CLR завжди надсилається.
         builder.Property(x => x.StreamEnforcement).HasDefaultValueSql("0", "DF_Project_StreamEnforcement").ValueGeneratedNever();
+        // ✎ project-window (M3, §8.1): попередник (перехід року). FK без каскаду; у попередника — щонайбільше один наступник.
+        builder.HasOne<Project>()
+               .WithMany()
+               .HasForeignKey(x => x.PredecessorProjectId)
+               .OnDelete(DeleteBehavior.Restrict)
+               .HasConstraintName("FK_Project_Predecessor");
+        builder.HasIndex(x => x.PredecessorProjectId)
+               .IsUnique()
+               .HasFilter("[PredecessorProjectId] IS NOT NULL")
+               .HasDatabaseName("UQ_Project_Predecessor");
+
+        // ✎ project-window (M3): власні налаштування переходу року; NULL — «як у системі».
+        builder.Property(x => x.RolloverEnabled);
+        builder.Property(x => x.RolloverLeadDays);
+
+        // ✎ no-hardcode-templates (квіз 14.12 п. 3): «не є джерелом даних» — замість коду проєкту в читачах джерел.
+        builder.Property(x => x.ExcludeFromSources).HasDefaultValue(false, "DF_Project_ExcludeFromSources");
         builder.Navigation(x => x.Periods).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Templates).UsePropertyAccessMode(PropertyAccessMode.Field);
 

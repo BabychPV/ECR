@@ -261,6 +261,42 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(screen.getByText(Catalog['extcalc.save.incomplete']!)).toBeTruthy();
   });
 
+  it('«Синхронізувати»: крок «Джерело» одразу показує, що синк іде (стан задачі з сервера), а не останній результат', async () => {
+    // ✎ integ-pi-sync-b71 (AC-3; live b71: після кліку шторка показувала «failed» минулого синку, тестер клікнув удруге).
+    // ⛔ Доказ: у `syncStatusText` не брати стан активної задачі — червоне.
+    sessionStorage.removeItem('extcalc-jobs'); // задача з попереднього тесту файлу — не наша
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const source = (): string => document.querySelector('[data-calc-step="source"]')?.textContent ?? '';
+    await screen.findByTestId('extcalc-chain');
+    expect(Catalog['extcalc.syncStatus.Running']).toBeTruthy();
+    expect(source()).not.toContain(Catalog['extcalc.syncStatus.Running']);
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+    await waitFor(() => expect(source()).toContain(Catalog['extcalc.syncStatus.Running']));
+  });
+
+  it('fx-live-b72-meds AC-1: після кліку «Синхронізувати» старий FAILED-стан і текст помилки зникають одразу', async () => {
+    sessionStorage.removeItem('extcalc-jobs');
+    const OLD = 'OLD-ERROR-TEXT-b71';
+    serve({
+      pipeline: {
+        ...Healthy,
+        steps: Healthy.steps.map((s) => (s.step === 'source' ? { ...s, label: 'Failed', message: OLD } : s)),
+      },
+    });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const source = (): HTMLElement => document.querySelector('[data-calc-step="source"]') as HTMLElement;
+    await waitFor(() => expect(source().textContent).toContain(OLD));
+    expect(source().querySelector('[data-step-state="error"]')).not.toBeNull();
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+    await waitFor(() => expect(source().textContent).not.toContain(OLD));
+    expect(source().querySelector('[data-step-state="error"]')).toBeNull();
+    expect(source().textContent).toMatch(new RegExp(`${Catalog['extcalc.syncStatus.Queued']}|${Catalog['extcalc.syncStatus.Running']}`));
+    expect(source().querySelector('[data-testid="extcalc-todo-source"]')).toBeNull();
+  });
+
   it('задача синхронізації переживає перемикання вкладки: «Синхронізувати» лишається вимкненою (стан із сервера)', async () => {
     serve();
     await loadCatalog('en', 'private');

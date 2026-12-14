@@ -15,19 +15,16 @@ namespace Ecr.Architecture.Tests;
 /// C12_02: вибір гілки type1/type2 за наявністю компонента (рішення координатора 13.10). Старий код рахує для компонента
 /// лише type1, якщо значення є, інакше лише type2; в ECR обидві гілки - виходи, тож формула type2 обгортається
 /// <c>if(@Land_Measure_Component_&lt;код&gt; = NULL, &lt;вираз&gt;, NULL)</c> (<c>tools/land/LandParityBranch.Lib.ps1</c>,
-/// етап <c>-Stage ParityBranch</c>). Функції й етап виконуються справжнім PowerShell із підставленими Api/Invoke-Ecr;
+/// етап <c>-Stage ParityBranch</c> прибрано з Build-LandTemplate, integ-ms-builders-script-2; бібліотеку читає LandParity.Lib). Функції й етап виконуються справжнім PowerShell із підставленими Api/Invoke-Ecr;
 /// текст обгортки обчислюється рушієм діалекту методологій. Значень прода тут немає.
 /// </summary>
 /// <remarks>
 /// Мутаційний доказ (лише цей клас): у <c>Get-LandParityBranchComponent</c> прибрати перевірку списку компонентів
-/// (415 потрапляє в обгортку) - червоніють <see cref="Код_415_і_type1_не_змінюються"/> та
-/// <see cref="Етап_обгортає_лише_type2_компонентів_і_не_чіпає_415_та_type1"/>; з обгортки прибрати <c>, NULL)</c> -
+/// (415 потрапляє в обгортку) - червоніє <see cref="Код_415_і_type1_не_змінюються"/>; з обгортки прибрати <c>, NULL)</c> -
 /// червоніє <see cref="Обгортка_дає_порожній_вихід_за_наявного_компонента_і_вираз_без_нього"/>.
 /// Маркер `?` (D-397; міст компонента не зберігає комірку за порожньої множини GTU, без `?` type2 = #ARG): з
 /// <c>Convert-LandParityBranchFormula</c> прибрати дописування `?` - червоніють
-/// <see cref="Компонент_аргументи_type2_отримують_маркер_необовязковості_а_чужі_елементи_цілі_і_повтор_нуль_змін"/>,
-/// <see cref="Етап_лише_ставить_маркер_у_вже_обгорнутій_без_нього_формулі_і_не_повторює_обгортку"/> та перевірки
-/// списку аргументів у перших двох тестах.
+/// <see cref="Компонент_аргументи_type2_отримують_маркер_необовязковості_а_чужі_елементи_цілі_і_повтор_нуль_змін"/>.
 /// </remarks>
 public sealed class LandParityBranchTests
 {
@@ -290,26 +287,6 @@ public sealed class LandParityBranchTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_лише_ставить_маркер_у_вже_обгорнутій_без_нього_формулі_і_не_повторює_обгортку()
-    {
-        var puts = Stage("wrappedUnmarked", out var output);
-
-        // 301_type2 уже обгорнута, але без `?` - ОДИН PUT з тим самим виразом і маркером; 337 - обгортається повністю.
-        var tons = puts.Single(p => p.Path.EndsWith("ECW_EC_tons_301_type2", StringComparison.Ordinal)).Body;
-        Assert.Equal(
-            "if(@Land_Measure_Component_301 = NULL, @Land_Measure_GasConsumption * 2, NULL)",
-            tons.GetProperty("expression").GetString());
-        Assert.Equal("@Land_Measure_GasConsumption;@Land_Measure_Component_301?;", tons.GetProperty("argumentsCsv").GetString());
-        Assert.Equal(2, puts.Count);
-
-        // type1 компонента й код 415 маркера не отримують: їхні формули не пишуться.
-        Assert.DoesNotContain(puts, p => p.Path.EndsWith("_type1", StringComparison.Ordinal));
-        Assert.DoesNotContain(puts, p => p.Path.Contains("_415_", StringComparison.Ordinal));
-        Assert.Contains("змінено формул: 2", output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Код_415_і_type1_не_змінюються()
     {
         var r = Lib();
@@ -349,62 +326,6 @@ public sealed class LandParityBranchTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_обгортає_лише_type2_компонентів_і_не_чіпає_415_та_type1()
-    {
-        var puts = Stage("fresh", out var output);
-
-        Assert.Equal(
-            ["ECW_EC_gsec_337_type2", "ECW_EC_tons_301_type2"],
-            puts.Select(p => p.Path[(p.Path.LastIndexOf('/') + 1)..]).OrderBy(x => x, StringComparer.Ordinal).ToArray());
-        Assert.All(puts, p => Assert.Contains("/methodologies/7/versions/70/formulas/", p.Path, StringComparison.Ordinal));
-
-        var tons = puts.Single(p => p.Path.EndsWith("ECW_EC_tons_301_type2", StringComparison.Ordinal)).Body;
-        Assert.Equal(
-            "if(@Land_Measure_Component_301 = NULL, @Land_Measure_GasConsumption * 2, NULL)",
-            tons.GetProperty("expression").GetString());
-        Assert.Equal("@Land_Measure_GasConsumption;@Land_Measure_Component_301?;", tons.GetProperty("argumentsCsv").GetString());
-        Assert.Equal(5, tons.GetProperty("outputUnitId").GetInt32());
-
-        var gsec = puts.Single(p => p.Path.EndsWith("ECW_EC_gsec_337_type2", StringComparison.Ordinal)).Body;
-        Assert.StartsWith("if(@Land_Measure_Component_337 = NULL, ", gsec.GetProperty("expression").GetString(), StringComparison.Ordinal);
-        Assert.Contains("змінено формул: 2", output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Повторний_запуск_етапу_дає_нуль_змін_а_опубліковану_версію_етап_не_чіпає()
-    {
-        var wrapped = Stage("wrapped", out var output);
-        // ECW_EC_tons_301_type2 уже обгорнута; решта type2 (337) - ще ні.
-        Assert.Single(wrapped);
-        Assert.EndsWith("ECW_EC_gsec_337_type2", wrapped[0].Path, StringComparison.Ordinal);
-        Assert.Contains("змінено формул: 1", output, StringComparison.Ordinal);
-
-        var published = Stage("published", out var publishedOutput);
-        Assert.Empty(published);
-        Assert.Contains("остання версія опублікована", publishedOutput, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_лише_явний_у_All_не_входить_і_не_публікує()
-    {
-        var text = File.ReadAllText(BuildScript);
-
-        Assert.Matches(@"ValidateSet\([^)]*'ParityBranch'[^)]*\)", text);
-        Assert.Matches(@"if \(\$Stage -contains 'ParityBranch'\) \{ Stage-ParityBranch \}", text);
-        Assert.DoesNotContain("Want 'ParityBranch'", text, StringComparison.Ordinal);
-
-        // Тіло етапу: чернетка, без публікації/нової версії.
-        var body = Regex.Match(text, @"function Stage-ParityBranch \{.*?\r?\n\}\r?\n", RegexOptions.Singleline).Value;
-        Assert.NotEmpty(body);
-        Assert.DoesNotContain("/publish", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("-Method POST", body, StringComparison.Ordinal);
-        Assert.Contains("опублікована - не чіпаю", body, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Type1_коду_415_стає_NULL_а_type2_і_type1_інших_кодів_не_змінюються()
     {
         var r = Lib();
@@ -422,36 +343,4 @@ public sealed class LandParityBranchTests
         Assert.False(r["N_R2"].GetProperty("Changed").GetBoolean());
     }
 
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_ставить_NULL_лише_у_type1_коду_415_не_чіпаючи_аргументи_type2_та_інші_type1()
-    {
-        var puts = Stage("fresh415", out var output);
-
-        Assert.Equal(
-            ["ECW_EC_gsec_337_type2", "ECW_EC_gsec_415_type1", "ECW_EC_tons_301_type2", "ECW_EC_tons_415_type1"],
-            puts.Select(p => p.Path[(p.Path.LastIndexOf('/') + 1)..]).OrderBy(x => x, StringComparer.Ordinal).ToArray());
-
-        foreach (var put in puts.Where(p => p.Path.EndsWith("_415_type1", StringComparison.Ordinal)))
-        {
-            Assert.Equal("NULL", put.Body.GetProperty("expression").GetString());
-            Assert.Equal("@Land_Measure_GasConsumption;", put.Body.GetProperty("argumentsCsv").GetString());
-            Assert.Equal(5, put.Body.GetProperty("outputUnitId").GetInt32());
-        }
-
-        Assert.Contains("змінено формул: 4", output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Повторний_запуск_етапу_не_пише_type1_коду_415_якщо_там_уже_NULL()
-    {
-        var puts = Stage("nulled415", out var output);
-
-        Assert.DoesNotContain(puts, p => p.Path.Contains("_415_", StringComparison.Ordinal));
-        Assert.Equal(
-            ["ECW_EC_gsec_337_type2", "ECW_EC_tons_301_type2"],
-            puts.Select(p => p.Path[(p.Path.LastIndexOf('/') + 1)..]).OrderBy(x => x, StringComparer.Ordinal).ToArray());
-        Assert.Contains("type1 без числа (код 415, вираз NULL) - 0", output, StringComparison.Ordinal);
-    }
 }

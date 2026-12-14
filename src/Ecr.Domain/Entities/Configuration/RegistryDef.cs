@@ -53,6 +53,41 @@ public sealed class RegistryDef : Entity<int>
     /// <param name="isHierarchical">New value.</param>
     public void UseHierarchy(bool isHierarchical) => IsHierarchical = isHierarchical;
 
+    /// <summary>✎ no-hardcode-templates: як ставиться до довідника штатне видалення (замість переліку кодів у коді).</summary>
+    public RegistryDeletionPolicy DeletionPolicy { get; private set; }
+
+    /// <summary>
+    /// ✎ no-hardcode-templates (квіз 14.12 п. 4): системна роль довідника (<c>gas.stream</c>, <c>nae.tree</c>…) — за нею
+    /// функція застосунку знаходить СВІЙ довідник; код довідника задають дані. <c>null</c> — звичайний довідник. Роль
+    /// унікальна серед довідників.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Задає політику видалення.</summary>
+    /// <param name="policy">Політика.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Невідома політика.</exception>
+    public void ChangeDeletionPolicy(RegistryDeletionPolicy policy)
+    {
+        if (!Enum.IsDefined(policy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(policy), policy, "Невідома політика видалення довідника.");
+        }
+
+        DeletionPolicy = policy;
+    }
+
+    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
+    /// <param name="role">Роль.</param>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль довідника — 1..64 символи.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Звідки береться код нового запису (<c>D-157</c>).</summary>
     public RegistryCodeMode CodeMode { get; private set; }
 

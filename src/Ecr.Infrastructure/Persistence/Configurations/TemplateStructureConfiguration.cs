@@ -278,6 +278,11 @@ public sealed class RowDefConfiguration : IEntityTypeConfiguration<RowDef>
         builder.Property(x => x.CellDefaultsJson).HasColumnName("CellDefaultsJson");
         builder.Ignore(x => x.CellDefaults);
 
+        // ✎ no-hardcode-templates (квіз 14.12 п. 1): «назва для розрахунків» і запасні імена рядка-джерела.
+        builder.Property(x => x.ExportName).HasMaxLength(128);
+        builder.Property(x => x.ExportAliasesJson).HasMaxLength(1000);
+        builder.Ignore(x => x.ExportAliases);
+
         builder.HasIndex(x => new { x.TableDefId, x.RowKeyValue })
                .IsUnique().HasDatabaseName("UQ_RowDef");
 

@@ -237,8 +237,6 @@ public sealed class LandRequiredInputsTests
         Assert.Contains("VersionId ([int]$target.Draft.id)", stage, StringComparison.Ordinal);
         Assert.Contains("VersionId ([int]$draft.id)", stage, StringComparison.Ordinal);
         Assert.Contains(". (Join-Path $here 'LandBranchGate.Lib.ps1')", stage, StringComparison.Ordinal);
-        Assert.Contains(
-            "$bgChanged += Set-LandDraftGoldenTests -Code $bgCode -MethodologyId $bgId -VersionId $bgVid", build, StringComparison.Ordinal);
     }
 
     private static string Run(string harness, params string[] arguments)

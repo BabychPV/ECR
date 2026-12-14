@@ -25,6 +25,9 @@ export function helpLanguage(uiLanguage: string | undefined): HelpLanguage {
  */
 export const HelpTitles: Readonly<Record<HelpLanguage, string>> = { ru: 'Справка', en: 'Help', kz: 'Анықтама' };
 
+/** Назва групи адміністратора мовою довідки (`help.adminGroup` у сіді): мова з адреси ≠ мова інтерфейсу — fx-live-b70-meds. */
+export const HelpAdminGroups: Readonly<Record<HelpLanguage, string>> = { ru: 'Для администраторов', en: 'For administrators', kz: 'Әкімшілерге' };
+
 /**
  * Права, з якими людина — адміністратор для довідки (бачить розділи `a01`–`a08`).
  *
