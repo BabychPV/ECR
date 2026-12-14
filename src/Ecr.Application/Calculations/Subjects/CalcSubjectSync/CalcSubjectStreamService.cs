@@ -31,12 +31,16 @@ public sealed class CalcSubjectStreamService(
     CalcSubjectViewRefresh? views = null,
     ICalcSubjectViewGenerator? viewData = null,
     Integration.SourceCatalogPolicy? catalogPolicy = null,
-    Integration.SourceReadGate? readGate = null)
+    Integration.SourceReadGate? readGate = null,
+    IUiStringCatalog? strings = null)
 {
     private readonly Integration.SourceCatalogPolicy policy =
         catalogPolicy ?? new(TimeSpan.FromSeconds(Integration.SourceCatalogPolicy.DefaultTimeoutSeconds));
 
     private readonly Integration.SourceReadGate gate = readGate ?? Integration.SourceReadGate.Shared;
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): каталог рядків — повідомлення стану синку мовою читача.</summary>
+    private readonly IUiStringCatalog? catalog = strings;
 
     /// <summary>✎ SRC-6: перегляд вʼюхи зайнятий — усі місця читання (процесу чи користувача) зайняті.</summary>
     public const string PreviewBusyKey = "err.ECR-INT-0503.streamPreviewBusy";

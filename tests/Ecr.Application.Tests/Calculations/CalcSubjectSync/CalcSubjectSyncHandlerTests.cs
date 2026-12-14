@@ -570,6 +570,32 @@ public sealed partial class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2; live b71: «місяць … не прочитано за 300 с навіть частинами» українською в англійському UI): стан
+    /// синку отримує не готовий текст, а конверт ключа каталогу з параметрами — текст мовою читача дає стан потоку.
+    /// </summary>
+    /// <remarks>Мутація: у стан — текст винятку (як до правки) — конверт не розбирається, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Тайм_аут_місяця_пише_в_стан_ключ_каталогу_а_не_текст()
+    {
+        var (handler, store, source, _) = Create();
+        source.BeforeRead = (_, interval, _) => interval.FromUtc.Month == 2 ? HeavyTimeout(interval) : Task.CompletedTask;
+        string? recorded = null;
+        store.When(s => s.RecordSyncFailureAsync(SubjectId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()))
+            .Do(ci => recorded = ci.ArgAt<string>(1));
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.True(JobProgressMessageCodec.TryDecode(recorded, out var envelope), recorded);
+        Assert.Equal("extcalc.syncTimeout.resume", envelope.Key);
+        Assert.Equal("2026-02-01 00:00", envelope.Params!["from"]);
+        Assert.Equal("2026-03-01 00:00", envelope.Params["to"]);
+        Assert.Equal("2026-02-01 00:00", envelope.Params["resume"]);
+        Assert.False(string.IsNullOrEmpty(envelope.Params["code"]));
+        Assert.False(string.IsNullOrEmpty(envelope.Params["seconds"]));
+    }
+
+    /// <summary>
     /// ✎ integ-pi-sync-live-load (AC-8): важкий місяць, який цілим не встиг, а половинами встигає, — синк успішний, рядки обох
     /// половин записано одним записом місяця, інші місяці — не діляться.
     /// </summary>

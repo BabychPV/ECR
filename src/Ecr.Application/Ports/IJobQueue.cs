@@ -74,6 +74,14 @@ public interface IJobQueue
     public Task<string?> FindQueuedByTargetAsync(string targetKey, CancellationToken ct) => Task.FromResult<string?>(null);
 
     /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-3): <c>JobId</c> задачі на ціль, що виконується (<c>Running</c>) або чекає (<c>Queued</c>);
+    /// виконувана — першою. <c>null</c> — такої немає.
+    /// </summary>
+    /// <param name="targetKey">Ціль <c>{ТипМаркера}~{ціль}</c>.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<string?> FindActiveByTargetAsync(string targetKey, CancellationToken ct) => FindQueuedByTargetAsync(targetKey, ct);
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): те саме, що <see cref="FindQueuedByTargetAsync"/>, для кількох цілей одним зверненням: ціль → <c>JobId</c>
     /// задачі, що чекає (цілі без такої задачі в результаті немає).
     /// </summary>

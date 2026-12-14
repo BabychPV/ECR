@@ -47,6 +47,27 @@ public sealed class DbJobQueueQueuedByTargetTests(SqlServerFixture sql) : DbJobQ
         Assert.False(await host.Queue.CancelQueuedByTargetAsync(target, "covering-job-1", CancellationToken.None));
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-3): активна задача на ціль — виконувана першою, інакше та, що чекає; іншої цілі й без задачі — немає.
+    /// Основа «повторне Синхронізувати повертає ту саму задачу».
+    /// </summary>
+    /// <remarks>Мутація: лише <c>Queued</c> (як FindQueuedByTargetAsync) — замість виконуваної повертається та, що чекає, червоне.</remarks>
+    [Fact]
+    public async Task Активна_задача_на_ціль_спершу_виконувана_потім_та_що_чекає()
+    {
+        var target = Target();
+        var running = await EnqueueAsync(target);
+        await using var host = NewHost();
+        await host.ClaimAsync();
+        _ = await EnqueueAsync(target, delay: TimeSpan.FromHours(1));
+        var queuedTarget = Target();
+        var queued = await EnqueueAsync(queuedTarget, delay: TimeSpan.FromHours(1));
+
+        Assert.Equal(running, await host.Queue.FindActiveByTargetAsync(target, CancellationToken.None));
+        Assert.Equal(queued, await host.Queue.FindActiveByTargetAsync(queuedTarget, CancellationToken.None));
+        Assert.Null(await host.Queue.FindActiveByTargetAsync($"{Code}~nope-{Guid.NewGuid():N}", CancellationToken.None));
+    }
+
     /// <summary>Рядок дзеркала Quartz (<c>Lane IS NULL</c>) — не задача черги: ні пошук, ні скасування його не бачать.</summary>
     [Fact]
     public async Task Рядок_без_лейна_не_знаходиться_й_не_скасовується()

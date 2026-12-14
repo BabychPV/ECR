@@ -126,6 +126,56 @@ public sealed class CalcSubjectStreamStatusTests
         Assert.False((await service.SyncStateAsync(Id, default)).RangeChanged);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2): повідомлення стану синку, записане конвертом ключа каталогу, стан потоку і крок «Джерело»
+    /// віддають мовою читача; старий готовий текст — як є.
+    /// </summary>
+    /// <remarks>Мутація: без резолву конверта — у стані сирий JSON, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Повідомлення_синку_ключем_каталогу_мовою_читача()
+    {
+        var strings = Substitute.For<IUiStringCatalog>();
+        strings.GetScopedAsync("en", Arg.Any<UiStringScope>(), Arg.Any<CancellationToken>()).Returns(new UiStringCatalog(
+            "en", 1, new Dictionary<string, string>(StringComparer.Ordinal) { ["extcalc.syncTimeout.resume"] = "Month {from} timed out" }));
+        var (service, sync, _) = Create(Query, strings: strings);
+        var envelope = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            "extcalc.syncTimeout.resume", new Dictionary<string, string> { ["from"] = "2026-05-01 00:00" }));
+        State(sync, "sig", envelope);
+
+        var state = await service.SyncStateAsync(Id, default);
+        var pipeline = await service.PipelineAsync(Id, default);
+
+        Assert.Contains("Month 2026-05-01 00:00 timed out", state.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("extcalc.", state.Message, StringComparison.Ordinal);
+        Assert.Contains("Month 2026-05-01 00:00 timed out", pipeline.Steps.Single(s => s.Step == "source").Message, StringComparison.Ordinal);
+
+        State(sync, "sig", "plain text");
+        Assert.Contains("plain text", (await service.SyncStateAsync(Id, default)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-3; live b71: два «Синхронізувати» — два 202 і друга задача синку після першої): поки синк потоку чекає
+    /// чи виконується, повторне «Синхронізувати» повертає ТУ САМУ задачу, нову не ставить.
+    /// </summary>
+    /// <remarks>Мутація: без пошуку активної задачі — друга постановка, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Повторна_синхронізація_повертає_активну_задачу()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(Id), Arg.Any<CancellationToken>()).Returns("job-running");
+        var (service, _, _) = Create(Query, jobs: jobs, write: true);
+
+        Assert.Equal("job-running", await service.StartSyncAsync(Id, default));
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectSyncJob>(default!, default, default, default);
+
+        jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(Id), Arg.Any<CancellationToken>()).Returns((string?)null);
+        jobs.EnqueueCoalescedAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(Id), Arg.Any<object?>(), Arg.Any<CancellationToken>(), UserId)
+            .Returns("job-new");
+        Assert.Equal("job-new", await service.StartSyncAsync(Id, default));
+    }
+
     private static void State(ICalcSubjectSyncStore sync, string signature, string? message = null)
         => sync.FindSyncStateAsync(Id, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, null, null, null, "Succeeded", 0, 0, 0, 0, 0, message));
@@ -141,7 +191,8 @@ public sealed class CalcSubjectStreamStatusTests
             [Project]);
 
     private static (CalcSubjectStreamService Service, ICalcSubjectSyncStore Sync, FakeView View) Create(
-        string? query, IReadOnlyList<CalcSubjectProjectLink>? links = null)
+        string? query, IReadOnlyList<CalcSubjectProjectLink>? links = null, IUiStringCatalog? strings = null,
+        IBackgroundJobScheduler? jobs = null, bool write = false)
     {
         var admin = Substitute.For<ICalcSubjectStreamAdminStore>();
         admin.FindViewAsync(2, 9, Arg.Any<CancellationToken>()).Returns((ExternalTransport.PiSqlClient, "V"));
@@ -156,12 +207,15 @@ public sealed class CalcSubjectStreamStatusTests
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission).Build());
+            .Returns(write
+                ? new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission).Permission(CalcSubjectStreamService.ManagePermission).Permission(CalcSubjectStreamService.SourceBindingPermission).Build()
+                : new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
         var view = new FakeView();
         var service = new CalcSubjectStreamService(
-            admin, sync, [view], [view], access, user, Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IClock>());
+            admin, sync, [view], [view], access, user, jobs ?? Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IClock>(),
+            strings: strings);
         return (service, sync, view);
     }
 

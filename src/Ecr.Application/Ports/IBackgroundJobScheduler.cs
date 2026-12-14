@@ -174,6 +174,16 @@ public interface IBackgroundJobScheduler
         => Task.FromResult<string?>(null);
 
     /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-3): ідентифікатор задачі на ціль, що ЧЕКАЄ або ВИКОНУЄТЬСЯ; <c>null</c> — такої немає. Для ручних
+    /// дій, де друга постановка тієї самої роботи — дубль (повторне «Синхронізувати» посеред синку).
+    /// </summary>
+    /// <typeparam name="TJob">Маркер задачі.</typeparam>
+    /// <param name="targetKey">Ціль — той самий ключ, що в <see cref="EnqueueCoalescedAsync{TJob}"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<string?> FindActiveAsync<TJob>(string targetKey, CancellationToken ct) where TJob : IBackgroundJob
+        => FindQueuedAsync<TJob>(targetKey, ct);
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): те саме, що <see cref="FindQueuedAsync{TJob}"/>, для кількох цілей одним зверненням (постановка
     /// каскаду споживача за 12 періодів): ціль → <c>JobId</c> задачі, що чекає; цілі без такої задачі в результаті немає.
     /// </summary>
