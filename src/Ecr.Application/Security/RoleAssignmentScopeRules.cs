@@ -16,7 +16,13 @@ namespace Ecr.Application.Security;
 /// Коди аркушів (<c>SheetDef.Code</c>) — роль діє лише на них; <c>null</c> чи
 /// порожньо — на всіх аркушах.
 /// </param>
-/// <param name="Periods">Проміжок звітних періодів; <c>null</c> — усі періоди.</param>
+/// <param name="Periods">Проміжок звітних періодів, спільний для проєктів області; <c>null</c> — усі періоди.</param>
+/// <param name="ProjectPeriods">
+/// ✎ project-window (варіант B переходу року): власні межі періодів окремих проєктів (ключ — Id проєкту); проєкт без
+/// запису бере <paramref name="Periods"/>. <c>null</c> чи порожньо — власних меж немає. Їх ставить перехід року
+/// (наступник дістає межі попередника, зсунуті на рік); клієнт повертає їх під час збереження без змін. Запис для
+/// проєкту, якого в <paramref name="Projects"/> уже немає, відкидається; запис без жодної межі — <c>422</c>.
+/// </param>
 /// <remarks>
 /// Та сама форма, що й збережений <c>sec.RoleAssignment.ScopeJson</c> — див.
 /// <see cref="RoleAssignmentScope"/>. ⛔ Невідоме поле в тілі запиту — не
@@ -27,7 +33,8 @@ namespace Ecr.Application.Security;
 public sealed record RoleScopeDto(
     IReadOnlyList<int> Projects,
     IReadOnlyList<string>? Sheets = null,
-    RoleScopePeriodsDto? Periods = null)
+    RoleScopePeriodsDto? Periods = null,
+    IReadOnlyDictionary<int, RoleScopePeriodsDto>? ProjectPeriods = null)
 {
     /// <summary>Збережена область у формі відповіді.</summary>
     /// <param name="scopeJson">Вміст <c>ScopeJson</c>; <c>null</c> — області немає.</param>
@@ -51,7 +58,12 @@ public sealed record RoleScopeDto(
         return new RoleScopeDto(
             scope.ProjectIds,
             scope.SheetCodes.Count == 0 ? null : scope.SheetCodes,
-            scope.HasPeriods ? new RoleScopePeriodsDto(scope.PeriodFrom?.Value, scope.PeriodTo?.Value) : null);
+            scope.PeriodFrom is not null || scope.PeriodTo is not null
+                ? new RoleScopePeriodsDto(scope.PeriodFrom?.Value, scope.PeriodTo?.Value)
+                : null,
+            scope.ProjectPeriods.Count == 0
+                ? null
+                : scope.ProjectPeriods.ToDictionary(p => p.Key, p => new RoleScopePeriodsDto(p.Value.From?.Value, p.Value.To?.Value)));
     }
 }
 
@@ -140,9 +152,30 @@ internal static class RoleAssignmentScopeRules
         var from = PeriodBound(scope.Periods?.From, roleCode);
         var to = PeriodBound(scope.Periods?.To, roleCode);
 
+
+        // ✎ Варіант B переходу року: власні межі проєктів приходять із форми тими самими, якими їх віддав сервер.
+        // Запис проєкту, якого в області вже немає (адміністратор прибрав проєкт), відкидаємо: межа без проєкту нічого
+        // не означає й нічого не розширює. Запис БЕЗ меж — відмова: він зняв би з проєкту спільні межі мовчки.
+        var own = new List<KeyValuePair<int, RoleScopePeriodBounds>>();
+        foreach (var (projectId, bounds) in scope.ProjectPeriods ?? new Dictionary<int, RoleScopePeriodsDto>())
+        {
+            if (!projects.Contains(projectId))
+            {
+                continue;
+            }
+
+            if (bounds is null || (bounds.From is null && bounds.To is null))
+            {
+                throw Invalid(roleCode, $"Роль «{roleCode}»: власні межі періодів проєкту {projectId.ToString(CultureInfo.InvariantCulture)} порожні.");
+            }
+
+            own.Add(new KeyValuePair<int, RoleScopePeriodBounds>(
+                projectId, new RoleScopePeriodBounds(PeriodBound(bounds.From, roleCode), PeriodBound(bounds.To, roleCode))));
+        }
+
         try
         {
-            return RoleAssignmentScope.Create(projects, sheets, from, to);
+            return RoleAssignmentScope.Create(projects, sheets, from, to, own);
         }
         catch (Domain.Abstractions.DomainException)
         {
@@ -187,6 +220,20 @@ internal static class RoleAssignmentScopeRules
         }
 
         return result;
+    }
+
+    /// <summary>Власні межі періодів проєктів області у формі для журналу безпеки; <c>null</c> — їх немає.</summary>
+    /// <param name="scope">Область.</param>
+    public static IReadOnlyDictionary<string, object>? AuditProjectPeriods(RoleAssignmentScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return scope.ProjectPeriods.Count == 0
+            ? null
+            : scope.ProjectPeriods.ToDictionary(
+                p => p.Key.ToString(CultureInfo.InvariantCulture),
+                p => (object)new { from = p.Value.From?.Value, to = p.Value.To?.Value },
+                StringComparer.Ordinal);
     }
 
     /// <summary>Межа проміжку періодів; некоректний ключ — 422.</summary>

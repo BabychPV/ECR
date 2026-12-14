@@ -141,4 +141,18 @@ public sealed record ProjectRolloverLink(int Id, string Code, ProjectStatus Stat
 /// <param name="SourceProjectsSkipped">Суб'єктів, у яких запис на рік наступника вже є (не змінено).</param>
 public sealed record ProjectRolloverCopy(
     int Routes, int Grants, int RoleScopes, int StreamBindings, int StreamBindingsSkipped, int SourceProjects,
-    int SourceProjectsSkipped);
+    int SourceProjectsSkipped)
+{
+    /// <summary>Які саме призначення ролей дістали наступника й з якими межами періодів — для журналу безпеки.</summary>
+    public IReadOnlyList<ProjectRolloverScopeChange> RoleScopeChanges { get; init; } = [];
+}
+
+/// <summary>Призначення ролі, в область якого перехід року додав наступника (варіант B: межі — власні, зсунуті на рік).</summary>
+/// <param name="AssignmentId">Призначення (<c>sec.RoleAssignment.Id</c>).</param>
+/// <param name="RoleId">Роль.</param>
+/// <param name="UserId">Користувач; <c>null</c> — призначення групі.</param>
+/// <param name="PrincipalSid">SID групи; <c>null</c> — призначення користувачу.</param>
+/// <param name="PeriodFrom">Перший період наступника; <c>null</c> — без нижньої межі.</param>
+/// <param name="PeriodTo">Останній період наступника; <c>null</c> — без верхньої межі.</param>
+public sealed record ProjectRolloverScopeChange(
+    int AssignmentId, int RoleId, int? UserId, string? PrincipalSid, int? PeriodFrom, int? PeriodTo);

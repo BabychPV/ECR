@@ -46,7 +46,27 @@ public interface IProjectStore
     /// <param name="projectId">Проєкт.</param>
     /// <param name="ct">Скасування.</param>
     public Task DeleteAsync(int projectId, CancellationToken ct);
+
+    /// <summary>
+    /// Прибирає проєкт з областей дії ролей (перелік проєктів і власні межі періодів); призначення, чия область
+    /// складалася лише з цього проєкту, видаляється (порожня область не стає «всі проєкти»). Зіпсована область не
+    /// чіпається. Зміни зберігає викликач. Див. <see cref="Projects.ProjectRoleScopeCleanup"/>.
+    /// </summary>
+    /// <param name="projectId">Проєкт, що видаляється.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Зачеплені призначення.</returns>
+    public Task<IReadOnlyList<ProjectRoleScopeRemoval>> RemoveFromRoleScopesAsync(int projectId, CancellationToken ct);
 }
+
+/// <summary>Призначення ролі, з області якого прибрано видалений проєкт.</summary>
+/// <param name="AssignmentId">Призначення (<c>sec.RoleAssignment.Id</c>).</param>
+/// <param name="RoleId">Роль.</param>
+/// <param name="UserId">Користувач; <c>null</c> — призначення групі.</param>
+/// <param name="PrincipalSid">SID групи; <c>null</c> — призначення користувачу.</param>
+/// <param name="AssignmentRemoved">Область складалася лише з цього проєкту — призначення видалено.</param>
+/// <param name="ScopeBefore">Область до зміни (для журналу безпеки).</param>
+public sealed record ProjectRoleScopeRemoval(
+    int AssignmentId, int RoleId, int? UserId, string? PrincipalSid, bool AssignmentRemoved, string ScopeBefore);
 
 /// <summary>Факти проєкту для видалення.</summary>
 /// <param name="Code">Код проєкту (для журналу).</param>

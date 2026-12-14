@@ -3232,10 +3232,51 @@ GO
 -- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
 -- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results
 -- stay in rpt.v_CalculationResult (it joins doc.Document, so subject rows never appear there, and vice versa).
--- PeriodStatus: Open | Approved (an approved period is immutable, B69). A subject belongs to no project (ProjectId/Code NULL).
+-- PeriodStatus: Open | Approved (an approved period is immutable, B69).
+-- ✎ project-window (етап 4d, §7.5; рішення 11-A, 23-A; рішення людини 13.12): ProjectId/ProjectCode — проєкт-ВЛАСНИК місяця
+-- (rpt.fn_CalcSubjectMonthScope), і лише під новими правилами потоків (doc.Project.StreamEnforcement = 1); місяць «без
+-- проєкту» під новими правилами у звіт і експорт не йде (наявний прогін лишається в історії екрана). Під старими
+-- правилами — як доти: усі рядки, ProjectId/Code NULL. Довідковий потік — завжди, без коду проєкту.
+
+-- rpt.fn_CalcSubjectMonthScope(@CalcSubjectId, @PeriodKey) — чи йде місяць суб'єкта у звіти і чий він. Рівно один рядок.
+--   Власник місяця — як calc.fn_StreamOwner: ЄДИНА прив'язка, у дати проєкту якої (PeriodStart…PeriodEnd) потрапляє
+--   перший день місяця. C#-відповідник — StreamOwner.WithoutProject (тотожність тримає CalcSubjectRowViewTests).
+--   IsReported = 0 — лише під новими правилами: власник із StreamEnforcement = 1 ще чернетка (Status = 0), або власника
+--   немає (жодна прив'язка чи кілька), а StreamEnforcement = 1 мають УСІ прив'язки суб'єкта. Довідковий потік (без
+--   методології потоку й без правил методології рядка — те саме визначення, що в StreamBindingRule) — завжди 1, без проєкту.
+--   ProjectId/ProjectCode — власник під новими правилами, який не чернетка; інакше NULL (старі правила, довідковий потік).
+-- Інлайнова таблична функція (не скалярна): план розгортається у вʼюху й на SQL Server без інлайну скалярних UDF.
+CREATE OR ALTER FUNCTION rpt.fn_CalcSubjectMonthScope(@CalcSubjectId int, @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT CAST(CASE WHEN a.IsReference = 1 THEN 1
+                 WHEN a.Owners = 1 AND a.OwnerEnforced = 1 AND a.OwnerStatus = 0 THEN 0
+                 WHEN a.Owners = 1 THEN 1
+                 WHEN a.Links > 0 AND a.LegacyLinks = 0 THEN 0
+                 ELSE 1 END AS bit) AS IsReported,
+       CASE WHEN a.IsReference = 0 AND a.Owners = 1 AND a.OwnerEnforced = 1 AND a.OwnerStatus <> 0 THEN a.OwnerId END AS ProjectId,
+       CASE WHEN a.IsReference = 0 AND a.Owners = 1 AND a.OwnerEnforced = 1 AND a.OwnerStatus <> 0 THEN a.OwnerCode END AS ProjectCode
+  FROM (SELECT COUNT(*) AS Links,
+               COALESCE(SUM(CASE WHEN p.StreamEnforcement = 1 THEN 0 ELSE 1 END), 0) AS LegacyLinks,
+               COALESCE(SUM(o.Owns), 0) AS Owners,
+               MIN(CASE WHEN o.Owns = 1 THEN p.Id END) AS OwnerId,
+               CAST(MIN(CASE WHEN o.Owns = 1 THEN p.Code END) AS nvarchar(64)) AS OwnerCode,
+               MIN(CASE WHEN o.Owns = 1 THEN CAST(p.StreamEnforcement AS int) END) AS OwnerEnforced,
+               MIN(CASE WHEN o.Owns = 1 THEN CAST(p.[Status] AS int) END) AS OwnerStatus,
+               CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubject AS s
+                                  WHERE s.Id = @CalcSubjectId AND s.SourceEntityId IS NOT NULL AND s.MethodologyId IS NULL
+                                    AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectMethodologyRule AS r WHERE r.CalcSubjectId = s.Id))
+                    THEN 1 ELSE 0 END AS IsReference
+          FROM calc.CalcSubjectProject AS l
+          JOIN doc.Project AS p ON p.Id = l.ProjectId
+         CROSS APPLY (SELECT CASE WHEN TRY_CONVERT(date, CONVERT(char(8), (@PeriodKey * 100) + 1), 112) BETWEEN p.PeriodStart AND p.PeriodEnd
+                                  THEN 1 ELSE 0 END AS Owns) AS o
+         WHERE l.CalcSubjectId = @CalcSubjectId) AS a;
+GO
 CREATE OR ALTER VIEW rpt.v_FlaringResults
 AS
-SELECT CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
+SELECT sc.ProjectId, sc.ProjectCode,
        cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
        cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
@@ -3249,7 +3290,9 @@ SELECT CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
+ CROSS APPLY rpt.fn_CalcSubjectMonthScope(cr.CalcSubjectId, cr.PeriodKey) AS sc
  WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
+   AND sc.IsReported = 1   -- ✎ project-window 4d: місяць без проєкту під новими правилами — не у звіт
    -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
    -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
    AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI');

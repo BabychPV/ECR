@@ -39234,7 +39234,7 @@ export interface components {
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
-            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
+            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
             step: string;
         };
         /** @description Звʼязок із проєктом. */
@@ -53389,6 +53389,15 @@ export interface components {
         /** @description Область дії призначення ролі в тілі запиту й у відповіді (ФВ-6.14, D-214). */
         RoleScopeDto: {
             periods?: null | components["schemas"]["RoleScopePeriodsDto"];
+            /**
+             * @description ✎ project-window (варіант B переходу року): власні межі періодів окремих проєктів (ключ — Id проєкту); проєкт без
+             *     запису бере Periods. `null` чи порожньо — власних меж немає. Їх ставить перехід року
+             *     (наступник дістає межі попередника, зсунуті на рік); клієнт повертає їх під час збереження без змін. Запис для
+             *     проєкту, якого в Projects уже немає, відкидається; запис без жодної межі — `422`.
+             */
+            projectPeriods?: null | {
+                [key: string]: components["schemas"]["RoleScopePeriodsDto"];
+            };
             /** @description Проєкти, у яких роль діє; непорожньо, без повторів. */
             projects: number[];
             /**
@@ -53480,6 +53489,10 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            exportName?: null | string;
             /** Format: int32 */
             id: number;
             isReadOnly: boolean;
@@ -54324,6 +54337,19 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            /**
+             * @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). `null` — не чіпати;
+             *     `{}` — прибрати.
+             */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /**
+             * @description ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+             *     (`DOCVALUE`); `""` — рядок не експортується; ключ рядка — назва за замовчуванням. `null`/відсутній — НЕ
+             *     чіпати наявну.
+             */
+            exportName?: null | string;
             /** @description Заборона ручного вводу. */
             isReadOnly: boolean;
             /** @description Підпис рядка мовами каталогу. */
@@ -58182,6 +58208,12 @@ export interface components {
              *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
              */
             allowManualOverride?: boolean;
+            /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /** @description ✎ no-hardcode-templates: «назва для розрахунків» (`null` — ключ рядка, `""` — не експортується). */
+            exportName?: null | string;
             formulaDialect: null | components["schemas"]["ExpressionDialect"];
             /**
              * @description Текст наявної формули рядка, якщо вона є; `null` — формули ще

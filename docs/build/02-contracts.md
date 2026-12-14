@@ -1571,6 +1571,13 @@ rpt.usp_GenerateCalcSubjectViews`, наявність вʼюхи, лічильн
 /api/v1/calc-subjects/{id}/stream`) і `ReportViewsJob` на старті; `GET /api/v1/calc-subjects/{id}/pipeline` додає кроки
 `permitMatched`, `permitUnknown`, `reportView`.
 
+✎ project-window (етап 4d): під новими правилами потоків (хоч один проєкт потоку має `StreamEnforcement = 1`) той самий
+`pipeline` додає кроки `withoutProject` (рядків у місяцях без проєкту-власника чи з власником-чернеткою), `frozenPeriods`
+(місяців із рядками, заморожених погодженням або закритим вікном/архівом проєкту) і `deferredChanges` (відкритих записів
+`calc.CalcSubjectIssue`); під старими правилами цих кроків немає. Місяць без проєкту не рахується й не погоджується:
+`POST {id}/periods/{periodKey}/run` і `…/approve` → `409 ECR-CALC-0409`
+(`err.ECR-CALC-0409.calcSubjectPeriodWithoutProject`). Схема відповіді не змінилась (новий лише опис поля `step`).
+
 Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
 `ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
 «рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
@@ -3648,6 +3655,20 @@ public interface IRegistryUseStore
 {
     public Task ReplaceMethodologyUsesAsync(
         int methodologyVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
+}
+```
+
+#### `IMethodologySourceReadStore`
+
+✎ no-hardcode PR3: ребра `DOCVALUE` версії методології в `cfg.FormulaDependency` (`SourceKind = 2`,
+`DependsOnKind = 6`): шаблон-джерело, таблиця (`SourceTableDefId`) або довідник R і поле F
+(`SourceRegistryDefId`/`SourceRegistryField`), вид — `SourceTableKind` (0 усі таблиці, 1 літерал,
+2 довідник). Публікація переписує ребра версії; зберігає `IUnitOfWork` публікації.
+
+```csharp
+public interface IMethodologySourceReadStore
+{
+    public Task<int> ReplaceAsync(int methodologyVersionId, IReadOnlyList<SourceTableRead> reads, CancellationToken ct);
 }
 ```
 
@@ -7970,11 +7991,18 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `StreamEnforcement`, налаштування переходу року; шаблони з тією самою версією та правилами; маршрути погодження з
     `ProjectId` попередника з кроками (маршрут області `PRJ_{id}…` отримує код області наступника, решта — `<код>_РРРР`);
     `sec.ResourceGrant` виду `Project` (надані й заборонені); `sec.RoleAssignment.ScopeJson` — наступник додається в
-    перелік проєктів, де був попередник; аркуші не змінюються, верхня межа періодів (якщо є) зсувається на рік — роль
-    діє в наступнику з тим самим обсягом (рішення людини 13.12); `calc.CalcSubjectProject` (зміщення
+    перелік проєктів, де був попередник; аркуші й межі періодів попередника не змінюються, а наступник дістає ВЛАСНІ
+    межі в `projectPeriods` — межі попередника, зсунуті на рік (рішення власника 14.12, варіант B; область без меж —
+    наступник без меж; область, де наступник уже є, не чіпається); `calc.CalcSubjectProject` (зміщення
     читання; прив'язка розрахункового потоку, що порушила б `StreamBindingRule`, пропускається — лічильник у `Message`;
     довідковий потік — без методології й правил рядка — правилу не підлягає й переноситься завжди);
     `calc.CalcSubjectSourceProject` на рік наступника (наявний запис не змінюється).
+  - ✎ Варіант B у контракті: `RoleScopeDto.projectPeriods` (необов'язкове; ключ — Id проєкту, значення — `{from,to}`)
+    у відповідях `GET /users/{id}/role-assignments`, `GET /security/group-assignments` і в тілах
+    `PUT /users/{id}/roles`, `POST /security/group-assignments`. Проєкт без запису бере `periods`. Запис проєкту, якого
+    немає в `projects`, відкидається; запис без жодної межі — `422 ECR-REQ-0422`. Рішення про доступ бере межі САМЕ
+    проєкту (`RoleAssignmentScope.PeriodsFor`). Видалення проєкту прибирає його з областей (`IProjectStore.RemoveFromRoleScopesAsync`,
+    подія `ProjectRemovedFromRoleScopes`); призначення з областю лише на нього видаляється.
   - Не переноситься: документи, дані, періоди, повторні відкриття, закріплений поточний період, часова шкала версій,
     журнал перейменувань колонок, фільтри прив'язок потоків.
   - Журнал: `aud.StructureChange` (`Project` / `Rollover`, причина — конверт `audit.reason.projectRolledOver`), рядок

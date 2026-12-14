@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { GrantableProject, GrantableSheet, RoleView, UserRoleAssignmentView, UserView } from '@/api/types';
 import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel';
 import { UserAccessEditor } from '@/features/security/UserAccessEditor';
-import { formatPeriod, parsePeriod, scopeToDto, scopeValid } from '@/features/security/roleScope';
+import { formatPeriod, parsePeriod, scopeFromDto, scopeToDto, scopeValid } from '@/features/security/roleScope';
 import { testTheme } from '@/test/render';
 
 /**
@@ -258,6 +258,47 @@ describe('GroupAssignmentsPanel: аркуші й періоди (D-214)', () => 
       principal: 'CORP\\South',
       confirmDangerous: false,
       scope: { projects: [6], sheets: ['F2'], periods: { from: null, to: 202612 } },
+    });
+  });
+});
+
+/**
+ * project-window, перехід року (варіант B): власні межі періодів проєкту (`projectPeriods`) форма показує лише для
+ * читання й повертає серверу без змін.
+ *
+ * ⚠ МУТАЦІЯ: `scopeToDto` без `projectPeriods` — червоніють обидва тести (збереження зняло б з наступника його межі).
+ */
+describe('перехід року: власні межі періодів проєкту', () => {
+  const stored = {
+    projects: [5, 6],
+    periods: { from: 202601, to: 202612 },
+    projectPeriods: { '6': { from: 202701, to: 202712 } },
+  };
+
+  it('у форму й назад — ті самі; знятий проєкт забирає свої межі', () => {
+    const entry = scopeFromDto(stored);
+
+    expect(scopeToDto(entry)).toEqual(stored);
+    expect(scopeToDto({ ...entry, projects: [5] })).toEqual({ projects: [5], periods: { from: 202601, to: 202612 } });
+    expect(scopeFromDto({ projects: [5] })).toEqual({ projects: [5], sheets: [], from: '', to: '' });
+  });
+
+  it('UserAccessEditor: показано лише для читання; правка іншого поля шле їх у PUT без змін', async () => {
+    stubFetch(['Operators'], [{ roleCode: 'Operators', validFrom: null, validTo: null, scope: stored }]);
+    renderWith(<UserAccessEditor user={user} roles={roles} onClose={() => {}} />);
+
+    const block = await screen.findByTestId('scope-project-periods');
+    expect(block.textContent).toContain('Flare south (P6): 2027-01 – 2027-12');
+    expect(block.querySelector('input')).toBeNull();
+
+    const to = await field('⟦security.scopePeriodTo⟧ · Operators');
+    fireEvent.change(to, { target: { value: '2026-11' } });
+    fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
+    await waitFor(() => expect(sent.some((s) => s.url.endsWith('/users/7/roles'))).toBe(true));
+
+    expect(sent.find((s) => s.url.endsWith('/users/7/roles'))?.body).toEqual({
+      roleCodes: ['Operators'],
+      scopes: { Operators: { ...stored, periods: { from: 202601, to: 202611 } } },
     });
   });
 });

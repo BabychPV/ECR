@@ -474,7 +474,7 @@ public sealed class CalcSubjectSourceYearsApiTests(SqlServerFixture sql)
             $"""
             UPDATE doc.Project
                SET PeriodStart = '{first:yyyy-MM-dd}', PeriodEnd = '{first.AddMonths(1).AddDays(-1):yyyy-MM-dd}', [Year] = NULL,
-                   WindowOffsetDays = 45, TimeZoneId = N'UTC', StreamEnforcement = {(byte)StreamEnforcement.Enforced}
+                   WindowOffsetDays = 45, TimeZoneId = N'UTC', StreamEnforcement = {(byte)StreamEnforcement.Enforced}, Status = {(byte)ProjectStatus.Active}
              WHERE Id = {s.ProjectId};
             UPDATE doc.Project SET [Year] = {year} WHERE Id = {other};
             INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({stream.Id}, {s.ProjectId}, 0, 0);

@@ -134,11 +134,8 @@ public sealed class RoleValidityCalendar
         ArgumentNullException.ThrowIfNull(scope);
 
         var projects = scope.ProjectIds.Where(p => assignment.IsEffectiveOn(TodayIn(p))).ToList();
-        return projects.Count == 0
-            ? null
-            : projects.Count == scope.ProjectIds.Count
-                ? scope
-                : RoleAssignmentScope.Create(projects, scope.SheetCodes, scope.PeriodFrom, scope.PeriodTo);
+        // ✎ Варіант B переходу року: власні межі періодів проєктів, що лишились, зберігаються (`RestrictedTo`).
+        return scope.RestrictedTo(projects);
     }
 
     /// <summary>Пояси, за якими читаються дати призначення: майданчика або різні пояси проєктів області.</summary>

@@ -223,6 +223,16 @@ Describe 'HSE400 methodology contract' {
         if ((New-Hse400RowBody -Row $in -Ordinal 1).isReadOnly) { throw 'ввід лише для читання' }
         if (-not (New-Hse400RowBody -Row $calc -Ordinal 2).isReadOnly) { throw 'F_ редагований' }
     }
+    It 'рядок несе назву для розрахунків і запасні імена з моделі (no-hardcode-templates)' {
+        $m = Read-Hse400Model
+        $fg = @($m.tables | Where-Object { $_.code -eq 'FG_Internal' })[0]
+        $d = New-Hse400RowBody -Row (@($fg.rows | Where-Object { $_.key -eq 'F_Density20' })[0]) -Ordinal 1
+        if ($d.exportName -cne 'Density20') { throw "exportName $($d.exportName)" }
+        $c6 = New-Hse400RowBody -Row (@($fg.rows | Where-Object { $_.key -eq 'F_C6_1_mass' })[0]) -Ordinal 2
+        if ($null -eq $c6.exportAliases -or -not $c6.exportAliases.ContainsKey('C6_C10_mass')) { throw 'exportAliases' }
+        $plain = New-Hse400RowBody -Row (@($fg.rows | Where-Object { $_.key -eq 'Methane' })[0]) -Ordinal 3
+        if ($plain.ContainsKey('exportName')) { throw 'Methane exportName' }
+    }
     It 'методологія Bespoke, версія порожня рівня Module, правило і прив''язка "{}"' {
         $m = Read-Hse400Model
         $mb = New-Hse400MethodologyBody $m

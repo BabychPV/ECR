@@ -169,8 +169,28 @@ public sealed class RowDef : Entity<int>
             ordered[name] = priority;
         }
 
-        ExportAliasesJson = System.Text.Json.JsonSerializer.Serialize(ordered);
+        var json = System.Text.Json.JsonSerializer.Serialize(ordered);
+
+        // ✎ L-огляд #1206: межа колонки cfg.RowDef.ExportAliasesJson (nvarchar(1000)) — помилка домену, а не обрізання чи збій SQL.
+        if (json.Length > MaxExportAliasesJsonLength)
+        {
+            throw new DomainException(
+                "ECR-TMPL-0422",
+                $"Запасні імена рядка {RowKeyValue} займають {json.Length} символів JSON — більше за {MaxExportAliasesJsonLength}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.exportAliasesTooLong",
+                    ["rowKey"] = RowKeyValue,
+                    ["length"] = json.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["max"] = MaxExportAliasesJsonLength.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
+
+        ExportAliasesJson = json;
     }
+
+    /// <summary>Найбільша довжина JSON запасних імен (<c>cfg.RowDef.ExportAliasesJson</c>).</summary>
+    public const int MaxExportAliasesJsonLength = 1000;
 
     private static IReadOnlyDictionary<string, int> ParseAliases(string? json)
     {

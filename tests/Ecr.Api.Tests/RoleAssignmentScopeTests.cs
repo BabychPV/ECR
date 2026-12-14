@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/RoleAssignmentScopeTests.cs
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -440,6 +441,113 @@ public sealed class RoleAssignmentScopeTests(SqlServerFixture sql)
         }
 
         Assert.Equal(DocumentStatus.Approved, await StatusAsync(scenario.B).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// project-window, перехід року (варіант B): форма доступів не губить ВЛАСНІ межі періодів проєкту
+    /// (<c>projectPeriods</c>), які поставив перехід року, — читає їх, повертає тими самими й зберігає без змін.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально): у <c>RoleAssignmentScopeRules.ValidateAsync</c> не передавати <c>own</c> у
+    /// <c>RoleAssignmentScope.Create</c> — червоний (збереження з екрана зняло з наступника його межі).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Збереження_з_форми_не_губить_власних_меж_періодів_проєкту()
+    {
+        var scenario = await ArrangeAsync(state: null).ConfigureAwait(true);
+        var (predecessor, successor) = (scenario.ProjectA, scenario.B.ProjectId);
+
+        using var app = new EcrApiFactory(sql);
+        var (admin, _) = await SignedInAsync(
+                app,
+                new RoleSpec(
+                    [(ResourceKind.Project, predecessor, GrantLevel.Manage), (ResourceKind.Project, successor, GrantLevel.Manage)],
+                    Scope: null,
+                    "Security.ManageUsers"))
+            .ConfigureAwait(true);
+        var (target, role) = await TargetAsync("Document.View").ConfigureAwait(true);
+
+        // Стан після переходу року: попередник зі спільними межами 2026, наступник — із власними 2027.
+        var stored = RoleAssignmentScope
+            .Create([predecessor], null, new PeriodKey(202601), new PeriodKey(202612))
+            .WithSuccessor(predecessor, successor)
+            .ToJson();
+        await using (var db = Context())
+        {
+            var assignment = new RoleAssignment(await RoleIdAsync(role).ConfigureAwait(true), target, principalSid: null);
+            assignment.SetScope(RoleAssignmentScope.TryParse(stored));
+            db.RoleAssignments.Add(assignment);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using (admin)
+        {
+            // Читання: форма бачить власні межі наступника.
+            var get = await admin.GetAsync(new Uri($"/api/v1/users/{target}/role-assignments", UriKind.Relative)).ConfigureAwait(true);
+            var getBody = await get.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(get.StatusCode == HttpStatusCode.OK, $"{(int)get.StatusCode}\n{getBody}\n{app.ErrorsText}");
+            var scope = JsonDocument.Parse(getBody).RootElement.EnumerateArray()
+                .Single(r => r.GetProperty("roleCode").GetString() == role).GetProperty("scope");
+            var own = scope.GetProperty("projectPeriods").GetProperty(successor.ToString(CultureInfo.InvariantCulture));
+            Assert.Equal((202701, 202712), (own.GetProperty("from").GetInt32(), own.GetProperty("to").GetInt32()));
+            Assert.Equal(202612, scope.GetProperty("periods").GetProperty("to").GetInt32());
+
+            // Збереження тим самим, що прийшло (так робить форма), — область дослівно та сама.
+            var echo = await PutRolesAsync(admin, target, new
+            {
+                roleCodes = new[] { role },
+                scopes = new Dictionary<string, JsonElement> { [role] = scope },
+            }).ConfigureAwait(true);
+            Assert.True(echo.StatusCode == HttpStatusCode.OK, $"{(int)echo.StatusCode}\n{await echo.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+            Assert.Equal(stored, await ScopeJsonAsync(target).ConfigureAwait(true));
+            Assert.Contains($"\"projectPeriods\":{{\"{successor}\":{{\"from\":202701,\"to\":202712}}}}", await LastRolesEventAsync(target).ConfigureAwait(true), StringComparison.Ordinal);
+
+            // Збереження без словника областей (стара форма) — область переноситься дослівно.
+            var plain = await PutRolesAsync(admin, target, new { roleCodes = new[] { role } }).ConfigureAwait(true);
+            Assert.True(plain.StatusCode == HttpStatusCode.OK, $"{(int)plain.StatusCode}");
+            Assert.Equal(stored, await ScopeJsonAsync(target).ConfigureAwait(true));
+
+            // Запис без жодної межі — відмова, область не змінилась.
+            var empty = await PutRolesAsync(admin, target, new
+            {
+                roleCodes = new[] { role },
+                scopes = new Dictionary<string, object>
+                {
+                    [role] = new
+                    {
+                        projects = new[] { predecessor, successor },
+                        projectPeriods = new Dictionary<string, object> { [successor.ToString(CultureInfo.InvariantCulture)] = new { } },
+                    },
+                },
+            }).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+            Assert.Equal(stored, await ScopeJsonAsync(target).ConfigureAwait(true));
+
+            // Адміністратор прибрав наступника з області: його власні межі відкидаються разом із ним.
+            var removed = await PutRolesAsync(admin, target, new
+            {
+                roleCodes = new[] { role },
+                scopes = new Dictionary<string, object>
+                {
+                    [role] = new
+                    {
+                        projects = new[] { predecessor },
+                        periods = new { from = 202601, to = 202612 },
+                        projectPeriods = new Dictionary<string, object>
+                        {
+                            [successor.ToString(CultureInfo.InvariantCulture)] = new { from = 202701, to = 202712 },
+                        },
+                    },
+                },
+            }).ConfigureAwait(true);
+            Assert.True(removed.StatusCode == HttpStatusCode.OK, $"{(int)removed.StatusCode}\n{await removed.Content.ReadAsStringAsync().ConfigureAwait(true)}");
+            Assert.Equal(
+                $"{{\"projects\":[{predecessor}],\"periods\":{{\"from\":202601,\"to\":202612}}}}",
+                await ScopeJsonAsync(target).ConfigureAwait(true));
+        }
     }
 
     /// <summary>Специфікація ролі тестового користувача.</summary>

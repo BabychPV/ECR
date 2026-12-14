@@ -104,6 +104,16 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         Assert.Equal(
             TemplateVersionStatus.Published,
             await db.MethodologyVersions.Where(v => v.Id == created.VersionId).Select(v => v.Status).SingleAsync().ConfigureAwait(true));
+
+        // ✎ no-hardcode PR3: публікація пише ребро DOCVALUE версії з таблицею джерела (мутація: без виклику сховища ребер у
+        // PublishMethodologyHandler — червоне).
+        var edge = await db.FormulaDependencies.AsNoTracking()
+            .SingleAsync(d => d.SourceKind == FormulaDependency.MethodologyVersionSource && d.MethodologyVersionId == created.VersionId)
+            .ConfigureAwait(true);
+        Assert.Equal(world.Source.Document.TemplateId, edge.SourceTemplateId);
+        Assert.Equal(
+            "FG_Internal",
+            await db.TableDefs.Where(t => t.Id == edge.SourceTableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(true));
     }
 
     /// <summary>
@@ -271,7 +281,10 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));
-        db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
+        // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
+        var density = new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item);
+        density.SetExportName("Density20");
+        db.RowDefs.Add(density);
         await db.SaveChangesAsync().ConfigureAwait(false);
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
         version.Publish(1, Now);

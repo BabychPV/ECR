@@ -63,6 +63,13 @@ function projectOptions(
   return [...known, ...missing];
 }
 
+/** Назва проєкту для підпису; невідомий довіднику — під своїм номером. */
+function projectName(projects: readonly GrantableProject[], id: number): string {
+  const known = projects.find((p) => p.id === id);
+
+  return known === undefined ? `#${String(id)}` : projectLabel(known);
+}
+
 /**
  * ✎ ux-tester-b48-meds AC-6: роль адміністратора всього (`Document.AdministerAll`) областю не звужується (сервер: 422
  * `ECR-REQ-0422`), тож поле області для неї - підказка, а не поле, яке виглядає редагованим.
@@ -94,6 +101,29 @@ export interface ScopeEntry {
   readonly sheets: readonly string[];
   readonly from: string;
   readonly to: string;
+  /**
+   * ✎ project-window (перехід року, варіант B): ВЛАСНІ межі періодів окремих проєктів (ключ — Id проєкту). Їх ставить
+   * перехід року (наступник дістає межі попередника, зсунуті на рік); форма їх показує й повертає серверу БЕЗ змін —
+   * інакше збереження мовчки зняло б з наступника його межі. Проєкт без запису бере спільні `from`/`to`.
+   */
+  readonly projectPeriods?: ProjectPeriods | undefined;
+}
+
+/** Власні межі періодів проєктів області: Id проєкту → ключі періодів (`202701`). */
+export type ProjectPeriods = Readonly<Record<string, { readonly from?: number | null; readonly to?: number | null }>>;
+
+/** Власні межі лише тих проєктів, що лишились в області; `undefined` — жодних. */
+function keptProjectPeriods(
+  own: ProjectPeriods | null | undefined,
+  projectIds: readonly number[],
+): ProjectPeriods | undefined {
+  if (own === null || own === undefined) return undefined;
+
+  const kept = Object.entries(own).filter(([id]) => projectIds.includes(Number(id)));
+
+  return kept.length === 0
+    ? undefined
+    : Object.fromEntries(kept.map(([id, b]) => [id, { from: b.from ?? null, to: b.to ?? null }]));
 }
 
 export const EmptyScope: ScopeEntry = { projects: [], sheets: [], from: '', to: '' };
@@ -142,11 +172,14 @@ export function scopeValid(entry: ScopeEntry): boolean {
 export function scopeFromDto(dto: RoleScopeDto | null | undefined): ScopeEntry {
   if (dto === null || dto === undefined) return EmptyScope;
 
+  const own = keptProjectPeriods(dto.projectPeriods, dto.projects);
+
   return {
     projects: dto.projects,
     sheets: dto.sheets ?? [],
     from: formatPeriod(dto.periods?.from),
     to: formatPeriod(dto.periods?.to),
+    ...(own !== undefined && { projectPeriods: own }),
   };
 }
 
@@ -162,11 +195,14 @@ export function scopeToDto(entry: ScopeEntry): RoleScopeDto | null {
 
   const from = parsePeriod(entry.from) ?? null;
   const to = parsePeriod(entry.to) ?? null;
+  // ⛔ Варіант B: власні межі проєктів, що лишились в області, — назад серверу дослівно; межі знятого проєкту не шлемо.
+  const own = keptProjectPeriods(entry.projectPeriods, entry.projects);
 
   return {
     projects: [...entry.projects].sort((a, b) => a - b),
     ...(entry.sheets.length > 0 && { sheets: [...entry.sheets].sort() }),
     ...((from !== null || to !== null) && { periods: { from, to } }),
+    ...(own !== undefined && { projectPeriods: own }),
   };
 }
 
@@ -247,6 +283,7 @@ export function ScopeFields({
   const from = parsePeriod(value.from);
   const to = parsePeriod(value.to);
   const reversed = typeof from === 'number' && typeof to === 'number' && from > to;
+  const ownPeriods = Object.entries(keptProjectPeriods(value.projectPeriods, value.projects) ?? {});
 
   return (
     <div className="ecr-scope-fields" data-testid="scope-fields">
@@ -308,6 +345,19 @@ export function ScopeFields({
           }
         />
       </div>
+      {ownPeriods.length > 0 && (
+        // ✎ Варіант B переходу року: власні межі проєктів — лише для читання; зберігаються разом з областю без змін.
+        <div data-testid="scope-project-periods">
+          <Text size="xs" c="dimmed">
+            {t('security.scopeProjectPeriods')}
+          </Text>
+          {ownPeriods.map(([id, bounds]) => (
+            <Text size="xs" key={id} data-scope-project-period={id}>
+              {projectName(projects, Number(id))}: {formatPeriod(bounds.from) || '…'} – {formatPeriod(bounds.to) || '…'}
+            </Text>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

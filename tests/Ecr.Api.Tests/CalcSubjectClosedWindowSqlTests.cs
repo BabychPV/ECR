@@ -100,10 +100,12 @@ public sealed class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
         Assert.Equal(CalcSubjectWindowGuard.RunKey, button.Details!["messageKey"]);
         Assert.Empty(jobs.ReceivedCalls());
 
-        // Місяць без проєкту-власника цим правилом не зупиняється (рахується, як доти).
+        // Місяць без проєкту-власника цим правилом не зупиняється: його зупиняє правило етапу 4d (не рахується взагалі),
+        // і відмова — саме 4d, а не закритого вікна.
         f.Documents.Set(4, 5m);
-        await RunAsync(f, 209704, Closed);
-        Assert.Equal(["EF1|50"], await CurrentShapeAsync(f, 209704));
+        var withoutOwner = await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, 209704, Closed));
+        Assert.Equal(RunCalcSubjectHandler.PeriodWithoutProjectKey, withoutOwner.Details!["messageKey"]);
+        Assert.Equal(0, await RunsAsync(f, 209704));
 
         // Адміністратор продовжив вікно — той самий місяць у той самий момент рахується, кнопка ставить задачу.
         await ExtendWindowAsync(f);
@@ -338,7 +340,7 @@ public sealed class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
             $"""
             UPDATE doc.Project
                SET PeriodStart = '2097-01-01', PeriodEnd = '2097-02-28', [Year] = NULL, WindowOffsetDays = 5, TimeZoneId = N'UTC',
-                   StreamEnforcement = {level}
+                   StreamEnforcement = {level}, Status = {(byte)ProjectStatus.Active}
              WHERE Id = {document.ProjectId}
             """));
         Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET [Year] = 2097 WHERE Id = {other.ProjectId}"));

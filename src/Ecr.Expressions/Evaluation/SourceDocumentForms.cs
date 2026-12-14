@@ -136,7 +136,7 @@ public static class SourceDocumentForms
         => expression is not null && expression.Contains(Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Усі виклики <c>DOCVALUE</c> у дереві; обхід явним стеком (лівий гребінь довгого ланцюга, L7-01).</summary>
-    private static IEnumerable<FunctionNode> Calls(AstNode root)
+    internal static IEnumerable<FunctionNode> Calls(AstNode root)
     {
         var pending = new Stack<AstNode>();
         pending.Push(root);

@@ -1079,6 +1079,44 @@ public sealed class CalcSubjectStore(
         => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { [AttemptStampProperty] = stamp, [AttemptVersionMarkProperty] = versionMark });
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ project-window (етап 4d, §7.5): те саме правило, що в синку (<see cref="Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject"/>),
+    /// на прив'язках суб'єкта; дати, правила й стан — з проєктів (живі). Без прив'язок під новими правилами — нічого.
+    /// </remarks>
+    public async Task<IReadOnlySet<int>> PeriodsWithoutProjectAsync(int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var result = new HashSet<int>();
+        if (periodKeys.Count == 0)
+        {
+            return result;
+        }
+
+        var rows = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.CalcSubjectId == subjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.ProjectId, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement, p.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (!rows.Any(r => r.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced))
+        {
+            return result;
+        }
+
+        List<CalcSubjectProjectLink> links =
+        [
+            .. rows.Select(r => new CalcSubjectProjectLink(r.ProjectId, r.Code, r.PeriodStart, r.PeriodEnd, r.TimeZoneId, 0, 0, 0, [])
+            {
+                Enforced = r.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced,
+                Draft = r.Status == Domain.Enums.ProjectStatus.Draft,
+            }),
+        ];
+        result.UnionWith(periodKeys.Where(k => Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject(k, links)));
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(
         int periodKey, int? subjectId, int maxRows, CancellationToken ct)
     {

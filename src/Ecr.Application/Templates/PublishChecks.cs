@@ -227,9 +227,8 @@ public static class PublishChecks
                     snapshot,
                     new DependencyContext(table.Id, RowKeyOf(table, formula), formula.ColumnDefId));
 
-                foreach (var dependency in extraction.Dependencies)
-                {
-                    result.Add(FormulaDependency.ForFormula(
+                var edges = extraction.Dependencies
+                    .Select(dependency => FormulaDependency.ForFormula(
                         formula.Id,
                         dependency.DependsOnKind,
                         dependency.TableDefId,
@@ -237,8 +236,21 @@ public static class PublishChecks
                         dependency.ColumnDefId,
                         dependency.FilterJson,
                         dependency.PeriodOffset,
-                        dependency.SortOrder));
+                        dependency.SortOrder))
+                    .ToList();
+
+                // ✎ no-hardcode PR3: таблиця / довідник R читання DOCVALUE — на ребрі шаблону-джерела (id ставить збереження).
+                if (edges.Exists(e => e.DependsOnKind == FormulaDependency.SourceDocumentKind))
+                {
+                    var formulaId = formula.Id;
+                    SourceTableReads.Attach(
+                        edges,
+                        SourceTableReads.Of(parsed.Expression.Root),
+                        (template, sortOrder) => FormulaDependency.ForFormula(
+                            formulaId, FormulaDependency.SourceDocumentKind, null, template, null, null, null, sortOrder));
                 }
+
+                result.AddRange(edges);
             }
         }
 

@@ -241,6 +241,18 @@ public sealed class ProjectSuccessorFactory(
                         projectId = successor.Id,
                         grants = copied.Grants,
                         roleScopes = copied.RoleScopes,
+
+                        // ✎ Варіант B: чиї саме області дістали наступника і з якими ВЛАСНИМИ межами періодів
+                        // (межі попередника не змінюються). Без меж — `periodFrom`/`periodTo` порожні.
+                        roleScopeChanges = copied.RoleScopeChanges.Select(c => new
+                        {
+                            assignmentId = c.AssignmentId,
+                            roleId = c.RoleId,
+                            userId = c.UserId,
+                            principalSid = c.PrincipalSid,
+                            periodFrom = c.PeriodFrom,
+                            periodTo = c.PeriodTo,
+                        }),
                     }),
                     actor.AuditUserId, actor.CorrelationId),
                 ct).ConfigureAwait(false);

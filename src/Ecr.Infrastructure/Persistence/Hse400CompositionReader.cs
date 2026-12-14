@@ -132,7 +132,7 @@ public sealed class Hse400CompositionReader(
 
         var rowDefs = await db.RowDefs.AsNoTracking()
             .Where(r => chosenTableIds.Contains(r.TableDefId) && !r.IsDeleted)
-            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal })
+            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson })
             .ToListAsync(ct).ConfigureAwait(false);
         var ordinals = rowDefs
             .GroupBy(r => r.TableDefId)
@@ -203,7 +203,7 @@ public sealed class Hse400CompositionReader(
                 rowStamp ?? [],
                 rowSum,
                 streamByTable,
-                rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal)),
+                rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal, ExportOf(r.ExportName, r.ExportAliasesJson))),
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
                 approved?.Select(a => (a.DocumentId, a.TableDefId, a.Year, a.Month)) ?? []);
@@ -339,23 +339,34 @@ public sealed class Hse400CompositionReader(
             .ToHashSet();
         var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
 
+        // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
+        // для будь-якого шаблону-джерела; склад рядків — версії шаблону документа цього року.
+        var exportRows = rowDefs
+            .GroupBy(r => r.TableDefId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<SourceExportRow>)g.OrderBy(r => r.Ordinal)
+                    .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
+                    .ToList());
         var rows = new List<Hse400CompositionRow>();
-        foreach (var year in documentByYear.Keys.Order())
+        foreach (var group in found
+                     .GroupBy(f => (f.Year, f.TableDefId, f.Cell.Month))
+                     .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.TableDefId).ThenBy(g => g.Key.Month))
         {
-            // Склад рядків — версії шаблону документа цього року: «показник існує» рахується за нею.
-            var raw = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var instance in chosen.Where(i => i.PeriodKeyValue / 100 == year))
+            if (group.Key.Month is < 1 or > 12 || !exportRows.TryGetValue(group.Key.TableDefId, out var exportTable))
             {
-                raw[streamByTable[instance.TableDefId]] = Hse400CompositionMapping.RawIndicators(
-                    streamByTable[instance.TableDefId],
-                    rowDefs.Where(r => r.TableDefId == instance.TableDefId).OrderBy(r => r.Ordinal).Select(r => r.RowKeyValue));
+                continue;
             }
 
-            rows.AddRange(Hse400CompositionMapping.ToCompositionRows(
-                found.Where(f => f.Year == year)
-                    .OrderBy(f => f.TableDefId).ThenBy(f => f.Ordinal).ThenBy(f => f.Cell.Month)
-                    .Select(f => f.Cell),
-                raw));
+            var values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in group.OrderBy(f => f.Ordinal))
+            {
+                values.TryAdd(f.Cell.RowKey, f.Cell.Value);
+            }
+
+            var stream = streamByTable[group.Key.TableDefId];
+            rows.AddRange(SourceExportNames.Resolve(exportTable, values)
+                .Select(x => new Hse400CompositionRow(group.Key.Year, group.Key.Month, stream, x.Key, x.Value)));
         }
 
         IReadOnlyCollection<int> years = [.. documentByYear.Keys];
@@ -366,6 +377,9 @@ public sealed class Hse400CompositionReader(
 
         return new Hse400Composition(rows, years, emptyMonths);
     }
+
+    /// <summary>Назва для розрахунків і запасні імена рядка — у відбиток кешу (зміна назви дає новий склад).</summary>
+    private static string ExportOf(string? exportName, string? aliasesJson) => $"{exportName ?? "<key>"}|{aliasesJson}";
 
     /// <summary>Показник місяця таблиці — ключ, за яким <see cref="OwnerFirst"/> обирає одне значення.</summary>
     private static (int Year, int TableDefId, string RowKey, int Month) InputKeyOf(
