@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// яке P1 уміє читати (<see cref="ListSourceTemplatesAsync"/>).
 /// </para>
 /// <para>
-/// Значення — у канонічних іменах показників складу (<see cref="Hse400CompositionMapping.ToCompositionRows"/>), тобто
+/// Значення — у канонічних іменах показників складу (назви для розрахунків з даних шаблону, <see cref="SourceExportNames"/>), тобто
 /// <c>DOCVALUE('HSE400', 'FG_Internal', 'Density20')</c> бере те саме число, що й
 /// <c>REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', рік, місяць, 'FG_Internal', 'Density20'), 'VALUE')</c>.
 /// </para>
@@ -208,10 +208,14 @@ public sealed class Hse400DocumentReader(
         var tableIds = tables.Select(t => t.Id).ToList();
         var rowKeys = (await db.RowDefs.AsNoTracking()
                 .Where(r => tableIds.Contains(r.TableDefId) && !r.IsDeleted)
-                .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal })
+                .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson })
                 .ToListAsync(ct).ConfigureAwait(false))
             .GroupBy(r => r.TableDefId)
-            .ToDictionary(g => g.Key, g => g.OrderBy(r => r.Ordinal).Select(r => r.RowKeyValue).ToList());
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(r => r.Ordinal)
+                    .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
+                    .ToList());
 
         var shapes = new List<SourceTemplateShape>();
         foreach (var template in templates.OrderBy(t => t.Code, StringComparer.Ordinal))
@@ -231,7 +235,7 @@ public sealed class Hse400DocumentReader(
                     continue;
                 }
 
-                own.Add(new SourceTableShape(stream, Indicators(stream, rowKeys.GetValueOrDefault(table.Id) ?? [])));
+                own.Add(new SourceTableShape(stream, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? [])));
             }
 
             // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише
@@ -247,17 +251,9 @@ public sealed class Hse400DocumentReader(
     }
 
     /// <summary>
-    /// Показники, які дає таблиця: те саме відображення, що в читанні документа (усі рядки «заповнені» одиницею), — тож
-    /// перелік у редакторі збігається з тим, що <c>DOCVALUE</c> справді знаходить.
+    /// Показники, які дає таблиця: той самий розв'язувач, що в читанні документа (усі рядки «заповнені»), — тож перелік у
+    /// редакторі збігається з тим, що <c>DOCVALUE</c> справді знаходить. ✎ no-hardcode-templates PR2: імена — з даних рядків.
     /// </summary>
-    private static List<string> Indicators(string stream, IReadOnlyList<string> keys)
-        => [.. Hse400CompositionMapping
-            .ToCompositionRows(
-                keys.Select(k => new Hse400DocumentCell(2000, 1, stream, k, 1m)),
-                new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    [stream] = Hse400CompositionMapping.RawIndicators(stream, keys),
-                })
-            .Select(r => r.Indicator)
-            .Distinct(StringComparer.OrdinalIgnoreCase)];
+    private static List<string> Indicators(IReadOnlyList<SourceExportRow> rows)
+        => [.. SourceExportNames.Resolve(rows, rows.ToDictionary(r => r.RowKey, _ => 1m, StringComparer.OrdinalIgnoreCase)).Keys];
 }

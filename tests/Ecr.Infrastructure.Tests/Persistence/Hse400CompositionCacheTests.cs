@@ -259,6 +259,35 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         Assert.Contains(after.Rows, r => r.Value == 0.4m && r.Stream == "FG_Makat");
     }
 
+    /// <summary>
+    /// ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка шаблону (дані), а не правило в коді; її
+    /// зміна дає новий склад (відбиток кешу), а запасне ім'я з'являється лише коли власного рядка з таким ім'ям немає.
+    /// </summary>
+    /// <remarks>Мутації: ExportName поза відбитком — «після» лишається зі старим ім'ям (червоне); читач на RowKey — червоне.</remarks>
+    [Fact]
+    public async Task Назва_для_розрахунків_рядка_дає_ім_я_показника_і_змінює_відбиток()
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.4m);
+        var cache = new Hse400CompositionCache();
+
+        var before = await ReadAsync(s, cache, counter: null);
+        Assert.Contains(before.Rows, r => r.Value == 0.4m && r.Indicator == RowKeyValue);
+
+        await ExecAsync($"UPDATE cfg.RowDef SET ExportName = N'Density20', ExportAliasesJson = N'{{\"C6_C10_mass\":1}}' " +
+            $"WHERE TableDefId = {s.TableDefId} AND RowKey = N'{RowKeyValue}'");
+
+        var after = await ReadAsync(s, cache, counter: null);
+        Assert.Equal(2, cache.Misses);
+        Assert.Contains(after.Rows, r => r.Value == 0.4m && r.Indicator == "Density20");
+        Assert.Contains(after.Rows, r => r.Value == 0.4m && r.Indicator == "C6_C10_mass");
+        Assert.DoesNotContain(after.Rows, r => r.Indicator == RowKeyValue);
+
+        await ExecAsync($"UPDATE cfg.RowDef SET ExportName = N'' WHERE TableDefId = {s.TableDefId} AND RowKey = N'{RowKeyValue}'");
+        var hidden = await ReadAsync(s, cache, counter: null);
+        Assert.DoesNotContain(hidden.Rows, r => r.Indicator is "Density20" or RowKeyValue);
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record Scene(

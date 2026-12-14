@@ -45,7 +45,7 @@ public sealed class FlertCompositionTests
     /// FG-рядок відхилявся hse400_composition_missing. Кожне DOCVALUE згенерованих скриптів — ім'я, яке справжнє відображення дає
     /// для рядка <c>F_&lt;X&gt;</c> шаблону.
     /// </summary>
-    /// <remarks>Мутація: генератор без hse400_indicator (ключ F_…) — червоне.</remarks>
+    /// <remarks>Мутація: генератор без hse400_indicator (ключ F_…) — червоне. ✎ no-hardcode-templates PR2: імена — з даних шаблону live.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Acceptance", "B2")]
@@ -59,27 +59,18 @@ public sealed class FlertCompositionTests
             .Distinct()
             .ToList();
         Assert.NotEmpty(references);
+        // ✎ no-hardcode-templates PR2: імена показників тепер — дані шаблону (назви для розрахунків рядків live після NH01),
+        // справжній розв'язувач читача дає їх для таблиці з усіма рядками заповненими.
+        var template = Hse400LiveTemplateRows.Load();
         var wrong = new List<string>();
         foreach (var table in references.GroupBy(r => r.Table, StringComparer.Ordinal))
         {
-            // Рядки шаблону F_<X> таблиці (у FG_Makat густина — F_Density_20; HMB має ще F_EMercaptanV2_mass — з нього читач
-            // дає EMercaptan_mass, як стара система) → показники, які дає справжній читач HSE400.
-            var keys = table.Select(r => table.Key == "FG_Makat" && r.Row == "Density20" ? "F_Density_20" : "F_" + r.Row).ToList();
-            if (table.Key.Contains("HMB", StringComparison.Ordinal))
-            {
-                keys.Add("F_EMercaptanV2_mass");
-            }
-
-            var given = Ecr.Application.Registries.Hse400CompositionMapping.ToCompositionRows(
-                    keys.Select(k => new Ecr.Application.Registries.Hse400DocumentCell(2026, 3, table.Key, k, 1m)),
-                    new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        [table.Key] = Ecr.Application.Registries.Hse400CompositionMapping.RawIndicators(table.Key, keys),
-                    })
-                .Select(r => r.Indicator)
-                .ToHashSet(StringComparer.Ordinal);
+            var rows = template[table.Key];
+            var given = Ecr.Application.Registries.SourceExportNames
+                .Resolve(rows, rows.ToDictionary(r => r.RowKey, _ => 1m, StringComparer.OrdinalIgnoreCase))
+                .Keys.ToHashSet(StringComparer.Ordinal);
             wrong.AddRange(table.Where(r => !given.Contains(r.Row))
-                .Select(r => $"DOCVALUE(\"HSE400\", \"{table.Key}\", \"{r.Row}\"): reader gives [{string.Join(", ", given)}]"));
+                .Select(r => $"DOCVALUE(\"HSE400\", \"{table.Key}\", \"{r.Row}\"): template gives no such name"));
         }
 
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));

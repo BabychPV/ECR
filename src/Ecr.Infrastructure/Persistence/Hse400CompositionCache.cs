@@ -91,7 +91,7 @@ public sealed class Hse400CompositionCache
         byte[] rowStamp,
         decimal rowSum,
         IReadOnlyDictionary<int, string> tableCodes,
-        IEnumerable<(int TableDefId, string RowKey, int Ordinal)> rowDefs,
+        IEnumerable<(int TableDefId, string RowKey, int Ordinal, string Export)> rowDefs,
         IEnumerable<(int Id, int TableDefId, string Code, int Month)> monthColumns,
         IEnumerable<(long DocumentId, int PeriodKey, long RunId)> currentRuns,
         IEnumerable<(long DocumentId, int TableDefId, int Year, int Month)> approvedMonths)
@@ -102,7 +102,7 @@ public sealed class Hse400CompositionCache
         text.Append("[r]").Append(CultureInfo.InvariantCulture, $"{rowCount},{rowSum},").Append(Convert.ToHexString(rowStamp)).Append((char)10);
         Section(text, "t", tableCodes.OrderBy(x => x.Key), x => F($"{x.Key},{x.Value}"));
         Section(text, "d", rowDefs.OrderBy(x => x.TableDefId).ThenBy(x => x.RowKey, StringComparer.Ordinal).ThenBy(x => x.Ordinal),
-            x => F($"{x.TableDefId},{x.RowKey},{x.Ordinal}"));
+            x => F($"{x.TableDefId},{x.RowKey},{x.Ordinal},{x.Export}"));
         Section(text, "c", monthColumns.OrderBy(x => x.Id), x => F($"{x.Id},{x.TableDefId},{x.Code},{x.Month}"));
         Section(text, "u", currentRuns.OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.RunId),
             x => F($"{x.DocumentId},{x.PeriodKey},{x.RunId}"));
