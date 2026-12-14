@@ -438,6 +438,55 @@ describe('PI wizard — AC-0 людини', () => {
     expect(document.querySelector('[data-wizard-entity-exists]')?.textContent).toContain('piWizard.entityExistsHint');
   });
 
+  // fx-live-1214-texts AC-3: покинутий майстер лишає сутність без розкладу, мапінгів і прив'язки — наступний запуск її
+  // усиновлює (409 → та сама сутність), а не впирається в «already collected». Сутність у користуванні — як і досі банер.
+  describe('409 sourceEntityDuplicate: усиновлення покинутої сутності', () => {
+    function duplicateWith(options: { registryDefId?: number | null; schedules?: unknown; mappedFields?: unknown[] }): void {
+      stub();
+      override((path, method) => {
+        if (path === '/api/v1/sources' && method === 'POST') {
+          return json({ status: 409, errorCode: 'ECR-INT-0409', messageKey: 'err.ECR-INT-0409.sourceEntityDuplicate' }, 409);
+        }
+        if (path === '/api/v1/collection-schedules' && method === 'GET') return json(options.schedules ?? []);
+        if (path === '/api/v1/sources/41/mapping/preview') return json({ fields: options.mappedFields ?? [] });
+        return null;
+      });
+      const existing = [
+        { id: 41, code: 'FlareEventFull_Manual_V', dataSourceId: 3, dataSourceCode: 'Flert_real', registryDefId: options.registryDefId ?? null },
+      ] as unknown as SourceEntityStatus[];
+      renderWithQuery(
+        <MemoryRouter>
+          <PiSourceWizard dataSourceId={3} dataSourceCode="Flert_real" existing={existing} presetStream={9} onClose={() => undefined} />
+        </MemoryRouter>,
+      );
+    }
+
+    it("без розкладу, мапінгів і прив'язки — сутність усиновлено: банера немає, далі працюємо з нею", async () => {
+      duplicateWith({});
+      await toSchedule(async () => {
+        await found('[data-wizard-destination="Calc"]');
+      });
+      fireEvent.click(next());
+
+      await waitFor(() => expect(calls.some((call) => call.path.startsWith('/api/v1/sources/41/'))).toBe(true));
+      expect(document.querySelector('[data-wizard-entity-exists]')).toBeNull();
+    });
+
+    it.each([
+      ['є розклад', { schedules: [{ id: 1, sourceEntityId: 41 }] }],
+      ['є мапінг', { mappedFields: [{ fieldMapId: 5 }] }],
+      ["є прив'язка довідника", { registryDefId: 5 }],
+    ])('%s — сутність у користуванні, лишається банер', async (_name, options) => {
+      duplicateWith(options);
+      await toSchedule(async () => {
+        await found('[data-wizard-destination="Calc"]');
+      });
+      fireEvent.click(next());
+
+      await found('[data-wizard-entity-exists]');
+    });
+  });
+
   it('закриття після заведеної сутності: питає й каже, що сутність лишається', async () => {
     stub();
     const onClose = vi.fn();

@@ -98,3 +98,22 @@ describe('Довідка — мова з адреси', { timeout: 120_000 }, ()
     });
   }
 });
+
+describe('Довідка — група адміністратора мовою довідки', { timeout: 120_000 }, () => {
+  // fx-live-b70-meds AC-4: /help/ru/index при інтерфейсі en лишав «FOR ADMINISTRATORS» англійською.
+  for (const [lang, group] of [
+    ['ru', 'Для администраторов'],
+    ['kz', 'Әкімшілерге'],
+  ] as const) {
+    it(`/help/${lang}/index — група адміна «${group}»`, async () => {
+      me.permissions = ['Document.View', 'Security.ManageRoles'];
+      const { container } = render(
+        <RouteShell colorScheme="light" path={routes.help.path} entry={`/help/${lang}/index`}>
+          <HelpPage />
+        </RouteShell>,
+      );
+      await screen.findByRole('group', { name: group });
+      expect(container.querySelector('.ecr-help-toc-group-title')?.textContent).toBe(group);
+    });
+  }
+});
