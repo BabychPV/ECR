@@ -20,6 +20,24 @@ public sealed class FormulaDependency : Entity<long>
     /// </summary>
     public const byte SourceDocumentKind = 6;
 
+    /// <summary>
+    /// ✎ no-hardcode PR3: джерело ребра — версія методології (<see cref="MethodologyVersionId"/>); лише ребро
+    /// <see cref="SourceDocumentKind"/> (CHECK <c>CK_FDep_Source</c>).
+    /// </summary>
+    public const byte MethodologyVersionSource = 2;
+
+    /// <summary>✎ no-hardcode PR3: таблицю джерела не розібрано — читаються всі таблиці шаблону-джерела.</summary>
+    public const byte SourceTableAny = 0;
+
+    /// <summary>✎ no-hardcode PR3: таблиця — літерал (<see cref="SourceTableDefId"/>).</summary>
+    public const byte SourceTableLiteral = 1;
+
+    /// <summary>
+    /// ✎ no-hardcode PR3: таблиця — значення поля <see cref="SourceRegistryField"/> запису довідника
+    /// <see cref="SourceRegistryDefId"/> (<c>REGFIELD(REGFIND('R', …), 'F')</c>).
+    /// </summary>
+    public const byte SourceTableRegistry = 2;
+
     private FormulaDependency() { }
 
     private FormulaDependency(byte sourceKind, byte dependsOnKind, int sortOrder)
@@ -86,11 +104,55 @@ public sealed class FormulaDependency : Entity<long>
             ColumnDefId = columnDefId,
         };
 
-    /// <summary>0 — формула, 1 — прив'язка розрахунку.</summary>
+    /// <summary>
+    /// ✎ no-hardcode PR3: ребро <c>DOCVALUE</c> версії методології (скрипт чи формули) — шаблон-джерело кодом
+    /// (<see cref="RowKey"/>), id ставить збереження.
+    /// </summary>
+    /// <param name="methodologyVersionId">Версія методології.</param>
+    /// <param name="templateCode">Код шаблону-джерела, як його написано у виразі.</param>
+    /// <param name="sortOrder">Позиція серед ребер версії.</param>
+    public static FormulaDependency ForMethodology(int methodologyVersionId, string templateCode, int sortOrder)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(methodologyVersionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(templateCode);
+
+        return new(MethodologyVersionSource, SourceDocumentKind, sortOrder)
+        {
+            MethodologyVersionId = methodologyVersionId,
+            RowKey = templateCode,
+        };
+    }
+
+    /// <summary>0 — формула, 1 — прив'язка розрахунку, 2 — версія методології (лише <c>DOCVALUE</c>).</summary>
     public byte SourceKind { get; private set; }
 
     public int? FormulaDefId { get; private init; }
     public int? BindingId { get; private init; }
+
+    /// <summary>✎ no-hardcode PR3: версія методології ребра <see cref="MethodologyVersionSource"/>.</summary>
+    public int? MethodologyVersionId { get; private init; }
+
+    /// <summary>
+    /// ✎ no-hardcode PR3: як ребро <c>DOCVALUE</c> називає таблицю джерела — <see cref="SourceTableAny"/>,
+    /// <see cref="SourceTableLiteral"/>, <see cref="SourceTableRegistry"/>; <c>null</c> — ребро записане до PR3 (його
+    /// доповнює дозапис на старті) або іншого виду.
+    /// </summary>
+    public byte? SourceTableKind { get; private set; }
+
+    /// <summary>✎ no-hardcode PR3: таблиця джерела (поточна опублікована версія шаблону-джерела на момент запису).</summary>
+    public int? SourceTableDefId { get; private set; }
+
+    /// <summary>✎ no-hardcode PR3: довідник R, поле якого дає код таблиці джерела.</summary>
+    public int? SourceRegistryDefId { get; private set; }
+
+    /// <summary>✎ no-hardcode PR3: поле F довідника R, значення якого — код таблиці джерела.</summary>
+    public string? SourceRegistryField { get; private set; }
+
+    /// <summary>Код таблиці з виразу до прив'язки (<see cref="BindSourceRead"/>); у базі не зберігається.</summary>
+    public string? SourceTableCode { get; private set; }
+
+    /// <summary>Код довідника з виразу до прив'язки (<see cref="BindSourceRead"/>); у базі не зберігається.</summary>
+    public string? SourceRegistryCode { get; private set; }
 
     /// <summary>0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (WW-03: k у <c>PeriodOffset</c>), 6 SourceDocument (DOCVALUE).</summary>
     public byte DependsOnKind { get; private set; }
@@ -128,5 +190,50 @@ public sealed class FormulaDependency : Entity<long>
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(templateId);
         SourceTemplateId = templateId;
+    }
+
+    /// <summary>✎ no-hardcode PR3: що читає <c>DOCVALUE</c> — таблицю-літерал, поле довідника чи невідомо (кодами з виразу).</summary>
+    /// <param name="kind"><see cref="SourceTableAny"/>, <see cref="SourceTableLiteral"/> чи <see cref="SourceTableRegistry"/>.</param>
+    /// <param name="tableCode">Код таблиці (для літерала).</param>
+    /// <param name="registryCode">Код довідника R (для довідника).</param>
+    /// <param name="registryField">Поле F довідника (для довідника).</param>
+    /// <exception cref="InvalidOperationException">Ребро іншого виду.</exception>
+    public void DescribeSourceRead(byte kind, string? tableCode, string? registryCode, string? registryField)
+    {
+        if (DependsOnKind != SourceDocumentKind)
+        {
+            throw new InvalidOperationException("Таблицю джерела має лише ребро DOCVALUE (вид 6).");
+        }
+
+        var literal = kind == SourceTableLiteral && !string.IsNullOrWhiteSpace(tableCode);
+        var registry = kind == SourceTableRegistry && !string.IsNullOrWhiteSpace(registryCode) && !string.IsNullOrWhiteSpace(registryField);
+        SourceTableKind = literal ? SourceTableLiteral : registry ? SourceTableRegistry : SourceTableAny;
+        SourceTableCode = literal ? tableCode : null;
+        SourceRegistryCode = registry ? registryCode : null;
+        SourceRegistryField = registry ? registryField : null;
+        SourceTableDefId = null;
+        SourceRegistryDefId = null;
+    }
+
+    /// <summary>
+    /// ✎ no-hardcode PR3: id таблиці чи довідника за кодами <see cref="DescribeSourceRead"/>. Чого не знайдено — ребро
+    /// стає <see cref="SourceTableAny"/> (усі таблиці шаблону-джерела: консервативно, як до PR3).
+    /// </summary>
+    /// <param name="tableDefId">Таблиця джерела за <see cref="SourceTableCode"/>; <c>null</c> — не знайдено.</param>
+    /// <param name="registryDefId">Довідник за <see cref="SourceRegistryCode"/>; <c>null</c> — не знайдено.</param>
+    public void BindSourceRead(int? tableDefId, int? registryDefId)
+    {
+        if (SourceTableKind == SourceTableLiteral && tableDefId is > 0)
+        {
+            SourceTableDefId = tableDefId;
+        }
+        else if (SourceTableKind == SourceTableRegistry && registryDefId is > 0)
+        {
+            SourceRegistryDefId = registryDefId;
+        }
+        else if (SourceTableKind is not null)
+        {
+            DescribeSourceRead(SourceTableAny, null, null, null);
+        }
     }
 }

@@ -141,6 +141,10 @@ public static partial class StartupSequence
         //     публікації (провізія). Ідемпотентно — лише версії без жодного ребра; сам не кидає (збій — у журнал).
         await new MethodologyRegistryUseBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
 
+        // 4f) ✎ no-hardcode PR3: таблиця / довідник R у ребрах DOCVALUE (cfg.FormulaDependency) — формулам, записаним до PR3, і
+        //     опублікованим версіям методологій. Ідемпотентно (лише неописані ребра / версії без ребер); сам не кидає.
+        await new SourceReadEdgesBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
+
         Lap(logger, lap, "4e ребра довідників скриптів");
 
         // 4b) ✎ P-4b P3: вʼюхи rpt.v_* — тепер ПІСЛЯ кроку 5 (покинуті задачі), див. нижче.

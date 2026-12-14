@@ -93,14 +93,14 @@ public sealed class Hse400CompositionReader(
 
         var tableIds = streamByTable.Keys.ToList();
 
-        // ⛔ Документ проєкту золотих тестів (Hse400CompositionMapping.GoldProjectCode) — синтетичний ввід: без цього
+        // ⛔ Документ проєкту золотих тестів (Project.ExcludeFromSources, no-hardcode-templates PR6) — синтетичний ввід: без цього
         // виключення «найбільший Id за рік» узяв би його, щойно робочий документ створено раніше за золотий.
         var instances = await (
                 from i in db.TableInstances.AsNoTracking()
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
-                where project.Code != Hse400CompositionMapping.GoldProjectCode
+                where !project.ExcludeFromSources
                 where projectId == null || doc.ProjectId == projectId
                 select new { i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, Monthly = project.PeriodKind == PeriodKind.Monthly })
             .ToListAsync(ct).ConfigureAwait(false);

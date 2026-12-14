@@ -51,6 +51,16 @@ public sealed class SourceDocumentPublishEdgeTests(SqlServerFixture sql)
             .Where(d => d.FormulaDefId == draft.FormulaId && d.DependsOnKind == FormulaDependency.SourceDocumentKind).ToListAsync());
         Assert.Equal(source, edge.SourceTemplateId);
         Assert.Equal($"DREFS{tag}", edge.RowKey);
+
+        // ✎ no-hardcode PR3: ребро несе таблицю джерела — таблицю опублікованої версії шаблону-джерела (не зі списку в коді).
+        var sourceTable = await (
+                from v in db.TemplateVersions.AsNoTracking()
+                where v.TemplateId == source
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                select t.Id)
+            .SingleAsync();
+        Assert.Equal(((byte?)FormulaDependency.SourceTableLiteral, (int?)sourceTable), (edge.SourceTableKind, edge.SourceTableDefId));
     }
 
     [Fact]
