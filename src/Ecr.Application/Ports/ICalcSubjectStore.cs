@@ -404,7 +404,23 @@ public sealed record CalcSubjectProjectLink(
     int YearGraceOffsetDays,
     short OffsetBeforeDays,
     short OffsetAfterDays,
-    IReadOnlyList<CalcSubjectRuleInfo> Filter);
+    IReadOnlyList<CalcSubjectRuleInfo> Filter)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4b): проєкт під новими правилами потоків (<c>doc.Project.StreamEnforcement = 1</c>). Типово
+    /// <c>false</c> — старі правила, жодної зміни поведінки.
+    /// </summary>
+    public bool Enforced { get; init; }
+
+    /// <summary>✎ project-window (етап 4c): проєкт архівний або архівується (<c>Status = Archived</c> чи <c>IsArchiving</c>).</summary>
+    public bool Archived { get; init; }
+
+    /// <summary>
+    /// ✎ project-window (етап 4c): кінець вікна проєкту, UTC, виключно (<c>IProjectWindowResolver</c>); <c>null</c> — не
+    /// обчислено (вікно вважається відкритим).
+    /// </summary>
+    public DateTime? WindowEndsAtUtc { get; init; }
+}
 
 /// <summary>Стан синку.</summary>
 /// <param name="RangeSignature">Підпис діапазону.</param>
@@ -491,7 +507,14 @@ public sealed record CalcSubjectRowWrite(
 /// <param name="RowKey">Ключ.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Reason">Що сталося.</param>
-public sealed record CalcSubjectSyncConflict(string RowKey, int PeriodKey, string Reason);
+public sealed record CalcSubjectSyncConflict(string RowKey, int PeriodKey, string Reason)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): вид запису розбіжності потоку (<c>calc.CalcSubjectIssue.Kind</c>) — місяць
+    /// заморожено під новими правилами проєкту; <c>null</c> — старі правила, лише проблема прогону (B69), як доти.
+    /// </summary>
+    public string? StreamIssueKind { get; init; }
+}
 
 /// <summary>Запис синку.</summary>
 /// <param name="SubjectId">Потік.</param>
@@ -522,7 +545,14 @@ public sealed record CalcSubjectSyncWrite(
     string? Message,
     DateTime UtcNow,
     IReadOnlyList<int>? ChangedPeriods = null,
-    IReadOnlyList<int>? ResolvedDeferred = null);
+    IReadOnlyList<int>? ResolvedDeferred = null)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): місяці, заморожені проєктами потоку (вікно закрите, архів), — сховище додає їх
+    /// до погоджених у кожній своїй перевірці запису. <c>null</c> — лише погоджені, як доти.
+    /// </summary>
+    public Calculations.Subjects.CalcSubjectSync.StreamFreeze? Freeze { get; init; }
+}
 
 /// <summary>Підсумок запису синку.</summary>
 /// <param name="DirtyPeriods">Брудні періоди — поставити прогін і зняти (<see cref="ICalcSubjectSyncStore.ClearDirtyPeriodsAsync"/>).</param>
