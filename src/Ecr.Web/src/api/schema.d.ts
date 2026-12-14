@@ -52993,6 +52993,15 @@ export interface components {
         /** @description Область дії призначення ролі в тілі запиту й у відповіді (ФВ-6.14, D-214). */
         RoleScopeDto: {
             periods?: null | components["schemas"]["RoleScopePeriodsDto"];
+            /**
+             * @description ✎ project-window (варіант B переходу року): власні межі періодів окремих проєктів (ключ — Id проєкту); проєкт без
+             *     запису бере Periods. `null` чи порожньо — власних меж немає. Їх ставить перехід року
+             *     (наступник дістає межі попередника, зсунуті на рік); клієнт повертає їх під час збереження без змін. Запис для
+             *     проєкту, якого в Projects уже немає, відкидається; запис без жодної межі — `422`.
+             */
+            projectPeriods?: null | {
+                [key: string]: components["schemas"]["RoleScopePeriodsDto"];
+            };
             /** @description Проєкти, у яких роль діє; непорожньо, без повторів. */
             projects: number[];
             /**
