@@ -559,16 +559,35 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         }
     }
 
-    /// <summary>Проєкт 2026 року (дати рівно рік), прив'язаний до потоку; тестовий проєкт будівника — свій на виклик.</summary>
+    /// <summary>
+    /// Проєкт 2026 року (дати рівно рік), прив'язаний до потоку; свій на виклик. Проєкт БЕЗ документів: правило читає лише дати,
+    /// статус і рівень правила проєкту. ⛔ Не <c>TestDocumentBuilder</c>: зайві документи в спільній тестовій базі зсувають
+    /// статистику <c>doc.*</c>, а від неї залежать межі читань сусідніх класів (<c>ReportViewMonthOwnershipTests</c>: 9660 читань
+    /// замість ≤ 9000 у наборі core-reporting) — тест не лишає того, що йому не потрібне.
+    /// </summary>
     private async Task<(int Id, string Code)> LinkProjectAsync(int subjectId)
     {
-        var projectId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202610, columnCount: 1, rowCount: 1)).ProjectId;
-        await ExecAsync($"""
-            UPDATE doc.Project SET PeriodStart = '2026-01-01', PeriodEnd = '2026-12-31' WHERE Id = {projectId};
-            INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({subjectId}, {projectId}, 0, 0);
-            """);
         await using var db = Context();
-        return (projectId, await db.Projects.AsNoTracking().Where(p => p.Id == projectId).Select(p => p.Code).SingleAsync());
+        var code = $"CSP{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}_{_tag}";
+
+        // Версія шаблону й політика періодів — будь-які наявні (FK); у порожній базі — один документ-фікстура.
+        var templateVersionId = await db.TemplateVersions.AsNoTracking().OrderBy(v => v.Id).Select(v => v.Id).FirstOrDefaultAsync();
+        if (templateVersionId == 0)
+        {
+            templateVersionId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202610, columnCount: 1, rowCount: 1)).TemplateVersionId;
+        }
+
+        var policyId = await db.PeriodPolicies.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).FirstAsync();
+        var project = new Ecr.Domain.Entities.Documents.Project(
+            EcrCode.Create(code), Name(code), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), templateVersionId,
+            PeriodKind.Monthly, policyId, "Asia/Atyrau");
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        await ExecAsync($"""
+            INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({subjectId}, {project.Id}, 0, 0);
+            """);
+        return (project.Id, code);
     }
 
     /// <summary>
