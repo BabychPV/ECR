@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -76,8 +77,27 @@ public sealed record SourceLink(
 public static class SourceLinks
 {
     /// <summary>
+    /// ✎ no-hardcode PR4: таблиці, які <c>DOCVALUE</c> взагалі може читати, — з даних шаблону, а не зі списку кодів потоків:
+    /// неприбрана таблиця з розкладкою «місяці в колонках» (<see cref="TableLayoutKind.MonthsInColumns"/>) або з хоча б однією
+    /// місячною колонкою (<c>IsMonthColumn</c> + <c>MonthNumber</c>). Читач документа джерела бере значення лише з місячних
+    /// колонок; збирач шаблону-джерела ставить таблицям складу саме цю розкладку й місячні колонки.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <returns>Запит Id таблиць (для <c>Contains</c> у запитах викликачів).</returns>
+    public static IQueryable<int> ReadableTableIds(EcrDbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return from d in db.TableDefs.AsNoTracking()
+               where !d.IsDeleted
+                     && (d.LayoutKind == TableLayoutKind.MonthsInColumns
+                         || db.ColumnDefs.Any(c => c.TableDefId == d.Id && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null))
+               select d.Id;
+    }
+
+    /// <summary>
     /// Усі джерела ОДНИМ запитом і без графа: шаблони ребер виду 6 і шаблони, які <c>DOCVALUE</c>
-    /// взагалі може читати (один документ на проєкт і таблиця-потік — те саме правило, що перевірка публікації, AC-20).
+    /// взагалі може читати (один документ на проєкт і таблиця з місячними колонками — <see cref="ReadableTableIds"/>; те саме
+    /// правило, що перевірка публікації, AC-20).
     /// </summary>
     /// <remarks>
     /// ⛔ Гарячі шляхи (хук правки, затвердження, проблеми, оцінка впливу) питають джерела раніше за будь-який вихід: граф тут
@@ -92,7 +112,7 @@ public static class SourceLinks
         EcrDbContext db, CancellationToken ct, IReadOnlyCollection<int>? directTemplateIds = null)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var streams = Hse400CompositionMapping.Streams.ToList();
+        var readable = ReadableTableIds(db);
         var known = directTemplateIds?.ToList() ?? [];
         var rows = await (
                 from t in db.Templates.AsNoTracking()
@@ -104,7 +124,7 @@ public static class SourceLinks
                               join s in db.SheetDefs on v.Id equals s.TemplateVersionId
                               where !s.IsDeleted
                               join d in db.TableDefs on s.Id equals d.SheetDefId
-                              where !d.IsDeleted && streams.Contains(d.Code)
+                              where readable.Contains(d.Id)
                               select d.Id).Any())
                 orderby t.Id
                 select new { t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents, t.SourceStateChangedAt })
@@ -181,8 +201,8 @@ public static class SourceLinks
     }
 
     /// <summary>
-    /// Таблиці джерела: таблиці шаблону-джерела (усі версії), чий код — потік складу HSE400 (те саме відображення, що в
-    /// читачі документа й завантажувачі складу).
+    /// Таблиці джерела: таблиці шаблону-джерела (усі версії), які <c>DOCVALUE</c> може читати (<see cref="ReadableTableIds"/>;
+    /// те саме правило, що в читачі документа й завантажувачі складу).
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="sourceTemplateId">Шаблон-джерело.</param>
@@ -190,18 +210,15 @@ public static class SourceLinks
     public static async Task<List<int>> TableIdsAsync(EcrDbContext db, int sourceTemplateId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var tables = await (
+        var readable = ReadableTableIds(db);
+        return await (
                 from v in db.TemplateVersions.AsNoTracking()
                 where v.TemplateId == sourceTemplateId
                 join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                 where !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
-                select new { d.Id, d.Code })
+                where readable.Contains(d.Id)
+                select d.Id)
             .ToListAsync(ct).ConfigureAwait(false);
-
-        return [.. tables
-            .Where(t => Hse400CompositionMapping.Streams.Any(s => string.Equals(s, t.Code, StringComparison.OrdinalIgnoreCase)))
-            .Select(t => t.Id)];
     }
 }

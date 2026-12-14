@@ -141,12 +141,17 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
                 join s in db.SheetDefs on v.Id equals s.TemplateVersionId
                 join d in db.TableDefs on s.Id equals d.SheetDefId
                 orderby d.Id
-                select new { d.Id, d.Code })
+                select d.Id)
             .ToListAsync();
-        if (tables.Count > 0 && !tables.Exists(t => t.Code.StartsWith("FG_", StringComparison.Ordinal)))
+
+        // ✎ no-hardcode PR4: таблицю, яку читає DOCVALUE, робить розкладка «місяці в колонках» (SourceLinks.ReadableTableIds),
+        // а не код зі списку потоків.
+        var readable = SourceLinks.ReadableTableIds(db);
+        if (tables.Count > 0 && !await readable.AnyAsync(id => tables.Contains(id)))
         {
-            var first = tables[0].Id;
-            await db.TableDefs.Where(d => d.Id == first).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+            var first = tables[0];
+            await db.TableDefs.Where(d => d.Id == first)
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.LayoutKind, TableLayoutKind.MonthsInColumns));
         }
     }
 
