@@ -15,7 +15,7 @@ public sealed class InstallerSecurityTests
     private static readonly XNamespace Util = "http://wixtoolset.org/schemas/v4/wxs/util";
 
     private static readonly string[] DbRolesArguments =
-        ["-Server \"=[DB_SERVER]\"", "-Database \"=[DB_NAME]\"", "-ServiceAccount \"=[SERVICE_ACCOUNT]\"", "-LegacyDatabase \"=[LEGACY_DB]\""];
+        ["\"[#EcrDbRolesPs1]\" \"=[DB_SERVER]\" \"=[DB_NAME]\" \"=[SERVICE_ACCOUNT]\" \"=[LEGACY_DB]\" \"=[DB_TRUST_SERVER_CERTIFICATE]\""];
 
     private static readonly string[] DbRolesProperties = ["DB_SERVER", "DB_NAME", "LEGACY_DB", "DB_TRUST_SERVER_CERTIFICATE"];
 
@@ -161,6 +161,8 @@ public sealed class InstallerSecurityTests
 
         var command = (string?)document.Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Id") == "EcrDbRoles").Attribute("Value") ?? string.Empty;
         Assert.Contains("[#EcrDbRolesPs1]", command, StringComparison.Ordinal);
+        // ICE03: CustomAction.Target (тип 51 — SetProperty) вміщує не більше 255 символів; довший рядок валить збірку MSI.
+        Assert.True(command.Length <= 255, $"SetProperty EcrDbRoles: {command.Length} символів > 255 (ICE03)");
         foreach (var argument in DbRolesArguments)
         {
             Assert.Contains(argument, command, StringComparison.Ordinal);

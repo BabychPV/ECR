@@ -33,8 +33,10 @@
       </Component>
     </ComponentGroup>
 
+    <!-- Positional arguments: CustomAction.Target holds at most 255 characters (ICE03); the formatted text is
+         checked by InstallerSecurityTests. Order: server, database, service account, legacy database, trust. -->
     <SetProperty Id="EcrDbRoles" Sequence="execute" Before="EcrDbRoles"
-                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#EcrDbRolesPs1]&quot; -Server &quot;=[DB_SERVER]&quot; -Database &quot;=[DB_NAME]&quot; -ServiceAccount &quot;=[SERVICE_ACCOUNT]&quot; -LegacyDatabase &quot;=[LEGACY_DB]&quot; -TrustServerCertificate &quot;=[DB_TRUST_SERVER_CERTIFICATE]&quot;" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#EcrDbRolesPs1]&quot; &quot;=[DB_SERVER]&quot; &quot;=[DB_NAME]&quot; &quot;=[SERVICE_ACCOUNT]&quot; &quot;=[LEGACY_DB]&quot; &quot;=[DB_TRUST_SERVER_CERTIFICATE]&quot;" />
     <CustomAction Id="EcrDbRoles" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="check" />
     <InstallExecuteSequence>

@@ -16,18 +16,19 @@
     per account (each run idempotent).
     ASCII only: Windows PowerShell 5.1 and the MSI log.
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File Invoke-EcrDbRoles.ps1 -Server "=sql01" -Database "=EcrWeb" `
-        -ServiceAccount "=DOMAIN\ecr-svc$" -LegacyDatabase "=ECR" -TrustServerCertificate "="
+    powershell -NoProfile -ExecutionPolicy Bypass -File Invoke-EcrDbRoles.ps1 "=sql01" "=EcrWeb" "=DOMAIN\ecr-svc$" "=ECR" "="
+    Positional (server, database, service account, legacy database, trust): the MSI CustomAction.Target column holds
+    at most 255 characters (ICE03), named parameters do not fit.
     Every value carries a leading '=' (stripped here): under -File an empty argument ("" from an empty MSI property)
     is dropped and the next token would be bound instead.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [string] $Server,
-    [Parameter(Mandatory)] [string] $Database,
-    [string] $ServiceAccount,
-    [string] $LegacyDatabase,
-    [string] $TrustServerCertificate
+    [Parameter(Mandatory, Position = 0)] [string] $Server,
+    [Parameter(Mandatory, Position = 1)] [string] $Database,
+    [Parameter(Position = 2)] [string] $ServiceAccount,
+    [Parameter(Position = 3)] [string] $LegacyDatabase,
+    [Parameter(Position = 4)] [string] $TrustServerCertificate
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
