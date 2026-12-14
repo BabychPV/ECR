@@ -11,24 +11,27 @@ namespace Ecr.Application.Tests.Registries;
 /// ✎ 29.11 (P-1129-REGDEL): рішення «що блокує архів і видалення довідника» — без бази.
 /// </summary>
 /// <remarks>
-/// Мутаційні докази (локально): прибрати системний перелік (<c>SystemCodes</c>) — червоніє
+/// Мутаційні докази (локально): прибрати системний перелік (<c>IsProtected</c>) — червоніє
 /// <see cref="Системні_довідники_завжди_відмова"/>; замінити збіг цілим словом на <c>Contains</c> — червоніє
 /// <see cref="Вираз_із_HCL15_не_блокує_cl1_а_cl1_блокує"/>.
 /// </remarks>
 public sealed class RegistryDeletionBlockersTests
 {
+    /// <remarks>
+    /// ✎ no-hardcode-templates PR6: системність — дані довідника (<c>DeletionPolicy = Protected</c> або <c>SystemRole</c>), не
+    /// перелік кодів; <c>FLARE_LOCATION</c> без ролі — перелік провізора факелів (до PR8). Мутація: <c>IsProtected</c> без
+    /// ролі — червоне на рядку з роллю; з переліком кодів замість даних — червоне в тесті нижче.
+    /// </remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
-    [InlineData("STREAM")]
-    [InlineData("stream_case")]
-    [InlineData("GAS_COMPOSITION")]
-    [InlineData("COMPONENT")]
-    [InlineData("LAND_GENERIC_EQUIPSTATUS")]
-    [InlineData("FLARE_LOCATION")]
-    [InlineData("NAE_TREE")]
-    public void Системні_довідники_завжди_відмова(string code)
+    [InlineData("STREAM", RegistryDeletionPolicy.Normal, "gas.stream")]
+    [InlineData("stream_case", RegistryDeletionPolicy.Protected, null)]
+    [InlineData("LAND_GENERIC_EQUIPSTATUS", RegistryDeletionPolicy.Protected, null)]
+    [InlineData("FLARE_LOCATION", RegistryDeletionPolicy.Normal, null)]
+    [InlineData("ANY_CODE", RegistryDeletionPolicy.Normal, "nae.tree")]
+    public void Системні_довідники_завжди_відмова(string code, RegistryDeletionPolicy policy, string? role)
     {
-        var facts = Facts(code, archived: true);
+        var facts = Facts(code, archived: true) with { DeletionPolicy = policy, SystemRole = role };
         var blockers = RegistryDeletionHandler.Blockers(facts);
 
         Assert.Contains(blockers, b => b.Kind == RegistryDeletionHandler.SystemKind);
@@ -36,6 +39,16 @@ public sealed class RegistryDeletionBlockersTests
         Assert.Equal(RegistryDeletionHandler.SystemKey, RegistryDeletionHandler.ArchiveBlockerKey(Facts(code, archived: false), blockers));
         Assert.Equal(RegistryDeletionHandler.SystemKey, RegistryDeletionHandler.RestoreBlockerKey(facts, blockers));
     }
+
+    /// <summary>✎ no-hardcode-templates PR6: колишній системний КОД без політики й ролі — звичайний довідник.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [InlineData("STREAM")]
+    [InlineData("NAE_TREE")]
+    [InlineData("LAND_GENERIC_EQUIPSTATUS")]
+    public void Системність_не_з_коду(string code)
+        => Assert.DoesNotContain(
+            RegistryDeletionHandler.Blockers(Facts(code, archived: true)), b => b.Kind == RegistryDeletionHandler.SystemKind);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -86,7 +99,7 @@ public sealed class RegistryDeletionBlockersTests
     }
 
     /// <summary>✎ P4: виведений довідник — не системний; текст неживої версії лише показується, живої — блокує.</summary>
-    /// <remarks>Мутація: у <c>Blockers</c> прибрати <c>Where(t =&gt; t.Blocks)</c> → червоний; повернути код у <c>SystemCodes</c> → червоний.</remarks>
+    /// <remarks>Мутація: у <c>Blockers</c> прибрати <c>Where(t =&gt; t.Blocks)</c> → червоний; повернути код у перелік захищених → червоний.</remarks>
     [Fact]
     [Trait("Finding", "direct-ref-cleanup")]
     public void Виведений_довідник_блокує_лише_жива_версія()
@@ -105,7 +118,7 @@ public sealed class RegistryDeletionBlockersTests
         Assert.Equal("cfg.FormulaDef#2", Assert.Single(blockers).Location);
         Assert.Equal(RegistryDeletionHandler.InUseKey, RegistryDeletionHandler.PurgeBlockerKey(both, blockers));
 
-        Assert.DoesNotContain(code, RegistryDeletionHandler.SystemCodes);
+        Assert.False(RegistryDeletionHandler.IsProtected(both with { DeletionPolicy = RegistryDeletionPolicy.Retired }));
         Assert.Equal([code], RegistryDeletionHandler.RetiredCodes);
     }
 

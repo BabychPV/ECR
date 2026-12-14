@@ -128,25 +128,24 @@ public sealed class RegistryDeletionHandler(
     public const string ExpressionKind = "expression";
 
     /// <summary>
-    /// Довідники, які називає КОД застосунку (склад газу, факели, HSE400, NAE, повітряні ліміти, статуси обладнання):
-    /// видалення зламало б синк, сторінку чи розрахунок без жодного рядка-посилання в базі.
+    /// ✎ no-hardcode-templates PR6 (людина 14.12): захищений — за ДАНИМИ довідника (<c>DeletionPolicy = Protected</c> або
+    /// системна роль <c>SystemRole</c>), а не за переліком кодів у коді. Довідники факелів, які провізор створює на свіжій
+    /// базі без ролі, лишаються захищеними за переліком провізора, доки провізор не ставить роль сам (PR8 картки).
     /// </summary>
-    public static readonly IReadOnlySet<string> SystemCodes = new HashSet<string>(
-        [
-            Flert.FlertCompositionSchema.StreamRegistry,
-            Flert.FlertCompositionSchema.CaseRegistry,
-            Flert.FlertCompositionSchema.CompositionRegistry,
-            Flert.FlertCompositionSchema.ComponentRegistry,
-            Nae.NaeTreeSchema.RegistryCode,
-            Permits.AirLimits.AirLimitsSchema.DefaultRegionRegistry,
-            Permits.AirLimits.AirLimitsSchema.DefaultAreaRegistry,
-            Permits.AirLimits.AirLimitsSchema.DefaultSubstanceRegistry,
-            "LAND_GENERIC_EQUIPSTATUS",
-            .. FlaringRegistryLock.RegistryCodes,
-        ],
-        StringComparer.OrdinalIgnoreCase);
+    /// <param name="facts">Факти довідника.</param>
+    /// <returns><c>true</c> — видалення й архівування заборонені.</returns>
+    public static bool IsProtected(RegistryDeletionFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        return facts.DeletionPolicy == RegistryDeletionPolicy.Protected
+            || facts.SystemRole is not null
+            || FlaringRegistryLock.RegistryCodes.Contains(facts.Code, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
+    /// ✎ no-hardcode-templates PR6: сховище видалення визначає «виведений» за <c>DeletionPolicy = Retired</c>; перелік лишився лише
+    /// для перевірки публікації (згадка ВЖЕ видаленого довідника — рядка з політикою немає) і зникне разом із кодом
+    /// <c>LAND_HSE400_*</c> (PR5 картки).
     /// ✎ P4 (P-1130-ALL-IN-NEXT): довідники, які код застосунку більше НЕ читає, — видаляються штатною двокроковою функцією, коли
     /// на них не посилається жодна ЖИВА версія (те саме визначення, що в міграції P4: <c>SourceBindingDropSql</c>). Посилання
     /// чернеток, замінених і виведених версій показуються (<see cref="Reported"/>), але не блокують. Решта довідників — як доти.
@@ -274,7 +273,7 @@ public sealed class RegistryDeletionHandler(
         ArgumentNullException.ThrowIfNull(facts);
 
         var result = new List<RegistryDeletionBlocker>();
-        if (SystemCodes.Contains(facts.Code))
+        if (IsProtected(facts))
         {
             result.Add(new RegistryDeletionBlocker(SystemKind, "code:" + facts.Code, 1));
         }
