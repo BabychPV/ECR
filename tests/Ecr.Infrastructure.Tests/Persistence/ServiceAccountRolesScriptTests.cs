@@ -150,6 +150,49 @@ public sealed class ServiceAccountRolesScriptTests(ServiceAccountRolesScriptTest
         Assert.Equal(0, await database.AdminScalarAsync(legacy, $"SELECT COUNT(*) FROM sys.database_principals WHERE name = N'{ServiceAccountGrants.LegacyReaderRole}';"));
     }
 
+    /// <remarks>
+    /// Живий випадок 14.12: у старій базі вже є користувач служби (інше ім'я, той самий SID) з чотирма прямими
+    /// <c>SELECT</c>, виданими вручну. Скрипт знаходить його за SID (не створює другого), додає в роль, прямі права не
+    /// чіпає; другий прогін — 0 змін.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Наявний_користувач_із_прямими_SELECT_стає_членом_ролі_без_дублів_і_помилок()
+    {
+        var login = await database.CreateLoginAsync();
+        var legacy = await database.CreateLegacyDatabaseAsync(ServiceAccountGrants.LegacyTables);
+        var user = "manual_" + login;
+        await database.ExecAsync(legacy, $"CREATE USER [{user}] FOR LOGIN [{login}];"
+            + string.Concat(ServiceAccountGrants.LegacyTables.Select(t => $" GRANT SELECT ON OBJECT::{t} TO [{user}];")));
+
+        var first = await database.RunAsync(login, legacy);
+        var second = await database.RunAsync(login, legacy);
+
+        Assert.True(await database.IsMemberAsync(legacy, ServiceAccountGrants.LegacyReaderRole, login));
+        Assert.Contains(first.Messages, m => m.Contains($"[{user}] added to [{ServiceAccountGrants.LegacyReaderRole}]", StringComparison.Ordinal));
+        Assert.Equal(1, await database.AdminScalarAsync(legacy, $"SELECT COUNT(*) FROM sys.database_principals WHERE sid = SUSER_SID(N'{login}');"));
+        Assert.Equal(4, await database.AdminScalarAsync(legacy, $"SELECT COUNT(*) FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'{user}') AND permission_name = N'SELECT';"));
+        Assert.Equal(0, second.Changes);
+    }
+
+    /// <remarks>
+    /// Ім'я довше за sysname: <c>QUOTENAME</c> повернув би NULL, і <c>CREATE USER</c>/<c>ALTER ROLE</c> мовчки не виконались
+    /// би. Скрипт падає з поясненням до будь-яких змін. Мутація: прибрати перевірку довжини — помилки немає, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Ім_я_облікового_запису_довше_128_помилка_до_змін()
+    {
+        var legacy = await database.CreateLegacyDatabaseAsync(ServiceAccountGrants.LegacyTables);
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => database.RunAsync("ECRTEST\\" + new string('x', 130), legacy));
+
+        Assert.Contains("longer than 128 characters", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, await database.AdminScalarAsync(legacy, $"SELECT COUNT(*) FROM sys.database_principals WHERE name = N'{ServiceAccountGrants.LegacyReaderRole}';"));
+    }
+
     /// <summary>Власна база зі схемою ECR, «старі» бази й логіни тесту — прибираються наприкінці класу.</summary>
     public sealed class Database : IAsyncLifetime
     {
