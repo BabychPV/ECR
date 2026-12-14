@@ -1,4 +1,4 @@
-<#
+﻿<#
     Pester (3/5 сумісний синтаксис без `Should`): tools/land/Land-FormulaCells.ps1 — fx-builder-denied-cells (14.12).
     Збирач Land (Fill-FullDocument) писав місячні значення в комірки з формулою комірки (рядок підсумку T7a/T7b),
     і стенд відповідав 403 err.ECR-ACCS-0403.deniedCells на 17 таблицях. Мережі й ECR не потрібно.

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Будує в ECR повний шаблон Land (усі 20 звітних аркушів Excel-шаблону RDS_xxx_Template_Land_2026_v1.0.4.0)
     і базу для UI-приймальної: довідники, одиниці, шапка Contract, методології AF з рулами/прив'язками,
@@ -2339,7 +2339,7 @@ function Fill-FullDocument([int]$docId) {
             }
             $rows = @()
             if ([string]$tb.rowMode -eq 'Dynamic') {
-                foreach ($i in 0, 1) { $rk = ('S{0:00}' -f ($i + 1)); $rows += , @{ rowKey = $rk; baseVersion = $null; cells = @(Remove-LandFormulaCells $formulaCells $rk (& $mk $i)) } }
+                foreach ($i in 0, 1) { $dynRowKey = ('S{0:00}' -f ($i + 1)); $rows += , @{ rowKey = $dynRowKey; baseVersion = $null; cells = @(Remove-LandFormulaCells $formulaCells $dynRowKey (& $mk $i)) } }
             }
             else {
                 $g = (Api GET "/api/v1/documents/$docId/tables/$($ti[$key])?periodKey=$period").Json

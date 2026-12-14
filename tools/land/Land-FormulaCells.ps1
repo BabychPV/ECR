@@ -1,4 +1,4 @@
-<#
+﻿<#
     Комірки моделі Land з формулою комірки (tables[].cellFormulas: row × column). Шаблон робить такі комірки
     обчислюваними, і PATCH /documents/{id}/cells відхиляє запис у них (403 err.ECR-ACCS-0403.deniedCells) — це
     правильна поведінка продукту, а не прав. Збирач тестових даних не має їх писати: набір береться з моделі,
@@ -8,13 +8,13 @@
 function Get-LandFormulaCellSet {
     <# Набір "рядок|колонка" комірок таблиці моделі, які мають формулу комірки. Порожній, якщо формул немає. #>
     param($Table)
-    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    if ($null -eq $Table -or -not $Table.PSObject.Properties['cellFormulas']) { return , $set }
+    $formulaSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    if ($null -eq $Table -or -not $Table.PSObject.Properties['cellFormulas']) { return , $formulaSet }
     foreach ($cf in @($Table.cellFormulas)) {
         if ($null -eq $cf) { continue }
-        $null = $set.Add(('{0}|{1}' -f [string]$cf.row, [string]$cf.column))
+        $null = $formulaSet.Add(('{0}|{1}' -f [string]$cf.row, [string]$cf.column))
     }
-    return , $set
+    return , $formulaSet
 }
 
 function Remove-LandFormulaCells {
