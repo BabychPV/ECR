@@ -212,6 +212,7 @@ public sealed class CalcSubjectStreamStatusTests
                 : new AccessBuilder { UserId = UserId }.Permission(CalcSubjectService.ViewPermission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
+        user.Language.Returns("en");
         var view = new FakeView();
         var service = new CalcSubjectStreamService(
             admin, sync, [view], [view], access, user, jobs ?? Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IClock>(),

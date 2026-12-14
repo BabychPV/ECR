@@ -144,6 +144,14 @@ public sealed class CalcSubjectStreamService(
     {
         var profile = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+
+        // ✎ integ-pi-sync-b71 (AC-3; live b71: другий клік — друга задача після першої): синк потоку, що чекає чи виконується, —
+        // та сама задача; нова не ставиться.
+        if (await jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(id), ct).ConfigureAwait(false) is { Length: > 0 } active)
+        {
+            return active;
+        }
+
         return await jobs
             .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
                 CalcSubjectSyncHandler.TargetKey(id), new CalcSubjectSyncRequest(id, profile.UserId), ct, profile.UserId)
@@ -182,7 +190,7 @@ public sealed class CalcSubjectStreamService(
             state?.SkippedDeletes ?? 0,
             state?.DroppedSlots ?? 0,
             state?.ApprovedConflicts ?? 0,
-            setup is null ? state?.Message : setup.Mode.WithNotes(state?.Message),
+            setup is null ? await LocalizedAsync(state?.Message, ct).ConfigureAwait(false) : setup.Mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false)),
             state?.DirtyPeriods ?? [],
             state?.DeferredPeriods ?? []);
     }
@@ -235,7 +243,8 @@ public sealed class CalcSubjectStreamService(
         return new CalcSubjectPipelineDto(
             id,
             [
-                new CalcSubjectPipelineStepDto("source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(state?.Message)),
+                new CalcSubjectPipelineStepDto(
+                    "source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false))),
                 new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
                 .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
                 new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
@@ -327,6 +336,13 @@ public sealed class CalcSubjectStreamService(
     /// адміністратор інтеграцій сам по собі не перевизначає розрахунки. Раніше рішенням як навмисне це не записано (D-202 —
     /// про синк реєстру).
     /// </summary>
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2): повідомлення стану синку — конверт ключа каталогу (тайм-аут місяця) мовою читача; готовий текст
+    /// і без каталогу — як є.
+    /// </summary>
+    private Task<string?> LocalizedAsync(string? message, CancellationToken ct)
+        => catalog is null ? Task.FromResult(message) : Integration.JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, message, ct);
+
     private async Task<AccessProfile> RequireWriteAsync(CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAsync(access, currentUser, ManagePermission, ct).ConfigureAwait(false);

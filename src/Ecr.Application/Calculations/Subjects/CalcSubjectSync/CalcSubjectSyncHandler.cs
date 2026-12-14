@@ -151,7 +151,11 @@ public sealed partial class CalcSubjectSyncHandler(
                 LogSyncFailed(logger, subjectId, correlationId, SafeLogException.Of(ex, null));
             }
 
-            var text = SafeErrorText.For(ex, correlationId, "the stream sync");
+            // ✎ integ-pi-sync-b71 (AC-2): власний виняток із конвертом ключа каталогу — у стан конверт (текст мовою читача дає стан
+            // потоку), а не український текст винятку.
+            var text = ex is EcrException { Details: { } details } && details.TryGetValue(StateMessageDetail, out var encoded) && encoded is string envelope
+                ? envelope
+                : SafeErrorText.For(ex, correlationId, "the stream sync");
             var message = text.Length <= CalcSubjectSyncState.MaxMessageLength ? text : text[..CalcSubjectSyncState.MaxMessageLength];
             await store.RecordSyncFailureAsync(subjectId, message, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
@@ -628,8 +632,55 @@ public sealed partial class CalcSubjectSyncHandler(
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"Потік {subject.Code}: місяць {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с{(IsAbandoned(error) ? $", а скасоване читання джерела не завершилось за {settings.AbandonLimit.TotalSeconds:0} с — нового запиту не відкрито" : " навіть частинами")} — {kept}; {next}."),
-                new Dictionary<string, object?> { ["code"] = subject.Code, [AbandonedKey] = IsAbandoned(error) });
+                new Dictionary<string, object?>
+                {
+                    ["code"] = subject.Code,
+                    [AbandonedKey] = IsAbandoned(error),
+                    [StateMessageDetail] = TimeoutEnvelope(subject.Code, chunk, IsAbandoned(error), saved),
+                });
         }
+    }
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): ключ деталей винятку — конверт ключа каталогу для стану синку.</summary>
+    public const string StateMessageDetail = "stateMessage";
+
+    /// <summary>Ключ каталогу: місяць не прочитано навіть частинами; повтор продовжить із {resume}.</summary>
+    public const string TimeoutResumeKey = "extcalc.syncTimeout.resume";
+
+    /// <summary>Ключ каталогу: місяць не прочитано навіть частинами; нічого не записано, повтор — з першого місяця.</summary>
+    public const string TimeoutRestartKey = "extcalc.syncTimeout.restart";
+
+    /// <summary>Ключ каталогу: скасоване читання не завершилось; повтор продовжить із {resume}.</summary>
+    public const string AbandonedResumeKey = "extcalc.syncAbandoned.resume";
+
+    /// <summary>Ключ каталогу: скасоване читання не завершилось; нічого не записано.</summary>
+    public const string AbandonedRestartKey = "extcalc.syncAbandoned.restart";
+
+    /// <summary>Конверт стану синку для тайм-ауту місяця: ключ за видом (тайм-аут / покинуте читання) і за записаним.</summary>
+    private string TimeoutEnvelope(string code, SyncInterval chunk, bool abandoned, SavedProgress saved)
+    {
+        var resume = saved.ResumeFromUtc;
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = code,
+            ["from"] = chunk.FromUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["to"] = chunk.ToUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["seconds"] = settings.ChunkTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+            ["abandon"] = settings.AbandonLimit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+        };
+        if (resume is { } at)
+        {
+            parameters["resume"] = at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        var key = (abandoned, resume is not null) switch
+        {
+            (false, true) => TimeoutResumeKey,
+            (false, false) => TimeoutRestartKey,
+            (true, true) => AbandonedResumeKey,
+            (true, false) => AbandonedRestartKey,
+        };
+        return JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters));
     }
 
     /// <summary>Читання частини місяця; тайм-аут — дві половини (див. <see cref="ReadChunkAsync"/>).</summary>

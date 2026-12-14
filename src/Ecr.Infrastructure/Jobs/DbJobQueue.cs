@@ -1534,6 +1534,31 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ integ-pi-sync-b71 (AC-3): два пошуки за фільтрованими індексами цілі (виконувана — унікальна на ціль), виконувана першою.</remarks>
+    public Task<string?> FindActiveByTargetAsync(string targetKey, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetKey);
+
+        return RunAsync<string?>(
+            """
+            SELECT TOP (1) a.JobId
+            FROM (
+                SELECT r.JobId, 0 AS Ord
+                FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running))
+                WHERE r.TargetKey = @target AND r.TargetKey IS NOT NULL AND r.[State] = 'Running' AND r.Lane IS NOT NULL
+                UNION ALL
+                SELECT q.JobId, 1 AS Ord
+                FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued))
+                WHERE q.TargetKey = @target AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued' AND q.Lane IS NOT NULL
+            ) AS a
+            ORDER BY a.Ord;
+            """,
+            p => p.Add("@target", SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength).Value = targetKey,
+            async r => await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetString(0) : null,
+            ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ✎ PERF-06b (<c>D-572</c>): той самий відбір, що <see cref="FindQueuedByTargetAsync"/>, на перелік цілей (JSON-параметр,
     /// як <c>OPENJSON</c> в інших місцях черги) — одне звернення замість звернення на ціль.

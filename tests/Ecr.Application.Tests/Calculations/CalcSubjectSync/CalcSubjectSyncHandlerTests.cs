@@ -1085,7 +1085,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         var progress = SyncProgress.Parse(Assert.Single(writes).RangeSignature, Sig([Project2026]));
         Assert.Equal(Utc(2026, 2, 1, 0), progress!.DoneUntilUtc);
-        await store.Received(1).RecordSyncFailureAsync(SubjectId, error.Message, Now, Arg.Any<CancellationToken>()); // власний текст — як є
+        // ✎ integ-pi-sync-b71 (AC-2): у стан — конверт ключа каталогу (текст мовою читача), а не український текст винятку.
+        await store.Received(1).RecordSyncFailureAsync(
+            SubjectId, (string)error.Details![CalcSubjectSyncHandler.StateMessageDetail]!, Now, Arg.Any<CancellationToken>());
     }
 
     /// <summary>
