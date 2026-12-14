@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 /// червоний <see cref="Застарілий_хеш_плану_409_і_нічого_не_записано"/>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
+public sealed partial class TemplatePackageImportApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Template-Import-2026!";
 

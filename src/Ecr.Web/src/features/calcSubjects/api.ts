@@ -25,6 +25,9 @@ export type CalcSubjectPermitRule = components['schemas']['CalcSubjectPermitRule
 export type CalcSubjectSlot = components['schemas']['CalcSubjectSlotDto'];
 export type CalcSubjectProjectLink = components['schemas']['CalcSubjectProjectLinkDto'];
 export type CalcSubjectViewColumn = components['schemas']['CalcSubjectViewColumnDto'];
+export type CalcSubjectSourceYears = components['schemas']['CalcSubjectSourceYearsDto'];
+export type CalcSubjectSourceYear = components['schemas']['CalcSubjectSourceYearDto'];
+export type CalcSubjectSourceCandidate = components['schemas']['CalcSubjectSourceCandidateDto'];
 
 /**
  * Ключі кешу розділу «Зовнішні розрахунки» — під префіксом `['calcSubjects', 'subject', id]`, тож інвалідація
@@ -34,6 +37,8 @@ export const streamKeys = {
   stream: (id: number) => ['calcSubjects', 'subject', id, 'stream'] as const,
   pipeline: (id: number) => ['calcSubjects', 'subject', id, 'pipeline'] as const,
   syncState: (id: number) => ['calcSubjects', 'subject', id, 'sync-state'] as const,
+  sourceYears: (id: number) => ['calcSubjects', 'subject', id, 'source-years'] as const,
+  sourceCandidates: (id: number, year: number) => ['calcSubjects', 'subject', id, 'source-candidates', year] as const,
   dataSources: () => ['calcSubjects', 'editor', 'data-sources'] as const,
   sources: () => ['calcSubjects', 'editor', 'sources'] as const,
   methodologies: () => ['calcSubjects', 'editor', 'methodologies'] as const,
@@ -97,6 +102,34 @@ export const reopenCalcSubjectPeriod = (id: number, periodKey: number, reason: s
   apiFetch<CalcSubjectPeriod>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/reopen`, {
     method: 'POST',
     body: JSON.stringify({ reason } satisfies components['schemas']['ReopenCalcSubjectPeriodRequest']),
+  });
+
+/**
+ * Записи «рік → проєкт-джерело документів» розрахунку (✎ project-window, після етапу 4f): запуск періоду бере документи
+ * з проєкту року періоду; року без запису — `409 ECR-CALC-4091`. Читання — `Calculation.View`; `canManage` — чи можна змінювати.
+ */
+export const getCalcSubjectSourceYears = (id: number): Promise<CalcSubjectSourceYears> =>
+  apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects`);
+
+/** Проєкти, які сервер прийме джерелом на рік: видимі, не в архіві, цього року (права — як у зміни потоку). */
+export const listCalcSubjectSourceCandidates = (id: number, year: number): Promise<CalcSubjectSourceCandidate[]> =>
+  apiFetch<CalcSubjectSourceCandidate[]>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}/candidates`);
+
+/**
+ * Ставить проєкт-джерело на рік (додає запис або заміняє проєкт); причина ОБОВ'ЯЗКОВА (йде в журнал; без неї — 422).
+ * 409 — рік має погоджені місяці, проєкт в архіві або запис на рік щойно створив хтось інший.
+ */
+export const setCalcSubjectSourceYear = (id: number, year: number, projectId: number, reason: string): Promise<CalcSubjectSourceYears> =>
+  apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ projectId, reason } satisfies components['schemas']['SetCalcSubjectSourceYearRequest']),
+  });
+
+/** Прибирає запис року; причина ОБОВ'ЯЗКОВА (у тілі запиту, йде в журнал). 409 — рік має погоджені місяці. */
+export const removeCalcSubjectSourceYear = (id: number, year: number, reason: string): Promise<CalcSubjectSourceYears> =>
+  apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ reason } satisfies components['schemas']['RemoveCalcSubjectSourceYearRequest']),
   });
 
 /** Книга вивантаження. */

@@ -913,7 +913,8 @@ public sealed class TemplateVersionsController(
                 code,
                 new SaveRowDefCommand(
                     request.LabelL10n, request.Ordinal, request.RowKind,
-                    request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults),
+                    request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults,
+                    request.ExportName, request.ExportAliases),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1401,6 +1402,15 @@ public sealed record SaveStyleDefRequest(
 /// ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; <c>""</c> — прибрати
 /// дефолт колонки). <c>null</c> — не чіпати наявні; <c>{}</c> — прибрати всі.
 /// </param>
+/// <param name="ExportName">
+/// ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+/// (<c>DOCVALUE</c>); <c>""</c> — рядок не експортується; ключ рядка — назва за замовчуванням. <c>null</c>/відсутній — НЕ
+/// чіпати наявну.
+/// </param>
+/// <param name="ExportAliases">
+/// ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). <c>null</c> — не чіпати;
+/// <c>{}</c> — прибрати.
+/// </param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1408,7 +1418,9 @@ public sealed record SaveRowDefRequest(
     string? ParentRowKey,
     bool IsReadOnly,
     int? StyleId = null,
-    IReadOnlyDictionary<string, string>? CellDefaults = null);
+    IReadOnlyDictionary<string, string>? CellDefaults = null,
+    string? ExportName = null,
+    IReadOnlyDictionary<string, int>? ExportAliases = null);
 
 /// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
 /// <param name="Dialect">Діалект, за яким читається вираз.</param>

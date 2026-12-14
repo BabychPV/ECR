@@ -214,6 +214,8 @@ public sealed class GetTemplateStructureHandler(
         {
             FormulaId = formula?.Id,
             AllowManualOverride = formula?.AllowManualOverride == true,
+            ExportName = row.ExportName,
+            ExportAliases = row.ExportAliases.Count == 0 ? null : row.ExportAliases,
         };
     }
 }

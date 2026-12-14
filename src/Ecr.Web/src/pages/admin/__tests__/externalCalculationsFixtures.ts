@@ -68,6 +68,8 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
       return json({ title: 'Not found', status: 404, errorCode: 'ECR-X' }, 404);
     }
     if (url.endsWith('/calc-subjects/7/pipeline')) return json(options.pipeline ?? Healthy);
+    // ✎ project-window: блок «рік → проєкт-джерело» у налаштуваннях читає свої записи; тут їх немає.
+    if (url.endsWith('/calc-subjects/7/source-projects')) return json({ calcSubjectId: 7, items: [], canManage: true, minYear: 1900, maxYear: 9999 });
     if (url.endsWith('/calc-subjects/7/sync-state')) return json({ subjectId: 7, lastStatus: 'Succeeded', sourceRows: 12, lastSyncAt: null, lastReconcileAt: null, watermarkModified: null, skippedDeletes: 0, deletedRows: 0, droppedSlots: 0, approvedConflicts: 0, deferredPeriods: [], dirtyPeriods: [], range: [], rangeChanged: false, message: null });
     if (url.endsWith('/calc-subjects/7/sync') && init?.method === 'POST') return json({ jobId: 'job-sync' }, 202);
     if (url.endsWith('/calc-subjects/7/stream') && init?.method === 'PUT') return options.putResponse ?? json({ ...Stream, ...(JSON.parse(String(init.body)) as object) });
