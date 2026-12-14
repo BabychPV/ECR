@@ -107,7 +107,7 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
                     ct)
                 .ConfigureAwait(false);
         }
-        catch (OdbcException error) when (!ct.IsCancellationRequested && IsQueryTimeout(StatesOf(error)))
+        catch (OdbcException error) when (!ct.IsCancellationRequested && IsQueryTimeoutOf(ErrorsOf(error)))
         {
             // ✎ integ-pi-sync-live-load (огляд #1149 LOW): тайм-аут команди — той самий «шматок не прочитано вчасно», що й тайм-аут
             // синку: без повтору адаптером і без повтору фонової задачі (повтор поверх недочитаного запиту AF лише множить запити).
@@ -132,9 +132,23 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         return states.Any(s => string.Equals(s, "HYT00", StringComparison.OrdinalIgnoreCase) || string.Equals(s, "HYT01", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// ✎ integ-pi-sync-timeout: тайм-аут запиту за помилками драйвера (SQLSTATE і текст). Публічний для тестів.
+    /// </summary>
+    /// <param name="errors">SQLSTATE і текст кожної помилки драйвера.</param>
+    public static bool IsQueryTimeoutOf(IReadOnlyList<(string State, string Message)> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        return IsQueryTimeout([.. errors.Select(e => e.State)]);
+    }
+
+    /// <summary>SQLSTATE і текст усіх помилок драйвера.</summary>
+    private static IReadOnlyList<(string State, string Message)> ErrorsOf(OdbcException error)
+        => [.. error.Errors.Cast<OdbcError>().Select(e => (e.SQLState ?? string.Empty, e.Message ?? string.Empty))];
+
     /// <summary>Транзитивна відмова читання таблиці: як <see cref="IsTransientOdbcFailure"/>, але тайм-аут — ні.</summary>
     private static bool IsTransientTableFailure(Exception ex)
-        => IsTransientOdbcFailure(ex) && !(ex is OdbcException odbc && IsQueryTimeout(StatesOf(odbc)));
+        => IsTransientOdbcFailure(ex) && !(ex is OdbcException odbc && IsQueryTimeoutOf(ErrorsOf(odbc)));
 
     /// <summary>SQLCancel команди; відмова скасування (команда вже завершилась, з'єднання закрито) не важлива.</summary>
     private static void CancelQuietly(OdbcCommand command)
