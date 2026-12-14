@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Flert;
 using Ecr.Infrastructure;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -21,6 +22,28 @@ namespace Ecr.MethodologyScriptMigration.Cli;
 /// </summary>
 public static class SgfProvisionCommand
 {
+    /// <summary>
+    /// ✎ no-hardcode-templates PR7: коди системних довідників для створення — як секція <c>SystemRegistries</c> налаштувань
+    /// Api (інструмент живе поза Api і його налаштуваннями; <c>tools/</c> — поза сторожем кодів). Знаходить довідники роль.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string?> SystemRegistries { get; } = new Dictionary<string, string?>
+    {
+        [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.StreamRole}"] = "STREAM",
+        [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.CaseRole}"] = "STREAM_CASE",
+        [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.CompositionRole}"] = "GAS_COMPOSITION",
+        [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.ComponentRole}"] = "COMPONENT",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.LocationRole}"] = "FLARE_LOCATION",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.SplitRole}"] = "LP_SOUR_SPLIT",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.PinRole}"] = "TOX_GAS_STREAM",
+    };
+
+    /// <summary>Налаштування інструмента з кодами системних довідників для створення.</summary>
+    public static IConfiguration SystemRegistriesConfiguration { get; } =
+        new ConfigurationBuilder().AddInMemoryCollection(SystemRegistries).Build();
+
+    /// <summary>Робочі довідники складу (за роллю).</summary>
+    public static FlertRegistryCodes ProductionGasCodes { get; } = FlertRegistryCodes.FromConfiguration(SystemRegistriesConfiguration);
+
     /// <summary>Рядок використання.</summary>
     public const string Usage =
         "  Ecr.MethodologyScriptMigration sgf-provision --connection <рядок> [--catalog <каталог даних FLERT>] [--apply]   (типово сухий прогін: нічого не пише)";
@@ -69,7 +92,7 @@ public static class SgfProvisionCommand
         }
 
         var gas = suffix is null
-            ? FlertRegistryCodes.Default
+            ? ProductionGasCodes
             : new FlertRegistryCodes($"STREAM_{suffix}", $"STREAM_CASE_{suffix}", $"GAS_COMPOSITION_{suffix}", $"COMPONENT_{suffix}");
         await using var provider = Build(connection, catalog);
         FlaringRegistryReport? report;
@@ -117,11 +140,15 @@ public static class SgfProvisionCommand
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<EcrDbContext>();
+        var streamRole = gas.Role(FlertCompositionSchema.StreamRole);
+        var caseRole = gas.Role(FlertCompositionSchema.CaseRole);
         var ids = await db.RegistryDefs.AsNoTracking()
-            .Where(d => d.Code == gas.Stream || d.Code == gas.Case)
-            .ToDictionaryAsync(d => d.Code, d => d.Id, ct)
+            .Where(d => streamRole != null
+                ? d.SystemRole == streamRole || d.SystemRole == caseRole
+                : d.Code == gas.Stream || d.Code == gas.Case)
+            .ToDictionaryAsync(d => streamRole != null ? d.SystemRole! : d.Code, d => d.Id, ct)
             .ConfigureAwait(false);
-        if (!ids.TryGetValue(gas.Stream, out var stream) || !ids.TryGetValue(gas.Case, out var @case))
+        if (!ids.TryGetValue(streamRole ?? gas.Stream, out var stream) || !ids.TryGetValue(caseRole ?? gas.Case, out var @case))
         {
             return null;
         }
@@ -134,7 +161,7 @@ public static class SgfProvisionCommand
                 async tx =>
                 {
                     report = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas), stream, @case, tx).ConfigureAwait(false);
+                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas, SystemRegistriesConfiguration), stream, @case, tx).ConfigureAwait(false);
                     if (!apply)
                     {
                         throw new DryRunRollback();

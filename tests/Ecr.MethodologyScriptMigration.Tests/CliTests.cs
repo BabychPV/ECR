@@ -47,6 +47,10 @@ public sealed class CliTests
     [InlineData("parity", "--connection", "x", "--out", "y", "--document", "abc")]
     [InlineData("parity", "--connection", "x", "--out", "y", "--bogus")]
     [InlineData("convert", "--connection", "x", "--out", "y", "--document", "5")]
+    [InlineData("old-errors")]
+    [InlineData("old-errors", "--connection", "x", "--out", "y")]
+    [InlineData("old-errors", "--connection", "x", "--in", "no-such-cases.json", "--out", "y")]
+    [InlineData("old-errors", "--bogus")]
     public async Task Неповні_й_невідомі_параметри_дають_код_2(params string[] args)
     {
         var run = await RunAsync(args);

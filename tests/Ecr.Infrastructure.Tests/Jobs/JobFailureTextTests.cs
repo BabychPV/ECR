@@ -1,6 +1,7 @@
 ﻿// tests/Ecr.Infrastructure.Tests/Jobs/JobFailureTextTests.cs
 using System.Data.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Jobs;
@@ -113,6 +114,24 @@ public sealed class JobFailureTextTests
 
         AssertClean(text);
         Assert.True(text.Length <= Ecr.Application.Ports.IJobProgressStore.MaxErrorLength);
+    }
+
+    [Fact]
+    public void Синк_із_конвертом_стану_пишеться_у_Error_конвертом_а_не_англійським_реченням()
+    {
+        var envelope = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            "extcalc.syncBudget.resume",
+            new Dictionary<string, string> { ["code"] = "S1", ["minutes"] = "60", ["resume"] = "2026-10-31 19:00" }));
+        var error = new SourceReadTimeoutException(
+            ErrorCodes.SourceUnavailable,
+            "Stream S1: reading stopped after 60 min.",
+            new Dictionary<string, object?> { ["stateMessage"] = envelope });
+
+        var text = JobRetryPolicy.FailureText(error, Correlation);
+
+        Assert.Equal(envelope, text);
+        Assert.True(JobProgressMessageCodec.TryDecode(text, out var decoded));
+        Assert.Equal("extcalc.syncBudget.resume", decoded.Key);
     }
 
     private static void AssertClean(string text)

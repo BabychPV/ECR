@@ -39,6 +39,15 @@ public static class AirLimitsSchema
     /// <summary>The retired separate type (kept only to recognise it; never provisioned again).</summary>
     public const string RetiredTypeCode = "AIR_LIMITS";
 
+    /// <summary>✎ no-hardcode-templates PR8: system role of the Region registry (the registry is found by role, not code).</summary>
+    public const string RegionRole = "air.region";
+
+    /// <summary>✎ no-hardcode-templates PR8: system role of the Area registry.</summary>
+    public const string AreaRole = "air.area";
+
+    /// <summary>✎ no-hardcode-templates PR8: system role of the substance registry.</summary>
+    public const string SubstanceRole = "air.substance";
+
     /// <summary>✎ AIR-ON-AIR: default Region registry (Land bootstrap; not created by us).</summary>
     public const string DefaultRegionRegistry = "LAND_REGION";
 

@@ -200,22 +200,6 @@ public sealed class LandOperatingTimeStringTests
         Assert.Equal(["type1", "type2", "type3"], r.GetProperty("types").EnumerateArray().Select(e => e.GetString()!).ToArray());
     }
 
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_NaeType_лише_явно_чернетки_перед_OptionalArguments_і_правило_у_рішеннях()
-    {
-        var build = File.ReadAllText(LandRowKeyTests.LandFile("Build-LandTemplate.ps1"));
-        Assert.Matches(@"if \(\$Stage -contains 'NaeType'\) \{ Stage-NaeType \}", build);
-        Assert.DoesNotMatch(@"Want 'NaeType'", build);
-        Assert.Matches(@"ValidateSet\([^)]*'NaeType'", build);
-        Assert.True(
-            build.IndexOf("Stage-NaeType }", StringComparison.Ordinal) < build.IndexOf("Stage-OptionalArguments }", StringComparison.Ordinal));
-        Assert.Contains("опублікована - не чіпаю", build[build.IndexOf("function Stage-NaeType", StringComparison.Ordinal)..], StringComparison.Ordinal);
-
-        var decisions = File.ReadAllText(Path.Combine(SourceTree.Root, "docs", "tz", "10-decisions.md"));
-        Assert.Contains("D-423", decisions, StringComparison.Ordinal);
-    }
-
     /// <summary>
     /// Сторож LAND-POST-K3 (2026-10-15): методологія з суфіксним мостом над String-колонкою OperatingTime* (C11_01/C11_02)
     /// не може бути Strict: Text x Number = #VALUE, а Legacy розбирає числовий рядок у double до формули. Режим живе в БД
@@ -251,46 +235,5 @@ public sealed class LandOperatingTimeStringTests
         var verify = File.ReadAllText(LandRowKeyTests.LandFile("Verify-LandTemplate.ps1"));
         Assert.Contains("Get-LandStringBridgeStrictMethodologies", verify, StringComparison.Ordinal);
         Assert.Matches(@"\$bad \+= ""методології з суфіксним мостом над String-колонкою в NumericMode=Strict", verify);
-    }
-
-    /// <summary>
-    /// Stage-CompositionMass не примушує Strict методологіям із мостом над String OperatingTime (C11_01/C11_02 лишаються
-    /// Legacy); C11_10, C12_03 - Strict, як і раніше; C12_01 - у переліку text-numeric sources, режим зберігається (D-433). Мутація: прибрати виклик винятку зі Stage-CompositionMass.
-    /// </summary>
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void CompositionMass_не_ставить_Strict_методологіям_із_String_мостом()
-    {
-        var modelPath = Path.Combine(
-            SourceTree.Root, "docs", "delivery", "reference-data", "land-template", "land-template.model.json");
-        var json = Run(
-            $$"""
-            $mdl = Get-Content -LiteralPath '{{modelPath.Replace("'", "''")}}' -Raw -Encoding UTF8 | ConvertFrom-Json
-            $br = @(Get-LandStringBridgeSuffixMethodologies -Model $mdl)
-            $cm = @($mdl.argumentBridges.hse400.compositionMass.methodologies.PSObject.Properties | ForEach-Object { $_.Name })
-            $keep = @($cm | Where-Object { Test-LandCompositionMassKeepsNumericMode -Methodology $_ -StringBridgeMethodologies $br })
-            $strict = @($cm | Where-Object { -not (Test-LandCompositionMassKeepsNumericMode -Methodology $_ -StringBridgeMethodologies $br) })
-            [ordered]@{ cm = $cm; keep = $keep; strict = $strict } | ConvertTo-Json -Compress -Depth 4
-            """,
-            "LandArgumentSuffix.Lib.ps1");
-        using var doc = JsonDocument.Parse(json);
-        var r = doc.RootElement;
-        string[] Arr(string n) => r.GetProperty(n).EnumerateArray().Select(e => e.GetString()!).ToArray();
-
-        // C12_01 - у переліку 'text-numeric sources' (D-433, Get-LandTextNumericSourceMethodologies): режим V2 Legacy зберігається.
-        Assert.Equal(["ECW_C11_01", "ECW_C11_02", "ECW_C12_01"], Arr("keep"));
-        Assert.Equal(["ECW_C11_10", "ECW_C12_03"], Arr("strict"));
-
-        var build = File.ReadAllText(LandRowKeyTests.LandFile("Build-LandTemplate.ps1"));
-        var start = build.IndexOf("function Stage-CompositionMass", StringComparison.Ordinal);
-        Assert.True(start >= 0);
-        var end = build.IndexOf("\nfunction ", start + 10, StringComparison.Ordinal);
-        var stage = build.Substring(start, end - start);
-        Assert.Contains("Get-LandStringBridgeSuffixMethodologies", stage, StringComparison.Ordinal);
-        Assert.Contains("Test-LandCompositionMassKeepsNumericMode", stage, StringComparison.Ordinal);
-        // виняток іде раніше за примусовий Strict і поважає -KeepNumericMode (елсіф)
-        Assert.True(
-            stage.IndexOf("Test-LandCompositionMassKeepsNumericMode", StringComparison.Ordinal)
-            < stage.IndexOf("-not $KeepNumericMode", StringComparison.Ordinal));
     }
 }

@@ -64,8 +64,13 @@ public sealed class FlertCompositionSyncJob(
     /// <summary>Скільки зауважень потрапляє в <c>DetailsJson</c>.</summary>
     public const int MaxListedIssues = 50;
 
-    /// <summary>Коди довідників дзеркала: у проді — §11.4; тести підставляють свої (спільна тестова база).</summary>
-    public FlertRegistryCodes Codes { get; init; } = FlertRegistryCodes.Default;
+    /// <summary>
+    /// Коди довідників дзеркала: у проді — <c>null</c>, тобто робочі довідники за роллю
+    /// (<see cref="FlertRegistryCodes.FromConfiguration"/>); тести підставляють свої (спільна тестова база).
+    /// </summary>
+    public FlertRegistryCodes? Codes { get; init; }
+
+    private FlertRegistryCodes ActiveCodes => Codes ?? FlertRegistryCodes.FromConfiguration(configuration);
 
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
@@ -80,9 +85,10 @@ public sealed class FlertCompositionSyncJob(
         {
             // D-NEW: задача — РАЗОВИЙ імпорт (кнопка «Імпортувати з FLERT»), не щоденний синк: у ECR уже є потоки — відмова
             // без читання FLERT, правки ECR не перетираються. Явна дія адміністратора — ключ Enabled її не вимикає.
-            var outcome = await AlreadyHasDataAsync(Codes, ct).ConfigureAwait(false)
+            var codes = ActiveCodes;
+            var outcome = await AlreadyHasDataAsync(codes, ct).ConfigureAwait(false)
                 ? FlertSyncOutcome.Refused(Degraded, AlreadyImportedReason, 0, [])
-                : await RunAsync(FlertCompositionSyncOptions.Read(configuration), Codes, ct).ConfigureAwait(false);
+                : await RunAsync(FlertCompositionSyncOptions.Read(configuration), codes, ct).ConfigureAwait(false);
             run.Complete(outcome.Status, outcome.ToJson(), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
@@ -99,14 +105,19 @@ public sealed class FlertCompositionSyncJob(
     public const string AlreadyImportedReason = "alreadyImported";
 
     /// <summary>Чи в довіднику потоків уже є хоч один живий запис.</summary>
+    /// <remarks>✎ no-hardcode-templates PR7: робочий довідник — за роллю (або кодом для створення, поки роль не задано).</remarks>
     private async Task<bool> AlreadyHasDataAsync(FlertRegistryCodes codes, CancellationToken ct)
-        => await (
+    {
+        var role = codes.Role(FlertCompositionSchema.StreamRole);
+        return await (
                 from e in db.RegistryEntries.AsNoTracking()
                 join d in db.RegistryDefs.AsNoTracking() on e.RegistryDefId equals d.Id
-                where d.Code == codes.Stream && !e.IsDeleted
+                where (role != null ? d.SystemRole == role || (d.SystemRole == null && d.Code == codes.Stream) : d.Code == codes.Stream)
+                      && !e.IsDeleted
                 select e.Id)
             .AnyAsync(ct)
             .ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Один прохід застосування знімка FLERT (рушій імпорту). Сам не перевіряє «база порожня» — це робить
@@ -198,9 +209,11 @@ public sealed class FlertCompositionSyncJob(
     private async Task<FlertSyncOutcome?> DeactivationRefusalAsync(
         FlertCompositionSyncOptions options, FlertRegistryCodes codes, FlertCompositionMirror mirror, CancellationToken ct)
     {
+        var role = codes.Role(FlertCompositionSchema.CaseRole);
         var caseRegistryId = await db.RegistryDefs
             .AsNoTracking()
-            .Where(d => d.Code == codes.Case)
+            .Where(d => role != null ? d.SystemRole == role || (d.SystemRole == null && d.Code == codes.Case) : d.Code == codes.Case)
+            .OrderBy(d => d.SystemRole == null)
             .Select(d => (int?)d.Id)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -331,7 +344,7 @@ public sealed class FlertCompositionSyncJob(
                     try
                     {
                         var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                            .EnsureAsync(FlaringCodes(codes), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
+                            .EnsureAsync(FlaringCodes(codes, configuration), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
                         issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
                     }
                     catch (FlaringRegistrySeedMissingException ex)
@@ -426,18 +439,20 @@ public sealed class FlertCompositionSyncJob(
 
     /// <summary>Коди довідників факелів до кодів складу: типові — типові, тестові (з суфіксом) — з тим самим суфіксом.</summary>
     /// <param name="codes">Коди довідників складу.</param>
-    public static FlaringRegistryCodes FlaringCodes(FlertRegistryCodes codes)
+    /// <param name="configuration">Налаштування — коди для створення робочих довідників (лише для <see cref="FlertRegistryCodes.ByRole"/>).</param>
+    public static FlaringRegistryCodes FlaringCodes(FlertRegistryCodes codes, IConfiguration? configuration = null)
     {
-        if (codes == FlertRegistryCodes.Default)
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.ByRole)
         {
-            return FlaringRegistryCodes.Default;
+            return FlaringRegistryCodes.FromConfiguration(
+                configuration ?? throw new ArgumentNullException(nameof(configuration), "Робочі довідники факелів — коди з налаштувань."));
         }
 
-        var tag = codes.Stream.StartsWith(FlertRegistryCodes.Default.Stream, StringComparison.Ordinal)
-            ? codes.Stream[FlertRegistryCodes.Default.Stream.Length..]
-            : "_" + codes.Stream;
-        var d = FlaringRegistryCodes.Default;
-        return new FlaringRegistryCodes(d.Location + tag, d.Split + tag, d.Pin + tag);
+        // Тестові коди «<код>_<мітка>»: довідники факелів — з тією самою міткою.
+        var cut = codes.Stream.IndexOf('_', StringComparison.Ordinal);
+        var tag = cut >= 0 ? codes.Stream[cut..] : "_" + codes.Stream;
+        return new FlaringRegistryCodes("FLARELOC" + tag, "LPSPLIT" + tag, "TOXPIN" + tag);
     }
 
     private static RegistryEntryWrite StreamWrite(FlertStreamEntry s)

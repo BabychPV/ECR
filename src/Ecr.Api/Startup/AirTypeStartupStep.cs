@@ -21,6 +21,9 @@ internal static partial class AirTypeStartupStep
 {
     public static async Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
+        // ✎ no-hardcode-templates PR8: системні довідники, заведені без ролі, отримують її першими (далі їх знаходять за роллю).
+        await AdoptRolesAsync(services, logger, ct).ConfigureAwait(false);
+
         // ✎ AIRSYS02 (live-copy check 02.11): live had no NAE tree, so the prerequisite below refused on every start. First the
         // NAE tree registry is created EMPTY as the system when missing (own scope and transaction; an existing one is untouched),
         // then the AIR provisioning in the same start.
@@ -33,6 +36,7 @@ internal static partial class AirTypeStartupStep
                 if (created)
                 {
                     LogNaeCreated(logger, registryCode);
+                    await AdoptRolesAsync(services, logger, ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is BusinessRuleException or ConcurrencyConflictException or NotFoundException
@@ -54,6 +58,29 @@ internal static partial class AirTypeStartupStep
             LogSkipped(logger, ex.GetType().Name, ex.Message);
         }
     }
+
+    private static async Task AdoptRolesAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        try
+        {
+            var adopted = await Ecr.Infrastructure.Jobs.SystemRegistryRoles.AdoptAsync(
+                scope.ServiceProvider.GetRequiredService<Ecr.Infrastructure.Persistence.EcrDbContext>(),
+                scope.ServiceProvider.GetRequiredService<IConfiguration>(),
+                ct).ConfigureAwait(false);
+            if (adopted > 0)
+            {
+                LogRolesAdopted(logger, adopted);
+            }
+        }
+        catch (Exception ex) when (ex is DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        {
+            LogNaeSkipped(logger, ex.GetType().Name, ex.Message);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "System registries got their roles on start: {Count}.")]
+    private static partial void LogRolesAdopted(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "NAE tree registry {RegistryCode} created empty on start (as system): definition, fields, business key and levels, no entries.")]
     private static partial void LogNaeCreated(ILogger logger, string registryCode);

@@ -14,7 +14,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }]): string[] {
+function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }], lastSyncAt: string | null = null): string[] {
   const paths: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -26,6 +26,7 @@ function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }]): 
       }
       if (path.endsWith('/calc-subjects/9/pipeline')) return json({ steps });
       if (path.endsWith('/calc-subjects/9/stream')) return json({ sourceEntityId: 5, dataSourceId: 3 });
+      if (path.endsWith('/calc-subjects/9/sync-state')) return json({ subjectId: 9, lastSyncAt, sourceRows: 10330 });
       if (path.endsWith('/api/v1/data-sources')) return json([{ id: 3, code: 'PI_AIR', transport: 'PiSqlClient' }]);
       if (path.endsWith('/api/v1/sources')) return json([{ id: 5, code: 'FLARES_V', dataSourceId: 3, displayName: 'Flares view', lastRun: null }]);
 
@@ -53,6 +54,25 @@ describe('StreamInputs', () => {
     renderWithQuery(<StreamInputs subject={Subject} />);
     await waitFor(() => expect(document.querySelector('[data-stream-inputs="FLARE_CALC"]')).not.toBeNull());
     expect(document.querySelector('[data-add-stream-input]')).toBeNull();
+  });
+
+  it('fx-live-b72-meds AC-3: збору сутності немає, але синк потоку був — «Last read» показує час синку, не «never»', async () => {
+    serve(['Integration.Manage', 'Calculation.ManageSourceBinding'], [{ key: 'collect' }], '2026-12-14T15:20:00Z');
+    renderWithQuery(<StreamInputs subject={Subject} />);
+    const row = await waitFor(() => {
+      const found = document.querySelector('[data-stream-input="FLARES_V"]');
+      expect(found).not.toBeNull();
+      expect(found?.textContent).toContain('2026');
+      return found;
+    });
+    expect(row?.textContent).not.toContain('never');
+  });
+
+  it('fx-live-b72-meds AC-3: ні збору, ні синку — «never»', async () => {
+    serve(['Integration.Manage', 'Calculation.ManageSourceBinding']);
+    renderWithQuery(<StreamInputs subject={Subject} />);
+    await waitFor(() => expect(document.querySelector('[data-stream-input="FLARES_V"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-stream-input="FLARES_V"]')?.textContent).toMatch(/never|sources\.never/i));
   });
 
   it('розрахунок без потоку (порожній ланцюг) — /stream не питається, блоку немає', async () => {

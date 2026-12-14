@@ -51,9 +51,9 @@ const AppTitleSuffix = 'ECR';
  * коректно через `<Breadcrumbs/>` — прогалина лише в дзеркалі цього тексту
  * в `document.title`.
  */
-export function formatDocumentTitle(chain: readonly Pick<CrumbEntry, 'text'>[]): string {
+export function formatDocumentTitle(chain: readonly Pick<CrumbEntry, 'text' | 'titleText'>[]): string {
   const parts = chain
-    .map((entry) => entry.text)
+    .map((entry) => entry.titleText ?? entry.text)
     // T1-15 (в): позначений ключ `⟦nav.security⟧` (каталог ще не доїхав) у заголовок вкладки
     // не йде — така частина пропускається, як і та, що ще резолвиться.
     .filter((text): text is string => text !== null && text.length > 0 && !text.includes('⟦'))

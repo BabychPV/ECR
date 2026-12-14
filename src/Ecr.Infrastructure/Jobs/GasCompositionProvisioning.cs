@@ -2,6 +2,7 @@
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Errors;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -11,7 +12,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <param name="provisioner">Провізія довідників.</param>
 /// <param name="uow">Одиниця роботи — провізія в одній транзакції.</param>
-public sealed class GasCompositionProvisioning(FlertRegistryProvisioner provisioner, IUnitOfWork uow) : IGasCompositionProvisioning
+/// <param name="configuration">Налаштування: коди системних довідників для створення (<see cref="SystemRegistryCodes"/>).</param>
+public sealed class GasCompositionProvisioning(FlertRegistryProvisioner provisioner, IUnitOfWork uow, IConfiguration configuration)
+    : IGasCompositionProvisioning
 {
     /// <summary>Ключ: наявний довідник із кодом складу газу несумісний (поля інших типів).</summary>
     public const string IncompatibleKey = "err.ECR-REG-0409.gasCompositionRegistryIncompatible";
@@ -21,7 +24,7 @@ public sealed class GasCompositionProvisioning(FlertRegistryProvisioner provisio
     {
         FlertRegistrySet? set = null;
         await uow.ExecuteInTransactionAsync(
-            async tx => set = await provisioner.EnsureAsync(FlertRegistryCodes.Default, tx).ConfigureAwait(false),
+            async tx => set = await provisioner.EnsureAsync(FlertRegistryCodes.FromConfiguration(configuration), tx).ConfigureAwait(false),
             ct).ConfigureAwait(false);
 
         if (set is null || set.Problems.Count > 0 || set.Stream is null || set.Case is null || set.Composition is null || set.Component is null)

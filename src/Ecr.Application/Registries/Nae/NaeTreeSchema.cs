@@ -1,8 +1,8 @@
 // src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs
 namespace Ecr.Application.Registries.Nae;
 
-/// <summary>Where the manual NAE tree actions write and read (configuration <c>AirLimits:NaeRegistryCode</c>,
-/// <c>NaeTree:RegionSourceRegistryCode</c>).</summary>
+/// <summary>Where the manual NAE tree actions write and read (found by system role <c>nae.tree</c> / <c>air.region</c>;
+/// creation codes in configuration section <c>SystemRegistries</c>).</summary>
 /// <param name="RegistryCode">NAE tree registry (the same one the air limits permits point at).</param>
 /// <param name="RegionSourceRegistryCode">Registry the seed-roots action reads the regions from.</param>
 public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceRegistryCode)
@@ -19,8 +19,11 @@ public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceReg
 /// </remarks>
 public static class NaeTreeSchema
 {
-    /// <summary>Registry code.</summary>
+    /// <summary>Registry code (⚠ tests and <c>RegistryDeletionHandler</c> only; the application finds the tree by <see cref="Role"/>).</summary>
     public const string RegistryCode = "NAE_TREE";
+
+    /// <summary>✎ no-hardcode-templates PR8: system role of the NAE tree registry (<c>cfg.RegistryDef.SystemRole</c>).</summary>
+    public const string Role = "nae.tree";
 
     /// <summary>Default AF element that holds the equipment tree.</summary>
     public const string DefaultAfRoot = "ECR_01_Air Equipment";
