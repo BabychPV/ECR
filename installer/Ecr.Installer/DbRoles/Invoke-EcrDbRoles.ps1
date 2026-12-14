@@ -111,7 +111,9 @@ $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
 $builder['Data Source'] = $Server
 $builder['Initial Catalog'] = $Database
 $builder['Integrated Security'] = $true
-$builder['Encrypt'] = $true
+# Always encrypted, except SQL Server Express LocalDB: it does not support encryption at all ("does not support
+# encryption" / failed pre-login) and is reachable only from this computer (shared memory / local named pipe).
+$builder['Encrypt'] = -not ($Server -match '(?i)^\(localdb\)\\|\\pipe\\LOCALDB#')
 $builder['TrustServerCertificate'] = $trust
 $builder['Application Name'] = 'ECR MSI db roles'
 $builder['Connect Timeout'] = 30

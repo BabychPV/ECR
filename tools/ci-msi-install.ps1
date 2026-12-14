@@ -361,11 +361,12 @@ Write-Host '── D6. Ролі БД (D-602): EcrDbRoles на LocalDB'
 $rolesSql = [IO.File]::ReadAllText((Join-Path $root 'installer\Ecr.Installer\DbRoles\ecr-db-roles.sql'), [Text.Encoding]::UTF8)
 $wanted = [regex]::Matches($rolesSql, "\(N''(\w+)'', N''(\w+)'', N''([\w.]+)'', N''(\w+)'', ''([GD])''\)") |
     ForEach-Object { [pscustomobject]@{ Kind = $_.Groups[1].Value; Name = $_.Groups[3].Value; Perm = $_.Groups[4].Value; State = $_.Groups[5].Value } }
+# Encrypt=false: LocalDB не підтримує шифрування ("does not support encryption" / обрив pre-login по каналу).
 $helper = Join-Path $LogDir 'ci-sql.ps1'
 Set-Content -Path $helper -Encoding ascii -Value @'
 param([string] $Server, [string] $Database, [string] $File)
 $ErrorActionPreference = 'Stop'
-$c = New-Object System.Data.SqlClient.SqlConnection "Data Source=$Server;Initial Catalog=$Database;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
+$c = New-Object System.Data.SqlClient.SqlConnection "Data Source=$Server;Initial Catalog=$Database;Integrated Security=true;Encrypt=false"
 $c.Open()
 try { foreach ($batch in ([IO.File]::ReadAllText($File) -split "(?m)^GO\r?$")) { if ($batch.Trim()) { $cmd = $c.CreateCommand(); $cmd.CommandText = $batch; $r = $cmd.ExecuteScalar(); if ($null -ne $r) { [Console]::Out.WriteLine($r) } } } }
 finally { $c.Dispose() }
