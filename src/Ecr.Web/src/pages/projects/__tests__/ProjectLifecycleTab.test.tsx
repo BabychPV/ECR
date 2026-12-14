@@ -32,7 +32,13 @@ const period = (sequence: number, state: string) => ({
 
 function respond(
   status: Status,
-  options: { grant?: 'Read' | 'Manage'; periods?: ReturnType<typeof period>[]; summaryDraft?: number; summaryNoApproval?: number } = {},
+  options: {
+    grant?: 'Read' | 'Manage';
+    periods?: ReturnType<typeof period>[];
+    summaryDraft?: number;
+    summaryNoApproval?: number;
+    submittedNotApproved?: number;
+  } = {},
 ): { posts: string[] } {
   const state = { posts: [] as string[] };
   const periods = options.periods ?? [period(10, 'Open'), period(11, 'Open'), period(12, 'Scheduled')];
@@ -65,6 +71,11 @@ function respond(
           userName: 'admin',
         });
       }
+      // ✎ project-window (етап 7): готовність року — подані, але не погоджені аркуші блокують кнопку Archive.
+      if (url.includes('/archive-readiness')) {
+        const submitted = options.submittedNotApproved ?? 0;
+        return json(readinessView(submitted));
+      }
       if (url.includes('/documents/summary')) {
         return json({ draft: options.summaryDraft ?? 92, partlySubmitted: 0, submitted: 0, approved: 0, rejected: 0, withIssues: 0, noApproval: options.summaryNoApproval ?? 0 });
       }
@@ -91,6 +102,41 @@ function respond(
   );
 
   return state;
+}
+
+/** Відповідь `GET …/archive-readiness`: усе готово, крім `submitted` поданих-непогоджених аркушів. */
+function readinessView(submitted: number): unknown {
+  const sheet = {
+    documentId: 70,
+    documentName: 'DOC-1',
+    documentSheetId: 700,
+    sheetCode: 'F1',
+    sheetName: { en: 'Form 1' },
+    copyOrdinal: 1,
+    periodKey: 202601,
+    status: 'Submitted',
+  };
+  return {
+    projectId: 7,
+    projectStatus: 'Active',
+    ready: submitted === 0,
+    manualBlockers: submitted > 0 ? ['SubmittedNotApproved'] : [],
+    blockers: submitted > 0 ? ['SubmittedNotApproved'] : [],
+    autoMarkEnabled: false,
+    windowEndsAtUtc: '2027-02-14T19:00:00Z',
+    windowClosed: false,
+    openPeriodKeys: [],
+    documentReopenPeriodKeys: [],
+    notSubmittedTotal: 0,
+    notSubmitted: [],
+    submittedNotApprovedTotal: submitted,
+    submittedNotApproved: submitted > 0 ? [sheet] : [],
+    waivedSheets: 0,
+    recalculationsActive: 0,
+    streamSyncsActive: 0,
+    waivers: [],
+    canWaive: true,
+  };
 }
 
 function show(client: QueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })): void {
@@ -299,6 +345,26 @@ describe('ProjectLifecycleTab: дії з видимими причинами (c2
         expect(describedBy, name).not.toBe('');
         expect(document.getElementById(describedBy)?.textContent, name).toContain(description);
       }
+    },
+    Slow,
+  );
+});
+
+describe('ProjectLifecycleTab: готовність року (project-window, етап 7)', () => {
+  it(
+    '§10.1: подані, але не погоджені аркуші — Archive недоступна, причина з кількістю, перелік у панелі',
+    async () => {
+      respond('Active', { periods: [period(1, 'Closed')], submittedNotApproved: 3 });
+      show();
+
+      const archive = await screen.findByRole('button', { name: '⟦projects.lifecycle.archive⟧' });
+      await waitFor(() =>
+        expect(reason('archive')).toBe('⟦projects.lifecycle.archive.submittedNotApproved (count=3)⟧'),
+      );
+      // ⛔ Мутація «archiveWhy без готовності» лишає кнопку активною, і людина дізнається лише з відмови сервера.
+      expect(archive.hasAttribute('disabled')).toBe(true);
+      expect(await screen.findByText('⟦projects.archiveReadiness.title⟧')).toBeTruthy();
+      expect(document.querySelector('[data-archive-blocker="SubmittedNotApproved"]')).not.toBeNull();
     },
     Slow,
   );

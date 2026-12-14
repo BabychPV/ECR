@@ -140,6 +140,12 @@ function CampaignBody({
             ]}
           />
         )}
+        {/* ✎ project-window (етап 7, §10.2): аркуші «не подається» — окремо, не як прострочені. */}
+        {totals.waivedSheets != null && totals.waivedSheets > 0 && (
+          <Text size="xs" c="dimmed" data-campaign-waived={totals.waivedSheets}>
+            {t('campaign.waivedSheets', { count: totals.waivedSheets })}
+          </Text>
+        )}
       </Stack>
 
       <Stack gap="xs">
