@@ -1571,6 +1571,13 @@ rpt.usp_GenerateCalcSubjectViews`, наявність вʼюхи, лічильн
 /api/v1/calc-subjects/{id}/stream`) і `ReportViewsJob` на старті; `GET /api/v1/calc-subjects/{id}/pipeline` додає кроки
 `permitMatched`, `permitUnknown`, `reportView`.
 
+✎ project-window (етап 4d): під новими правилами потоків (хоч один проєкт потоку має `StreamEnforcement = 1`) той самий
+`pipeline` додає кроки `withoutProject` (рядків у місяцях без проєкту-власника чи з власником-чернеткою), `frozenPeriods`
+(місяців із рядками, заморожених погодженням або закритим вікном/архівом проєкту) і `deferredChanges` (відкритих записів
+`calc.CalcSubjectIssue`); під старими правилами цих кроків немає. Місяць без проєкту не рахується й не погоджується:
+`POST {id}/periods/{periodKey}/run` і `…/approve` → `409 ECR-CALC-0409`
+(`err.ECR-CALC-0409.calcSubjectPeriodWithoutProject`). Схема відповіді не змінилась (новий лише опис поля `step`).
+
 Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
 `ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
 «рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;

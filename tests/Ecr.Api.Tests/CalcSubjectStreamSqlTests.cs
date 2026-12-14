@@ -596,11 +596,12 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         await SyncAsync(f);
 
         // Один власник місяця (прив'язку B прибрано), нові правила, вікно закрите: зміщення 0 → кінець вікна 01.01.2027.
+        // ✎ етап 4d (23-A): проєкт активний — місяці чернетки під новими правилами «без проєкту» й не ставляться на розрахунок.
         await using (var db = f.Builder.CreateContext())
         {
             await db.Database.ExecuteSqlAsync($"DELETE calc.CalcSubjectProjectFilter WHERE CalcSubjectId = {f.SubjectId} AND ProjectId = {f.ProjectB}");
             await db.Database.ExecuteSqlAsync($"DELETE calc.CalcSubjectProject WHERE CalcSubjectId = {f.SubjectId} AND ProjectId = {f.ProjectB}");
-            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET StreamEnforcement = 1, WindowOffsetDays = 0 WHERE Id = {f.ProjectA}");
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET StreamEnforcement = 1, WindowOffsetDays = 0, [Status] = 1 WHERE Id = {f.ProjectA}");
         }
 
         await using (var provider = Provider(f.View))

@@ -87,7 +87,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(202602, r1["_PeriodKey"]);
         Assert.Equal("Open", r1["_PeriodStatus"]);
         Assert.Equal(kit.PermitA, Convert.ToInt64(r1["_PermitId"], System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(DBNull.Value, r1["ProjectId"]);
+        Assert.Equal(DBNull.Value, r1["ProjectId"]);   // потік без проєктів — старі правила: проєкт порожній (✎ 4d: від власника — лише під новими)
         Assert.Equal("A-17", r1["Location"]);
         Assert.Equal(12.5m, (decimal)r1["Volume"]);
         Assert.Equal(new DateTime(2026, 2, 10, 6, 30, 0), r1["StartAt"]);
@@ -183,25 +183,33 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
         var foreign = $"cs_FOREIGN_{_tag}";
         await ExecAsync($"CREATE VIEW rpt.[{foreign}] AS SELECT 1 AS X;");
+        try
+        {
+            var renamed = $"CSR_{_tag}";
+            await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{renamed}' WHERE Id = {kit.SubjectId};");
+            var results = await GenerateAsync(kit.SubjectId);
 
-        var renamed = $"CSR_{_tag}";
-        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{renamed}' WHERE Id = {kit.SubjectId};");
-        var results = await GenerateAsync(kit.SubjectId);
+            Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
+            Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_" + renamed);
+            Assert.False(await ViewExistsAsync(kit.ViewName));
 
-        Assert.Contains(results, r => r.Action == "Dropped" && r.ViewName == kit.ViewName);
-        Assert.Contains(results, r => r.Action == "Created" && r.ViewName == "cs_" + renamed);
-        Assert.False(await ViewExistsAsync(kit.ViewName));
+            // Повний прогін: чужу (не згенеровану) вʼюху rpt.cs_* не прибирає.
+            var all = await GenerateAsync(null);
+            Assert.DoesNotContain(all, r => r.ViewName == foreign);
+            Assert.True(await ViewExistsAsync(foreign));
+            Assert.True(await ViewExistsAsync("cs_" + renamed));
 
-        // Повний прогін: чужу (не згенеровану) вʼюху rpt.cs_* не прибирає.
-        var all = await GenerateAsync(null);
-        Assert.DoesNotContain(all, r => r.ViewName == foreign);
-        Assert.True(await ViewExistsAsync(foreign));
-        Assert.True(await ViewExistsAsync("cs_" + renamed));
-
-        // Ім'я, зайняте чужою вʼюхою, не перезаписується.
-        await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'FOREIGN_{_tag}' WHERE Id = {kit.SubjectId};");
-        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Failed" && r.ViewName == foreign);
-        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{foreign}] WHERE X = 1"));
+            // Ім'я, зайняте чужою вʼюхою, не перезаписується.
+            await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'FOREIGN_{_tag}' WHERE Id = {kit.SubjectId};");
+            Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Failed" && r.ViewName == foreign);
+            Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[{foreign}] WHERE X = 1"));
+        }
+        finally
+        {
+            // Чужа вʼюха без пари проєкту — навмисна; у спільній базі колекції її бачить сторож RptProjectFieldTests
+            // (кожна rpt.cs_* має ProjectId/ProjectCode), тож тест прибирає її після себе.
+            await ExecAsync($"DROP VIEW IF EXISTS rpt.[{foreign}];");
+        }
     }
 
     [Fact]
@@ -486,6 +494,147 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
             .ContinueWith(t => t.Result == 1, TaskScheduler.Default);
 
     private sealed record Kit(int SubjectId, string ViewName, long PermitA);
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, §7.5; рішення 11-A, 23-A): під новими правилами потоків (<c>StreamEnforcement = 1</c>) звітні
+    /// вʼюхи показують лише рядки місяців із проєктом-власником і заповнюють <c>ProjectId</c>/<c>ProjectCode</c> від власника;
+    /// місяць без власника чи з власником-чернеткою у звіти й експорт не йде. Під старими правилами — усі рядки, проєкт NULL.
+    /// Те саме правило в застосунку (<c>StreamOwner.WithoutProject</c> через сховище) — тотожне SQL-функції.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (докази): у <c>rpt.fn_CalcSubjectMonthScope</c> не зважати на <c>StreamEnforcement</c> власника — червоний крок
+    /// «старі правила»; прибрати <c>sc.IsReported = 1</c> з будь-якої з трьох вʼюх — червоний крок «нові правила» цієї вʼюхи;
+    /// не ховати чернетку — червоний крок «чернетка».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Рядки_без_проєкту_не_у_звітах_і_проєкт_від_власника_лише_під_новими_правилами()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        var (projectId, projectCode) = await LinkProjectAsync(kit.SubjectId);
+        string[] in2026 = ["r1", "r2", "r3", "r5", "r6"];
+        string[] all = ["r1", "r2", "r3", "r4", "r5", "r6"];
+        int[] months = [202506, 202602, 202604, 202607, 202701];
+
+        // Старі правила (як у день викочування): усі рядки, проєкт порожній — і з активним проєктом, і з чернеткою.
+        foreach (var status in new[] { 1, 0 })
+        {
+            await ExecAsync($"UPDATE doc.Project SET StreamEnforcement = 0, [Status] = {status} WHERE Id = {projectId}");
+            await AssertReportedAsync(kit, all, ["r1"], null, null, months, []);
+        }
+
+        // Нові правила, активний проєкт 2026: рядок 2025 року (r4) без проєкту — схований; решта — з проєктом-власником.
+        await ExecAsync($"UPDATE doc.Project SET StreamEnforcement = 1, [Status] = 1 WHERE Id = {projectId}");
+        await AssertReportedAsync(kit, in2026, ["r1"], projectId, projectCode, months, [202506, 202701]);
+
+        // Нові правила, проєкт — чернетка (23-A): усі місяці «без проєкту», у звітах нічого.
+        await ExecAsync($"UPDATE doc.Project SET [Status] = 0 WHERE Id = {projectId}");
+        await AssertReportedAsync(kit, [], [], null, null, months, months);
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4d, рішення людини 13.12): ДОВІДКОВИЙ потік (без методології потоку й правил методології рядка)
+    /// у звітах завжди й без коду проєкту — навіть коли під новими правилами його місяці «без проєкту».
+    /// </summary>
+    /// <remarks>Мутація: прибрати гілку <c>IsReference</c> у <c>rpt.fn_CalcSubjectMonthScope</c> — рядків 0, тест червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Довідковий_потік_у_звітах_завжди_і_без_коду_проєкту()
+    {
+        var kit = await ArrangeAsync(withMethodology: false);
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        var (projectId, _) = await LinkProjectAsync(kit.SubjectId);
+
+        foreach (var status in new[] { 1, 0 })
+        {
+            await ExecAsync($"UPDATE doc.Project SET StreamEnforcement = 1, [Status] = {status} WHERE Id = {projectId}");
+
+            Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {kit.SubjectId} AND ProjectId IS NULL AND ProjectCode IS NULL"));
+            Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM rpt.[{kit.ViewName}] WHERE ProjectId IS NULL AND ProjectCode IS NULL"));
+        }
+    }
+
+    /// <summary>
+    /// Проєкт 2026 року (дати рівно рік), прив'язаний до потоку; свій на виклик. Проєкт БЕЗ документів: правило читає лише дати,
+    /// статус і рівень правила проєкту. ⛔ Не <c>TestDocumentBuilder</c>: зайві документи в спільній тестовій базі зсувають
+    /// статистику <c>doc.*</c>, а від неї залежать межі читань сусідніх класів (<c>ReportViewMonthOwnershipTests</c>: 9660 читань
+    /// замість ≤ 9000 у наборі core-reporting) — тест не лишає того, що йому не потрібне.
+    /// </summary>
+    private async Task<(int Id, string Code)> LinkProjectAsync(int subjectId)
+    {
+        await using var db = Context();
+        var code = $"CSP{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}_{_tag}";
+
+        // Версія шаблону й політика періодів — будь-які наявні (FK); у порожній базі — один документ-фікстура.
+        var templateVersionId = await db.TemplateVersions.AsNoTracking().OrderBy(v => v.Id).Select(v => v.Id).FirstOrDefaultAsync();
+        if (templateVersionId == 0)
+        {
+            templateVersionId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202610, columnCount: 1, rowCount: 1)).TemplateVersionId;
+        }
+
+        var policyId = await db.PeriodPolicies.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).FirstAsync();
+        var project = new Ecr.Domain.Entities.Documents.Project(
+            EcrCode.Create(code), Name(code), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), templateVersionId,
+            PeriodKind.Monthly, policyId, "Asia/Atyrau");
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        await ExecAsync($"""
+            INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({subjectId}, {project.Id}, 0, 0);
+            """);
+        return (project.Id, code);
+    }
+
+    /// <summary>
+    /// Три звітні вʼюхи показують рівно <paramref name="rows"/> (результати — <paramref name="results"/>) з цим проєктом, а
+    /// SQL-функція й застосунок однаково називають місяці «без проєкту».
+    /// </summary>
+    private async Task AssertReportedAsync(
+        Kit kit, string[] rows, string[] results, int? projectId, string? projectCode, int[] months, int[] withoutProject)
+    {
+        var project = projectId is null ? "ProjectId IS NULL AND ProjectCode IS NULL" : $"ProjectId = {projectId} AND ProjectCode = N'{projectCode}'";
+        Assert.Equal(rows, await KeysAsync($"SELECT RowKey FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {kit.SubjectId} AND {project}"));
+        Assert.Equal(rows, await KeysAsync($"SELECT RowKey FROM rpt.v_CalcSubjectRow WHERE CalcSubjectId = {kit.SubjectId}"));
+        Assert.Equal(rows, await KeysAsync($"SELECT [_RowKey] FROM rpt.[{kit.ViewName}] WHERE {project}"));
+        Assert.Equal(rows, await KeysAsync($"SELECT [_RowKey] FROM rpt.[{kit.ViewName}]"));
+        Assert.Equal(results, await KeysAsync($"SELECT SourceRowKey FROM rpt.v_FlaringResults WHERE CalcSubjectId = {kit.SubjectId} AND {project}"));
+        Assert.Equal(results, await KeysAsync($"SELECT SourceRowKey FROM rpt.v_FlaringResults WHERE CalcSubjectId = {kit.SubjectId}"));
+
+        var hidden = new List<int>();
+        foreach (var month in months)
+        {
+            if (await CountAsync($"SELECT CAST(IsReported AS int) FROM rpt.fn_CalcSubjectMonthScope({kit.SubjectId}, {month})") == 0)
+            {
+                hidden.Add(month);
+            }
+        }
+
+        Assert.Equal(withoutProject, hidden);
+        await using var db = Context();
+        var store = new Ecr.Infrastructure.Persistence.CalcSubjectStore(db, null!);
+        Assert.Equal(withoutProject, (await store.PeriodsWithoutProjectAsync(kit.SubjectId, months, default)).Order());
+    }
+
+    private async Task<List<string>> KeysAsync(string query)
+    {
+        var keys = new List<string>();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query + " ORDER BY 1";
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            keys.Add(reader.GetString(0));
+        }
+
+        return keys;
+    }
 
     private async Task<Kit> ArrangeAsync(bool withMethodology)
     {

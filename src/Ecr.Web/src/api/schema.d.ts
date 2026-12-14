@@ -38907,7 +38907,7 @@ export interface components {
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
-            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
+            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
             step: string;
         };
         /** @description Звʼязок із проєктом. */

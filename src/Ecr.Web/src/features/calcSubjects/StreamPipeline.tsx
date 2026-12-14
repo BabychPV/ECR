@@ -132,6 +132,16 @@ function stepBody(
             <Counter label={t('extcalc.recv.deletesSkipped')} value={n('deletesSkipped')} />
             <Counter label={t('extcalc.recv.slotsDropped')} value={n('slotsDropped')} />
             <Counter label={t('extcalc.recv.approvedConflicts')} value={n('approvedConflicts')} />
+            {/* ✎ project-window (етап 4d): лічильники вікна проєкту — сервер віддає їх лише під новими правилами потоків. */}
+            {stepOf(pipeline, 'withoutProject') !== undefined && (
+              <Counter label={t('extcalc.recv.withoutProject')} value={n('withoutProject')} />
+            )}
+            {stepOf(pipeline, 'frozenPeriods') !== undefined && (
+              <Counter label={t('extcalc.recv.frozenPeriods')} value={n('frozenPeriods')} />
+            )}
+            {stepOf(pipeline, 'deferredChanges') !== undefined && (
+              <Counter label={t('extcalc.recv.deferredChanges')} value={n('deferredChanges')} />
+            )}
           </List>
           <Text size="xs" c="dimmed">
             {t('extcalc.recv.watermark')}: {sync?.watermarkModified == null ? '—' : formatDateTime(sync.watermarkModified)} ·{' '}

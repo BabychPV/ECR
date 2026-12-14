@@ -114,6 +114,9 @@ public sealed class CalcSubjectService(
             throw RunCalcSubjectHandler.Approved(subject, periodKey);
         }
 
+        // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків — ручний запуск відмовляє.
+        await EnsureHasProjectAsync(subject, periodKey, ct).ConfigureAwait(false);
+
         return await CalcSubjectRuns
             .EnqueueAsync(jobs, subjectId, subject.SourceEntityId is not null, periodKey, profile.UserId, ct)
             .ConfigureAwait(false);
@@ -141,6 +144,10 @@ public sealed class CalcSubjectService(
                     ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                 });
         }
+
+        // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків не погоджується (наявний
+        // прогін такого місяця лишається в історії, але числа у звіти не йдуть — погоджувати нічого).
+        await EnsureHasProjectAsync(subject, periodKey, ct).ConfigureAwait(false);
 
         // ✎ AZ-9 (аудит calc-perf): «склад змінився після прогону» перевіряє сховище В транзакції погодження, під блокуванням
         // рядка періоду. Перевірка тут, до виклику, лишала вікно: прогін чи правка складу між нею й погодженням давали
@@ -176,6 +183,14 @@ public sealed class CalcSubjectService(
             ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
+    }
+
+    private async Task EnsureHasProjectAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
+    {
+        if ((await store.PeriodsWithoutProjectAsync(subject.Id, [periodKey], ct).ConfigureAwait(false)).Contains(periodKey))
+        {
+            throw RunCalcSubjectHandler.WithoutProject(subject, periodKey);
+        }
     }
 
     private static CalcSubjectDto Dto(CalcSubjectInfo s)
