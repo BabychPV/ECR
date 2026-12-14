@@ -182,13 +182,33 @@ public sealed class FlertCompositionTests
     [Trait("Acceptance", "AC-2")]
     public async Task FG__місяць_без_HSE400_відхиляє_рядки__не_нулі()
     {
-        foreach (var part in new[] { ContFgPart(1, 2), IntFgPart("Fuel gas"), IntFgPart("Nitrogen"), ToxFgPart("FG_Internal", "LPG_HMB") })
+        foreach (var part in new[] { ContFgPart(1, 2), IntFgPart("Fuel gas"), IntFgPart("Nitrogen"), ToxFgPart("FG_Internal", "LPG_HMB"), ToxAgrPart() })
         {
             var (outputs, rejected) = await FlertParityTests.RunAsync(FlertCatalogs.Example, Subject(part.Code), part, Data(null, part));
 
             Assert.Equal(part.Rows.Count, rejected);
             Assert.All(outputs, o => Assert.Empty(o.Values));
         }
+    }
+
+    /// <summary>
+    /// ✎ огляд C: рядок AVG читає всі шість таблиць HSE400 — без будь-якої з них (тут LPG_HMB) рядок відхилено, а не нулі/null.
+    /// </summary>
+    /// <remarks>Мутація: перевірка лише FG_Internal (як було) — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task TOX_AGR__без_однієї_таблиці_HSE400_відхиляє_рядок()
+    {
+        // Синтетичний місяць (довідники потоків є): з повним HSE400 рядки AVG рахуються (паритет), без LPG_HMB — відхилено всі.
+        var full = FlertSyntheticFixture.Build(FlertCatalogs.Example, "2025-07");
+        var part = full.Subjects.Single(s => s.Code == "FLERT_TOX_AGR");
+        var data = full with { Subjects = [part], Hse400 = [.. full.Hse400!.Where(v => v.Table != "LPG_HMB")] };
+
+        var (outputs, rejected) = await FlertParityTests.RunAsync(FlertCatalogs.Example, Subject("FLERT_TOX_AGR"), part, data);
+
+        Assert.Equal(part.Rows.Count, rejected);
+        Assert.All(outputs, o => Assert.Empty(o.Values));
     }
 
     // ─── Синтетичні входи ─────────────────────────────────────────────────────
@@ -259,6 +279,22 @@ public sealed class FlertCompositionTests
                 ["Type"] = "SOR", ["Category"] = "TO1_Normal", ["Table"] = t, ["NumCol"] = (i + 1).ToString(CultureInfo.InvariantCulture),
                 ["Volume"] = "1000", ["OperTime"] = "24", ["DataForJoin"] = $"Train 1;Normal;{t};",
             })]);
+
+    /// <summary>Рядок AVG TOX_AGR (Normal, SOR): об'єми потоків — 1000, час — 24.</summary>
+    private static FlertParityTests.FixtureSubject ToxAgrPart()
+    {
+        var row = new Dictionary<string, string?>
+        {
+            ["EFID"] = "SYN-TOX", ["Day"] = "2026-03-09T00:00:00", ["DayKey"] = "2026-03-09", ["Train"] = "Train 1", ["Mode"] = "Normal",
+            ["Type"] = "SOR", ["Category"] = "TO1_Normal", ["NumCol"] = "11", ["DataForJoin"] = "Train 1;Normal;AVG;",
+        };
+        foreach (var column in Subject("FLERT_TOX_AGR").Columns.Where(c => !row.ContainsKey(c)))
+        {
+            row[column] = column.StartsWith("Sid_", StringComparison.Ordinal) ? "9301" : column.StartsWith("V_", StringComparison.Ordinal) ? "1000" : "24";
+        }
+
+        return Part("FLERT_TOX_AGR", [row]);
+    }
 
     private static FlertParityTests.FixtureSubject Part(string code, IReadOnlyList<Dictionary<string, string?>> rows)
     {
