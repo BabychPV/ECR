@@ -88,6 +88,17 @@ JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId WHERE s.MethodologyVersionId = 
                 }
                 $a.Remove('entryId')
             }
+            # ✎ 14.12: розрахункова колонка, що дає Id запису (C12_03 Land_Measure_ReleaseColdVent: value 190, valueString
+            # 'No - Нет'), - число без entryId. Id запису на іншому стенді інший, тож якщо NAME запису value = valueString,
+            # value стає переносним valueEntry { registry, code }.
+            foreach ($a in @($input['arguments'])) {
+                if ($null -eq $a -or $a.ContainsKey('entry') -or $null -eq $a['value'] -or $null -eq $a['valueString']) { continue }
+                $n = [double]$a['value']; if ($n -ne [math]::Floor($n) -or $n -le 0) { continue }
+                $e = Select-Rows "SELECT r.Code AS Registry, e.Code AS Entry FROM dic.RegistryEntry e JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId JOIN dic.RegistryValue v ON v.RegistryEntryId = e.Id JOIN cfg.RegistryFieldDef f ON f.Id = v.RegistryFieldDefId AND f.Code = 'NAME' WHERE e.Id = @id AND v.ValueString = @s" @{ '@id' = [long]$n; '@s' = [string]$a['valueString'] }
+                if ($e.Count -eq 0) { continue }
+                $a['valueEntry'] = [ordered]@{ registry = $e[0].Registry; code = $e[0].Entry }
+                $a.Remove('value')
+            }
             # Ключ очікування `вихід@<Id запису речовини>` (GoldenSet.SubstanceSeparator) -> `вихід@<довідник>:<код запису>`.
             $expected = [ordered]@{}
             $exp = $t.ExpectedJson | ConvertFrom-Json -AsHashtable

@@ -6564,8 +6564,11 @@
               {
                 "unitId": null,
                 "valueString": "No - Нет",
-                "value": 190,
-                "argumentCode": "Land_Measure_ReleaseColdVent"
+                "argumentCode": "Land_Measure_ReleaseColdVent",
+                "valueEntry": {
+                  "registry": "LAND_COLD2_VENTS_YES_NO",
+                  "code": "NO"
+                }
               },
               {
                 "argumentCode": "IDCodeNAEProject",

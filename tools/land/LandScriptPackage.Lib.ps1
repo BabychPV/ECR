@@ -116,7 +116,8 @@ function Read-LandScriptLiveTests {
 function ConvertTo-LandStandTestCase {
     <#
     Переносний тест tests.json -> тест цього стенда: documentTemplate -> documentId документа шаблону збирача, periodKey -> рік
-    стенда (місяць той самий), arguments[].entry { registry, code } -> entryId через -ResolveEntry (registry, code); ключ очікування
+    стенда (місяць той самий), arguments[].entry { registry, code } -> entryId через -ResolveEntry (registry, code), arguments[].valueEntry -> value (Id запису
+    числом, як його дає розрахункова колонка); ключ очікування
     `вихід@<довідник>:<код>` -> `вихід@<Id запису>` тим самим -ResolveEntry.
     Документ іншого шаблону або відсутній - виняток (тест без документа на стенді нічого б не перевірив).
     #>
@@ -138,6 +139,7 @@ function ConvertTo-LandStandTestCase {
                 $h = [ordered]@{}
                 foreach ($q in $a.PSObject.Properties) {
                     if ($q.Name -eq 'entry') { if ($null -ne $q.Value) { $h['entryId'] = & $ResolveEntry ([string]$q.Value.registry) ([string]$q.Value.code) } }
+                    elseif ($q.Name -eq 'valueEntry') { $h['value'] = & $ResolveEntry ([string]$q.Value.registry) ([string]$q.Value.code) }
                     else { $h[$q.Name] = $q.Value }
                 }
                 $list += $h
