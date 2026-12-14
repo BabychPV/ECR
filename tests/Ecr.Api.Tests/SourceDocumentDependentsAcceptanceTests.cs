@@ -374,7 +374,10 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
             db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(rowKey), 1, Name(rowKey), RowKind.Item));
             if (methodology)
             {
-                db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("F_Density20"), 2, Name("F_Density20"), RowKind.Item));
+                // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
+                var density = new RowDef(table.Id, RowKey.Create("F_Density20"), 2, Name("F_Density20"), RowKind.Item);
+                density.SetExportName("Density20");
+                db.RowDefs.Add(density);
                 var calc = new Methodology(EcrCode.Create($"L2B{tag}"), Name("L2b density"));
                 db.Methodologies.Add(calc);
                 await db.SaveChangesAsync().ConfigureAwait(false);
