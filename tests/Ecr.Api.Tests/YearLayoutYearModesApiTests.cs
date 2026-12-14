@@ -353,7 +353,9 @@ public sealed class YearLayoutYearModesApiTests(SqlServerFixture sql)
 
         bool DeniedIn(int period) => assignments.Exists(a =>
             denyRoles.Contains(a.RoleId)
-            && (a.ScopeJson is null || RoleAssignmentScope.TryParse(a.ScopeJson)!.IncludesPeriod(new PeriodKey(period))));
+            && (a.ScopeJson is null
+                || (RoleAssignmentScope.TryParse(a.ScopeJson)! is var scope
+                    && scope.ProjectIds.Any(p => scope.IncludesPeriod(p, new PeriodKey(period))))));
 
         return (DeniedIn(Jan), DeniedIn(Nov));
     }

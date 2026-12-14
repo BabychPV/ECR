@@ -74,7 +74,10 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
         var (bindings, bindingsSkipped) = await CopyStreamBindingsAsync(source, successor, ct).ConfigureAwait(false);
         var (sources, sourcesSkipped) = await CopySourceProjectsAsync(source.Id, successor, ct).ConfigureAwait(false);
 
-        return new ProjectRolloverCopy(routes, grants, scopes, bindings, bindingsSkipped, sources, sourcesSkipped);
+        return new ProjectRolloverCopy(routes, grants, scopes.Count, bindings, bindingsSkipped, sources, sourcesSkipped)
+        {
+            RoleScopeChanges = scopes,
+        };
     }
 
     /// <summary>
@@ -142,10 +145,17 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
     }
 
     /// <summary>
-    /// Області дії ролей: наступник додається всюди, де був попередник (21-A). Аркуші не змінюються; верхня межа періодів
-    /// (якщо є) зсувається на рік; зіпсована область (не розбирається) лишається як є.
+    /// Області дії ролей: наступник додається всюди, де був попередник (21-A). Аркуші не змінюються; зіпсована область
+    /// (не розбирається) лишається як є.
     /// </summary>
-    private async Task<int> ExtendRoleScopesAsync(int sourceId, int successorId, CancellationToken ct)
+    /// <remarks>
+    /// ⛔ Рішення власника 14.12, варіант B. Рядок призначення лишається один (<c>UQ_RoleAssignment_User/_Sid</c>, Q-222),
+    /// а межі періодів — окремі на проєкт: межі попередника (спільні чи власні) НЕ змінюються, наступник дістає ВЛАСНІ
+    /// межі в <c>projectPeriods</c> — межі попередника, зсунуті на рік (202601–202612 → 202701–202712). Область без меж —
+    /// наступник просто додається. Повторний перехід нічого не зсуває: область, де наступник уже є, пропускається —
+    /// так само й рядки, які встиг змінити попередній варіант (спільна верхня межа +1 рік, наступник уже в переліку).
+    /// </remarks>
+    private async Task<List<ProjectRolloverScopeChange>> ExtendRoleScopesAsync(int sourceId, int successorId, CancellationToken ct)
     {
         var needle = sourceId.ToString(CultureInfo.InvariantCulture);
         var candidates = await db.RoleAssignments
@@ -153,7 +163,7 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var extended = 0;
+        var extended = new List<ProjectRolloverScopeChange>();
         foreach (var assignment in candidates)
         {
             if (RoleAssignmentScope.TryParse(assignment.ScopeJson!) is not { } scope
@@ -163,16 +173,21 @@ public sealed class ProjectRolloverStore(EcrDbContext db) : IProjectRolloverStor
                 continue;
             }
 
-            // Рішення людини 13.12: область із межами періодів діє в наступнику одразу з тим самим обсягом — верхня межа
-            // зсувається на рік (січень–грудень 2026 → роль охоплює й січень–грудень 2027). ⚠ Нижня межа лишається:
-            // призначення одне на пару «роль × особа» (UQ_RoleAssignment_User/_Sid), тож зсув обох меж відібрав би
-            // роль у попередника, рік якого ще триває. Область без верхньої межі вже охоплює новий рік.
-            var periodTo = scope.PeriodTo is { } to && new PeriodKey(to.Value + 100) is { IsValid: true } shifted
-                ? shifted
-                : scope.PeriodTo;
-            assignment.SetScope(RoleAssignmentScope.Create(
-                scope.ProjectIds.Append(successorId), scope.SheetCodes, scope.PeriodFrom, periodTo));
-            extended++;
+            RoleAssignmentScope widened;
+            try
+            {
+                widened = scope.WithSuccessor(sourceId, successorId);
+            }
+            catch (Domain.Abstractions.DomainException)
+            {
+                // Зсунута на рік межа — не ключ періоду: область лишається як є (наступника додасть адміністратор).
+                continue;
+            }
+
+            assignment.SetScope(widened);
+            var bounds = widened.PeriodsFor(successorId);
+            extended.Add(new ProjectRolloverScopeChange(
+                assignment.Id, assignment.RoleId, assignment.UserId, assignment.PrincipalSid, bounds.From?.Value, bounds.To?.Value));
         }
 
         return extended;
