@@ -111,6 +111,7 @@ public sealed class RecalculationLimitsTests
     public async Task Паралелізм_не_перевищує_ліміту_з_конфігурації()
     {
         var stand = new Stand(bindings: 6, rowsPerTable: 1);
+        stand.Module.Target = 2;
 
         await stand.RunAsync(new CalculationLimits { MaxParallelism = 2 });
 
@@ -124,6 +125,7 @@ public sealed class RecalculationLimitsTests
     public async Task Без_конфігурації_паралелізм_типовий()
     {
         var stand = new Stand(bindings: 6, rowsPerTable: 1);
+        stand.Module.Target = 4;
 
         await stand.RunAsync(limits: null);
 
@@ -167,6 +169,13 @@ public sealed class RecalculationLimitsTests
         private int _max;
         private int _prepared;
         private int _executed;
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Скільки гілок мають зібратися разом, перш ніж вони підуть далі. ⚠ Не годинник: на машині з малим числом ядер чи під
+        /// навантаженням гілки пакета стартують із запізненням, і «150 мс — і всі вже тут» хибило б.
+        /// </summary>
+        public int Target { get; set; } = 1;
 
         public string Code => "COUNTING";
 
@@ -191,9 +200,16 @@ public sealed class RecalculationLimitsTests
             {
             }
 
-            // ⚠ Досить довго, щоб гілки пакета гарантовано перекрилися: інакше
-            // «максимум 1» на ліміті 2 був би правдою про швидкий модуль, а не про межу.
-            await Task.Delay(TimeSpan.FromMilliseconds(150), ct);
+            // ⚠ Гілки тримаються, доки не набралось Target одночасних (чи 30 с - щоб тест упав на твердженні, а не завис), і ще
+            // коротко після цього - щоб зайва гілка понад ліміт встигла з'явитися: інакше «максимум 1» на ліміті 2 був би
+            // правдою про швидкий модуль, а не про межу.
+            if (now >= Target)
+            {
+                _reached.TrySetResult();
+            }
+
+            await Task.WhenAny(_reached.Task, Task.Delay(TimeSpan.FromSeconds(30), ct));
+            await Task.Delay(TimeSpan.FromMilliseconds(100), ct);
 
             Interlocked.Decrement(ref _current);
 

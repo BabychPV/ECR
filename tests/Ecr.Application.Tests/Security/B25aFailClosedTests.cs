@@ -66,7 +66,7 @@ public sealed class B25aFailClosedTests
     {
         var project = new Project(
             EcrCode.Create("B25A_2026"), new LocalizedText(new Dictionary<string, string> { ["en"] = "B" }),
-            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 1, PeriodKind.Monthly, 1, "Asia/Almaty");
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 1, PeriodKind.Monthly, 1, "Asia/Atyrau");
         project.ChangeDocumentAccessMode(DocumentAccessMode.OwnerScoped);
         var store = Substitute.For<IDocumentAccessModeStore>();
         store.FindForUpdateAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(project);

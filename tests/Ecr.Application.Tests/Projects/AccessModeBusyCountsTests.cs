@@ -31,7 +31,7 @@ public sealed class AccessModeBusyCountsTests
     {
         var project = new Project(
             EcrCode.Create("BUSY_2026"), new LocalizedText(new Dictionary<string, string> { ["en"] = "B" }),
-            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 1, PeriodKind.Monthly, 1, "Asia/Almaty");
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 1, PeriodKind.Monthly, 1, "Asia/Atyrau");
         var listed = Enumerable.Range(1, 200)
             .Select(i => new AccessModeBusyItem(AccessModeBusyItem.Submitted, i, "D" + i, "S1", null, 202601, null, null, 0))
             .ToList();
