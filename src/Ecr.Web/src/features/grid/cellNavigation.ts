@@ -31,6 +31,11 @@ export interface CellNavigationTarget {
   readonly rowKey: string | null;
   /** `null` — зауваження до рядка: фокус на першу колонку даних. */
   readonly columnCode: string | null;
+  /**
+   * ✎ fx-live-b70-meds AC-2: `true` — сторінка лишається на місці, прокручується лише сітка до комірки («Go to» з Issues:
+   * `keepInUpperThird` зсував усю сторінку на 251 px, шапка документа йшла за екран). Без прапора — як доти (банер рядків).
+   */
+  readonly keepPage?: boolean;
 }
 
 /**
@@ -60,6 +65,7 @@ export function requestCellNavigation(target: CellNavigationTarget): void {
     ...(target.tableInstanceId === undefined ? {} : { tableInstanceId: target.tableInstanceId }),
     rowKey: target.rowKey,
     columnCode: target.columnCode,
+    ...(target.keepPage === true ? { keepPage: true } : {}),
     seq: sequence,
   };
   notify();

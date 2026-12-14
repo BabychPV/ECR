@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { helpHref, helpHrefFor } from '@/app/helpSections';
 import { helpImageUrl, loadHelpSections, type HelpSection } from '@/features/help/guideContent';
-import { HelpLanguages, HelpTitles, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
+import { HelpAdminGroups, HelpLanguages, HelpTitles, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
 import { HelpMarkdown, type HelpLinkResolver } from '@/features/help/HelpMarkdown';
 import { documentTitle, parseMarkdown, withoutHiddenLinks } from '@/features/help/markdown';
 import { useSession } from '@/shared/session/useSession';
@@ -28,6 +28,7 @@ interface HelpTocProps {
 
 /** Зміст: звичайні розділи, під роздільником — група «Для администраторов» (лише адміну). */
 function HelpToc({ lang, sections, titles, currentId, onNavigate }: HelpTocProps): JSX.Element {
+  const adminGroup = lang === helpLanguage(language()) ? t('help.adminGroup') : HelpAdminGroups[lang];
   const link = (section: HelpSection): JSX.Element => (
     <Link
       key={section.id}
@@ -47,7 +48,7 @@ function HelpToc({ lang, sections, titles, currentId, onNavigate }: HelpTocProps
       {admin.length > 0 && (
         <div role="group" aria-labelledby="ecr-help-admin-group" className="ecr-help-toc-group" data-help-group="admin">
           <div id="ecr-help-admin-group" className="ecr-help-toc-group-title">
-            {t('help.adminGroup')}
+            {adminGroup}
           </div>
           <Stack gap="xs">{admin.map(link)}</Stack>
         </div>
@@ -88,6 +89,7 @@ export function HelpPage(): JSX.Element {
     pinned.current = undefined;
   }
   const lang = pinned.current ?? uiLanguage;
+  const adminGroup = lang === uiLanguage ? t('help.adminGroup') : HelpAdminGroups[lang];
   const narrow = useMediaQuery(NarrowQuery, false, { getInitialValueInEffect: false }) === true;
   const [tocOpened, toc] = useDisclosure(false);
   const requested = params.section ?? 'index';
@@ -205,7 +207,7 @@ export function HelpPage(): JSX.Element {
                 <>
                   {current.adminOnly && (
                     <Badge variant="light" mb="sm" data-help-group="admin">
-                      {t('help.adminGroup')}
+                      {adminGroup}
                     </Badge>
                   )}
                   <HelpMarkdown blocks={blocks} resolve={resolve} />

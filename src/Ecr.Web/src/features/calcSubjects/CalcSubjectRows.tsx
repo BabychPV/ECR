@@ -6,7 +6,7 @@ import { formatDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import type { CalcSubjectResults } from './api';
-import { groupResultRows, type RowGroup } from './streamModel';
+import { displayUnit, groupResultRows, type RowGroup } from './streamModel';
 
 /** Скільки згрупованих рядків малюється за раз (до 5 000 у періоді; решта — «Показати ще»). */
 export const PageSize = 200;
@@ -66,7 +66,7 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, r
                 </Text>
                 {': '}
                 {formatDecimal(o.value) ?? '—'}
-                {o.unitCode === undefined || o.unitCode === '' ? '' : ` ${o.unitCode}`}
+                {displayUnit(o.unitCode) === '' ? '' : ` ${displayUnit(o.unitCode)}`}
               </Text>
             ))}
           </Stack>
