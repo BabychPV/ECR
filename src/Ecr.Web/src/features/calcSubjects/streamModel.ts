@@ -126,7 +126,9 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
   const receive: ChainStep = {
     key: 'receive',
     points: stored,
-    state: source.state !== 'ok' ? 'idle' : stored === 0 ? 'zero' : receiveWarn ? 'warn' : 'ok',
+    // ✎ fx-live-b70-meds: збережені рядки — це «одержано», навіть коли останній синк Failed (тайм-аут PI): невдача синку —
+    // попередження, а не «дані не доходять». Idle — лише коли рядків немає, а джерело ще не відпрацювало.
+    state: stored > 0 ? (source.state !== 'ok' || receiveWarn ? 'warn' : 'ok') : source.state !== 'ok' ? 'idle' : 'zero',
     available: true,
   };
   const calcState = (): PipelineStepState => {
@@ -152,6 +154,11 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
       available: hasDatasets,
     },
   ];
+}
+
+/** Одиниця результату для показу: безрозмірна «one» — не підпис («0,00000193 one»), а відсутність одиниці. */
+export function displayUnit(unitCode: string | undefined | null): string {
+  return unitCode === undefined || unitCode === null || unitCode === 'one' ? '' : unitCode;
 }
 
 /** Один рядок таблиці «вхід | розраховане | дозвіл»: результати, зведені за ключем рядка джерела. */

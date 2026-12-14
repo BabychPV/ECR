@@ -105,6 +105,19 @@
   text-overflow: ellipsis;
 }
 
+/*
+ * ✎ fx-live-b70-meds AC-2 (1366 px): чип періоду («Year 2026») не стискається — стискається лише чип адреси комірки
+ * (ellipsis, повна адреса в `title`); без цього адреса обрізала період («Year 20»).
+ */
+.ecr-insp-chip[data-inspector-period] {
+  flex: none;
+}
+
+.ecr-insp-chip[data-inspector-address] {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .ecr-insp-tabs {
   display: flex;
   flex-direction: column;

@@ -5,6 +5,7 @@ import {
   FirstRowKey,
   currentCellNavigation,
   requestCellNavigation,
+  holdPageScroll,
   keepInUpperThird,
   revealGridCell,
   scrollIntoUpperThird,
@@ -338,5 +339,51 @@ describe('cellCoordinateOf: FirstRowKey (огляд M4 (4) — перехід д
   it('перший рядок зрізу в колонці; порожня таблиця — null (лишаємось на таблиці)', () => {
     expect(cellCoordinateOf(slice, true, FirstRowKey, 'M10')).toEqual({ x: 2, y: 0 });
     expect(cellCoordinateOf({ rows: [], columns: slice.columns }, true, FirstRowKey, 'M10')).toBeNull();
+  });
+});
+
+describe('fx-live-b70-meds AC-2: «Перейти» з Issues не рухає сторінку', () => {
+  it('запит із keepPage несе прапор до сітки; без нього — як доти', () => {
+    requestCellNavigation({ tableDefId: 1, rowKey: 'R', columnCode: null, keepPage: true });
+    expect(currentCellNavigation()?.keepPage).toBe(true);
+    requestCellNavigation({ tableDefId: 1, rowKey: 'R', columnCode: null });
+    expect(currentCellNavigation()?.keepPage).toBeUndefined();
+  });
+});
+
+describe('fx-live-b70-meds AC-2: holdPageScroll повертає сторінку, яку зсунув сам RevoGrid (scrollIntoView рамки фокуса)', () => {
+  function fakeWindow(y: number) {
+    const listeners = new Map<string, () => void>();
+    const win = {
+      scrollX: 0,
+      scrollY: y,
+      scrollTo: vi.fn(),
+      addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
+      removeEventListener: (type: string) => void listeners.delete(type),
+    };
+
+    return { win: win as unknown as Window & typeof win, fire: (type: string) => listeners.get(type)?.(), listeners };
+  }
+
+  it('після зсуву сторінки (scroll) вертає збережену позицію; після відпускання — ні', () => {
+    const { win, fire } = fakeWindow(0);
+    const release = holdPageScroll(win, 10_000);
+    (win as { scrollY: number }).scrollY = 163;
+    fire('scroll');
+    expect(win.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0 });
+
+    release();
+    win.scrollTo.mockClear();
+    fire('scroll');
+    expect(win.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('людина прокрутила сама (колесо) — утримання знімається і її прокрутку не відміняє', () => {
+    const { win, fire } = fakeWindow(0);
+    holdPageScroll(win, 10_000);
+    fire('wheel');
+    (win as { scrollY: number }).scrollY = 300;
+    fire('scroll');
+    expect(win.scrollTo).not.toHaveBeenCalled();
   });
 });
