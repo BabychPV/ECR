@@ -129,6 +129,29 @@ public sealed record SyncProgress(DateTime DoneUntilUtc, DateTime? DeltaMark)
 /// <param name="ChunkPause">Пауза між шматками: спільний SQL Server джерела встигає обслужити інші запити.</param>
 public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan ChunkPause)
 {
+    /// <summary>
+    /// ✎ integ-pi-sync-live-load: охолодження після тайм-ауту читання — наступне читання (половина місяця, наступний синк джерела)
+    /// стартує не раніше, ніж через стільки після тайм-ауту. Скасування ODBC не зупиняє запит AF до його бази одразу (live b67:
+    /// покинутий запит жив ~70 с), і без паузи повтор накладався на нього (пік 7 запитів на PIFD). Типово (<see cref="From"/>) —
+    /// <see cref="DefaultTimeoutCooldownSeconds"/>; створені напряму налаштування — без охолодження.
+    /// </summary>
+    public TimeSpan TimeoutCooldown { get; init; }
+
+    /// <summary>
+    /// ✎ огляд #1171 M1: найдовше очікування фактичного завершення скасованого читання (адаптер закрив команду й з'єднання), перш
+    /// ніж джерело отримає новий запит; довше — синк зупиняється без нового запиту. Типово — <see cref="DefaultAbandonLimitSeconds"/>.
+    /// </summary>
+    public TimeSpan AbandonLimit { get; init; } = TimeSpan.FromSeconds(DefaultAbandonLimitSeconds);
+
+    /// <summary>Типова межа очікування покинутого читання — 300 с.</summary>
+    public const int DefaultAbandonLimitSeconds = 300;
+
+    /// <summary>Ключ охолодження після тайм-ауту, секунд.</summary>
+    public const string TimeoutCooldownSecondsKey = "PiSqlClient:SyncTimeoutCooldownSeconds";
+
+    /// <summary>Типове охолодження — 120 с (live b67: ~70 с хвоста покинутого запиту AF + запас).</summary>
+    public const int DefaultTimeoutCooldownSeconds = 120;
+
     /// <summary>Ключ тайм-ауту шматка, секунд.</summary>
     public const string ChunkTimeoutSecondsKey = "PiSqlClient:SyncChunkTimeoutSeconds";
 
@@ -149,7 +172,7 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     public const int DefaultChunkPauseMilliseconds = 200;
 
     /// <summary>Типові налаштування.</summary>
-    public static CalcSubjectSyncOptions Default { get; } = From(null, null);
+    public static CalcSubjectSyncOptions Default { get; } = From(null, null, null);
 
     /// <summary>
     /// З конфігурації: тайм-аут не додатний чи відсутній — типовий, понад <see cref="MaxChunkTimeoutSeconds"/> — найбільший;
@@ -157,10 +180,14 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     /// <param name="timeoutSeconds">Тайм-аут, с.</param>
     /// <param name="pauseMilliseconds">Пауза, мс.</param>
-    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds)
+    /// <param name="cooldownSeconds">Охолодження після тайм-ауту, с; відʼємне чи відсутнє — типове, понад годину — година.</param>
+    public static CalcSubjectSyncOptions From(int? timeoutSeconds, int? pauseMilliseconds, int? cooldownSeconds = null)
         => new(
             TimeSpan.FromSeconds(timeoutSeconds is > 0 and var t ? Math.Min(t, MaxChunkTimeoutSeconds) : DefaultChunkTimeoutSeconds),
-            TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds));
+            TimeSpan.FromMilliseconds(pauseMilliseconds is >= 0 and var p ? p : DefaultChunkPauseMilliseconds))
+        {
+            TimeoutCooldown = TimeSpan.FromSeconds(cooldownSeconds is >= 0 and var c ? Math.Min(c, MaxChunkTimeoutSeconds) : DefaultTimeoutCooldownSeconds),
+        };
 }
 
 /// <summary>
@@ -170,6 +197,8 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
 public sealed class CalcSubjectSyncGate
 {
     private readonly ConcurrentDictionary<int, SemaphoreSlim> gates = new();
+
+    private readonly ConcurrentDictionary<int, Task> abandoned = new();
 
     /// <summary>Спільний на процес (задачі синку виконує один процес-виконавець).</summary>
     public static CalcSubjectSyncGate Shared { get; } = new();
@@ -182,6 +211,47 @@ public sealed class CalcSubjectSyncGate
         var gate = gates.GetOrAdd(dataSourceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct).ConfigureAwait(false);
         return new Release(gate);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1171 M1: скасоване читання джерела — чекає його фактичного завершення до <paramref name="limit"/>; не завершилось —
+    /// джерело памʼятає його (<see cref="WaitIdleAsync"/>), доки воно не завершиться.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="read">Скасоване читання.</param>
+    /// <param name="limit">Межа очікування.</param>
+    /// <param name="ct">Скасування синку: читання все одно памʼятається як покинуте, далі — <see cref="OperationCanceledException"/>.</param>
+    /// <returns>Чи завершилось.</returns>
+    public async Task<bool> AbandonAsync(int dataSourceId, Task read, TimeSpan limit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (await Task.WhenAny(read, Task.Delay(limit, ct)).ConfigureAwait(false) == read)
+        {
+            return true;
+        }
+
+        abandoned[dataSourceId] = read;
+        _ = read.ContinueWith(
+            t => abandoned.TryRemove(KeyValuePair.Create(dataSourceId, t)), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        ct.ThrowIfCancellationRequested();
+        return false;
+    }
+
+    /// <summary>Чекає завершення покинутого читання джерела до <paramref name="limit"/>; <c>false</c> — воно ще триває.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="limit">Межа очікування.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<bool> WaitIdleAsync(int dataSourceId, TimeSpan limit, CancellationToken ct)
+    {
+        if (!abandoned.TryGetValue(dataSourceId, out var read) || read.IsCompleted)
+        {
+            return true;
+        }
+
+        var done = await Task.WhenAny(read, Task.Delay(limit, ct)).ConfigureAwait(false) == read;
+        ct.ThrowIfCancellationRequested();
+        return done;
     }
 
     private sealed class Release(SemaphoreSlim gate) : IDisposable
