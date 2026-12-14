@@ -526,8 +526,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
     /// <summary>
     /// ✎ integ-pi-sync-live-load (AC-8; live b67: травень не вкладався в 300 с, повтор того самого місяця — теж): місяць, що не
-    /// встиг, читається двома половинами, половина, що знову не встигла, — двома чвертями; не більше трьох тайм-аутів на місяць,
-    /// далі синк невдалий винятком, якого фонова задача не повторює, і з чесним текстом (лютий не записано, повтор — з лютого).
+    /// встиг, читається двома половинами, половина, що знову не встигла, — двома чвертями; ✎ integ-pi-sync-b71 (live b71: травень
+    /// FLERT_INT_FG_PI не встиг і чвертю) — і далі навпіл до доби; шматок не довший за добу, що не встиг, — синк невдалий винятком,
+    /// якого фонова задача не повторює, і з чесним текстом (лютий не записано, повтор — з лютого).
     /// </summary>
     /// <remarks>
     /// Мутації: повтор того самого місяця замість половин — межі спроб червоні; без межі тайм-аутів — 7 спроб.
@@ -563,6 +564,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)),
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0)),
                 new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 8, 0)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 4, 12)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 2, 18)),
+                new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 1, 21)),
             ],
             attempts);
         Assert.Single(writes); // січень записано, лютий — ні
@@ -592,10 +596,94 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(14, source.Calls.Count); // 12 місяців + 2 половини лютого
+        Assert.Equal(24, source.Calls.Count); // 12 місяців + 2 половини лютого; ✎ integ-pi-sync-b71: березень–грудень (≥ 28 діб, як лютий, що не встиг) — одразу половинами
         Assert.Equal(["E1", "E2"], writes[1].Upserts.Select(u => u.RowKey).Order());
         Assert.Equal(12, writes.Count);
         Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1; live b71, 14.12: FLERT_INT_FG_PI — травень не встиг ні цілим, ні половиною, ні чвертю, синк
+    /// невдалий після 4 із 12 місяців; проба PI: вʼюха FlareEventFull_Auto_Day_V у травні ≈ 0,8–1,9 с на подію проти ≈ 0,26 с у
+    /// січні, доба — 15–37 с): місяць, що читається лише шматками до двох діб, дочитується — синк успішний, рядки місяця записано.
+    /// </summary>
+    /// <remarks>Мутація: поділ лише до чвертей (глибина 2) — синк невдалий, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Важкий_місяць_дочитується_шматками_до_доби()
+    {
+        var (handler, store, source, _) = Create();
+        source.Rows = [["E1", Utc(2026, 2, 3, 0), null, 1m], ["E2", Utc(2026, 2, 20, 0), null, 2m]];
+        source.BeforeRead = (_, interval, _) => interval.FromUtc.Month == 2 && interval.ToUtc - interval.FromUtc > TimeSpan.FromDays(2)
+            ? HeavyTimeout(interval)
+            : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.Equal(["E1", "E2"], writes[1].Upserts.Select(u => u.RowKey).Order());
+        Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1): межа тайм-аутів — на КОЖНУ гілку UNION ALL окремо. Live b71: власний запит FLERT_INT_FG_PI — чотири
+    /// вʼюхи; спільна на місяць межа (3) вичерпувалась, навіть коли кожна гілка окремо дочитувалась половинами.
+    /// </summary>
+    /// <remarks>Мутація: одна межа на місяць для всіх гілок — третя гілка вичерпує її, синк невдалий.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Межа_тайм_аутів_діє_на_кожну_гілку_окремо()
+    {
+        const string query = "SELECT ID AS EventId, StartTime, Modified, V AS Value FROM A_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM B_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM C_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd"
+                             + " UNION ALL SELECT ID, StartTime, Modified, V FROM D_V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd";
+        var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = query });
+        source.BeforeRead = (_, interval, _) => interval == new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0))
+            ? HeavyTimeout(interval)
+            : Task.CompletedTask;
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.True(writes[^1].Reconciled);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-1): шматок, що не встиг, вчить синк розміру для своєї гілки — наступний місяць тієї ж гілки
+    /// читається одразу шматками не довшими за прочитані, без нового тайм-ауту (кожен тайм-аут на live — 300 с + охолодження 120 с).
+    /// </summary>
+    /// <remarks>Мутація: без памʼяті розміру — березень знову не встигає цілим і половинами (3 тайм-аути), червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Після_поділу_наступний_місяць_гілки_читається_одразу_шматками()
+    {
+        var (handler, store, source, _) = Create();
+        var timeouts = new List<SyncInterval>();
+        source.BeforeRead = (_, interval, _) =>
+        {
+            if (interval.FromUtc.Month is 2 or 3 && interval.ToUtc - interval.FromUtc > TimeSpan.FromDays(8))
+            {
+                lock (timeouts)
+                {
+                    timeouts.Add(interval);
+                }
+
+                return HeavyTimeout(interval);
+            }
+
+            return Task.CompletedTask;
+        };
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(12, writes.Count);
+        Assert.Equal(
+            [new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0)), new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 2, 15, 0))],
+            timeouts);
     }
 
     /// <summary>
