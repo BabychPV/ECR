@@ -25,7 +25,10 @@ param(
     [string]$Server = 'localhost',
     [Parameter(Mandatory)][string]$Database,
     [string]$Dir = (Join-Path $PSScriptRoot '..\..\docs\delivery\reference-data\land-template\script-live'),
-    [string]$OutFile
+    [string]$OutFile,
+    # ✎ 14.12 (рішення людини: репозиторій публічний): тести з реальними значеннями (код не SYN_*/PARITY_*, напр. LEG*) - лише сюди,
+    # поза git; у tests.json - лише синтетичні. Є реальні, а файла не задано чи він у git - відмова, нічого не записано.
+    [string]$RealOutFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +53,7 @@ $out = [ordered]@{
     note    = 'integ-ms-builders-script-2 13.12: golden tests and substance composition of the live versions whose ScriptHash = parity-verified.json live.scriptHash (read-only SELECT, tools/land/Export-LandScriptLiveTests.ps1). Portable: documentTemplate = template code, arguments[].entry = registry + entry code, expected keys output@<registry>:<entry code>; the builder maps them to its stand.'
     methodologies = @()
 }
+$realOut = [ordered]@{ format = 'ecr-builder-script-live-tests'; note = 'REAL live/ECR values - local only, never commit'; methodologies = @() }
 $conn.Open()
 try {
     $docs = @{}; foreach ($d in (Select-Rows 'SELECT d.Id, t.Code FROM doc.Document d JOIN cfg.Template t ON t.Id = d.TemplateId')) { $docs[[long]$d.Id] = [string]$d.Code }
@@ -111,12 +115,24 @@ JOIN cfg.RegistryDef r ON r.Id = e.RegistryDefId WHERE s.MethodologyVersionId = 
             }
             $tests += [ordered]@{ code = $t.Code; input = $input; expected = $expected; tolerance = [decimal]$t.Tolerance }
         }
-        $out.methodologies += [ordered]@{ code = $it.Code; substances = $subs; tests = $tests }
-        Write-Host ("{0}: тестів {1}, речовин {2}" -f $it.Code, $tests.Count, $subs.Count)
+        $syn = @($tests | Where-Object { Test-LandSyntheticTestCode -Code ([string]$_.code) })
+        $real = @($tests | Where-Object { -not (Test-LandSyntheticTestCode -Code ([string]$_.code)) })
+        $out.methodologies += [ordered]@{ code = $it.Code; substances = $subs; tests = $syn }
+        if ($real.Count) { $realOut.methodologies += [ordered]@{ code = $it.Code; substances = @(); tests = $real } }
+        Write-Host ("{0}: тестів {1} (+ реальних {2} поза git), речовин {3}" -f $it.Code, $syn.Count, $real.Count, $subs.Count)
     }
 }
 finally { $conn.Dispose() }
 
+if ($realOut.methodologies.Count) {
+    if (-not $RealOutFile) { throw "Є тести з реальними значеннями ($(@($realOut.methodologies | ForEach-Object { $_.code }) -join ', ')): задай -RealOutFile поза git." }
+    $realFull = [IO.Path]::GetFullPath($RealOutFile)
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')).TrimEnd('\') + '\'
+    if ($realFull.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "-RealOutFile $realFull лежить у репозиторії - реальні значення в git не пишуться." }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $realFull) | Out-Null
+    [IO.File]::WriteAllText($realFull, ($realOut | ConvertTo-Json -Depth 32).Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
+    Write-Host "Реальні тести (поза git): $realFull"
+}
 $json = $out | ConvertTo-Json -Depth 32
 [IO.File]::WriteAllText($outPath, $json.Replace("`r`n", "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
 Write-Host "Записано $outPath"

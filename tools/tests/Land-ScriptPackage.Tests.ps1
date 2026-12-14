@@ -80,6 +80,26 @@ Describe 'LandScriptPackage.Lib' {
         if (-not $threw) { throw 'неоголошена зміна має бути відмовою' }
     }
 
+    It '14.12: реальні тести - окремим файлом поза git, синтетичні - tests.json + tests-synthetic.json' {
+        . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
+        $d = Join-Path ([IO.Path]::GetTempPath()) ('ecr-live-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $d | Out-Null
+        try {
+            $fmt = 'ecr-builder-script-live-tests'
+            @{ format = $fmt; methodologies = @(@{ code = 'M'; substances = @(@{ registry = 'R'; entry = 'E1' }); tests = @(@{ code = 'PARITY_1' }) }) } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $d 'tests.json') -Encoding UTF8
+            @{ format = $fmt; methodologies = @(@{ code = 'N'; substances = @(); tests = @(@{ code = 'SYN_V1' }) }) } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $d 'tests-synthetic.json') -Encoding UTF8
+            $real = Join-Path $d 'real.json'
+            @{ format = $fmt; methodologies = @(@{ code = 'M'; substances = @(); tests = @(@{ code = 'LEG01' }) }) } | ConvertTo-Json -Depth 8 | Set-Content $real -Encoding UTF8
+            $a = Read-LandScriptLiveTests -Dir $d
+            if (@($a['M'].Tests).Count -ne 1 -or @($a['N'].Tests).Count -ne 1) { throw 'без реальних: 1 + 1 синтетичний' }
+            $b = Read-LandScriptLiveTests -Dir $d -Extra @($real)
+            if (@($b['M'].Tests | ForEach-Object { $_.code }) -join ',' -ne 'PARITY_1,LEG01' -or @($b['M'].Substances).Count -ne 1) { throw 'реальні дописуються до тестів, склад - з tests.json' }
+            $threw = $false; try { Read-LandScriptLiveTests -Dir $d -Extra @((Join-Path $d 'none.json')) | Out-Null } catch { $threw = $true }
+            if (-not $threw) { throw 'відсутній -Extra - відмова' }
+        }
+        finally { Remove-Item -Recurse -Force $d }
+        if (-not (Test-LandSyntheticTestCode 'SYN_V1') -or -not (Test-LandSyntheticTestCode 'PARITY_3') -or (Test-LandSyntheticTestCode 'LEG13_202606_N3') -or (Test-LandSyntheticTestCode 'syn_v1')) { throw 'синтетичні коди' }
+    }
+
     It 'маніфести репозиторію читаються (SHA усіх текстів збігаються)' {
         . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path

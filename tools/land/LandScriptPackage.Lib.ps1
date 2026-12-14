@@ -102,15 +102,31 @@ function Read-LandScriptLiveTests {
     <#
     script-live/tests.json (tools/land/Export-LandScriptLiveTests.ps1: золотий набір і склад речовин live-версій, текст яких =
     маніфест) -> хеш «код методології -> @{ Substances; Tests }». Немає файла чи не той формат - виняток.
+    ✎ 14.12 (рішення людини: реальних значень ECR/live у публічному git немає): у репозиторії лише синтетичні тести (SYN_/PARITY_) -
+    tests.json і tests-synthetic.json (написані руками); реальні (LEG* тощо) - -Extra, локальний файл поза git; тести дописуються.
     #>
-    param([Parameter(Mandatory)][string]$Dir)
+    param([Parameter(Mandatory)][string]$Dir, [string[]]$Extra = @())
     $file = Join-Path $Dir 'tests.json'
     if (-not (Test-Path -LiteralPath $file)) { throw "Немає $file (тести й склад речовин script-live; tools/land/Export-LandScriptLiveTests.ps1)." }
-    $j = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ([string]$j.format -ne 'ecr-builder-script-live-tests') { throw "$file - не той формат ('$($j.format)')." }
     $map = @{}
-    foreach ($m in @($j.methodologies)) { $map[[string]$m.code] = [pscustomobject]@{ Substances = @($m.substances); Tests = @($m.tests) } }
+    $files = @($file) + @(Join-Path $Dir 'tests-synthetic.json' | Where-Object { Test-Path -LiteralPath $_ }) + @($Extra | Where-Object { $_ })
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { throw "Немає $f." }
+        $j = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ([string]$j.format -ne 'ecr-builder-script-live-tests') { throw "$f - не той формат ('$($j.format)')." }
+        foreach ($m in @($j.methodologies)) {
+            $mcode = [string]$m.code
+            if ($map.ContainsKey($mcode)) { $map[$mcode].Tests = @($map[$mcode].Tests) + @($m.tests | Where-Object { $_ }) }
+            else { $map[$mcode] = [pscustomobject]@{ Substances = @($m.substances | Where-Object { $_ }); Tests = @($m.tests | Where-Object { $_ }) } }
+        }
+    }
     return $map
+}
+
+function Test-LandSyntheticTestCode {
+    <# ✎ 14.12: у git - лише синтетичні тести; код SYN_*/PARITY_* - синтетичний, решта (LEG* = реальні значення live/ECR) - поза git. #>
+    param([Parameter(Mandatory)][string]$Code)
+    return $Code -cmatch '^(SYN_|PARITY_)'
 }
 
 function ConvertTo-LandStandTestCase {

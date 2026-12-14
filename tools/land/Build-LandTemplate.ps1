@@ -48,6 +48,9 @@
 .PARAMETER ScriptLiveDir      ✎ integ-ms-builders-script-2: тексти 34 методологій C08..C12 (побайтно = live EcrLandUi) + маніфест і
                               звіт паритету (за замовчуванням docs/delivery/reference-data/land-template/script-live). Імпортуються
                               тим самим пакетом v2, що й -ScriptDir; публікація - другою особою, прив'язки - з моделі (tb.calc).
+.PARAMETER RealTestsFile      ✎ 14.12: золоті тести з РЕАЛЬНИМИ значеннями live/ECR (LEG* тощо; Export-LandScriptLiveTests -RealOutFile)
+                              - лише локально, поза git (репозиторій публічний). Типово C:\EcrData\land-legacy\tests-real.json:
+                              немає - етап Methodologies іде на синтетичних тестах з попередженням; задано явно і немає - відмова на старті.
 .PARAMETER AccountsFile       Файл «користувач<TAB>пароль<TAB>роль» (створюється/доповнюється; поза репозиторієм).
                               Без параметра - `<корінь репозиторію>\.sync-local\land-accounts.local.txt` (каталог у .gitignore).
 .PARAMETER BootstrapPassword  Пароль bootstrap, якщо його ще немає в -AccountsFile (SecureString).
@@ -68,6 +71,7 @@ param(
     [string]$ModelPath,
     [string]$ScriptDir,
     [string]$ScriptLiveDir,
+    [string]$RealTestsFile,
     [string]$AccountsFile,
     # Обліковий запис етапів збірки (вхід, Import-ContractDictionaries, Apply-ContractHeader); пароль - з -AccountsFile за
     # цим ключем. Етап Accounts і далі створює саме land-owner і land-reviewer.
@@ -128,6 +132,11 @@ $LandScriptDir = $ScriptDir
 if (-not $LandScriptDir) { $LandScriptDir = Join-Path $repo 'docs\delivery\reference-data\land-template\script' }
 $LandScriptLiveDir = $ScriptLiveDir
 if (-not $LandScriptLiveDir) { $LandScriptLiveDir = Join-Path $repo 'docs\delivery\reference-data\land-template\script-live' }
+# ✎ 14.12: реальні тести - лише поза git; явно заданий і відсутній файл - відмова одразу, а не після годин збирання.
+$LandRealTests = if ($RealTestsFile) { $RealTestsFile } else { 'C:\EcrData\land-legacy\tests-real.json' }
+if ($RealTestsFile -and -not (Test-Path -LiteralPath $RealTestsFile)) {
+    throw "Немає -RealTestsFile $RealTestsFile (реальні тести live/ECR лише локально: tools/land/Export-LandScriptLiveTests.ps1 -RealOutFile)."
+}
 . (Join-Path $here 'EcrApi.ps1')
 . (Join-Path $here 'Land-CfRules.ps1')
 . (Join-Path $here 'Land-RowCellDefaults.ps1')
@@ -1689,7 +1698,10 @@ function Stage-Methodologies {
     $liveItems = Read-LandScriptManifest -Dir $LandScriptLiveDir
     $LiveCodes = @($liveItems | ForEach-Object { $_.Code })
     # ✎ §4c (а): золотий набір і склад речовин live-версій (переносні: документ і записи за кодами) - script-live/tests.json.
-    $LiveTests = Read-LandScriptLiveTests -Dir $LandScriptLiveDir
+    $realFiles = @($LandRealTests | Where-Object { Test-Path -LiteralPath $_ })
+    if ($realFiles.Count) { Log "Реальні тести (поза git): $($realFiles[0])" }
+    else { Log "! Реальних тестів $LandRealTests немає - лише синтетичні (SYN_/PARITY_) з репозиторію." }
+    $LiveTests = Read-LandScriptLiveTests -Dir $LandScriptLiveDir -Extra $realFiles
     $noTests = @($LiveCodes | Where-Object { -not $LiveTests.ContainsKey($_) })
     if ($noTests.Count -gt 0) { throw "script-live/tests.json не має методологій: $($noTests -join ', ') (tools/land/Export-LandScriptLiveTests.ps1)." }
     $items = @(@($scriptItems) + @($liveItems) | Where-Object { -not $mid[$_.Code] })
