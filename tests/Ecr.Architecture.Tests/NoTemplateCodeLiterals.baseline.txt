@@ -10,12 +10,9 @@ src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCE_SUBSTANCES|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|ERA_TABLE_33|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_AIR_SUBSTANCE|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_REGION|1
-src/Ecr.Application/Registries/Flert/FlertCompositionMapping.cs|FLERT|2
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|2
+src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|1
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|FLERT_ALIASES|1
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|GAS_COMPOSITION|1
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM|2
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM_CASE|1
+src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Export|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_HMB|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Internal|1
@@ -35,7 +32,6 @@ src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE|1
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT|2
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT|2
-src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs|FLERT|20
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
 src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs|HSE400|1
 src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|FG_Internal|1

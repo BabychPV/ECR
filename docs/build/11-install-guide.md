@@ -912,12 +912,12 @@ Development жовтим не світяться (перевірка жовті�
 ```sql
 USE [FLERT];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_reader];
+GRANT EXECUTE ON OBJECT::[<схема>].[<процедура складу>] TO [ecr_flert_reader];
 ```
 
 `SELECT` на таблиці не потрібен: процедура і таблиці належать `dbo` (ланцюжок власності). ECR у FLERT не пише: запит
 іде в транзакції, яку застосунок завжди відкочує. Далі — разовий імпорт кроком
-`tools/gas-composition/Import-GasCompositionFromFlert.ps1` (сухий прогін, потім `-Apply`): джерело `FLERT` (транспорт `Sql`)
+`tools/gas-composition/Import-GasCompositionFromFlert.ps1` (сухий прогін, потім `-Apply`; обов'язкові `-FlertDatabase`, `-DataSourceCode`, `-SourceMetricsQueryFile`): джерело `FLERT` (транспорт `Sql`)
 він заводить сам, якщо його немає; код джерела — `Flert:Sync:DataSourceCode`, текст запиту — `Flert:Sync:CompositionQuery`
 (напр. `EXEC <схема>.<процедура>;`) у файлі майданчика `%ProgramData%\ECR\config\appsettings.Production.json`;
 змінна `ECR_Secrets__Sql__<код>__CompositionQuery` запит перекриває. ✎ 12.2026 (no-hardcode-sources): умовчань у коді й у
