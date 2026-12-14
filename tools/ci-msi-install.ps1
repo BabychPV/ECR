@@ -181,7 +181,7 @@ try {
         # D14-08: транспорт обирається ЯВНО — без -HttpsThumbprint/-BehindHttpsProxy/-AllowHttp скрипт зупиняється,
         # тож кожен випадок його задає (CI-стенд — -AllowHttp; D1c — HTTPS зі справжнім сертифікатом ранера).
         @{ Name = 'D1a. -WhatIf типово: WORKER_ENABLED=1, Mode=Database, Executor=Worker'; Extra = @('-AllowHttp')
-           Must = @('WORKER_ENABLED=1', 'ECR_Jobs__Queue__Mode=Database', 'ECR_Jobs__Recalculation__Executor=Worker', 'ASPNETCORE_URLS = http://+:5000')
+           Must = @('WORKER_ENABLED=1', 'ECR_Jobs__Queue__Mode=Database', 'ECR_Jobs__Recalculation__Executor=Worker', 'ASPNETCORE_URLS = http://+:5000', 'DB_SERVER="ci-no-sql"', 'DB_NAME="EcrCi"')
            MustNot = @('WORKER_ENABLED=0', 'ECR_Jobs__Recalculation__Executor=InProcess') },
         @{ Name = 'D1b. -WhatIf -DisableWorker: WORKER_ENABLED=0, Executor=InProcess'; Extra = @('-DisableWorker', '-AllowHttp')
            Must = @('WORKER_ENABLED=0', 'ECR_Jobs__Recalculation__Executor=InProcess')
@@ -345,6 +345,117 @@ try {
 finally {
     if (Get-Service EcrApi -ErrorAction SilentlyContinue) { Invoke-Msi "/x `"$msiPath`" /qn /l*v d5x.log" }
     if (Get-Service EcrApi -ErrorAction SilentlyContinue) { Add-Result 'D5c. Видалення після захисту ключа' 'FAIL: служба лишилась' }
+}
+
+# ── D6. Ролі БД (D-602): справжній msiexec, дія EcrDbRoles на LocalDB ───
+<#
+    Схема ECR тут не розгортається (потрібен повний SQL Server): база EcrCiRoles отримує ЗАГЛУШКИ рівно тих об'єктів,
+    які називає згенерований скрипт ролей (послідовності, TVP, процедури, функції, схема arc), — дія перевіряє лише
+    права, не поведінку об'єктів. Стара база EcrCiLegacy — чотири таблиці AF_* і зайва dbo.Other. Сервер — ІМЕНОВАНИЙ
+    КАНАЛ екземпляра LocalDB (не «(localdb)\…»): відкладена дія з Impersonate=yes іде в процесі служби msiexec під
+    обліковим записом ранера, і API LocalDB там не потрібен. Обліковий запис служби — тимчасовий локальний користувач
+    ранера з випадковим паролем (SERVICE_PASSWORD прихований у журналі MSI; служби не стартують), скрипт сам створює
+    йому логін FROM WINDOWS.
+#>
+Write-Host '── D6. Ролі БД (D-602): EcrDbRoles на LocalDB'
+$rolesSql = [IO.File]::ReadAllText((Join-Path $root 'installer\Ecr.Installer\DbRoles\ecr-db-roles.sql'), [Text.Encoding]::UTF8)
+$wanted = [regex]::Matches($rolesSql, "\(N''(\w+)'', N''(\w+)'', N''([\w.]+)'', N''(\w+)'', ''([GD])''\)") |
+    ForEach-Object { [pscustomobject]@{ Kind = $_.Groups[1].Value; Name = $_.Groups[3].Value; Perm = $_.Groups[4].Value; State = $_.Groups[5].Value } }
+# Encrypt=false: LocalDB не підтримує шифрування ("does not support encryption" / обрив pre-login по каналу).
+$helper = Join-Path $LogDir 'ci-sql.ps1'
+Set-Content -Path $helper -Encoding ascii -Value @'
+param([string] $Server, [string] $Database, [string] $File)
+$ErrorActionPreference = 'Stop'
+$c = New-Object System.Data.SqlClient.SqlConnection "Data Source=$Server;Initial Catalog=$Database;Integrated Security=true;Encrypt=false"
+$c.Open()
+try { foreach ($batch in ([IO.File]::ReadAllText($File) -split "(?m)^GO\r?$")) { if ($batch.Trim()) { $cmd = $c.CreateCommand(); $cmd.CommandText = $batch; $r = $cmd.ExecuteScalar(); if ($null -ne $r) { [Console]::Out.WriteLine($r) } } } }
+finally { $c.Dispose() }
+'@
+$sqlN = 0
+function Invoke-CiSql([string] $Database, [string] $Sql) {
+    $script:sqlN++
+    $file = Join-Path $LogDir "ci-sql-$script:sqlN.sql"
+    Set-Content -Path $file -Value $Sql -Encoding utf8
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $helper -Server $script:pipe -Database $Database -File $file 2>&1
+    if ($LASTEXITCODE) { throw "SQL ($Database, $file) → код ${LASTEXITCODE}: $out" }
+    return $out
+}
+# Аргументи містять SERVICE_PASSWORD — у повідомлення про збій вони не йдуть.
+function Invoke-MsiQuiet([string] $arguments) {
+    $p = Start-Process msiexec -ArgumentList $arguments -Wait -PassThru -WorkingDirectory $LogDir
+    if ($p.ExitCode -notin 0, 3010) { throw "msiexec → $($p.ExitCode) (журнал у $LogDir)" }
+}
+$account = "$env:COMPUTERNAME\ecrci-svc"
+$accountPassword = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(18)) + 'a1!A'
+$rolesArgs = { param($db) "DB_SERVER=`"$script:pipe`" DB_NAME=`"$db`" LEGACY_DB=`"EcrCiLegacy`" DB_TRUST_SERVER_CERTIFICATE=1 SERVICE_ACCOUNT=`"$account`" SERVICE_PASSWORD=`"$accountPassword`" WORKER_ENABLED=0" }
+try {
+    if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) { throw 'sqllocaldb немає на ранері (крок «SQL Server LocalDB» джоби msi-install)' }
+    New-LocalUser -Name 'ecrci-svc' -Password (ConvertTo-SecureString $accountPassword -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+    # LocalDB зупиняється сама після кількох хвилин простою (крок джоби стартував її задовго до D6), а канал
+    # змінюється при кожному старті: «No process is on the other end of the pipe». Тому старт — тут, канал — після нього.
+    & sqllocaldb start MSSQLLocalDB | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sqllocaldb start MSSQLLocalDB: код $LASTEXITCODE" }
+    $info = (& sqllocaldb info MSSQLLocalDB) -join "`n"
+    $script:pipe = [regex]::Match($info, 'np:\\\\\.\\pipe\\[^\s]+').Value
+    if (-not $script:pipe) { throw "немає каналу екземпляра MSSQLLocalDB: $info" }
+    $stubs = [System.Collections.Generic.List[string]]::new()
+    foreach ($schema in @($wanted | Where-Object Kind -ne 'TABLE' | ForEach-Object { if ($_.Kind -eq 'SCHEMA') { $_.Name } else { $_.Name.Split('.')[0] } } | Sort-Object -Unique)) {
+        $stubs.Add("IF SCHEMA_ID(N'$schema') IS NULL EXEC (N'CREATE SCHEMA [$schema]');")
+    }
+    foreach ($w in @($wanted | Where-Object { $_.Kind -notin 'TABLE', 'SCHEMA' })) {
+        $stubs.Add($(switch ($w.Kind) {
+            'SEQUENCE' { "CREATE SEQUENCE $($w.Name) AS bigint;" }
+            'TYPE' { "CREATE TYPE $($w.Name) AS TABLE (x int);" }
+            'PROCEDURE' { "CREATE PROCEDURE $($w.Name) AS RETURN 0;" }
+            'FUNCTION' { "CREATE FUNCTION $($w.Name)() RETURNS int AS BEGIN RETURN 0 END;" }
+            'TVF' { "CREATE FUNCTION $($w.Name)() RETURNS TABLE AS RETURN SELECT 1 AS x;" }
+        }))
+    }
+    Invoke-CiSql 'master' "CREATE DATABASE EcrCiRoles;`nGO`nCREATE DATABASE EcrCiLegacy;`nGO`nCREATE DATABASE EcrCiEmpty;" | Out-Null
+    Invoke-CiSql 'EcrCiRoles' ($stubs -join "`nGO`n") | Out-Null
+    $legacyTables = @($wanted | Where-Object Kind -eq 'TABLE' | ForEach-Object Name) + 'dbo.Other'
+    Invoke-CiSql 'EcrCiLegacy' (($legacyTables | ForEach-Object { "CREATE TABLE $_ (Id int);" }) -join "`n") | Out-Null
+    $roleCount = "SELECT COUNT(*) FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'{0}');"
+    $memberCount = "SELECT COUNT(*) FROM sys.database_role_members WHERE role_principal_id = DATABASE_PRINCIPAL_ID(N'{0}') AND member_principal_id = DATABASE_PRINCIPAL_ID(N'$account');"
+
+    Test-Case 'D6a. Установка з DB_SERVER: ecr_service = рівно перелік, ecr_legacy_reader = 4 SELECT, служба — член обох' {
+        Invoke-MsiQuiet "/i `"$msiPath`" /qn /l*v d6a.log $(& $rolesArgs 'EcrCiRoles')"
+        $log = Get-Content (Join-Path $LogDir 'd6a.log') -Raw
+        if ($log -notmatch 'ECR-DB-ROLES: OK, changes = [1-9]') { throw 'у d6a.log немає «ECR-DB-ROLES: OK, changes = N>0»' }
+        $service = @($wanted | Where-Object Kind -ne 'TABLE').Count
+        if ([int](Invoke-CiSql 'EcrCiRoles' ($roleCount -f 'ecr_service')) -ne $service) { throw "ecr_service: прав не $service" }
+        if ([int](Invoke-CiSql 'EcrCiLegacy' ($roleCount -f 'ecr_legacy_reader')) -ne 4) { throw 'ecr_legacy_reader: прав не 4' }
+        if ([int](Invoke-CiSql 'EcrCiRoles' ($memberCount -f 'ecr_service')) -ne 1) { throw "$account не член ecr_service" }
+        if ([int](Invoke-CiSql 'EcrCiLegacy' ($memberCount -f 'ecr_legacy_reader')) -ne 1) { throw "$account не член ecr_legacy_reader" }
+        # Огляд #1200: членами стають і віртуальні облікові записи встановлених служб (локальний SQL) — живий випадок
+        # NT SERVICE\EcrWorker, що читає таблиці старої бази.
+        # (D6 ставить WORKER_ENABLED=0, тож тут — EcrApi; той самий шлях коду дає NT SERVICE\EcrWorker, коли служба є.)
+        foreach ($virtual in @('EcrApi', 'EcrWorker' | Where-Object { Get-Service $_ -ErrorAction SilentlyContinue } | ForEach-Object { "NT SERVICE\$_" })) {
+            $q = "SELECT COUNT(*) FROM sys.database_role_members m JOIN sys.database_principals u ON u.principal_id = m.member_principal_id WHERE m.role_principal_id = DATABASE_PRINCIPAL_ID(N'{0}') AND u.sid = SUSER_SID(N'$virtual');"
+            if ([int](Invoke-CiSql 'EcrCiLegacy' ($q -f 'ecr_legacy_reader')) -ne 1) { throw "$virtual не член ecr_legacy_reader" }
+            if ([int](Invoke-CiSql 'EcrCiRoles' ($q -f 'ecr_service')) -ne 1) { throw "$virtual не член ecr_service" }
+        }
+    }
+
+    Test-Case 'D6b. Повторна установка (оновлення тієї ж версії) — 0 змін' {
+        Invoke-MsiQuiet "/i `"$msiPath`" /qn /l*v d6b.log $(& $rolesArgs 'EcrCiRoles')"
+        $log = Get-Content (Join-Path $LogDir 'd6b.log') -Raw
+        if ($log -notmatch 'ECR-DB-ROLES: OK, changes = 0\.') { throw 'у d6b.log немає «ECR-DB-ROLES: OK, changes = 0.»' }
+    }
+    if (Get-Service EcrApi -ErrorAction SilentlyContinue) { Invoke-Msi "/x `"$msiPath`" /qn /l*v d6x.log" }
+
+    Test-Case 'D6c. База без схеми — установка падає з причиною в журналі й відкочується' {
+        $p = Start-Process msiexec -ArgumentList "/i `"$msiPath`" /qn /l*v d6c.log $(& $rolesArgs 'EcrCiEmpty')" -Wait -PassThru -WorkingDirectory $LogDir
+        if ($p.ExitCode -ne 1603) { throw "msiexec → $($p.ExitCode), очікували 1603" }
+        $log = Get-Content (Join-Path $LogDir 'd6c.log') -Raw
+        if ($log -notmatch 'ECR-DB-ROLES: FAILED - .*has no') { throw 'у d6c.log немає «ECR-DB-ROLES: FAILED … has no …»' }
+        if (Get-Service EcrApi -ErrorAction SilentlyContinue) { throw 'служба EcrApi лишилась після відкату' }
+    }
+}
+catch { Add-Result 'D6. Ролі БД (підготовка)' "FAIL: $_" }
+finally {
+    if (Get-Service EcrApi -ErrorAction SilentlyContinue) { Invoke-Msi "/x `"$msiPath`" /qn /l*v d6x2.log" }
+    Remove-LocalUser -Name 'ecrci-svc' -ErrorAction SilentlyContinue
 }
 
 # ── D3. (довідково) Environment EcrApi після оновлення без deploy-ecr.ps1 ──

@@ -164,6 +164,10 @@ public sealed partial class ServiceAccountGrantsRunbookTests
             Assert.Contains($"N''{grant.Name}'', N''{grant.Permission}''", expected, StringComparison.Ordinal);
         }
 
+        var wxs = File.ReadAllText(Path.Combine(root, "installer", "Ecr.Installer", "DbRoles.wxs"));
+        Assert.Contains("DbRoles\\ecr-db-roles.sql", wxs, StringComparison.Ordinal);
+        Assert.Contains("DbRoles\\Invoke-EcrDbRoles.ps1", wxs, StringComparison.Ordinal);
+
         // §2.9: ручний скрипт ролі старої бази — рівно таблиці переліку (жодного іншого AF_*).
         var guide = File.ReadAllText(Path.Combine(root, "docs", "build", "11-install-guide.md"));
         var legacy = LegacyGrant().Matches(guide).Select(m => "dbo." + m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);

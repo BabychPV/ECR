@@ -740,6 +740,21 @@ jobs:
           name: ecr-msi
           path: msi-current
 
+      # D-602 (D6 у ci-msi-install.ps1): дія EcrDbRoles іде на справжній SQL — LocalDB, як у worker (windows).
+      - name: SQL Server LocalDB (D-602)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
+            choco install sqllocaldb -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install sqllocaldb: код $LASTEXITCODE" }
+            $tools = Get-ChildItem 'C:\Program Files\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe' | Select-Object -First 1
+            if (-not $tools) { throw 'SqlLocalDB.exe не знайдено після встановлення' }
+            Add-Content -Path $env:GITHUB_PATH -Value $tools.DirectoryName
+            $env:PATH = "$($tools.DirectoryName);$env:PATH"
+          }
+          sqllocaldb start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "sqllocaldb start: код $LASTEXITCODE" }
+
       - name: Реальна установка MSI (ci-msi-install.ps1)
         env:
           GH_TOKEN: ${{ github.token }}
