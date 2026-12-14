@@ -165,7 +165,11 @@ public sealed partial class CalcSubjectSyncHandler(
     {
         var subject = config.Subject;
         var stream = config.Stream;
-        var intervals = SyncRange.Union(config.Projects);
+
+        // ✎ project-window (етап 4c, §7.4): архівний проєкт під новими правилами не читається й не звіряється (14-D) — його
+        // прив'язки немає серед читаних; власник місяця й далі рахується серед УСІХ прив'язок (config.Projects).
+        var readable = StreamFreeze.Readable(config.Projects);
+        var intervals = SyncRange.Union(readable);
         // ✎ pi-sql-local-time (огляд #1126 MED): водяний знак, записаний до переведення часу драйвера, — місцевий час клієнта з
         // позначкою UTC; пішов би в запит зсунутим на пояс клієнта і загубив би зміни. Мітка в підписі діапазону — підпис
         // старого формату не збігається, перший синк читає повністю (одноразово, без міграції).
@@ -181,11 +185,18 @@ public sealed partial class CalcSubjectSyncHandler(
             : null;
 
         var heads = await store.ListRowHeadsAsync(subject.Id, ct).ConfigureAwait(false);
-        var approved = await store.ApprovedPeriodsAsync(subject.Id, ct).ConfigureAwait(false);
+        var approvedOnly = await store.ApprovedPeriodsAsync(subject.Id, ct).ConfigureAwait(false);
+
+        // ✎ project-window (етап 4c, §7.4): «заморожено» замість «погоджено» — погоджені ∪ місяці, чий власник поза вікном
+        // проєкту ∪ місяці архівного власника. Проєкт заморожує лише під новими правилами (StreamEnforcement = 1); без
+        // таких прив'язок множина дорівнює погодженим, як доти.
+        var freeze = StreamFreeze.Of(config.Projects, clock.UtcNow);
+        var approved = freeze.With(approvedOnly);
         var inRange = heads.Where(h => intervals.Any(i => i.Contains(h.SourceTime))).ToList();
 
         // review MED-4: відкладені зміни погодженого періоду водяний знак уже пройшов — коли період знову відкритий, діапазон
         // перечитується повністю (без водяного знаку), і відкладене знімається лише після запису.
+        // ✎ етап 4c: те саме для розмороженого місяця (вікно проєкту продовжено).
         var reopened = (state?.DeferredPeriods ?? []).Where(p => !approved.Contains(p)).ToList();
         if (reopened.Count > 0)
         {
@@ -197,7 +208,7 @@ public sealed partial class CalcSubjectSyncHandler(
             // Жодного проєкту: читати нічого, видаляти теж нічого — рядки лишаються «поза проєктами».
             var idle = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(subject.Id, [], [], [], signature, state?.WatermarkModified, false, 0, 0, 0,
-                    "stream is linked to no project: nothing to read", clock.UtcNow), ct).ConfigureAwait(false);
+                    "stream is linked to no project: nothing to read", clock.UtcNow) { Freeze = freeze }, ct).ConfigureAwait(false);
             var leftovers = await EnqueueDirtyAsync(subject, idle.DirtyPeriods, userId, ct).ConfigureAwait(false);
             return new CalcSubjectSyncResult(0, 0, 0, 0, 0, idle.Conflicts, 0, leftovers);
         }
@@ -263,7 +274,7 @@ public sealed partial class CalcSubjectSyncHandler(
         ReconcilePlan? reconcile = null;
         var fullReads = new Dictionary<SyncInterval, ExternalTable>();
         var keptRows = 0;
-        var projectIntervals = ProjectIntervals(config.Projects);
+        var projectIntervals = ProjectIntervals(readable);
         var cappedInterval = false;
         if (!splittable)
         {
@@ -299,7 +310,7 @@ public sealed partial class CalcSubjectSyncHandler(
         // читанням били б у стелю рядків); рядок із перекриття хвостів сусідніх інтервалів береться один раз (Overlap). Повне
         // читання звірки того ж шматка використовується ще раз, без другого запиту до джерела.
         var chunks = splittable
-            ? SyncChunks.Plan(intervals, config.Projects, clampUtc)
+            ? SyncChunks.Plan(intervals, readable, clampUtc)
                 .Where(c => progress is null || c.ToUtc > progress.DoneUntilUtc)
                 .ToList()
             : [.. projectIntervals.Select(p => p.Interval)];
@@ -414,7 +425,8 @@ public sealed partial class CalcSubjectSyncHandler(
                     ? new ReconcilePlan([], [], 0, string.Create(
                         CultureInfo.InvariantCulture,
                         $"resumed after {progress.DoneUntilUtc:yyyy-MM-dd HH:mm}Z: ID reconcile (deletes) deferred to the next full sync"))
-                    : ReconcileRead(config.Projects, clampUtc, monthIds, inRange, approved);
+                    // ✎ project-window (етап 4c): звірка — лише по читаних прив'язках (архівний проєкт не читається й не звіряється).
+                    : ReconcileRead(readable, clampUtc, monthIds, inRange, approved);
                 var sourceIds = monthIds.SelectMany(m => m.Ids).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 movedOut = [.. movedCandidates.Where(h => sourceIds.Contains(h.EventId))];
             }
@@ -459,6 +471,12 @@ public sealed partial class CalcSubjectSyncHandler(
                     .Select(h => new CalcSubjectSyncConflict(h.RowKey, h.PeriodKey, SyncPlan.MissingAfterApprovalReason)))
                 .GroupBy(c => c.RowKey, StringComparer.Ordinal)
                 .Select(g => g.First())
+                // ✎ етап 4c: причина й вид розбіжності — за тим, ЩО заморозило місяць (погодження, вікно); архівний місяць
+                // розбіжностей не фіксує взагалі.
+                .Select(c => freeze.Classify(
+                    c.RowKey, c.PeriodKey, string.Equals(c.Reason, SyncPlan.MissingAfterApprovalReason, StringComparison.Ordinal),
+                    approvedOnly.Contains(c.PeriodKey)))
+                .OfType<CalcSubjectSyncConflict>()
                 .ToList();
 
             runningMark = SyncPlan.Watermark(runningMark, rows);
@@ -491,7 +509,10 @@ public sealed partial class CalcSubjectSyncHandler(
             commit = await store.CommitSyncAsync(
                 new CalcSubjectSyncWrite(
                     subject.Id, delta.Upserts, deletes, conflicts, stateSignature, runningMark, last && reconcile!.Reconciled, keysAfter.Count,
-                    last ? reconcile!.SkippedDeletes : 0, dropped, message, clock.UtcNow, changed, last ? reopened : null),
+                    last ? reconcile!.SkippedDeletes : 0, dropped, message, clock.UtcNow, changed, last ? reopened : null)
+                {
+                    Freeze = freeze,
+                },
                 ct).ConfigureAwait(false);
             conflictCount += commit.Conflicts;
             if (!last)
@@ -812,6 +833,13 @@ public sealed partial class CalcSubjectSyncHandler(
             var localLookup = RowUnpacker.Lookup(local);
             var rowDate = subject.DateColumn is { } dc ? AsDate(localLookup.GetValueOrDefault(dc)) : null;
             var day = rowDate ?? TimeZoneInfo.ConvertTimeFromUtc(sourceTime.Value, zone);
+
+            // ✎ project-window (етап 4b, §7.2): під новими правилами потоків місяць рядка — місцевий час ПОЧАТКУ події (колонка
+            // діапазону), а колонка дати — лише дата «станом на» (RowDate, LocalDate — як доти). Транспорт із мітками UTC —
+            // початок у поясі проєкту; решта вже віддає місцевий час — як є, без другого зсуву.
+            var localStart = utcSource
+                ? TimeZoneInfo.ConvertTimeFromUtc(sourceTime.Value, zone)
+                : DateTime.SpecifyKind(sourceTime.Value, DateTimeKind.Unspecified);
             var json = CalcSubjectValues.ToJson(local);
             // Огляд #1123 MED2: хеш колишньої (UTC) форми — щоб погоджений період не отримав «змінено після погодження» лише
             // через перехід на місцевий час.
@@ -820,7 +848,7 @@ public sealed partial class CalcSubjectSyncHandler(
                 Trim(row.RowKey, CalcSubjectSourceRow.MaxRowKeyLength),
                 Trim(eventId, CalcSubjectSourceRow.MaxEventIdLength),
                 sourceTime.Value,
-                (day.Year * 100) + day.Month,
+                StreamOwner.RowPeriodKey(localStart, day, config.Projects),
                 rowDate,
                 modified,
                 json,

@@ -70,6 +70,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
                     YearGraceOffsetDays = p.WindowOffsetDays ?? systemDefault,
                     l.OffsetBeforeDays,
                     l.OffsetAfterDays,
+                    p.StreamEnforcement,
+                    p.Status,
+                    p.IsArchiving,
+                    p.WindowOffsetDays,
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -80,7 +84,19 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .ConfigureAwait(false);
         return [.. links.Select(l => new CalcSubjectProjectLink(
             l.ProjectId, l.Code, l.PeriodStart, l.PeriodEnd, l.TimeZoneId, l.YearGraceOffsetDays, l.OffsetBeforeDays, l.OffsetAfterDays,
-            [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleInfo(f.Ordinal, f.Column, f.Op, f.Value))]))];
+            [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleInfo(f.Ordinal, f.Column, f.Op, f.Value))])
+        {
+            Enforced = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced,
+
+            // ✎ project-window (етап 4c): архів і кінець вікна проєкту — з того самого резолвера, що й решта продукту. Кінець
+            // вікна рахується лише під новими правилами: під старими його ніхто не читає (і пояс старого запису не перевіряється).
+            Archived = l.Status == Domain.Enums.ProjectStatus.Archived || l.IsArchiving,
+            WindowEndsAtUtc = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced
+                ? Application.Projects.ProjectWindowResolver.Instance
+                    .Resolve(new ProjectWindowFacts(l.PeriodStart, l.PeriodEnd, l.WindowOffsetDays, l.TimeZoneId), systemDefault)
+                    .EndsAtUtc
+                : null,
+        })];
     }
 
     /// <inheritdoc />
@@ -157,7 +173,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             await InTransactionAsync(
                 async () =>
                 {
-                    var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+                    var approved = Frozen(write, await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false));
                     var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
                     state.SetPeriods(state.Dirty().Concat(changed).Where(p => !approved.Contains(p)), state.Deferred());
                     await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -171,7 +187,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         var deleted = 0;
         foreach (var keys in write.DeleteKeys.Chunk(Chunk))
         {
-            var (count, missing) = await InTransactionAsync(() => DeleteBatchAsync(write.SubjectId, keys, ct), ct).ConfigureAwait(false);
+            var (count, missing) = await InTransactionAsync(() => DeleteBatchAsync(write, keys, ct), ct).ConfigureAwait(false);
             deleted += count;
             conflicts.AddRange(missing);
         }
@@ -186,8 +202,9 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         return await InTransactionAsync(
             async () =>
             {
-                var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+                var approved = Frozen(write, await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false));
                 var withoutRun = await AddConflictsAsync(write, conflicts, ct).ConfigureAwait(false);
+                await ResolveStreamIssuesAsync(write, ct).ConfigureAwait(false);
                 var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
 
                 // review MED-1: брудні — у тій самій транзакції, що стан; знімаються лише після постановки прогону.
@@ -244,17 +261,32 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         return state;
     }
 
-    /// <summary>Пакет видалень: рядки погоджених періодів не видаляються — лише проблема (B69).</summary>
-    private async Task<(int Deleted, List<CalcSubjectSyncConflict> Conflicts)> DeleteBatchAsync(int subjectId, string[] keys, CancellationToken ct)
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): «заморожено» замість «погоджено» в перевірках запису — погоджені (прочитані в цій
+    /// транзакції) ∪ місяці, заморожені проєктами потоку (<see cref="CalcSubjectSyncWrite.Freeze"/>). Без заморожених
+    /// проєктом — ті самі погоджені, як доти.
+    /// </summary>
+    private static IReadOnlySet<int> Frozen(CalcSubjectSyncWrite write, HashSet<int> approved)
+        => write.Freeze is { } freeze ? freeze.With(approved) : approved;
+
+    /// <summary>Розбіжність замороженого місяця, знайдена перевіркою запису (а не планом): причина — за тим, що заморозило.</summary>
+    private static CalcSubjectSyncConflict? Conflict(CalcSubjectSyncWrite write, string rowKey, int periodKey, bool missing, HashSet<int> approved)
+        => (write.Freeze ?? StreamFreeze.None).Classify(rowKey, periodKey, missing, approved.Contains(periodKey));
+
+    /// <summary>Пакет видалень: рядки заморожених (погоджених) періодів не видаляються — лише проблема (B69).</summary>
+    private async Task<(int Deleted, List<CalcSubjectSyncConflict> Conflicts)> DeleteBatchAsync(CalcSubjectSyncWrite write, string[] keys, CancellationToken ct)
     {
-        var approved = await ApprovedInTransactionAsync(subjectId, ct).ConfigureAwait(false);
+        var subjectId = write.SubjectId;
+        var approvedOnly = await ApprovedInTransactionAsync(subjectId, ct).ConfigureAwait(false);
+        var approved = Frozen(write, approvedOnly);
         var periods = await db.CalcSubjectSourceRows.AsNoTracking()
             .Where(r => r.CalcSubjectId == subjectId && keys.Contains(r.RowKey))
             .Select(r => new { r.RowKey, r.PeriodKey })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var conflicts = periods.Where(r => approved.Contains(r.PeriodKey))
-            .Select(r => new CalcSubjectSyncConflict(r.RowKey, r.PeriodKey, SyncPlan.MissingAfterApprovalReason))
+            .Select(r => Conflict(write, r.RowKey, r.PeriodKey, missing: true, approvedOnly))
+            .OfType<CalcSubjectSyncConflict>()
             .ToList();
         var open = periods.Where(r => !approved.Contains(r.PeriodKey)).Select(r => r.RowKey).ToList();
         var deleted = open.Count == 0
@@ -269,7 +301,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     /// <summary>Пакет upsert: рядок погодженого періоду (новий чи старий період) не змінюється — лише проблема (B69).</summary>
     private async Task<List<CalcSubjectSyncConflict>> UpsertBatchAsync(CalcSubjectSyncWrite write, CalcSubjectRowWrite[] batch, CancellationToken ct)
     {
-        var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+        var approvedOnly = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
+        var approved = Frozen(write, approvedOnly);
         var conflicts = new List<CalcSubjectSyncConflict>();
         var keys = batch.Select(b => b.RowKey).ToList();
         var existing = await db.CalcSubjectSourceRows
@@ -281,7 +314,11 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             existing.TryGetValue(row.RowKey, out var entity);
             if (approved.Contains(row.PeriodKey) || (entity is not null && approved.Contains(entity.PeriodKey)))
             {
-                conflicts.Add(new CalcSubjectSyncConflict(row.RowKey, entity?.PeriodKey ?? row.PeriodKey, SyncPlan.ChangedAfterApprovalReason));
+                if (Conflict(write, row.RowKey, entity?.PeriodKey ?? row.PeriodKey, missing: false, approvedOnly) is { } conflict)
+                {
+                    conflicts.Add(conflict);
+                }
+
                 continue;
             }
 
@@ -357,6 +394,11 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             return 0;
         }
 
+        // ✎ project-window (етап 4c, §7.4): місяць, заморожений під новими правилами проєкту, — запис розбіжності потоку
+        // (без прогону). Закрите вікно — лише він; погоджений — ще й проблема прогону, як доти.
+        await AddStreamIssuesAsync(write, conflicts, ct).ConfigureAwait(false);
+        conflicts = [.. conflicts.Where(c => c.StreamIssueKind != CalcSubjectIssue.SourceChangedAfterWindowKind)];
+
         var periods = conflicts.Select(c => c.PeriodKey).Distinct().ToList();
         var runs = await db.CalcSubjectPeriods.AsNoTracking()
             .Where(p => p.CalcSubjectId == write.SubjectId && periods.Contains(p.PeriodKey) && p.LastRunId != null)
@@ -377,7 +419,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         {
             if (!runs.TryGetValue(conflict.PeriodKey, out var runId))
             {
-                withoutRun++;
+                // Під новими правилами зміну без прогону вже записано розбіжністю потоку — вона не «без місця».
+                withoutRun += conflict.StreamIssueKind is null ? 1 : 0;
                 continue;
             }
 
@@ -392,6 +435,56 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return withoutRun;
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4c, §7.4): розбіжності заморожених місяців — у <c>calc.CalcSubjectIssue</c>; той самий рядок ×
+    /// місяць × вид, доки запис не закрито, не дублюється на кожному синку.
+    /// </summary>
+    private async Task AddStreamIssuesAsync(CalcSubjectSyncWrite write, List<CalcSubjectSyncConflict> conflicts, CancellationToken ct)
+    {
+        var mine = conflicts.Where(c => c.StreamIssueKind is not null).Take(ICalcSubjectStore.MaxIssues).ToList();
+        if (mine.Count == 0)
+        {
+            return;
+        }
+
+        var periods = mine.Select(c => c.PeriodKey).Distinct().ToList();
+        var known = (await db.CalcSubjectIssues.AsNoTracking()
+            .Where(i => i.CalcSubjectId == write.SubjectId && periods.Contains(i.PeriodKey) && i.ResolvedAt == null)
+            .Select(i => new { i.PeriodKey, i.RowKey, i.Kind })
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).Select(i => (i.PeriodKey, i.RowKey, i.Kind)).ToHashSet();
+        foreach (var conflict in mine)
+        {
+            if (known.Add((conflict.PeriodKey, conflict.RowKey, conflict.StreamIssueKind!)))
+            {
+                db.CalcSubjectIssues.Add(new CalcSubjectIssue(
+                    write.SubjectId, conflict.PeriodKey, conflict.RowKey, conflict.StreamIssueKind!, write.UtcNow,
+                    System.Text.Json.JsonSerializer.Serialize(new { reason = conflict.Reason })));
+            }
+        }
+    }
+
+    /// <summary>
+    /// ✎ project-window (етап 4c): місяць розморожено й перечитано відкритим (<see cref="CalcSubjectSyncWrite.ResolvedDeferred"/>)
+    /// — його відкриті розбіжності потоку закриваються.
+    /// </summary>
+    private async Task ResolveStreamIssuesAsync(CalcSubjectSyncWrite write, CancellationToken ct)
+    {
+        if (write.ResolvedDeferred is not { Count: > 0 } resolved)
+        {
+            return;
+        }
+
+        var open = await db.CalcSubjectIssues
+            .Where(i => i.CalcSubjectId == write.SubjectId && resolved.Contains(i.PeriodKey) && i.ResolvedAt == null)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var issue in open)
+        {
+            issue.Resolve(write.UtcNow);
+        }
     }
 
     /// <inheritdoc />
