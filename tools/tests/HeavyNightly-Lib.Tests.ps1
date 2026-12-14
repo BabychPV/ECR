@@ -1,10 +1,10 @@
 ﻿# tools/tests/HeavyNightly-Lib.Tests.ps1
-# heavy-data-nightly: pure helpers of tools/live/Invoke-HeavyNightly.ps1 - protected database names, forbidden live windows,
+# heavy-data-nightly: pure helpers of tools/heavy/Invoke-HeavyNightly.ps1 - protected database names, forbidden live windows,
 # flag lines for hourly (over limit, failed, >30 % worse than the previous night), tsv round trip.
 Describe 'HeavyNightly library' {
     BeforeAll {
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
-        . (Join-Path $root 'tools/live/HeavyNightly-Lib.ps1')
+        . (Join-Path $root 'tools/heavy/HeavyNightly-Lib.ps1')
         function Get-Rejection([scriptblock]$Block) {
             try { & $Block; return $null } catch { return $_.Exception.Message }
         }
