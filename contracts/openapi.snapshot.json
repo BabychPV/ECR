@@ -2386,7 +2386,7 @@
             ]
           },
           "step": {
-            "description": "source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).",
+            "description": "source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).",
             "type": "string"
           }
         },
@@ -2568,6 +2568,118 @@
         "required": [
           "name",
           "dataType"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectSourceCandidateDto": {
+        "description": "Проєкт, який можна поставити джерелом документів на рік.",
+        "properties": {
+          "periodEnd": {
+            "description": "Останній день проєкту.",
+            "format": "date",
+            "type": "string"
+          },
+          "periodStart": {
+            "description": "Перший день проєкту.",
+            "format": "date",
+            "type": "string"
+          },
+          "projectCode": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectCode",
+          "periodStart",
+          "periodEnd"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectSourceYearDto": {
+        "description": "Запис «рік → проєкт-джерело».",
+        "properties": {
+          "approvedMonths": {
+            "description": "Скільки місяців року погоджено; більше нуля — запис незмінний.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectArchived": {
+            "description": "Проєкт в архіві або архівується — запуск періодів року відмовляє.",
+            "type": "boolean"
+          },
+          "projectCode": {
+            "description": "Код проєкту; `null` — викликач його не бачить.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectId": {
+            "description": "Проєкт; `null` — викликач його не бачить.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "year": {
+            "description": "Рік періоду.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "projectId",
+          "projectCode",
+          "projectArchived",
+          "approvedMonths"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectSourceYearsDto": {
+        "description": "Записи «рік → проєкт-джерело» суб'єкта й право їх змінювати.",
+        "properties": {
+          "calcSubjectId": {
+            "description": "Суб'єкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "canManage": {
+            "description": "Викликач може додавати, заміняти й видаляти записи.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Записи, від старих років до нових.",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectSourceYearDto"
+            },
+            "type": "array"
+          },
+          "maxYear": {
+            "description": "Найбільший рік запису.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "minYear": {
+            "description": "Найменший рік запису.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calcSubjectId",
+          "items",
+          "canManage",
+          "minYear",
+          "maxYear"
         ],
         "type": "object"
       },
@@ -30260,6 +30372,22 @@
         ],
         "type": "object"
       },
+      "RemoveCalcSubjectSourceYearRequest": {
+        "description": "Запит «прибрати запис проєкту-джерела року».",
+        "properties": {
+          "reason": {
+            "description": "Причина видалення; обов'язкова, іде в журнал.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RenameMethodologyRequest": {
         "description": "Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename).",
         "properties": {
@@ -31942,8 +32070,18 @@
               },
               {
                 "$ref": "#/components/schemas/RoleScopePeriodsDto",
-                "description": "Проміжок звітних періодів; `null` — усі періоди."
+                "description": "Проміжок звітних періодів, спільний для проєктів області; `null` — усі періоди."
               }
+            ]
+          },
+          "projectPeriods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RoleScopePeriodsDto"
+            },
+            "description": "✎ project-window (варіант B переходу року): власні межі періодів окремих проєктів (ключ — Id проєкту); проєкт без\nзапису бере Periods. `null` чи порожньо — власних меж немає. Їх ставить перехід року\n(наступник дістає межі попередника, зсунуті на рік); клієнт повертає їх під час збереження без змін. Запис для\nпроєкту, якого в Projects уже немає, відкидається; запис без жодної межі — `422`.",
+            "type": [
+              "null",
+              "object"
             ]
           },
           "projects": {
@@ -32170,6 +32308,22 @@
             "type": [
               "null",
               "object"
+            ]
+          },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "id": {
@@ -33977,6 +34131,24 @@
               "object"
             ]
           },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "description": "✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). `null` — не чіпати;\n`{}` — прибрати.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "description": "✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела\n(`DOCVALUE`); `\"\"` — рядок не експортується; ключ рядка — назва за замовчуванням. `null`/відсутній — НЕ\nчіпати наявну.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isReadOnly": {
             "description": "Заборона ручного вводу.",
             "type": "boolean"
@@ -35434,6 +35606,31 @@
         },
         "required": [
           "receivesAlerts"
+        ],
+        "type": "object"
+      },
+      "SetCalcSubjectSourceYearRequest": {
+        "description": "Запит «поставити проєкт-джерело на рік».",
+        "properties": {
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reason": {
+            "description": "Причина зміни; обов'язкова, іде в журнал.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "reason"
         ],
         "type": "object"
       },
@@ -43074,6 +43271,24 @@
             "description": "✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без\nпрапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.",
             "type": "boolean"
           },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "description": "✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "description": "✎ no-hardcode-templates: «назва для розрахунків» (`null` — ключ рядка, `\"\"` — не експортується).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "formulaDialect": {
             "oneOf": [
               {
@@ -49204,6 +49419,540 @@
           }
         },
         "summary": "✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (`Calculation.View`).",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/source-projects": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Суб'єкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ project-window (екран «рік → проєкт-джерело»): записи проєкту-джерела документів розрахунку за роками періоду\n(`Calculation.View`); `canManage` — чи може викликач їх змінювати.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/source-projects/{year}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Суб'єкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Рік періоду.",
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Скасування."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;\n422 — немає причини (`reason` у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;\nзапису немає — без змін. Запис — у журнал структурних змін.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "description": "Суб'єкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Рік періоду.",
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalcSubjectSourceYearRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalcSubjectSourceYearRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalcSubjectSourceYearRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectSourceYearsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (`Integration.Manage` +\n`Calculation.ManageSourceBinding`, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає\nрокові, немає причини зміни (`reason` обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік\nмає погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал\nструктурних змін.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/source-projects/{year}/candidates": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Суб'єкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Рік періоду.",
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalcSubjectSourceCandidateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalcSubjectSourceCandidateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalcSubjectSourceCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ project-window: проєкти, які можна поставити джерелом на рік, — видимі викликачеві, не в архіві й відповідають\nрокові (права — як у зміни потоку). 422 — рік поза межами.",
         "tags": [
           "CalcSubjects"
         ]

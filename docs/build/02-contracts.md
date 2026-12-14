@@ -1571,6 +1571,13 @@ rpt.usp_GenerateCalcSubjectViews`, наявність вʼюхи, лічильн
 /api/v1/calc-subjects/{id}/stream`) і `ReportViewsJob` на старті; `GET /api/v1/calc-subjects/{id}/pipeline` додає кроки
 `permitMatched`, `permitUnknown`, `reportView`.
 
+✎ project-window (етап 4d): під новими правилами потоків (хоч один проєкт потоку має `StreamEnforcement = 1`) той самий
+`pipeline` додає кроки `withoutProject` (рядків у місяцях без проєкту-власника чи з власником-чернеткою), `frozenPeriods`
+(місяців із рядками, заморожених погодженням або закритим вікном/архівом проєкту) і `deferredChanges` (відкритих записів
+`calc.CalcSubjectIssue`); під старими правилами цих кроків немає. Місяць без проєкту не рахується й не погоджується:
+`POST {id}/periods/{periodKey}/run` і `…/approve` → `409 ECR-CALC-0409`
+(`err.ECR-CALC-0409.calcSubjectPeriodWithoutProject`). Схема відповіді не змінилась (новий лише опис поля `step`).
+
 Розрахунок без документа (`calc.CalcSubject` × `calc.CalcSubjectPeriod`): прогін — `calc.CalculationRun` з
 `ProjectId = NULL` і `CalcSubjectId`; результати — `calc.CalculationResult` з `DocumentId = NULL` і `CalcSubjectId` (CHECK
 «рівно один власник» на обох таблицях); новий прогін перемикає актуальний (Current → Superseded) у тій самій транзакції;
@@ -3651,6 +3658,20 @@ public interface IRegistryUseStore
 }
 ```
 
+#### `IMethodologySourceReadStore`
+
+✎ no-hardcode PR3: ребра `DOCVALUE` версії методології в `cfg.FormulaDependency` (`SourceKind = 2`,
+`DependsOnKind = 6`): шаблон-джерело, таблиця (`SourceTableDefId`) або довідник R і поле F
+(`SourceRegistryDefId`/`SourceRegistryField`), вид — `SourceTableKind` (0 усі таблиці, 1 літерал,
+2 довідник). Публікація переписує ребра версії; зберігає `IUnitOfWork` публікації.
+
+```csharp
+public interface IMethodologySourceReadStore
+{
+    public Task<int> ReplaceAsync(int methodologyVersionId, IReadOnlyList<SourceTableRead> reads, CancellationToken ct);
+}
+```
+
 #### `IRegistryImpactStore`
 
 «Які документи зачепила правка довідника» (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи
@@ -5148,6 +5169,13 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-REQ-0422.discussionSheetRequired` | 422 | P-1129-ACCESS (AC-2): чат таблиці, чий код є в кількох аркушах, без `sheetCode` |
 | `err.ECR-CALC-4091.sourceProjectMissing` | 409 | див. `ECR-CALC-4091`: на рік періоду запису проєкту-джерела немає; деталі `code`, `periodKey`, `year` |
 | `err.ECR-CALC-4091.sourceProjectArchived` | 409 | див. `ECR-CALC-4091`: проєкт-джерело року в архіві; деталі `code`, `periodKey`, `year`, `projectCode` |
+| `err.ECR-CALC-0422.calcSubjectSourceYearInvalid` | 422 | project-window (екран «рік → проєкт-джерело»): рік запису поза 1900…9999; деталі `field` = `year`, `min`, `max` |
+| `err.ECR-CALC-0422.calcSubjectSourceYearProjectUnknown` | 422 | проєкту-джерела немає, його не передано або викликач його не бачить (відповідь та сама — існування не розкривається); `field` = `projectId` |
+| `err.ECR-CALC-0422.calcSubjectSourceYearMismatch` | 422 | проєкт не відповідає рокові запису (рік не в датах проєкту й не дорівнює `doc.Project.[Year]`); деталі `projectCode`, `year`, `from`, `to` |
+| `err.ECR-CALC-0409.calcSubjectSourceYearProjectArchived` | 409 | проєкт в архіві або архівується — джерелом не стає; деталі `projectCode` |
+| `err.ECR-CALC-0409.calcSubjectSourceYearApproved` | 409 | рік має погоджені місяці розрахунку: запис не видаляється, проєкт не заміняється; деталі `code`, `year`, `count`, `periods` |
+| `err.ECR-CALC-0409.calcSubjectSourceYearConcurrent` | 409 | запис на цей рік щойно створив інший запит (програш гонки двох перших `PUT` на первинному ключі); повтор уже бачить запис; деталі `year` |
+| `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
 
 ---
 
@@ -5640,6 +5668,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen` | `Calculation.ReopenSubjectPeriod` (✎ project-window §7.6: погоджений місяць знову відкритий; причина обов'язкова; 409 — не погоджено, немає проєкту-власника, вікно власника закрите або він в архіві) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/source-projects` | `Calculation.View` (✎ project-window, екран «рік → проєкт-джерело»: записи `calc.CalcSubjectSourceProject` розрахунку й `canManage`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/source-projects/{year}/candidates` | `Integration.Manage` + `Calculation.ManageSourceBinding` (проєкти, які можна поставити на рік: видимі, не в архіві, цього року) | 5 |
+| `PUT` | `/api/v1/calc-subjects/{id}/source-projects/{year}` | `Integration.Manage` + `Calculation.ManageSourceBinding` (додає запис року або заміняє проєкт; 422 — рік, проєкт; 409 — архів, погоджені місяці року; журнал `CalcSubjectSourceProject` / `Set`) | 5 |
+| `DELETE` | `/api/v1/calc-subjects/{id}/source-projects/{year}` | `Integration.Manage` + `Calculation.ManageSourceBinding` (прибирає запис року; 409 — погоджені місяці року; журнал `CalcSubjectSourceProject` / `Remove`) | 5 |
 | `GET` | `/api/v1/calc-subjects/export` | `Calculation.View` (integ-flert-ui: вивантаження «Flaring» у xlsx з `rpt.v_FlaringResults`, `periodKey` + необов'язковий `subjectId`; 404 — невідомий суб'єкт; 422 — більше 200 000 рядків; 429 — межа частоти `DocumentExportRateLimitPolicy`, кошик спільний з іншими вивантаженнями, AZ-7) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/stream` | `Calculation.View` (integ-calc-pi-1: конфігурація потоку з PI; 404 — не потік; ✎ SRC-4/AZ-4: `query` і `queryOverridden` — лише з `Integration.View` чи `Integration.Manage`, інакше `null`/`false`) | 5 |
 | `POST` | `/api/v1/calc-subjects/streams` | `Integration.Manage` + `Calculation.ManageSourceBinding` (✎ SRC-4/AZ-4: потік прив'язує джерело до розрахунку — методологія/правила/проєкти, синк ставить перерахунки; створення потоку; колонки перевіряються на 20 рядках вʼюхи; 409 — код зайнятий; 422 — конфігурація неправильна, зокрема `scheduleCron` частіший за раз на 5 хв — SRC-5) | 5 |
@@ -7880,6 +7912,26 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   (власник в архіві чи архівується). Однією транзакцією: `calc.CalcSubjectPeriod` → `Open` (погодження очищено,
   `ReopenedByUserId`/`ReopenedAt`/`ReopenReason`) і `aud.StructureChange` (`CalcSubjectPeriod` / `Reopen`, `EntityId` —
   суб'єкт, причина). Синхронізацію дія не ставить — зміни джерела застосує наступна.
+- `GET /calc-subjects/{id}/source-projects` (✎ після етапу 4f, екран «рік → проєкт-джерело») →
+  `{ calcSubjectId, items[], canManage, minYear, maxYear }`; `items[]` — `{ year, projectId, projectCode, projectArchived,
+  approvedMonths }` від старих років до нових (`calc.CalcSubjectSourceProject`); проєкт, невидимий викликачеві, —
+  `projectId`/`projectCode` = `null`. Право — `Calculation.View`; `canManage` — чи має викликач обидва права зміни потоку.
+  `GET …/source-projects/{year}/candidates` → `[{ projectId, projectCode, periodStart, periodEnd }]` — проєкти, які прийме
+  `PUT`: видимі, не в архіві, відповідають рокові — усі такі (на рік їх може бути кілька). `PUT …/source-projects/{year}`
+  — `{ projectId, reason }` → той самий перелік: додає запис або заміняє проєкт року; той самий проєкт — без змін і без
+  журналу. `DELETE …/source-projects/{year}` — тіло `{ reason }` → той самий перелік; запису немає — без змін. `reason`
+  обов'язкова в обох (до 400 символів, обрізається з країв; без неї чи без тіла — `422 ECR-REQ-0422`
+  `calcSubjectSourceYearReasonRequired`) і перевіряється до читання стану: повтор без змін теж її вимагає, але нікуди не
+  записує. Права трьох останніх — `Integration.Manage` + `Calculation.ManageSourceBinding`
+  (як `PUT …/stream`; нового права немає). Відмови: `422 ECR-CALC-0422` `calcSubjectSourceYearInvalid`,
+  `calcSubjectSourceYearProjectUnknown`, `calcSubjectSourceYearMismatch`; `409 ECR-CALC-0409`
+  `calcSubjectSourceYearProjectArchived`, `calcSubjectSourceYearApproved` (рік має погоджені місяці — ні видалити, ні
+  замінити проєкт; щойно місяці повернуто в роботу — можна), `calcSubjectSourceYearConcurrent` (запис на рік щойно
+  створив інший запит). Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
+  `aud.StructureChange` (`CalcSubjectSourceProject` / `Set` чи `Remove`, `EntityId` — суб'єкт, старе й нове значення,
+  `ChangeReason` — причина).
+  Стосується і розрахунків без потоку. Правило «один потік — один об'єкт» (прив'язки `calc.CalcSubjectProject`) записів
+  років не зачіпає.
 - `GET /settings/project-window` → `{ offsetDays, yearEndAutoReopen, minOffsetDays, maxOffsetDays }`.
   `POST /settings/project-window/preview` — тіло `{ offsetDays, yearEndAutoReopen? }`; `PUT /settings/project-window` —
   `{ offsetDays, yearEndAutoReopen?, reason }` (`yearEndAutoReopen` не передано — не змінюється; `reason` обов'язкова,
@@ -7928,11 +7980,18 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `StreamEnforcement`, налаштування переходу року; шаблони з тією самою версією та правилами; маршрути погодження з
     `ProjectId` попередника з кроками (маршрут області `PRJ_{id}…` отримує код області наступника, решта — `<код>_РРРР`);
     `sec.ResourceGrant` виду `Project` (надані й заборонені); `sec.RoleAssignment.ScopeJson` — наступник додається в
-    перелік проєктів, де був попередник; аркуші не змінюються, верхня межа періодів (якщо є) зсувається на рік — роль
-    діє в наступнику з тим самим обсягом (рішення людини 13.12); `calc.CalcSubjectProject` (зміщення
+    перелік проєктів, де був попередник; аркуші й межі періодів попередника не змінюються, а наступник дістає ВЛАСНІ
+    межі в `projectPeriods` — межі попередника, зсунуті на рік (рішення власника 14.12, варіант B; область без меж —
+    наступник без меж; область, де наступник уже є, не чіпається); `calc.CalcSubjectProject` (зміщення
     читання; прив'язка розрахункового потоку, що порушила б `StreamBindingRule`, пропускається — лічильник у `Message`;
     довідковий потік — без методології й правил рядка — правилу не підлягає й переноситься завжди);
     `calc.CalcSubjectSourceProject` на рік наступника (наявний запис не змінюється).
+  - ✎ Варіант B у контракті: `RoleScopeDto.projectPeriods` (необов'язкове; ключ — Id проєкту, значення — `{from,to}`)
+    у відповідях `GET /users/{id}/role-assignments`, `GET /security/group-assignments` і в тілах
+    `PUT /users/{id}/roles`, `POST /security/group-assignments`. Проєкт без запису бере `periods`. Запис проєкту, якого
+    немає в `projects`, відкидається; запис без жодної межі — `422 ECR-REQ-0422`. Рішення про доступ бере межі САМЕ
+    проєкту (`RoleAssignmentScope.PeriodsFor`). Видалення проєкту прибирає його з областей (`IProjectStore.RemoveFromRoleScopesAsync`,
+    подія `ProjectRemovedFromRoleScopes`); призначення з областю лише на нього видаляється.
   - Не переноситься: документи, дані, періоди, повторні відкриття, закріплений поточний період, часова шкала версій,
     журнал перейменувань колонок, фільтри прив'язок потоків.
   - Журнал: `aud.StructureChange` (`Project` / `Rollover`, причина — конверт `audit.reason.projectRolledOver`), рядок

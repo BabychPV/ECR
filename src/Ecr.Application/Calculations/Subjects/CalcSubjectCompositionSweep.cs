@@ -95,8 +95,19 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             var superseded = await store
                 .PeriodsOnSupersededVersionsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
                 .ConfigureAwait(false);
+
+            // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків обхід пропускає — не ставить,
+            // не лічить і вихідного штампа не пише (прогін усе одно відмовив би).
+            var withoutProject = await store
+                .PeriodsWithoutProjectAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
+                .ConfigureAwait(false);
             foreach (var period in periods)
             {
+                if (withoutProject.Contains(period.PeriodKey))
+                {
+                    continue;
+                }
+
                 var onSuperseded = superseded.Periods.Contains(period.PeriodKey);
                 if (!verdicts.TryGetValue(period.PeriodKey, out var verdict) || verdict == CalcSubjectStampVerdict.Same)
                 {

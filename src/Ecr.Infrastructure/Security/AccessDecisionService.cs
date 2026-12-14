@@ -869,8 +869,11 @@ public sealed class AccessDecisionService(
 
             foreach (var projectId in scope.ProjectIds)
             {
-                if (scope.HasPeriods
-                    && (!spans.TryGetValue(projectId, out var span) || !scope.OverlapsPeriods(span.First, span.Last)))
+                // ⛔ project-window (варіант B переходу року): межі періодів — САМЕ цього проєкту (власні з
+                // `projectPeriods`, без них — спільні). Спільні межі попередника наступникові не дістаються, і навпаки.
+                var bounds = scope.PeriodsFor(projectId);
+                if (bounds.HasBounds
+                    && (!spans.TryGetValue(projectId, out var span) || !bounds.Overlaps(span.First, span.Last)))
                 {
                     continue;
                 }
@@ -894,11 +897,11 @@ public sealed class AccessDecisionService(
                 }
 
                 list.Add(new NarrowedAccess(
-                    sheets, scope.PeriodFrom, scope.PeriodTo, grants, denies, new HashSet<int> { roleId }, permissions)
+                    sheets, bounds.From, bounds.To, grants, denies, new HashSet<int> { roleId }, permissions)
                 {
                     ApprovesAny = viewsAll && documentRights.Contains((roleId, AccessProfile.ApproveAnyPermission)),
                     ActsAsDeputy = viewsAll && documentRights.Contains((roleId, AccessProfile.ActAsDeputyPermission)),
-                    MonthsArePeriods = scope.HasPeriods && spans[projectId].Kind == PeriodKind.Monthly,
+                    MonthsArePeriods = bounds.HasBounds && spans[projectId].Kind == PeriodKind.Monthly,
                 });
             }
         }

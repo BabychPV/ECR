@@ -12,7 +12,8 @@ namespace Ecr.Api.Controllers;
 /// </summary>
 /// <remarks>
 /// Права: читання <c>Calculation.View</c>, прогін <c>Calculation.Recalculate</c>, погодження <c>Document.ApproveAny</c>,
-/// повернення погодженого місяця в роботу <c>Calculation.ReopenSubjectPeriod</c>.
+/// повернення погодженого місяця в роботу <c>Calculation.ReopenSubjectPeriod</c>, записи «рік → проєкт-джерело» —
+/// <c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c> (як зміна потоку).
 /// ⛔ Погоджений період незмінний: прогін і повторне погодження — 409.
 /// </remarks>
 [ApiController]
@@ -192,6 +193,77 @@ public sealed class CalcSubjectsController(
         ArgumentNullException.ThrowIfNull(request);
         return Ok(await reopen.HandleAsync(id, periodKey, request.Reason, ct).ConfigureAwait(false));
     }
+
+    /// <summary>
+    /// ✎ project-window (екран «рік → проєкт-джерело»): записи проєкту-джерела документів розрахунку за роками періоду
+    /// (<c>Calculation.View</c>); <c>canManage</c> — чи може викликач їх змінювати.
+    /// </summary>
+    /// <param name="id">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/source-projects")]
+    [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SourceProjects(int id, CancellationToken ct)
+        => Ok(await service.ListSourceYearsAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ project-window: проєкти, які можна поставити джерелом на рік, — видимі викликачеві, не в архіві й відповідають
+    /// рокові (права — як у зміни потоку). 422 — рік поза межами.
+    /// </summary>
+    /// <param name="id">Суб'єкт.</param>
+    /// <param name="year">Рік періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/source-projects/{year:int}/candidates")]
+    [ProducesResponseType<IReadOnlyList<CalcSubjectSourceCandidateDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SourceProjectCandidates(int id, int year, CancellationToken ct)
+        => Ok(await service.ListSourceYearCandidatesAsync(id, year, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (<c>Integration.Manage</c> +
+    /// <c>Calculation.ManageSourceBinding</c>, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає
+    /// рокові, немає причини зміни (<c>reason</c> обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік
+    /// має погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал
+    /// структурних змін.
+    /// </summary>
+    /// <param name="id">Суб'єкт.</param>
+    /// <param name="year">Рік періоду.</param>
+    /// <param name="request">Проєкт і причина зміни.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut("{id:int}/source-projects/{year:int}")]
+    [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetSourceProject(
+        int id, int year, [FromBody] SetCalcSubjectSourceYearRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await service.SetSourceYearAsync(id, year, request.ProjectId, request.Reason, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// ✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;
+    /// 422 — немає причини (<c>reason</c> у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;
+    /// запису немає — без змін. Запис — у журнал структурних змін.
+    /// </summary>
+    /// <param name="id">Суб'єкт.</param>
+    /// <param name="year">Рік періоду.</param>
+    /// <param name="request">Причина видалення; без тіла — та сама відмова 422, що й без причини.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpDelete("{id:int}/source-projects/{year:int}")]
+    [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> RemoveSourceProject(
+        int id, int year, [FromBody] RemoveCalcSubjectSourceYearRequest? request, CancellationToken ct)
+        => Ok(await service.RemoveSourceYearAsync(id, year, request?.Reason, ct).ConfigureAwait(false));
 
     /// <summary>
     /// ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з

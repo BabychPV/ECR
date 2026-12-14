@@ -2487,6 +2487,333 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}/source-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ project-window (екран «рік → проєкт-джерело»): записи проєкту-джерела документів розрахунку за роками періоду
+         *     (`Calculation.View`); `canManage` — чи може викликач їх змінювати.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectSourceYearsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/source-projects/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * ✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (`Integration.Manage` +
+         *     `Calculation.ManageSourceBinding`, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає
+         *     рокові, немає причини зміни (`reason` обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік
+         *     має погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал
+         *     структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Рік періоду. */
+                    year: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetCalcSubjectSourceYearRequest"];
+                    "application/json": components["schemas"]["SetCalcSubjectSourceYearRequest"];
+                    "text/json": components["schemas"]["SetCalcSubjectSourceYearRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectSourceYearsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * ✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;
+         *     422 — немає причини (`reason` у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;
+         *     запису немає — без змін. Запис — у журнал структурних змін.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Рік періоду. */
+                    year: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                    "application/json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                    "text/json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/json": components["schemas"]["CalcSubjectSourceYearsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectSourceYearsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/source-projects/{year}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ project-window: проєкти, які можна поставити джерелом на рік, — видимі викликачеві, не в архіві й відповідають
+         *     рокові (права — як у зміни потоку). 422 — рік поза межами.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Рік періоду. */
+                    year: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectSourceCandidateDto"][];
+                        "text/json": components["schemas"]["CalcSubjectSourceCandidateDto"][];
+                        "text/plain": components["schemas"]["CalcSubjectSourceCandidateDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/stream": {
         parameters: {
             query?: never;
@@ -38907,7 +39234,7 @@ export interface components {
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
-            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
+            /** @description source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; `null` — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*). */
             step: string;
         };
         /** @description Звʼязок із проєктом. */
@@ -38994,6 +39321,70 @@ export interface components {
             dataType: string;
             /** @description Ім'я. */
             name: string;
+        };
+        /** @description Проєкт, який можна поставити джерелом документів на рік. */
+        CalcSubjectSourceCandidateDto: {
+            /**
+             * Format: date
+             * @description Останній день проєкту.
+             */
+            periodEnd: string;
+            /**
+             * Format: date
+             * @description Перший день проєкту.
+             */
+            periodStart: string;
+            /** @description Код. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
+        /** @description Запис «рік → проєкт-джерело». */
+        CalcSubjectSourceYearDto: {
+            /**
+             * Format: int32
+             * @description Скільки місяців року погоджено; більше нуля — запис незмінний.
+             */
+            approvedMonths: number;
+            /** @description Проєкт в архіві або архівується — запуск періодів року відмовляє. */
+            projectArchived: boolean;
+            /** @description Код проєкту; `null` — викликач його не бачить. */
+            projectCode: null | string;
+            /**
+             * Format: int32
+             * @description Проєкт; `null` — викликач його не бачить.
+             */
+            projectId: null | number;
+            /**
+             * Format: int32
+             * @description Рік періоду.
+             */
+            year: number;
+        };
+        /** @description Записи «рік → проєкт-джерело» суб'єкта й право їх змінювати. */
+        CalcSubjectSourceYearsDto: {
+            /**
+             * Format: int32
+             * @description Суб'єкт.
+             */
+            calcSubjectId: number;
+            /** @description Викликач може додавати, заміняти й видаляти записи. */
+            canManage: boolean;
+            /** @description Записи, від старих років до нових. */
+            items: components["schemas"]["CalcSubjectSourceYearDto"][];
+            /**
+             * Format: int32
+             * @description Найбільший рік запису.
+             */
+            maxYear: number;
+            /**
+             * Format: int32
+             * @description Найменший рік запису.
+             */
+            minYear: number;
         };
         /** @description Конфігурація потоку (DESIGN calc-universal-pi §2). */
         CalcSubjectStreamDto: {
@@ -52288,6 +52679,11 @@ export interface components {
              */
             validTo: null | string;
         };
+        /** @description Запит «прибрати запис проєкту-джерела року». */
+        RemoveCalcSubjectSourceYearRequest: {
+            /** @description Причина видалення; обов'язкова, іде в журнал. */
+            reason: null | string;
+        };
         /** @description Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename). */
         RenameMethodologyRequest: {
             /** @description Нова назва; порожня чи `null` — назвою стає код. */
@@ -52993,6 +53389,15 @@ export interface components {
         /** @description Область дії призначення ролі в тілі запиту й у відповіді (ФВ-6.14, D-214). */
         RoleScopeDto: {
             periods?: null | components["schemas"]["RoleScopePeriodsDto"];
+            /**
+             * @description ✎ project-window (варіант B переходу року): власні межі періодів окремих проєктів (ключ — Id проєкту); проєкт без
+             *     запису бере Periods. `null` чи порожньо — власних меж немає. Їх ставить перехід року
+             *     (наступник дістає межі попередника, зсунуті на рік); клієнт повертає їх під час збереження без змін. Запис для
+             *     проєкту, якого в Projects уже немає, відкидається; запис без жодної межі — `422`.
+             */
+            projectPeriods?: null | {
+                [key: string]: components["schemas"]["RoleScopePeriodsDto"];
+            };
             /** @description Проєкти, у яких роль діє; непорожньо, без повторів. */
             projects: number[];
             /**
@@ -53084,6 +53489,10 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            exportName?: null | string;
             /** Format: int32 */
             id: number;
             isReadOnly: boolean;
@@ -53928,6 +54337,19 @@ export interface components {
             cellDefaults?: null | {
                 [key: string]: string;
             };
+            /**
+             * @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). `null` — не чіпати;
+             *     `{}` — прибрати.
+             */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /**
+             * @description ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+             *     (`DOCVALUE`); `""` — рядок не експортується; ключ рядка — назва за замовчуванням. `null`/відсутній — НЕ
+             *     чіпати наявну.
+             */
+            exportName?: null | string;
             /** @description Заборона ручного вводу. */
             isReadOnly: boolean;
             /** @description Підпис рядка мовами каталогу. */
@@ -54597,6 +55019,16 @@ export interface components {
         SetAlertsRequest: {
             /** @description Чи отримує людина алерти про збої. */
             receivesAlerts: boolean;
+        };
+        /** @description Запит «поставити проєкт-джерело на рік». */
+        SetCalcSubjectSourceYearRequest: {
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: null | number;
+            /** @description Причина зміни; обов'язкова, іде в журнал. */
+            reason: null | string;
         };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
@@ -57776,6 +58208,12 @@ export interface components {
              *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
              */
             allowManualOverride?: boolean;
+            /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            /** @description ✎ no-hardcode-templates: «назва для розрахунків» (`null` — ключ рядка, `""` — не експортується). */
+            exportName?: null | string;
             formulaDialect: null | components["schemas"]["ExpressionDialect"];
             /**
              * @description Текст наявної формули рядка, якщо вона є; `null` — формули ще

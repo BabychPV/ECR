@@ -224,6 +224,7 @@ public static class DependencyInjection
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.NaeReferenceResolver>();
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.SubstanceReferenceResolver>();
         services.AddScoped<IRegistryUseStore, RegistryUseStore>(); // RT-23b
+        services.AddScoped<IMethodologySourceReadStore, MethodologySourceReadStore>(); // no-hardcode PR3
         services.AddScoped<IRegistryImpactStore, RegistryImpactStore>(); // RT-25
         services.AddScoped<IMethodologyRegistryEdges, DocumentDependencies.MethodologyRegistryEdges>(); // B179 L1: єдиний читач методологій графа
         services.AddScoped<IDependencyGraphProvider>(sp => new DocumentDependencies.DependencyGraphProvider(

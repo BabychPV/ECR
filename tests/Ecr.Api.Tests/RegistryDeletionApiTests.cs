@@ -533,6 +533,8 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
             "arc.CalculationResult.SubstanceEntryId", "arc.CalculationStep.SubstanceEntryId", "arc.CellPermitPart.RegistryEntryId",
             "arc.CellValue.ValueRegistryEntryId", "calc.CalculationResult.SubstanceEntryId", "calc.CalculationStep.SubstanceEntryId",
             "calc.MethodologyConstant.SubstanceEntryId", "calc.MethodologySubstance.SubstanceEntryId", "cfg.ColumnDef.LookupRegistryDefId",
+            // ✎ NH03 (14.12): реєстр R, з якого DOCVALUE бере таблицю джерела; не «свій» — блокер (foreignKey), як і текст методології
+            "cfg.FormulaDependency.SourceRegistryDefId",
             "cfg.HeaderFieldDef.LookupRegistryDefId", "cfg.PermitFieldMeta.ListRegistryDefId",
             "cfg.PermitFieldMeta.RegistryFieldDefId", "cfg.PermitGroup.RegistryDefId", "cfg.PermitTypeDef.HeaderRegistryDefId",
             "cfg.PermitTypeTable.RegistryDefId", "cfg.RegistryDefinitionDraft.RegistryDefId", "cfg.RegistryFieldDef.LevelId",

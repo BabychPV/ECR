@@ -345,6 +345,123 @@ public sealed class CalcSubjectStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectSourceYear>> ListSourceYearsAsync(int subjectId, CancellationToken ct)
+    {
+        var rows = await (
+                from x in db.CalcSubjectSourceProjects.AsNoTracking()
+                where x.CalcSubjectId == subjectId
+                join p in db.Projects.AsNoTracking() on x.ProjectId equals p.Id
+                orderby x.Year
+                select new { x.Year, x.ProjectId, p.Code, Archived = p.Status == Domain.Enums.ProjectStatus.Archived || p.IsArchiving })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var approved = await db.CalcSubjectPeriods.AsNoTracking()
+            .Where(p => p.CalcSubjectId == subjectId && p.Status == CalcSubjectPeriodStatus.Approved)
+            .Select(p => p.PeriodKey)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var perYear = approved.GroupBy(k => k / 100).ToDictionary(g => g.Key, g => g.Count());
+        return [.. rows.Select(r => new CalcSubjectSourceYear(r.Year, r.ProjectId, r.Code, r.Archived, perYear.GetValueOrDefault(r.Year)))];
+    }
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectSourceCandidate?> FindSourceCandidateAsync(int projectId, CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .Select(p => new CalcSubjectSourceCandidate(
+                p.Id, p.Code, p.Year, p.PeriodStart, p.PeriodEnd, p.Status == Domain.Enums.ProjectStatus.Archived || p.IsArchiving))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectSourceCandidate>> ListSourceCandidatesAsync(CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.Status != Domain.Enums.ProjectStatus.Archived && !p.IsArchiving)
+            .OrderBy(p => p.Code)
+            .Select(p => new CalcSubjectSourceCandidate(p.Id, p.Code, p.Year, p.PeriodStart, p.PeriodEnd, false))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> LockApprovedPeriodsOfYearAsync(int subjectId, int year, CancellationToken ct)
+    {
+        _ = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException(
+                "LockApprovedPeriodsOfYearAsync викликано поза транзакцією: блок періодів року звільнився б одразу.");
+
+        // Блок діапазону місяців року до кінця транзакції: погодження місяця (UPDLOCK рядка періоду) чекає на нього.
+        var (from, to) = (year * 100, (year * 100) + 99);
+        var periods = await db.CalcSubjectPeriods
+            .FromSql($"""
+                SELECT * FROM calc.CalcSubjectPeriod WITH (HOLDLOCK)
+                 WHERE CalcSubjectId = {subjectId} AND PeriodKey BETWEEN {from} AND {to}
+                """)
+            .AsNoTracking()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. periods.Where(p => p.IsApproved).Select(p => p.PeriodKey).Order()];
+    }
+
+    /// <inheritdoc />
+    public async Task<int?> SetSourceYearAsync(int subjectId, short year, int projectId, CancellationToken ct)
+    {
+        _ = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("SetSourceYearAsync викликано поза транзакцією.");
+
+        var before = await db.CalcSubjectSourceProjects.AsNoTracking()
+            .Where(x => x.CalcSubjectId == subjectId && x.Year == year)
+            .Select(x => (int?)x.ProjectId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (before is null)
+        {
+            var added = db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, year, projectId));
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "'PK_CalcSubjectSourceProject'"))
+            {
+                // ⛔ Гонка двох перших записів на рік: обидва прочитали «запису немає», другого відбив первинний ключ.
+                // Без цього — сирий DbUpdateException (голий 500). Конфлікт стану: 409, повтор уже побачить запис.
+                added.State = EntityState.Detached;
+                throw CalcSubjectService.SourceYearConcurrent(year);
+            }
+        }
+        else if (before != projectId)
+        {
+            await db.CalcSubjectSourceProjects
+                .Where(x => x.CalcSubjectId == subjectId && x.Year == year)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ProjectId, projectId), ct)
+                .ConfigureAwait(false);
+        }
+
+        return before;
+    }
+
+    /// <inheritdoc />
+    public async Task<int?> RemoveSourceYearAsync(int subjectId, short year, CancellationToken ct)
+    {
+        _ = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("RemoveSourceYearAsync викликано поза транзакцією.");
+
+        var before = await db.CalcSubjectSourceProjects.AsNoTracking()
+            .Where(x => x.CalcSubjectId == subjectId && x.Year == year)
+            .Select(x => (int?)x.ProjectId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (before is not null)
+        {
+            await db.CalcSubjectSourceProjects
+                .Where(x => x.CalcSubjectId == subjectId && x.Year == year)
+                .ExecuteDeleteAsync(ct)
+                .ConfigureAwait(false);
+        }
+
+        return before;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(
         int subjectId, int periodKey, int maxRows, CancellationToken ct)
     {
@@ -960,6 +1077,44 @@ public sealed class CalcSubjectStore(
 
     private static string AttemptJson(string stamp, int versionMark)
         => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { [AttemptStampProperty] = stamp, [AttemptVersionMarkProperty] = versionMark });
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ project-window (етап 4d, §7.5): те саме правило, що в синку (<see cref="Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject"/>),
+    /// на прив'язках суб'єкта; дати, правила й стан — з проєктів (живі). Без прив'язок під новими правилами — нічого.
+    /// </remarks>
+    public async Task<IReadOnlySet<int>> PeriodsWithoutProjectAsync(int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var result = new HashSet<int>();
+        if (periodKeys.Count == 0)
+        {
+            return result;
+        }
+
+        var rows = await (
+                from l in db.CalcSubjectProjects.AsNoTracking()
+                where l.CalcSubjectId == subjectId
+                join p in db.Projects.AsNoTracking() on l.ProjectId equals p.Id
+                select new { l.ProjectId, p.Code, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.StreamEnforcement, p.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (!rows.Any(r => r.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced))
+        {
+            return result;
+        }
+
+        List<CalcSubjectProjectLink> links =
+        [
+            .. rows.Select(r => new CalcSubjectProjectLink(r.ProjectId, r.Code, r.PeriodStart, r.PeriodEnd, r.TimeZoneId, 0, 0, 0, [])
+            {
+                Enforced = r.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced,
+                Draft = r.Status == Domain.Enums.ProjectStatus.Draft,
+            }),
+        ];
+        result.UnionWith(periodKeys.Where(k => Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject(k, links)));
+        return result;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(

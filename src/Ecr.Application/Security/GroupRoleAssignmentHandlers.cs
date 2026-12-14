@@ -164,6 +164,7 @@ public sealed partial class AssignGroupRoleHandler(
                                     sheets = domainScope is { SheetCodes.Count: > 0 } ? domainScope.SheetCodes : null,
                                     periodFrom = domainScope?.PeriodFrom?.Value,
                                     periodTo = domainScope?.PeriodTo?.Value,
+                                    projectPeriods = domainScope is null ? null : RoleAssignmentScopeRules.AuditProjectPeriods(domainScope),
                                 }),
                             ChangedByUserId: profile.UserId,
                             CorrelationId: currentUser.CorrelationId),

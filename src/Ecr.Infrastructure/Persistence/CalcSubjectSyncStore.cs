@@ -91,6 +91,9 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             // ✎ project-window (етап 4c): архів і кінець вікна проєкту — з того самого резолвера, що й решта продукту. Кінець
             // вікна рахується лише під новими правилами: під старими його ніхто не читає (і пояс старого запису не перевіряється).
             Archived = l.Status == Domain.Enums.ProjectStatus.Archived || l.IsArchiving,
+
+            // ✎ project-window (етап 4d, рішення 23-A): чернетка — її місяці «без проєкту», доки проєкт не активовано.
+            Draft = l.Status == Domain.Enums.ProjectStatus.Draft,
             WindowEndsAtUtc = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced
                 ? Application.Projects.ProjectWindowResolver.Instance
                     .Resolve(new ProjectWindowFacts(l.PeriodStart, l.PeriodEnd, l.WindowOffsetDays, l.TimeZoneId), systemDefault)
@@ -221,7 +224,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
 
                 state.Succeeded(
                     write.RangeSignature, write.Watermark, write.Reconciled, write.SourceRows, deleted, write.SkippedDeletes,
-                    write.DroppedSlots, conflicts.Count, Message(write.Message, deferred, withoutRun), write.UtcNow);
+                    write.DroppedSlots, conflicts.Count,
+                    Message(write.Message, deferred, withoutRun, write.Freeze is { } f && deferred.Any(f.ByProject)), write.UtcNow);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 return new CalcSubjectSyncCommit(dirty, conflicts.Count, deferred);
             },
@@ -337,6 +341,19 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<int>?> PeriodsWithRunsAsync(int subjectId, CancellationToken ct)
+        => (await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey != null)
+            .Select(r => r.PeriodKey!.Value)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).ToHashSet();
+
+    /// <inheritdoc />
+    public Task<int> OpenStreamIssueCountAsync(int subjectId, CancellationToken ct)
+        => db.CalcSubjectIssues.AsNoTracking().CountAsync(i => i.CalcSubjectId == subjectId && i.ResolvedAt == null, ct);
+
+    /// <inheritdoc />
     public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(enqueued);
@@ -357,7 +374,14 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         });
     }
 
-    private static string? Message(string? message, List<int> deferred, int withoutRun)
+    /// <param name="message">Повідомлення синку.</param>
+    /// <param name="deferred">Відкладені місяці.</param>
+    /// <param name="withoutRun">Змін без прогону.</param>
+    /// <param name="byWindow">
+    /// ✎ project-window (етап 4d): серед відкладених є місяці, заморожені ПРОЄКТОМ (вікно закрите) — текст узагальнено:
+    /// зміни застосуються після повернення місяця в роботу або продовження вікна. Без таких — текст як доти.
+    /// </param>
+    private static string? Message(string? message, List<int> deferred, int withoutRun, bool byWindow)
     {
         var parts = new List<string>();
         if (!string.IsNullOrEmpty(message))
@@ -368,9 +392,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         // ⛔ review MED-4: не мовчки — відкладені зміни й проблеми без прогону називаються в стані синку.
         if (deferred.Count > 0)
         {
-            parts.Add(string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"source changes deferred in approved periods {string.Join(',', deferred)}: applied after reopen"));
+            var periods = string.Join(',', deferred);
+            parts.Add(byWindow
+                ? $"source changes deferred in frozen periods {periods} (approved or project window closed): applied after reopen or window extension"
+                : $"source changes deferred in approved periods {periods}: applied after reopen");
         }
 
         if (withoutRun > 0)
