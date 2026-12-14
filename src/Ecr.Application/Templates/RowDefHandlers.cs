@@ -79,6 +79,7 @@ public sealed class SaveRowDefHandler(
         var table = SaveColumnDefHandler.FindTable(version, tableDefId);
 
         var rowKey = RowKey.Create(code);
+        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases);
         var label = new LocalizedText(new Dictionary<string, string>(command.LabelL10n, StringComparer.OrdinalIgnoreCase));
 
         // ⛔ Не видалені (аудит 2026-09-16, §4.4) — і з тією самою причиною, що

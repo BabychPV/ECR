@@ -151,4 +151,29 @@ public sealed class RowDefCellDefaultsTests
         var hidden = await Save().HandleAsync(1, _table.Id, "R1", Command(null) with { ExportName = "" }, CancellationToken.None);
         Assert.Equal("", hidden.ExportName);
     }
+
+    /// <summary>
+    /// ✎ L-огляд #1208: задовга назва для розрахунків і порожнє запасне ім'я — 422 ECR-TMPL-0422 з ключем каталогу (не 500 від
+    /// винятку домену), нічого не записано.
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>RowExportRules.Validate</c> з обробника — червоне.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    [InlineData(true, "err.ECR-TMPL-0422.exportNameTooLong")]
+    [InlineData(false, "err.ECR-TMPL-0422.exportAliasBlank")]
+    public async Task Задовга_назва_чи_порожнє_запасне_ім_я_відхиляються_422(bool longName, string messageKey)
+    {
+        var command = longName
+            ? Command(null) with { ExportName = new string('x', RowExportRules.MaxExportNameLength + 1) }
+            : Command(null) with { ExportAliases = new Dictionary<string, int>(StringComparer.Ordinal) { [" "] = 1 } };
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Save().HandleAsync(1, _table.Id, "R1", command, CancellationToken.None));
+
+        Assert.Equal("ECR-TMPL-0422", error.ErrorCode);
+        Assert.Equal(messageKey, error.Details!["messageKey"]);
+        Assert.Equal("R1", error.Details["rowKey"]);
+        Assert.Empty(_table.Rows);
+    }
 }
