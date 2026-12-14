@@ -12,7 +12,7 @@ _spec = importlib.util.spec_from_file_location('flert_bridges', os.path.join(HER
 fb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fb)
 
-FIXTURE = os.path.join(HERE, '..', '..', 'tests', 'Ecr.TestKit', 'Fixtures', 'flert-1d2-370-winter.json')
+FIXTURE = os.path.join(HERE, '..', '..', 'tests', 'Ecr.TestKit', 'Fixtures', 'hse301-synthetic-flare.json')
 PS_LIB = os.path.join(HERE, 'Hse30xModel.Lib.ps1')
 ALIASES = {'Carbon_Monoxide': 'CO', 'Hydrogen': 'H2', 'Oxygen': 'O2'}
 

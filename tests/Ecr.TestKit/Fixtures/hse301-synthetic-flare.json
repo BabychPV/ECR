@@ -1,0 +1,427 @@
+{
+  "about": "SYNTHETIC (human decision 14.12: no customer data in the public repo). Same shape as the hse301 flare-event golden case: 34 components in FLERT column order, codes/formula/nC/nS from component labels; molar masses are rounded textbook values (pseudo-components CN*_ invented), composition and event are made up. Expected values computed independently with Python Decimal from the methodology formulas (HSE301 §5.6, constants D-192); MU/S_WT to 15 significant digits. The real case is kept locally outside git.",
+  "event": {
+    "stream": "1D-2",
+    "hmbCase": "370 Winter",
+    "volumeSm3": 250.5,
+    "durationS": 900,
+    "densityKgPerSm3": 0.9
+  },
+  "constants": {
+    "M_S": 32.064,
+    "M_CO2": 44.0,
+    "K_SO2": 0.02,
+    "ETA": 0.9984,
+    "OX": 0.995
+  },
+  "components": [
+    {
+      "code": "N2",
+      "formula": "N2",
+      "nC": 0,
+      "nS": 0,
+      "mw": 28.0134
+    },
+    {
+      "code": "CO2",
+      "formula": "CO2",
+      "nC": 1,
+      "nS": 0,
+      "mw": 44.0095
+    },
+    {
+      "code": "H2S",
+      "formula": "H2S",
+      "nC": 0,
+      "nS": 1,
+      "mw": 34.0809
+    },
+    {
+      "code": "CH4",
+      "formula": "CH4",
+      "nC": 1,
+      "nS": 0,
+      "mw": 16.0425
+    },
+    {
+      "code": "C2H6",
+      "formula": "C2H6",
+      "nC": 2,
+      "nS": 0,
+      "mw": 30.0690
+    },
+    {
+      "code": "C3H8",
+      "formula": "C3H8",
+      "nC": 3,
+      "nS": 0,
+      "mw": 44.0956
+    },
+    {
+      "code": "IC4",
+      "formula": "C4H10",
+      "nC": 4,
+      "nS": 0,
+      "mw": 58.1222
+    },
+    {
+      "code": "NC4",
+      "formula": "C4H10",
+      "nC": 4,
+      "nS": 0,
+      "mw": 58.1222
+    },
+    {
+      "code": "IC5",
+      "formula": "C5H12",
+      "nC": 5,
+      "nS": 0,
+      "mw": 72.1488
+    },
+    {
+      "code": "NC5",
+      "formula": "C5H12",
+      "nC": 5,
+      "nS": 0,
+      "mw": 72.1488
+    },
+    {
+      "code": "C6",
+      "formula": "C6H14",
+      "nC": 6,
+      "nS": 0,
+      "mw": 86.1754
+    },
+    {
+      "code": "BENZENE",
+      "formula": "C6H6",
+      "nC": 6,
+      "nS": 0,
+      "mw": 78.1118
+    },
+    {
+      "code": "C7",
+      "formula": "C7H16",
+      "nC": 7,
+      "nS": 0,
+      "mw": 100.2019
+    },
+    {
+      "code": "TOLUENE",
+      "formula": "C7H8",
+      "nC": 7,
+      "nS": 0,
+      "mw": 92.1384
+    },
+    {
+      "code": "C8",
+      "formula": "C8H18",
+      "nC": 8,
+      "nS": 0,
+      "mw": 114.2285
+    },
+    {
+      "code": "PXYLENE",
+      "formula": "C8H10",
+      "nC": 8,
+      "nS": 0,
+      "mw": 106.1650
+    },
+    {
+      "code": "EBENZENE",
+      "formula": "C8H10",
+      "nC": 8,
+      "nS": 0,
+      "mw": 106.1650
+    },
+    {
+      "code": "C9",
+      "formula": "C9H20",
+      "nC": 9,
+      "nS": 0,
+      "mw": 128.2551
+    },
+    {
+      "code": "C10",
+      "formula": "C10H22",
+      "nC": 10,
+      "nS": 0,
+      "mw": 142.2817
+    },
+    {
+      "code": "C11",
+      "formula": "C11H24",
+      "nC": 11,
+      "nS": 0,
+      "mw": 156.3083
+    },
+    {
+      "code": "C12",
+      "formula": "C12H26",
+      "nC": 12,
+      "nS": 0,
+      "mw": 170.3348
+    },
+    {
+      "code": "C13",
+      "formula": "C13H28",
+      "nC": 13,
+      "nS": 0,
+      "mw": 184.3614
+    },
+    {
+      "code": "C14",
+      "formula": "C14H30",
+      "nC": 14,
+      "nS": 0,
+      "mw": 198.3880
+    },
+    {
+      "code": "CN1_35",
+      "formula": null,
+      "nC": 0,
+      "nS": 0,
+      "mw": 230.0
+    },
+    {
+      "code": "CN2_35",
+      "formula": null,
+      "nC": 0,
+      "nS": 0,
+      "mw": 320.0
+    },
+    {
+      "code": "CN3_16",
+      "formula": null,
+      "nC": 0,
+      "nS": 0,
+      "mw": 480.0
+    },
+    {
+      "code": "CH4S",
+      "formula": "CH4S",
+      "nC": 1,
+      "nS": 1,
+      "mw": 48.1072
+    },
+    {
+      "code": "C2H6S",
+      "formula": "C2H6S",
+      "nC": 2,
+      "nS": 1,
+      "mw": 62.1338
+    },
+    {
+      "code": "C3H8S",
+      "formula": "C3H8S",
+      "nC": 3,
+      "nS": 1,
+      "mw": 76.1603
+    },
+    {
+      "code": "C4H10S",
+      "formula": "C4H10S",
+      "nC": 4,
+      "nS": 1,
+      "mw": 90.1869
+    },
+    {
+      "code": "CS2",
+      "formula": "CS2",
+      "nC": 1,
+      "nS": 2,
+      "mw": 76.1407
+    },
+    {
+      "code": "COS",
+      "formula": "COS",
+      "nC": 1,
+      "nS": 1,
+      "mw": 60.0751
+    },
+    {
+      "code": "H2O",
+      "formula": "H2O",
+      "nC": 0,
+      "nS": 0,
+      "mw": 18.0153
+    },
+    {
+      "code": "TEG",
+      "formula": "C6H14O4",
+      "nC": 6,
+      "nS": 0,
+      "mw": null
+    }
+  ],
+  "composition": [
+    {
+      "component": "N2",
+      "molPct": 2.0
+    },
+    {
+      "component": "CO2",
+      "molPct": 4.0
+    },
+    {
+      "component": "H2S",
+      "molPct": 10.0
+    },
+    {
+      "component": "CH4",
+      "molPct": 70.0
+    },
+    {
+      "component": "C2H6",
+      "molPct": 7.0
+    },
+    {
+      "component": "C3H8",
+      "molPct": 3.0
+    },
+    {
+      "component": "IC4",
+      "molPct": 0.5
+    },
+    {
+      "component": "NC4",
+      "molPct": 1.0
+    },
+    {
+      "component": "IC5",
+      "molPct": 0.3
+    },
+    {
+      "component": "NC5",
+      "molPct": 0.3
+    },
+    {
+      "component": "C6",
+      "molPct": 0.2
+    },
+    {
+      "component": "BENZENE",
+      "molPct": 0.05
+    },
+    {
+      "component": "C7",
+      "molPct": 0.1
+    },
+    {
+      "component": "TOLUENE",
+      "molPct": 0.05
+    },
+    {
+      "component": "C8",
+      "molPct": 0.05
+    },
+    {
+      "component": "PXYLENE",
+      "molPct": 0.02
+    },
+    {
+      "component": "EBENZENE",
+      "molPct": 0.01
+    },
+    {
+      "component": "C9",
+      "molPct": 0.02
+    },
+    {
+      "component": "C10",
+      "molPct": 0.01
+    },
+    {
+      "component": "C11",
+      "molPct": 0.005
+    },
+    {
+      "component": "C12",
+      "molPct": 0.003
+    },
+    {
+      "component": "C13",
+      "molPct": 0.002
+    },
+    {
+      "component": "C14",
+      "molPct": 0.001
+    },
+    {
+      "component": "CN1_35",
+      "molPct": 0.001
+    },
+    {
+      "component": "CN2_35",
+      "molPct": 0.001
+    },
+    {
+      "component": "CN3_16",
+      "molPct": 0.001
+    },
+    {
+      "component": "CH4S",
+      "molPct": 0.01
+    },
+    {
+      "component": "C2H6S",
+      "molPct": 0.005
+    },
+    {
+      "component": "C3H8S",
+      "molPct": 0.002
+    },
+    {
+      "component": "C4H10S",
+      "molPct": 0.001
+    },
+    {
+      "component": "CS2",
+      "molPct": 0.001
+    },
+    {
+      "component": "COS",
+      "molPct": 0.002
+    },
+    {
+      "component": "H2O",
+      "molPct": 1.355
+    },
+    {
+      "component": "TEG",
+      "molPct": 0
+    }
+  ],
+  "expected": {
+    "MU": {
+      "value": 22.4627418160000
+    },
+    "S_WT": {
+      "value": 14.3057072298765
+    },
+    "EF_RAW": {
+      "value": 2.1475099,
+      "digits": 7
+    },
+    "EF": {
+      "value": 2.148,
+      "digits": 3
+    },
+    "M": {
+      "value": 0.2254500,
+      "digits": 7
+    },
+    "SO2": {
+      "value": 0.0644012,
+      "digits": 7
+    },
+    "SO2_GS": {
+      "value": 71.557,
+      "digits": 3
+    },
+    "CO2_GHG": {
+      "value": 0.4818453,
+      "digits": 7
+    }
+  }
+}
