@@ -32,7 +32,7 @@ try {
     if ($Copy -and ($Database -ieq 'EcrLandUi' -or $ApiPort -eq 5094 -or $WebPort -eq 6094)) { throw 'REFUSED: -Copy never uses EcrLandUi / 5094 / 6094' }
     if (-not $Copy -and ($Database -cne 'EcrLandUi' -or $ApiPort -ne 5094 -or $WebPort -ne 6094)) { throw 'REFUSED: live = EcrLandUi on 5094 + web 6094' }
     foreach ($port in @($ApiPort, $WebPort) | Where-Object { $_ -gt 0 }) { if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "REFUSED: port $port busy" } else { W "port $port free" } }
-    $dn = @($env:ECR_DOTNET_EXE, 'C:\Users\Babyc\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Microsoft\dotnet\dotnet.exe', "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe", 'C:\Program Files\dotnet\dotnet.exe') |
+    $dn = @(@($env:ECR_DOTNET_EXE) + @(Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter 'Claude_*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'LocalCache\Local\Microsoft\dotnet\dotnet.exe' }) + @("$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe", "$env:ProgramFiles\dotnet\dotnet.exe")) |
         Where-Object { $_ -and [IO.File]::Exists($_) } | Select-Object -First 1
     if (-not $dn) { throw 'dotnet not found' }
     $need = @("$AppDir\api\Ecr.Api.dll"); if ($WebPort -gt 0) { $need += "$AppDir\web\index.html", $ServeWeb }
