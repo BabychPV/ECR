@@ -364,7 +364,11 @@ export function SheetTables({
 
     if (scrolledFor.current !== navigation.seq) {
       scrolledFor.current = navigation.seq;
-      slots.current.get(id)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      const slot = slots.current.get(id);
+      // ✎ fx-live-b70-meds AC-2: «Go to» з Issues (`keepPage`) не крутить сторінку до верху таблиці, якщо її слот уже
+      // у вікні (+163…251 px на live): сітка сама прокручується до комірки. Слот за межею вікна — як доти.
+      const inView = navigation.keepPage === true && slot !== undefined && slot.getBoundingClientRect().top < window.innerHeight;
+      if (!inView) slot?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     }
 
     // Зауваження до таблиці цілком: слот у полі зору — перехід завершено.
