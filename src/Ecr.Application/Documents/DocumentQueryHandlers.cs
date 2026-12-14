@@ -506,7 +506,7 @@ public sealed class ListDocumentsHandler(
             .ConfigureAwait(false);
 
         return new Dto.DocumentYearsResponse(
-            await documents.ListYearsAsync(filter, visibleProjects, ct).ConfigureAwait(false));
+            await documents.ListYearsAsync(filter, visibleProjects, ReadableProjects(profile, Permission), ct).ConfigureAwait(false));
     }
 
     /// <summary>

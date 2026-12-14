@@ -122,6 +122,45 @@ public sealed class DocumentYearsApiTests(SqlServerFixture sql) : IAsyncLifetime
         Assert.Empty(await YearsAsync(app, strangerClient).ConfigureAwait(true));
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "b27-documents-years")]
+    public async Task Рік_проєкту_без_документів_називається_а_невидимого_проєкту_без_документів_ні()
+    {
+        // ✎ fx-e2e-documents-years: проєкт наступного року після переходу — чернетка без документів; його рік у списку є
+        // (правило: рік із проєктом показується незалежно від того, як проєкт створено).
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        int bare;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var source = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == s.ProjectB).ConfigureAwait(true);
+            var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            var project = new Ecr.Domain.Entities.Documents.Project(
+                EcrCode.Create($"YRSBARE{tag}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Project without documents" }),
+                new DateOnly(2029, 1, 1), new DateOnly(2029, 12, 31),
+                source.TemplateVersionId, PeriodKind.Monthly, source.PeriodPolicyId, source.TimeZoneId);
+            db.Projects.Add(project);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.Periods.Add(new Ecr.Domain.Entities.Documents.Period(
+                project.Id, new PeriodKey(202901), 1, new DateOnly(2029, 1, 1), new DateOnly(2029, 1, 31)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            bare = project.Id;
+        }
+
+        using var app = new EcrApiFactory(sql);
+
+        // Allow: грант на A і на проєкт без документів — його рік 2029 названо.
+        var both = await NewUserAsync(Permission, s.ProjectA, bare).ConfigureAwait(true);
+        using var bothClient = await SignedInAsync(app, both).ConfigureAwait(true);
+        Assert.Equal([2029, 2026], await YearsAsync(app, bothClient).ConfigureAwait(true));
+
+        // Deny: грант лише на A — рік проєкту без гранту (2029) не називається.
+        var one = await NewUserAsync(Permission, s.ProjectA).ConfigureAwait(true);
+        using var oneClient = await SignedInAsync(app, one).ConfigureAwait(true);
+        Assert.Equal([2026], await YearsAsync(app, oneClient).ConfigureAwait(true));
+    }
+
     private static async Task<List<int>> YearsAsync(EcrApiFactory app, HttpClient client)
     {
         using var response = await client.GetAsync(new Uri("/api/v1/documents/years", UriKind.Relative)).ConfigureAwait(false);
