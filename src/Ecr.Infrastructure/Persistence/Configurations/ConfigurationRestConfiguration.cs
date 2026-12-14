@@ -79,16 +79,35 @@ public sealed class FormulaDependencyConfiguration : IEntityTypeConfiguration<Fo
         {
             t.HasCheckConstraint(
                 "CK_FDep_Source",
-                "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)");
+                "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)"
+                + " OR (SourceKind = 2 AND MethodologyVersionId IS NOT NULL AND DependsOnKind = 6 AND SourceTableKind IS NOT NULL)");
 
             // ✎ hse400-direct-ref P2: ребро DOCVALUE (вид 6) завжди названо шаблоном-джерелом, і лише воно.
             t.HasCheckConstraint(
                 "CK_FDep_SourceDocument",
                 "(DependsOnKind = 6 AND SourceTemplateId IS NOT NULL) OR (DependsOnKind <> 6 AND SourceTemplateId IS NULL)");
+
+            // ✎ no-hardcode PR3: опис таблиці джерела — лише на ребрі DOCVALUE, і рівно та посилка, яку названо видом.
+            t.HasCheckConstraint(
+                "CK_FDep_SourceRead",
+                "(SourceTableKind IS NULL AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL)"
+                + " OR (DependsOnKind = 6 AND ("
+                + "(SourceTableKind = 0 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL)"
+                + " OR (SourceTableKind = 1 AND SourceTableDefId IS NOT NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL)"
+                + " OR (SourceTableKind = 2 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NOT NULL AND SourceRegistryField IS NOT NULL)))");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.RowKey).HasMaxLength(100);
         builder.Property(x => x.FilterJson).HasColumnType("nvarchar(max)");
+
+        // ✎ no-hardcode PR3: посилки DOCVALUE — похідні дані публікації (як cfg.RegistryUse): без FK, переписуються
+        // публікацією; читач, що не знайшов таблицю/довідник за id, бере всі таблиці шаблону-джерела.
+        builder.Property(x => x.SourceRegistryField).HasMaxLength(128);
+        builder.Ignore(x => x.SourceTableCode);
+        builder.Ignore(x => x.SourceRegistryCode);
+        builder.HasIndex(x => x.MethodologyVersionId)
+               .HasDatabaseName("IX_FormulaDependency_MethodologyVersion")
+               .HasFilter("[MethodologyVersionId] IS NOT NULL");
 
         builder.HasOne<FormulaDef>().WithMany().HasForeignKey(x => x.FormulaDefId)
                .HasConstraintName("FK_FDep_Formula");
@@ -120,6 +139,7 @@ public sealed class FormulaDependencyConfiguration : IEntityTypeConfiguration<Fo
                {
                    x.SourceKind, x.BindingId, x.DependsOnKind, x.TableDefId, x.RowKey,
                    x.ColumnDefId, x.FilterJson, x.PeriodOffset, x.SourceTemplateId,
+                   x.MethodologyVersionId, x.SourceTableKind, x.SourceTableDefId, x.SourceRegistryDefId, x.SourceRegistryField,
                });
     }
 }

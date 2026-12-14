@@ -41,6 +41,8 @@ public sealed class ProjectPurgeStore(
         public int Status { get; set; }
         public bool IsArchiving { get; set; }
         public string? SettingsJson { get; set; }
+
+        public bool ExcludeFromSources { get; set; }
     }
 
     /// <inheritdoc />
@@ -49,12 +51,12 @@ public sealed class ProjectPurgeStore(
         // ⚠ UPDLOCK у транзакції видалення: паралельна активація/архівація чи нова прив'язка чекають кінця видалення.
         var row = lockForDelete
             ? await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson, p.ExcludeFromSources AS ExcludeFromSources
                   FROM doc.Project AS p WITH (UPDLOCK, ROWLOCK)
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson, p.ExcludeFromSources AS ExcludeFromSources
                   FROM doc.Project AS p
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -117,7 +119,7 @@ public sealed class ProjectPurgeStore(
         // ✎ R3 C2-b: мапи подій на ВЛАСНІ документи — окремий перелік (інша причина й інший вихід: прибрати в Sources),
         // а не «залежні інших проєктів».
         var eventMaps = await EventMapDependantsAsync(db, row.Code, docIds, ct).ConfigureAwait(false);
-        var dependants = await SourceDependantsAsync(db, graph, projectId, row.Code, docIds, ct).ConfigureAwait(false);
+        var dependants = await SourceDependantsAsync(db, graph, projectId, row.ExcludeFromSources, docIds, ct).ConfigureAwait(false);
 
         // ✎ R3 C2-f: місяці із затвердженими аркушами — видаляються без повернення; у перегляд і журнал.
         var approvedMonths = await db.ApprovalStates.AsNoTracking()
@@ -129,7 +131,7 @@ public sealed class ProjectPurgeStore(
             .ToListAsync(ct).ConfigureAwait(false);
 
         // ✎ R3 C2-g: проєкт золотих тестів HSE400 — попередження (інструменти tools/hse400), не блок: вирішує людина.
-        var warnings = ProjectPurgeWarnings.For(row.Code);
+        var warnings = ProjectPurgeWarnings.For(row.ExcludeFromSources);
 
         // ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту, — звʼязки підуть разом із ним.
         var streams = await (
@@ -491,14 +493,14 @@ public sealed class ProjectPurgeStore(
     /// Видалення проєкту: споживачі ЦЬОГО проєкту зникають разом із ним, тож не залежні. <c>null</c> — видалення документа
     /// (✎ 29.11, document-purge): залежний будь-який ІНШИЙ документ, зокрема того самого проєкту.
     /// </param>
-    /// <param name="projectCode">Код проєкту документів-джерел.</param>
+    /// <param name="excludedFromSources">Проєкт документів-джерел позначено «не є джерелом даних» (<c>Project.ExcludeFromSources</c>).</param>
     /// <param name="docIds">Документи, що видаляються.</param>
     /// <param name="ct">Скасування.</param>
     internal static async Task<List<ProjectPurgeDependant>> SourceDependantsAsync(
-        EcrDbContext db, IDependencyGraphProvider graph, int? excludeProjectId, string projectCode, List<long> docIds, CancellationToken ct)
+        EcrDbContext db, IDependencyGraphProvider graph, int? excludeProjectId, bool excludedFromSources, List<long> docIds, CancellationToken ct)
     {
-        // ⚠ Проєкт золотих тестів джерелом не обирається ніколи (синтетичний ввід) — залежних у нього немає.
-        if (docIds.Count == 0 || string.Equals(projectCode, Hse400CompositionMapping.GoldProjectCode, StringComparison.Ordinal))
+        // ⚠ Проєкт «не є джерелом даних» (золоті тести, синтетичний ввід) джерелом не обирається ніколи — залежних у нього немає.
+        if (docIds.Count == 0 || excludedFromSources)
         {
             return [];
         }

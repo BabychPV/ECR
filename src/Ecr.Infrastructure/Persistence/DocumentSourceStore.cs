@@ -81,7 +81,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null && i.PeriodKeyValue >= first && i.PeriodKeyValue < last
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                where p.Code != Hse400CompositionMapping.GoldProjectCode
+                where !p.ExcludeFromSources
                 select p.Id)
             .Distinct().OrderBy(id => id).ToListAsync(ct).ConfigureAwait(false);
 
@@ -119,7 +119,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                 where projectId == null || d.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                where p.Code != Hse400CompositionMapping.GoldProjectCode
+                where !p.ExcludeFromSources
                 select (long?)i.DocumentId)
             .MaxAsync(ct).ConfigureAwait(false);
         if (documentId is not { } chosen)
@@ -156,7 +156,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                where p.Code != Hse400CompositionMapping.GoldProjectCode
+                where !p.ExcludeFromSources
                 select i.PeriodKeyValue)
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);

@@ -41,7 +41,9 @@ public sealed class PublishMethodologyHandler(
     IDependencyGraphProvider? dependencyGraph = null,
     FormulaEngineAuthoring? formulaAuthoring = null,
     // ✎ hse400-direct-ref P2 (AC-14): шаблони-джерела для перевірки DOCVALUE; без нього (ручна збірка) — перевірки немає.
-    ISourceDocumentValues? sourceDocuments = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    ISourceDocumentValues? sourceDocuments = null,
+    // ✎ no-hardcode PR3: ребра DOCVALUE версії (шаблон, таблиця, довідник R) у cfg.FormulaDependency.
+    IMethodologySourceReadStore? sourceReads = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
@@ -1853,6 +1855,13 @@ public sealed class PublishMethodologyHandler(
         var sources = new Ecr.Expressions.Binding.SourceTemplateCatalog(
             await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false));
         MethodologySourceChecks.Require(MethodologySourceChecks.Find(roots, sources));
+
+        // ✎ no-hardcode PR3: ребра читань — у контекст публікації (зберігає її транзакція; відмова далі їх не зберігає).
+        if (sourceReads is not null)
+        {
+            await sourceReads.ReplaceAsync(
+                version.Id, Ecr.Expressions.Binding.SourceTableReads.OfAll(roots.Select(r => r.Root)), ct).ConfigureAwait(false);
+        }
     }
 
     private async Task<MethodologyPublicationDiff> PublishScriptAsync(

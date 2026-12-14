@@ -124,4 +124,56 @@ public sealed class RowDefCellDefaultsTests
         Assert.Equal(column, error.Details["columnCode"]);
         Assert.Empty(_table.Rows);   // нічого не записано
     }
+
+    /// <summary>✎ no-hardcode-templates PR2b: назва для розрахунків і запасні імена — як дефолти: null не чіпає.</summary>
+    /// <remarks>Мутація: прибрати <c>ApplyExport</c> з оновлення — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    public async Task Назва_для_розрахунків_і_запасні_імена_зберігаються_null_не_чіпає_ключ_дає_null()
+    {
+        var aliases = new Dictionary<string, int>(StringComparer.Ordinal) { ["C6_C10_mass"] = 1 };
+        var saved = await Save().HandleAsync(
+            1, _table.Id, "R1", Command(null) with { ExportName = "Density20", ExportAliases = aliases }, CancellationToken.None);
+        Assert.Equal("Density20", saved.ExportName);
+        Assert.Equal(1, saved.ExportAliases!["C6_C10_mass"]);
+
+        var kept = await Save().HandleAsync(1, _table.Id, "R1", Command(null), CancellationToken.None);
+        Assert.Equal("Density20", kept.ExportName);
+        Assert.NotNull(kept.ExportAliases);
+
+        var renamed = await Save().HandleAsync(
+            1, _table.Id, "R1", Command(null) with { ExportName = "R1", ExportAliases = new Dictionary<string, int>() },
+            CancellationToken.None);
+        Assert.Null(renamed.ExportName);
+        Assert.Null(renamed.ExportAliases);
+
+        var hidden = await Save().HandleAsync(1, _table.Id, "R1", Command(null) with { ExportName = "" }, CancellationToken.None);
+        Assert.Equal("", hidden.ExportName);
+    }
+
+    /// <summary>
+    /// ✎ L-огляд #1208: задовга назва для розрахунків і порожнє запасне ім'я — 422 ECR-TMPL-0422 з ключем каталогу (не 500 від
+    /// винятку домену), нічого не записано.
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>RowExportRules.Validate</c> з обробника — червоне.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    [InlineData(true, "err.ECR-TMPL-0422.exportNameTooLong")]
+    [InlineData(false, "err.ECR-TMPL-0422.exportAliasBlank")]
+    public async Task Задовга_назва_чи_порожнє_запасне_ім_я_відхиляються_422(bool longName, string messageKey)
+    {
+        var command = longName
+            ? Command(null) with { ExportName = new string('x', RowExportRules.MaxExportNameLength + 1) }
+            : Command(null) with { ExportAliases = new Dictionary<string, int>(StringComparer.Ordinal) { [" "] = 1 } };
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Save().HandleAsync(1, _table.Id, "R1", command, CancellationToken.None));
+
+        Assert.Equal("ECR-TMPL-0422", error.ErrorCode);
+        Assert.Equal(messageKey, error.Details!["messageKey"]);
+        Assert.Equal("R1", error.Details["rowKey"]);
+        Assert.Empty(_table.Rows);
+    }
 }

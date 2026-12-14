@@ -42,6 +42,7 @@ import {
   type CalcSubjectStream,
 } from './api';
 import { RuleListEditor } from './RuleListEditor';
+import { SourceProjectYears } from './SourceProjectYears';
 import { UnpackRuleEditor } from './UnpackRuleEditor';
 import { ViewColumnsEditor } from './ViewColumnsEditor';
 import { GRAINS, describeCron, emptyStream, isEmptyChain, isNotStream } from './streamModel';
@@ -106,9 +107,11 @@ interface StreamFormProps {
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
   /** ✎ SRC-4: збереження — `Integration.Manage` і `Calculation.ManageSourceBinding`; без них кнопка вимкнена з причиною. */
   readonly canSave?: boolean | undefined;
+  /** Блок після розділу проєктів, що зберігається сам (записи «рік → проєкт-джерело»); новий потік його не має. */
+  readonly afterProjects?: ReactNode | undefined;
 }
 
-function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel, canSave = true }: StreamFormProps): JSX.Element {
+function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel, canSave = true, afterProjects }: StreamFormProps): JSX.Element {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<CalcSubjectStream>(restored ?? initial);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -434,6 +437,8 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
         />
       </Section>
 
+      {afterProjects}
+
       <Section index={5} title={t('extcalc.ed.unpack')} hint={t('extcalc.ed.unpackHint')}>
         <UnpackRuleEditor stream={draft} onChange={patch} errorOf={errorOf} columnHints={columns} />
       </Section>
@@ -571,6 +576,7 @@ export function StreamEditor({
   draft,
   onDraftChange,
   canSave = true,
+  subjectName,
 }: {
   readonly streamId: number | null;
   readonly onSaved: (stream: CalcSubjectStream) => void;
@@ -578,6 +584,8 @@ export function StreamEditor({
   readonly draft?: CalcSubjectStream | undefined;
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
   readonly canSave?: boolean | undefined;
+  /** Назва розрахунку для діалогів блоку «рік → проєкт-джерело»; без неї — назва з конфігурації потоку. */
+  readonly subjectName?: string | undefined;
 }): JSX.Element {
   const chain = useQuery({
     queryKey: streamKeys.pipeline(streamId ?? 0),
@@ -610,19 +618,18 @@ export function StreamEditor({
         canSave={canSave}
       />
     );
-  if (chain.isSuccess && isEmptyChain(chain.data))
-    return (
+  // ✎ project-window: розрахунок без потоку теж бере документи з проєкту року — блок років показується і йому.
+  const notStream = (
+    <Stack gap="md">
       <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
         {t('extcalc.notStream.text')}
       </Alert>
-    );
+      <SourceProjectYears subjectId={streamId} subjectName={subjectName ?? ''} />
+    </Stack>
+  );
+  if (chain.isSuccess && isEmptyChain(chain.data)) return notStream;
   if (stream.isPending) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
-  if (isNotStream(stream.error))
-    return (
-      <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
-        {t('extcalc.notStream.text')}
-      </Alert>
-    );
+  if (isNotStream(stream.error)) return notStream;
   if (stream.error !== null) return <ErrorAlert error={stream.error} onRetry={() => void stream.refetch()} />;
   return (
     <StreamForm
@@ -633,6 +640,7 @@ export function StreamEditor({
       onSaved={saved}
       onCancel={onCancel}
       canSave={canSave}
+      afterProjects={<SourceProjectYears subjectId={streamId} subjectName={subjectName ?? stream.data.name} />}
     />
   );
 }
