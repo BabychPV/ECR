@@ -324,16 +324,32 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
         await EnforceAsync(overlap.Id, false);
     }
 
+    /// <summary>
+    /// Проєкт БЕЗ документів: правило читає лише дати, пояс і рівень правила проєкту. ⛔ Не <c>TestDocumentBuilder</c>: зайві
+    /// документи в спільній тестовій базі зсувають статистику <c>doc.*</c>, а від неї залежать межі читань сусідніх класів
+    /// (<c>ReportViewMonthOwnershipTests</c>: 9660 читань замість ≤ 9000 у наборі core-reporting) — тест не лишає того, що йому не потрібне.
+    /// </summary>
     private async Task<(int Id, string Code)> ProjectAsync(string suffix, DateOnly start, DateOnly end)
     {
-        var built = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1);
         await using var db = Context();
         var code = $"SB{suffix}_{_tag}";
 
-        // Дати проєкту незмінні в домені — тестові дати ставляться напряму (перевірка читає лише їх, пояс і рівень правила).
-        _ = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE doc.Project SET Code = {code}, PeriodStart = {start}, PeriodEnd = {end}, [Year] = NULL, TimeZoneId = N'Asia/Atyrau' WHERE Id = {built.ProjectId}");
-        return (built.ProjectId, code);
+        // Версія шаблону й політика періодів — будь-які наявні (FK); у порожній базі — один документ-фікстура на всі проєкти.
+        var templateVersionId = await db.TemplateVersions.AsNoTracking().OrderBy(v => v.Id).Select(v => v.Id).FirstOrDefaultAsync();
+        if (templateVersionId == 0)
+        {
+            templateVersionId = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).TemplateVersionId;
+        }
+
+        var policyId = await db.PeriodPolicies.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).FirstAsync();
+        var project = new Ecr.Domain.Entities.Documents.Project(
+            EcrCode.Create(code), Name(code), start, end, templateVersionId, PeriodKind.Monthly, policyId, "Asia/Atyrau");
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        // Рік проєкту — з дат (як у проєктів до PW01): перевірка правила читає лише дати, пояс і рівень правила.
+        _ = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET [Year] = NULL WHERE Id = {project.Id}");
+        return (project.Id, code);
     }
 
     private async Task EnforceAsync(int projectId, bool on)

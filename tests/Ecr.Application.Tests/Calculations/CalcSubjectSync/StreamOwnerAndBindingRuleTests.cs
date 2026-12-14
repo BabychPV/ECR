@@ -89,6 +89,43 @@ public sealed class StreamOwnerAndBindingRuleTests
         Assert.Equal(31, StreamOwner.OwnerOf(202604, [midMonth]));
     }
 
+    /// <summary>
+    /// ✎ етап 4b (§7.2): місяць рядка — за початком події лише там, де проєкт-власник місяця початку під новими правилами;
+    /// місяць без власника — лише коли під новими правилами всі прив'язки. Інакше — як доти (колонка дати).
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально): власника не питати (лише «всі прив'язки») — червоне «власник увімкнув, сусід ні»; для місяця без
+    /// власника <c>Any</c> замість <c>All</c> — червоне «без власника, увімкнули не всі».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window")]
+    public void Місяць_рядка_за_початком_події_лише_під_новими_правилами_власника()
+    {
+        var start = new DateTime(2026, 12, 31, 23, 30, 0);   // місцевий початок
+        var date = new DateTime(2027, 1, 1);                 // колонка дати — наступний місяць
+        var on2026 = Y2026 with { Enforced = true };
+        var on2027 = Y2027 with { Enforced = true };
+
+        // Типово 0 — як доти.
+        Assert.Equal(202701, StreamOwner.RowPeriodKey(start, date, [Y2026, Y2027]));
+
+        // Власник місяця початку (2026) увімкнув, сусід ні — за початком; навпаки — як доти.
+        Assert.Equal(202612, StreamOwner.RowPeriodKey(start, date, [on2026, Y2027]));
+        Assert.Equal(202701, StreamOwner.RowPeriodKey(start, date, [Y2026, on2027]));
+
+        // Місяць початку без власника (до першого проєкту): нове правило — лише коли ввімкнули всі.
+        var before = new DateTime(2025, 12, 31, 23, 30, 0);
+        var beforeDate = new DateTime(2026, 1, 1);
+        Assert.Equal(202601, StreamOwner.RowPeriodKey(before, beforeDate, [on2026, Y2027]));
+        Assert.Equal(202512, StreamOwner.RowPeriodKey(before, beforeDate, [on2026, on2027]));
+        Assert.Equal(202601, StreamOwner.RowPeriodKey(before, beforeDate, []));
+
+        // Місяці збігаються — той самий ключ за будь-яких правил.
+        Assert.Equal(202606, StreamOwner.RowPeriodKey(new DateTime(2026, 6, 30, 23, 0, 0), new DateTime(2026, 6, 30), [on2026]));
+        Assert.Equal(202606, StreamOwner.RowPeriodKey(new DateTime(2026, 6, 30, 23, 0, 0), new DateTime(2026, 6, 30), [Y2026]));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "project-window")]
