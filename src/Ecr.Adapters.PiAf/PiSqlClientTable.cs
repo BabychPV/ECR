@@ -133,14 +133,21 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     }
 
     /// <summary>
-    /// ✎ integ-pi-sync-timeout: тайм-аут запиту за помилками драйвера (SQLSTATE і текст). Публічний для тестів.
+    /// ✎ integ-pi-sync-timeout: тайм-аут запиту за помилками драйвера — <see cref="IsQueryTimeout"/> за SQLSTATE або текст
+    /// тайм-ауту PI SQL Client. Live b65/b67 (12–13.12): драйвер віддає тайм-аут команди станом <c>42000</c> з текстом
+    /// <c>Command timeout has expired.</c> чи <c>The operation has timed out.</c>, а не <c>HYT00</c>; інша <c>42000</c>
+    /// (синтаксис, відсутній об'єкт) — не тайм-аут. Публічний для тестів (OdbcException ззовні збірки не сконструюєш).
     /// </summary>
     /// <param name="errors">SQLSTATE і текст кожної помилки драйвера.</param>
     public static bool IsQueryTimeoutOf(IReadOnlyList<(string State, string Message)> errors)
     {
         ArgumentNullException.ThrowIfNull(errors);
-        return IsQueryTimeout([.. errors.Select(e => e.State)]);
+        return IsQueryTimeout([.. errors.Select(e => e.State)])
+               || errors.Any(e => e.Message is { } text && TimeoutTexts.Any(t => text.Contains(t, StringComparison.OrdinalIgnoreCase)));
     }
+
+    /// <summary>Тексти тайм-ауту команди PI SQL Client (стан 42000).</summary>
+    private static readonly string[] TimeoutTexts = ["timeout has expired", "operation has timed out"];
 
     /// <summary>SQLSTATE і текст усіх помилок драйвера.</summary>
     private static IReadOnlyList<(string State, string Message)> ErrorsOf(OdbcException error)
