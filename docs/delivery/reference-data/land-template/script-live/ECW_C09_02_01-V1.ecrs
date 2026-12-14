@@ -2,7 +2,8 @@
 // Units: Concentration mg_per_l x Volume m3 = g; / 1e6 = t (1 mg/l * 1 m3 = 1 g = 1e-6 t). D-425: Running only.
 
 rows from T7b_00
-    active when row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
+    where row.key != "S3_9"
+    active when row.key == "S3_9" || row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
 const k1_ECW_C09_02_01_ : one = 1000000;
 

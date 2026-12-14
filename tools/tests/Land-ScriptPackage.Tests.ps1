@@ -73,6 +73,8 @@ Describe 'LandScriptPackage.Lib' {
         $ch = @([pscustomobject]@{ const = 'C'; from = 'one'; to = 'mg_per_s' })
         if ((Undo-LandScriptUnitChanges -Text 'const C : mg_per_s = 0.013;' -Changes $ch) -ne 'const C : one = 0.013;') { throw 'зняття одиниці' }
         if ((Undo-LandScriptUnitChanges -Text 'x' -Changes $null) -ne 'x') { throw 'без змін' }
+        $tx = @([pscustomobject]@{ text = "rows from T`n    where row.key != `"S3_9`"`n"; live = "rows from T`n" })
+        if ((Undo-LandScriptUnitChanges -Text "rows from T`n    where row.key != `"S3_9`"`n;" -Changes $tx) -ne "rows from T`n;") { throw 'зміна тексту' }
         $threw = $false; try { Undo-LandScriptUnitChanges -Text 'const C : one = 1;' -Changes $ch | Out-Null } catch { $threw = $true }
         if (-not $threw) { throw 'неоголошена зміна має бути відмовою' }
     }

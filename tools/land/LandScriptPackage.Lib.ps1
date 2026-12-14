@@ -48,11 +48,19 @@ function Undo-LandScriptUnitChanges {
     <#
     ✎ §4c (в): текст script-live може відрізнятися від live ЛИШЕ оголошеними одиницями констант (маніфест `unitChanges`:
     const, from, to) - одиниця константи скрипта є лише розмірністю для перевірки, числа не змінюються. Повертає текст live:
-    кожне `const <ім'я> : <to> =` -> `const <ім'я> : <from> =` рівно один раз; інакше - виняток (зміна не та, що оголошена).
+    кожне `const <ім'я> : <to> =` -> `const <ім'я> : <from> =` рівно один раз; зміна { text, live } -
+    літеральна заміна text -> live рівно раз (лише оголошене в маніфесті, з паритетом); інакше - виняток (зміна не та, що оголошена).
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [object[]]$Changes = @())
     $result = $Text
     foreach ($c in @($Changes | Where-Object { $null -ne $_ })) {   # `if (...) { @() }` дає $null - це «без змін»
+        if ($c.PSObject.Properties['live']) {
+            # Оголошена зміна тексту (напр. `where row.key != "S3_9"`): `text` у репозиторії -> `live` рівно раз.
+            $parts = $result -split [regex]::Escape([string]$c.text)
+            if ($parts.Count -ne 2) { throw "Зміна тексту має бути в тексті рівно раз (знайдено $($parts.Count - 1)): $($c.text)" }
+            $result = $parts[0] + [string]$c.live + $parts[1]
+            continue
+        }
         $to = 'const {0} : {1} =' -f $c.const, $c.to
         $parts = $result -split [regex]::Escape($to)
         if ($parts.Count -ne 2) { throw "Зміна одиниці $($c.const) -> $($c.to) має бути в тексті рівно раз (знайдено $($parts.Count - 1))." }
