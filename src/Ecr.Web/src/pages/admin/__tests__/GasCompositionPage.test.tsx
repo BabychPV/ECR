@@ -207,6 +207,33 @@ describe('D-NEW: сторінка «Склад газу»', () => {
     expect(banner.textContent).toContain(Catalog['gasComposition.import.reason.writerRejected']!);
   });
 
+  it('no-hardcode-sources AC-2: імпорт без налаштувань називає ключ, якого бракує, а не голий «Degraded»', async () => {
+    serve({
+      streams: [],
+      available: true,
+      lastRun: {
+        startedAt: '2026-12-14T10:00:00Z',
+        finishedAt: '2026-12-14T10:00:01Z',
+        status: 'Degraded',
+        reason: 'notConfigured',
+        sourceRows: 0,
+        added: 0,
+        updated: 0,
+        deactivated: 0,
+        reactivated: 0,
+        issueCount: 0,
+        message: 'Flert:Sync:DataSourceCode',
+      },
+    });
+    await loadCatalog('en', 'private');
+    show();
+
+    const banner = await screen.findByTestId('gas-import');
+    expect(Catalog['gasComposition.import.reason.notConfigured']).toContain('{key}');
+    expect(banner.textContent).toContain(
+      Catalog['gasComposition.import.reason.notConfigured']!.replace('{key}', 'Flert:Sync:DataSourceCode'));
+  });
+
   it('без права імпорту кнопки немає, а пояснення є', async () => {
     serve({ streams: [], available: true, canImport: false });
     await loadCatalog('en', 'private');

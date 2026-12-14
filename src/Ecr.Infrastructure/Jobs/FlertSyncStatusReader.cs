@@ -49,7 +49,8 @@ public sealed class FlertSyncStatusReader(EcrDbContext db) : IFlertSyncStatusRea
                     deactivated = Sum(root, "deactivated");
                     reactivated = Sum(root, "reactivated");
                     issueCount = Number(root, "issueCount");
-                    message = Text(root, "error") ?? FirstError(root);
+                    // no-hardcode-sources: для notConfigured повідомлення — ім'я ключа, якого бракує (не секрет).
+                    message = Text(root, "error") ?? Text(root, "settingKey") ?? FirstError(root);
                 }
             }
             catch (JsonException)

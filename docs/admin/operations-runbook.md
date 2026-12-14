@@ -1006,7 +1006,7 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
    «Інтеграція → Джерела», зокрема під логіном лише для читання (`Server=<сервер FLERT>;Database=FLERT;User ID=ecr_flert_reader;Encrypt=True`,
    секрет з паролем — `ECR_Secrets__<ім'я>`). Linked server і синоніми НЕ потрібні (`D-268`).
 2. Текст запиту — несекретний `Flert:Sync:CompositionQuery` у файлі майданчика (`%ProgramData%\ECR\config\appsettings.Production.json`),
-   напр. `EXEC dbo.usp_GetAllStreamDataFlattened;`; умовчання немає (✎ 12.2026, no-hardcode-sources): без коду джерела чи запиту
+   напр. `EXEC <схема>.<процедура>;`; умовчання немає (✎ 12.2026, no-hardcode-sources): без коду джерела чи запиту
    імпорт лише попереджає (`reason=notConfigured`) і FLERT не читає
    (форма результату — 70+ колонок `usp_GetAllStreamDataFlattened`: поточні й історичні версії, усі компоненти). Змінна
    служби `ECR_Secrets__Sql__FLERT__CompositionQuery`, якщо задана, його перекриває.

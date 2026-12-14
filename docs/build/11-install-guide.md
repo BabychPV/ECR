@@ -919,7 +919,7 @@ GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_rea
 іде в транзакції, яку застосунок завжди відкочує. Далі — разовий імпорт кроком
 `tools/gas-composition/Import-GasCompositionFromFlert.ps1` (сухий прогін, потім `-Apply`): джерело `FLERT` (транспорт `Sql`)
 він заводить сам, якщо його немає; код джерела — `Flert:Sync:DataSourceCode`, текст запиту — `Flert:Sync:CompositionQuery`
-(напр. `EXEC dbo.usp_GetAllStreamDataFlattened;`) у файлі майданчика `%ProgramData%\ECR\config\appsettings.Production.json`;
+(напр. `EXEC <схема>.<процедура>;`) у файлі майданчика `%ProgramData%\ECR\config\appsettings.Production.json`;
 змінна `ECR_Secrets__Sql__<код>__CompositionQuery` запит перекриває. ✎ 12.2026 (no-hardcode-sources): умовчань у коді й у
 `appsettings.json` поставки немає — без цих ключів імпорт лише попереджає (`reason=notConfigured`) і джерело не читає. Щоденного
 синку немає; статуси прогону — `operations-runbook.md` п. 4.3.

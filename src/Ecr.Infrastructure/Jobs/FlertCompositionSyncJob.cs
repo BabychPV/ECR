@@ -112,8 +112,16 @@ public sealed partial class FlertCompositionSyncJob(
     private FlertSyncOutcome NotConfigured(string missingKey)
     {
         LogNotConfigured(_logger, missingKey);
-        return FlertSyncOutcome.Refused(Degraded, NotConfiguredReason, 0, []);
+        return FlertSyncOutcome.Refused(Degraded, NotConfiguredReason, 0, []) with { SettingKey = missingKey };
     }
+
+    /// <summary>Ключ відмови адаптера «запиту немає» (а не зламана адреса чи політика адреси — ті лишаються збоєм).</summary>
+    public const string QueryNotConfiguredMessageKey = "err.ECR-INT-0503.queryNotConfigured";
+
+    private static bool IsMissingQuery(SourceNotConfiguredException ex)
+        => ex.Details is { } details
+           && details.TryGetValue("messageKey", out var key)
+           && string.Equals(key as string, QueryNotConfiguredMessageKey, StringComparison.Ordinal);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
@@ -189,7 +197,7 @@ public sealed partial class FlertCompositionSyncJob(
                     dataSource.Id, FlertCompositionSchema.QueryKey, options.CompositionQuery, FlertCompositionSyncOptions.MaxRows, ct)
                 .ConfigureAwait(false);
         }
-        catch (SourceNotConfiguredException)
+        catch (SourceNotConfiguredException ex) when (IsMissingQuery(ex))
         {
             return NotConfigured(FlertCompositionSyncOptions.CompositionQueryKey);
         }
@@ -610,6 +618,9 @@ public sealed record FlertSyncOutcome(
     IReadOnlyList<string> ComponentsAdded,
     IReadOnlyList<FlertMappingIssue> Issues)
 {
+    /// <summary>Ключ налаштування, якого бракує (лише для <c>notConfigured</c>).</summary>
+    public string? SettingKey { get; init; }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -634,6 +645,7 @@ public sealed record FlertSyncOutcome(
             {
                 status = Status,
                 reason = Reason,
+                settingKey = SettingKey,
                 sourceRows = SourceRows,
                 added = Counts?.Added,
                 updated = Counts?.Updated,

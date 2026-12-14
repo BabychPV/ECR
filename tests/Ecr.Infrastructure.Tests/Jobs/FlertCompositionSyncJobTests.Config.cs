@@ -83,7 +83,10 @@ public sealed partial class FlertCompositionSyncJobTests
     {
         var source = new FakeFlert(Snapshot())
         {
-            Failure = new SourceNotConfiguredException("ECR-INT-0503", "Запиту немає."),
+            Failure = new SourceNotConfiguredException(
+                "ECR-INT-0503",
+                "Запиту немає.",
+                new Dictionary<string, object?> { ["messageKey"] = FlertCompositionSyncJob.QueryNotConfiguredMessageKey }),
         };
         var dataSource = await ArrangeSourceAsync();
         await using var provider = BuildProvider();
@@ -92,10 +95,47 @@ public sealed partial class FlertCompositionSyncJobTests
         var outcome = await RunWithLoggerAsync(provider, source, logger, new FlertCompositionSyncOptions(true, dataSource));
 
         Assert.Equal(FlertCompositionSyncJob.NotConfiguredReason, outcome.Reason);
+        Assert.Equal(FlertCompositionSyncOptions.CompositionQueryKey, outcome.SettingKey);
+        Assert.Contains($"\"settingKey\":\"{FlertCompositionSyncOptions.CompositionQueryKey}\"", outcome.ToJson(), StringComparison.Ordinal);
         Assert.Null(source.LastFallbackQuery);
         Assert.Contains(
             logger.OfLevel(LogLevel.Warning),
             r => r.Message.Contains(FlertCompositionSyncOptions.CompositionQueryKey, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-2")]
+    [InlineData("err.ECR-INT-0503.endpointForbidden")]
+    [InlineData("err.ECR-INT-0503.connectionStringBroken")]
+    public async Task Зламана_адреса_джерела_лишається_збоєм_а_не_notConfigured(string messageKey)
+    {
+        var refusal = new SourceNotConfiguredException(
+            "ECR-INT-0503", "Адресу відхилено.", new Dictionary<string, object?> { ["messageKey"] = messageKey });
+        var source = new FakeFlert(Snapshot()) { Failure = refusal };
+        var dataSource = await ArrangeSourceAsync();
+        await using var provider = BuildProvider();
+        var logger = new RecordingLogger<FlertCompositionSyncJob>();
+
+        var thrown = await Assert.ThrowsAsync<SourceNotConfiguredException>(
+            () => RunWithLoggerAsync(provider, source, logger, new FlertCompositionSyncOptions(true, dataSource)));
+
+        Assert.Same(refusal, thrown);
+        Assert.Empty(logger.OfLevel(LogLevel.Warning));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Acceptance", "AC-2")]
+    public void Підсумок_notConfigured_у_журналі_несе_ключ_якого_бракує()
+    {
+        var run = FlertSyncStatusReader.Map(
+            Now, Now, FlertCompositionSyncJob.Degraded,
+            "{\"status\":\"Degraded\",\"reason\":\"notConfigured\",\"settingKey\":\"Flert:Sync:DataSourceCode\",\"issueCount\":0,\"issues\":[]}");
+
+        Assert.Equal(FlertCompositionSyncJob.NotConfiguredReason, run.Reason);
+        Assert.Equal(FlertCompositionSyncOptions.DataSourceCodeKey, run.Message);
     }
 
     [Fact]
