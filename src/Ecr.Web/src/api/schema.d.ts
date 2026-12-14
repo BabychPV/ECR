@@ -47066,6 +47066,13 @@ export interface components {
         };
         /** @description Методологія пакета. */
         MethodologyPackageMethodologyDto: {
+            /**
+             * @description ✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із
+             *     власною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —
+             *     завжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.
+             *     Код методології більше нічого не вирішує: природу знає лише маніфест.
+             */
+            kind?: null | string;
             /** @description Ім'я в AF — стає кодом методології. */
             name: string;
             /** @description Версії методології. */
