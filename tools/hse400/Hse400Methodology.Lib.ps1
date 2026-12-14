@@ -119,8 +119,15 @@ function New-Hse400AnchorColumnBody {
 function New-Hse400RowBody {
     <# PUT …/tables/{tableId}/rows/{key} (SaveRowDefRequest); рядок F_ - лише читання. #>
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)][int]$Ordinal)
-    return @{ labelL10n = @{ en = [string]$Row.en; ru = [string]$Row.ru }; ordinal = $Ordinal; rowKind = 'Item'; parentRowKey = $null
+    $body = @{ labelL10n = @{ en = [string]$Row.en; ru = [string]$Row.ru }; ordinal = $Ordinal; rowKind = 'Item'; parentRowKey = $null
         isReadOnly = ([string]$Row.kind -eq 'Calc') }
+    # no-hardcode-templates: "назва для розрахунків" і запасні імена рядка - дані моделі (exportName/exportAliases), не код читача.
+    if ($null -ne $Row.PSObject.Properties['exportName']) { $body.exportName = [string]$Row.exportName }
+    if ($null -ne $Row.PSObject.Properties['exportAliases']) {
+        $aliases = @{}; foreach ($p in $Row.exportAliases.PSObject.Properties) { $aliases[$p.Name] = [int]$p.Value }
+        $body.exportAliases = $aliases
+    }
+    return $body
 }
 
 function New-Hse400MethodologyBody {

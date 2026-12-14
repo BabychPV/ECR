@@ -124,4 +124,31 @@ public sealed class RowDefCellDefaultsTests
         Assert.Equal(column, error.Details["columnCode"]);
         Assert.Empty(_table.Rows);   // нічого не записано
     }
+
+    /// <summary>✎ no-hardcode-templates PR2b: назва для розрахунків і запасні імена — як дефолти: null не чіпає.</summary>
+    /// <remarks>Мутація: прибрати <c>ApplyExport</c> з оновлення — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    public async Task Назва_для_розрахунків_і_запасні_імена_зберігаються_null_не_чіпає_ключ_дає_null()
+    {
+        var aliases = new Dictionary<string, int>(StringComparer.Ordinal) { ["C6_C10_mass"] = 1 };
+        var saved = await Save().HandleAsync(
+            1, _table.Id, "R1", Command(null) with { ExportName = "Density20", ExportAliases = aliases }, CancellationToken.None);
+        Assert.Equal("Density20", saved.ExportName);
+        Assert.Equal(1, saved.ExportAliases!["C6_C10_mass"]);
+
+        var kept = await Save().HandleAsync(1, _table.Id, "R1", Command(null), CancellationToken.None);
+        Assert.Equal("Density20", kept.ExportName);
+        Assert.NotNull(kept.ExportAliases);
+
+        var renamed = await Save().HandleAsync(
+            1, _table.Id, "R1", Command(null) with { ExportName = "R1", ExportAliases = new Dictionary<string, int>() },
+            CancellationToken.None);
+        Assert.Null(renamed.ExportName);
+        Assert.Null(renamed.ExportAliases);
+
+        var hidden = await Save().HandleAsync(1, _table.Id, "R1", Command(null) with { ExportName = "" }, CancellationToken.None);
+        Assert.Equal("", hidden.ExportName);
+    }
 }
