@@ -643,11 +643,16 @@ public interface IDocumentStore
     /// </summary>
     /// <param name="filter">Межі читача — ті самі, що у <see cref="ListAsync"/> (власні, надання, звужена роль); інші фільтри не діють.</param>
     /// <param name="visibleProjectIds">Проєкти з грантом читання — та сама межа, що в <see cref="ListAsync"/>.</param>
+    /// <param name="fullProjectIds">
+    /// Проєкти з ПОВНИМ грантом читання (без звуження ролі й без режиму власника): їхні роки називаються і без документів —
+    /// проєкт наступного року після переходу ще без документів, але рік із проєктом у списку є.
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>⛔ Видимість — базовим запитом переліку: рік, що є лише в невидимих читачеві документах, не називається.</remarks>
     public Task<IReadOnlyList<int>> ListYearsAsync(
         DocumentListFilter filter,
         IReadOnlyCollection<int> visibleProjectIds,
+        IReadOnlyCollection<int> fullProjectIds,
         CancellationToken ct);
 
     /// <summary>
