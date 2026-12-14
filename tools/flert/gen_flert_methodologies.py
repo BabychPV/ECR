@@ -734,15 +734,18 @@ def tox_fg_value(column):
     """
     expr = '0'
     for table in reversed(TOX_FG_TABLES):
-        parts = [tox_fg_indicator(table, column)]
-        if column in ('NC5_1', 'NC5_1_mass'):
-            parts.append(tox_fg_indicator(table, column.replace('NC5_1', 'C5_1')))
-        found = [f'DOCVALUE("HSE400", "{table}", "{p}")' for p in parts if p]
-        # No such row in the table template -> literal 0, as legacy: the CLR copies only the fields its HSE400 record has, the
-        # rest keep 0 (FG_Makat has no H2S, LPG_HMB no Methane...). DOCVALUE names are guarded by FlertCompositionTests.
-        value = ('(' + ' + '.join(found) + ')' if len(found) > 1 else found[0]) if found else '0'
-        expr = f'(hse400_table == "{table}" ? {value} : {expr})'
+        expr = f'(hse400_table == "{table}" ? {tox_fg_table_value(table, column)} : {expr})'
     return expr
+
+
+def tox_fg_table_value(table, column):
+    parts = [tox_fg_indicator(table, column)]
+    if column in ('NC5_1', 'NC5_1_mass'):
+        parts.append(tox_fg_indicator(table, column.replace('NC5_1', 'C5_1')))
+    found = [f'DOCVALUE("HSE400", "{table}", "{p}")' for p in parts if p]
+    # No such row in the table template -> literal 0, as legacy: the CLR copies only the fields its HSE400 record has, the
+    # rest keep 0 (FG_Makat has no H2S, LPG_HMB no Methane...). DOCVALUE names are guarded by FlertCompositionTests.
+    return ('(' + ' + '.join(found) + ')' if len(found) > 1 else found[0]) if found else '0'
 
 
 class ToxFgCtx(Ctx):
@@ -793,6 +796,172 @@ def tox_fg_script(code, when, subject):
     return '\n'.join(lines) + '\n'
 
 
+# TOX aggregate row (CLR Air_HSE_Thermaloxidizer_AGR; IsSour 2, NumCol 11 Normal / 13 Bypass): HSE_TO_AGR_<mode>_* read
+# @<Prop>_<stream> = the value the stream's own SG/FG row gives (AC-4). Q3: AGR computes those itself, no run of other subjects.
+TOX_AGR_STREAMS = {'Normal': TOX_FG_TABLES + ['417', '453', '481', '14'],
+                   'Bypass': TOX_FG_TABLES + ['453', '481', '14', '412', '415', '416']}
+TOX_AGR_ZERO = ['OperTime', 'Density20', 'GHGEmissionFactor', 'CalculateMethodResult', 'CO2_tonne', 'FCID_SG',
+                'MonthlyAvgNitrogen', 'MonthlyAvgSO2', 'TotalFlowStack']
+TOX_EC = [f'EC_{s}_{u}' for u in ('tonn', 'gsec') for s in ('NO2', 'NO', 'SO2', 'CO', 'CH4')]
+COMPONENT_ID = re.compile(r'REGFIND\("COMPONENT", "(\w+)"\)')
+SG_STREAM_IDS = re.compile(r'\b(stream_not_found|gas_stream|composition_case_not_found|gas_case|case_marked_no_composition|'
+                           r'case_composition_empty|case_has_no_temperature|GCV_\w+|HSE_TO_\w+)\b')
+
+
+def same_for_types(sor_name, when):
+    """Stream rows SOR win over EOR in the AGR (CLR !ContainsKey); the sub-formulas are read as SOR - legal only if EOR is equal."""
+    eor = sor_name.replace('_SOR_', '_EOR_')
+    if formula(sor_name, when).replace('SOR', 'T') != formula(eor, when).replace('EOR', 'T'):
+        raise ValueError(f'{sor_name} and {eor} differ: the AGR would need the winning type per stream')
+    return sor_name
+
+
+class ToxAgrCtx(Ctx):
+    def __init__(self, when, streams):
+        super().__init__(when, {})
+        self.streams = sorted(streams, key=len, reverse=True)
+        self.stream_args = set()
+
+    def arg_ref(self, name):
+        self.used_args.add(name)
+        stream = next((s for s in self.streams if name.endswith('_' + s)), None)
+        if stream is None:
+            raise KeyError(f'AGR argument {name} names no stream')
+        prop = name[:-len(stream) - 1]
+        if prop in ('Volume', 'OperTime'):
+            return f'{"v" if prop == "Volume" else "ot"}_{stream}'   # declared once per stream: SOR wins (tox_agr_script)
+        self.stream_args.add((prop, stream))
+        return f's_{stream}_{prop}'
+
+
+def tox_agr_stream_lines(ctx, streams):
+    """Declarations of s_<stream>_<prop> for the streams: FG/LPG from HSE400, SG from the stream's SOR case."""
+    lines = []
+    suffix = lambda text, stream: SG_STREAM_IDS.sub(lambda m: m.group(1) + '_' + stream, text).replace('<S>', stream)
+    for stream in streams:
+        props = sorted(p for p, s in ctx.stream_args if s == stream)
+        conc = [p for p in props if p.startswith('Conc')]
+        if stream in TOX_FG_TABLES:
+            sub = Ctx(ctx.when, {})
+            sub.arg_ref = lambda n, t=stream: f'{"v" if n == "Volume" else "ot"}_{t}' if n in ('Volume', 'OperTime') \
+                else tox_fg_table_value(t, n)
+            body = [f'var {n} = {x};' for n, x in chain([same_for_types(f'HSE_TO_FG_SOR_{p}', ctx.when) for p in conc], sub, set())]
+            body += [f'var s_<S>_{p} = HSE_TO_FG_SOR_{p};' for p in conc]
+            body += [f'var s_<S>_{p} = {tox_fg_table_value(stream, "Density0" if p == "Density20" else p)};'
+                     for p in props if p not in conc]
+            ctx.consts.update(sub.consts)
+            lines += [suffix(b, stream) for b in body]
+            continue
+        sub = Ctx(ctx.when, {f'GCV_SOR_{x}': f'GCV_{x}' for x in TOX_COMPONENTS + ['TEGlycol', 'C4H11NO2', 'Temperature']})
+        sub.args['GCV_SOR_H2S'] = 'GCV_H2S_x'
+        h2s = chain([same_for_types('HSE_TO_SG_481_SOR_H2S', ctx.when)], sub, set()) if stream == '481' else []
+        steps = chain([same_for_types(f'HSE_TO_SG_SOR_{p}', ctx.when) for p in conc + [p for p in props if p == 'Density20']],
+                      sub, set())
+        ctx.consts.update(sub.consts)
+        gcv = {a.split('_', 2)[2] for a in sub.used_args if a.startswith('GCV_')} | {p for p in props if p in TOX_COMPONENTS}
+        # D-601: 481 of Train 1 = stream 481A (SidTrain1_481); its case = the type of the winning row (SOR if the group has one).
+        sid = '(row.Train == "Train 1" ? row.SidTrain1_<S> : row.Sid_<S>)' if stream == '481' else 'row.Sid_<S>'
+        body = [f'var stream_not_found = REGCOUNT("STREAM", ROW.LEGACY_ID == {sid}) != 1;',
+                'reject when stream_not_found;',
+                f'var gas_stream = REGONE("STREAM", ROW.LEGACY_ID == {sid});']
+        body += [g.format(case_cond='CONTAINS(ROW.CASE_NAME, ' + ('agr_case_type' if stream == '481' else '"SOR"') + ')') for g in GUARDS_TAIL]
+        body = composition_vars(gcv | {'H2S'}, body)
+        # 481: the SOR formula over the case agr_case_type (EOR formula is equal, same_for_types) -> named by the case, not SOR.
+        h2s = [('HSE_TO_SG_481_CASE_H2S' if n == 'HSE_TO_SG_481_SOR_H2S' else n, x) for n, x in h2s]
+        body += [f'var {n} = {x};' for n, x in h2s]
+        body.append('var GCV_H2S_x = HSE_TO_SG_481_CASE_H2S;' if h2s else 'var GCV_H2S_x = GCV_H2S;')
+        body += [f'var {n} = {x};' for n, x in steps if n not in dict(h2s)]
+        for p in props:
+            if p in TOX_COMPONENTS:
+                body.append(f'var s_<S>_{p} = GCV_{"H2S_x" if p == "H2S" else p};')
+            elif p in conc or p == 'Density20':
+                body.append(f'var s_<S>_{p} = HSE_TO_SG_SOR_{p};')
+            else:
+                raise KeyError(f'AGR argument {p}_{stream}: no source')
+        lines += [suffix(b, stream) for b in body]
+    ctx.row_columns |= {f'Sid_{s}' for s in streams if s not in TOX_FG_TABLES} | ({'SidTrain1_481', 'Train'} if '481' in streams else set())
+    return lines
+
+
+def tox_agr_script(code, when, subject):
+    """TOX_AGR: one row = (EFID, day|month, train, mode, type); V_/OT_<stream> = the volumes of the group SOR rows win (CLR)."""
+    lines = header(code, when, [
+        'Row = AF_Air_HSE_Thermaloxidizer day (or month: sums) x train x mode x type: the AVG row (key EFID;DayKey;Type;Train;Mode;AVG;).',
+        'Arguments <Prop>_<stream> = what the stream row gives: FG/LPG - its HSE400 table (crossed Density20 = HSE400 Density0),',
+        'SG - its SOR case; 481 (D-601) - stream 481A in Train 1, else 481B, case of the winning row type, H2S =',
+        'HSE_TO_SG_481_<that type>_H2S over that case (legacy: always 481B and SOR); Volume/OperTime v_/ot_<stream> - of the SOR row of the group if',
+        'there is one (HasSor, SV_/SOT_), else the row own V_/OT_ (CLR General: !ContainsKey, SOR rows first, so the EOR AVG',
+        'reads SOR values). Computed here (Q3), not read from FLERT_TOX_SG/FG results.',
+        'No HSE400 table for the month, or no stream/SOR case of a stream of the mode -> row rejected (D-580), also for a stream',
+        'with volume 0: legacy SG rows are built for every column and a missing case fails the whole legacy run (NRE), no result.',
+        'Volume = HSE_TO_AGR_<mode>_Volume.',
+        'agr_<X> = HSE_TO_AGR_<mode>[_<type>]_<X>; one block for SOR and EOR where their formulas are equal (generator checks).'])
+    lines.append(f'rows from {code};')
+    lines.append(f'registry as of row.{subject["date"]};')
+    branches, consts, ctxs = [], {}, {}
+    for mode in ('Normal', 'Bypass'):
+        ctx = ToxAgrCtx(when, TOX_AGR_STREAMS[mode])
+        per_type = []
+        for t in ('SOR', 'EOR'):
+            cols = [(c, f'HSE_TO_AGR_{mode}_{t}_{TOX_FORMULA_ALIAS.get(c, c)}')
+                    for c in TOX_COMPONENTS + TOX_SG_FORMULA_COLUMNS + TOX_EC if c not in TOX_AGR_ZERO]
+            outs = [(c, n) for c, n in cols if any(s <= when <= e for s, e, _ in FORMULAS.get(n, []))]
+            zero = [c for c, n in cols if (c, n) not in outs] + TOX_AGR_ZERO
+            per_type.append((t, chain([f'HSE_TO_AGR_{mode}_Volume'] + [n for _, n in outs], ctx, set()), outs, zero))
+        ctxs[mode] = ctx
+        # EOR formulas equal to SOR (up to the type in the names) -> one block for both types (script size limit 200000).
+        same = [(n.replace('_SOR_', '_T_'), x.replace('_SOR_', '_T_')) for n, x in per_type[0][1]] == \
+               [(n.replace('_EOR_', '_T_'), x.replace('_EOR_', '_T_')) for n, x in per_type[1][1]]
+        branches.append((mode, per_type[:1] if same else per_type))
+    # Streams of both modes are declared once, before the mode branches (size); the rest inside their mode.
+    common = [s for s in TOX_AGR_STREAMS['Normal'] if s in TOX_AGR_STREAMS['Bypass']]
+    shared = ToxAgrCtx(when, common)
+    shared.stream_args = {a for c in ctxs.values() for a in c.stream_args if a[1] in common}
+    top = tox_agr_stream_lines(shared, common)
+    own = {m: tox_agr_stream_lines(c, [s for s in TOX_AGR_STREAMS[m] if s not in common]) for m, c in ctxs.items()}
+    for c in [shared, *ctxs.values()]:
+        check_columns(code, c, subject)
+        consts.update(c.consts)
+    lines += sorted(consts.values(), key=lambda s: s.split()[1].lower())
+    lines.append('var flare = row.Category;')
+    lines.append('var agr_case_type = row.HasSor == 1 ? "SOR" : row.Type;')   # D-601: 481 composition of the winning row type
+    # Every FG/LPG table the AVG reads must be in the month's HSE400 document (Density0 of each), else no result (D-580).
+    # Stricter than legacy on purpose: the legacy HSE400 record is one row with ALL tables (month missing -> continue, no
+    # result); an ECR document can lack a table, and reading it as 0 would be a silent zero the legacy never produced.
+    missing = ' || '.join(f'DOCVALUE("HSE400", "{t}", "{tox_fg_indicator(t, "Density0")}") == null' for t in TOX_FG_TABLES)
+    lines.append(f'var hse400_composition_missing = {missing};')
+    lines.append('reject when hse400_composition_missing;')
+    lines += ['output IsSour : one = 2;', 'output NumCol : one = row.NumCol;']
+    lines += [f'var cid_{c} = REGFIND("COMPONENT", "{c}");' for c in sorted(set(COMPONENT_ID.findall('\n'.join(top + sum(own.values(), [])))))]
+    all_streams = TOX_FG_TABLES + [s for s in TOX_AGR_STREAMS['Bypass'] + TOX_AGR_STREAMS['Normal'] if s not in TOX_FG_TABLES]
+    for s in dict.fromkeys(all_streams):
+        lines.append(f'var v_{s} = row.HasSor == 1 ? row.SV_{s} : row.V_{s};')
+        lines.append(f'var ot_{s} = row.HasSor == 1 ? row.SOT_{s} : row.OT_{s};')
+    shared.row_columns |= {f'{p}_{s}' for s in all_streams for p in ('V', 'OT', 'SV', 'SOT')} | {'HasSor'}
+    check_columns(code, shared, subject)
+    lines += [COMPONENT_ID.sub(r'cid_\1', s) for s in top]
+    for i, (mode, per_type) in enumerate(branches):
+        streams = [COMPONENT_ID.sub(r'cid_\1', s) for s in own[mode]]
+        lines.append(f'if (row.Mode == "{mode}") {{' if i == 0 else '} else {')
+        body = list(streams)
+        short = re.compile(r'\bHSE_TO_AGR_' + mode + (r'_(?:SOR_|EOR_)?(\w+)' if len(per_type) == 1 else r'_(\w+)'))
+        for j, (t, steps, outs, zero) in enumerate(per_type):
+            inner = [short.sub(r'agr_\1', f'var {n} = {x};') for n, x in steps]
+            inner.append(short.sub(r'agr_\1', f'output Volume : one = HSE_TO_AGR_{mode}_Volume;'))
+            inner += [short.sub(r'agr_\1', f'output {c} : {unit_of(c)} = {n};') for c, n in outs]
+            inner += [f'output {c} : {unit_of(c)} = 0;' for c in zero]
+            if len(per_type) == 1:
+                body += inner
+                continue
+            body.append(f'if (row.Type == "{t}") {{' if j == 0 else '} else {')
+            body += block(inner, 4)
+        if len(per_type) > 1:
+            body.append('}')
+        lines += block(body, 4)
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
 def check_columns(code, ctx, subject):
     missing = sorted(ctx.row_columns - set(subject['columns']))
     if missing:
@@ -809,6 +978,8 @@ GENERATORS = {
     'FLERT_TOX_SG_M': lambda w, s: tox_sg_script('FLERT_TOX_SG_M', w, s),
     'FLERT_TOX_FG': lambda w, s: tox_fg_script('FLERT_TOX_FG', w, s),
     'FLERT_TOX_FG_M': lambda w, s: tox_fg_script('FLERT_TOX_FG_M', w, s),
+    'FLERT_TOX_AGR': lambda w, s: tox_agr_script('FLERT_TOX_AGR', w, s),
+    'FLERT_TOX_AGR_M': lambda w, s: tox_agr_script('FLERT_TOX_AGR_M', w, s),
 }
 
 
