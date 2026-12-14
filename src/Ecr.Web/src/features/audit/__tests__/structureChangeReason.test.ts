@@ -55,6 +55,18 @@ describe('structureChangeReasonText', () => {
     'audit.reason.flertMirrorProvisioned',
     'audit.reason.flertGasOwnedByEcr',
     'audit.reason.registryRelinked',
+    // ✎ fx-live-1214-texts AC-1: ключі, яких не було в розгортанні (журнал показував сирий JSON)
+    'integrationAudit.sourceColumnsChanged',
+    'integrationAudit.sourceEntityReclassified',
+    'registryAudit.airLimitsImport',
+    'registryAudit.entryMoved',
+    'registryAudit.entryPurged',
+    'registryAudit.entryRestored',
+    'registryAudit.entryRetired',
+    'registryAudit.hierarchySaved',
+    'registryAudit.naeAfImport',
+    'registryAudit.naeExcelImport',
+    'registryAudit.naeRootCreated',
   ])('%s — відомий ключ розгортається', (key) => {
     const raw = JSON.stringify({ k: key, p: { id: '1' } });
 
