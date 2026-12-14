@@ -24,10 +24,10 @@
 
 .EXAMPLE
     # proof of the plan, nothing is restored
-    powershell -File tools\live\Invoke-HeavyNightly.ps1 -DryRun
+    powershell -File tools\heavy\Invoke-HeavyNightly.ps1 -DryRun
 .EXAMPLE
     # scheduled nightly (see the card for the schtasks command)
-    powershell -NoProfile -ExecutionPolicy Bypass -File C:\ecr-wt\integ-heavy-data-nightly\tools\live\Invoke-HeavyNightly.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File H:\ECR\tools\heavy\Invoke-HeavyNightly.ps1
 #>
 [CmdletBinding()]
 param(

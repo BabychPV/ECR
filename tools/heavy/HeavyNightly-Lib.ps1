@@ -1,4 +1,4 @@
-﻿# tools/live/HeavyNightly-Lib.ps1
+﻿# tools/heavy/HeavyNightly-Lib.ps1
 # Pure helpers of Invoke-HeavyNightly.ps1 (no I/O to databases or the API) - kept apart so Pester can test them.
 # PowerShell 5.1 and 7 compatible.
 
