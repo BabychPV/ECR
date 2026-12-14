@@ -78,7 +78,14 @@ export function StreamScreen({
         </Tabs.Panel>
         <Tabs.Panel value="settings">
           <Suspense fallback={<Fallback />}>
-            <StreamEditor streamId={subject.id} onSaved={() => undefined} draft={drafts.drafts[key]} onDraftChange={onDraftChange} canSave={canWrite} />
+            <StreamEditor
+              streamId={subject.id}
+              subjectName={subject.name}
+              onSaved={() => undefined}
+              draft={drafts.drafts[key]}
+              onDraftChange={onDraftChange}
+              canSave={canWrite}
+            />
           </Suspense>
         </Tabs.Panel>
       </Tabs>
