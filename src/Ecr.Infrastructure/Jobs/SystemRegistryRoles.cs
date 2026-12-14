@@ -34,10 +34,10 @@ public static class SystemRegistryRoles
     {
         var codes = CodesByRole(db, [NaeTreeSchema.Role, AirLimitsSchema.SubstanceRole, AirLimitsSchema.RegionRole, AirLimitsSchema.AreaRole]);
         return new AirLimitsSettings(
-            Code(codes, configuration, NaeTreeSchema.Role, "AirLimits:NaeRegistryCode"),
-            Code(codes, configuration, AirLimitsSchema.SubstanceRole, "AirLimits:SubstanceRegistryCode"),
-            Code(codes, configuration, AirLimitsSchema.RegionRole, "AirLimits:RegionRegistryCode"),
-            Code(codes, configuration, AirLimitsSchema.AreaRole, "AirLimits:AreaRegistryCode"));
+            Code(codes, configuration, NaeTreeSchema.Role),
+            Code(codes, configuration, AirLimitsSchema.SubstanceRole),
+            Code(codes, configuration, AirLimitsSchema.RegionRole),
+            Code(codes, configuration, AirLimitsSchema.AreaRole));
     }
 
     /// <summary>Налаштування ручного дерева НАЕ: довідник за роллю, інакше — код із налаштувань.</summary>
@@ -47,8 +47,8 @@ public static class SystemRegistryRoles
     {
         var codes = CodesByRole(db, [NaeTreeSchema.Role, AirLimitsSchema.RegionRole]);
         return new NaeTreeSettings(
-            Code(codes, configuration, NaeTreeSchema.Role, "AirLimits:NaeRegistryCode"),
-            Code(codes, configuration, AirLimitsSchema.RegionRole, "NaeTree:RegionSourceRegistryCode"));
+            Code(codes, configuration, NaeTreeSchema.Role),
+            Code(codes, configuration, AirLimitsSchema.RegionRole));
     }
 
     /// <summary>
@@ -103,8 +103,6 @@ public static class SystemRegistryRoles
         return adopted;
     }
 
-    private static string Code(Dictionary<string, string> byRole, IConfiguration configuration, string role, string legacyKey)
-        => byRole.TryGetValue(role, out var code) ? code
-            : configuration[legacyKey] is { Length: > 0 } configured ? configured
-            : SystemRegistryCodes.For(configuration, role);
+    private static string Code(Dictionary<string, string> byRole, IConfiguration configuration, string role)
+        => byRole.TryGetValue(role, out var code) ? code : SystemRegistryCodes.For(configuration, role);
 }

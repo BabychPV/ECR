@@ -1,8 +1,8 @@
 // src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs
 namespace Ecr.Application.Registries.Nae;
 
-/// <summary>Where the manual NAE tree actions write and read (configuration <c>AirLimits:NaeRegistryCode</c>,
-/// <c>NaeTree:RegionSourceRegistryCode</c>).</summary>
+/// <summary>Where the manual NAE tree actions write and read (found by system role <c>nae.tree</c> / <c>air.region</c>;
+/// creation codes in configuration section <c>SystemRegistries</c>).</summary>
 /// <param name="RegistryCode">NAE tree registry (the same one the air limits permits point at).</param>
 /// <param name="RegionSourceRegistryCode">Registry the seed-roots action reads the regions from.</param>
 public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceRegistryCode)

@@ -20,6 +20,13 @@ public static class SystemRegistryCodes
         ["gas.case"] = "SystemRegistries:gas.case",
         ["gas.composition"] = "SystemRegistries:gas.composition",
         ["gas.component"] = "SystemRegistries:gas.component",
+        ["nae.tree"] = "SystemRegistries:nae.tree",
+        ["air.region"] = "SystemRegistries:air.region",
+        ["air.area"] = "SystemRegistries:air.area",
+        ["air.substance"] = "SystemRegistries:air.substance",
+        ["flare.location"] = "SystemRegistries:flare.location",
+        ["flare.lpSourSplit"] = "SystemRegistries:flare.lpSourSplit",
+        ["flare.toxGasStream"] = "SystemRegistries:flare.toxGasStream",
     };
 
     /// <summary>Ключ налаштувань для ролі.</summary>
