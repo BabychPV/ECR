@@ -1,8 +1,10 @@
-import { createEntityFieldMap } from '@/features/mapping/api';
+import { EcrApiError } from '@/api/client';
+import type { SourceEntityStatus } from '@/api/types';
+import { createEntityFieldMap, fetchMappingPreview, windowFrom } from '@/features/mapping/api';
 import { setRegistrySyncPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { collectionPath } from '../AddSourceEntityModal';
 import { addPiInputToStream } from '../piWizardApi';
-import { createCollectionSchedule } from '../scheduleApi';
+import { createCollectionSchedule, listCollectionSchedules } from '../scheduleApi';
 import { bindSourceEntityRegistry, createSourceEntity, setSourceEntityColumns } from '../sourceEntityApi';
 import { valueColumns, type DestinationState } from './StepDestination';
 import type { ScheduleState } from './StepSchedule';
@@ -42,19 +44,64 @@ export type EntityInput = Pick<WizardInput, 'dataSourceId' | 'picked' | 'columns
  */
 export type CreateEntity = () => Promise<number>;
 
-/** `POST /sources` для вибраного об'єкта PI. */
-export async function createWizardEntity(input: Pick<EntityInput, 'dataSourceId' | 'picked'>): Promise<number> {
-  const entity = await createSourceEntity({
-    dataSourceId: input.dataSourceId,
-    code: input.picked.code,
-    displayName: input.picked.displayName,
-    entityPath: collectionPath(input.picked.path),
-    kind: input.picked.kind,
-    sourceKind: 'External',
-    keyAttribute: null,
-  });
+/** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
+export const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
 
-  return entity.id;
+export function isEntityDuplicate(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === EntityDuplicateKey;
+}
+
+/**
+ * ✎ fx-live-1214-texts AC-3: покинутий майстер лишає сутність (пробне читання її заводить). Наступний запуск на тому ж
+ * об'єкті усиновлює її — але ЛИШЕ коли вона нічим не користується: без прив'язки довідника, без розкладу й без мапінгів.
+ * Не вдалося довести (відповідь не така, мережа) — не усиновлюємо: банер «вже збирається» чесніший за перезапис живої.
+ *
+ * @returns id сутності чи `null` — усиновлювати не можна.
+ */
+export async function adoptableEntityId(
+  input: Pick<EntityInput, 'dataSourceId' | 'picked'>,
+  existing: readonly SourceEntityStatus[],
+): Promise<number | null> {
+  const found = existing.find((entity) => entity.dataSourceId === input.dataSourceId && entity.code === input.picked.code);
+  if (found === undefined || (found.registryDefId ?? null) !== null) return null;
+
+  try {
+    const [schedules, preview] = await Promise.all([
+      listCollectionSchedules({ dataSource: found.dataSourceCode }),
+      fetchMappingPreview(found.id, windowFrom(new Date())),
+    ]);
+    if (!Array.isArray(schedules) || !Array.isArray(preview.fields)) return null;
+
+    return schedules.some((schedule) => schedule.sourceEntityId === found.id) || preview.fields.length > 0 ? null : found.id;
+  } catch {
+    return null;
+  }
+}
+
+/** `POST /sources` для вибраного об'єкта PI; `409` на покинуту сутність — її усиновлення (`adoptableEntityId`). */
+export async function createWizardEntity(
+  input: Pick<EntityInput, 'dataSourceId' | 'picked'>,
+  existing: readonly SourceEntityStatus[] = [],
+): Promise<number> {
+  try {
+    const entity = await createSourceEntity({
+      dataSourceId: input.dataSourceId,
+      code: input.picked.code,
+      displayName: input.picked.displayName,
+      entityPath: collectionPath(input.picked.path),
+      kind: input.picked.kind,
+      sourceKind: 'External',
+      keyAttribute: null,
+    });
+
+    return entity.id;
+  } catch (error) {
+    if (isEntityDuplicate(error)) {
+      const adopted = await adoptableEntityId(input, existing);
+      if (adopted !== null) return adopted;
+    }
+    throw error;
+  }
 }
 
 type Advance = (patch: Partial<SaveProgress>) => SaveProgress;
