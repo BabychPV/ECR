@@ -66,6 +66,8 @@ export function createProjectBody(form: {
     timeZoneId: form.timeZoneId,
     templateVersionId: Number(form.versionId),
     periodPolicyId: Number(form.policyId),
+    // ✎ no-hardcode PR6: «не джерело даних» (проєкт золотих тестів) ставить лише збирач HSE400; з екрана — звичайний проєкт.
+    excludeFromSources: false,
 
     // ⛔ T6/#36: надсилається лише для `Custom` — для решти періодичностей
     // кількість визначає сам вид, і поле лишається `null`, а не нулем чи

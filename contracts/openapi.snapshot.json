@@ -8225,6 +8225,11 @@
               }
             ]
           },
+          "excludeFromSources": {
+            "default": false,
+            "description": "✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).",
+            "type": "boolean"
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"

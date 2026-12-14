@@ -294,7 +294,8 @@ public sealed class ProjectsController(
                 ct,
                 request.CustomPeriodCount,
                 request.TemplateVersionIds,
-                request.DocumentAccessMode)
+                request.DocumentAccessMode,
+                excludeFromSources: request.ExcludeFromSources)
             .ConfigureAwait(false);
 
         return Created($"/api/v1/projects/{projectId}", new Contracts.ProjectIdResponse(projectId));
@@ -631,6 +632,9 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// <param name="DocumentAccessMode">
 /// ✎ AC-35: режим доступу до документів; типово режим власника. Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
 /// </param>
+/// <param name="ExcludeFromSources">
+/// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
+/// </param>
 /// <remarks>
 /// ⚠ Чотири останні поля додані понад форму <c>05h</c>: без версії шаблону
 /// проєкт не має структури, без політики — меж періодів, без року календар
@@ -648,7 +652,8 @@ public sealed record CreateProjectRequest(
     int? PeriodPolicyId = null,
     int? CustomPeriodCount = null,
     IReadOnlyList<int>? TemplateVersionIds = null,
-    Ecr.Domain.Enums.DocumentAccessMode? DocumentAccessMode = null);
+    Ecr.Domain.Enums.DocumentAccessMode? DocumentAccessMode = null,
+    bool ExcludeFromSources = false);
 
 /// <summary>B74 P3 (D-576): приєднання шаблону до проєкту.</summary>
 /// <param name="TemplateVersionId">Версія шаблону — з нею шаблон стає в проєкт (за нею заводяться нові документи).</param>

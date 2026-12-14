@@ -16,13 +16,13 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// direct-ref-cleanup P4: остаточне видалення ВИВЕДЕНОГО довідника (<see cref="RegistryDeletionHandler.RetiredCodes"/>) —
+/// direct-ref-cleanup P4: остаточне видалення ВИВЕДЕНОГО довідника (<c>DeletionPolicy = Retired</c>, no-hardcode-templates PR6) —
 /// жива версія блокує (скрипт, ребро використання, тест-кейс), неживі лише показано; разом із довідником зникають ребра
 /// неживих версій, самі версії лишаються й відкриваються. Для будь-якого іншого довідника неживі посилання блокують, як доти.
 /// </summary>
 /// <remarks>
 /// Мутації: (1) <c>DeadUse</c> → <c>1 = 0</c> — «ребра лишилися» червоний (409 FK); (2) <c>DeadUse</c> → <c>1 = 1</c> — крок
-/// «жива блокує» червоний; (3) <c>RetiredCodes.Contains</c> → <c>true</c> — тест іншого довідника червоний.
+/// «жива блокує» червоний; (3) політика Retired → завжди <c>true</c> — тест іншого довідника червоний.
 /// </remarks>
 public sealed partial class RegistryDeletionApiTests
 {
@@ -261,7 +261,7 @@ public sealed partial class RegistryDeletionApiTests
     }
 
     /// <summary>Не виведений довідник: видалена формула й рядки формул версії-скрипта блокують, як доти.</summary>
-    /// <remarks>Мутація: <c>RetiredCodes.Contains</c> → <c>true</c> — червоний.</remarks>
+    /// <remarks>Мутація: перевірка <c>DeletionPolicy == Retired</c> → <c>true</c> — червоний.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -357,6 +357,7 @@ public sealed partial class RegistryDeletionApiTests
     {
         await using var db = Context();
         var registry = new RegistryDef(EcrCode.Create(RetiredCode), Text(RetiredCode), isTemporal: false);
+        registry.ChangeDeletionPolicy(RegistryDeletionPolicy.Retired); // ✎ no-hardcode-templates PR6: виведений — дані
         db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync();
         db.RegistryFieldDefs.Add(new RegistryFieldDef(registry.Id, EcrCode.Create("VALUE"), Text("VALUE"), CellDataType.String, 1));

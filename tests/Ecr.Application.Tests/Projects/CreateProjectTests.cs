@@ -243,6 +243,59 @@ public sealed class CreateProjectTests
         Assert.Equal(180, project.WindowOffsetDays);
     }
 
+    /// <summary>✎ no-hardcode-templates PR6: «не є джерелом даних» — прапор проєкту при створенні (за замовчуванням — ні).</summary>
+    /// <remarks>Мутація: обробник не ставить прапор — червоне.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Прапор_не_є_джерелом_даних_ставиться_при_створенні(bool exclude)
+    {
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(
+            new AccessBuilder { UserId = 9 }.Permission("Project.Manage").Permission("Project.DeleteWithData").Role(ManagerRoleId).Build());
+        await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
+            .HandleAsync(
+                "GOLD_2026",
+                new Dictionary<string, string> { ["en"] = "Gold" },
+                "Asia/Atyrau",
+                PeriodKind.Yearly,
+                year: 2026,
+                templateVersionId: 42,
+                periodPolicyId: 7,
+                CancellationToken.None,
+                excludeFromSources: exclude);
+
+        var call = _periods.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync));
+        Assert.Equal(exclude, ((Project)call.GetArguments()[0]!).ExcludeFromSources);
+    }
+
+    /// <summary>✎ L-огляд #1216: «не джерело даних» лише з Project.DeleteWithData — інакше 403 і нічого не створено.</summary>
+    /// <remarks>Мутація: прибрати перевірку права в обробнику — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "no-hardcode-templates")]
+    public async Task Прапор_не_є_джерелом_даних_без_права_видалення_з_даними_403()
+    {
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
+                .HandleAsync(
+                    "GOLD_2026",
+                    new Dictionary<string, string> { ["en"] = "Gold" },
+                    "Asia/Atyrau",
+                    PeriodKind.Yearly,
+                    year: 2026,
+                    templateVersionId: 42,
+                    periodPolicyId: 7,
+                    CancellationToken.None,
+                    excludeFromSources: true));
+
+        Assert.Equal("ECR-AUTH-0403", denied.ErrorCode);
+        Assert.Equal("Project.DeleteWithData", denied.Details!["permission"]);
+        await _periods.DidNotReceiveWithAnyArgs().AddProjectAsync(null!, default);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task Неіснуюча_політика_дає_ECR_PRD_0422_замість_падіння_на_SaveChanges_T6_37()

@@ -10,10 +10,6 @@ src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCE_SUBSTANCES|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|ERA_TABLE_33|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_AIR_SUBSTANCE|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_REGION|1
-src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|LAND_GENERIC_EQUIPSTATUS|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|FLARE_LOCATION|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|LP_SOUR_SPLIT|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|TOX_GAS_STREAM|1
 src/Ecr.Application/Registries/Flert/FlertCompositionMapping.cs|FLERT|2
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|2
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|FLERT_ALIASES|1
