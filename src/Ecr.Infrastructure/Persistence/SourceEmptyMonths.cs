@@ -6,7 +6,9 @@ using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
+using Ecr.Expressions.Parsing;
 using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,9 +26,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// (<c>REGFIND</c> довідника складу чи <c>DOCVALUE</c>) ознака не залежить.
 /// </para>
 /// <para>
-/// Рядок зачеплений, коли має актуальний результат версії методології, яка ЧИТАЄ склад: прямо (текст скрипта чи формули) або
-/// через колонку-міст своєї таблиці (формула колонки читає склад, а версія — це поле), і його текст палива чи потоку веде до
-/// порожнього потоку (<see cref="SourceMonthEmptyRows"/>).
+/// Рядок зачеплений, коли має актуальний результат версії методології, яка ЧИТАЄ джерело (<c>DOCVALUE</c>): прямо (текст
+/// скрипта чи формули) або через колонку-міст своєї таблиці (формула колонки читає джерело, а версія — це поле), і його текст
+/// палива чи потоку веде до порожнього потоку (<see cref="SourceMonthEmptyRows"/>).
+/// </para>
+/// <para>
+/// ✎ no-hardcode PR5: «текст → потік» — з AST читачів (<see cref="SourceTableMappings"/>): записи довідника R з
+/// <c>REGFIELD(REGFIND('R', …), 'F')</c>, таблиці джерела (текст уже є потоком), пари умов <c>if(x = 'текст', 'таблиця', …)</c>.
+/// Неоднозначна умова — вид <see cref="ISourceIssueReader.SourceStreamAmbiguous"/>, а не здогад.
 /// </para>
 /// <para>
 /// ⚠ Немає порожніх місяців (звичайний стан) — лише читання складу з кешу; запити рядків — сталою кількістю на весь виклик,
@@ -37,26 +44,15 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="graph">Граф залежностей документів.</param>
 /// <param name="results">Результати прогонів (розрахункові рядки джерела).</param>
 /// <param name="cache">Кеш складу; <c>null</c> — без кешу.</param>
-/// <param name="compositionCode">Код довідника складу у формулах.</param>
-/// <param name="streamCode">Код словника потоків (текст → префікс).</param>
 /// <param name="mentions">b25: кеш формул версій, що читають склад; <c>null</c> — без кешу.</param>
 public sealed partial class SourceEmptyMonths(
     EcrDbContext db,
     IDependencyGraphProvider graph,
     ICalculationResultStore results,
     Hse400CompositionCache? cache,
-    string compositionCode = Hse400CompositionMapping.RegistryCode,
-    string streamCode = SourceEmptyMonths.StreamRegistryCode,
     FormulaMentionCache? mentions = null)
 {
-    /// <summary>Словник потоків Land: текст палива чи потоку → префікс (таблиця) HSE400.</summary>
-    public const string StreamRegistryCode = "LAND_HSE400_STREAM";
-
-    /// <summary>
-    /// Текст, який ECW_C12_01 переводить у потік у самому скрипті, без словника
-    /// (<c>tools/land/model-gen/hse400_bridges.py</c>, COMPOSITION_MASS_METHODOLOGIES).
-    /// </summary>
-    private static readonly KeyValuePair<string, string> ScriptFuelGas = new("Fuel gas", "FG_Internal");
+    private static readonly Parser Parser = new();
 
     /// <summary>Порожні місяці джерела для документа за періоди.</summary>
     /// <param name="documentId">Документ-споживач.</param>
@@ -85,27 +81,44 @@ public sealed partial class SourceEmptyMonths(
             return [];
         }
 
-        var prefixes = await PrefixesAsync(ct).ConfigureAwait(false);
-        var found = new List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows)>();
+        var mapping = await MappingAsync(
+            [.. rows.SelectMany(r => r.Readers).Distinct()], [.. rows.Select(r => r.TableDefId).Distinct()], ct).ConfigureAwait(false);
+        var found = new List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows, string Kind)>();
         foreach (var month in months)
         {
             var own = rows.Where(r => r.PeriodKey == month.PeriodKey).ToList();
+            SourceMonthConsumerRow Consumer(ConsumerRow r, IReadOnlyCollection<string?> texts) => new(
+                r.TableInstanceId, r.RowKey, texts, [.. r.Entered.Where(e => e.Month is null || e.Month == month.Month).Select(e => e.Value)], HasResult: true);
+
+            // Словник довідників з AST, далі — таблиці джерела (текст уже є таблицею), далі — пари умов: перший збіг виграє.
+            var identity = month.Streams.Select(s => KeyValuePair.Create(s, s)).ToList();
             var matched = SourceMonthEmptyRows.Match(
-                own.Select(r => new SourceMonthConsumerRow(
-                    r.TableInstanceId, r.RowKey, r.Texts, [.. r.Entered.Where(e => e.Month is null || e.Month == month.Month).Select(e => e.Value)], HasResult: true)),
-                prefixes,
+                own.Select(r => Consumer(r, r.Texts)), [.. mapping.Registered, .. identity, .. mapping.Pairs], month.Streams);
+
+            // ⛔ Неоднозначне відображення (координатор 15.12): рядок, якого текст не привів до потоку, а читач має неоднозначну
+            // умову таблиці, — окрема проблема з усіма порожніми потоками місяця, а не мовчання й не здогад.
+            var done = matched.Select(m => (m.TableInstanceId, m.RowKey)).ToHashSet();
+            var unsure = SourceMonthEmptyRows.Match(
+                own.Where(r => !done.Contains((r.TableInstanceId, r.RowKey)) && mapping.IsAmbiguous(r))
+                    .Select(r => Consumer(r, [.. month.Streams])),
+                identity,
                 month.Streams);
-            if (matched.Count == 0)
-            {
-                continue;
-            }
 
             var byKey = own.ToDictionary(r => (r.TableInstanceId, r.RowKey));
-            found.Add((month, [.. matched.Select(m =>
+            List<SourceEmptyMonthConsumerRow> Rows(IReadOnlyList<SourceMonthEmptyRow> list) => [.. list.Select(m =>
             {
                 var row = byKey[(m.TableInstanceId, m.RowKey)];
                 return new SourceEmptyMonthConsumerRow(row.TableDefId, row.TableCode, row.SheetCopyId, row.RowKey, m.Streams);
-            })]));
+            })];
+            if (matched.Count > 0)
+            {
+                found.Add((month, Rows(matched), ISourceIssueReader.SourceMonthEmpty));
+            }
+
+            if (unsure.Count > 0)
+            {
+                found.Add((month, Rows(unsure), ISourceIssueReader.SourceStreamAmbiguous));
+            }
         }
 
         return await WithSourceAsync(found, ct).ConfigureAwait(false);
@@ -242,7 +255,7 @@ public sealed partial class SourceEmptyMonths(
                 }
 
                 return new ConsumerRow(
-                    w.PeriodKey, w.InstanceId, table.TableDefId, table.Code, table.SheetCopyId, w.RowKey,
+                    w.PeriodKey, w.InstanceId, table.TableDefId, table.Code, table.SheetCopyId, w.RowKey, readers,
                     [
                         .. textCells
                             .SelectMany(c => c.ValueRegistryEntryId is { } entry ? names[entry] : [c.ValueString])
@@ -286,7 +299,6 @@ public sealed partial class SourceEmptyMonths(
     {
         // ⚠ b25: тексти формул опублікованої версії незмінні — з кешу версій (мовний LIKE по формулах таблиць коштував 0,8 с
         // і 8,8 с CPU на панель проблем).
-        var composition = compositionCode.ToUpperInvariant();
         var docValue = SourceDocumentForms.Name.ToUpperInvariant();
         var versions = await (
                 from t in db.TableDefs.AsNoTracking()
@@ -297,8 +309,7 @@ public sealed partial class SourceEmptyMonths(
             .ToListAsync(ct).ConfigureAwait(false);
         var cached = mentions ?? new FormulaMentionCache();
         var tables = tableDefIds.ToHashSet();
-        var mentioned = (await cached.GetAsync(db, versions, composition, ct).ConfigureAwait(false)).Values
-            .Concat((await cached.GetAsync(db, versions, docValue, ct).ConfigureAwait(false)).Values)
+        var mentioned = (await cached.GetAsync(db, versions, docValue, ct).ConfigureAwait(false)).Values
             .SelectMany(v => v)
             .Where(f => f.ColumnDefId is not null && tables.Contains(f.TableDefId))
             .Select(f => f.ColumnDefId!.Value)
@@ -315,8 +326,7 @@ public sealed partial class SourceEmptyMonths(
 
         var direct = (await db.MethodologyVersions.AsNoTracking()
                 .Where(v => versionIds.Contains(v.Id) && v.ScriptText != null
-                            && (EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(composition)
-                                || EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(docValue)))
+                            && EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(docValue))
                 .Select(v => v.Id)
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();
@@ -354,8 +364,7 @@ public sealed partial class SourceEmptyMonths(
         bool ReadsDirectly(int versionId)
             => scripts.Contains(versionId)
                 ? direct.Contains(versionId)
-                : formulas[versionId].Any(f => f.Expression.Contains(compositionCode, StringComparison.OrdinalIgnoreCase)
-                                               || SourceDocumentForms.MayUse(f.Expression));
+                : formulas[versionId].Any(f => SourceDocumentForms.MayUse(f.Expression));
 
         return
         [
@@ -378,39 +387,111 @@ public sealed partial class SourceEmptyMonths(
                     .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(v => v.RegistryEntryId, string? (v) => v.ValueString);
 
-    /// <summary>Словник потоків; далі — самі префікси (текст уже є потоком) і текст скрипта C12_01: словник перемагає.</summary>
-    private async Task<List<KeyValuePair<string, string>>> PrefixesAsync(CancellationToken ct)
+    /// <summary>
+    /// ✎ no-hardcode PR5: відображення «текст → таблиця джерела» з AST читачів рядків — скриптів і формул версій методологій та
+    /// формул шаблону таблиць рядків (<see cref="SourceTableMappings"/>); довідник R — його записи: ключ → поле F.
+    /// </summary>
+    private async Task<Mapping> MappingAsync(List<int> versionIds, List<int> tableDefIds, CancellationToken ct)
     {
-        var values = await (
-                from d in db.RegistryDefs.AsNoTracking()
-                where d.Code == streamCode
-                join e in db.RegistryEntries.AsNoTracking() on d.Id equals e.RegistryDefId
-                where !e.IsDeleted && e.IsActive
-                join v in db.RegistryValues.AsNoTracking() on e.Id equals v.RegistryEntryId
-                where v.ValueString != null
-                join f in db.RegistryFieldDefs.AsNoTracking() on v.RegistryFieldDefId equals f.Id
-                where f.Code == "TEXT" || f.Code == "PREFIX"
-                select new { e.Id, f.Code, v.ValueString })
+        var docValue = SourceDocumentForms.Name.ToUpperInvariant();
+        var byVersion = new Dictionary<int, SourceTableMapping>();
+        var scripts = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => versionIds.Contains(v.Id) && v.Engine == MethodologyEngine.Script && v.ScriptText != null
+                        && EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(docValue))
+            .Select(v => new
+            {
+                v.Id,
+                v.ScriptText,
+                v.NumericMode,
+                v.Level,
+                Library = db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == MethodologyKind.Library),
+            })
             .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var v in scripts)
+        {
+            byVersion[v.Id] = SourceTableMappings.Of(Ecr.Scripting.ScriptCompiler.Compile(
+                    v.ScriptText!,
+                    new Ecr.Scripting.ScriptCompileOptions(v.NumericMode, v.Library, IsModuleLevel: v.Level == CalculationLevel.Module))
+                .Script?.SourceCalls ?? []);
+        }
 
-        return
-        [
-            .. values.GroupBy(v => v.Id).OrderBy(g => g.Key).SelectMany(g =>
-                from text in g.Where(v => v.Code == "TEXT")
-                from prefix in g.Where(v => v.Code == "PREFIX")
-                select KeyValuePair.Create(text.ValueString!, prefix.ValueString!)),
-            .. Hse400CompositionMapping.Streams.Select(s => KeyValuePair.Create(s, s)),
-            ScriptFuelGas,
-        ];
+        var formulas = await db.MethodologyFormulas.AsNoTracking()
+            .Where(f => versionIds.Contains(f.MethodologyVersionId) && f.Expression.Contains(SourceDocumentForms.Name)
+                        && db.MethodologyVersions.Any(v => v.Id == f.MethodologyVersionId && v.Engine != MethodologyEngine.Script))
+            .Select(f => new { f.MethodologyVersionId, f.Expression })
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var group in formulas.GroupBy(f => f.MethodologyVersionId))
+        {
+            byVersion[group.Key] = SourceTableMappings.Of(
+                group.Select(f => Parser.Parse(f.Expression, ExpressionDialect.Methodology).Expression?.Root));
+        }
+
+        var templateVersions = await (
+                from t in db.TableDefs.AsNoTracking()
+                where tableDefIds.Contains(t.Id)
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                select s.TemplateVersionId)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var tables = tableDefIds.ToHashSet();
+        var byTable = (await (mentions ?? new FormulaMentionCache()).GetAsync(db, templateVersions, docValue, ct).ConfigureAwait(false)).Values
+            .SelectMany(v => v)
+            .Where(f => tables.Contains(f.TableDefId))
+            .GroupBy(f => f.TableDefId)
+            .ToDictionary(g => g.Key, g => SourceTableMappings.Of(g.Select(f => Parser.Parse(f.Expression, f.Dialect).Expression?.Root)));
+
+        var all = byVersion.OrderBy(v => v.Key).Select(v => v.Value).Concat(byTable.OrderBy(t => t.Key).Select(t => t.Value)).ToList();
+        var registries = all.SelectMany(m => m.Registries)
+            .DistinctBy(r => (r.Registry.ToUpperInvariant(), r.Field.ToUpperInvariant()))
+            .ToList();
+        var codes = registries.Select(r => r.Registry).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var values = codes.Count == 0
+            ? []
+            : await (
+                    from d in db.RegistryDefs.AsNoTracking()
+                    where codes.Contains(d.Code)
+                    join e in db.RegistryEntries.AsNoTracking() on d.Id equals e.RegistryDefId
+                    where !e.IsDeleted && e.IsActive
+                    join v in db.RegistryValues.AsNoTracking() on e.Id equals v.RegistryEntryId
+                    where v.ValueString != null
+                    join f in db.RegistryFieldDefs.AsNoTracking() on v.RegistryFieldDefId equals f.Id
+                    select new { Registry = d.Code, EntryId = e.Id, Field = f.Code, f.IsKey, v.ValueString })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+        // Текст = значення єдиного ключового поля запису (REGFIND шукає за ключем); складений ключ — неоднозначно.
+        var registered = new List<KeyValuePair<string, string>>();
+        var unkeyed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var registry in registries)
+        {
+            var own = values.Where(v => string.Equals(v.Registry, registry.Registry, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (own.Where(v => v.IsKey).Select(v => v.Field).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            {
+                unkeyed.Add(registry.Registry);
+                continue;
+            }
+
+            registered.AddRange(
+                from entry in own.GroupBy(v => v.EntryId).OrderBy(g => g.Key)
+                from key in entry.Where(v => v.IsKey)
+                from table in entry.Where(v => string.Equals(v.Field, registry.Field, StringComparison.OrdinalIgnoreCase))
+                select KeyValuePair.Create(key.ValueString!, table.ValueString!));
+        }
+
+        bool Ambiguous(SourceTableMapping m) => m.Ambiguous || m.Registries.Any(r => unkeyed.Contains(r.Registry));
+        return new Mapping(
+            registered,
+            [.. all.SelectMany(m => m.Pairs)],
+            [.. byVersion.Where(v => Ambiguous(v.Value)).Select(v => v.Key)],
+            [.. byTable.Where(t => Ambiguous(t.Value)).Select(t => t.Key)]);
     }
 
     /// <summary>Документ-джерело кожного місяця — той, який обрав завантажувач (найбільший id за рік).</summary>
     private async Task<IReadOnlyList<SourceEmptyMonthRow>> WithSourceAsync(
-        List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows)> found, CancellationToken ct)
+        List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows, string Kind)> found, CancellationToken ct)
     {
         var chosen = new Dictionary<(int SourceTemplateId, int? ProjectId, int Year), long?>();
         var store = new DocumentSourceStore(db, graph);
-        foreach (var (month, _) in found)
+        foreach (var (month, _, _) in found)
         {
             var key = (month.Binding.Id, month.Binding.SourceProjectId, month.Year);
             if (!chosen.ContainsKey(key))
@@ -431,11 +512,11 @@ public sealed partial class SourceEmptyMonths(
         return
         [
             .. found
-                .Select(f => (f.Month, f.Rows, Source: chosen[(f.Month.Binding.Id, f.Month.Binding.SourceProjectId, f.Month.Year)]))
+                .Select(f => (f.Month, f.Rows, f.Kind, Source: chosen[(f.Month.Binding.Id, f.Month.Binding.SourceProjectId, f.Month.Year)]))
                 .Where(f => f.Source is { } id && facts.ContainsKey(id))
                 .Select(f => new SourceEmptyMonthRow(
                     f.Month.PeriodKey, f.Month.Month, (f.Month.Year * 100) + f.Month.Month, f.Source!.Value,
-                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows)),
+                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind)),
         ];
     }
 
@@ -445,8 +526,19 @@ public sealed partial class SourceEmptyMonths(
     private sealed record EmptyMonth(int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
 
     private sealed record ConsumerRow(
-        int PeriodKey, long TableInstanceId, int TableDefId, string TableCode, long? SheetCopyId, string RowKey,
+        int PeriodKey, long TableInstanceId, int TableDefId, string TableCode, long? SheetCopyId, string RowKey, IReadOnlyList<int> Readers,
         IReadOnlyList<string?> Texts, IReadOnlyList<(int? Month, decimal Value)> Entered);
+
+    /// <summary>Відображення з AST: записи довідників, пари умов, версії й таблиці з неоднозначною умовою.</summary>
+    private sealed record Mapping(
+        IReadOnlyList<KeyValuePair<string, string>> Registered,
+        IReadOnlyList<KeyValuePair<string, string>> Pairs,
+        HashSet<int> AmbiguousVersions,
+        HashSet<int> AmbiguousTables)
+    {
+        public bool IsAmbiguous(ConsumerRow row)
+            => AmbiguousTables.Contains(row.TableDefId) || row.Readers.Any(AmbiguousVersions.Contains);
+    }
 
     /// <summary>Завантажувач довідників, якого читання складу не кличе.</summary>
     private sealed class NoRegistries : IRegistrySnapshotLoader
