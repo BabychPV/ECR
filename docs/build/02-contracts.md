@@ -5153,6 +5153,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0422.calcSubjectSourceYearMismatch` | 422 | проєкт не відповідає рокові запису (рік не в датах проєкту й не дорівнює `doc.Project.[Year]`); деталі `projectCode`, `year`, `from`, `to` |
 | `err.ECR-CALC-0409.calcSubjectSourceYearProjectArchived` | 409 | проєкт в архіві або архівується — джерелом не стає; деталі `projectCode` |
 | `err.ECR-CALC-0409.calcSubjectSourceYearApproved` | 409 | рік має погоджені місяці розрахунку: запис не видаляється, проєкт не заміняється; деталі `code`, `year`, `count`, `periods` |
+| `err.ECR-CALC-0409.calcSubjectSourceYearConcurrent` | 409 | запис на цей рік щойно створив інший запит (програш гонки двох перших `PUT` на первинному ключі); повтор уже бачить запис; деталі `year` |
+| `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
 
 ---
 
@@ -7894,14 +7896,19 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   approvedMonths }` від старих років до нових (`calc.CalcSubjectSourceProject`); проєкт, невидимий викликачеві, —
   `projectId`/`projectCode` = `null`. Право — `Calculation.View`; `canManage` — чи має викликач обидва права зміни потоку.
   `GET …/source-projects/{year}/candidates` → `[{ projectId, projectCode, periodStart, periodEnd }]` — проєкти, які прийме
-  `PUT`: видимі, не в архіві, відповідають рокові. `PUT …/source-projects/{year}` — `{ projectId }` → той самий перелік:
-  додає запис або заміняє проєкт року; той самий проєкт — без змін і без журналу. `DELETE …/source-projects/{year}` → той
-  самий перелік; запису немає — без змін. Права трьох останніх — `Integration.Manage` + `Calculation.ManageSourceBinding`
+  `PUT`: видимі, не в архіві, відповідають рокові — усі такі (на рік їх може бути кілька). `PUT …/source-projects/{year}`
+  — `{ projectId, reason }` → той самий перелік: додає запис або заміняє проєкт року; той самий проєкт — без змін і без
+  журналу. `DELETE …/source-projects/{year}` — тіло `{ reason }` → той самий перелік; запису немає — без змін. `reason`
+  обов'язкова в обох (до 400 символів, обрізається з країв; без неї чи без тіла — `422 ECR-REQ-0422`
+  `calcSubjectSourceYearReasonRequired`) і перевіряється до читання стану: повтор без змін теж її вимагає, але нікуди не
+  записує. Права трьох останніх — `Integration.Manage` + `Calculation.ManageSourceBinding`
   (як `PUT …/stream`; нового права немає). Відмови: `422 ECR-CALC-0422` `calcSubjectSourceYearInvalid`,
   `calcSubjectSourceYearProjectUnknown`, `calcSubjectSourceYearMismatch`; `409 ECR-CALC-0409`
   `calcSubjectSourceYearProjectArchived`, `calcSubjectSourceYearApproved` (рік має погоджені місяці — ні видалити, ні
-  замінити проєкт). Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
-  `aud.StructureChange` (`CalcSubjectSourceProject` / `Set` чи `Remove`, `EntityId` — суб'єкт, старе й нове значення).
+  замінити проєкт; щойно місяці повернуто в роботу — можна), `calcSubjectSourceYearConcurrent` (запис на рік щойно
+  створив інший запит). Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
+  `aud.StructureChange` (`CalcSubjectSourceProject` / `Set` чи `Remove`, `EntityId` — суб'єкт, старе й нове значення,
+  `ChangeReason` — причина).
   Стосується і розрахунків без потоку. Правило «один потік — один об'єкт» (прив'язки `calc.CalcSubjectProject`) записів
   років не зачіпає.
 - `GET /settings/project-window` → `{ offsetDays, yearEndAutoReopen, minOffsetDays, maxOffsetDays }`.
