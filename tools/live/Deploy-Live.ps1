@@ -70,10 +70,10 @@ if ($Target -eq 'Live') {
 
 # ---------- environment (the elevated \ECR\LiveWindow task sees only these paths) ----------
 $GitDir = 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd'
-$DotnetRoot = @($env:ECR_DOTNET_ROOT, 'C:\Users\Babyc\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Microsoft\dotnet', "$env:LOCALAPPDATA\Microsoft\dotnet", 'C:\Program Files\dotnet') |
+$DotnetRoot = @(Get-DeployDotnetRootCandidates) |
     Where-Object { $_ -and (Test-Path (Join-Path $_ 'dotnet.exe')) } | Select-Object -First 1
 if ($DotnetRoot) { $env:DOTNET_ROOT = $DotnetRoot; $env:ECR_DOTNET_EXE = Join-Path $DotnetRoot 'dotnet.exe' }
-$env:PATH = "$DotnetRoot;$env:USERPROFILE\.dotnet\tools;C:\Users\Babyc\.dotnet\tools;$GitDir;" + $env:PATH
+$env:PATH = "$DotnetRoot;$env:USERPROFILE\.dotnet\tools;$GitDir;" + $env:PATH
 $Shell = 'powershell.exe'   # child scripts run in Windows PowerShell exactly like the b6x toolkits (setup-dev-db.ps1, Start-LiveDetached.ps1)
 
 # ---------- target ----------
@@ -448,21 +448,25 @@ function Step-Verify {
     function Anon([string]$u) { $t = Get-Date; $c = try { (Invoke-WebRequest "$($W.Base)$u" -UseBasicParsing -TimeoutSec 60).StatusCode } catch { [int]$_.Exception.Response.StatusCode }; [pscustomobject]@{ Status = $c; Ms = [int]((Get-Date) - $t).TotalMilliseconds } }
     function Api([string]$m, [string]$u) { $t = Get-Date; $r = Invoke-Ecr $m $u; [pscustomobject]@{ Status = $r.Status; Ms = [int]((Get-Date) - $t).TotalMilliseconds; Json = $r.Json; Code = (Get-EcrErrorCode $r) } }
     function Chk([string]$act, $r, [int]$exp) { $ok = $r.Status -eq $exp; Note "$act | $($r.Status) $($r.Code) | $($r.Ms)ms | exp $exp | $(if ($ok) { 'OK' } else { 'WRONG' })"; if (-not $ok) { $fails.Add("$act -> $($r.Status)") } }
-    $keys = '/api/v1/documents?limit=200', '/api/v1/documents/years', '/api/v1/documents/96', '/api/v1/documents/98', '/api/v1/documents/93', '/api/v1/documents/96/header',
-    '/api/v1/documents/96/tables?periodKey=202611', '/api/v1/documents/98/tables?periodKey=202611', '/api/v1/documents/summary?periodKey=202611', '/api/v1/projects', '/api/v1/methodologies', '/api/v1/data-sources', '/api/v1/calc-subjects', '/api/v1/sources',
-    '/api/v1/report-datasets', '/api/v1/report-datasets/calc-subjects', '/api/v1/report-datasets/coverage', '/api/v1/projects/1/periods', '/api/v1/projects/1/templates', '/api/v1/projects/period-policies', '/api/v1/projects/1/document-reopens', '/api/v1/settings/project-window'
     foreach ($h in '/health/live', '/health/ready') { Chk "GET $h" (Anon $h) 200 }
     if ($W.WebPort -gt 0) { $wc = try { (Invoke-WebRequest "http://localhost:$($W.WebPort)/" -UseBasicParsing -TimeoutSec 30).StatusCode } catch { 0 }; Note "web :$($W.WebPort) -> $wc"; if ($wc -ne 200) { $fails.Add("web $wc") } } else { Note 'web: copy serves no web' }
-    foreach ($u in $keys) { Chk "anon GET $u" (Anon $u) 401 }
     Set-EcrStandConfirmation -Stand "localhost:$($W.Port)/$($W.Db)" -Url $W.Base -Database $W.Db
     $line = Get-Content (CredPath) | Where-Object { $_ -like "f13-$h9-sa`t*" } | Select-Object -Last 1; if (-not $line) { throw "no credential f13-$h9-sa (step Account)" }
     $ss = New-Object Security.SecureString; foreach ($ch in ($line -split "`t", 2)[1].ToCharArray()) { $ss.AppendChar($ch) }
     $null = Connect-Ecr -BaseUrl $W.Base -User "f13-$h9-sa" -Password $ss; $ss = $null; $line = $null
+    # documents / periods / sheets come from the API of this stand (active projects), not from literals
+    $plan = Get-DeployVerifyPlan { param($p) (Invoke-Ecr GET $p).Json }
+    $keys = Get-DeployVerifyKeys $plan
+    Note "plan: projects $(@($plan.Projects | ForEach-Object { $_.Id }) -join ',') documents $(@($plan.Documents).Count) period $($plan.PeriodKey) year-period $($plan.YearPeriodKey) sheets $(@($plan.SheetDefIds).Count)"
+    foreach ($u in $keys) { Chk "anon GET $u" (Anon $u) 401 }
     foreach ($u in $keys) { Chk "GET $u" (Api GET $u) 200 }
     $cs = Api GET '/api/v1/calc-subjects'; $ids = @($cs.Json | ForEach-Object { if ($_.items) { $_.items } else { $_ } } | ForEach-Object { $_.id } | Where-Object { $_ })
     foreach ($id in $ids) { $noStream = $false; foreach ($s in 'stream', 'pipeline', 'periods', 'sync-state') { $r = Api GET "/api/v1/calc-subjects/$id/$s"; if ($s -eq 'stream' -and $r.Status -eq 404) { $noStream = $true }; $ok = $r.Status -eq 200 -or ($r.Status -eq 404 -and $noStream -and $s -ne 'periods'); Note "GET calc-subjects/$id/$s | $($r.Status) | $($r.Ms)ms | $(if ($ok) { 'OK' } else { 'WRONG' })"; if (-not $ok) { $fails.Add("calc-subjects/$id/$s -> $($r.Status)") } } }
-    $ms = @(foreach ($i in 0..5) { $r = Api GET '/api/v1/documents/96/calculation-issues?periodKey=202601&year=true'; if ($r.Status -ne 200) { $fails.Add("issues year doc96 -> $($r.Status)") }; $r.Ms }); Note "issues year doc96 202601: cold $($ms[0]) ms; warm $($ms[1..5] -join ',') ms"
-    $t = Get-Date; $st = @(foreach ($s in 350..369) { $r = Api GET "/api/v1/documents/96/submission-target?sheetDefId=$s&periodKey=202601"; if ($r.Status -ne 200) { $fails.Add("submission-target sheet $s -> $($r.Status)") }; $r.Ms }); Note "submission-target doc96 x20: total $([int]((Get-Date)-$t).TotalMilliseconds) ms"
+    if ($plan.IssuesDocumentId) {
+        $dd = $plan.IssuesDocumentId
+        $ms = @(foreach ($i in 0..5) { $r = Api GET "/api/v1/documents/$dd/calculation-issues?periodKey=$($plan.YearPeriodKey)&year=true"; if ($r.Status -ne 200) { $fails.Add("issues year doc$dd -> $($r.Status)") }; $r.Ms }); Note "issues year doc$dd $($plan.YearPeriodKey): cold $($ms[0]) ms; warm $($ms[1..5] -join ',') ms"
+        $t = Get-Date; $st = @(foreach ($s in $plan.SheetDefIds) { $r = Api GET "/api/v1/documents/$dd/submission-target?sheetDefId=$s&periodKey=$($plan.YearPeriodKey)"; if ($r.Status -ne 200) { $fails.Add("submission-target sheet $s -> $($r.Status)") }; $r.Ms }); Note "submission-target doc$dd x$(@($plan.SheetDefIds).Count): total $([int]((Get-Date)-$t).TotalMilliseconds) ms"
+    } else { Note 'plan: no document in the active projects - issues/submission-target not probed' }
     $errs = Get-ErrLines $W.ApiLogDir $since; $errs | Select-Object -First 5 | ForEach-Object { Log "   ERR: $($_.Substring(0, [Math]::Min(300, $_.Length)))" }; Note "[ERR] in logs since $($since.ToString('HH:mm:ss')): $($errs.Count)"; if ($errs.Count) { $fails.Add("[ERR] $($errs.Count)") }
     Note "verify wrong=$($fails.Count) at $([int]((Get-Date) - $script:t0).TotalSeconds) s from the start"
     if ($fails.Count) { throw "verify wrong=$($fails.Count): $($fails -join ' ; ')" }
