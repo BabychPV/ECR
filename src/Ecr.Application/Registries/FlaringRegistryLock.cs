@@ -48,13 +48,25 @@ public sealed record FlaringRegistryEdit(ValidityWindow? OldWindow, ValidityWind
 /// </remarks>
 public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser)
 {
-    /// <summary>Коди довідників під запобіжником.</summary>
+    /// <summary>Роль довідника місць факела AF (✎ no-hardcode-templates PR8: довідник — за роллю, код — дані).</summary>
+    public const string LocationRole = "flare.location";
+
+    /// <summary>Роль довідника розподілу LP-аналізаторів.</summary>
+    public const string SplitRole = "flare.lpSourSplit";
+
+    /// <summary>Роль довідника закріплення стовпців ТОх.</summary>
+    public const string PinRole = "flare.toxGasStream";
+
+    /// <summary>Ролі довідників під запобіжником.</summary>
+    public static IReadOnlyList<string> Roles { get; } = [SplitRole, PinRole, LocationRole];
+
+    /// <summary>⚠ Лише для <c>RegistryDeletionHandler</c> (PR6 переводить його на дані); запобіжник — за <see cref="Roles"/>.</summary>
     public static IReadOnlyList<string> RegistryCodes { get; } = ["LP_SOUR_SPLIT", "TOX_GAS_STREAM", "FLARE_LOCATION"];
 
-    /// <summary>Чи довідник під запобіжником факелів.</summary>
-    /// <param name="registryCode">Код довідника.</param>
-    public static bool Applies(string registryCode)
-        => RegistryCodes.Any(c => string.Equals(c, registryCode, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Чи довідник під запобіжником факелів — за системною роллю (дані), а не за кодом.</summary>
+    /// <param name="definition">Довідник.</param>
+    public static bool Applies(RegistryDef definition)
+        => definition?.SystemRole is { } role && Roles.Contains(role, StringComparer.Ordinal);
 
     /// <summary>Перевіряє право й замкнені періоди для змін записів.</summary>
     /// <param name="definition">Довідник.</param>
@@ -67,7 +79,7 @@ public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecis
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(edits);
 
-        if (!Applies(definition.Code))
+        if (!Applies(definition))
         {
             return;
         }

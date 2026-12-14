@@ -213,6 +213,7 @@ public sealed partial class ProvisionAirLimitsHandler(
             EcrCode.Create(settings.AreaRegistryCode),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "Air permit areas", ["ru"] = "Районы разрешений на выбросы", ["kz"] = "Шығарынды рұқсаттарының аудандары" }),
             isTemporal: false);
+        def.AssignSystemRole(AirLimitsSchema.AreaRole); // ✎ no-hardcode-templates PR8: далі його знаходять за роллю
         registries.AddDefinition(def);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
 

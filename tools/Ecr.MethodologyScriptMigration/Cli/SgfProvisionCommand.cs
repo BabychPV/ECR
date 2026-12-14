@@ -32,11 +32,17 @@ public static class SgfProvisionCommand
         [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.CaseRole}"] = "STREAM_CASE",
         [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.CompositionRole}"] = "GAS_COMPOSITION",
         [$"{SystemRegistryCodes.Section}:{FlertCompositionSchema.ComponentRole}"] = "COMPONENT",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.LocationRole}"] = "FLARE_LOCATION",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.SplitRole}"] = "LP_SOUR_SPLIT",
+        [$"{SystemRegistryCodes.Section}:{Ecr.Application.Registries.FlaringRegistryLock.PinRole}"] = "TOX_GAS_STREAM",
     };
 
+    /// <summary>Налаштування інструмента з кодами системних довідників для створення.</summary>
+    public static IConfiguration SystemRegistriesConfiguration { get; } =
+        new ConfigurationBuilder().AddInMemoryCollection(SystemRegistries).Build();
+
     /// <summary>Робочі довідники складу (за роллю).</summary>
-    public static FlertRegistryCodes ProductionGasCodes { get; } =
-        FlertRegistryCodes.FromConfiguration(new ConfigurationBuilder().AddInMemoryCollection(SystemRegistries).Build());
+    public static FlertRegistryCodes ProductionGasCodes { get; } = FlertRegistryCodes.FromConfiguration(SystemRegistriesConfiguration);
 
     /// <summary>Рядок використання.</summary>
     public const string Usage =
@@ -155,7 +161,7 @@ public static class SgfProvisionCommand
                 async tx =>
                 {
                     report = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas), stream, @case, tx).ConfigureAwait(false);
+                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas, SystemRegistriesConfiguration), stream, @case, tx).ConfigureAwait(false);
                     if (!apply)
                     {
                         throw new DryRunRollback();

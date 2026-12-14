@@ -433,6 +433,14 @@ public sealed class FlaringRegistryLockTests
     {
         var definition = new RegistryDef(EcrCode.Create(code), Text(code), isTemporal: temporal);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(definition, id);
+        // ✎ no-hardcode-templates PR8: запобіжник визначає довідник за роллю (дані NH01), не за кодом.
+        definition.AssignSystemRole(code switch
+        {
+            "LP_SOUR_SPLIT" => FlaringRegistryLock.SplitRole,
+            "FLARE_LOCATION" => FlaringRegistryLock.LocationRole,
+            "TOX_GAS_STREAM" => FlaringRegistryLock.PinRole,
+            _ => null,
+        });
         return definition;
     }
 
