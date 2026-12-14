@@ -179,6 +179,14 @@ public sealed class InstallerSecurityTests
         }
 
         Assert.Equal(ServiceAccountGrants.DefaultLegacyDatabase, (string?)package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == "LEGACY_DB").Attribute("Value"));
+
+        // Огляд #1200: члени ролей — усі облікові записи служб MSI (EcrApi, EcrWorker, їх віртуальні записи), а не лише
+        // SERVICE_ACCOUNT; скрипт — лише той, що лежить поруч (без перевизначення шляху).
+        var runner = File.ReadAllText(Path.Combine(InstallerDirectory(), "DbRoles", "Invoke-EcrDbRoles.ps1"));
+        Assert.Contains("Win32_Service", runner, StringComparison.Ordinal);
+        Assert.Contains("@('EcrApi', 'EcrWorker')", runner, StringComparison.Ordinal);
+        Assert.Contains("\"NT SERVICE\\$name\"", runner, StringComparison.Ordinal);
+        Assert.DoesNotContain("$ScriptPath", runner, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -190,7 +198,9 @@ public sealed class InstallerSecurityTests
         Assert.Equal(Ecr.Setup.ServiceAccountMode.Gmsa, new Ecr.Setup.WizardState().ServiceAccountMode);
     }
 
-    private static XDocument Load(string fileName)
+    private static XDocument Load(string fileName) => XDocument.Load(Path.Combine(InstallerDirectory(), fileName));
+
+    private static string InstallerDirectory()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "installer")))
@@ -199,6 +209,6 @@ public sealed class InstallerSecurityTests
         }
 
         Assert.NotNull(directory);
-        return XDocument.Load(Path.Combine(directory.FullName, "installer", "Ecr.Installer", fileName));
+        return Path.Combine(directory.FullName, "installer", "Ecr.Installer");
     }
 }

@@ -8,6 +8,12 @@
     batch: values travel as SQL parameters, never spliced into the T-SQL text. Exit code 0 = roles in place
     (the script prints "changes = N"; a repeated run prints 0); 1 = failure with the reason (missing right,
     missing schema object, no connection). Nothing secret is printed: Windows auth has no password.
+    Members (review of #1200): every account our MSI runs services under - SERVICE_ACCOUNT plus the start
+    accounts of the installed services EcrApi and EcrWorker as the SCM reports them (read after InstallServices),
+    and, for a local SQL Server, the virtual accounts NT SERVICE\EcrApi / NT SERVICE\EcrWorker of the services
+    that exist (live 14.12: EcrWorker runs as NT SERVICE\EcrWorker). LocalSystem / NetworkService / NT SERVICE\*
+    reach a REMOTE SQL Server as the computer account DOMAIN\HOST$, which is used instead. The script runs once
+    per account (each run idempotent).
     ASCII only: Windows PowerShell 5.1 and the MSI log.
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Invoke-EcrDbRoles.ps1 -Server "=sql01" -Database "=EcrWeb" `
@@ -21,8 +27,7 @@ param(
     [Parameter(Mandatory)] [string] $Database,
     [string] $ServiceAccount,
     [string] $LegacyDatabase,
-    [string] $TrustServerCertificate,
-    [string] $ScriptPath
+    [string] $TrustServerCertificate
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -31,13 +36,75 @@ function Get-Value([string] $raw) { if ($raw.StartsWith('=')) { $raw.Substring(1
 $Server = Get-Value $Server; $Database = Get-Value $Database; $ServiceAccount = Get-Value $ServiceAccount
 $LegacyDatabase = Get-Value $LegacyDatabase; $TrustServerCertificate = Get-Value $TrustServerCertificate
 if (-not $Server -or -not $Database) { Say 'ECR-DB-ROLES: FAILED - DB_SERVER and DB_NAME are required.'; exit 1 }
-# Windows PowerShell 5.1: $PSScriptRoot in a param() default is empty under -File.
-if (-not $ScriptPath) { $ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'ecr-db-roles.sql' }
+foreach ($v in @($Server, $Database, $ServiceAccount, $LegacyDatabase)) {
+    if ($v -match '["\r\n]') { Say 'ECR-DB-ROLES: FAILED - a double quote or line break in DB_SERVER, DB_NAME, SERVICE_ACCOUNT or LEGACY_DB.'; exit 1 }
+}
+# Windows PowerShell 5.1: $PSScriptRoot is empty in param() defaults under -File. The script is always the one
+# shipped next to this file (no override: the MSI action must run exactly the generated script).
+$scriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'ecr-db-roles.sql'
 
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $trust = $TrustServerCertificate -in @('1', 'true', 'True', 'yes')
-Say ("ECR-DB-ROLES: server '{0}', database '{1}', service account '{2}', legacy database '{3}', as '{4}'." -f `
-    $Server, $Database, $(if ($ServiceAccount) { $ServiceAccount } else { '(none)' }), $(if ($LegacyDatabase) { $LegacyDatabase } else { '(none)' }), $me)
+
+function Test-LocalServer([string] $server) {
+    $h = ($server -replace '^(tcp|np|lpc|admin):', '').Split(',')[0].Trim()
+    $h = $(if ($h.StartsWith('\\')) { $h.Substring(2).Split('\')[0] } else { $h.Split('\')[0] })
+    if ($h -match '^\(localdb\)$' -or $h -in @('.', '(local)', 'localhost', '127.0.0.1', '::1')) { return $true }
+    return ($h -ieq $env:COMPUTERNAME) -or $h.StartsWith($env:COMPUTERNAME + '.', [StringComparison]::OrdinalIgnoreCase)
+}
+function Get-ComputerAccount {
+    try {
+        $sid = (New-Object System.Security.Principal.NTAccount("$env:COMPUTERNAME`$")).Translate([System.Security.Principal.SecurityIdentifier])
+        $name = $sid.Translate([System.Security.Principal.NTAccount]).Value
+        if ($name -match '^([^\\]+)\\' -and $Matches[1] -ine $env:COMPUTERNAME) { return $name }
+    } catch { }
+    return $null
+}
+$local = Test-LocalServer $Server
+$machine = $null
+function Resolve-Login([string] $account, [string] $source) {
+    $a = $account.Trim()
+    if (-not $a) { return $null }
+    if ($a.StartsWith('.\')) { $a = $env:COMPUTERNAME + $a.Substring(1) }
+    $machineIdentity = $null
+    switch -Regex ($a) {
+        '^(LocalSystem|NT AUTHORITY\\SYSTEM)$' { $machineIdentity = 'NT AUTHORITY\SYSTEM' }
+        '^NT AUTHORITY\\(NetworkService|NETWORK SERVICE)$' { $machineIdentity = 'NT AUTHORITY\NETWORK SERVICE' }
+        '^NT AUTHORITY\\(LocalService|LOCAL SERVICE)$' {
+            if ($local) { return 'NT AUTHORITY\LOCAL SERVICE' }
+            Say "ECR-DB-ROLES: $source runs as LocalService, which has no network identity - not added for remote SQL Server."
+            return $null
+        }
+        '^NT SERVICE\\' { $machineIdentity = $a }
+    }
+    if (-not $machineIdentity) { return $a }
+    if ($local) { return $machineIdentity }
+    if (-not $script:machine) { $script:machine = Get-ComputerAccount }
+    if (-not $script:machine) {
+        Say "ECR-DB-ROLES: $source runs as $a; this computer is not in a domain, so a remote SQL Server cannot authenticate it - not added."
+        return $null
+    }
+    return $script:machine
+}
+
+$accounts = New-Object System.Collections.Generic.List[string]
+function Add-Account([string] $login, [string] $source) {
+    if (-not $login) { return }
+    foreach ($x in $accounts) { if ($x -ieq $login) { return } }
+    $accounts.Add($login)
+    Say "ECR-DB-ROLES: member $login (from $source)."
+}
+if ($ServiceAccount) { Add-Account (Resolve-Login $ServiceAccount 'SERVICE_ACCOUNT') 'SERVICE_ACCOUNT' }
+foreach ($name in @('EcrApi', 'EcrWorker')) {
+    $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'" -ErrorAction SilentlyContinue
+    if (-not $svc) { continue }
+    Add-Account (Resolve-Login ([string]$svc.StartName) "service $name") "service $name"
+    if ($local) { Add-Account "NT SERVICE\$name" "service $name (virtual account)" }
+}
+if ($accounts.Count -eq 0) { $accounts.Add('') }
+
+Say ("ECR-DB-ROLES: server '{0}' ({1}), database '{2}', legacy database '{3}', as '{4}'." -f `
+    $Server, $(if ($local) { 'local' } else { 'remote' }), $Database, $(if ($LegacyDatabase) { $LegacyDatabase } else { '(none)' }), $me)
 
 $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
 $builder['Data Source'] = $Server
@@ -58,19 +125,24 @@ try {
             '(and ALTER ANY LOGIN if the service login does not exist yet). For a self-signed SQL certificate pass DB_TRUST_SERVER_CERTIFICATE=1.')
         exit 1
     }
-    $command = $connection.CreateCommand()
-    $command.CommandTimeout = 300
-    $command.CommandText = [System.IO.File]::ReadAllText($ScriptPath, [System.Text.Encoding]::UTF8)
-    $p = $command.Parameters.Add('@ServiceAccount', [System.Data.SqlDbType]::NVarChar, 256)
-    $p.Value = $(if ($ServiceAccount) { $ServiceAccount } else { [DBNull]::Value })
-    $p = $command.Parameters.Add('@LegacyDatabase', [System.Data.SqlDbType]::NVarChar, 128)
-    $p.Value = $(if ($LegacyDatabase) { $LegacyDatabase } else { [DBNull]::Value })
-    try { $changes = $command.ExecuteScalar() }
-    catch {
-        Say ('ECR-DB-ROLES: FAILED - ' + $_.Exception.GetBaseException().Message)
-        exit 1
+    $sql = [System.IO.File]::ReadAllText($scriptPath, [System.Text.Encoding]::UTF8)
+    $total = 0
+    foreach ($account in $accounts) {
+        $command = $connection.CreateCommand()
+        $command.CommandTimeout = 300
+        $command.CommandText = $sql
+        # 256, not sysname: a longer value must reach the script, which rejects it (THROW 50006) instead of truncating.
+        $p = $command.Parameters.Add('@ServiceAccount', [System.Data.SqlDbType]::NVarChar, 256)
+        $p.Value = $(if ($account) { $account } else { [DBNull]::Value })
+        $p = $command.Parameters.Add('@LegacyDatabase', [System.Data.SqlDbType]::NVarChar, 256)
+        $p.Value = $(if ($LegacyDatabase) { $LegacyDatabase } else { [DBNull]::Value })
+        try { $total += [int]$command.ExecuteScalar() }
+        catch {
+            Say ('ECR-DB-ROLES: FAILED - ' + $_.Exception.GetBaseException().Message)
+            exit 1
+        }
     }
-    Say "ECR-DB-ROLES: OK, changes = $changes."
+    Say "ECR-DB-ROLES: OK, changes = $total."
     exit 0
 }
 finally {

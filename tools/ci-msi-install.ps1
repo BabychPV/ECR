@@ -422,6 +422,14 @@ try {
         if ([int](Invoke-CiSql 'EcrCiLegacy' ($roleCount -f 'ecr_legacy_reader')) -ne 4) { throw 'ecr_legacy_reader: прав не 4' }
         if ([int](Invoke-CiSql 'EcrCiRoles' ($memberCount -f 'ecr_service')) -ne 1) { throw "$account не член ecr_service" }
         if ([int](Invoke-CiSql 'EcrCiLegacy' ($memberCount -f 'ecr_legacy_reader')) -ne 1) { throw "$account не член ecr_legacy_reader" }
+        # Огляд #1200: членами стають і віртуальні облікові записи встановлених служб (локальний SQL) — живий випадок
+        # NT SERVICE\EcrWorker, що читає таблиці старої бази.
+        # (D6 ставить WORKER_ENABLED=0, тож тут — EcrApi; той самий шлях коду дає NT SERVICE\EcrWorker, коли служба є.)
+        foreach ($virtual in @('EcrApi', 'EcrWorker' | Where-Object { Get-Service $_ -ErrorAction SilentlyContinue } | ForEach-Object { "NT SERVICE\$_" })) {
+            $q = "SELECT COUNT(*) FROM sys.database_role_members m JOIN sys.database_principals u ON u.principal_id = m.member_principal_id WHERE m.role_principal_id = DATABASE_PRINCIPAL_ID(N'{0}') AND u.sid = SUSER_SID(N'$virtual');"
+            if ([int](Invoke-CiSql 'EcrCiLegacy' ($q -f 'ecr_legacy_reader')) -ne 1) { throw "$virtual не член ecr_legacy_reader" }
+            if ([int](Invoke-CiSql 'EcrCiRoles' ($q -f 'ecr_service')) -ne 1) { throw "$virtual не член ecr_service" }
+        }
     }
 
     Test-Case 'D6b. Повторна установка (оновлення тієї ж версії) — 0 змін' {

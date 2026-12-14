@@ -443,12 +443,12 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)] [string] $SqlInstance,
+    [Parameter(Mandatory)] [ValidatePattern('^[^"\r\n]+$')] [string] $SqlInstance,
     [string] $SqlLogin,
     [System.Security.SecureString] $SqlPassword,
     [switch] $TrustServerCertificate,
-    [Parameter(Mandatory)] [string] $Database,
-    [string] $ServiceAccount,
+    [Parameter(Mandatory)] [ValidatePattern('^[^"\r\n]+$')] [string] $Database,
+    [ValidatePattern('^[^"\r\n]+$')] [string] $ServiceAccount,
     [System.Security.SecureString] $ServicePassword,
     [System.Security.SecureString] $ConnectionString,
     [System.Security.SecureString] $BootstrapPassword,
@@ -485,8 +485,7 @@ param(
     # НЕ акаунт служби EcrApi/EcrWorker.
     [string] $ViewerAccount,
     # D-602: база старої системи для ролі ecr_legacy_reader (MSI LEGACY_DB); лапки заборонені — йде в командний рядок msiexec.
-    [ValidatePattern('^[^"
-]{1,128}$')] [string] $LegacyDatabase
+    [ValidatePattern('^[^"\r\n]{1,128}$')] [string] $LegacyDatabase
 )
 
 $ErrorActionPreference = 'Stop'
