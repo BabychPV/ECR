@@ -658,11 +658,23 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
             await _sql.InitializeAsync();
             await using var connection = new SqlConnection(_sql.ConnectionString);
             await connection.OpenAsync();
-            foreach (var (user, except) in new[]
-                     {
-                         (ServiceUser, (string?)null), (NoCellChangeUser, "aud.CellChangeTvp"),
-                         (NoStableViewsUser, "rpt.usp_GenerateStableViews"),
-                     })
+            // D-602: користувач служби отримує права так, як їх видає MSI, — членством у ролі ecr_service зі скрипту ролей
+            // (installer/Ecr.Installer/DbRoles/ecr-db-roles.sql), тож ці тести доводять достатність саме ролі.
+            await using (var roles = connection.CreateCommand())
+            {
+                roles.CommandText = ServiceAccountGrants.MsiRolesScript();
+                roles.Parameters.Add("@ServiceAccount", System.Data.SqlDbType.NVarChar, 256).Value = DBNull.Value;
+                roles.Parameters.Add("@LegacyDatabase", System.Data.SqlDbType.NVarChar, 128).Value = DBNull.Value;
+                await roles.ExecuteScalarAsync();
+            }
+
+            await using (var member = connection.CreateCommand())
+            {
+                member.CommandText = $"CREATE USER [{ServiceUser}] WITHOUT LOGIN; ALTER ROLE [{ServiceAccountGrants.ServiceRole}] ADD MEMBER [{ServiceUser}];";
+                await member.ExecuteNonQueryAsync();
+            }
+
+            foreach (var (user, except) in new[] { (NoCellChangeUser, "aud.CellChangeTvp"), (NoStableViewsUser, "rpt.usp_GenerateStableViews") })
             {
                 await using var command = connection.CreateCommand();
                 command.CommandText = $"CREATE USER [{user}] WITHOUT LOGIN;" + Environment.NewLine + ServiceAccountGrants.Script(user, except);

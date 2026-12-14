@@ -1,5 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/JobFailureText.cs
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -49,6 +51,50 @@ internal static class JobFailureText
         // код каталогу + кореляція, а повний виняток лишається журналу сервера.
         // Сама логіка — у `SafeErrorText` (спільна для задач, збору й сповіщень).
         return SafeErrorText.For(error, correlationId, "the job");
+    }
+
+    /// <summary>
+    /// ✎ fx-live-1214-texts AC-2: текст провалу для ЗБЕРЕЖЕНОГО <c>itg.JobProgress.Error</c>. Власний виняток із <c>messageKey</c>
+    /// пишеться конвертом ключа каталогу (<c>{"k":…,"p":{…}}</c>) — мовою читача він стає при читанні статусу
+    /// (<c>GetJobStatusHandler</c>); раніше там лежало готове українське речення на будь-якому інтерфейсі. Решта — як <see cref="For"/>.
+    /// </summary>
+    /// <param name="error">Виняток задачі.</param>
+    /// <param name="correlationId">Кореляція.</param>
+    public static string ForStored(Exception error, string correlationId)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+
+        var details = error switch
+        {
+            EcrException ecr => ecr.Details,
+            Ecr.Domain.Abstractions.DomainException domain => domain.Details,
+            _ => null,
+        };
+        // ✎ fx-live-b72-meds AC-2: синк потоку (тайм-аут місяця, межа читання) уже несе конверт ключа каталогу в `stateMessage` — той
+        // самий, що йде в стан потоку; у `/jobs` він теж мовою читача й з датою, з якої продовжить повтор, а не англійським
+        // реченням розробника.
+        if (details is not null
+            && details.TryGetValue(CalcSubjectSyncHandler.StateMessageDetail, out var state)
+            && state is string stateEnvelope
+            && JobProgressMessageCodec.TryDecode(stateEnvelope, out _))
+        {
+            return stateEnvelope;
+        }
+
+        if (details is not null
+            && details.TryGetValue("messageKey", out var key)
+            && key is string messageKey
+            && !string.IsNullOrWhiteSpace(messageKey))
+        {
+            var parameters = details
+                .Where(d => d.Key != "messageKey" && d.Value is string)
+                .ToDictionary(d => d.Key, d => (string)d.Value!, StringComparer.Ordinal);
+
+            return JobProgressMessageCodec.Encode(
+                new JobProgressMessageEnvelope(messageKey, parameters.Count == 0 ? null : parameters));
+        }
+
+        return For(error, correlationId);
     }
 
     /// <summary>Порушення обмеження бази — повтор нічого не змінить.</summary>

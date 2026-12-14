@@ -151,7 +151,11 @@ public sealed partial class CalcSubjectSyncHandler(
                 LogSyncFailed(logger, subjectId, correlationId, SafeLogException.Of(ex, null));
             }
 
-            var text = SafeErrorText.For(ex, correlationId, "the stream sync");
+            // ✎ integ-pi-sync-b71 (AC-2): власний виняток із конвертом ключа каталогу — у стан конверт (текст мовою читача дає стан
+            // потоку), а не український текст винятку.
+            var text = ex is EcrException { Details: { } details } && details.TryGetValue(StateMessageDetail, out var encoded) && encoded is string envelope
+                ? envelope
+                : SafeErrorText.For(ex, correlationId, "the stream sync");
             var message = text.Length <= CalcSubjectSyncState.MaxMessageLength ? text : text[..CalcSubjectSyncState.MaxMessageLength];
             await store.RecordSyncFailureAsync(subjectId, message, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
@@ -340,6 +344,7 @@ public sealed partial class CalcSubjectSyncHandler(
         int read = 0, upserted = 0, deleted = 0, dropped = 0, withoutId = 0, unchanged = 0, conflictCount = 0, reads = 0, duplicates = 0;
         CalcSubjectSyncCommit? commit = null;
         var saved = new SavedProgress(progress is not null, progress?.DoneUntilUtc);
+        var sizes = new SplitMemory();
 
         for (var index = 0; index == 0 || index < chunks.Count; index++)
         {
@@ -349,12 +354,18 @@ public sealed partial class CalcSubjectSyncHandler(
             var newOnly = false;
             if (chunk is not null)
             {
+                // ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку — перед кожним місяцем (і перед кожним читанням частин).
+                if (sizes.OverBudget(settings.ReadBudget))
+                {
+                    throw BudgetExceeded(subject, chunk, saved);
+                }
+
                 ExternalTable result;
                 if (splittable)
                 {
                     await PauseAsync(reads++, ct).ConfigureAwait(false);
                     var part = await ReadChunkAsync(
-                            table, subject, queryKey, idQuery ?? fullQuery, idQuery is null ? branches : null, chunk, NoWatermark, saved, ct)
+                            table, subject, queryKey, idQuery ?? fullQuery, idQuery is null ? branches : null, chunk, NoWatermark, saved, sizes, ct)
                         .ConfigureAwait(false);
                     var chunkIds = EventIds(part, stream.EventIdColumn, subject.Code);
 
@@ -389,7 +400,7 @@ public sealed partial class CalcSubjectSyncHandler(
                     {
                         await PauseAsync(reads++, ct).ConfigureAwait(false);
                         result = await ReadChunkAsync(
-                                table, subject, queryKey, newOnly ? fullQuery : deltaQuery, null, chunk, newOnly ? NoWatermark : deltaMark, saved, ct)
+                                table, subject, queryKey, newOnly ? fullQuery : deltaQuery, null, chunk, newOnly ? NoWatermark : deltaMark, saved, sizes, ct)
                             .ConfigureAwait(false);
                     }
                 }
@@ -591,17 +602,46 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>Що вже збережено синком: чи записано бодай щось і з якої межі продовжить повтор (<c>null</c> — спочатку).</summary>
     private readonly record struct SavedProgress(bool Written, DateTime? ResumeFromUtc);
 
-    /// <summary>Найбільше тайм-аутів на один місяць (місяць, половина, чверть) — далі синк невдалий.</summary>
-    private const int MaxChunkTimeouts = 3;
+    /// <summary>
+    /// Найбільше тайм-аутів на місяць ОДНІЄЇ гілки запиту — далі синк невдалий. ✎ integ-pi-sync-b71: було 3 на місяць для всіх
+    /// гілок разом (місяць, половина, чверть); 6 = шлях від місяця до шматка не довшого за добу (31 → 15,5 → 7,75 → 3,9 → 1,9 →
+    /// 0,97 доби), решту шматків того самого розміру <see cref="SplitMemory"/> ділить заздалегідь, без нового тайм-ауту.
+    /// </summary>
+    private const int MaxChunkTimeouts = 6;
 
-    /// <summary>Глибина поділу місяця, що не встиг: половини, далі чверті (≈ тиждень).</summary>
-    private const int MaxSplitDepth = 2;
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (live b71: важкий травень потоку подій не встиг і чвертю; доба вʼюхи — 15–37 с): шматок не довший за добу
+    /// далі не ділиться — його тайм-аут означає невдачу синку.
+    /// </summary>
+    private static readonly TimeSpan MinSplitLength = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71: розмір шматка, що вже не встиг, — для кожної гілки запиту окремо, на один синк. Шматок тієї ж гілки
+    /// не коротший за нього (решта місяця, наступні місяці) ділиться навпіл ОДРАЗУ, без читання: кожен тайм-аут на live — це
+    /// <see cref="CalcSubjectSyncOptions.ChunkTimeout"/> покинутого запиту AF плюс охолодження.
+    /// </summary>
+    private sealed class SplitMemory
+    {
+        private readonly Dictionary<string, TimeSpan> tooLong = new(StringComparer.Ordinal);
+
+        private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        /// <summary>✎ integ-pi-sync-b71 (огляд L): чи вичерпано загальну межу читання синку (від початку читань цього синку).</summary>
+        public bool OverBudget(TimeSpan budget) => System.Diagnostics.Stopwatch.GetElapsedTime(started) >= budget;
+
+        /// <summary>Чи ділити шматок <paramref name="length"/> гілки <paramref name="query"/> без читання.</summary>
+        public bool ShouldSplit(string query, TimeSpan length) => tooLong.TryGetValue(query, out var limit) && length >= limit;
+
+        /// <summary>Шматок <paramref name="length"/> гілки <paramref name="query"/> не встиг.</summary>
+        public void TimedOut(string query, TimeSpan length)
+            => tooLong[query] = tooLong.TryGetValue(query, out var limit) && limit < length ? limit : length;
+    }
 
     /// <summary>
     /// ✎ integ-pi-sync-chunked: читання одного місяця з власним тайм-аутом (<see cref="CalcSubjectSyncOptions.ChunkTimeout"/>) на
     /// кожне читання. ✎ integ-pi-sync-live-load: гілки UNION ALL (<paramref name="branches"/>) — по одній, з паузою; місяць (чи
-    /// половина), що не встиг, — не повтор того самого, а дві половини (до чвертей, <see cref="MaxChunkTimeouts"/> тайм-аутів на
-    /// місяць); кожне наступне читання — лише після скасування й охолодження попереднього.
+    /// половина), що не встиг, — не повтор того самого, а дві половини (✎ integ-pi-sync-b71: до доби, <see cref="MaxChunkTimeouts"/> тайм-аутів на гілку
+    /// на місяць); кожне наступне читання — лише після скасування й охолодження попереднього.
     /// </summary>
     /// <remarks>
     /// Поділ інтервалу точний лише для безпечної форми меж (<see cref="SyncQueryBounds"/>) — сюди потрапляє лише вона. Останній
@@ -610,10 +650,9 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <exception cref="SourceReadTimeoutException">Місяць не прочитано навіть частинами (<see cref="ErrorCodes.SourceUnavailable"/>).</exception>
     private async Task<ExternalTable> ReadChunkAsync(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, IReadOnlyList<string>? branches,
-        SyncInterval chunk, DateTime? modified, SavedProgress saved, CancellationToken ct)
+        SyncInterval chunk, DateTime? modified, SavedProgress saved, SplitMemory sizes, CancellationToken ct)
     {
         IReadOnlyList<string> texts = branches ?? [query];
-        var budget = new TimeoutBudget(MaxChunkTimeouts);
         try
         {
             ExternalTable? total = null;
@@ -624,11 +663,17 @@ public sealed partial class CalcSubjectSyncHandler(
                     await PauseAsync(1, ct).ConfigureAwait(false);
                 }
 
-                var part = await ReadSplitAsync(table, subject, queryKey, text, chunk, modified, 0, budget, ct).ConfigureAwait(false);
+                // ✎ integ-pi-sync-b71: межа тайм-аутів — на гілку, не на місяць усіх гілок.
+                var budget = new TimeoutBudget(MaxChunkTimeouts);
+                var part = await ReadSplitAsync(table, subject, queryKey, text, chunk, modified, budget, sizes, ct).ConfigureAwait(false);
                 total = total is null ? part : Append(total, part);
             }
 
             return total!;
+        }
+        catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested && IsBudget(error))
+        {
+            throw BudgetExceeded(subject, chunk, saved);
         }
         catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested)
         {
@@ -642,49 +687,135 @@ public sealed partial class CalcSubjectSyncHandler(
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"Потік {subject.Code}: місяць {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с{(IsAbandoned(error) ? $", а скасоване читання джерела не завершилось за {settings.AbandonLimit.TotalSeconds:0} с — нового запиту не відкрито" : " навіть частинами")} — {kept}; {next}."),
-                new Dictionary<string, object?> { ["code"] = subject.Code, [AbandonedKey] = IsAbandoned(error) });
+                new Dictionary<string, object?>
+                {
+                    ["code"] = subject.Code,
+                    [AbandonedKey] = IsAbandoned(error),
+                    [StateMessageDetail] = Envelope(
+                        IsAbandoned(error) ? AbandonedKeys : TimeoutKeys, subject.Code, chunk, saved),
+                });
         }
     }
 
-    /// <summary>Читання частини місяця; тайм-аут — дві половини (див. <see cref="ReadChunkAsync"/>).</summary>
-    private async Task<ExternalTable> ReadSplitAsync(
-        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval part, DateTime? modified, int depth,
-        TimeoutBudget budget, CancellationToken ct)
+    /// <summary>Ключі каталогу тайм-ауту місяця: (повтор продовжить із {resume}, повтор почне з першого місяця).</summary>
+    private static readonly (string Resume, string Restart) TimeoutKeys = ("extcalc.syncTimeout.resume", "extcalc.syncTimeout.restart");
+
+    /// <summary>Ключі каталогу покинутого читання, що не завершилось.</summary>
+    private static readonly (string Resume, string Restart) AbandonedKeys = ("extcalc.syncAbandoned.resume", "extcalc.syncAbandoned.restart");
+
+    /// <summary>Ключі каталогу загальної межі читання синку.</summary>
+    private static readonly (string Resume, string Restart) BudgetKeys = ("extcalc.syncBudget.resume", "extcalc.syncBudget.restart");
+
+    private const string BudgetKey = "readBudget";
+
+    private static bool IsBudget(SourceReadTimeoutException error)
+        => error.Details is { } d && d.TryGetValue(BudgetKey, out var v) && v is true;
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку вичерпана — зупинка з записаним (лок джерела звільняється, повтор
+    /// продовжить із межі); у стан — ключ каталогу.
+    /// </summary>
+    private SourceReadTimeoutException BudgetExceeded(CalcSubjectInfo subject, SyncInterval chunk, SavedProgress saved)
+        => new(
+            ErrorCodes.SourceUnavailable,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Stream {subject.Code}: reading stopped after {settings.ReadBudget.TotalMinutes:0} min at {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z."),
+            new Dictionary<string, object?>
+            {
+                ["code"] = subject.Code,
+                [BudgetKey] = true,
+                [StateMessageDetail] = Envelope(BudgetKeys, subject.Code, chunk, saved),
+            });
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): конверт стану синку — ключ за тим, чи є записане, з параметрами місяця й меж.</summary>
+    private string Envelope((string Resume, string Restart) keys, string code, SyncInterval chunk, SavedProgress saved)
     {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = code,
+            ["from"] = chunk.FromUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["to"] = chunk.ToUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ["seconds"] = settings.ChunkTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+            ["abandon"] = settings.AbandonLimit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture),
+            ["minutes"] = settings.ReadBudget.TotalMinutes.ToString("0", CultureInfo.InvariantCulture),
+        };
+        if (saved.ResumeFromUtc is { } resume)
+        {
+            parameters["resume"] = resume.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        return JobProgressMessageCodec.Encode(
+            new JobProgressMessageEnvelope(saved.ResumeFromUtc is null ? keys.Restart : keys.Resume, parameters));
+    }
+
+    /// <summary>
+    /// Читання частини місяця; тайм-аут — дві половини (див. <see cref="ReadChunkAsync"/>), до шматка не довшого за добу
+    /// (<see cref="MinSplitLength"/>). Шматок, не коротший за той, що вже не встиг у цій гілці, ділиться без читання.
+    /// </summary>
+    private async Task<ExternalTable> ReadSplitAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval part, DateTime? modified,
+        TimeoutBudget budget, SplitMemory sizes, CancellationToken ct)
+    {
+        if (sizes.OverBudget(settings.ReadBudget))
+        {
+            // Повідомлення будує ReadChunkAsync (місяць і записане знає він).
+            throw new SourceReadTimeoutException(
+                ErrorCodes.SourceUnavailable, $"Stream {subject.Code}: read budget exceeded.", new Dictionary<string, object?> { [BudgetKey] = true });
+        }
+
+        var middle = Middle(part);
+        if (middle is not null && sizes.ShouldSplit(query, part.ToUtc - part.FromUtc))
+        {
+            return await ReadHalvesAsync(table, subject, queryKey, query, part, middle.Value, modified, budget, sizes, ct).ConfigureAwait(false);
+        }
+
         try
         {
             return await ReadChunkOnceAsync(table, subject, queryKey, query, part, modified, ct).ConfigureAwait(false);
         }
         catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested && !IsAbandoned(error))
         {
-            var middle = Middle(part);
-            if (--budget.Left <= 0 || depth >= MaxSplitDepth || middle is null)
+            if (--budget.Left <= 0 || middle is null)
             {
                 throw;
             }
 
+            sizes.TimedOut(query, part.ToUtc - part.FromUtc);
             if (logger is not null)
             {
                 LogChunkSplit(logger, subject.Code, part.FromUtc, part.ToUtc, middle.Value);
             }
 
-            var first = await ReadSplitAsync(
-                table, subject, queryKey, query, new SyncInterval(part.FromUtc, middle.Value), modified, depth + 1, budget, ct).ConfigureAwait(false);
-            await PauseAsync(1, ct).ConfigureAwait(false);
-            var second = await ReadSplitAsync(
-                table, subject, queryKey, query, new SyncInterval(middle.Value, part.ToUtc), modified, depth + 1, budget, ct).ConfigureAwait(false);
-            return Append(first, second);
+            return await ReadHalvesAsync(table, subject, queryKey, query, part, middle.Value, modified, budget, sizes, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Дві половини шматка підряд, з паузою між ними.</summary>
+    private async Task<ExternalTable> ReadHalvesAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval part, DateTime middle,
+        DateTime? modified, TimeoutBudget budget, SplitMemory sizes, CancellationToken ct)
+    {
+        var first = await ReadSplitAsync(
+            table, subject, queryKey, query, new SyncInterval(part.FromUtc, middle), modified, budget, sizes, ct).ConfigureAwait(false);
+        await PauseAsync(1, ct).ConfigureAwait(false);
+        var second = await ReadSplitAsync(
+            table, subject, queryKey, query, new SyncInterval(middle, part.ToUtc), modified, budget, sizes, ct).ConfigureAwait(false);
+        return Append(first, second);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Потік {Code}: шматок {FromUtc:o}..{ToUtc:o} не прочитано вчасно — читаю двома частинами з межею {MiddleUtc:o}.")]
     private static partial void LogChunkSplit(ILogger logger, string code, DateTime fromUtc, DateTime toUtc, DateTime middleUtc);
 
-    /// <summary>Середина інтервалу на цілій хвилині; коротший за 2 хв — не ділиться.</summary>
+    /// <summary>Середина інтервалу на цілій хвилині; не довший за добу (<see cref="MinSplitLength"/>) — не ділиться.</summary>
     private static DateTime? Middle(SyncInterval part)
     {
-        var minutes = Math.Floor((part.ToUtc - part.FromUtc).TotalMinutes / 2);
-        return minutes < 1 ? null : part.FromUtc.AddMinutes(minutes);
+        if (part.ToUtc - part.FromUtc <= MinSplitLength)
+        {
+            return null;
+        }
+
+        return part.FromUtc.AddMinutes(Math.Floor((part.ToUtc - part.FromUtc).TotalMinutes / 2));
     }
 
     /// <summary>
@@ -705,7 +836,7 @@ public sealed partial class CalcSubjectSyncHandler(
         return new ExternalTable(first.Columns, rows.Count > MaxDeltaRows ? rows[..MaxDeltaRows] : rows, truncated);
     }
 
-    /// <summary>Скільки ще тайм-аутів дозволено читанню одного місяця.</summary>
+    /// <summary>Скільки ще тайм-аутів дозволено читанню одного місяця однієї гілки.</summary>
     private sealed class TimeoutBudget(int left)
     {
         public int Left { get; set; } = left;
@@ -774,6 +905,9 @@ public sealed partial class CalcSubjectSyncHandler(
 
     /// <summary>Ключ деталей: тайм-аут, після якого скасоване читання не завершилось (не ділиться, не повторюється).</summary>
     private const string AbandonedKey = "abandonedRead";
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): ключ деталей винятку — конверт ключа каталогу для стану синку.</summary>
+    public const string StateMessageDetail = "stateMessage";
 
     private static bool IsAbandoned(SourceReadTimeoutException error)
         => error.Details is { } d && d.TryGetValue(AbandonedKey, out var v) && v is true;

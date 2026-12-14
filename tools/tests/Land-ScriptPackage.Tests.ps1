@@ -56,6 +56,56 @@ Describe 'LandScriptPackage.Lib' {
         if ($json -notmatch '"input":\{"documentId":5\}') { throw "тест має бути JSON-об'єктом, а не рядком: $json" }
     }
 
+    It 'склад речовин у пакеті; переносний тест -> тест стенда; зняття оголошених одиниць' {
+        . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
+        $items = @([pscustomobject]@{ Code = 'M'; Kind = 'DataDriven'; Version = 'V1'; Level = 'Configuration'; NumericMode = 'Legacy'; CalendarMode = 'Actual'; TraceLevel = 'ErrorsOnly'; Publish = $true; Text = 'rows from T;'; Sha = (Get-LandScriptSha -Text 'rows from T;') })
+        $pkg = New-LandScriptPackage -Items $items -Tests @{} -Substances @{ M = @(@{ registry = 'LAND_AIR_SUBSTANCE'; entry = 'E301' }) }
+        $sub = @(@($pkg.methodologies)[0].content.substances)
+        if ($sub.Count -ne 1 -or $sub[0].registry -ne 'LAND_AIR_SUBSTANCE' -or $sub[0].entry -ne 'E301') { throw 'склад речовин' }
+        if ($null -ne (New-LandScriptPackage -Items $items -Tests @{}).methodologies[0].content.substances) { throw 'без складу - null' }
+
+        $t = '{"code":"P1","input":{"documentTemplate":"LAND_UI","periodKey":{"value":202604},"arguments":[{"name":"F","entry":{"registry":"R","code":"C1"}},{"name":"V","value":2},{"name":"N","valueString":"No","valueEntry":{"registry":"R","code":"C1"}}]},"expected":{"X":1,"Y@R:C1":2},"tolerance":0.001}' | ConvertFrom-Json
+        $c = ConvertTo-LandStandTestCase -Test $t -TemplateCode 'LAND_UI' -DocumentId 7 -Year 2027 -ResolveEntry { param($r, $k) if ($r -eq 'R' -and $k -eq 'C1') { 42 } else { throw 'запис' } }
+        if ($c.input.documentId -ne 7 -or $c.input.periodKey.value -ne 202704 -or $c.input.arguments[0].entryId -ne 42 -or $c.input.arguments[0].Contains('entry') -or $c.input.arguments[1].value -ne 2 -or $c.expected['Y@42'] -ne 2 -or $c.expected['X'] -ne 1) { throw 'перенесення тесту' }
+        if ($c.input.arguments[2].value -ne 42 -or $c.input.arguments[2].Contains('valueEntry') -or $c.input.arguments[2].valueString -ne 'No') { throw 'valueEntry -> value (Id запису стенда)' }
+        $threw = $false; try { ConvertTo-LandStandTestCase -Test $t -TemplateCode 'OTHER' -DocumentId 7 -Year 2027 -ResolveEntry { 1 } | Out-Null } catch { $threw = $true }
+        if (-not $threw) { throw 'чужий шаблон має бути відмовою' }
+
+        $ch = @([pscustomobject]@{ const = 'C'; from = 'one'; to = 'mg_per_s' })
+        if ((Undo-LandScriptUnitChanges -Text 'const C : mg_per_s = 0.013;' -Changes $ch) -ne 'const C : one = 0.013;') { throw 'зняття одиниці' }
+        if ((Undo-LandScriptUnitChanges -Text 'x' -Changes $null) -ne 'x') { throw 'без змін' }
+        $tx = @([pscustomobject]@{ text = "rows from T`n    where row.key != `"S3_9`"`n"; live = "rows from T`n" })
+        if ((Undo-LandScriptUnitChanges -Text "rows from T`n    where row.key != `"S3_9`"`n;" -Changes $tx) -ne "rows from T`n;") { throw 'зміна тексту' }
+        $threw = $false; try { Undo-LandScriptUnitChanges -Text 'const C : one = 1;' -Changes $ch | Out-Null } catch { $threw = $true }
+        if (-not $threw) { throw 'неоголошена зміна має бути відмовою' }
+    }
+
+    It '14.12: реальні тести - окремим файлом поза git, синтетичні - tests.json + tests-synthetic.json' {
+        . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
+        $d = Join-Path ([IO.Path]::GetTempPath()) ('ecr-live-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $d | Out-Null
+        try {
+            $fmt = 'ecr-builder-script-live-tests'
+            @{ format = $fmt; methodologies = @(@{ code = 'M'; substances = @(@{ registry = 'R'; entry = 'E1' }); tests = @(@{ code = 'PARITY_1' }) }) } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $d 'tests.json') -Encoding UTF8
+            @{ format = $fmt; methodologies = @(@{ code = 'N'; substances = @(); tests = @(@{ code = 'SYN_V1' }) }) } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $d 'tests-synthetic.json') -Encoding UTF8
+            $real = Join-Path $d 'real.json'
+            @{ format = $fmt; methodologies = @(@{ code = 'M'; substances = @(); tests = @(@{ code = 'LEG01' }) }) } | ConvertTo-Json -Depth 8 | Set-Content $real -Encoding UTF8
+            $a = Read-LandScriptLiveTests -Dir $d
+            if (@($a['M'].Tests).Count -ne 1 -or @($a['N'].Tests).Count -ne 1) { throw 'без реальних: 1 + 1 синтетичний' }
+            $b = Read-LandScriptLiveTests -Dir $d -Extra @($real)
+            if (@($b['M'].Tests | ForEach-Object { $_.code }) -join ',' -ne 'PARITY_1,LEG01' -or @($b['M'].Substances).Count -ne 1) { throw 'реальні дописуються до тестів, склад - з tests.json' }
+            $threw = $false; try { Read-LandScriptLiveTests -Dir $d -Extra @((Join-Path $d 'none.json')) | Out-Null } catch { $threw = $true }
+            if (-not $threw) { throw 'відсутній -Extra - відмова' }
+        }
+        finally { Remove-Item -Recurse -Force $d }
+        if (-not (Test-LandSyntheticTestCode 'SYN_V1') -or -not (Test-LandSyntheticTestCode 'PARITY_3') -or (Test-LandSyntheticTestCode 'LEG13_202606_N3') -or (Test-LandSyntheticTestCode 'syn_v1')) { throw 'синтетичні коди' }
+        if (Test-LandSyntheticTestCode -Code 'PARITY_1' -ScriptText 'output X : one = DOCVALUE("HSE400", "P", "I");') { throw 'DOCVALUE - очікування на реальних даних' }
+        if (-not (Test-LandSyntheticTestCode -Code 'PARITY_1' -ScriptText 'output X : one = row.A * 2;')) { throw 'без DOCVALUE - синтетичний' }
+        $liveRow = '{"code":"PARITY_1","input":{"arguments":[{"argumentCode":"Vddg","value":12.3456789012}]}}' | ConvertFrom-Json
+        $handRow = '{"code":"PARITY_1","input":{"arguments":[{"argumentCode":"Vddg","value":13.5},{"argumentCode":"S","value":null}]}}' | ConvertFrom-Json
+        if (Test-LandSyntheticTestCode -Code 'PARITY_1' -Test $liveRow) { throw 'значення рядка live (> 6 знаків) - не синтетичне' }
+        if (-not (Test-LandSyntheticTestCode -Code 'PARITY_1' -Test $handRow)) { throw 'написане руками число - синтетичне' }
+    }
+
     It 'маніфести репозиторію читаються (SHA усіх текстів збігаються)' {
         . (Join-Path (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path 'tools/land/LandScriptPackage.Lib.ps1')
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path

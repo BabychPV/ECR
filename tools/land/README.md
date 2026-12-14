@@ -1,4 +1,4 @@
-﻿# tools/land: завантаження вкладки «2. Contract» шаблону Land
+# tools/land: завантаження вкладки «2. Contract» шаблону Land
 
 Скрипти PowerShell (Windows PowerShell 5.1 і PowerShell 7) працюють через REST API ECR.
 Нічого не видаляють. Не запускати проти робочої бази замовника без рішення людини.
@@ -255,12 +255,6 @@ NaePhase`):
 `-ConfirmStand`; `-AttachMethodologyId/-AttachVersionId/-AttachCodes` додає речовини до складу версії-чернетки
 (`PUT /api/v1/methodologies/{id}/versions/{vid}/substances`). Спершу `-DryRun`.
 
-Етап `Build-LandTemplate.ps1 -Stage LandParity` (лише явно, в `All` не входить) для імпортованих C11/C12-чернеток:
-задає правило категорії з `af-land-category-rules.json`, склад речовин версії з суфіксів `_(\d{3,4})$` категорій її
-констант (записи `E<код>` довідника LAND_AIR_SUBSTANCE) і додає в тест-кейс `PARITY_1` аргументи, які читає правило
-(`@Land_NAE`, `@Land_TypeFuelOrStream`, `@Land_Streams`, `@Land_InvNumEqp`, `@Land_TypeStoredMaterial`); наявні
-аргументи, очікуване й допуск не змінюються. Чиста логіка — `LandParityRuleArgs.Lib.ps1` (тест у Architecture).
-
 ### Методології на ECR Script (integ-ms-builders-script, P-1124-1)
 
 ✎ 13.12 (людина, варіант A): `-Stage Methodologies` заводить методології **одразу на ECR Script** — пакетом
@@ -287,39 +281,13 @@ NaePhase`):
   SHA, відмінним від маніфесту, збирач відхиляє (`LandScriptPackage.Lib.ps1`); сторожі CI — `BuilderScriptManifestTests`
   (Architecture), `Land-ScriptPackage.Tests.ps1`.
 - Змінити методологію = нова Script-версія в редакторі; новий текст у цій теці — лише з новим звітом `Test-LandScriptParity.ps1`.
-- `-AfPackage` прибрано (замість нього `-ScriptDir`). Етапи, що правлять ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`,
-  `MassFraction`, `SubstanceApplicability`, `ParityBranch`, `OptionalArguments`, `ArgumentSuffix`, `LookupCompare`, `NaeType`,
-  `BranchGate`, `LegacyRules`), лише явні (в `All` не входять) і на Script-версіях збирача роботи не мають; їх разом із
-  формульним API прибирає картка `integ-ms-formulas-api-retire`. Розділи нижче про ці етапи - історія.
-
-### Порядок етапів: LandParity ДО Methodologies
-
-`-Stage Methodologies` створює прив'язки колонок результатів C08/C09/C11/C12 (LP-08; до чернеток - вимкнені), а серверна
-перевірка правила категорії (R16-4) звіряє `@`-аргументи з колонками таблиць УСІХ прив'язок методології, вимкнених
-теж. Тому після `Methodologies` кожен `PUT .../category-rule` дає `422 ECR-CALC-0422 categoryRuleUnknownArgument`
-(колонки названі `TypeOfFuel`, `IDCodeNAEProject`, а правило читає `@Land_*`). Порядок для стенда:
-
-1. імпорт C11/C12 (`tools/Ecr.MethodologyImport`);
-2. `-Stage LandParity` - правила, склад речовин, аргументи PARITY_1;
-3. `-Stage Methodologies` (повторно) - створює прив'язки.
-
-У одному запуску (`-Stage LandParity,Methodologies`) скрипт сам виконує LandParity першим. Етап друкує підказку,
-якщо побачив `categoryRuleUnknownArgument`: прив'язки вже створено, API їх не видаляє - беріть стенд, де LandParity
-виконано до повторного Methodologies. Симуляція PARITY_1 шле `periodKey` числом (`{year}06`), як `SimulateMethodologyRequest`.
-Попередження для наступних етапів: правило з `@Land_*`, не знайденими в колонках прив'язаної таблиці, так само не
-пройде публікацію (`PublishMethodologyHandler`, той самий код) - узгодження імен аргументів і колонок потрібне до
-активації C11/C12.
-
-### Після publish прив'язки вимкнені, поки повторно не запущено `-Stage Methodologies`
-
-Прив'язки колонок результатів методологій C08/C09/C11/C12 лишаються ВИМКНЕНИМИ після публікації версії методології
-(`publish`), доки не запущено `-Stage Methodologies` ще раз. Порядок для стенда з уже імпортованими C11/C12:
-
-1. `publish` версій методологій (імпорт C11/C12 лишає чернетки);
-2. `-Stage Methodologies` (повторно) - активує прив'язки опублікованих версій;
-3. `-Stage CompositionMass` - за потреби (мапа складу газу, LP-10).
-
-Без кроку 2 колонки результатів порожні, хоча версії опубліковано (перевірено на клоні 1.0.9.0, звіт верифікації 13.10).
+- `-AfPackage` прибрано (замість нього `-ScriptDir`). ✎ integ-ms-builders-script-2: 34 методології C08..C12 —
+  `script-live/` (`-ScriptLiveDir`): тексти побайтно = live `EcrLandUi`, маніфест і звіт паритету
+  `script-live/parity-report.json` (`Test-LandLiveScriptParity.ps1`: старий рушій формул + збережені результати live);
+  той самий пакет v2, публікація другою особою, прив'язки з моделі (`tb.calc`) вмикаються до publish. Етапи, що правили
+  ФОРМУЛЬНІ чернетки (`LandParity`, `CompositionMass`, `MassFraction`, `SubstanceApplicability`, `ParityBranch`,
+  `OptionalArguments`, `ArgumentSuffix`, `LookupCompare`, `NaeType`, `BranchGate`, `LegacyRules`, `LegacyBindings`,
+  `LegacyPublish`), **прибрано**; згадки нижче про ці етапи — історія (бібліотеки, які ще читають інші інструменти, лишились).
 
 ### Порядок етапів стенда після оновлення шаблону (RC32/RC33): повний цикл
 
@@ -328,9 +296,7 @@ NaePhase`):
 1. `Template` БЕЗ `-PruneStaleTables` - нова чернетка шаблону з моделі;
 2. `Registries`, далі імпорти довідників (`Import-LandAirSubstances.ps1`, `Import-LandHse400Substance.ps1`,
    `Import-LandHse400Composition.ps1`, довідник NAE-груп);
-3. `LandParity,Methodologies` (LandParity ДО Methodologies - див. вище);
-4. `SubstanceApplicability`, `CompositionMass`, `MassFraction` (останній також входить у `CompositionMass`);
-5. `ParityBranch` - лише C12_02 (див. нижче).
+3. `Methodologies` (Script-пакет `script/` + `script-live/`, прив'язки, публікація).
 
 #### Обліковий запис збірки на живому стенді (B98)
 
@@ -353,113 +319,6 @@ NaePhase`):
 ⚠ **Не логінтеся тим самим акаунтом паралельно під час `Verify-LandTemplate.ps1`** (знахідка F2 RC32): новий вхід
 обриває сесію, яку тримає Verify, і запити після цього дають 401. `Verify` запускайте без повторів (повтор обриває сесію
 ще раз) і не відкривайте під цим акаунтом UI/інші скрипти, доки він іде.
-
-#### ParityBranch: вибір type1/type2 у C12_02
-
-Старий код `ECW_C12_02` для кожного компонента (301/304/330/337) рахує ЛИШЕ `type1`, якщо `Land_Measure_Component_<код>`
-має значення, інакше лише `type2`; код 415 - завжди `type2`. В ECR обидві гілки - виходи (`ECW_EC_tons|gsec_<код>_type1/_type2`),
-тож за наявного значення вийшли б обидві. `-Stage ParityBranch` (лише явно, в `All` не входить, лише чернетки, не публікує)
-обгортає формули `type2` компонентів 301/304/330/337:
-`if(@Land_Measure_Component_<код> = NULL, <вираз type2>, NULL)` і додає аргумент до списку формули. `type1` і код 415
-не змінюються; повтор - 0 змін. Усі елементи `Land_Measure_Component_*` у списку аргументів цих формул `type2` позначаються
-маркером необов'язковості `?` (D-397; чужі елементи цілі; уже обгорнута чернетка без `?` лише отримує маркер): міст GTU
-(MAX по порожній множині) не зберігає комірку, коли рядка-джерела з компонентом немає, і без `?` аргумент не збирається
-(`#ARG`) - `type2` не рахувався б, хоча старий код його рахує. З `?` відсутня комірка = null, `null = NULL` - TRUE.
-Маркер у рушії діє на всю версію (union): `type1`-формули того ж компонента за порожнього компонента дадуть null (`#NULL`
-у трасі) замість `#ARG` - числа однаково немає. Запускати ПІСЛЯ `Methodologies` (створює формули) і ПЕРЕД `publish`. Чиста логіка -
-`LandParityBranch.Lib.ps1` (тест `LandParityBranchTests`). Вихід без числа не пишеться, у трасі лишається `#NULL` для
-неактивної гілки. Рушій, контракт і міграція не змінюються.
-
-Код 415 (той самий етап): у старому коді `Land_Measure_Component_415` не передається, тож для 415 завжди `type2`, а
-`ECW_EC_(tons|gsec)_415_type1` ніколи не пишеться. В AF-пакеті цей `type1` існує з виразом, ідентичним `type2`, тому в ECR
-вийшли б обидва з однаковим числом. Етап ставить у `ECW_EC_(tons|gsec)_415_type1` вираз `NULL` (вихід без числа не
-пишеться; список аргументів, прив'язка виходу і `415_type2` не змінюються; повтор - 0 змін; у лозі окремий рядок
-`type1 без числа`). Функції `Get-LandParityBranchNullType1Component`, `Convert-LandParityBranchNullFormula`.
-
-#### OptionalArguments: необов'язкові аргументи C11_03 / C11_10 / C11_11_03 / C11_16 (D-397)
-
-Клас O з D-8: старий код НЕ передає аргумент для частини таблиць методології (атрибута AF-таблиці немає, `requiredFields`
-його не містить) - ключа немає, формула лишається нерозв'язаною, результат не пишеться. Без колонки з таким кодом
-`ECR-CALC-0438` не пускає публікацію. **NULL-міст (Formula-колонка з виразом `NULL`) не будується:** за
-`LAND-D8-Q1-NULL-BRIDGE` він дав би `#ARG`, а не null. Натомість `-Stage OptionalArguments` (лише явно, в `All` не входить,
-лише чернетки, не публікує; запускати ОСТАННІМ - після `Methodologies`, `CompositionMass`, `ParityBranch`) ставить у
-`;`-списку аргументів формул методологій з моделі (`argumentBridges.optionalArguments`) маркер `?` на елементі:
-`@Land_Measure_OperatingTime?`. Маркер знімає вимогу колонки (0438) для всієї версії, а відсутня комірка в рантаймі стає
-null (як порожня). Перелік (11 пар методологія/таблиця): C11_03 - `Land_Measure_RunningHours` (T9_05, T9_14; Q-D8-2, дефолт «паритет зі старим кодом»: rename OperatingTime -> RunningHours старий код робить лише на 9a_17/9_06/9_09/9_13, тож на T9_05/T9_14 аргумент = null без нової версії шаблону); C11_10 - `Land_Measure_OperatingTime` (T9_02, T9_11, T9a_24, T9a_26),
-`Land_Measure_SubstanceConsumption` (T9_07 - після K1, T9a_27, T9a_28); C11_11_03 - `Land_Measure_MaterialResidence` (T9_06); C11_16 -
-`Land_Measure_FlowRateSulfur` (T9a_23). Клас K (конфлікт джерел) НЕ входить. Попередження публікації `publish.warning.optionalArgumentNoColumn` називає позначений
-аргумент, якого немає в жодній прив'язаній таблиці (описка). Чиста логіка - `LandOptionalArguments.Lib.ps1` (тест
-`LandOptionalArgumentsTests`); перелік веде `af_attr_bridges.py` (`OPTIONAL_ARGUMENTS`), повтор - 0 змін.
-⚠ Маркер per-версія: на таблицях, де колонка є (напр. T9_07, T9a_27 для OperatingTime), відсутня комірка стає null
-замість `#ARG`; перевірка паритету на стенді після «відбою» - PARITY_1 і `Compare-LandParityFull`.
-
-#### ArgumentSuffix: суфіксовані аргументи C11_01 / C11_02 / C11_11_02 (K1)
-
-Клас K з D-8: на T9a_17, T9a_27 і T9_07 методології однієї таблиці беруть один аргумент з РІЗНИХ атрибутів AF (старий
-код перейменовує ключ у власному словнику), а колонка з кодом аргументу не може бути двома джерелами. K1: методологія-
-«меншість» читає власну колонку-міст `<аргумент>__<код методології>` (`Land_Measure_OperatingTime__ECW_C11_01`,
-`..._ECW_C11_02`, `Land_Measure_SubstanceConsumption__ECW_C11_11_02`), решта - незмінне ім'я. Model-gen (`af_attr_bridges.py`,
-`ARGUMENT_SUFFIXES`, розділ моделі `argumentBridges.argumentSuffixes`) додає 16 Formula-колонок (14 суфіксованих по одній у
-кожній таблиці методології + звичайні `Land_Measure_OperatingTime` на T9a_17/T9a_27); нічого не видаляє й не змінює.
-`-Stage ArgumentSuffix` (лише явно, в `All` не входить, лише чернетки, не публікує; запускати ПІСЛЯ `Methodologies`,
-`CompositionMass`, `SubstanceApplicability`, `ParityBranch` і ПЕРЕД `OptionalArguments`) підміняє `@<аргумент>` у виразах і
-елемент у списках аргументів (кінцевий `?` і чужі елементи зберігаються) і додає суфіксований аргумент у PARITY_1 з тим
-самим значенням; повтор - 0 змін. Чиста логіка - `LandArgumentSuffix.Lib.ps1`; тести `LandArgumentSuffixStageTests`,
-`LandArgumentSuffixModelTests`. ⚠ Нові колонки існують лише в НОВІЙ версії шаблону (клон -> `-Stage Template` -> migrate),
-а 0438 перевіряє прив'язки методології на всіх версіях шаблону: перед видачею перевірте (read-only), чи є прив'язки на
-старих версіях (рішення K-eng-lite залежить від цього).
-
-#### LookupCompare: порівняння Lookup-аргументу з текстом довідника (LAND-5094, діагноз A)
-
-`-Stage LookupCompare` (лише явно, в `All` не входить, лише чернетки, не публікує, повтор - 0 змін; реалізація - lane
-`lane/integ-land-lookup-compare`, `LandLookupCompare.Lib.ps1`). Навіщо: колонка-Lookup і колонка-міст Formula над Lookup
-(`Land_Measure_ReleaseColdVent`, T10_01/T11_01) віддають у формулу НОМЕР запису довідника (189/190), тож
-`@X = 'No - Нет'` ніколи не істинне (C12_03: 1 248 клітинок MISMATCH_LEGACY_ZERO). Етап переписує порівняння на
-`REGFIELD(@X, 'NAME') = 'No - Нет'` (також `'lit' = @X`, `<>`, `!=`, `in(@X, 'lit', ...)`), лише коли літерал - ім'я запису
-довідника цього аргументу (перелік - з колонок Lookup/Formula-над-Lookup моделі, REGFIELD-мости не чіпаються); маркер `?`
-зберігається; у PARITY_1 аргументу виставляється числове `value` (id запису). Параметри: `-OnlyMethodology <коди>`.
-
-#### NaeType: вибір type1/type2/type3 за NAE у C11_10 (D-423)
-
-`-Stage NaeType` (лише явно, в `All` не входить, лише чернетки, не публікує, повтор - 0 змін; `LandNaeType.Lib.ps1`).
-Старий код рахує лише тип, обраний за NAE (`ECW_C11_10.cs:180-184`, `:305-311`, `:328`); в ECR усі типи - виходи. Етап
-обгортає вираз кожного типу `if(in(@Land_NAE, '<NAE типу>', ...), <вираз>, NULL)` і додає `@Land_NAE` у список аргументів.
-Перелічені NAE з хвостом - лише `0647..0652` з ` (001-002)`; відрізання будь-якого хвоста після `(` (як `:133-141`) НЕ
-відтворено (словник виразу не має рядкових функцій) - звірка на стенді. Параметри: `-OnlyMethodology <коди>`.
-
-D-435 (`ECW_C11_13`): той самий етап обгортає виходи за КОДОМ формули (`Get-LandNaeOutputGroups`: EC[k] перетин
-catTons[type]; `gsec_<k>` без суфікса type; порожній перелік - вираз `NULL`: `tons_333_type1`, `tons_2754_type1`,
-`tons_2735_type2`); нормалізація NAE - лише Trim + без пробілів, хвіст `(003)` не відрізається, в `in()` обидва написання.
-Чернетка V2 і публікація - окремо (етап лише готує вираз; `-OnlyMethodology ECW_C11_13`).
-
-#### BranchGate: одна гілка `_typeN` і склад речовин (AN-171/AN-172)
-
-`-Stage BranchGate` (лише явно, в `All` не входить, лише чернетки, не публікує, повтор - 0 змін; `LandBranchGate.Lib.ps1`).
-Легасі пише ОДНУ гілку на (рядок, речовину, tons|gsec); в ECR кожна гілка - вихід, тож без вибору гілки маємо подвійний
-облік (doc 96, A17: `tons_type1` + `tons_type3`) або невдалі кроки (A40). Етап обгортає вираз гілки
-`if(<умова>, <вираз>, NULL)`: за NAE (`C11_02`, `C11_11_02`, `C11_11_03` - окремо tons і gsec, `C11_16`), за потоком
-(`C12_01`: type2 лише `Land_Streams = 'Fuel gas'`), за речовиною (`C11_11_04`: `in(CURRENT_SUBSTANCE(), …)`); порожня гілка -
-вираз `NULL`. NAE в `in()` - як записано і з пробілом перед `(`; значення списку з пробілом (`6583 (002)`) легасі не збігається
-ніколи - пропущено. Списки звірено тестом `LandBranchGateTests` з дослівним легасі і з харнесом паритету
-(`Get-LandParitySelectedBranch`). Склад речовин методологій без нього (`C11_11_04` 7 кодів, `C11_12_03` 333, `C11_16`,
-`C11_17`, `C11_18` 331) - з плоского `polCodeList` легасі.
-`C11_01` (AN-165, селектор `streamContains`): легасі вибирає гілку через `string.Contains` (ECW_C11_01.cs:109-117, 183-208),
-тому умова складається з функції діалекту `CONTAINS(текст, фрагмент)` (порядкове порівняння з урахуванням регістру;
-NULL/порожній текст - FALSE): NAE містить 6646..6657 -> `type2`; інакше за `@Land_TypeFuelOrStream` - останній збіг ланцюжка
-маркерів (gas|Gas -> FG, LPG, sludge, caustic, water, 401, 14, 452, Diesel) перемагає, тож умова гілки має вигляд
-`(маркери гілки) and not (пізніші маркери інших гілок)`: FG/LPG -> `type1_1`, Diesel/452 -> `type1_2`, решта -> `type1_3`.
-До аргументів формули додаються `@Land_NAE` і `@Land_TypeFuelOrStream`. Відмінності від легасі: ворота читають `@Land_NAE` як
-є (легасі спершу прибирає пробіли - різниця лише для NAE з пробілом усередині чотирьох цифр); фолбека харнеса на
-`Land_TypeFuel` немає (його немає і в легасі). Тест звіряє ворота з харнесом і обчислює згенеровані умови справжнім рушієм.
-Порядок вікна: `-Stage BranchGate -BranchGateCreateDrafts -GoldenTestDocumentId <док> -GoldenTestPeriodKey <період>
--OnlyMethodology …` (чернетка V(n+1) з опублікованої версії, якщо чернетки немає; еталонні тести - на наявний документ:
-документ 1 видалено 10.11, без цього публікація відмовляє «тест не має періоду»; C11_02 PARITY_1 - потік паливного газу,
-інакше ключ `6640_sludge` поза категоріями) → публікація з датою дії «попередня + 1 день»; перевірка -
-`Verify-LandTestDocument.ps1` (`several branches per substance`, `results without substance`; `#NULL` невибраної гілки -
-колонка `NoValue`, не провал). ⚠ Кожна невибрана гілка лишає крок `#NULL` у трейсі (так само D-423/D-435).
-
-Порядок етапів: `ArgumentSuffix` -> `LookupCompare` -> `NaeType` -> `BranchGate` -> `OptionalArguments` (OptionalArguments лишається
-останнім: попередні етапи переписують вирази й списки, `?` ставиться на готовий список).
 
 #### Часові межі DV на нечасових колонках (D-429)
 

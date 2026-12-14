@@ -6,6 +6,7 @@ import { Link, useLocation, useMatches } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import {
   resolveCrumbValue,
+  resolveDocumentName,
   resolveDocumentSheet,
   SearchParamPrefix,
   type CrumbParams,
@@ -210,6 +211,11 @@ export interface CrumbEntry {
   href: string | undefined;
   /** Остання крихта ланцюжка — `aria-current="page"`, ніколи не посилання. */
   current: boolean;
+  /**
+   * ✎ fx-live-b72-meds (AC-4): текст у заголовку ВКЛАДКИ, якщо він інший, ніж у крихті. Порожній рядок — частина в заголовок
+   * не йде (аркуш документа: вкладка називає документ, а не аркуш).
+   */
+  titleText?: string;
 }
 
 /** Форма одного елемента `useMatches()`, звужена до того, що тут потрібно. */
@@ -326,7 +332,14 @@ export function buildCrumbChain(
       // UI-32: крихта документа веде на той самий період, на якому людина стоїть.
       const periodKey = leafParams[`${SearchParamPrefix}periodKey`];
       const documentHref = periodKey === undefined ? href : `${href}?periodKey=${encodeURIComponent(periodKey)}`;
-      entries.push({ key: `match:${match.pathname}`, text, href: documentHref, current: false });
+      const documentName = resolveDocumentName(queryClient, leafParams);
+      entries.push({
+        key: `match:${match.pathname}`,
+        text,
+        href: documentHref,
+        current: false,
+        ...(documentName !== undefined && text !== null ? { titleText: `${documentName} · ${text}` } : {}),
+      });
 
       const sheet = resolveDocumentSheet(queryClient, leafParams);
       // ⛔ Немає даних і запиту — немає й крихти аркуша (не вигадана назва).
@@ -336,6 +349,7 @@ export function buildCrumbChain(
           text: sheet.status === 'resolved' ? sheet.text : null,
           href: undefined,
           current: false,
+          titleText: '',
         });
       }
       continue;

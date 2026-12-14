@@ -9,7 +9,7 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// K1 (D-8, клас K): етап <c>-Stage ArgumentSuffix</c> підміняє в ЧЕРНЕТЦІ токен аргументу на суфіксований
+/// K1 (D-8, клас K): етап <c>-Stage ArgumentSuffix</c> (прибрано з Build-LandTemplate, integ-ms-builders-script-2; бібліотеку читає Verify-LandTemplate) підміняв в ЧЕРНЕТЦІ токен аргументу на суфіксований
 /// (<c>tools/land/LandArgumentSuffix.Lib.ps1</c>; перелік - <c>argumentBridges.argumentSuffixes</c> моделі) і додає
 /// суфіксований аргумент у PARITY_1. Функції й етап виконуються справжнім PowerShell із підставленими Api/Invoke-Ecr.
 /// Значень прода тут немає. Колонки-мости перевіряє <see cref="LandArgumentSuffixModelTests"/>.
@@ -18,8 +18,7 @@ namespace Ecr.Architecture.Tests;
 /// Мутаційний доказ (лише цей клас): у <c>Convert-LandArgumentSuffixFormula</c> прибрати <c>(?![A-Za-z0-9_])</c> -
 /// червоніє <see cref="Підміна_не_чіпає_префікс_довшого_імені_і_є_ідемпотентною"/> (або повтор дає
 /// <c>__ECW_C11_01__ECW_C11_01</c>); прибрати збереження кінцевого <c>?</c> -
-/// <see cref="Підміна_зберігає_кінцевий_знак_питання_чужі_елементи_і_null"/>; прибрати додавання аргументу в PARITY_1 -
-/// <see cref="Етап_підміняє_формули_чернетки_і_додає_аргумент_у_PARITY_1_повтор_нічого_не_міняє"/>.
+/// <see cref="Підміна_зберігає_кінцевий_знак_питання_чужі_елементи_і_null"/>.
 /// </remarks>
 public sealed class LandArgumentSuffixStageTests
 {
@@ -268,58 +267,5 @@ public sealed class LandArgumentSuffixStageTests
             p.GetProperty("keys").EnumerateArray().Select(e => e.GetString()!).ToArray());
         Assert.Equal(Col, p.GetProperty("c1101").GetString());
         Assert.Equal("Land_Measure_SubstanceConsumption__ECW_C11_11_02", p.GetProperty("c1111").GetString());
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_підміняє_формули_чернетки_і_додає_аргумент_у_PARITY_1_повтор_нічого_не_міняє()
-    {
-        var (puts, output) = Stage("fresh");
-
-        // Три методології × (одна формула з аргументом + PARITY_1); ECW_Category і ECW_Other не чіпаються;
-        // ECW_C11_10 не з переліку: не читається.
-        var formulas = puts.Where(p => p.Path.Contains("/formulas/", StringComparison.Ordinal)).ToArray();
-        var tests = puts.Where(p => p.Path.EndsWith("/tests/PARITY_1", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(3, formulas.Length);
-        Assert.Equal(3, tests.Length);
-        Assert.All(formulas, f => Assert.EndsWith("/formulas/ECW_EC_tons_301", f.Path, StringComparison.Ordinal));
-        Assert.DoesNotContain("ECW_C11_10", output, StringComparison.Ordinal);
-
-        var f70 = formulas.Single(f => f.Path.Contains("/versions/70/", StringComparison.Ordinal)).Body;
-        Assert.Equal($"@{Col} * @Density20", f70.GetProperty("expression").GetString());
-        Assert.Equal($"@{Col}?;@Density20;", f70.GetProperty("argumentsCsv").GetString());
-
-        var f90 = formulas.Single(f => f.Path.Contains("/versions/90/", StringComparison.Ordinal)).Body;
-        Assert.Equal(
-            "@Land_Measure_SubstanceConsumption__ECW_C11_11_02 * @Density20", f90.GetProperty("expression").GetString());
-
-        var input = JsonDocument.Parse(
-            tests.Single(t => t.Path.Contains("/versions/70/", StringComparison.Ordinal)).Body.GetProperty("inputJson").GetString()!)
-            .RootElement;
-        var codes = input.GetProperty("arguments").EnumerateArray().Select(a => a.GetProperty("argumentCode").GetString()!).ToArray();
-        Assert.Equal(["Land_Measure_OperatingTime", "Land_NAE", Col], codes);
-        Assert.Equal(12.5, input.GetProperty("arguments")[2].GetProperty("value").GetDouble());
-
-        // Повторний запуск на вже підміненій чернетці - 0 змін.
-        Assert.Empty(Stage("done").Puts);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_не_чіпає_опубліковану_версію_і_не_входить_у_All()
-    {
-        var (puts, output) = Stage("published");
-
-        Assert.Empty(puts);
-        Assert.Contains("опублікована", output, StringComparison.Ordinal);
-
-        // лише явно: умова запуску - `$Stage -contains 'ArgumentSuffix'`, не Want (яке враховує All)
-        var source = File.ReadAllText(BuildScript);
-        Assert.Matches(@"if \(\$Stage -contains 'ArgumentSuffix'\) \{ Stage-ArgumentSuffix \}", source);
-        Assert.DoesNotMatch(@"Want 'ArgumentSuffix'", source);
-        // порядок: ArgumentSuffix перед OptionalArguments (той лишається останнім)
-        Assert.True(
-            source.IndexOf("Stage-ArgumentSuffix }", StringComparison.Ordinal)
-            < source.IndexOf("Stage-OptionalArguments }", StringComparison.Ordinal));
     }
 }

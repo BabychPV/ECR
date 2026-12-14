@@ -434,6 +434,12 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.RowWindowRefetchJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // ✎ project-window (етап 5b, §8.3): чернетки проєктів наступного року, нагадування, «дані PI без активного
+        // проєкту». Перемикач — `Projects.Rollover.Enabled` і колонка проєкту; cron — константа (не ключ конфігурації).
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.ProjectRolloverJob>(HourlyCron, null, CancellationToken.None)
+            .ConfigureAwait(false);
+
         var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
 
         // ⛔ Аудит live 12.11: cron не має пам'яті — ніч, коли застосунок не працював о 02:15, просто зникала

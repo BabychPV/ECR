@@ -2708,6 +2708,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(1, "DF_RegDef_Ver");
 
+                    b.Property<byte>("DeletionPolicy")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValueSql("0", "DF_RegDef_DeletionPolicy");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -2731,13 +2735,25 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("2", "DF_RegDef_Src");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryDef");
 
-                    b.ToTable("RegistryDef", "cfg");
+                    b.HasIndex("SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistryDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
+
+                    b.ToTable("RegistryDef", "cfg", t =>
+                        {
+                            t.HasCheckConstraint("CK_RegistryDef_DeletionPolicy", "DeletionPolicy IN (0, 1, 2)");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.RegistryDefinitionDraft", b =>
@@ -3130,6 +3146,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ExportAliasesJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ExportName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
@@ -4878,6 +4902,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_Project_DocAccessMode");
 
+                    b.Property<bool>("ExcludeFromSources")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false, "DF_Project_ExcludeFromSources");
+
                     b.Property<string>("ExternalSettingsJson")
                         .HasColumnType("nvarchar(max)");
 
@@ -4904,6 +4933,15 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly>("PeriodStart")
                         .HasColumnType("date");
+
+                    b.Property<int?>("PredecessorProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("RolloverEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<short?>("RolloverLeadDays")
+                        .HasColumnType("smallint");
 
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
@@ -4936,17 +4974,72 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_Project_Code");
 
+                    b.HasIndex("PredecessorProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Project_Predecessor")
+                        .HasFilter("[PredecessorProjectId] IS NOT NULL");
+
                     b.ToTable("Project", "doc", t =>
                         {
                             t.HasCheckConstraint("CK_Project_Period", "PeriodStart <= PeriodEnd");
 
                             t.HasCheckConstraint("CK_Project_Pinned", "CurrentPeriodMode <> 1 OR (CurrentPeriodId IS NOT NULL AND CurrentPeriodPinnedReason IS NOT NULL)");
 
+                            t.HasCheckConstraint("CK_Project_RolloverLeadDays", "RolloverLeadDays IS NULL OR RolloverLeadDays BETWEEN 1 AND 366");
+
                             t.HasCheckConstraint("CK_Project_StreamEnforcement", "StreamEnforcement IN (0, 1)");
 
                             t.HasCheckConstraint("CK_Project_TzIana", "LEN(TimeZoneId) > 0 AND TimeZoneId NOT LIKE N'%[ +:]%'");
 
                             t.HasCheckConstraint("CK_Project_WindowOffset", "WindowOffsetDays IS NULL OR WindowOffsetDays BETWEEN 0 AND 3660");
+                        });
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectRollover", b =>
+                {
+                    b.Property<int>("PredecessorProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("RemindedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int?>("SuccessorProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<short>("TargetYear")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("PredecessorProjectId")
+                        .HasName("PK_ProjectRollover");
+
+                    b.HasIndex("SuccessorProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ProjectRollover_Successor")
+                        .HasFilter("[SuccessorProjectId] IS NOT NULL");
+
+                    b.ToTable("ProjectRollover", "doc", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectRollover_Status", "Status IN (1, 2, 3, 4, 5)");
+
+                            t.HasCheckConstraint("CK_ProjectRollover_Successor", "(Status = 1 AND SuccessorProjectId IS NOT NULL) OR (Status <> 1 AND SuccessorProjectId IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProjectRollover_Year", "TargetYear BETWEEN 1900 AND 9999");
                         });
                 });
 
@@ -9645,12 +9738,40 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_Project_Policy");
 
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Project_Predecessor");
+
                     b.HasOne("Ecr.Domain.Entities.Configuration.TemplateVersion", null)
                         .WithMany()
                         .HasForeignKey("TemplateVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_Project_TV");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectRollover", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRollover_CreatedBy");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectRollover_Predecessor");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("SuccessorProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRollover_Successor");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.ProjectTemplate", b =>

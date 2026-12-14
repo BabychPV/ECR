@@ -43,6 +43,10 @@ public sealed class SyncChunksTests
         Assert.Equal(TimeSpan.Zero, CalcSubjectSyncOptions.From(null, null, 0).TimeoutCooldown);
         Assert.Equal(TimeSpan.FromSeconds(CalcSubjectSyncOptions.MaxChunkTimeoutSeconds), CalcSubjectSyncOptions.From(null, null, 100_000).TimeoutCooldown);
         Assert.Equal(TimeSpan.FromSeconds(120), CalcSubjectSyncOptions.From(null, null, -5).TimeoutCooldown);
+        // ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку — типова, обрізана до доби, із конфігурації.
+        Assert.Equal(TimeSpan.FromMinutes(CalcSubjectSyncOptions.DefaultReadBudgetMinutes), CalcSubjectSyncOptions.From(null, null, null, 0).ReadBudget);
+        Assert.Equal(TimeSpan.FromMinutes(CalcSubjectSyncOptions.MaxReadBudgetMinutes), CalcSubjectSyncOptions.From(null, null, null, 100_000).ReadBudget);
+        Assert.Equal(TimeSpan.FromMinutes(90), CalcSubjectSyncOptions.From(null, null, null, 90).ReadBudget);
     }
 
     [Fact]

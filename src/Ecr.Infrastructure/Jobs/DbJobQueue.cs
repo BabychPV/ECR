@@ -1535,6 +1535,28 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
     /// <inheritdoc />
     /// <remarks>
+    /// ✎ integ-pi-sync-b71 (AC-3; огляд L MED): два ОКРЕМІ запити за фільтрованими індексами цілі — спершу <c>Queued</c>, потім
+    /// <c>Running</c>. Задача стає виконуваною лише з черги, тож перехід Queued → Running між запитами не губить її: перший запит
+    /// бачить її в черзі, або другий — уже виконуваною (один запит з UNION ALL двох індексів такої гарантії не дає).
+    /// </remarks>
+    public async Task<string?> FindActiveByTargetAsync(string targetKey, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetKey);
+
+        return await FindQueuedByTargetAsync(targetKey, ct).ConfigureAwait(false)
+            ?? await RunAsync<string?>(
+                """
+                SELECT r.JobId
+                FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running))
+                WHERE r.TargetKey = @target AND r.TargetKey IS NOT NULL AND r.[State] = 'Running' AND r.Lane IS NOT NULL;
+                """,
+                p => p.Add("@target", SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength).Value = targetKey,
+                async r => await r.ReadAsync(ct).ConfigureAwait(false) ? r.GetString(0) : null,
+                ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ✎ PERF-06b (<c>D-572</c>): той самий відбір, що <see cref="FindQueuedByTargetAsync"/>, на перелік цілей (JSON-параметр,
     /// як <c>OPENJSON</c> в інших місцях черги) — одне звернення замість звернення на ціль.
     /// </remarks>

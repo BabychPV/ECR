@@ -60,6 +60,8 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
 
         // P3 (шляхи запису): клон проєкту, перенос версії - переїдуть на (проєкт, шаблон).
         ["Ecr.Application.Projects.CloneProjectHandler"] = 2,                          // P3
+        // ✎ project-window (етап 5): наступник створюється з тією самою основною версією, що в попередника (запис).
+        ["Ecr.Application.Projects.Rollover.ProjectSuccessorFactory"] = 1,             // P3
         // ✎ B74 P3 (D-576): обробник переносу бере версію пари (ReadTemplatePairAsync) - читань немає.
         ["Ecr.Infrastructure.Persistence.DocumentVersionMigrationStore"] = 2,          // P3 (D-576): «інші проєкти на версії» - основний шаблон без рядка пари
 

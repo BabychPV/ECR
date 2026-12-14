@@ -31,12 +31,16 @@ public sealed class CalcSubjectStreamService(
     CalcSubjectViewRefresh? views = null,
     ICalcSubjectViewGenerator? viewData = null,
     Integration.SourceCatalogPolicy? catalogPolicy = null,
-    Integration.SourceReadGate? readGate = null)
+    Integration.SourceReadGate? readGate = null,
+    IUiStringCatalog? strings = null)
 {
     private readonly Integration.SourceCatalogPolicy policy =
         catalogPolicy ?? new(TimeSpan.FromSeconds(Integration.SourceCatalogPolicy.DefaultTimeoutSeconds));
 
     private readonly Integration.SourceReadGate gate = readGate ?? Integration.SourceReadGate.Shared;
+
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): каталог рядків — повідомлення стану синку мовою читача.</summary>
+    private readonly IUiStringCatalog? catalog = strings;
 
     /// <summary>✎ SRC-6: перегляд вʼюхи зайнятий — усі місця читання (процесу чи користувача) зайняті.</summary>
     public const string PreviewBusyKey = "err.ECR-INT-0503.streamPreviewBusy";
@@ -140,6 +144,17 @@ public sealed class CalcSubjectStreamService(
     {
         var profile = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+
+        // ✎ integ-pi-sync-b71 (AC-3; live b71: другий клік — друга задача після першої): синк потоку, що чекає чи виконується, —
+        // та сама задача; нова не ставиться. ✎ огляд L (MED): пошук і постановка — не одна дія. Вікно між ними — мілісекунди, і
+        // друга задача в ньому можлива лише так: інший клієнт поставив задачу І виконавець уже забрав її. Тоді наша стане за нею
+        // в чергу — одна, бо постановка зливається з тією, що чекає (UX_JobProgress_Target_Queued), — і нешкідлива: синк
+        // ідемпотентний (дельта від водяного знаку й підпису, звірка), а лок джерела не дає двом синкам читати одночасно.
+        if (await jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(id), ct).ConfigureAwait(false) is { Length: > 0 } active)
+        {
+            return active;
+        }
+
         return await jobs
             .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
                 CalcSubjectSyncHandler.TargetKey(id), new CalcSubjectSyncRequest(id, profile.UserId), ct, profile.UserId)
@@ -178,7 +193,7 @@ public sealed class CalcSubjectStreamService(
             state?.SkippedDeletes ?? 0,
             state?.DroppedSlots ?? 0,
             state?.ApprovedConflicts ?? 0,
-            setup is null ? state?.Message : setup.Mode.WithNotes(state?.Message),
+            setup is null ? await LocalizedAsync(state?.Message, ct).ConfigureAwait(false) : setup.Mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false)),
             state?.DirtyPeriods ?? [],
             state?.DeferredPeriods ?? []);
     }
@@ -235,7 +250,8 @@ public sealed class CalcSubjectStreamService(
         return new CalcSubjectPipelineDto(
             id,
             [
-                new CalcSubjectPipelineStepDto("source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(state?.Message)),
+                new CalcSubjectPipelineStepDto(
+                    "source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false))),
                 new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
                 .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
                 new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
@@ -343,6 +359,13 @@ public sealed class CalcSubjectStreamService(
                 config.DataSourceId, t => table.ReadTableAsync(config.DataSourceId, ValidateQueryKey, fallback, parameters, PreviewRows, t), ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (AC-2): повідомлення стану синку — конверт ключа каталогу (тайм-аут місяця, межа синку) мовою читача;
+    /// готовий текст і без каталогу — як є.
+    /// </summary>
+    private Task<string?> LocalizedAsync(string? message, CancellationToken ct)
+        => catalog is null ? Task.FromResult(message) : Integration.JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, message, ct);
 
     /// <summary>
     /// ✎ SRC-4/AZ-4 (аудит джерел 2026-12): потік — не лише з'єднання з джерелом. Конфігурація задає методологію, правила
