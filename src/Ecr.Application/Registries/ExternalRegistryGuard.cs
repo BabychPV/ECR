@@ -42,11 +42,10 @@ public static class ExternalRegistryGuard
     /// Чи довідник — склад газу (<c>STREAM</c>, <c>STREAM_CASE</c>, <c>GAS_COMPOSITION</c>), який пише лише сторінка «Склад газу»
     /// (шкала версій, замкнені періоди, Σ) — загальні редактори довідників ці правила обійшли б.
     /// </summary>
-    /// <param name="registryCode">Код довідника.</param>
-    public static bool IsGasCompositionRegistry(string registryCode)
-        => string.Equals(registryCode, Flert.FlertCompositionSchema.StreamRegistry, StringComparison.OrdinalIgnoreCase)
-           || string.Equals(registryCode, Flert.FlertCompositionSchema.CaseRegistry, StringComparison.OrdinalIgnoreCase)
-           || string.Equals(registryCode, Flert.FlertCompositionSchema.CompositionRegistry, StringComparison.OrdinalIgnoreCase);
+    /// <remarks>✎ no-hardcode-templates PR7: за системною роллю довідника (дані), а не за кодом.</remarks>
+    /// <param name="definition">Довідник.</param>
+    public static bool IsGasCompositionRegistry(RegistryDef definition)
+        => definition?.SystemRole is { } role && Flert.FlertCompositionSchema.PageOwnedRoles.Contains(role, StringComparer.Ordinal);
 
     /// <summary>
     /// ✎ DESIGN-sg-flaring §5.7 (C4): запобіжник довідників факелів (<see cref="FlaringRegistryLock.RegistryCodes"/>) —
@@ -113,7 +112,7 @@ public static class ExternalRegistryGuard
 
         // D-NEW: склад газу — власність ECR, але писати його можна лише сторінкою «Склад газу» (незалежно від SourceKind:
         // і колишнє дзеркало External, і Local): там шкала версій без перетинів, замкнені періоди й перевірка Σ.
-        if (IsGasCompositionRegistry(definition.Code))
+        if (IsGasCompositionRegistry(definition))
         {
             throw new BusinessRuleException(
                 ErrorCodes.RegistryEntryInUse,

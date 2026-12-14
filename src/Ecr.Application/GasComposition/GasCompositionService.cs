@@ -147,12 +147,12 @@ public sealed partial class GasCompositionService(
         if (ids is null)
         {
             // Довідників ще немає: редактор показує компоненти FLERT, довідник заведе перший запис.
-            return [.. FlertCompositionSchema.Components.Select(c => new GasComponentDto(c, NoNames, null, null, GroupOf(c)))];
+            return [.. FlertCompositionSchema.Components.Select(c => new GasComponentDto(c, NoNames, null, null, GroupOf(c, null)))];
         }
 
         return [.. (await store.ListComponentsAsync(ids, ct).ConfigureAwait(false))
             .OrderBy(c => c.Ordinal).ThenBy(c => c.Code, StringComparer.Ordinal)
-            .Select(c => new GasComponentDto(c.Code, c.Names, c.Formula, c.Mw, GroupOf(c.Code)))];
+            .Select(c => new GasComponentDto(c.Code, c.Names, c.Formula, c.Mw, GroupOf(c.Code, c.Group)))];
     }
 
     /// <summary>Потік з кейсами й версіями.</summary>
@@ -563,22 +563,21 @@ public sealed partial class GasCompositionService(
     /// <summary>Відмова «імпорт уже був / у ECR уже є дані».</summary>
     public static BusinessRuleException AlreadyImported()
         => GasCompositionRules.Rule(ErrorCodes.RegistryEntryInUse, AlreadyImportedKey,
-            "У ECR уже є потоки складу газу: імпорт із FLERT перетер би правки ECR, тому він можливий лише в порожню базу.");
+            "У ECR уже є потоки складу газу: імпорт із зовнішнього джерела перетер би правки ECR, тому він можливий лише в порожню базу.");
 
     // ─── Допоміжне ───────────────────────────────────────────────────────────
 
-    /// <summary>Група компонента для показу в редакторі.</summary>
+    /// <summary>
+    /// Група компонента для показу в редакторі — поле <c>GROUP</c> довідника компонентів (дані, ✎ no-hardcode-templates
+    /// PR7). Порожнє поле (база до першої провізії поля) — початкова група з
+    /// <see cref="FlertCompositionSchema.InitialGroups"/>, ту саму провізія і записує в поле.
+    /// </summary>
     /// <param name="code">Код компонента.</param>
-    public static string GroupOf(string code) => code switch
-    {
-        "Nitrogen" or "CO2" or "H2O" or "O2" or "H2" or "CO" or "NH3" => "inert",
-        "Methane" or "Ethane" or "Propane" or "IC4_1" or "NC4_1" or "IC5_1" or "NC5_1" or "C6_1" or "C7_1" or "C8_1"
-            or "C9_1" or "C10_1" or "C11_1" or "C12_1" or "C13_1" or "C14_1" or "CN1_2" or "CN2_2" or "CN3_1" => "hydrocarbon",
-        "Benzene" or "Toluene" or "pXylene" or "EBenzene" => "aromatic",
-        "H2S" or "MMercaptan" or "EMercaptan" or "nPMercaptan" or "nBMercaptan" or "CS2" or "COS" or "SO2" or "Sulfur"
-            or "C2H6S2" or "C3H8S2" or "C4H10S2" => "sulphur",
-        _ => "other",
-    };
+    /// <param name="group">Значення поля <c>GROUP</c>; <c>null</c> — не задано.</param>
+    public static string GroupOf(string code, string? group)
+        => !string.IsNullOrWhiteSpace(group)
+            ? group
+            : FlertCompositionSchema.InitialGroups.GetValueOrDefault(code, FlertCompositionSchema.OtherGroup);
 
     /// <summary>Межа «явно неповного складу» для позначки в переліку (FLERT: 7 кейсів із Σ &lt; 90 %).</summary>
     private const decimal LowSum = 90m;
