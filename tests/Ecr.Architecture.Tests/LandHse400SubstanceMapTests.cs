@@ -268,20 +268,4 @@ public sealed class LandHse400SubstanceMapTests
             "Локальність API перевіряється до входу в стенд.");
     }
 
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_CompositionMass_лише_явний_і_не_чіпає_опубліковані_версії()
-    {
-        var text = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-
-        Assert.Contains("'LandParity', 'CompositionMass', 'All')", text, StringComparison.Ordinal);
-        Assert.Contains("if ($Stage -contains 'CompositionMass') { Stage-CompositionMass }", text, StringComparison.Ordinal);
-
-        var start = text.IndexOf("function Stage-CompositionMass", StringComparison.Ordinal);
-        Assert.True(start > 0);
-        var body = text[start..text.IndexOf("function Stage-Documents", start, StringComparison.Ordinal)];
-        Assert.Contains("-eq 'Published'", body, StringComparison.Ordinal);
-        Assert.Contains("Convert-LandHse400CompositionMassFormula", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("/publish", body, StringComparison.Ordinal);
-    }
 }

@@ -519,7 +519,7 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         var services = scope.ServiceProvider;
         using var author = await services.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
         await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
-            async tx => await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(FlertRegistryCodes.Default, tx),
+            async tx => await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(SgfProvisionCommand.ProductionGasCodes, tx),
             CancellationToken.None);
         return document.ProjectId;
     }

@@ -12,6 +12,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -20,14 +21,30 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="Case">Кейси.</param>
 /// <param name="Composition">Рядки складу.</param>
 /// <param name="Component">Компоненти.</param>
+/// <remarks>
+/// ✎ no-hardcode-templates PR7: робочі довідники (<see cref="ByRole"/>) знаходяться за системною роллю; код — лише ім'я
+/// при створенні (<see cref="SystemRegistryCodes"/>). Тестові (з міткою) — за кодом і без ролі: роль унікальна, а спільна
+/// тестова база тримає довідники багатьох тестів.
+/// </remarks>
 public sealed record FlertRegistryCodes(string Stream, string Case, string Composition, string Component)
 {
-    /// <summary>Коди §11.4: <c>STREAM</c>, <c>STREAM_CASE</c>, <c>GAS_COMPOSITION</c>, <c>COMPONENT</c>.</summary>
-    public static FlertRegistryCodes Default { get; } = new(
-        FlertCompositionSchema.StreamRegistry,
-        FlertCompositionSchema.CaseRegistry,
-        FlertCompositionSchema.CompositionRegistry,
-        FlertCompositionSchema.ComponentRegistry);
+    /// <summary>Шукати довідники за системною роллю й позначати нею створені (робочі довідники).</summary>
+    public bool ByRole { get; init; }
+
+    /// <summary>Робочі довідники: ролі складу газу, коди для створення — з налаштувань.</summary>
+    /// <param name="configuration">Налаштування.</param>
+    public static FlertRegistryCodes FromConfiguration(IConfiguration configuration) => new(
+        SystemRegistryCodes.For(configuration, FlertCompositionSchema.StreamRole),
+        SystemRegistryCodes.For(configuration, FlertCompositionSchema.CaseRole),
+        SystemRegistryCodes.For(configuration, FlertCompositionSchema.CompositionRole),
+        SystemRegistryCodes.For(configuration, FlertCompositionSchema.ComponentRole))
+    {
+        ByRole = true,
+    };
+
+    /// <summary>Роль для пошуку; <c>null</c> — тестові коди (пошук за кодом).</summary>
+    /// <param name="role">Роль.</param>
+    public string? Role(string role) => ByRole ? role : null;
 }
 
 /// <summary>Довідники дзеркала, готові до запису.</summary>
@@ -137,6 +154,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         ("N_S", "Sulphur atoms", "Атомов S", CellDataType.Int, false),
         ("LHV", "LHV, MJ/Sm³", "НТС, МДж/ст.м³", CellDataType.Decimal, false),
         ("SOURCE", "Source of MW / LHV", "Источник MW / НТС", CellDataType.String, false),
+        (FlertCompositionSchema.ComponentGroup, "Group", "Группа", CellDataType.String, false),
     ];
 
     /// <summary>Заводить відсутні довідники й компоненти; наявні лише перевіряє.</summary>
@@ -152,21 +170,23 @@ public const string ProvisionOperation = "ProvisionFlert";
         var problems = new List<string>();
         var warnings = new List<string>();
 
-        var component = await FindAsync(codes.Component, ct).ConfigureAwait(false);
+        var component = await FindAsync(codes.Component, codes.Role(FlertCompositionSchema.ComponentRole), ct).ConfigureAwait(false);
         if (component is null)
         {
             component = await CreateAsync(codes.Component, "Gas components", "Компоненты газа", isTemporal: false,
                 RegistrySourceKind.Local, ComponentFields, _ => null, userId, ct).ConfigureAwait(false);
+            await MarkRoleAsync(component, codes.Role(FlertCompositionSchema.ComponentRole), ct).ConfigureAwait(false);
             created.Add(component.Code);
         }
 
-        var stream = await FindAsync(codes.Stream, ct).ConfigureAwait(false);
+        var stream = await FindAsync(codes.Stream, codes.Role(FlertCompositionSchema.StreamRole), ct).ConfigureAwait(false);
         if (stream is null)
         {
             stream = await CreateAsync(codes.Stream, "FLERT streams", "Потоки FLERT", isTemporal: false,
                 RegistrySourceKind.Local, StreamFields, _ => null, userId, ct).ConfigureAwait(false);
             await AddKeyAsync(stream, "BY_LEGACY_ID", "By FLERT Id", isPrimary: false,
                 [FlertCompositionSchema.StreamLegacyId], userId, ct).ConfigureAwait(false);
+            await MarkRoleAsync(stream, codes.Role(FlertCompositionSchema.StreamRole), ct).ConfigureAwait(false);
             created.Add(stream.Code);
         }
         else
@@ -174,7 +194,7 @@ public const string ProvisionOperation = "ProvisionFlert";
             await AdoptAsync(stream, StreamFields, problems, warnings, userId, ct).ConfigureAwait(false);
         }
 
-        var @case = await FindAsync(codes.Case, ct).ConfigureAwait(false);
+        var @case = await FindAsync(codes.Case, codes.Role(FlertCompositionSchema.CaseRole), ct).ConfigureAwait(false);
         var caseCreated = false;
         if (@case is null)
         {
@@ -184,6 +204,7 @@ public const string ProvisionOperation = "ProvisionFlert";
                 f => f == FlertCompositionSchema.CaseStream ? (streamId, false) : null, userId, ct).ConfigureAwait(false);
             await AddKeyAsync(@case, "PK", "Stream + case", isPrimary: true,
                 [FlertCompositionSchema.CaseStream, FlertCompositionSchema.CaseName], userId, ct).ConfigureAwait(false);
+            await MarkRoleAsync(@case, codes.Role(FlertCompositionSchema.CaseRole), ct).ConfigureAwait(false);
             created.Add(@case.Code);
             caseCreated = true;
         }
@@ -192,7 +213,7 @@ public const string ProvisionOperation = "ProvisionFlert";
             await AdoptAsync(@case, CaseFields, problems, warnings, userId, ct).ConfigureAwait(false);
         }
 
-        var composition = await FindAsync(codes.Composition, ct).ConfigureAwait(false);
+        var composition = await FindAsync(codes.Composition, codes.Role(FlertCompositionSchema.CompositionRole), ct).ConfigureAwait(false);
         if (composition is null)
         {
             var caseId = @case.Id;
@@ -208,6 +229,7 @@ public const string ProvisionOperation = "ProvisionFlert";
                 userId, ct).ConfigureAwait(false);
             await AddKeyAsync(composition, "PK", "Case + component", isPrimary: true,
                 [FlertCompositionSchema.RowCase, FlertCompositionSchema.RowComponent], userId, ct).ConfigureAwait(false);
+            await MarkRoleAsync(composition, codes.Role(FlertCompositionSchema.CompositionRole), ct).ConfigureAwait(false);
             created.Add(composition.Code);
         }
         else
@@ -222,6 +244,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         }
 
         var added = await EnsureComponentsAsync(component, userId, ct).ConfigureAwait(false);
+        await EnsureGroupsAsync(component, userId, ct).ConfigureAwait(false);
 
         foreach (var code in created)
         {
@@ -243,6 +266,105 @@ public const string ProvisionOperation = "ProvisionFlert";
         }
 
         return new FlertRegistrySet(stream, @case, composition, component, created, added, problems, warnings);
+    }
+
+    /// <summary>
+    /// ✎ no-hardcode-templates PR7: довідник із системною роллю; <paramref name="role"/> <c>null</c> — за кодом (тестові
+    /// довідники). Довідник із кодом для створення, але без ролі (заведений до ролей), отримує роль тут же.
+    /// </summary>
+    /// <param name="code">Код для створення (і пошуку, якщо ролі немає).</param>
+    /// <param name="role">Роль; <c>null</c> — шукати за кодом.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="InvalidOperationException">Код зайнятий довідником з іншою роллю.</exception>
+    internal async Task<RegistryDef?> FindAsync(string code, string? role, CancellationToken ct)
+    {
+        if (role is null)
+        {
+            return await FindAsync(code, ct).ConfigureAwait(false);
+        }
+
+        var byRole = await db.RegistryDefs
+            .Include(d => d.Fields)
+            .FirstOrDefaultAsync(d => d.SystemRole == role, ct)
+            .ConfigureAwait(false);
+        if (byRole is not null)
+        {
+            return byRole;
+        }
+
+        var byCode = await FindAsync(code, ct).ConfigureAwait(false);
+        if (byCode is null)
+        {
+            return null;
+        }
+
+        if (byCode.SystemRole is not null)
+        {
+            throw new InvalidOperationException(
+                $"Довідник «{code}» має роль «{byCode.SystemRole}», а не «{role}»: задайте інший код у {SystemRegistryCodes.Section}.");
+        }
+
+        await MarkRoleAsync(byCode, role, ct).ConfigureAwait(false);
+        return byCode;
+    }
+
+    /// <summary>Позначає довідник системною роллю (<c>null</c> — нічого: тестові довідники без ролі).</summary>
+    /// <param name="def">Довідник.</param>
+    /// <param name="role">Роль.</param>
+    /// <param name="ct">Скасування.</param>
+    internal async Task MarkRoleAsync(RegistryDef def, string? role, CancellationToken ct)
+    {
+        if (role is null || def.SystemRole == role)
+        {
+            return;
+        }
+
+        def.AssignSystemRole(role);
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ no-hardcode-templates PR7: поле <see cref="FlertCompositionSchema.ComponentGroup"/> довідника компонентів (у
+    /// наявному — додається) і початкові групи там, де значення немає; правку адміністратора не перетирає.
+    /// </summary>
+    private async Task EnsureGroupsAsync(RegistryDef component, int userId, CancellationToken ct)
+    {
+        var field = component.Fields.FirstOrDefault(f => f.Code == FlertCompositionSchema.ComponentGroup);
+        if (field is null)
+        {
+            var ordinal = component.Fields.Count == 0 ? 1 : component.Fields.Max(f => f.Ordinal) + 1;
+            field = new RegistryFieldDef(
+                component.Id, EcrCode.Create(FlertCompositionSchema.ComponentGroup), Text("Group", "Группа"), CellDataType.String, ordinal);
+            field.Update(Text("Group", "Группа"), ordinal, false);
+            db.RegistryFieldDefs.Add(field);
+            component.BumpDefinitionVersion();
+            component.MarkDefinitionUpdated(userId, clock.UtcNow);
+            await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        else if (field.DataType != CellDataType.String)
+        {
+            return;
+        }
+
+        var fieldId = field.Id;
+        var missing = await db.RegistryEntries
+            .Where(e => e.RegistryDefId == component.Id
+                        && !db.RegistryValues.Any(v => v.RegistryEntryId == e.Id && v.RegistryFieldDefId == fieldId))
+            .Select(e => new { e.Id, e.Code })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var entry in missing)
+        {
+            if (FlertCompositionSchema.InitialGroups.TryGetValue(entry.Code, out var group))
+            {
+                var value = new RegistryValue(entry.Id, fieldId);
+                value.Set(CellDataType.String, group, null);
+                value.MarkChangedBy(userId);
+                db.RegistryValues.Add(value);
+            }
+        }
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     internal async Task<RegistryDef?> FindAsync(string code, CancellationToken ct)

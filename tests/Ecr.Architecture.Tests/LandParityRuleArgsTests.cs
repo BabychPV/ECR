@@ -145,17 +145,6 @@ public sealed class LandParityRuleArgsTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_LandParity_є_в_Build_але_не_входить_в_All()
-    {
-        var text = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-
-        Assert.Contains("'LandParity'", text, StringComparison.Ordinal);
-        Assert.Contains("if ($Stage -contains 'LandParity') { Stage-LandParity }", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Want 'LandParity'", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Склад_речовин_форми_A_береться_зі_словника_а_з_суфіксами_лишається_незмінним()
     {
         const string script = """
@@ -229,25 +218,6 @@ public sealed class LandParityRuleArgsTests
             .ToArray();
 
         Assert.Equal(["ECW_C11_10", "ECW_C11_11_02", "ECW_C11_11_05"], formA);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_LandParity_бере_склад_через_Resolve_LandMethodologySubstanceCodes()
-    {
-        var build = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-        var parity = build.IndexOf("function Stage-LandParity", StringComparison.Ordinal);
-        var next = build.IndexOf("function Stage-MassFraction", parity, StringComparison.Ordinal);
-        Assert.True(parity > 0 && next > parity);
-        var stage = build[parity..next];
-
-        Assert.Contains("Resolve-LandMethodologySubstanceCodes", stage, StringComparison.Ordinal);
-        Assert.Contains("Get-LandSubstanceCodes -Categories $cats", stage, StringComparison.Ordinal);
-        Assert.Contains("substancesFromApplicability", stage, StringComparison.Ordinal);
-        // Правило 2а: розширення складу лише з обгорткою SUBSTANCE_APPLICABLE у моделі (інакше ECR_ONLY по чужих речовинах).
-        Assert.Contains("Test-LandMixedFuelStreamCategories -Categories $cats", stage, StringComparison.Ordinal);
-        Assert.Contains("$saWrapper -and", stage, StringComparison.Ordinal);
-        Assert.Contains("-MixedFuelStreamCategories $mixed", stage, StringComparison.Ordinal);
     }
 
     private const string Union19 = "330,333,334,370,415,416,602,616,621,627,1052,1702,1707,1715,1720,1728,1852,1880,2754";

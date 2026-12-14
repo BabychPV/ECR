@@ -105,7 +105,12 @@ export function stepOf(pipeline: CalcSubjectPipeline | undefined, key: string): 
  * Стан п'яти кроків із відповіді сервера. Перший крок, що звузив набір до нуля, — `zero` (рамка й текст причини);
  * наступні — `idle` (їхньої вини немає), як у «Конвеєрі даних».
  */
-export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: CalcSubjectSyncState): ChainStep[] {
+export function chainOf(
+  pipeline: CalcSubjectPipeline | undefined,
+  syncState?: CalcSubjectSyncState,
+  /** ✎ fx-live-b72-meds (AC-1): новий синк уже йде — крок «Джерело» не показує FAILED минулого прогону. */
+  syncActive = false,
+): ChainStep[] {
   const steps = pipeline?.steps ?? [];
   const status = stepOf(pipeline, 'source')?.label ?? syncState?.lastStatus ?? 'Never';
   const stored = count(steps, 'stored');
@@ -116,10 +121,11 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
   // `reportView` — вʼюха `rpt.cs_<Код>`, з якої читають звітні набори потоку (✎ calc-pi-2b).
   const hasDatasets = steps.some((s) => s.step === 'reportView');
 
+  const settledState: PipelineStepState = status === 'Failed' ? 'error' : status === 'Never' ? 'idle' : 'ok';
   const source: ChainStep = {
     key: 'source',
     points: syncState?.sourceRows ?? stepOf(pipeline, 'source')?.count ?? null,
-    state: status === 'Failed' ? 'error' : status === 'Never' ? 'idle' : 'ok',
+    state: syncActive ? 'idle' : settledState,
     available: true,
   };
   const receiveWarn = count(steps, 'deletesSkipped') + count(steps, 'slotsDropped') + count(steps, 'approvedConflicts') > 0;
@@ -128,7 +134,7 @@ export function chainOf(pipeline: CalcSubjectPipeline | undefined, syncState?: C
     points: stored,
     // ✎ fx-live-b70-meds: збережені рядки — це «одержано», навіть коли останній синк Failed (тайм-аут PI): невдача синку —
     // попередження, а не «дані не доходять». Idle — лише коли рядків немає, а джерело ще не відпрацювало.
-    state: stored > 0 ? (source.state !== 'ok' || receiveWarn ? 'warn' : 'ok') : source.state !== 'ok' ? 'idle' : 'zero',
+    state: stored > 0 ? (settledState !== 'ok' || receiveWarn ? 'warn' : 'ok') : settledState !== 'ok' ? 'idle' : 'zero',
     available: true,
   };
   const calcState = (): PipelineStepState => {

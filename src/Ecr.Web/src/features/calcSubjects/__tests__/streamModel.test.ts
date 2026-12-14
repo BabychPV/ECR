@@ -32,6 +32,14 @@ describe('integ-calc-pi-4: модель потоку', () => {
     expect(warn[3]?.available).toBe(true);
   });
 
+  it('fx-live-b72-meds AC-1: новий синк іде — крок «Джерело» не error; без нього — error, прийом лишається warn', () => {
+    const failed = { subjectId: 1, steps: [step('source', 0, 'Failed'), step('stored', 5), step('results', 5)] };
+    expect(chainOf(failed)[0]?.state).toBe('error');
+    const running = chainOf(failed, undefined, true);
+    expect(running[0]?.state).toBe('idle');
+    expect(running[1]?.state).toBe('warn');
+  });
+
   it('groupResultRows зводить виходи за ключем рядка у порядку появи', () => {
     const r = (key: string | null, code: string) => ({ sourceRowKey: key, outputCode: code, value: '1', unitId: 1, methodologyVersionId: 1 });
     const groups = groupResultRows([r('A', 'X'), r('B', 'X'), r('A', 'Y')]);
