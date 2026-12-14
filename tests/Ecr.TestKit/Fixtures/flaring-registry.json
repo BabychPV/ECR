@@ -9,10 +9,18 @@
   ],
   "caseSummer": "900 Summer",
   "caseWinter": "900 Winter",
+  "splitVersions": [
+    { "suffix": "2024", "from": "2024-01-01", "to": "2025-01-01" },
+    { "suffix": "2025", "from": "2025-01-01" }
+  ],
+  "pinValidFrom": "2022-01-01",
+  "sorMarker": "SOR",
+  "eorMarker": "EOR",
+  "sorOnlyColumns": ["CONT_ONSHORE"],
   "slots": [
-    { "slot": 1, "streamId": 9001, "coef2024": 0.4285714, "coef2025": 0.4 },
-    { "slot": 2, "streamId": 9002, "coef2024": 0.4285714, "coef2025": 0.4 },
-    { "slot": 3, "streamId": 9003, "coef2024": 0.1428571, "coef2025": 0.2 }
+    { "slot": 1, "streamId": 9001, "coefs": [0.4285714, 0.4] },
+    { "slot": 2, "streamId": 9002, "coefs": [0.4285714, 0.4] },
+    { "slot": 3, "streamId": 9003, "coefs": [0.1428571, 0.2] }
   ],
   "pins": [
     { "column": "14", "train": "Train 1", "streamId": 9110 },

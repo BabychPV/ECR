@@ -20,8 +20,12 @@ public sealed class FlaringRegistrySeedTests
         Assert.Equal(5, seed.Locations.Count);
         Assert.Equal(3, seed.Slots.Count);
         Assert.Equal(15, seed.Pins.Count);
-        Assert.Equal(0.1428571m, seed.Slots[2].Coef2024);
-        Assert.Contains(seed.Pins, p => p.Column == FlaringRegistryProvisioner.SgContOnshoreColumn && p.Train == "ALL");
+        Assert.Equal(0.1428571m, seed.Slots[2].Coefs[0]);
+        Assert.Equal(2, seed.SplitVersions.Count);
+        Assert.Equal(new DateOnly(2025, 1, 1), seed.SplitVersions[1].From);
+        Assert.Null(seed.SplitVersions[1].To);
+        Assert.Equal(new DateOnly(2022, 1, 1), seed.PinValidFrom);
+        Assert.Contains(seed.Pins, p => seed.SorOnlyColumns!.Contains(p.Column) && p.Train == "ALL");
     }
 
     [Theory]
@@ -29,12 +33,16 @@ public sealed class FlaringRegistrySeedTests
     [InlineData(null, "file not found")]
     [InlineData("{ not json", "not valid JSON")]
     [InlineData("null", "empty file")]
-    [InlineData("""{"locations":[],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coef2024":1,"coef2025":1}],"pins":[{"column":"c","train":"t","streamId":1}]}""", "no locations")]
-    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","pins":[{"column":"c","train":"t","streamId":1}]}""", "no slots")]
-    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coef2024":1,"coef2025":1}]}""", "no pins")]
-    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coef2024":1,"coef2025":1}],"pins":[{"column":"c","train":"t","streamId":1}]}""", "no split case names")]
-    [InlineData("""{"locations":[{"code":"A","afName":"","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coef2024":1,"coef2025":1}],"pins":[{"column":"c","train":"t","streamId":1}]}""", "location without code or AF name")]
-    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coef2024":1,"coef2025":1}],"pins":[{"column":"c","train":"","streamId":1}]}""", "pin without column or train")]
+    [InlineData("""{"locations":[],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "no locations")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "no slots")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "no pins")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "no split case names")]
+    [InlineData("""{"locations":[{"code":"A","afName":"","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "location without code or AF name")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "pin without column or train")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "no split versions")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1,2]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"SOR","eorMarker":"EOR"}""", "slot coefficients do not match split versions")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"sorMarker":"SOR","eorMarker":"EOR"}""", "no pin start date")]
+    [InlineData("""{"locations":[{"code":"A","afName":"a","onshore":true,"typeReport":1,"unit":"HP"}],"caseSummer":"s","caseWinter":"w","slots":[{"slot":1,"streamId":1,"coefs":[1]}],"pins":[{"column":"c","train":"t","streamId":1}],"splitVersions":[{"suffix":"a","from":"2024-01-01"}],"pinValidFrom":"2022-01-01","sorMarker":"","eorMarker":"EOR"}""", "no SOR/EOR case markers")]
     public void Відсутній_чи_неповний_файл__відмова_з_причиною(string? content, string reason)
     {
         var dir = Path.Combine(Path.GetTempPath(), "ecr-flaring-seed-" + Guid.NewGuid().ToString("N")[..8]);

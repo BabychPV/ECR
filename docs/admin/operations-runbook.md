@@ -431,6 +431,7 @@ IF @@ROWCOUNT = 0
 | `Flert:Sync:CompositionQuery` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:DataSourceCode` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:MaxDeactivatePercent` | ні | `10` | Ціле число, не менше 0. |
+| `Flert:Sync:ProvisionFlaringRegistries` | ні | `false` | Значення на старті не перевіряється. |
 | `Health:RawDataPointWarnRows` | ні | `20000000` | Ціле число, не менше 0. |
 | `Health:WarmupOnStart` | ні | `true` | `true` або `false`. |
 | `Integration:AfTimeZoneId` | ні | — | Формат перевіряється на старті (див. текст відмови служби). |

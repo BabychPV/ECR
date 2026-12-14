@@ -59,11 +59,12 @@ public sealed record FlaringRegistryReport(IReadOnlyList<string> Created, int Ro
 /// <list type="bullet">
 /// <item>Ідемпотентно і НЕ руйнівно: наявний довідник не чіпається зовсім (його веде адміністратор, H7; зміни — під
 /// запобіжником закритих місяців). Рядки пишуться лише в ПОРОЖНІЙ довідник (створений цим викликом або наявний без записів); помилка запису — відмова й відкат (огляд M4).</item>
-/// <item>Рядки (місця AF, слоти <c>LP_SOUR_SPLIT</c> з кейсами літо/зима і коефіцієнтами v1 2024 / v2 з 2025-01-01,
-/// закріплення <c>TOX_GAS_STREAM</c> з 2022-01-01) — з локального файла <see cref="FlaringRegistrySeed"/> поза git
+/// <item>Рядки (місця AF, слоти розподілу з кейсами літо/зима і коефіцієнтами на кожну версію розподілу, закріплення
+/// стовпців) і їхні вікна дії й позначки кейсів SOR/EOR — з локального файла <see cref="FlaringRegistrySeed"/> поза git
+/// (✎ no-hardcode-sources AC-4: дат і позначок у коді немає)
 /// (✎ fx-flert-stream-ids, рішення людини 10.12: реальні Id потоків FLERT і назви AF у публічному репозиторії не зберігаються).
 /// Файл потрібен, лише коли є що записати; немає — <see cref="FlaringRegistrySeedMissingException"/> ДО будь-якого запису.
-/// Назва кейсу SOR/EOR — ЄДИНА назва кейсу потоку з «SOR»/«EOR»; немає чи кілька — поле порожнє й попередження (скрипт
+/// Назва кейсу SOR/EOR — ЄДИНА назва кейсу потоку з позначкою файла (<c>sorMarker</c>/<c>eorMarker</c>); немає чи кілька — поле порожнє й попередження (скрипт
 /// такий рядок відхилить: кейс не знайдено).</item>
 /// <item>Потік — за <c>STREAM.LEGACY_ID</c> (Id FLERT); немає потоку — поле порожнє й попередження.</item>
 /// </list>
@@ -180,13 +181,14 @@ public sealed class FlaringRegistryProvisioner(
         {
             var def = split;
             var writes = new List<RegistryEntryWrite>();
-            foreach (var (slot, streamId, v1, v2) in seed.Slots)
+            foreach (var (slot, streamId, coefs) in seed.Slots)
             {
                 var stream = Stream(streams, streamId, $"{codes.Split} slot {slot}", warnings);
-                foreach (var (suffix, coef, window) in (ReadOnlySpan<(string, decimal, ValidityWindow)>)
-                         [("2024", v1, new ValidityWindow(new DateOnly(2024, 1, 1), new DateOnly(2025, 1, 1))),
-                          ("2025", v2, new ValidityWindow(new DateOnly(2025, 1, 1), null))])
+                for (var v = 0; v < seed.SplitVersions.Count; v++)
                 {
+                    var (suffix, from, to) = seed.SplitVersions[v];
+                    var coef = coefs[v];
+                    var window = new ValidityWindow(from, to);
                     writes.Add(new RegistryEntryWrite(string.Create(CultureInfo.InvariantCulture, $"S{slot}_{suffix}"), Values(
                         ("SLOT", slot), ("STREAM", stream), ("COEF", coef), ("CASE_SUMMER", seed.CaseSummer), ("CASE_WINTER", seed.CaseWinter)))
                     {
@@ -214,6 +216,7 @@ public sealed class FlaringRegistryProvisioner(
         {
             var def = pin;
             var caseNames = await CaseNamesAsync(caseRegistryId, ct).ConfigureAwait(false);
+            var sorOnly = (seed.SorOnlyColumns ?? []).ToHashSet(StringComparer.Ordinal);
             var writes = new List<RegistryEntryWrite>();
             foreach (var (column, train, streamId) in seed.Pins)
             {
@@ -222,11 +225,11 @@ public sealed class FlaringRegistryProvisioner(
                 var names = stream is { } s && caseNames.TryGetValue(s, out var list) ? list : [];
                 writes.Add(new RegistryEntryWrite(PinCode(column, train), Values(
                     ("COLUMN", column), ("TRAIN", train), ("STREAM", stream),
-                    ("CASE_SOR", OnlyCase(names, "SOR", label, warnings)),
-                    ("CASE_EOR", column == SgContOnshoreColumn ? null : OnlyCase(names, "EOR", label, warnings))))
+                    ("CASE_SOR", OnlyCase(names, seed.SorMarker, "SOR", label, warnings)),
+                    ("CASE_EOR", sorOnly.Contains(column) ? null : OnlyCase(names, seed.EorMarker, "EOR", label, warnings))))
                 {
                     DisplayName = $"{column} · {train} → stream {streamId}",
-                    Validity = new ValidityWindow(new DateOnly(2022, 1, 1), null),
+                    Validity = new ValidityWindow(seed.PinValidFrom, null),
                 });
             }
 
@@ -249,9 +252,6 @@ public sealed class FlaringRegistryProvisioner(
         return new FlaringRegistryReport(created, rows, warnings);
     }
 
-    /// <summary>Стовпець закріплення постійних факелів суші.</summary>
-    public const string SgContOnshoreColumn = "CONT_ONSHORE";
-
     /// <summary>Код запису закріплення (код запису — лише латиниця, цифри, підкреслення).</summary>
     /// <param name="column">Стовпець.</param>
     /// <param name="train">Поїзд.</param>
@@ -272,9 +272,9 @@ public sealed class FlaringRegistryProvisioner(
         return null;
     }
 
-    private static string? OnlyCase(IReadOnlyList<string> names, string type, string label, List<string> warnings)
+    private static string? OnlyCase(IReadOnlyList<string> names, string marker, string type, string label, List<string> warnings)
     {
-        var found = names.Where(n => n.Contains(type, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
+        var found = names.Where(n => n.Contains(marker, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
         if (found.Count == 1)
         {
             return found[0];
