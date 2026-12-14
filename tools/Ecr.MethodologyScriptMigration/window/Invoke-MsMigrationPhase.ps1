@@ -52,6 +52,9 @@
 .PARAMETER ConfirmCopy     Разом із -CopyAsUser: база — копія, хоч ім'я на копію не схоже (EcrLandBld); передає інструменту --i-know-this-is-a-copy.
 .PARAMETER Exclude         Apply: версії «КОД ВЕРСІЯ», які свідомо лишаються на Formulas (з причиною у звіті вікна) і не йдуть у пакет;
                            будь-яка ІНША відмова сухого прогону зупиняє фазу.
+.PARAMETER RealCasesDir    ✎ 16.12 (репозиторій публічний): випадки з реальними значеннями ECR/live (ref-cases.json,
+                           ECW_C09_02_01-golden.json) - лише локально, поза git. Типово C:\EcrData\land-legacy\finalize-cases.
+                           Немає потрібного файла - фаза зупиняється одразу з іменем файла.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('GoldenVersions', 'Convert', 'Apply', 'Parity', 'Reference', 'Switch', 'Verify', 'Rollback', 'WaterV2', 'FinalizeProve', 'Finalize')][string]$Stage,
@@ -70,7 +73,8 @@ param(
     [switch]$ConfirmCopy,
     [string]$WaterText,
     [string]$WaterGolden,
-    [string[]]$ExtraCases = @()
+    [string[]]$ExtraCases = @(),
+    [string]$RealCasesDir = 'C:\EcrData\land-legacy\finalize-cases'
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -414,8 +418,9 @@ WHERE v.Status = 1 AND m.Kind <> 2 AND v.ScriptText IS NOT NULL
     }
     'WaterV2' {
         if (-not $WaterText) { $WaterText = Join-Path $PSScriptRoot 'finalize-cases\ECW_C09_02_01-V2.ecrs' }
-        if (-not $WaterGolden) { $WaterGolden = Join-Path $PSScriptRoot 'finalize-cases\ECW_C09_02_01-golden.json' }
-        if (-not (Test-Path -LiteralPath $WaterText) -or -not (Test-Path -LiteralPath $WaterGolden)) { Stop-Phase 'WaterV2: water text / golden set not found' $null }
+        if (-not $WaterGolden) { $WaterGolden = Join-Path $RealCasesDir 'ECW_C09_02_01-golden.json' }
+        if (-not (Test-Path -LiteralPath $WaterGolden)) { Stop-Phase "WaterV2: golden set $WaterGolden not found (real old-system rows, kept outside git: -WaterGolden or -RealCasesDir)" $null }
+        if (-not (Test-Path -LiteralPath $WaterText)) { Stop-Phase "WaterV2: water text $WaterText not found" $null }
         $cur = @(Invoke-Sql "SELECT TOP 1 v.Id, v.Engine, v.Version FROM calc.MethodologyVersion v JOIN calc.Methodology m ON m.Id = v.MethodologyId WHERE m.Code = 'ECW_C09_02_01' AND v.Status = 1 ORDER BY v.EffectiveFrom DESC, v.Id DESC")
         if ($cur.Count -eq 0) { Stop-Phase 'water methodology has no published version' $null }
         $c = $cur[0] -split '\|'
@@ -488,7 +493,8 @@ FROM calc.MethodologyVersion v JOIN calc.Methodology m ON m.Id = v.MethodologyId
         # Випадки — у теці фази поруч зі скриптом (finalize-cases: ref/syn W15z, синтетика B-1, вода), щоб вікно не копіювало файли руками;
         # ref/syn-cases.json із -Work (якщо Reference цього вікна їх перебудував) мають перевагу.
         $bundle = Join-Path $PSScriptRoot 'finalize-cases'
-        $refF = if (Test-Path -LiteralPath (Join-Path $Work 'ref-cases.json')) { Join-Path $Work 'ref-cases.json' } else { Join-Path $bundle 'ref-cases.json' }
+        $refF = if (Test-Path -LiteralPath (Join-Path $Work 'ref-cases.json')) { Join-Path $Work 'ref-cases.json' } else { Join-Path $RealCasesDir 'ref-cases.json' }
+        if (-not (Test-Path -LiteralPath $refF)) { Stop-Phase "reference cases $refF not found (real ECR values, kept outside git: Reference stage into -Work or -RealCasesDir)" $null }
         $synF = if (Test-Path -LiteralPath (Join-Path $Work 'syn-cases.json')) { Join-Path $Work 'syn-cases.json' } else { Join-Path $bundle 'syn-cases.json' }
         if ($ExtraCases.Count -eq 0) { $ExtraCases = @(Get-ChildItem -LiteralPath $bundle -Filter '*-*.json' | Where-Object { $_.Name -match '-(synthetic|legacy)\.json$' } | ForEach-Object { $_.FullName }) }
         $sources = @(@{ f = $refF; s = 'reference' }, @{ f = $synF; s = 'synthetic' }) + @($ExtraCases | ForEach-Object { @{ f = $_; s = $(if ($_ -match 'synthetic') { 'synthetic' } else { 'legacy' }) } })
