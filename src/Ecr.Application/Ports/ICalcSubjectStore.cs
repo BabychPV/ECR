@@ -396,6 +396,15 @@ public interface ICalcSubjectSyncStore
     /// <param name="ct">Скасування.</param>
     public Task<CalcSubjectStreamConfig?> FindStreamAsync(int subjectId, CancellationToken ct);
 
+    /// <summary>
+    /// Прив'язки суб'єкта до проєктів: дати й пояс проєкту, ознака нових правил, архів і кінець вікна. З них рахуються
+    /// власник місяця (<c>StreamOwner.OwnerOf</c>) і «вікно закрите» (<c>StreamFreeze</c>) — і для синхронізації, і для
+    /// заборони запуску розрахунку та зміни запису «рік → проєкт-джерело». Суб'єкт без прив'язок — порожньо.
+    /// </summary>
+    /// <param name="subjectId">Суб'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct);
+
     /// <summary>Активні потоки з розкладом (для <c>RecurringScheduleService</c>).</summary>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledAsync(CancellationToken ct);

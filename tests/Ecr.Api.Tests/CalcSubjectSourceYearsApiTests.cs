@@ -447,6 +447,75 @@ public sealed class CalcSubjectSourceYearsApiTests(SqlServerFixture sql)
         Assert.Equal(1L, await ScalarAsync(AuditCount(stream.Id, "Set")));
     }
 
+    /// <summary>
+    /// ✎ project-window (рішення власника 14.12 «закрите вікно блокує все однаково»), наскрізно за HTTP: проєкт-власник
+    /// місяця під суворими правилами потоків поза вікном — заміна й видалення запису року та запуск розрахунку місяця
+    /// відповідають 409 з окремими ключами (у деталях — проєкт і місяць); вікно продовжено — заміна проходить.
+    /// </summary>
+    /// <remarks>
+    /// Решта випадків (старі правила, автоматичні шляхи, додавання, продовження для запуску) — службами застосунку з
+    /// керованим годинником: <c>CalcSubjectClosedWindowSqlTests</c>. Мутація (локально): прибрати
+    /// <c>RequireOpenWindowOfYearAsync</c> із <c>CalcSubjectService.SetSourceYearAsync</c> — перший же PUT дає 200.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Закрите_вікно_проєкту_під_суворими_правилами_дає_409_для_запису_року_й_запуску()
+    {
+        var s = await ArrangeAsync([.. Manager, "Calculation.Recalculate"], GrantLevel.Read);
+        var other = await OtherProjectAsync(s, GrantLevel.Read);
+
+        // Проєкт — один місяць три роки тому з власним зміщенням 45 днів: вікно давно закрите. Суворі правила ввімкнено.
+        var today = DateTime.UtcNow.Date;
+        var first = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-36);
+        var (year, key) = (first.Year, (first.Year * 100) + first.Month);
+        var stream = await StreamAsync(s.Tag, "X");
+        await ExecuteAsync(
+            $"""
+            UPDATE doc.Project
+               SET PeriodStart = '{first:yyyy-MM-dd}', PeriodEnd = '{first.AddMonths(1).AddDays(-1):yyyy-MM-dd}', [Year] = NULL,
+                   WindowOffsetDays = 45, TimeZoneId = N'UTC', StreamEnforcement = {(byte)StreamEnforcement.Enforced}
+             WHERE Id = {s.ProjectId};
+            UPDATE doc.Project SET [Year] = {year} WHERE Id = {other};
+            INSERT calc.CalcSubjectProject (CalcSubjectId, ProjectId, OffsetBeforeDays, OffsetAfterDays) VALUES ({stream.Id}, {s.ProjectId}, 0, 0);
+            INSERT calc.CalcSubjectSourceProject (CalcSubjectId, [Year], ProjectId) VALUES ({stream.Id}, {year}, {s.ProjectId});
+            """);
+        var projectCode = await TextAsync($"SELECT Code FROM doc.Project WHERE Id = {s.ProjectId}");
+
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        const string YearClosedKey = "err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed";
+        var replace = await client.PutAsJsonAsync(Year(stream.Id, year), new { projectId = other, reason = Why });
+        var body = await replace.Content.ReadAsStringAsync();
+        await AssertErrorAsync(replace, HttpStatusCode.Conflict, "ECR-CALC-0409", YearClosedKey);
+        var details = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(
+            (stream.Code, year.ToString(CultureInfo.InvariantCulture), projectCode, "1", key.ToString(CultureInfo.InvariantCulture)),
+            (details.GetProperty("code").GetString(), details.GetProperty("year").GetString(), details.GetProperty("projectCode").GetString(),
+                details.GetProperty("count").GetString(), details.GetProperty("periods").GetString()));
+
+        await AssertErrorAsync(await RemoveAsync(client, Year(stream.Id, year)), HttpStatusCode.Conflict, "ECR-CALC-0409", YearClosedKey);
+        Assert.Equal(s.ProjectId, await ScalarAsync(ProjectOf(stream.Id, year)));
+        Assert.Equal(0L, await ScalarAsync(AuditCount(stream.Id)));
+
+        // Запуск розрахунку цього місяця — 409 зі своїм ключем; задачі й прогону немає.
+        var run = await client.PostAsync(new Uri($"/api/v1/calc-subjects/{stream.Id}/periods/{key}/run", UriKind.Relative), null);
+        body = await run.Content.ReadAsStringAsync();
+        await AssertErrorAsync(run, HttpStatusCode.Conflict, "ECR-CALC-0409", "err.ECR-CALC-0409.calcSubjectRunWindowClosed");
+        details = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(
+            (stream.Code, key.ToString(CultureInfo.InvariantCulture), projectCode),
+            (details.GetProperty("code").GetString(), details.GetProperty("periodKey").GetString(), details.GetProperty("projectCode").GetString()));
+        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM calc.CalculationRun WHERE CalcSubjectId = {stream.Id}"));
+
+        // Парний «дозволено»: адміністратор продовжив вікно (власне зміщення) — та сама заміна проходить.
+        await ExecuteAsync($"UPDATE doc.Project SET WindowOffsetDays = 3650 WHERE Id = {s.ProjectId}");
+        _ = await JsonAsync(app, await client.PutAsJsonAsync(Year(stream.Id, year), new { projectId = other, reason = Why }));
+        Assert.Equal(other, await ScalarAsync(ProjectOf(stream.Id, year)));
+        Assert.Equal(1L, await ScalarAsync(AuditCount(stream.Id, "Set")));
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     /// <summary><c>DELETE</c> із причиною в тілі; <paramref name="reason"/> <c>null</c> — тіло без причини.</summary>
@@ -575,6 +644,15 @@ public sealed class CalcSubjectSourceYearsApiTests(SqlServerFixture sql)
         command.CommandText = query;
         var result = await command.ExecuteScalarAsync();
         return result is null or DBNull ? 0 : Convert.ToInt64(result, CultureInfo.InvariantCulture);
+    }
+
+    private async Task<string> TextAsync(string query)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        return Convert.ToString(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
     private async Task ExecuteAsync(string text)

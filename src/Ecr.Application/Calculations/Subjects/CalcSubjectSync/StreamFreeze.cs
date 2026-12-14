@@ -94,6 +94,44 @@ public sealed record StreamFreeze(IReadOnlySet<int> WindowClosed, IReadOnlySet<i
         return links.Any(l => l.Enforced && l.Archived) ? [.. links.Where(l => !(l.Enforced && l.Archived))] : links;
     }
 
+    /// <summary>
+    /// Єдине визначення «вікно проєкту закрите»: кінець вікна прив'язки (<see cref="CalcSubjectProjectLink.WindowEndsAtUtc"/>,
+    /// виключно) настав. Його читають і множина <see cref="WindowClosed"/> (синхронізація), і заборона запуску розрахунку
+    /// та зміни запису «рік → проєкт-джерело» (<see cref="ClosedOwner"/>).
+    /// </summary>
+    /// <param name="link">Прив'язка потоку.</param>
+    /// <param name="utcNow">Зараз, UTC.</param>
+    public static bool WindowElapsed(CalcSubjectProjectLink link, DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return link.WindowEndsAtUtc is { } end && utcNow >= end;
+    }
+
+    /// <summary>
+    /// ✎ project-window (рішення власника 14.12 «закрите вікно блокує все однаково»): проєкт-власник місяця під новими
+    /// правилами, чиє вікно закрите; <c>null</c> — місяць не заблоковано (власника немає, він під старими правилами або
+    /// його вікно відкрите).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ На відміну від <see cref="WindowClosed"/>, архівний власник із закритим вікном тут теж блокує: архівування проєкту
+    /// не повинно знову відкривати запуск місяця, який закрите вікно вже зупинило. Архівний власник, чиє вікно ще відкрите,
+    /// цим правилом не блокується (як доти).
+    /// </remarks>
+    /// <param name="periodKey">Місяць (YYYYMM).</param>
+    /// <param name="links">Усі прив'язки суб'єкта (власник місяця рахується серед усіх).</param>
+    /// <param name="utcNow">Зараз, UTC.</param>
+    public static CalcSubjectProjectLink? ClosedOwner(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links, DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (StreamOwner.OwnerOf(periodKey, links) is not { } ownerId)
+        {
+            return null;
+        }
+
+        var owner = links.First(l => l.ProjectId == ownerId);
+        return owner.Enforced && WindowElapsed(owner, utcNow) ? owner : null;
+    }
+
     /// <summary>Місяці, заморожені проєктами потоку на момент <paramref name="utcNow"/>.</summary>
     /// <param name="links">Усі прив'язки потоку (власник місяця рахується серед усіх).</param>
     /// <param name="utcNow">Зараз, UTC.</param>
@@ -123,7 +161,7 @@ public sealed record StreamFreeze(IReadOnlySet<int> WindowClosed, IReadOnlySet<i
                 {
                     archived.Add(key);
                 }
-                else if (link.WindowEndsAtUtc is { } end && utcNow >= end)
+                else if (WindowElapsed(link, utcNow))
                 {
                     closed.Add(key);
                 }

@@ -1,4 +1,6 @@
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 
 namespace Ecr.Application.Calculations.Subjects;
@@ -14,6 +16,9 @@ namespace Ecr.Application.Calculations.Subjects;
 /// <list type="bullet">
 /// <item>⛔ Погоджений період (B69, AC-3) не ставиться ніколи — лише лічиться як «склад змінився після погодження» (екран
 /// показує позначку; правило B79/B80 «усі, крім погоджених»).</item>
+/// <item>⛔ project-window (рішення власника 14.12): відкритий застарілий період, чий проєкт-власник під новими правилами
+/// потоків поза вікном (<see cref="StreamFreeze.ClosedOwner"/>), теж не ставиться — лише лічиться
+/// (<see cref="CalcSubjectSweepResult.SkippedWindowClosed"/>); вікно продовжено — наступний прохід його поставить.</item>
 /// <item>Період, ще не порахований жодного разу (<c>LastRunId = null</c>), сюди не потрапляє: його рахує людина кнопкою.</item>
 /// <item>Постановка — <c>EnqueueCoalescedAsync</c> з тією самою ціллю, що й кнопка «Перерахувати»
 /// (<see cref="CalcSubjectService.TargetKey"/>): повторний прохід до виконання не дублює задачу. Хто запустив — система
@@ -21,7 +26,8 @@ namespace Ecr.Application.Calculations.Subjects;
 /// <item>Збій постановки одного періоду не зупиняє решту: лічиться в <see cref="CalcSubjectSweepResult.Failed"/>.</item>
 /// </list>
 /// </remarks>
-public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgroundJobScheduler jobs)
+public sealed class CalcSubjectCompositionSweep(
+    ICalcSubjectStore store, IBackgroundJobScheduler jobs, ICalcSubjectSyncStore streamLinks, IClock clock)
 {
     /// <summary>
     /// Ціль злиття постановки проходу (<see cref="ICalcSubjectCompositionJob"/>): правка складу газу, зміна чи затвердження
@@ -49,6 +55,8 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
         var failed = 0;
         var backfilled = 0;
         var failedSameStamp = 0;
+        var windowClosed = 0;
+        var now = clock.UtcNow;
         Exception? firstError = null;
 
         // ✎ PERF-5 (аудит calc-perf): токени довідників — раз на прохід, а не два агрегати по всіх записах і значеннях на кожен
@@ -95,6 +103,9 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
             var superseded = await store
                 .PeriodsOnSupersededVersionsAsync(subject.Id, [.. periods.Select(p => p.PeriodKey)], ct)
                 .ConfigureAwait(false);
+
+            // Прив'язки суб'єкта — раз на суб'єкт і лише коли є що ставити.
+            IReadOnlyList<CalcSubjectProjectLink>? links = null;
             foreach (var period in periods)
             {
                 var onSuperseded = superseded.Periods.Contains(period.PeriodKey);
@@ -148,6 +159,15 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
                     continue;
                 }
 
+                // ✎ project-window (рішення власника 14.12): вікно проєкту-власника місяця закрите (нові правила) — прогін
+                // відмовив би (RunCalcSubjectHandler); не ставимо, лише лічимо — як погоджений.
+                links ??= await streamLinks.ProjectsAsync(subject.Id, ct).ConfigureAwait(false);
+                if (StreamFreeze.ClosedOwner(period.PeriodKey, links, now) is not null)
+                {
+                    windowClosed++;
+                    continue;
+                }
+
                 // ✎ огляд #1100 №2: останній прогін уже впав на ЦЬОМУ складі — не ставити знову кожні 10 хв; новий склад
                 // (інший штамп) чи кнопка «Перерахувати» спробують знову.
                 // ✎ fx-flert-fg-new-version (MED-1): період на заміщеній версії — так само, але «той самий» означає ще й ту саму
@@ -183,6 +203,7 @@ public sealed class CalcSubjectCompositionSweep(ICalcSubjectStore store, IBackgr
         {
             Backfilled = backfilled,
             SkippedFailedSameStamp = failedSameStamp,
+            SkippedWindowClosed = windowClosed,
         };
     }
 }
@@ -222,6 +243,12 @@ public sealed record CalcSubjectSweepResult(int Queued, int ApprovedChanged, int
 
     /// <summary>✎ огляд #1100 №2: застарілих відкритих періодів, не поставлених знову — останній прогін упав на цьому складі.</summary>
     public int SkippedFailedSameStamp { get; init; }
+
+    /// <summary>
+    /// ✎ project-window (рішення власника 14.12): застарілих відкритих періодів, не поставлених — вікно проєкту-власника
+    /// місяця закрите (нові правила потоків).
+    /// </summary>
+    public int SkippedWindowClosed { get; init; }
 }
 
 /// <summary>✎ integ-flert-ui: маркер задачі «перерахувати розрахунки-суб'єкти, чий склад газу змінився».</summary>
