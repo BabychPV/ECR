@@ -216,11 +216,9 @@ public static class DependencyInjection
         services.AddScoped<INaeAfReader, Integration.PiAfNaeReader>();
         services.AddScoped<IRegistryEntryReferenceReader, Application.Permits.AirLimits.AirLimitsReferenceReader>();
         services.AddScoped<IRegistryImportProfileStore, RegistryImportProfileStore>();
-        services.AddSingleton(new Application.Permits.AirLimits.AirLimitsSettings(
-            configuration["AirLimits:NaeRegistryCode"] is { Length: > 0 } nae ? nae : Application.Permits.AirLimits.AirLimitsSettings.Default.NaeRegistryCode,
-            configuration["AirLimits:SubstanceRegistryCode"] is { Length: > 0 } substances ? substances : Application.Permits.AirLimits.AirLimitsSettings.Default.SubstanceRegistryCode,
-            configuration["AirLimits:RegionRegistryCode"] is { Length: > 0 } region ? region : Application.Permits.AirLimits.AirLimitsSettings.Default.RegionRegistryCode,
-            configuration["AirLimits:AreaRegistryCode"] is { Length: > 0 } area ? area : Application.Permits.AirLimits.AirLimitsSettings.Default.AreaRegistryCode));
+        // ✎ no-hardcode-templates PR8: довідники НАЕ/регіонів/районів/речовин — за системною роллю (дані), код із налаштувань —
+        // запасний шлях і ім'я при створенні.
+        services.AddScoped(sp => Jobs.SystemRegistryRoles.Air(sp.GetRequiredService<EcrDbContext>(), configuration));
         services.AddScoped<Application.Permits.AirLimits.AirLimitsSettingsAccessor>();
         services.AddScoped<Application.RegistryImport.IRegistryImportTarget, Application.Permits.AirLimits.AirLimitsImportTarget>();
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.NaeReferenceResolver>();
@@ -238,9 +236,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IServiceScopeFactory>(), // b31: фонова перебудова графа у власному scope
             sp.GetService<Microsoft.Extensions.Logging.ILogger<DocumentDependencies.DependencyGraphProvider>>()));
         services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
-        services.AddSingleton(new Application.Registries.Nae.NaeTreeSettings(
-            configuration["AirLimits:NaeRegistryCode"] is { Length: > 0 } naeTree ? naeTree : Application.Registries.Nae.NaeTreeSettings.Default.RegistryCode,
-            configuration["NaeTree:RegionSourceRegistryCode"] is { Length: > 0 } regions ? regions : Application.Registries.Nae.NaeTreeSettings.Default.RegionSourceRegistryCode));
+        services.AddScoped(sp => Jobs.SystemRegistryRoles.Nae(sp.GetRequiredService<EcrDbContext>(), configuration));
         services.AddScoped<IRegistryDraftStore, RegistryDraftStore>();
         services.AddScoped<IRegistryExternalKeyStore, RegistryExternalKeyStore>(); // FEATURE-REGISTRY-SYNC S2
         services.AddScoped<IUnitCatalog, UnitCatalog>();

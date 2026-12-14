@@ -2,7 +2,6 @@
 # Храповик: лише видаляти рядки (no-hardcode-templates, людина 14.12). Новий рядок сюди = порушення рішення.
 src/Ecr.Application/Calculations/MethodologyPackagePlanner.cs|HSE400
 src/Ecr.Application/Calculations/MonthRowResultOverlay.cs|F_
-src/Ecr.Application/GasComposition/GasCompositionService.cs|FLERT
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_AREA
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_LIMITS
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCES
@@ -36,11 +35,8 @@ src/Ecr.Application/RegistryImport/BuiltInImportProfiles.cs|ERA_TABLE_33
 src/Ecr.Calculations/MonthColumnArgumentsModule.cs|F_
 src/Ecr.Expressions/Binding/TypeChecker.cs|HSE400
 src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE
-src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_LOCATION
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT
-src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|LP_SOUR_SPLIT
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM
-src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|TOX_GAS_STREAM
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT
 src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|FLERT
 src/Ecr.Infrastructure/Jobs/FlertCompositionSyncOptions.cs|FLERT

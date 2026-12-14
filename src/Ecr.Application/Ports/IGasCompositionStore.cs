@@ -83,8 +83,9 @@ public sealed record GasRowRecord(long Id, string Code, string Component, decima
 /// <param name="Formula">Хімічна формула.</param>
 /// <param name="Mw">Молярна маса, г/моль.</param>
 /// <param name="Ordinal">Порядок.</param>
+/// <param name="Group">Група з поля <c>GROUP</c> довідника (✎ no-hardcode-templates PR7); <c>null</c> — не задано.</param>
 public sealed record GasComponentRecord(
-    long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal);
+    long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal, string? Group = null);
 
 /// <summary>Читання складу газу для сторінки «Склад газу» (D-NEW).</summary>
 public interface IGasCompositionStore
