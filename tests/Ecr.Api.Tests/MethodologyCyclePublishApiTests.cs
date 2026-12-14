@@ -104,6 +104,16 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         Assert.Equal(
             TemplateVersionStatus.Published,
             await db.MethodologyVersions.Where(v => v.Id == created.VersionId).Select(v => v.Status).SingleAsync().ConfigureAwait(true));
+
+        // ✎ no-hardcode PR3: публікація пише ребро DOCVALUE версії з таблицею джерела (мутація: без виклику сховища ребер у
+        // PublishMethodologyHandler — червоне).
+        var edge = await db.FormulaDependencies.AsNoTracking()
+            .SingleAsync(d => d.SourceKind == FormulaDependency.MethodologyVersionSource && d.MethodologyVersionId == created.VersionId)
+            .ConfigureAwait(true);
+        Assert.Equal(world.Source.Document.TemplateId, edge.SourceTemplateId);
+        Assert.Equal(
+            "FG_Internal",
+            await db.TableDefs.Where(t => t.Id == edge.SourceTableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(true));
     }
 
     /// <summary>
