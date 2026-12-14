@@ -46904,6 +46904,13 @@ export interface components {
              */
             rules: number;
         };
+        /** @description Речовина складу версії: запис довідника речовин за кодом, не за Id. */
+        MethodologyScriptPackageSubstanceDto: {
+            /** @description Код запису (наприклад `E333`). */
+            entry: null | string;
+            /** @description Код довідника (наприклад `LAND_AIR_SUBSTANCE`). */
+            registry: null | string;
+        };
         /** @description Тест золотого набору. */
         MethodologyScriptPackageTestDto: {
             /** @description Код тесту. */
@@ -46935,6 +46942,8 @@ export interface components {
             scriptText: null | string;
             /** @description Стан у джерелі: `Draft`, `Published`, `Deprecated`. */
             status: null | string;
+            /** @description Склад речовин версії (довідник і код запису, у порядку складу); немає - склад визначає текст. */
+            substances?: null | components["schemas"]["MethodologyScriptPackageSubstanceDto"][];
             /** @description Тести золотого набору. */
             tests: null | components["schemas"]["MethodologyScriptPackageTestDto"][];
             /** @description `Off`, `ErrorsOnly` або `Full`. */

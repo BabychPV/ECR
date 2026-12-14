@@ -7,17 +7,17 @@ rows from T3_00
     active when row.Land_Status == entry("LAND_GENERIC_EQUIPSTATUS", "RUNNING");
 
 const EF_gsec_NOx_ : one = 0.01;
-const k3_ECW_C05_03_ : one = 60;
-const EF_tons_NOx_ : t_per_h = 0.01;
-const k4_ECW_C05_03_ : one = 1000000;
+const k3_ECW_C05_03_ : min_per_h = 60;
+const EF_tons_NOx_ : g_per_min = 0.01;
+const k4_ECW_C05_03_ : g_per_t = 1000000;
 const k1_ECW_C05_03_ : one = 0.8;
 const k2_ECW_C05_03_ : one = 0.13;
 const EF_gsec_2704_ : one = 0.07;
 const EF_gsec_330_ : one = 0.006;
 const EF_gsec_337_ : one = 0.8;
-const EF_tons_2704_ : t_per_h = 0.07;
-const EF_tons_330_ : t_per_h = 0.006;
-const EF_tons_337_ : t_per_h = 0.8;
+const EF_tons_2704_ : g_per_min = 0.07;
+const EF_tons_330_ : g_per_min = 0.006;
+const EF_tons_337_ : g_per_min = 0.8;
 
 output ECW_EC_gsec_NOx : g_per_s = EF_gsec_NOx_ / k3_ECW_C05_03_;
 output ECW_EC_tons_NOx : t = row.Land_RunningHoursMonthly * EF_tons_NOx_ * k3_ECW_C05_03_ / k4_ECW_C05_03_;

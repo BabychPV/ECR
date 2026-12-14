@@ -1,0 +1,38 @@
+{
+  "format": "ecr-builder-script-live-tests",
+  "note": "Hand-written synthetic golden tests (no live/ECR values), human decision 14.12: methodologies whose live golden set is real data only. ECW_C09_02_01: tons = Concentration (mg/l) * Volume (m3) / 1e6.",
+  "methodologies": [
+    {
+      "code": "ECW_C09_02_01",
+      "substances": [],
+      "tests": [
+        {
+          "code": "SYN_V1",
+          "input": {
+            "arguments": [
+              { "unitId": null, "valueString": null, "value": 3, "argumentCode": "Concentration" },
+              { "unitId": null, "valueString": null, "value": 500, "argumentCode": "Volume" }
+            ],
+            "periodKey": { "value": 202604 },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": { "ECW_EC_tons": 0.0015 },
+          "tolerance": 1e-09
+        },
+        {
+          "code": "SYN_V2",
+          "input": {
+            "arguments": [
+              { "unitId": null, "valueString": null, "value": 0.5, "argumentCode": "Concentration" },
+              { "unitId": null, "valueString": null, "value": 1200, "argumentCode": "Volume" }
+            ],
+            "periodKey": { "value": 202607 },
+            "documentTemplate": "LAND_UI"
+          },
+          "expected": { "ECW_EC_tons": 0.0006 },
+          "tolerance": 1e-09
+        }
+      ]
+    }
+  ]
+}

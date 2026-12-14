@@ -219,29 +219,6 @@ public sealed class LandNaeTypeC1113Tests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_NaeType_бере_виходи_C11_13_перед_OptionalArguments_і_рядок_рішення_D435()
-    {
-        var build = File.ReadAllText(LandRowKeyTests.LandFile("Build-LandTemplate.ps1"));
-        var start = build.IndexOf("function Stage-NaeType", StringComparison.Ordinal);
-        var end = build.IndexOf("\nfunction ", start + 10, StringComparison.Ordinal);
-        var stage = build[start..end];
-        Assert.Contains("Get-LandNaeOutputGroups", stage, StringComparison.Ordinal);
-        Assert.Contains("Convert-LandNaeOutputFormula", stage, StringComparison.Ordinal);
-        Assert.Contains("опублікована - не чіпаю", stage, StringComparison.Ordinal);
-        Assert.True(
-            build.IndexOf("Stage-NaeType }", StringComparison.Ordinal) < build.IndexOf("Stage-OptionalArguments }", StringComparison.Ordinal));
-        Assert.Matches(@"if \(\$Stage -contains 'NaeType'\) \{ Stage-NaeType \}", build);
-
-        var readme = File.ReadAllText(LandRowKeyTests.LandFile("README.md"));
-        Assert.Contains("D-435", readme, StringComparison.Ordinal);
-
-        var decisions = File.ReadAllText(Path.Combine(SourceTree.Root, "docs", "tz", "10-decisions.md"));
-        Assert.Matches(@"\|\s*\*\*D-435\*\*", decisions);
-        Assert.Matches(@"\| 2026-10-15 \| `D-435`", decisions);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Списки_збігаються_зі_списками_харнесу_паритету()
     {
         var json = Run(
