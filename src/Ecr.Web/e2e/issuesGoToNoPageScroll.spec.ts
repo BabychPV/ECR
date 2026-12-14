@@ -23,6 +23,25 @@ test.describe('issuesGoToNoPageScroll: «Go to» не рухає сторінк�
       await page.setViewportSize({ width, height });
       await signIn(page);
 
+      // Діагностика: хто прокручує сторінку (стек виклику) — потрапляє в текст помилки.
+      await page.addInitScript(() => {
+        const log: string[] = [];
+        (window as unknown as { __scrollLog: string[] }).__scrollLog = log;
+        const note = (what: string): void => void log.push(`${what} @ ${new Error().stack?.split('\n').slice(2, 6).join(' | ') ?? ''}`);
+        const wrap = (target: object, name: string): void => {
+          const original = (target as Record<string, (...args: unknown[]) => unknown>)[name];
+          if (typeof original !== 'function') return;
+          (target as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
+            note(`${name}(${JSON.stringify(args).slice(0, 60)})`);
+            return original.apply(this, args);
+          };
+        };
+        wrap(window, 'scrollBy');
+        wrap(window, 'scrollTo');
+        wrap(Element.prototype, 'scrollIntoView');
+        wrap(HTMLElement.prototype, 'focus');
+      });
+
       await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
         const response = await route.fetch();
         const body = (await response.json()) as Record<string, unknown>;
@@ -68,7 +87,8 @@ test.describe('issuesGoToNoPageScroll: «Go to» не рухає сторінк�
       await expect(page.locator('revo-grid revogr-focus').first()).toBeAttached({ timeout: 15_000 });
       await page.waitForTimeout(1_500);
       const after = await page.evaluate(() => window.scrollY);
-      expect(after - before, `«Go to» зсунув сторінку на ${String(after - before)} px (було +251 на b70)`).toBe(0);
+      const scrollLog = await page.evaluate(() => (window as unknown as { __scrollLog: string[] }).__scrollLog.slice(-12).join('\n'));
+      expect(after - before, `«Go to» зсунув сторінку на ${String(after - before)} px (було +251 на b70). Виклики:\n${scrollLog}`).toBe(0);
 
       // Шапка інспектора: чип періоду показаний ЦІЛИМ, чипи не налазять один на одного.
       const period = aside.locator('[data-inspector-period]');
