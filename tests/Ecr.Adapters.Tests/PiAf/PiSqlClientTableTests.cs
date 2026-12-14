@@ -191,4 +191,22 @@ public sealed class PiSqlClientTableTests
         Assert.False(PiSqlClientDataSource.IsQueryTimeout(["HY008"]));
         Assert.False(PiSqlClientDataSource.IsQueryTimeout([]));
     }
+
+    /// <summary>
+    /// ✎ integ-pi-sync-timeout (live b65/b67, 12–13.12: FLERT_INT_FG_PI, FLERT_CONT_SG_PI): PI SQL Client віддає тайм-аут команди
+    /// не як HYT00, а як <c>ERROR [42000] Command timeout has expired.</c> (і <c>The operation has timed out.</c>). Це той самий
+    /// тайм-аут читання: без повторів адаптера, далі — поділ місяця синком; синтаксична чи інша 42000 — ні.
+    /// </summary>
+    /// <remarks>Мутація: класифікація лише за SQLSTATE — 42000 з текстом тайм-ауту червоне; будь-яка 42000 — «Syntax error» червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Тайм_аут_PI_SQL_Client_зі_станом_42000_розпізнається()
+    {
+        Assert.True(PiSqlClientDataSource.IsQueryTimeoutOf([("42000", "[PI SQL Client] Command timeout has expired.")]));
+        Assert.True(PiSqlClientDataSource.IsQueryTimeoutOf([("01000", "warning"), ("42000", "The operation has timed out.")]));
+        Assert.True(PiSqlClientDataSource.IsQueryTimeoutOf([("HYT00", "Query timeout expired")]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeoutOf([("42000", "Syntax error: unexpected token 'FROM'.")]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeoutOf([("08S01", "Communication link failure")]));
+        Assert.False(PiSqlClientDataSource.IsQueryTimeoutOf(Array.Empty<(string, string)>()));
+    }
 }
