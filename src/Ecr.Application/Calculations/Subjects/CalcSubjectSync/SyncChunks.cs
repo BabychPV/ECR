@@ -143,6 +143,15 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     public TimeSpan AbandonLimit { get; init; } = TimeSpan.FromSeconds(DefaultAbandonLimitSeconds);
 
+    /// <summary>
+    /// ✎ integ-pi-sync-b71 (огляд L): загальна межа читання джерела одним синком (лок джерела тримається весь синк). Довше — синк
+    /// зупиняється з записаним; повтор продовжує з межі. Типово — <see cref="DefaultReadBudgetMinutes"/>.
+    /// </summary>
+    public TimeSpan ReadBudget { get; init; } = TimeSpan.FromMinutes(DefaultReadBudgetMinutes);
+
+    /// <summary>Типова загальна межа читання одного синку — 60 хв.</summary>
+    public const int DefaultReadBudgetMinutes = 60;
+
     /// <summary>Типова межа очікування покинутого читання — 300 с.</summary>
     public const int DefaultAbandonLimitSeconds = 300;
 

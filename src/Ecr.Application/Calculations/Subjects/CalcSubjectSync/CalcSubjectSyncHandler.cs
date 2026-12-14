@@ -808,6 +808,9 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>Ключ деталей: тайм-аут, після якого скасоване читання не завершилось (не ділиться, не повторюється).</summary>
     private const string AbandonedKey = "abandonedRead";
 
+    /// <summary>✎ integ-pi-sync-b71 (AC-2): ключ деталей винятку — конверт ключа каталогу для стану синку.</summary>
+    public const string StateMessageDetail = "stateMessage";
+
     private static bool IsAbandoned(SourceReadTimeoutException error)
         => error.Details is { } d && d.TryGetValue(AbandonedKey, out var v) && v is true;
 
