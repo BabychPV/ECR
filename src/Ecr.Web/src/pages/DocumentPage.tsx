@@ -855,6 +855,7 @@ function DocumentPageBody(): JSX.Element {
    * Копія на місяць — без змін.
    */
   const yearAnchor = yearLayout ? yearAnchorOf(projectPeriods, periodKey) : null;
+  const [yearLinkMonth, setYearLinkMonth] = useState<number | null>(null);
   // ✎ Огляд M4 (4): явний місяць в адресі (не умовчання) — у `focusMonth`, тим самим переходом адреси.
   // ✎ Огляд b11 #3 (п. 5): звичайне відкриття якоря (`?periodKey=січень` — реєстр, дашборд, вибір періоду) НЕ стрибає;
   // до колонки січня веде лише явний `focusMonth` (посилання з панелі F5-R, «Open HSE400»).
@@ -864,6 +865,8 @@ function DocumentPageBody(): JSX.Element {
       setPeriodKey(yearAnchor);
       return;
     }
+    // ✎ fx-doc-period-deeplink: перехід з місяця на якір — навмисний (одна копія на рік), але не мовчазний: повідомлення.
+    setYearLinkMonth(urlPeriod);
     setUrlParams({ periodKey: String(yearAnchor), focusMonth: String(urlPeriod % 100) });
   }, [yearAnchor, periodKey, setPeriodKey, urlPeriod, setUrlParams]);
 
@@ -1214,6 +1217,11 @@ function DocumentPageBody(): JSX.Element {
               <Suspense fallback={null}>
                 <YearLayoutChips periodKey={periodKey} />
               </Suspense>
+              {yearLinkMonth !== null && (
+                <Text size="xs" c="dimmed" data-year-link-notice="">
+                  {t('document.yearLink.notice', { month: formatPeriodKey(yearLinkMonth), year: Math.floor(yearLinkMonth / 100) })}
+                </Text>
+              )}
               {/* ✎ b14 doc-notices-compact: відкриті для документа місяці року — чип із діапазонами (замість банера-списку). */}
               {(summary.data?.reopenedPeriods?.length ?? 0) > 0 && (
                 <Suspense fallback={null}>
