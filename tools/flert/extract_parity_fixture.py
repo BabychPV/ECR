@@ -209,7 +209,7 @@ def main():
         for subject in subjects:
             columns, types, values, rows = subject_rows(args, subject, month)
             if subject['code'] in ('FLERT_INT_SG', 'FLERT_TOX_SG'):
-                streams |= {int(r['StreamId']) for r in rows if r.get('StreamId') is not None}
+                streams |= {int(r[c]) for r in rows for c in ('StreamId', 'StreamIdTrain1') if r.get(c) is not None}
             fixture['subjects'].append({
                 'code': subject['code'], 'columns': columns, 'types': types, 'rows': values,
                 'expected': legacy_results(args, subject, rows, month)})

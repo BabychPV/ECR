@@ -145,13 +145,14 @@
         "Category",
         "Stream",
         "StreamId",
+        "StreamIdTrain1",
         "Is481",
         "NumCol",
         "Volume",
         "OperTime",
         "DataForJoin"
       ],
-      "query": "SELECT d.DayId AS EFID, d.[Day], CONVERT(char(10), d.[Day], 23) AS DayKey, d.Train, d.Mode, d.Type, d.Category, d.Stream, d.StreamId, d.Is481, d.NumCol, d.Volume, d.OperTime, d.Train + N';' + d.Mode + N';' + d.Stream + N';' AS DataForJoin FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerDays] AS d WHERE d.[Day] >= @PeriodStart AND d.[Day] < @PeriodEnd"
+      "query": "SELECT d.DayId AS EFID, d.[Day], CONVERT(char(10), d.[Day], 23) AS DayKey, d.Train, d.Mode, d.Type, d.Category, d.Stream, d.StreamId, d.StreamIdTrain1, d.Is481, d.NumCol, d.Volume, d.OperTime, d.Train + N';' + d.Mode + N';' + d.Stream + N';' AS DataForJoin FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerDays] AS d WHERE d.[Day] >= @PeriodStart AND d.[Day] < @PeriodEnd"
     },
     {
       "code": "FLERT_TOX_FG",
@@ -193,13 +194,14 @@
         "Category",
         "Stream",
         "StreamId",
+        "StreamIdTrain1",
         "Is481",
         "NumCol",
         "Volume",
         "OperTime",
         "DataForJoin"
       ],
-      "query": "SELECT d.DayId AS EFID, d.[Day], CONVERT(char(10), d.[Day], 23) AS DayKey, d.Train, d.Mode, d.Type, d.Category, d.Stream, d.StreamId, d.Is481, d.NumCol, d.Volume, d.OperTime, d.Train + N';' + d.Mode + N';' + d.Stream + N';' AS DataForJoin FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerMonths] AS d WHERE d.[Day] >= @PeriodStart AND d.[Day] < @PeriodEnd"
+      "query": "SELECT d.DayId AS EFID, d.[Day], CONVERT(char(10), d.[Day], 23) AS DayKey, d.Train, d.Mode, d.Type, d.Category, d.Stream, d.StreamId, d.StreamIdTrain1, d.Is481, d.NumCol, d.Volume, d.OperTime, d.Train + N';' + d.Mode + N';' + d.Stream + N';' AS DataForJoin FROM [{LegacyDb}].[dbo].[EX_ThermalOxidizerMonths] AS d WHERE d.[Day] >= @PeriodStart AND d.[Day] < @PeriodEnd"
     },
     {
       "code": "FLERT_TOX_FG_M",

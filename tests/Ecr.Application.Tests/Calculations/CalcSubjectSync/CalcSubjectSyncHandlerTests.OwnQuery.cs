@@ -25,6 +25,15 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
     private static readonly TimeSpan LongestMonth = TimeSpan.FromDays(31);
 
+    /// <summary>
+    /// ✎ злиття integ-pi-sync-live-load: гілки <see cref="SplitQuery"/> — синк читає їх ПО ОДНІЙ (кожна — окремий виклик джерела).
+    /// </summary>
+    private static readonly string[] SplitBranches = SplitQuery.Split(" UNION ALL ");
+
+    /// <summary>Рядки джерела — лише з першої гілки (друга порожня): інакше підробка віддала б ті самі рядки обом гілкам.</summary>
+    private static void FirstBranchRows(FakeView source, IReadOnlyList<object?[]> rows)
+        => source.RowsByQuery = q => q == SplitBranches[1] ? [] : rows;
+
     /// <summary>Проєкт року з хвостом 180 днів після кінця: інтервал <c>[01.01; 30.06 наступного року)</c>.</summary>
     private static CalcSubjectProjectLink Year(int id, int year)
         => new(id, "P" + year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), "UTC", 0, 0, 180, []);
@@ -48,27 +57,29 @@ public sealed partial class CalcSubjectSyncHandlerTests
         IReadOnlyList<CalcSubjectProjectLink> links = [Year(1, 2025), Year(2, 2026)];
         var subject = Subject with { SourceQuery = SplitQuery };
         var (handler, store, source, _) = Create(links: links, subject: subject);
-        source.Rows =
+        FirstBranchRows(source,
         [
             Row("A", Utc(2025, 3, 1, 0)),
             Row("B", Utc(2026, 3, 1, 0)), // у перекритті: хвіст 2025-го і рік 2026
             Row("C", Utc(2026, 9, 1, 0)),
-        ];
+        ]);
         var writes = Capture(store);
 
         var result = await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.All(source.Calls, c => Assert.Equal(SplitQuery, c.Fallback));
+        // ✎ злиття integ-pi-sync-live-load: гілки UNION ALL — по одній; ОДИН прохід по місяцях обʼєднання до «зараз + доба» —
+        // читання місяця служить і звірці, і дельті; місяці після «зараз + доба» не читаються.
+        Assert.All(source.Calls, c => Assert.Contains(c.Fallback, SplitBranches));
         var spans = source.Calls.Select((_, i) => source.Interval(i)).ToList();
         Assert.All(spans, s => Assert.True(s.ToUtc - s.FromUtc <= LongestMonth, $"{s.FromUtc:yyyy-MM-dd}..{s.ToUtc:yyyy-MM-dd}"));
-        Assert.Equal(spans.Count, spans.Distinct().Count());
+        Assert.Equal(spans.Count, source.Calls.Select((c, i) => (c.Fallback, spans[i])).Distinct().Count());
 
-        // Звірка: 18 місяців 2025-го проєкту + 18 місяців 2026-го − 5 спільних (січень–травень 2026) = 31; дельта: 24 шматки
-        // обʼєднання до «зараз + доба», з них 23 — ті самі місяці, що читала звірка, і лише обрізаний грудень читається окремо.
-        Assert.Equal(32, source.Calls.Count);
+        // 24 місяці обʼєднання (січень 2025 — обрізаний грудень 2026) × 2 гілки, кожен місяць — один раз.
+        Assert.Equal(48, source.Calls.Count);
+        Assert.Equal(24, spans.Distinct().Count());
         Assert.Equal(new SyncInterval(Utc(2026, 12, 1, 0), Now + SyncChunks.FutureMargin), spans[^1]);
         Assert.Equal(Utc(2025, 1, 1, 0), spans.Min(s => s.FromUtc));
-        Assert.Equal(Utc(2027, 6, 30, 0), spans.Max(s => s.ToUtc));
+        Assert.Equal(Now + SyncChunks.FutureMargin, spans.Max(s => s.ToUtc));
 
         Assert.Equal(["A", "B", "C"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(3, result.RowsRead);
@@ -89,12 +100,12 @@ public sealed partial class CalcSubjectSyncHandlerTests
         IReadOnlyList<CalcSubjectProjectLink> links = [Year(1, 2024), Year(2, 2025), Year(3, 2026)];
         var subject = Subject with { SourceQuery = SplitQuery };
         var (handler, store, source, _) = Create(links: links, subject: subject);
-        source.Rows =
+        FirstBranchRows(source,
         [
             Row("A", Utc(2024, 2, 1, 0)),
             Row("B", Utc(2025, 2, 1, 0)), // хвіст 2024-го і рік 2025
             Row("C", Utc(2026, 2, 1, 0)), // хвіст 2025-го і рік 2026
-        ];
+        ]);
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
         [
             new CalcSubjectRowHead("B", "B", Utc(2025, 2, 1, 0), 202502, "x"),
@@ -106,9 +117,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         var spans = source.Calls.Select((_, i) => source.Interval(i)).ToList();
         Assert.All(spans, s => Assert.True(s.ToUtc - s.FromUtc <= LongestMonth, $"{s.FromUtc:yyyy-MM-dd}..{s.ToUtc:yyyy-MM-dd}"));
-        Assert.Equal(spans.Count, spans.Distinct().Count());
+        Assert.Equal(spans.Count, source.Calls.Select((c, i) => (c.Fallback, spans[i])).Distinct().Count());
         Assert.Equal(Utc(2024, 1, 1, 0), spans.Min(s => s.FromUtc));
-        Assert.Equal(Utc(2027, 6, 30, 0), spans.Max(s => s.ToUtc));
+        Assert.Equal(Now + SyncChunks.FutureMargin, spans.Max(s => s.ToUtc)); // ✎ злиття integ-pi-sync-live-load: до «зараз + доба»
         Assert.Equal(["A", "B", "C"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(["GONE"], writes.SelectMany(w => w.DeleteKeys));
         Assert.Equal(0, writes.Sum(w => w.SkippedDeletes));
@@ -323,8 +334,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
             Sig([Project2026], Subject with { SourceQuery = before }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         var sameWrites = Capture(same.Store);
         await same.Handler.SyncAsync(SubjectId, null, default);
+        // ✎ злиття integ-pi-sync-live-load: власний запит читається без знаку, а знак застосовується до прочитаного (час зміни
+        // рядка) — тож доказ «знак діє» — відсутність запису E1, а не параметр читання.
         Assert.Empty(sameWrites.SelectMany(w => w.Upserts));
-        Assert.Contains(same.Source.Calls, c => Equals(c.Parameters["Modified"], mark));
 
         // Запит змінено, стан — від попереднього запиту: повне читання.
         var changed = Create(subject: Subject with { SourceQuery = after });
@@ -340,6 +352,29 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal(["E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(Sig([Project2026], Subject with { SourceQuery = after }), writes[^1].RangeSignature);
         Assert.NotEqual(Sig([Project2026], Subject with { SourceQuery = before }), writes[^1].RangeSignature);
+
+        // ✎ огляд L злиття (L2): знак — і в ПАРАМЕТРІ читання. Запит цілими інтервалами (WholeQuery) читає зміни зі знаком:
+        // той самий запит — дельта з @Modified = знак; змінений — жодного читання зі знаком.
+        const string wholeAfter = WholeQuery + " AND V > 0";
+        var wholeSame = Create(subject: Subject with { SourceQuery = WholeQuery });
+        wholeSame.Source.Rows = rows;
+        wholeSame.Store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(heads);
+        wholeSame.Store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            Sig([Project2026], Subject with { SourceQuery = WholeQuery }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        var wholeSameWrites = Capture(wholeSame.Store);
+        await wholeSame.Handler.SyncAsync(SubjectId, null, default);
+        Assert.Contains(wholeSame.Source.Calls, c => Equals(c.Parameters["Modified"], mark));
+        Assert.Empty(wholeSameWrites.SelectMany(w => w.Upserts));
+
+        var wholeChanged = Create(subject: Subject with { SourceQuery = wholeAfter });
+        wholeChanged.Source.Rows = rows;
+        wholeChanged.Store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(heads);
+        wholeChanged.Store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+            Sig([Project2026], Subject with { SourceQuery = WholeQuery }), mark, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        var wholeWrites = Capture(wholeChanged.Store);
+        await wholeChanged.Handler.SyncAsync(SubjectId, null, default);
+        Assert.DoesNotContain(wholeChanged.Source.Calls, c => Equals(c.Parameters["Modified"], mark));
+        Assert.Equal(["E1"], wholeWrites.SelectMany(w => w.Upserts).Select(u => u.RowKey));
     }
 
     /// <summary>Зміна колонки зміни чи перевизначення запиту на сервері — та сама дія: знак попередньої конфігурації не діє.</summary>
@@ -424,11 +459,11 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var (handler, store, source, _) = Create(subject: subject);
         var signature = Sig([Project2026], subject);
         var start = Utc(2026, 1, 1, 0);
-        source.Rows =
+        FirstBranchRows(source,
         [
             Row("E1", Utc(2026, 2, 10, 0), Utc(2026, 2, 11, 0)),
             Row("E3", Utc(2026, 6, 5, 0), Utc(2026, 2, 5, 0), 3m),
-        ];
+        ]);
         store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
         [
             new CalcSubjectRowHead("E1", "E1", Utc(2026, 2, 10, 0), 202602, "x"),
@@ -437,7 +472,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
         store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(new CalcSubjectSyncStateInfo(signature, start, null, null, "Succeeded", 0, 0, 0, 0, 0, null));
         var failing = true;
-        source.BeforeRead = (_, interval, _) => failing && interval.FromUtc.Month == 4 && Equals(source.LastParameters!["Modified"], start)
+        // ✎ злиття integ-pi-sync-live-load: власний запит читається без знаку (знак — до прочитаного), тож збій — на будь-якому
+        // читанні квітня.
+        source.BeforeRead = (_, interval, _) => failing && interval.FromUtc.Month == 4
             ? throw new InvalidOperationException("Command timeout has expired")
             : Task.CompletedTask;
         var writes = Capture(store);
@@ -456,10 +493,11 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        var delta = source.Calls.Where(c => Equals(c.Parameters["Modified"], start)).ToList();
-        Assert.Equal(9, delta.Count);
-        Assert.Equal(Utc(2026, 4, 1, 0), (DateTime)delta[0].Parameters["PeriodStart"]!);
-        Assert.Equal(12, source.Calls.Count(c => Equals(c.Parameters["Modified"], CalcSubjectSyncHandler.NoWatermark))); // звірка — знову весь період
+        // ✎ злиття integ-pi-sync-live-load: повтор читає лише квітень–грудень (9 місяців × 2 гілки) і записаних місяців не
+        // перечитує; звірку ID продовжений синк відкладає до наступного повного (DESIGN fx-pi-sync-reconcile-24-months).
+        Assert.Equal(18, source.Calls.Count);
+        Assert.Equal(Utc(2026, 4, 1, 0), (DateTime)source.Calls[0].Parameters["PeriodStart"]!);
+        Assert.All(source.Calls, c => Assert.True((DateTime)c.Parameters["PeriodStart"]! >= Utc(2026, 4, 1, 0)));
         Assert.Equal(["E3"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey));
         Assert.Equal(signature, writes[^1].RangeSignature);
     }
@@ -475,13 +513,13 @@ public sealed partial class CalcSubjectSyncHandlerTests
     public async Task Кількість_злитих_дублікатів_ключів_у_повідомленні_стану()
     {
         var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = SplitQuery });
-        source.Rows =
+        FirstBranchRows(source,
         [
             Row("E1", Utc(2026, 3, 1, 0), value: 1m),
             Row("E1", Utc(2026, 3, 1, 0), value: 2m),
             Row("E1", Utc(2026, 3, 1, 0), value: 3m),
             Row("E2", Utc(2026, 4, 1, 0)),
-        ];
+        ]);
         var writes = Capture(store);
 
         await handler.SyncAsync(SubjectId, null, default);
@@ -491,7 +529,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Contains("\"Value\":3", upserts[0].ValuesJson, StringComparison.Ordinal);
         Assert.Contains("2 rows with a repeated row key merged", writes[^1].Message, StringComparison.Ordinal);
 
-        source.Rows = [Row("E1", Utc(2026, 3, 1, 0)), Row("E2", Utc(2026, 4, 1, 0))];
+        FirstBranchRows(source, [Row("E1", Utc(2026, 3, 1, 0)), Row("E2", Utc(2026, 4, 1, 0))]);
         writes.Clear();
         await handler.SyncAsync(SubjectId, null, default);
         Assert.DoesNotContain("repeated row key", writes[^1].Message ?? string.Empty, StringComparison.Ordinal);

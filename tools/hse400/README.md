@@ -91,14 +91,15 @@ powershell -File tools\hse400\Compare-Hse400Year.ps1 -Workbook <КОПІЯ HSE40
 (код 1). ⛔ Значення звіту — дані замовника: лише в `out/` і поза git; у вивід — кількості й адреси комірок. Без
 `-Fill`/`-Recalc` скрипт лише читає. Сторож — `tools/tests/Hse400-Year.Tests.ps1` (синтетичні рядки).
 
-## Стенд збирання: формульний авторинг (P-1124-1)
+## Методологія на ECR Script (P-1124-1, integ-ms-builders-script)
 
-Методологія HSE400 будується формулами (версія `Formulas`), а в продукті формульний авторинг вимкнено
-(`Calculations:FormulaEngineAuthoring:Enabled = false`, людина 24.11 «має бути тільки наш новий редактор»): сервер
-відповідає `422 err.ECR-CALC-0422.formulaEngineRetired`. API стенда збирання підніміть з
-`ECR_Calculations__FormulaEngineAuthoring__Enabled=true`; без нього будівник зупиняється з цим поясненням.
-Перенесення HSE400 на скрипт — P-1124-2; після нього прапор і цей шлях виводяться (картка
-`integ-ms-formulas-api-retire`).
+✎ 13.12 (людина, варіант A): версія методології HSE400 (рівень `Module`) заводиться **одразу на ECR Script**:
+`POST …/versions` з `engine = Script`, `PUT …/script` з текстом із `tools/hse400/script`, золоті тести, публікація.
+Формульних дій (правило, константи, формули, виходи) і ключа `Calculations:FormulaEngineAuthoring:Enabled` будівник не
+потребує. Текст — вивід наявного конвертера (`Ecr.MethodologyScriptMigration convert`) для формульної версії старого
+шляху (формули/константи/виходи з `hse400-model.json`, правило «{}»); паритет із нею доведено `parity` (0 розбіжностей),
+SHA — у `script/parity-verified.json`; текст без збігу SHA будівник відхиляє. Нові формули в моделі
+(`methodology.version` вище) — новий текст і новий доказ `parity`.
 
 ## Припущення й борг
 
