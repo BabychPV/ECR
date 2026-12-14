@@ -30372,6 +30372,22 @@
         ],
         "type": "object"
       },
+      "RemoveCalcSubjectSourceYearRequest": {
+        "description": "Запит «прибрати запис проєкту-джерела року».",
+        "properties": {
+          "reason": {
+            "description": "Причина видалення; обов'язкова, іде в журнал.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RenameMethodologyRequest": {
         "description": "Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename).",
         "properties": {
@@ -35559,10 +35575,18 @@
               "null",
               "integer"
             ]
+          },
+          "reason": {
+            "description": "Причина зміни; обов'язкова, іде в журнал.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
-          "projectId"
+          "projectId",
+          "reason"
         ],
         "type": "object"
       },
@@ -49447,6 +49471,47 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveCalcSubjectSourceYearRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Скасування."
+        },
         "responses": {
           "200": {
             "content": {
@@ -49549,7 +49614,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;\nзапису немає — без змін. Запис — у журнал структурних змін.",
+        "summary": "✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;\n422 — немає причини (`reason` у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;\nзапису немає — без змін. Запис — у журнал структурних змін.",
         "tags": [
           "CalcSubjects"
         ]
@@ -49702,7 +49767,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (`Integration.Manage` +\n`Calculation.ManageSourceBinding`, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає\nрокові; 409 — проєкт в архіві або рік має погоджені місяці. Той самий проєкт повторно — без змін. Запис — у журнал\nструктурних змін.",
+        "summary": "✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (`Integration.Manage` +\n`Calculation.ManageSourceBinding`, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає\nрокові, немає причини зміни (`reason` обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік\nмає погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал\nструктурних змін.",
         "tags": [
           "CalcSubjects"
         ]

@@ -16,7 +16,8 @@ import { readSeedEnCatalog } from '@/test/seedSql';
  *
  * ⛔ Мутації (локально): у `SourceProjectYears` прибрати `data.canManage` з умови колонки дій — червоний «без права зміни…»;
  * слати `remove.mutate` без діалогу підтвердження (одразу з кнопки рядка) — червоний «видалення — лише після підтвердження…»;
- * `isEmpty` завжди `false` — червоний «порожньо…».
+ * `isEmpty` завжди `false` — червоний «порожньо…»; у `SourceYearDialog` прибрати `reasonNeeded` з `disabledReason` — червоний
+ * «Add year…» (кнопка активна без причини); у `ConfirmModal` видалення прибрати `confirmDisabled` — червоний «видалення…».
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -204,11 +205,29 @@ describe('блок «рік → проєкт-джерело» розрахунк
     await waitFor(() => expect((project as HTMLInputElement).disabled).toBe(false));
     fireEvent.click(project);
     fireEvent.click(await screen.findByRole('option', { name: 'TEST_2027' }));
+
+    // Проєкт обрано, причини ще немає — зберегти не можна, і підказка каже чому.
+    const reason = within(dialog).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement;
+    expect(reason.required).toBe(true);
+    expect(reason.maxLength).toBe(400);
+    expect(dialog.textContent).toContain('Saved in the audit log together with your name.');
+    await waitFor(() => expect((project as HTMLInputElement).value).toBe('TEST_2027'));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(server.sent).toEqual([]);
+    fireEvent.change(reason, { target: { value: '   ' } });
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(reason, { target: { value: '  Documents of 2027 are kept in this project  ' } });
     await waitFor(() => expect(save.disabled).toBe(false));
     fireEvent.click(save);
 
     await waitFor(() => expect(server.sent.length).toBe(1));
-    expect(server.sent[0]).toEqual({ method: 'PUT', path: '/api/v1/calc-subjects/7/source-projects/2027', body: { projectId: 12 } });
+    expect(server.sent[0]).toEqual({
+      method: 'PUT',
+      path: '/api/v1/calc-subjects/7/source-projects/2027',
+      body: { projectId: 12, reason: 'Documents of 2027 are kept in this project' },
+    });
     await waitFor(() => expect(rowOf(2027).textContent).toContain('TEST_2027'));
     // Перелік узято з відповіді — другого читання немає.
     expect(server.lists()).toBe(1);
@@ -241,11 +260,45 @@ describe('блок «рік → проєкт-джерело» розрахунк
     expect(server.sent).toEqual([]);
     expect(dialog.textContent).toContain('Periods of 2026 of Test stream A will stop running');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete record' }));
+    // Без причини підтвердити не можна.
+    const confirm = within(dialog).getByRole('button', { name: 'Delete record' }) as HTMLButtonElement;
+    const reason = within(dialog).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement;
+    expect(reason.required).toBe(true);
+    expect(reason.maxLength).toBe(400);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.change(reason, { target: { value: '  ' } });
+    expect(confirm.disabled).toBe(true);
+    expect(server.sent).toEqual([]);
+
+    fireEvent.change(reason, { target: { value: ' The year was added by mistake ' } });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    fireEvent.click(confirm);
     await waitFor(() => expect(server.sent.length).toBe(1));
-    expect(server.sent[0]).toEqual({ method: 'DELETE', path: '/api/v1/calc-subjects/7/source-projects/2026', body: null });
+    expect(server.sent[0]).toEqual({
+      method: 'DELETE',
+      path: '/api/v1/calc-subjects/7/source-projects/2026',
+      body: { reason: 'The year was added by mistake' },
+    });
     await waitFor(() => expect(screen.getByTestId('extcalc-src-years-table').querySelector('tr[data-year="2026"]')).toBeNull());
     expect(rowOf(2025)).toBeTruthy();
+  });
+
+  it('причина видалення чиста при кожному відкритті', async () => {
+    const server = serve({ items: [Row2026] });
+    await showTable();
+
+    fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Typed and abandoned' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
+    dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
+    expect((within(dialog).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement).value).toBe('');
+    expect((within(dialog).getByRole('button', { name: 'Delete record' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(server.sent).toEqual([]);
   });
 
   it('скасування підтвердження нічого не шле', async () => {
@@ -267,7 +320,10 @@ describe('блок «рік → проєкт-джерело» розрахунк
 
     fireEvent.click(within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete record' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'No longer needed' } });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete record' }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    fireEvent.click(confirm);
 
     expect(await within(dialog).findByText(/has approved months in 2026 \(1\): 202603/)).toBeTruthy();
     expect(rowOf(2026).textContent).toContain('TEST_2026');

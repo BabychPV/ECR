@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
-import { Badge, Button, Group, NumberInput, Paper, Select, Stack, Table, Text, Title } from '@mantine/core';
+import { Badge, Button, Group, NumberInput, Paper, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
@@ -17,6 +17,9 @@ import {
   type CalcSubjectSourceYear,
   type CalcSubjectSourceYears,
 } from './api';
+
+/** Найдовша причина, яку приймає сервер (`err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired`). */
+const ReasonMaxLength = 400;
 
 /** Що редагує діалог: новий рік (`year === null`) або проєкт наявного запису. */
 interface Editing {
@@ -40,6 +43,10 @@ function suggestedYear(data: CalcSubjectSourceYears): number {
  * `ECR-CALC-4091`. Тут записи видно (`Calculation.View`) і, з правами зміни потоку (`canManage` з відповіді), їх додають,
  * заміняють і видаляють. Кожна дія зберігається одразу — окремо від кнопки «Зберегти» форми потоку.
  *
+ * ⛔ Причина ОБОВ'ЯЗКОВА для додавання, заміни й видалення (те саме поле, що в поверненні місяця в роботу): іде в журнал,
+ * без неї кнопка вимкнена (у діалозі проєкту — з поясненням; у підтвердженні видалення — без підказки), а сервер
+ * відмовляє `422`.
+ *
  * ⛔ Рік із погодженими місяцями незмінний: кнопки вимкнені з поясненням, а сервер відмовляє `409` — його текст показує
  * діалог. У виборі проєкту — лише ті, які сервер прийме (`…/source-projects/{year}/candidates`): видимі, не в архіві, цього року.
  */
@@ -53,6 +60,7 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
   const [removing, setRemoving] = useState<CalcSubjectSourceYear | null>(null);
   // Рядок лишається в заголовку підтвердження, поки діалог закривається.
   const [shownRemoving, setShownRemoving] = useState<CalcSubjectSourceYear | null>(null);
+  const [removeReason, setRemoveReason] = useState('');
 
   const stored = (data: CalcSubjectSourceYears): void => {
     queryClient.setQueryData(streamKeys.sourceYears(subjectId), data);
@@ -61,14 +69,16 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
   const remove = useMutation({
     // Відмову показує діалог підтвердження — глобальний тост її не дублює.
     meta: { handled: true },
-    mutationFn: (year: number) => removeCalcSubjectSourceYear(subjectId, year),
-    onSuccess: (data, year) => {
+    mutationFn: (target: { readonly year: number; readonly reason: string }) =>
+      removeCalcSubjectSourceYear(subjectId, target.year, target.reason),
+    onSuccess: (data, target) => {
       stored(data);
-      showDone(t('extcalc.srcYears.removed', { year: String(year) }));
+      showDone(t('extcalc.srcYears.removed', { year: String(target.year) }));
       setRemoving(null);
     },
   });
   const removeLoading = usePendingLoading(remove.isPending);
+  const removeReasonGiven = removeReason.trim().length > 0;
 
   const title = t('extcalc.srcYears.title');
   const canManage = years.data?.canManage === true;
@@ -167,6 +177,8 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
                                   aria-label={t('extcalc.srcYears.removeOf', { year: String(row.year) })}
                                   onClick={() => {
                                     remove.reset();
+                                    // Причина — чиста при КОЖНОМУ відкритті.
+                                    setRemoveReason('');
                                     setShownRemoving(row);
                                     setRemoving(row);
                                   }}
@@ -214,14 +226,28 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
         text={t('extcalc.srcYears.removeText', { year: shownRemoving === null ? '' : String(shownRemoving.year), name: subjectName })}
         verb={t('extcalc.srcYears.removeVerb')}
         isPending={removeLoading}
+        confirmDisabled={!removeReasonGiven}
         onClose={() => setRemoving(null)}
         onConfirm={() => {
           // ⛔ B149 (KIT §6.9): кнопка закритого діалогу нічого не повертає; і один запит за раз.
-          if (removing === null || remove.isPending) return;
-          remove.mutate(removing.year);
+          if (removing === null || remove.isPending || !removeReasonGiven) return;
+          remove.mutate({ year: removing.year, reason: removeReason.trim() });
         }}
       >
-        {remove.error !== null && <ErrorAlert error={remove.error} />}
+        <Stack gap="sm">
+          <Textarea
+            required
+            label={t('extcalc.srcYears.reason')}
+            description={t('extcalc.srcYears.reasonHint')}
+            value={removeReason}
+            onChange={(event) => setRemoveReason(event.currentTarget.value)}
+            maxLength={ReasonMaxLength}
+            minRows={2}
+            autosize
+            data-testid="extcalc-src-year-remove-reason"
+          />
+          {remove.error !== null && <ErrorAlert error={remove.error} />}
+        </Stack>
       </ConfirmModal>
     </Paper>
   );
@@ -249,12 +275,13 @@ function SourceYearDialog({
   const [initialProject, setInitialProject] = useState<number | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [projectId, setProjectId] = useState<number | null>(null);
+  const [reason, setReason] = useState('');
 
   const save = useMutation({
     // Відмову показує банер діалогу — глобальний тост її не дублює.
     meta: { handled: true },
-    mutationFn: (target: { readonly year: number; readonly projectId: number }) =>
-      setCalcSubjectSourceYear(subjectId, target.year, target.projectId),
+    mutationFn: (target: { readonly year: number; readonly projectId: number; readonly reason: string }) =>
+      setCalcSubjectSourceYear(subjectId, target.year, target.projectId, target.reason),
     onSuccess: (data, target) => {
       onSaved(data);
       const saved = data.items.find((row) => row.year === target.year);
@@ -271,6 +298,7 @@ function SourceYearDialog({
     setInitialProject(editing.projectId);
     setYear(editing.year ?? suggestedYear(years));
     setProjectId(editing.projectId);
+    setReason('');
     save.reset();
     // Лише відкриття скидає поля.
   }, [editing]);
@@ -301,7 +329,9 @@ function SourceYearDialog({
         ? t('extcalc.srcYears.projectNeeded')
         : !adding && Number(chosen) === initialProject
           ? t('extcalc.srcYears.sameProject')
-          : null;
+          : reason.trim().length === 0
+            ? t('extcalc.srcYears.reasonNeeded')
+            : null;
 
   return (
     <FormModal
@@ -312,7 +342,7 @@ function SourceYearDialog({
           ? t('extcalc.srcYears.addTitle', { name: subjectName })
           : t('extcalc.srcYears.changeTitle', { year: String(fixedYear), name: subjectName })
       }
-      dirty={adding ? projectId !== null : projectId !== initialProject}
+      dirty={(adding ? projectId !== null : projectId !== initialProject) || reason.trim().length > 0}
     >
       <Stack gap="sm" data-testid="extcalc-src-year-dialog">
         {adding && (
@@ -350,6 +380,16 @@ function SourceYearDialog({
             {t('extcalc.srcYears.noProjects')}
           </Text>
         )}
+        <Textarea
+          required
+          label={t('extcalc.srcYears.reason')}
+          description={t('extcalc.srcYears.reasonHint')}
+          value={reason}
+          onChange={(event) => setReason(event.currentTarget.value)}
+          maxLength={ReasonMaxLength}
+          minRows={2}
+          autosize
+        />
 
         {save.error !== null && <ErrorAlert error={save.error} />}
 
@@ -366,7 +406,7 @@ function SourceYearDialog({
               onClick={() => {
                 // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не повертає; і один запит за раз.
                 if (!opened || save.isPending || disabledReason !== null || year === null || chosen === null) return;
-                save.mutate({ year, projectId: Number(chosen) });
+                save.mutate({ year, projectId: Number(chosen), reason: reason.trim() });
               }}
             >
               {t('common.save')}

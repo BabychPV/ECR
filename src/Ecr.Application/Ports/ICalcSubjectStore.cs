@@ -278,6 +278,9 @@ public interface ICalcSubjectStore
     /// <param name="projectId">Проєкт.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Проєкт, що стояв до зміни; <c>null</c> — запису на рік не було.</returns>
+    /// <exception cref="Errors.BusinessRuleException">
+    /// 409 <c>calcSubjectSourceYearConcurrent</c> — запис на рік щойно створив інший запит (програш гонки на первинному ключі).
+    /// </exception>
     public Task<int?> SetSourceYearAsync(int subjectId, short year, int projectId, CancellationToken ct);
 
     /// <summary>✎ project-window: прибирає запис проєкту-джерела суб'єкта на рік.</summary>

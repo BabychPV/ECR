@@ -415,8 +415,18 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         if (before is null)
         {
-            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, year, projectId));
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            var added = db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, year, projectId));
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "'PK_CalcSubjectSourceProject'"))
+            {
+                // ⛔ Гонка двох перших записів на рік: обидва прочитали «запису немає», другого відбив первинний ключ.
+                // Без цього — сирий DbUpdateException (голий 500). Конфлікт стану: 409, повтор уже побачить запис.
+                added.State = EntityState.Detached;
+                throw CalcSubjectService.SourceYearConcurrent(year);
+            }
         }
         else if (before != projectId)
         {

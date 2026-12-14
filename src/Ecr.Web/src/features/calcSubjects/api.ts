@@ -115,16 +115,22 @@ export const getCalcSubjectSourceYears = (id: number): Promise<CalcSubjectSource
 export const listCalcSubjectSourceCandidates = (id: number, year: number): Promise<CalcSubjectSourceCandidate[]> =>
   apiFetch<CalcSubjectSourceCandidate[]>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}/candidates`);
 
-/** Ставить проєкт-джерело на рік (додає запис або заміняє проєкт); 409 — рік має погоджені місяці чи проєкт в архіві. */
-export const setCalcSubjectSourceYear = (id: number, year: number, projectId: number): Promise<CalcSubjectSourceYears> =>
+/**
+ * Ставить проєкт-джерело на рік (додає запис або заміняє проєкт); причина ОБОВ'ЯЗКОВА (йде в журнал; без неї — 422).
+ * 409 — рік має погоджені місяці, проєкт в архіві або запис на рік щойно створив хтось інший.
+ */
+export const setCalcSubjectSourceYear = (id: number, year: number, projectId: number, reason: string): Promise<CalcSubjectSourceYears> =>
   apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
     method: 'PUT',
-    body: JSON.stringify({ projectId } satisfies components['schemas']['SetCalcSubjectSourceYearRequest']),
+    body: JSON.stringify({ projectId, reason } satisfies components['schemas']['SetCalcSubjectSourceYearRequest']),
   });
 
-/** Прибирає запис року; 409 — рік має погоджені місяці. */
-export const removeCalcSubjectSourceYear = (id: number, year: number): Promise<CalcSubjectSourceYears> =>
-  apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, { method: 'DELETE' });
+/** Прибирає запис року; причина ОБОВ'ЯЗКОВА (у тілі запиту, йде в журнал). 409 — рік має погоджені місяці. */
+export const removeCalcSubjectSourceYear = (id: number, year: number, reason: string): Promise<CalcSubjectSourceYears> =>
+  apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ reason } satisfies components['schemas']['RemoveCalcSubjectSourceYearRequest']),
+  });
 
 /** Книга вивантаження. */
 export interface CalcSubjectExportFile {

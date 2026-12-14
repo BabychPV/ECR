@@ -22,7 +22,19 @@ namespace Ecr.Application.Calculations.Subjects;
 /// Нового права немає.
 /// <para>
 /// ⛔ Рік із погодженими місяцями суб'єкта незмінний: ні видалити запис, ні поставити інший проєкт — погоджені числа
-/// пораховано з документів саме цього проєкту. Спершу місяці повертають у роботу. Той самий проєкт повторно — без змін.
+/// пораховано з документів саме цього проєкту. Спершу місяці повертають у роботу (повернення саме вимагає
+/// відкритого вікна проєкту-власника місяця); щойно погоджених місяців року немає — проєкт заміняють, і запуск місяця рахує
+/// з документів нового проєкту. Той самий проєкт повторно — без змін.
+/// </para>
+/// <para>
+/// ⛔ Причина зміни обов'язкова (до <see cref="SourceYearReasonMaxLength"/> символів) для додавання, заміни й видалення:
+/// перевіряється одразу після року, ДО читання стану, тож запит без причини — 422 завжди, і тоді, коли запис уже такий
+/// самий чи його немає (відповідь не залежить від стану). Причина йде в <c>ChangeReason</c> журналу; повтор без змін
+/// журналу не пише — його причина нікуди не записується.
+/// </para>
+/// <para>
+/// Гонка двох перших записів на той самий рік: другого відбиває первинний ключ — <c>409</c>
+/// <see cref="SourceYearConcurrentKey"/> (сховище), а не сирий виняток бази.
 /// </para>
 /// <para>
 /// Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року; журнал — <c>aud.StructureChange</c>
@@ -56,6 +68,15 @@ public sealed partial class CalcSubjectService
 
     /// <summary>Ключ: рік має погоджені місяці — запис незмінний.</summary>
     public const string SourceYearApprovedKey = "err.ECR-CALC-0409.calcSubjectSourceYearApproved";
+
+    /// <summary>Ключ: причина зміни обов'язкова.</summary>
+    public const string SourceYearReasonRequiredKey = "err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired";
+
+    /// <summary>Ключ: запис на цей рік щойно створив інший запит (гонка на первинному ключі).</summary>
+    public const string SourceYearConcurrentKey = "err.ECR-CALC-0409.calcSubjectSourceYearConcurrent";
+
+    /// <summary>Найдовша причина зміни запису року — та сама межа, що в поверненні місяця в роботу.</summary>
+    public const int SourceYearReasonMaxLength = CalcSubjectPeriod.MaxReopenReasonLength;
 
     /// <summary>Записи «рік → проєкт-джерело» суб'єкта.</summary>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -97,17 +118,21 @@ public sealed partial class CalcSubjectService
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="year">Рік періоду.</param>
     /// <param name="projectId">Проєкт.</param>
+    /// <param name="reason">Причина зміни; обов'язкова, іде в журнал.</param>
     /// <param name="ct">Скасування.</param>
     /// <exception cref="AccessDeniedException">Немає прав зміни налаштувань потоку.</exception>
     /// <exception cref="NotFoundException">Суб'єкта немає.</exception>
     /// <exception cref="BusinessRuleException">
-    /// 422 — рік поза межами, проєкту немає, проєкт не відповідає рокові; 409 — проєкт в архіві, рік має погоджені місяці.
+    /// 422 — рік поза межами, причини немає чи вона задовга, проєкту немає, проєкт не відповідає рокові; 409 — проєкт в
+    /// архіві, рік має погоджені місяці, запис на рік щойно створив інший запит.
     /// </exception>
-    public async Task<CalcSubjectSourceYearsDto> SetSourceYearAsync(int subjectId, int year, int? projectId, CancellationToken ct)
+    public async Task<CalcSubjectSourceYearsDto> SetSourceYearAsync(
+        int subjectId, int year, int? projectId, string? reason, CancellationToken ct)
     {
         var profile = await RequireSourceYearWriteAsync(ct).ConfigureAwait(false);
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         var key = RequireYear(year);
+        var why = RequireReason(reason);
 
         // ⛔ Невидимий проєкт — та сама відмова, що й неіснуючий: відповідь не каже, чи є проєкт із таким Id.
         var candidate = projectId is { } id && ProjectVisibility.IsVisible(profile, id)
@@ -173,7 +198,8 @@ public sealed partial class CalcSubjectService
                     subject,
                     SourceYearSetOperation,
                     before is null ? null : new { calcSubjectCode = subject.Code, year, projectId = before, projectCode = current?.ProjectCode },
-                    new { calcSubjectCode = subject.Code, year, projectId = (int?)candidate.ProjectId, projectCode = (string?)candidate.ProjectCode }),
+                    new { calcSubjectCode = subject.Code, year, projectId = (int?)candidate.ProjectId, projectCode = (string?)candidate.ProjectCode },
+                    why),
                 innerCt).ConfigureAwait(false);
             await work.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
@@ -184,15 +210,17 @@ public sealed partial class CalcSubjectService
     /// <summary>Прибирає запис проєкту-джерела на рік; запису немає — без змін.</summary>
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="year">Рік періоду.</param>
+    /// <param name="reason">Причина видалення; обов'язкова, іде в журнал.</param>
     /// <param name="ct">Скасування.</param>
     /// <exception cref="AccessDeniedException">Немає прав зміни налаштувань потоку.</exception>
     /// <exception cref="NotFoundException">Суб'єкта немає.</exception>
-    /// <exception cref="BusinessRuleException">422 — рік поза межами; 409 — рік має погоджені місяці.</exception>
-    public async Task<CalcSubjectSourceYearsDto> RemoveSourceYearAsync(int subjectId, int year, CancellationToken ct)
+    /// <exception cref="BusinessRuleException">422 — рік поза межами, причини немає чи вона задовга; 409 — рік має погоджені місяці.</exception>
+    public async Task<CalcSubjectSourceYearsDto> RemoveSourceYearAsync(int subjectId, int year, string? reason, CancellationToken ct)
     {
         var profile = await RequireSourceYearWriteAsync(ct).ConfigureAwait(false);
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         var key = RequireYear(year);
+        var why = RequireReason(reason);
 
         var (work, journal) = SourceYearWriters();
         await work.ExecuteInTransactionAsync(async innerCt =>
@@ -216,7 +244,8 @@ public sealed partial class CalcSubjectService
                     subject,
                     SourceYearRemoveOperation,
                     new { calcSubjectCode = subject.Code, year, projectId = (int?)current.ProjectId, projectCode = (string?)current.ProjectCode },
-                    null),
+                    null,
+                    why),
                 innerCt).ConfigureAwait(false);
             await work.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
@@ -253,7 +282,7 @@ public sealed partial class CalcSubjectService
             audit ?? throw new InvalidOperationException("CalcSubjectService створено без IAuditWriter: запис років неможливий."));
 
     private StructureChangeRecord SourceYearChange(
-        AccessProfile profile, CalcSubjectInfo subject, string operation, object? before, object? after)
+        AccessProfile profile, CalcSubjectInfo subject, string operation, object? before, object? after, string reason)
         => new(
             clock.UtcNow,
             // ⚠ Нуль, як у поверненні місяця в роботу: налаштування розрахунку версії шаблону не належить.
@@ -264,7 +293,7 @@ public sealed partial class CalcSubjectService
             Operation: operation,
             OldJson: before is null ? null : JsonSerializer.Serialize(before),
             NewJson: after is null ? null : JsonSerializer.Serialize(after),
-            ChangeReason: null,
+            ChangeReason: reason,
             ChangedByUserId: profile.UserId,
             CorrelationId: currentUser.CorrelationId);
 
@@ -281,6 +310,35 @@ public sealed partial class CalcSubjectService
                     ["min"] = Text(CalcSubjectSourceProject.MinYear),
                     ["max"] = Text(CalcSubjectSourceProject.MaxYear),
                 });
+
+    /// <summary>Відмова гонки: запис на рік щойно створив інший запит (первинний ключ таблиці).</summary>
+    /// <param name="year">Рік запису.</param>
+    public static BusinessRuleException SourceYearConcurrent(int year)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Запис проєкту-джерела на {year} рік щойно створив інший запит: перечитайте записи й, якщо треба, замініть проєкт.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = SourceYearConcurrentKey,
+                ["year"] = Text(year),
+            });
+
+    /// <summary>Причина зміни: обрізана з країв, непорожня, до <see cref="SourceYearReasonMaxLength"/> символів.</summary>
+    private static string RequireReason(string? reason)
+    {
+        var trimmed = reason?.Trim() ?? string.Empty;
+        return trimmed.Length > 0 && trimmed.Length <= SourceYearReasonMaxLength
+            ? trimmed
+            : throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Причина зміни проєкту-джерела року обов'язкова, до {SourceYearReasonMaxLength} символів.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = SourceYearReasonRequiredKey,
+                    ["field"] = "reason",
+                    ["max"] = Text(SourceYearReasonMaxLength),
+                });
+    }
 
     private static BusinessRuleException Approved(CalcSubjectInfo subject, int year, IReadOnlyList<int> approved)
         => new(
@@ -300,7 +358,12 @@ public sealed partial class CalcSubjectService
 
 /// <summary>Запит «поставити проєкт-джерело на рік».</summary>
 /// <param name="ProjectId">Проєкт.</param>
-public sealed record SetCalcSubjectSourceYearRequest(int? ProjectId);
+/// <param name="Reason">Причина зміни; обов'язкова, іде в журнал.</param>
+public sealed record SetCalcSubjectSourceYearRequest(int? ProjectId, string? Reason);
+
+/// <summary>Запит «прибрати запис проєкту-джерела року».</summary>
+/// <param name="Reason">Причина видалення; обов'язкова, іде в журнал.</param>
+public sealed record RemoveCalcSubjectSourceYearRequest(string? Reason);
 
 /// <summary>Проєкт, який можна поставити джерелом документів на рік.</summary>
 /// <param name="ProjectId">Проєкт.</param>

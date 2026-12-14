@@ -2564,7 +2564,8 @@ export interface paths {
         /**
          * ✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (`Integration.Manage` +
          *     `Calculation.ManageSourceBinding`, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає
-         *     рокові; 409 — проєкт в архіві або рік має погоджені місяці. Той самий проєкт повторно — без змін. Запис — у журнал
+         *     рокові, немає причини зміни (`reason` обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік
+         *     має погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал
          *     структурних змін.
          */
         put: {
@@ -2648,6 +2649,7 @@ export interface paths {
         post?: never;
         /**
          * ✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;
+         *     422 — немає причини (`reason` у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;
          *     запису немає — без змін. Запис — у журнал структурних змін.
          */
         delete: {
@@ -2662,7 +2664,14 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            /** @description Скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                    "application/json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                    "text/json": null | components["schemas"]["RemoveCalcSubjectSourceYearRequest"];
+                };
+            };
             responses: {
                 /** @description OK */
                 200: {
@@ -52670,6 +52679,11 @@ export interface components {
              */
             validTo: null | string;
         };
+        /** @description Запит «прибрати запис проєкту-джерела року». */
+        RemoveCalcSubjectSourceYearRequest: {
+            /** @description Причина видалення; обов'язкова, іде в журнал. */
+            reason: null | string;
+        };
         /** @description Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename). */
         RenameMethodologyRequest: {
             /** @description Нова назва; порожня чи `null` — назвою стає код. */
@@ -54987,6 +55001,8 @@ export interface components {
              * @description Проєкт.
              */
             projectId: null | number;
+            /** @description Причина зміни; обов'язкова, іде в журнал. */
+            reason: null | string;
         };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
