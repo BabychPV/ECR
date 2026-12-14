@@ -34,9 +34,12 @@ public sealed record StreamQueryMode(
     /// <summary>Стан потоку: запит читається цілими інтервалами проєктів (далі — причина).</summary>
     public const string WholeNote = "source query is read in whole project intervals, not month by month";
 
-    /// <summary>Стан потоку: власний запит не фільтрує за <c>@Modified</c>.</summary>
+    /// <summary>
+    /// Стан потоку: власний запит, що читається цілими інтервалами, не фільтрує за <c>@Modified</c>. ✎ integ-pi-sync-live-load:
+    /// помісячний запит читає місяць повністю і з <c>@Modified</c> (ID звірки — з того самого читання), тож для нього не показується.
+    /// </summary>
     public const string MissingModifiedWarning =
-        "warning: the source query has no @Modified filter although the stream has a modified column - every sync reads all rows of the range";
+        "warning: the source query has no @Modified filter although the stream has a modified column - it is read in whole project intervals, so every sync reads all rows of each interval";
 
     /// <summary>Синк читає джерело помісячно: типовий запит або ділимий власний, без перевизначення.</summary>
     public bool Splittable => !Overridden && MonthSafe;
@@ -77,7 +80,7 @@ public sealed record StreamQueryMode(
             notes.Add(Splittable ? MonthlyNote : string.Concat(WholeNote, " (", NotSplittableReason, ")"));
         }
 
-        if (MissingModifiedFilter)
+        if (MissingModifiedFilter && !Splittable)
         {
             notes.Add(MissingModifiedWarning);
         }

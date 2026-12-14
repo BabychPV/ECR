@@ -144,8 +144,9 @@ public sealed class SyncSignatureTests
         Assert.True(own.Splittable);
         Assert.True(own.MissingModifiedFilter);
         Assert.False(own.FiltersByModified);
-        Assert.Equal([StreamQueryMode.MonthlyNote, StreamQueryMode.MissingModifiedWarning], own.Notes());
-        Assert.Equal(StreamQueryMode.MonthlyNote + "; " + StreamQueryMode.MissingModifiedWarning + "; 3 rows unchanged", own.WithNotes("3 rows unchanged"));
+        // ✎ integ-pi-sync-live-load: помісячний запит читає місяць повністю і з @Modified — попередження не показується.
+        Assert.Equal([StreamQueryMode.MonthlyNote], own.Notes());
+        Assert.Equal(StreamQueryMode.MonthlyNote + "; 3 rows unchanged", own.WithNotes("3 rows unchanged"));
 
         var filtered = StreamQueryMode.Of(Query + " AND Modified >= @modified", "StartTime", "Modified", overridden: false);
         Assert.False(filtered.MissingModifiedFilter);
@@ -159,6 +160,10 @@ public sealed class SyncSignatureTests
         var whole = StreamQueryMode.Of(Query.Replace("StartTime < @PeriodEnd", "EndTime < @PeriodEnd", StringComparison.Ordinal), "StartTime", null, overridden: false);
         Assert.False(whole.Splittable);
         Assert.Equal([StreamQueryMode.WholeNote + " (" + StreamQueryMode.UnsafeReason + ")"], whole.Notes());
+
+        // Цілими інтервалами і без @Modified при колонці зміни — попередження є: там @Modified звузив би читання змін.
+        var wholeNoModified = StreamQueryMode.Of(Query.Replace("StartTime < @PeriodEnd", "EndTime < @PeriodEnd", StringComparison.Ordinal), "StartTime", "Modified", overridden: false);
+        Assert.Equal([StreamQueryMode.WholeNote + " (" + StreamQueryMode.UnsafeReason + ")", StreamQueryMode.MissingModifiedWarning], wholeNoModified.Notes());
 
         var overridden = StreamQueryMode.Of(Query, "StartTime", "Modified", overridden: true);
         Assert.False(overridden.Splittable);

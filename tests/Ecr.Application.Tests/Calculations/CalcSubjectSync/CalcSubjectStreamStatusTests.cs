@@ -69,13 +69,13 @@ public sealed class CalcSubjectStreamStatusTests
         var chain = await service.PipelineAsync(Id, default);
 
         Assert.Equal("Never", never.LastStatus);
-        Assert.Equal(StreamQueryMode.MonthlyNote + "; " + StreamQueryMode.MissingModifiedWarning, never.Message);
+        Assert.Equal(StreamQueryMode.MonthlyNote, never.Message); // ✎ integ-pi-sync-live-load: помісячно — без попередження про @Modified
         Assert.Equal(never.Message, chain.Steps.Single(s => s.Step == "source").Message);
 
         // Після синку — примітки конфігурації перед повідомленням синку.
         State(sync, "sig", "3 rows unchanged");
         Assert.Equal(
-            StreamQueryMode.MonthlyNote + "; " + StreamQueryMode.MissingModifiedWarning + "; 3 rows unchanged",
+            StreamQueryMode.MonthlyNote + "; 3 rows unchanged",
             (await service.SyncStateAsync(Id, default)).Message);
 
         // Перевизначення на сервері — цілими інтервалами; про @Modified перевизначеного тексту нічого не відомо.
