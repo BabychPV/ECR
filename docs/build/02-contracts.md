@@ -5175,6 +5175,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.calcSubjectSourceYearProjectArchived` | 409 | проєкт в архіві або архівується — джерелом не стає; деталі `projectCode` |
 | `err.ECR-CALC-0409.calcSubjectSourceYearApproved` | 409 | рік має погоджені місяці розрахунку: запис не видаляється, проєкт не заміняється; деталі `code`, `year`, `count`, `periods` |
 | `err.ECR-CALC-0409.calcSubjectSourceYearConcurrent` | 409 | запис на цей рік щойно створив інший запит (програш гонки двох перших `PUT` на первинному ключі); повтор уже бачить запис; деталі `year` |
+| `err.ECR-CALC-0409.calcSubjectRunWindowClosed` | 409 | project-window (рішення власника 14.12): проєкт-власник місяця під суворими правилами потоків (`StreamEnforcement = 1`) поза вікном — розрахунок за місяць не запускається (`POST …/periods/{periodKey}/run` і сам прогін); прогону не створено; деталі `code`, `periodKey`, `projectCode`. Після продовження вікна проєкту — дозволено |
+| `err.ECR-CALC-0409.calcSubjectRunProjectArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectRunWindowClosed`, коли проєкт-власник закритого місяця в архіві (`Status = Archived` чи `IsArchiving`) — продовження вікна не допоможе, тож текст без обіцянки його продовжити; ті самі деталі `code`, `periodKey`, `projectCode` |
+| `err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed` | 409 | project-window (рішення власника 14.12): у році запису хоч один місяць має проєкта-власника під суворими правилами поза вікном — запис «рік → проєкт-джерело» не додається, не заміняється й не видаляється; деталі `code`, `year`, `projectCode` (коди через кому), `count`, `periods` (закриті місяці). Після продовження вікна проєкту — дозволено |
+| `err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectSourceYearWindowClosed`, коли всі проєкти-власники закритих місяців року в архіві; без обіцянки продовжити вікно; ті самі деталі `code`, `year`, `projectCode`, `count`, `periods`. Не плутати з `calcSubjectSourceYearProjectArchived` (обраний проєкт-джерело в архіві) |
 | `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
 
 ---
@@ -7927,7 +7931,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `calcSubjectSourceYearProjectUnknown`, `calcSubjectSourceYearMismatch`; `409 ECR-CALC-0409`
   `calcSubjectSourceYearProjectArchived`, `calcSubjectSourceYearApproved` (рік має погоджені місяці — ні видалити, ні
   замінити проєкт; щойно місяці повернуто в роботу — можна), `calcSubjectSourceYearConcurrent` (запис на рік щойно
-  створив інший запит). Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
+  створив інший запит), `calcSubjectSourceYearWindowClosed` (під суворими правилами потоків хоч один місяць року має
+  проєкта-власника поза вікном — ні додати, ні замінити, ні видалити; перевіряється перед погодженими місяцями; повтор
+  того самого проєкту й видалення відсутнього запису — без змін і без відмови; вікно проєкту продовжено — можна).
+  `POST {id}/periods/{periodKey}/run` за тієї самої умови для місяця — `409` `calcSubjectRunWindowClosed`; автоматичний
+  запуск (прохід перерахунку, синхронізація потоку) такий місяць пропускає без збою задачі. Якщо проєкт-власник
+  закритого місяця в архіві, відмови ті самі, але з ключами `calcSubjectRunProjectArchived` і
+  `calcSubjectSourceYearOwnerArchived` (без обіцянки продовжити вікно).
+  Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
   `aud.StructureChange` (`CalcSubjectSourceProject` / `Set` чи `Remove`, `EntityId` — суб'єкт, старе й нове значення,
   `ChangeReason` — причина).
   Стосується і розрахунків без потоку. Правило «один потік — один об'єкт» (прив'язки `calc.CalcSubjectProject`) записів

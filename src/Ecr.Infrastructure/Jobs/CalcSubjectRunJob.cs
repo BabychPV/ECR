@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -17,10 +18,37 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
 
         var request = Parse(payload);
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
-        var result = await handler
-            .RunAsync(request.SubjectId, request.PeriodKey, request.UserId, ct)
-            .ConfigureAwait(false);
+        CalcSubjectRunResult result;
+        try
+        {
+            result = await handler
+                .RunAsync(request.SubjectId, request.PeriodKey, request.UserId, ct)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessRuleException refusal) when (request.UserId is null && CalcSubjectWindowGuard.IsRunRefusal(refusal))
+        {
+            // ✎ project-window (рішення власника 14.12): автоматичний запуск (прохід перерахунку, синхронізація за розкладом)
+            // у місяці, чиє вікно проєкту закрилось між постановкою й виконанням, — не збій: прогону немає, чинні числа місяця
+            // лишаються, у журналі задачі — пропуск із причиною. Запуск людиною відмовляє як звичайно (задача Failed з текстом).
+            await progress.ReportAsync(100, SkippedWindowClosedMessage(request, refusal), ct).ConfigureAwait(false);
+            return;
+        }
+
         await progress.ReportAsync(100, ProgressMessage(result), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Запис журналу задачі про пропущений автоматичний запуск: вікно проєкту-власника місяця закрите.</summary>
+    /// <param name="request">Завдання.</param>
+    /// <param name="refusal">Відмова запуску (<see cref="CalcSubjectWindowGuard.RunKey"/> чи <see cref="CalcSubjectWindowGuard.RunArchivedKey"/>).</param>
+    public static string SkippedWindowClosedMessage(CalcSubjectRunRequest request, BusinessRuleException refusal)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(refusal);
+        var project = refusal.Details is { } details && details.TryGetValue("projectCode", out var code) ? code as string : null;
+        var reason = CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? "project archived" : "project window closed";
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"skipped: {reason} (period {request.PeriodKey}, project {project ?? "?"}); no run was started");
     }
 
     /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>
