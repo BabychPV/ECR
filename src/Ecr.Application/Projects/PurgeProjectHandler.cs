@@ -46,7 +46,15 @@ public sealed record ProjectPurgePreviewDto(
     IReadOnlyList<string> Warnings,
     string? Blocker,
     ProjectPurgeProgress? Incomplete = null,
-    IReadOnlyList<string>? CalcSubjectStreams = null);
+    IReadOnlyList<string>? CalcSubjectStreams = null)
+{
+    /// <summary>
+    /// ✎ project-window (етап 4, §7.8; рішення 16-B): дані потоків розрахунку за місяці цього проєкту, що видаляються разом
+    /// із ним (рядки, запуски, результати, розбіжності, стани місяців; довідкові потоки не чіпаються) і записи
+    /// «рік → проєкт-джерело» на цей проєкт; <c>null</c> — немає що показати.
+    /// </summary>
+    public ProjectPurgeStreamCounts? CalcSubjectStreamData { get; init; }
+}
 
 /// <summary>Тіло запиту видалення проєкту з даними.</summary>
 /// <param name="Code">Код проєкту, набраний людиною (має збігтися точно).</param>
@@ -158,7 +166,10 @@ public sealed class PurgeProjectHandler(
             facts.Warnings,
             blocker,
             facts.Incomplete,
-            facts.CalcSubjectStreams ?? []);
+            facts.CalcSubjectStreams ?? [])
+        {
+            CalcSubjectStreamData = facts.CalcSubjectStreamData,
+        };
     }
 
     /// <summary>Видаляє проєкт з усіма даними.</summary>
@@ -257,6 +268,8 @@ public sealed class PurgeProjectHandler(
                         reason,
                         cells = result.Cells,
                         counts = facts.Counts,
+                        // ✎ project-window (§7.8): дані потоків розрахунку за місяці проєкту, видалені разом із ним.
+                        calcSubjectStreamData = facts.CalcSubjectStreamData,
                         months = facts.DataMonths,
                         // ✎ R3 C2-f: затверджені місяці видаляються БЕЗ повернення (рішення людини «просто відкрий місяця і
                         // видали» прочитане як дозвіл на видалення неархівних даних) — у журналі видно, які саме.
@@ -473,6 +486,7 @@ public sealed class PurgeProjectHandler(
                         reason,
                         cells,
                         counts = first.Counts,
+                        calcSubjectStreamData = first.CalcSubjectStreamData,
                         months = first.DataMonths,
                         approvedMonthsDeletedWithoutReopen = first.ApprovedMonths,
                         cancelledJobs,
