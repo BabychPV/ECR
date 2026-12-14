@@ -13,6 +13,19 @@ public static class SystemRegistryCodes
     /// <summary>Секція налаштувань «роль → код для створення».</summary>
     public const string Section = "SystemRegistries";
 
+    /// <summary>Повні ключі налаштувань за роллю (сторож <c>ConfigurationKeysTests</c> шукає читача кожного ключа дослівно).</summary>
+    private static readonly Dictionary<string, string> Keys = new(StringComparer.Ordinal)
+    {
+        ["gas.stream"] = "SystemRegistries:gas.stream",
+        ["gas.case"] = "SystemRegistries:gas.case",
+        ["gas.composition"] = "SystemRegistries:gas.composition",
+        ["gas.component"] = "SystemRegistries:gas.component",
+    };
+
+    /// <summary>Ключ налаштувань для ролі.</summary>
+    /// <param name="role">Роль.</param>
+    public static string KeyFor(string role) => Keys.TryGetValue(role, out var key) ? key : $"{Section}:{role}";
+
     /// <summary>Код для створення довідника з роллю.</summary>
     /// <param name="configuration">Налаштування.</param>
     /// <param name="role">Роль.</param>
@@ -20,8 +33,8 @@ public static class SystemRegistryCodes
     public static string For(IConfiguration configuration, string role)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        return configuration[$"{Section}:{role}"] is { Length: > 0 } code
+        return configuration[KeyFor(role)] is { Length: > 0 } code
             ? code
-            : throw new InvalidOperationException($"Немає коду системного довідника «{Section}:{role}» у налаштуваннях.");
+            : throw new InvalidOperationException($"Немає коду системного довідника «{KeyFor(role)}» у налаштуваннях.");
     }
 }
