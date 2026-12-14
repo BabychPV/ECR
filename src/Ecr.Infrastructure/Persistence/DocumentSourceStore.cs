@@ -124,7 +124,9 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
             .MaxAsync(ct).ConfigureAwait(false);
         if (documentId is not { } chosen)
         {
-            return null;
+            // ✎ project-window (етап 7, §10.6 п. 4): рік, перенесений в архів, — гарячих екземплярів немає; джерело
+            // шукається в `arc.TableInstance` (лише читання), інакше перевірка казала б «проєкту-джерела немає».
+            return await ArchivedSourceDocumentAsync(tableIds, yearStart, yearEnd, projectId, ct).ConfigureAwait(false);
         }
 
         // Версія шаблону — та, на якій стоять екземпляри таблиць зв'язки цього року (найновіша, якщо їх кілька).
@@ -141,6 +143,49 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
                 select new SourceDocumentFacts(d.Id, p.PeriodKind, v.WorkflowMode))
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Обраний документ-джерело року, перенесеного в архів (✎ project-window, етап 7, §10.6 п. 4): те саме правило, що й
+    /// для гарячих екземплярів (найбільший Id, без проєкту золотих тестів), але над <c>arc.TableInstance</c>.
+    /// </summary>
+    private async Task<SourceDocumentFacts?> ArchivedSourceDocumentAsync(
+        IReadOnlyCollection<int> tableIds, int yearStart, int yearEnd, int? projectId, CancellationToken ct)
+    {
+        var tables = System.Text.Json.JsonSerializer.Serialize(tableIds);
+        var gold = Hse400CompositionMapping.GoldProjectCode;
+        var rows = await db.Database
+            .SqlQuery<ArchivedSourceRow>($"""
+                SELECT TOP (1) a.DocumentId, a.TableDefId
+                FROM arc.TableInstance a
+                JOIN doc.Document d ON d.Id = a.DocumentId
+                JOIN doc.Project p ON p.Id = d.ProjectId
+                WHERE a.SheetCopyId IS NULL AND a.PeriodKey >= {yearStart} AND a.PeriodKey < {yearEnd}
+                  AND a.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) j)
+                  AND ({projectId} IS NULL OR d.ProjectId = {projectId})
+                  AND p.Code <> {gold}
+                ORDER BY a.DocumentId DESC, a.TableDefId DESC
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var (chosen, tableDefId) = (rows[0].DocumentId, rows[0].TableDefId);
+        return await (
+                from t in db.TableDefs.AsNoTracking()
+                where t.Id == tableDefId
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                from d in db.Documents.AsNoTracking()
+                where d.Id == chosen
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new SourceDocumentFacts(d.Id, p.PeriodKind, v.WorkflowMode))
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Рядок архівного джерела.</summary>
+    private sealed record ArchivedSourceRow(long DocumentId, int TableDefId);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<int>> SourceYearsAsync(int templateId, CancellationToken ct)

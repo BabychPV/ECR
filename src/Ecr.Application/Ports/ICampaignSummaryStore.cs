@@ -66,7 +66,8 @@ public sealed record CampaignProjectFacts(
     DateTime? SubmissionDeadlineUtc,
     string TimeZoneId,
     int Sheets = 0,
-    int NotSubmittedSheets = 0);
+    int NotSubmittedSheets = 0,
+    int WaivedSheets = 0);
 
 /// <summary>Група проєктів з однаковими строком, поясом і готовністю; лічильники — суми по групі.</summary>
 public sealed record CampaignBucket(
@@ -80,4 +81,5 @@ public sealed record CampaignBucket(
     int Approved,
     int Rejected,
     int Sheets = 0,
-    int NotSubmittedSheets = 0);
+    int NotSubmittedSheets = 0,
+    int WaivedSheets = 0);

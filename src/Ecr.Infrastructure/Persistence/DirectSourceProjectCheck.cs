@@ -198,6 +198,50 @@ internal static partial class DirectSourceProjectCheck
             .Select(p => (p.Code.ToUpperInvariant(), p.Year))
             .ToHashSet();
 
+        // ✎ project-window (етап 7, §10.6 п. 4): рік, перенесений в архів, у гарячих екземплярах порожній — документ-джерело
+        // архівованого року шукається в `arc.TableInstance`, інакше перевірка хибно казала б «у проєкті немає джерела».
+        // Лише читання архіву і лише коли гарячих немає (звичайний шлях зайвого звернення не платить).
+        var absentYears = codesByPeriod
+            .SelectMany(kv => kv.Value.Select(code => (Code: code.ToUpperInvariant(), Year: kv.Key / 100)))
+            .Where(x => !present.Contains(x))
+            .Select(x => x.Year)
+            .Distinct()
+            .ToList();
+        if (absentYears.Count > 0)
+        {
+            var (afirst, alast) = (absentYears.Min() * 100, (absentYears.Max() * 100) + 99);
+            var archivedDefs = await db.Database
+                .SqlQuery<ArchivedInstance>($"""
+                    SELECT DISTINCT a.TableDefId, a.PeriodKey / 100 AS [Year]
+                    FROM arc.TableInstance a
+                    JOIN doc.Document d ON d.Id = a.DocumentId
+                    WHERE a.SheetCopyId IS NULL AND a.PeriodKey BETWEEN {afirst} AND {alast} AND d.ProjectId = {projectId}
+                    """)
+                .ToListAsync(ct).ConfigureAwait(false);
+            if (archivedDefs.Count > 0)
+            {
+                var defIds = archivedDefs.Select(a => a.TableDefId).Distinct().ToList();
+                var codesOfDefs = await (
+                        from d in db.TableDefs.AsNoTracking()
+                        where defIds.Contains(d.Id)
+                        join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
+                        join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                        join t in db.Templates.AsNoTracking() on v.TemplateId equals t.Id
+                        select new { d.Id, t.Code })
+                    .ToDictionaryAsync(x => x.Id, x => x.Code, ct).ConfigureAwait(false);
+                if (projectCode != Hse400CompositionMapping.GoldProjectCode)
+                {
+                    foreach (var a in archivedDefs)
+                    {
+                        if (codesOfDefs.TryGetValue(a.TableDefId, out var code))
+                        {
+                            present.Add((code.ToUpperInvariant(), a.Year));
+                        }
+                    }
+                }
+            }
+        }
+
         foreach (var (periodKey, codes) in codesByPeriod)
         {
             result[periodKey] = (projectCode, [.. codes.Where(code => !present.Contains((code.ToUpperInvariant(), periodKey / 100)))]);
@@ -279,5 +323,7 @@ internal static partial class DirectSourceProjectCheck
     /// </summary>
     [GeneratedRegex(@"DOCVALUE\s*\(\s*(?:'(?<code>[^']+)'|""(?<code>[^""]+)"")", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Literal();
-}
 
+    /// <summary>Рядок архівного екземпляра: таблиця й рік.</summary>
+    private sealed record ArchivedInstance(int TableDefId, int Year);
+}

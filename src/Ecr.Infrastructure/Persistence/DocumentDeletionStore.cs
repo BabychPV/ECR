@@ -532,6 +532,9 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         // Приймальна 08.11 (i): винятки «місяць відкрито для документа» — FK без каскаду; журнал лишається в аудиті.
         await db.DocumentPeriodReopens.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
+        // ✎ project-window (етап 7, §10.2): зняття з очікування («не подається») — FK без каскаду; журнал лишається в аудиті.
+        await db.SheetPeriodWaivers.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         // ✎ B75: блокування рядків — FK без каскаду; журнал лишається в аудиті.
         await db.RowLocks.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
