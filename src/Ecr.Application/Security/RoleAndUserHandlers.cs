@@ -383,7 +383,15 @@ public sealed class ReplaceUserRolesHandler(
                                 .Where(s => s.Value.IsNarrowed)
                                 .ToDictionary(
                                     s => s.Key,
-                                    s => new { sheets = s.Value.SheetCodes, from = s.Value.PeriodFrom?.Value, to = s.Value.PeriodTo?.Value },
+                                    s => new
+                                    {
+                                        sheets = s.Value.SheetCodes,
+                                        from = s.Value.PeriodFrom?.Value,
+                                        to = s.Value.PeriodTo?.Value,
+
+                                        // ✎ Варіант B переходу року: власні межі проєктів; без них поле `null`.
+                                        projectPeriods = RoleAssignmentScopeRules.AuditProjectPeriods(s.Value),
+                                    },
                                     StringComparer.Ordinal),
 
                             validity = ValidityChanges(beforeAssignments, roleCodes, validity),

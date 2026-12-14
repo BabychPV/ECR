@@ -177,4 +177,42 @@ public sealed class ProjectStore(
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectRoleScopeRemoval>> RemoveFromRoleScopesAsync(int projectId, CancellationToken ct)
+    {
+        // Груба вибірка за входженням числа в JSON; точну належність вирішує розбір області.
+        var needle = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var candidates = await db.RoleAssignments
+            .Where(a => a.ScopeJson != null && a.ScopeJson.Contains(needle))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var changes = new List<ProjectRoleScopeRemoval>();
+        foreach (var assignment in candidates)
+        {
+            if (Domain.Entities.Security.RoleAssignmentScope.TryParse(assignment.ScopeJson!) is not { } scope
+                || !scope.Includes(projectId))
+            {
+                continue;
+            }
+
+            var before = assignment.ScopeJson!;
+            var rest = scope.Without(projectId);
+            if (rest is null)
+            {
+                // ⛔ Єдиний проєкт області: зняти область — роль діяла б скрізь. Призначення видаляється.
+                db.RoleAssignments.Remove(assignment);
+            }
+            else
+            {
+                assignment.SetScope(rest);
+            }
+
+            changes.Add(new ProjectRoleScopeRemoval(
+                assignment.Id, assignment.RoleId, assignment.UserId, assignment.PrincipalSid, rest is null, before));
+        }
+
+        return changes;
+    }
 }

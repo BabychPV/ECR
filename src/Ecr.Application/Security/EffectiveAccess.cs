@@ -305,9 +305,10 @@ public sealed class GetEffectiveAccessHandler(
                 var counted = scope is "Unscoped" or "InScope";
                 if (scope == "Narrowed" && RoleAssignmentScope.TryParse(row.ScopeJson!) is { } narrowedScope)
                 {
-                    narrowedBy = DescribeNarrowing(narrowedScope);
+                    narrowedBy = DescribeNarrowing(narrowedScope, project);
                     // EditRules.Effective питає шари з period = null: шар із періодами не діє, лише аркушний.
-                    counted = !narrowedScope.HasPeriods && narrowedScope.IncludesSheet(chain.SheetCode);
+                    // ✎ Варіант B переходу року: межі — саме проєкту, про який питають.
+                    counted = !narrowedScope.PeriodsFor(project).HasBounds && narrowedScope.IncludesSheet(chain.SheetCode);
                 }
 
                 contributions.Add((depth, new EffectiveAccessContribution(
@@ -426,7 +427,7 @@ public sealed class GetEffectiveAccessHandler(
     }
 
     /// <summary>Чим звужено призначення: <c>Sheets:F1,F2</c>, <c>Periods:202401..202412</c>, обидва через <c>;</c>.</summary>
-    private static string DescribeNarrowing(RoleAssignmentScope scope)
+    private static string DescribeNarrowing(RoleAssignmentScope scope, int projectId)
     {
         var parts = new List<string>();
         if (scope.SheetCodes.Count > 0)
@@ -434,9 +435,10 @@ public sealed class GetEffectiveAccessHandler(
             parts.Add("Sheets:" + string.Join(',', scope.SheetCodes));
         }
 
-        if (scope.HasPeriods)
+        var bounds = scope.PeriodsFor(projectId);
+        if (bounds.HasBounds)
         {
-            parts.Add($"Periods:{scope.PeriodFrom?.Value.ToString(CultureInfo.InvariantCulture)}..{scope.PeriodTo?.Value.ToString(CultureInfo.InvariantCulture)}");
+            parts.Add($"Periods:{bounds.From?.Value.ToString(CultureInfo.InvariantCulture)}..{bounds.To?.Value.ToString(CultureInfo.InvariantCulture)}");
         }
 
         return string.Join(';', parts);

@@ -29,8 +29,11 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Мутації (локально): у <c>ProjectRolloverStore.CopyGrantsAsync</c> не переносити <c>IsDeny</c> — червоний перший тест
-/// (заборона стала дозволом); у <c>ExtendRoleScopesAsync</c> нічого не додавати — червоний перший тест (область ролі),
-/// не зсувати верхню межу — червоний перший тест і тест пари областей; у <c>CopyStreamBindingsAsync</c> прибрати
+/// (заборона стала дозволом); у <c>ExtendRoleScopesAsync</c> нічого не додавати — червоний перший тест (область ролі);
+/// у <c>AccessDecisionService.NarrowedLayersAsync</c> брати спільні межі області замість меж проєкту
+/// (<c>scope.PeriodsFor(projectId)</c> → <c>PeriodFrom/PeriodTo</c>) — червоний тест доступу після переходу року;
+/// у <c>ProjectStore.RemoveFromRoleScopesAsync</c> знімати область замість видалення призначення — червоний тест
+/// видалення чернетки; у <c>CopyStreamBindingsAsync</c> прибрати
 /// <c>computed.Contains</c> — червоний тест довідкового потоку;
 /// у <c>ProjectSuccessorFactory</c> прибрати <c>LockPredecessorAsync</c> — червоний тест гонки; у
 /// <c>ProjectStore.DeleteAsync</c> прибрати оновлення <c>doc.ProjectRollover</c> — червоний тест видаленої чернетки.
@@ -113,16 +116,17 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         Assert.Equal(2L, await ScalarAsync(
             $"SELECT COUNT(*) FROM sec.ResourceGrant WHERE ResourceKind = {(int)ResourceKind.Project} AND ResourceId = {successorId}"));
 
-        // Область дії ролі: наступник додано, аркуші не змінено, верхня межа періодів зсунута на рік (роль діє в
-        // наступнику з тим самим обсягом, у попереднику — як була); чужа область не зачеплена.
+        // Область дії ролі (варіант B): наступник додано, аркуші не змінено, спільні межі (попередника) ті самі, а
+        // наступник має ВЛАСНІ межі, зсунуті на рік; чужа область не зачеплена.
         await using (var db = Context())
         {
             var scoped = RoleAssignmentScope.TryParse((await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ScopedAssignmentId)).ScopeJson!);
             Assert.NotNull(scoped);
             Assert.Equal([s.ProjectId, successorId], scoped.ProjectIds);
             Assert.Equal(["S1"], scoped.SheetCodes);
-            Assert.Equal(202601, scoped.PeriodFrom!.Value.Value);
-            Assert.Equal(202712, scoped.PeriodTo!.Value.Value);
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202601), new PeriodKey(202612)), scoped.PeriodsFor(s.ProjectId));
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202701), new PeriodKey(202712)), scoped.PeriodsFor(successorId));
+            Assert.Equal((202601, 202612), (scoped.PeriodFrom!.Value.Value, scoped.PeriodTo!.Value.Value));
 
             var foreign = RoleAssignmentScope.TryParse((await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ForeignAssignmentId)).ScopeJson!);
             Assert.Equal([s.OtherProjectId], foreign!.ProjectIds);
@@ -266,21 +270,21 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Рішення людини 13.12: (3) область ролі З МЕЖАМИ періодів діє в наступнику з тим самим обсягом (верхня межа +1 рік),
-    /// область БЕЗ меж — як є; (4) прив'язка розрахункового потоку, що порушила б «один потік — один об'єкт», пропускається
+    /// Рішення власника 14.12 (варіант B): (3) область ролі З МЕЖАМИ періодів дає наступникові ВЛАСНІ межі, зсунуті на рік
+    /// (межі попередника не змінюються), область БЕЗ меж — наступник просто додається; (4) прив'язка розрахункового потоку, що порушила б «один потік — один об'єкт», пропускається
     /// з лічильником, а ДОВІДКОВИЙ потік (без методології й правил рядка) правилу не підлягає — переноситься.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "project-window")]
-    public async Task Межі_області_ролі_зсуваються_на_рік_а_довідковий_потік_переноситься_попри_правило_одного_обєкта()
+    public async Task Наступник_дістає_власні_межі_області_ролі_а_довідковий_потік_переноситься_попри_правило_одного_обєкта()
     {
         var s = await ArrangeAsync(Manager, GrantLevel.Manage);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         int unboundedId, lowerOnlyId, referenceId, crossingId;
         await using (var db = Context())
         {
-            // Пара областей: без меж і лише з нижньою межею (верхньої немає — зсувати нічого).
+            // Пара областей: без меж (наступник — теж без меж) і лише з нижньою межею (зсувається вона одна).
             var unbounded = new RoleAssignment(s.DeniedRoleId, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
             unbounded.SetScope(RoleAssignmentScope.Create([s.ProjectId]));
             var lowerOnly = new RoleAssignment(s.DeniedRoleId, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
@@ -334,17 +338,18 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
 
             var bounded = await ScopeAsync(s.ScopedAssignmentId);
             Assert.Equal([s.ProjectId, successorId], bounded.ProjectIds);
-            Assert.Equal((202601, 202712), (bounded.PeriodFrom!.Value.Value, bounded.PeriodTo!.Value.Value));
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202601), new PeriodKey(202612)), bounded.PeriodsFor(s.ProjectId));
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202701), new PeriodKey(202712)), bounded.PeriodsFor(successorId));
 
             var unbounded = await ScopeAsync(unboundedId);
             Assert.Equal([s.ProjectId, successorId], unbounded.ProjectIds);
-            Assert.Null(unbounded.PeriodFrom);
-            Assert.Null(unbounded.PeriodTo);
+            Assert.False(unbounded.HasPeriods);
+            Assert.Empty(unbounded.ProjectPeriods);
 
             var lowerOnly = await ScopeAsync(lowerOnlyId);
             Assert.Equal([s.ProjectId, successorId], lowerOnly.ProjectIds);
-            Assert.Equal(202603, lowerOnly.PeriodFrom!.Value.Value);
-            Assert.Null(lowerOnly.PeriodTo);
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202603), null), lowerOnly.PeriodsFor(s.ProjectId));
+            Assert.Equal(new RoleScopePeriodBounds(new PeriodKey(202703), null), lowerOnly.PeriodsFor(successorId));
         }
 
         // Довідковий потік перенесено зі зміщеннями; розрахунковий, що перетнувся б датами з чужим проєктом, — ні, з лічильником.
@@ -508,6 +513,240 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         // Активний проєкт попереджень не показує.
         var active = await JsonAsync(baseApp, await client.GetAsync(Url($"{successorId}/rollover")));
         Assert.Empty(active.GetProperty("activationWarnings").EnumerateArray());
+    }
+
+    /// <summary>
+    /// Варіант B (рішення власника 14.12), КЛЮЧОВИЙ тест доступу: роль з областю «попередник, 2026-01…2026-12» після
+    /// переходу року діє в попереднику як діяла (лише 2026), а в наступнику — лише у 2027; роль без меж діє в обох
+    /// без меж. Повторний перехід нічого не зсуває; рядок, який устиг змінити попередній варіант (спільна верхня межа
+    /// +1 рік, наступник уже в області), перехід не ламає й не чіпає.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Після_переходу_року_роль_діє_в_попереднику_як_була_а_в_наступнику_лише_в_його_році()
+    {
+        var s = await ArrangeAsync(Manager, GrantLevel.Manage);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        int viewerId, boundedRoleId, openRoleId, boundedAssignmentId, openAssignmentId, predecessorPeriod;
+        string storedBefore;
+        await using (var db = Context())
+        {
+            var viewer = new User($"rov_{tag}", $"rov_{tag}", AuthProvider.Local);
+            viewer.SetPassword(new PasswordHasher().Hash(Password));
+            var bounded = new Role(EcrCode.Create($"ROB_{tag}"), Name("Rollover bounded"));
+            var open = new Role(EcrCode.Create($"ROO_{tag}"), Name("Rollover open"));
+            db.Users.Add(viewer);
+            db.Roles.AddRange(bounded, open);
+            await db.SaveChangesAsync();
+            db.RolePermissions.AddRange(new RolePermission(bounded.Id, "Document.View"), new RolePermission(open.Id, "Document.View"));
+            db.ResourceGrants.AddRange(
+                new ResourceGrant(bounded.Id, ResourceKind.Project, s.ProjectId, GrantLevel.Read),
+                new ResourceGrant(open.Id, ResourceKind.Project, s.ProjectId, GrantLevel.Read));
+
+            // Старий формат: спільні межі, ключа `projectPeriods` немає.
+            var boundedAssignment = new RoleAssignment(bounded.Id, viewer.Id, null);
+            boundedAssignment.SetScope(RoleAssignmentScope.Create([s.ProjectId], null, new PeriodKey(202601), new PeriodKey(202612)));
+            var openAssignment = new RoleAssignment(open.Id, viewer.Id, null);
+            openAssignment.SetScope(RoleAssignmentScope.Create([s.ProjectId]));
+            db.RoleAssignments.AddRange(boundedAssignment, openAssignment);
+            await db.SaveChangesAsync();
+
+            (viewerId, boundedRoleId, openRoleId) = (viewer.Id, bounded.Id, open.Id);
+            (boundedAssignmentId, openAssignmentId) = (boundedAssignment.Id, openAssignment.Id);
+            storedBefore = boundedAssignment.ScopeJson!;
+            predecessorPeriod = await db.Periods.Where(p => p.ProjectId == s.ProjectId).Select(p => p.PeriodKeyValue).FirstAsync();
+        }
+
+        Assert.DoesNotContain("projectPeriods", storedBefore, StringComparison.Ordinal);
+        Assert.Equal(2026, predecessorPeriod / 100);
+
+        using var app = new EcrApiFactory(sql);
+
+        async Task<Ecr.Application.Security.AccessProfile> ProfileAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<Ecr.Application.Security.IAccessDecisionService>()
+                .BuildProfileAsync(viewerId, CancellationToken.None);
+        }
+
+        async Task<string> StoredAsync(int assignmentId)
+        {
+            await using var db = Context();
+            return (await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == assignmentId)).ScopeJson!;
+        }
+
+        // До переходу (сумісність старого формату): роль діє в попереднику у 2026 і не діє у 2027.
+        var before = await ProfileAsync();
+        Assert.Contains(boundedRoleId, before.RoleIdsAt(s.ProjectId, null, new PeriodKey(predecessorPeriod)));
+        Assert.DoesNotContain(boundedRoleId, before.RoleIdsAt(s.ProjectId, null, new PeriodKey(202701)));
+
+        ProjectSuccessorResult result;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            result = await scope.ServiceProvider.GetRequiredService<ProjectSuccessorFactory>()
+                .CreateAsync(s.ProjectId, null, new ProjectRolloverActor(null, null), CancellationToken.None);
+        }
+
+        Assert.Equal(ProjectSuccessorOutcome.Created, result.Outcome);
+        var successorId = result.SuccessorProjectId!.Value;
+
+        // Періоди наступника з'являються з його календарем; для перевірки доступу досить одного періоду 2027 року.
+        await using (var db = Context())
+        {
+            db.Periods.Add(new Ecr.Domain.Entities.Documents.Period(
+                successorId, new PeriodKey(202701), 1, new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31)));
+            await db.SaveChangesAsync();
+        }
+
+        var stored = await StoredAsync(boundedAssignmentId);
+        Assert.Equal(
+            $"{{\"projects\":[{s.ProjectId},{successorId}],\"periods\":{{\"from\":202601,\"to\":202612}},"
+            + $"\"projectPeriods\":{{\"{successorId}\":{{\"from\":202701,\"to\":202712}}}}}}",
+            stored);
+        Assert.Equal($"{{\"projects\":[{s.ProjectId},{successorId}]}}", await StoredAsync(openAssignmentId));
+
+        var after = await ProfileAsync();
+
+        // Попередник: доступ не змінився — 2026 є, 2027 немає.
+        Assert.Contains(boundedRoleId, after.RoleIdsAt(s.ProjectId, null, new PeriodKey(predecessorPeriod)));
+        Assert.DoesNotContain(boundedRoleId, after.RoleIdsAt(s.ProjectId, null, new PeriodKey(202701)));
+        Assert.DoesNotContain(boundedRoleId, after.RoleIdsAt(s.ProjectId, null, new PeriodKey(202712)));
+
+        // Наступник: 2027 є, 2026 немає.
+        Assert.Contains(boundedRoleId, after.RoleIdsAt(successorId, null, new PeriodKey(202701)));
+        Assert.Contains(boundedRoleId, after.RoleIdsAt(successorId, null, new PeriodKey(202712)));
+        Assert.DoesNotContain(boundedRoleId, after.RoleIdsAt(successorId, null, new PeriodKey(202612)));
+        Assert.DoesNotContain(boundedRoleId, after.RoleIdsAt(successorId, null, new PeriodKey(predecessorPeriod)));
+        Assert.DoesNotContain(boundedRoleId, after.RoleIdsAt(successorId, null, new PeriodKey(202801)));
+
+        // Роль без меж: в обох проєктах, без огляду на період.
+        Assert.Contains(openRoleId, after.RoleIdsIn(s.ProjectId));
+        Assert.Contains(openRoleId, after.RoleIdsIn(successorId));
+
+        // Журнал безпеки: чиї області змінено і з якими межами наступника.
+        Assert.Equal(1L, await ScalarAsync($"""
+            SELECT COUNT(*) FROM aud.SecurityEvent
+             WHERE EventType = N'{ProjectSuccessorFactory.AccessCopiedEventType}'
+               AND JSON_VALUE(DetailsJson, '$.projectId') = N'{successorId}'
+               AND EXISTS (SELECT 1 FROM OPENJSON(DetailsJson, '$.roleScopeChanges') WITH (
+                               assignmentId int, userId int, periodFrom int, periodTo int) c
+                            WHERE c.assignmentId = {boundedAssignmentId} AND c.userId = {viewerId}
+                              AND c.periodFrom = 202701 AND c.periodTo = 202712)
+               AND EXISTS (SELECT 1 FROM OPENJSON(DetailsJson, '$.roleScopeChanges') WITH (
+                               assignmentId int, periodFrom int, periodTo int) c
+                            WHERE c.assignmentId = {openAssignmentId} AND c.periodFrom IS NULL AND c.periodTo IS NULL)
+            """));
+
+        // Повторний перехід: наступник уже є — нічого не створюється й область не зсувається вдруге.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var repeated = await scope.ServiceProvider.GetRequiredService<ProjectSuccessorFactory>()
+                .CreateAsync(s.ProjectId, null, new ProjectRolloverActor(null, null), CancellationToken.None);
+            Assert.Equal(ProjectSuccessorOutcome.SuccessorExists, repeated.Outcome);
+        }
+
+        Assert.Equal(stored, await StoredAsync(boundedAssignmentId));
+
+        // Те саме на рівні сховища (без збереження): повторне перенесення на ту саму пару областей не чіпає — і для
+        // рядка варіанту B, і для рядка, який устиг змінити попередній варіант (спільна верхня межа +1 рік).
+        var legacy = $"{{\"projects\":[{s.ProjectId},{successorId}],\"periods\":{{\"from\":202601,\"to\":202712}}}}";
+        foreach (var state in new[] { stored, legacy })
+        {
+            await ExecuteAsync($"UPDATE sec.RoleAssignment SET ScopeJson = N'{state}' WHERE Id = {boundedAssignmentId}");
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            var source = await db.Projects.SingleAsync(p => p.Id == s.ProjectId);
+            var successor = await db.Projects.SingleAsync(p => p.Id == successorId);
+            var copied = await scope.ServiceProvider.GetRequiredService<IProjectRolloverStore>()
+                .CopyBoundSettingsAsync(source, successor, CancellationToken.None);
+
+            Assert.Equal(0, copied.RoleScopes);
+            Assert.Empty(copied.RoleScopeChanges);
+            Assert.Equal(state, (await db.RoleAssignments.SingleAsync(a => a.Id == boundedAssignmentId)).ScopeJson);
+
+            // Запит із нотаток випуску (лише читання) знаходить рядок попереднього варіанту й не знаходить рядок варіанту B.
+            Assert.Equal(state == legacy ? 1L : 0L, await ScalarAsync($"""
+                SELECT COUNT(*)
+                  FROM doc.ProjectRollover r
+                  JOIN doc.Project p ON p.Id = r.PredecessorProjectId
+                  JOIN sec.RoleAssignment a ON a.ScopeJson IS NOT NULL
+                 CROSS APPLY (SELECT CASE WHEN ISJSON(a.ScopeJson) = 1 THEN a.ScopeJson END AS J) s
+                 WHERE r.SuccessorProjectId IS NOT NULL
+                   AND JSON_QUERY(s.J, '$.projectPeriods') IS NULL
+                   AND TRY_CONVERT(int, JSON_VALUE(s.J, '$.periods.to')) / 100 = YEAR(p.PeriodEnd) + 1
+                   AND EXISTS (SELECT 1 FROM OPENJSON(s.J, '$.projects') j WHERE TRY_CONVERT(int, j.[value]) = r.PredecessorProjectId)
+                   AND EXISTS (SELECT 1 FROM OPENJSON(s.J, '$.projects') j WHERE TRY_CONVERT(int, j.[value]) = r.SuccessorProjectId)
+                   AND a.Id = {boundedAssignmentId}
+                """));
+        }
+    }
+
+    /// <summary>
+    /// Рішення власника 14.12: видалення проєкту (тут — чернетки наступника) прибирає його з областей ролей разом із
+    /// власними межами періодів; попередник не зачеплений. Область, де це був ЄДИНИЙ проєкт, не стає «всі проєкти» —
+    /// призначення видаляється; усе — в журналі безпеки.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Видалення_чернетки_прибирає_її_з_областей_ролей_а_призначення_лише_на_неї_видаляється_без_розширення()
+    {
+        var s = await ArrangeAsync(Manager, GrantLevel.Manage);
+        string scopedBefore;
+        await using (var db = Context())
+        {
+            scopedBefore = (await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ScopedAssignmentId)).ScopeJson!;
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+        var created = await JsonAsync(app, await client.PostAsJsonAsync(Url($"{s.ProjectId}/rollover"), new { }));
+        var successorId = created.GetProperty("successor").GetProperty("projectId").GetInt32();
+
+        // Призначення, яке адміністратор видав ЛИШЕ на чернетку наступника.
+        int soloId;
+        await using (var db = Context())
+        {
+            var solo = new RoleAssignment(s.DeniedRoleId, null, $"S-1-5-21-{Random.Shared.Next(1000, int.MaxValue)}");
+            solo.SetScope(RoleAssignmentScope.Create([successorId], null, new PeriodKey(202701), new PeriodKey(202712)));
+            db.RoleAssignments.Add(solo);
+            await db.SaveChangesAsync();
+            soloId = solo.Id;
+
+            Assert.Contains(
+                $"\"projectPeriods\":{{\"{successorId}\"",
+                (await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ScopedAssignmentId)).ScopeJson!,
+                StringComparison.Ordinal);
+        }
+
+        var deleted = await client.DeleteAsync(Url($"{successorId}"));
+        Assert.True(deleted.IsSuccessStatusCode, $"{deleted.StatusCode}: {await deleted.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
+
+        await using (var db = Context())
+        {
+            // Область попередника — дослівно така, як до переходу: ні наступника, ні його власних меж.
+            Assert.Equal(scopedBefore, (await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ScopedAssignmentId)).ScopeJson);
+
+            // ⛔ Єдиний проєкт області: призначення видалено, а не лишено без області («усі проєкти»).
+            Assert.False(await db.RoleAssignments.AnyAsync(a => a.Id == soloId));
+
+            // Чужа область і призначення без області не зачеплені.
+            Assert.Equal(
+                $"{{\"projects\":[{s.OtherProjectId}]}}",
+                (await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == s.ForeignAssignmentId)).ScopeJson);
+            Assert.True(await db.RoleAssignments.AnyAsync(a => a.UserId == s.UserId && a.RoleId == s.RoleId && a.ScopeJson == null));
+        }
+
+        Assert.Equal(1L, await ScalarAsync($"""
+            SELECT COUNT(*) FROM aud.SecurityEvent
+             WHERE EventType = N'{Ecr.Application.Projects.ProjectRoleScopeCleanup.EventType}'
+               AND JSON_VALUE(DetailsJson, '$.projectId') = N'{successorId}' AND ChangedByUserId = {s.UserId}
+               AND EXISTS (SELECT 1 FROM OPENJSON(DetailsJson, '$.assignments') WITH (assignmentId int, assignmentRemoved bit) c
+                            WHERE c.assignmentId = {s.ScopedAssignmentId} AND c.assignmentRemoved = 0)
+               AND EXISTS (SELECT 1 FROM OPENJSON(DetailsJson, '$.assignments') WITH (assignmentId int, assignmentRemoved bit) c
+                            WHERE c.assignmentId = {soloId} AND c.assignmentRemoved = 1)
+            """));
     }
 
     private static Uri Url(string tail) => new($"/api/v1/projects/{tail}", UriKind.Relative);
