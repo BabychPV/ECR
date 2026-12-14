@@ -71,7 +71,7 @@ public static class ExternalRegistryGuard
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(edits);
 
-        if (!FlaringRegistryLock.Applies(definition.Code))
+        if (!FlaringRegistryLock.Applies(definition))
         {
             return;
         }

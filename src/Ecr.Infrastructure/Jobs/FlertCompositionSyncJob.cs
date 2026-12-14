@@ -344,7 +344,7 @@ public sealed class FlertCompositionSyncJob(
                     try
                     {
                         var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                            .EnsureAsync(FlaringCodes(codes), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
+                            .EnsureAsync(FlaringCodes(codes, configuration), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
                         issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
                     }
                     catch (FlaringRegistrySeedMissingException ex)
@@ -439,19 +439,20 @@ public sealed class FlertCompositionSyncJob(
 
     /// <summary>Коди довідників факелів до кодів складу: типові — типові, тестові (з суфіксом) — з тим самим суфіксом.</summary>
     /// <param name="codes">Коди довідників складу.</param>
-    public static FlaringRegistryCodes FlaringCodes(FlertRegistryCodes codes)
+    /// <param name="configuration">Налаштування — коди для створення робочих довідників (лише для <see cref="FlertRegistryCodes.ByRole"/>).</param>
+    public static FlaringRegistryCodes FlaringCodes(FlertRegistryCodes codes, IConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.ByRole)
         {
-            return FlaringRegistryCodes.Default;
+            return FlaringRegistryCodes.FromConfiguration(
+                configuration ?? throw new ArgumentNullException(nameof(configuration), "Робочі довідники факелів — коди з налаштувань."));
         }
 
-        // Тестові коди «<код>_<мітка>» — мітка та сама; інакше — увесь код як мітка.
+        // Тестові коди «<код>_<мітка>»: довідники факелів — з тією самою міткою.
         var cut = codes.Stream.IndexOf('_', StringComparison.Ordinal);
         var tag = cut >= 0 ? codes.Stream[cut..] : "_" + codes.Stream;
-        var d = FlaringRegistryCodes.Default;
-        return new FlaringRegistryCodes(d.Location + tag, d.Split + tag, d.Pin + tag);
+        return new FlaringRegistryCodes("FLARELOC" + tag, "LPSPLIT" + tag, "TOXPIN" + tag);
     }
 
     private static RegistryEntryWrite StreamWrite(FlertStreamEntry s)

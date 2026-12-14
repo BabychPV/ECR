@@ -19,8 +19,11 @@ public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceReg
 /// </remarks>
 public static class NaeTreeSchema
 {
-    /// <summary>Registry code.</summary>
+    /// <summary>Registry code (⚠ tests and <c>RegistryDeletionHandler</c> only; the application finds the tree by <see cref="Role"/>).</summary>
     public const string RegistryCode = "NAE_TREE";
+
+    /// <summary>✎ no-hardcode-templates PR8: system role of the NAE tree registry (<c>cfg.RegistryDef.SystemRole</c>).</summary>
+    public const string Role = "nae.tree";
 
     /// <summary>Default AF element that holds the equipment tree.</summary>
     public const string DefaultAfRoot = "ECR_01_Air Equipment";

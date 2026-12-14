@@ -40,7 +40,7 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
     {
         await using var provider = BuildProvider();
         var codes = FlertCompositionSyncJob.FlaringCodes(Gas);
-        Assert.Equal($"FLARE_LOCATION_{_tag}", codes.Location);
+        Assert.Equal($"FLARELOC_{_tag}", codes.Location); // тестові коди: мітка тестових довідників складу
 
         var first = await EnsureAsync(provider, codes);
 

@@ -11,6 +11,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -18,10 +19,29 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="Location">Місця факела AF.</param>
 /// <param name="Split">Розподіл LP-аналізаторів острова D.</param>
 /// <param name="Pin">Закріплення стовпців ТОх / постійних суші.</param>
+/// <remarks>
+/// ✎ no-hardcode-templates PR8: робочі довідники (<see cref="ByRole"/>) знаходяться за системною роллю
+/// (<see cref="FlaringRegistryLock.Roles"/>); код — лише ім'я при створенні (<see cref="SystemRegistryCodes"/>). Тестові
+/// (з міткою) — за кодом і без ролі.
+/// </remarks>
 public sealed record FlaringRegistryCodes(string Location, string Split, string Pin)
 {
-    /// <summary>Коди DESIGN-sg-flaring §5.7 (їх же називає запобіжник <see cref="FlaringRegistryLock"/>).</summary>
-    public static FlaringRegistryCodes Default { get; } = new("FLARE_LOCATION", "LP_SOUR_SPLIT", "TOX_GAS_STREAM");
+    /// <summary>Шукати довідники за системною роллю й позначати нею створені (робочі довідники).</summary>
+    public bool ByRole { get; init; }
+
+    /// <summary>Робочі довідники: ролі факелів, коди для створення — з налаштувань.</summary>
+    /// <param name="configuration">Налаштування.</param>
+    public static FlaringRegistryCodes FromConfiguration(IConfiguration configuration) => new(
+        SystemRegistryCodes.For(configuration, FlaringRegistryLock.LocationRole),
+        SystemRegistryCodes.For(configuration, FlaringRegistryLock.SplitRole),
+        SystemRegistryCodes.For(configuration, FlaringRegistryLock.PinRole))
+    {
+        ByRole = true,
+    };
+
+    /// <summary>Роль для пошуку; <c>null</c> — тестові коди (пошук за кодом).</summary>
+    /// <param name="role">Роль.</param>
+    public string? Role(string role) => ByRole ? role : null;
 }
 
 /// <summary>Що зробила провізія довідників факелів.</summary>
@@ -106,9 +126,13 @@ public sealed class FlaringRegistryProvisioner(
         // ✎ fx-flert-stream-ids: рядки — з локального файла; потрібен, лише коли хоч один довідник відсутній чи порожній.
         // Немає файла — відмова ДО будь-якого запису (жодного порожнього довідника після неї).
         FlaringRegistrySeed? seed = null;
-        foreach (var code in new[] { codes.Location, codes.Split, codes.Pin })
+        foreach (var (code, role) in new[]
+                 {
+                     (codes.Location, FlaringRegistryLock.LocationRole), (codes.Split, FlaringRegistryLock.SplitRole),
+                     (codes.Pin, FlaringRegistryLock.PinRole),
+                 })
         {
-            if (await flert.FindAsync(code, ct).ConfigureAwait(false) is not { } existing || await IsEmptyAsync(existing, ct).ConfigureAwait(false))
+            if (await flert.FindAsync(code, codes.Role(role), ct).ConfigureAwait(false) is not { } existing || await IsEmptyAsync(existing, ct).ConfigureAwait(false))
             {
                 seed = seedSource.Load();
                 break;
@@ -122,11 +146,12 @@ public sealed class FlaringRegistryProvisioner(
 
         var streams = await StreamsAsync(streamRegistryId, ct).ConfigureAwait(false);
 
-        var location = await flert.FindAsync(codes.Location, ct).ConfigureAwait(false);
+        var location = await flert.FindAsync(codes.Location, codes.Role(FlaringRegistryLock.LocationRole), ct).ConfigureAwait(false);
         if (location is null)
         {
             location = await flert.CreateAsync(codes.Location, "Flare locations (AF)", "Места факелов (AF)", isTemporal: false,
                 RegistrySourceKind.Local, LocationFields, _ => null, userId, ct).ConfigureAwait(false);
+            await flert.MarkRoleAsync(location, codes.Role(FlaringRegistryLock.LocationRole), ct).ConfigureAwait(false);
             created.Add(location.Code);
         }
 
@@ -140,13 +165,14 @@ public sealed class FlaringRegistryProvisioner(
             })], warnings, ct).ConfigureAwait(false);
         }
 
-        var split = await flert.FindAsync(codes.Split, ct).ConfigureAwait(false);
+        var split = await flert.FindAsync(codes.Split, codes.Role(FlaringRegistryLock.SplitRole), ct).ConfigureAwait(false);
         if (split is null)
         {
             split = await flert.CreateAsync(codes.Split, "LP sour analyzers split", "Распределение LP-анализаторов",
                 isTemporal: true, RegistrySourceKind.Local, SplitFields, f => f == "STREAM" ? (streamRegistryId, false) : null, userId, ct)
                 .ConfigureAwait(false);
             await flert.AddKeyAsync(split, "PK", "Slot", isPrimary: true, ["SLOT"], userId, ct).ConfigureAwait(false);
+            await flert.MarkRoleAsync(split, codes.Role(FlaringRegistryLock.SplitRole), ct).ConfigureAwait(false);
             created.Add(split.Code);
         }
 
@@ -173,13 +199,14 @@ public sealed class FlaringRegistryProvisioner(
             rows += await WriteAsync(def, writes, warnings, ct).ConfigureAwait(false);
         }
 
-        var pin = await flert.FindAsync(codes.Pin, ct).ConfigureAwait(false);
+        var pin = await flert.FindAsync(codes.Pin, codes.Role(FlaringRegistryLock.PinRole), ct).ConfigureAwait(false);
         if (pin is null)
         {
             pin = await flert.CreateAsync(codes.Pin, "Thermal oxidizer gas column → stream", "Столбец газа ТОх → поток",
                 isTemporal: true, RegistrySourceKind.Local, PinFields, f => f == "STREAM" ? (streamRegistryId, false) : null, userId, ct)
                 .ConfigureAwait(false);
             await flert.AddKeyAsync(pin, "PK", "Column + train", isPrimary: true, ["COLUMN", "TRAIN"], userId, ct).ConfigureAwait(false);
+            await flert.MarkRoleAsync(pin, codes.Role(FlaringRegistryLock.PinRole), ct).ConfigureAwait(false);
             created.Add(pin.Code);
         }
 
