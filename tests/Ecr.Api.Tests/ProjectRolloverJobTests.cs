@@ -215,6 +215,8 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
+        // ✎ етап 6: листи переходу року беруть адресу посилання з конфігурації (Notifications:PublicBaseUrl).
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddEcrInfrastructure(configuration);
         services.AddEcrCalculations();
         services.AddEcrApplication();
