@@ -320,7 +320,7 @@ public sealed class SourceCascadePendingGate(
     }
 
     /// <summary>✎ hse400-direct-ref P2: документ-джерело прямого посилання за кожен рік — у ПРОЄКТІ споживача (фільтр ДО вибору).</summary>
-    private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
+    internal async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
         HashSet<int> edgeKeys, int projectId, CancellationToken ct)
     {
         var ids = edgeKeys.Select(k => -k).ToList();

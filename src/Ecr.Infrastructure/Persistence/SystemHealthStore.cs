@@ -138,7 +138,7 @@ public sealed partial class SystemHealthStore(
     /// документа затверджено і чи є місяць із введеними даними без затвердження. Той самий вибір документа і ті самі
     /// ворота, що в <see cref="Hse400CompositionReader"/>.
     /// </summary>
-    private async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
+    internal async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
     {
         // ✎ P4: джерело — шаблон HSE400 (DOCVALUE); документ ніхто не читає напряму — фактів джерела немає.
         var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))

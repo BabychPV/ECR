@@ -558,6 +558,7 @@ public sealed class CreateProjectHandler(
     /// </param>
     /// <param name="excludeFromSources">
     /// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
+    /// <c>true</c> потребує ще й <c>Project.DeleteWithData</c> (403 інакше).
     /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
@@ -592,6 +593,15 @@ public sealed class CreateProjectHandler(
         {
             await Security.PermissionCheck
                 .RequireAsync(access, currentUser, ChangeDocumentAccessModeHandler.SecurityPermission, ct)
+                .ConfigureAwait(false);
+        }
+
+        // ✎ L-огляд #1216: «не джерело даних» вимикає проєкт для всіх споживачів даних — лише з правом, яким керують проєктом
+        // золотих тестів (видалення проєкту з даними, `Project.DeleteWithData`), не просто `Project.Manage`.
+        if (excludeFromSources)
+        {
+            await Security.PermissionCheck
+                .RequireAsync(access, currentUser, PurgeProjectHandler.Permission, ct)
                 .ConfigureAwait(false);
         }
 
