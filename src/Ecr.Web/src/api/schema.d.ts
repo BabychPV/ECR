@@ -50440,6 +50440,49 @@ export interface components {
              */
             periodKey: null | number;
         };
+        /** @description ✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату. */
+        ProjectRolloverCopySummary: {
+            /**
+             * Format: int32
+             * @description Доступів до проєкту (наданих і заборонених).
+             */
+            grants: number;
+            /**
+             * Format: int32
+             * @description Областей дії ролей, куди додано новий проєкт.
+             */
+            roleScopes: number;
+            /**
+             * Format: int32
+             * @description Маршрутів погодження проєкту.
+             */
+            routes: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело документів» на новий рік.
+             */
+            sourceProjects: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело», які вже були (не змінено).
+             */
+            sourceProjectsSkipped: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків.
+             */
+            streamBindings: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).
+             */
+            streamBindingsSkipped: number;
+            /**
+             * Format: int32
+             * @description Приєднано шаблонів.
+             */
+            templates: number;
+        };
         /** @description Сусідній рік проєкту. */
         ProjectRolloverNeighbour: {
             /** @description Код. */
@@ -50490,6 +50533,7 @@ export interface components {
             activationWarnings: string[];
             /** @description Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає. */
             canCreate: boolean;
+            copied?: null | components["schemas"]["ProjectRolloverCopySummary"];
             /**
              * Format: date-time
              * @description Момент останнього рішення про створення (UTC).
