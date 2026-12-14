@@ -70,7 +70,17 @@ public sealed record MethodologyScriptPackageVersionDto(
     string? ScriptHash,
     IReadOnlyList<string>? Imports,
     IReadOnlyList<MethodologyScriptPackageTestDto>? Tests,
-    MethodologyScriptPackageNotTransferredDto? NotTransferred);
+    MethodologyScriptPackageNotTransferredDto? NotTransferred)
+{
+    /// <summary>Склад речовин версії (довідник і код запису, у порядку складу); немає - склад визначає текст.</summary>
+    public IReadOnlyList<MethodologyScriptPackageSubstanceDto>? Substances { get; init; }
+}
+
+/// <summary>Речовина складу версії: запис довідника речовин за кодом, не за Id.</summary>
+/// <param name="Registry">Код довідника (наприклад <c>LAND_AIR_SUBSTANCE</c>).</param>
+/// <param name="Entry">Код запису (наприклад <c>E333</c>).</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record MethodologyScriptPackageSubstanceDto(string? Registry, string? Entry);
 
 /// <summary>Тест золотого набору.</summary>
 /// <param name="Code">Код тесту.</param>

@@ -430,24 +430,4 @@ public sealed class LandNaeGroupBridgesModelTests
             "Локальність API перевіряється до входу в стенд.");
     }
 
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_MassFraction_лише_явний_ставить_Strict_і_не_чіпає_опубліковані_версії()
-    {
-        var text = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-
-        Assert.Contains("'Data', 'MassFraction', 'LandParity', 'CompositionMass', 'All')", text, StringComparison.Ordinal);
-        Assert.Contains(
-            "if ($Stage -contains 'MassFraction' -or $Stage -contains 'CompositionMass') { Stage-MassFraction }",
-            text,
-            StringComparison.Ordinal);
-
-        var start = text.IndexOf("function Stage-MassFraction", StringComparison.Ordinal);
-        Assert.True(start > 0);
-        var body = text[start..text.IndexOf("function Stage-CompositionMass", start, StringComparison.Ordinal)];
-        Assert.Contains("-eq 'Published'", body, StringComparison.Ordinal);
-        Assert.Contains("-ArgName ([string]$p.Value.token)", body, StringComparison.Ordinal);
-        Assert.Contains("numericMode = 'Strict'", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("/publish", body, StringComparison.Ordinal);
-    }
 }

@@ -175,3 +175,24 @@ describe('groupUnmatchedRows', () => {
     expect(row.missingColumns.find((column) => column.column)?.code).toBe('Land_RunningHoursMonthly_M10');
   });
 });
+
+describe('fx-live-b70-meds: назва колонки місяця без повтору', () => {
+  it('«January · Jan» — «January»; справжній підпис («… (h) · Oct») лишається', () => {
+    const groups = groupUnmatchedRows(
+      [
+        issue(1, 3, {
+          rowKey: 'S1_3',
+          kind: 'MissingInputs',
+          monthNumber: 1,
+          columns: [
+            { code: 'A_M1', nameL10n: { values: { en: 'January · Jan' } } },
+            { code: 'B_M1', nameL10n: { values: { en: 'Running hours per month (h) · Oct' } } },
+          ],
+        }),
+      ],
+      [table(1, 'Fuel')],
+    );
+
+    expect(groups[0]!.rows[0]!.missingColumns.map((column) => column.name)).toEqual(['January', 'Running hours per month (h) · Oct']);
+  });
+});

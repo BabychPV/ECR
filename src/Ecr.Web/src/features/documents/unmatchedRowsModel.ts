@@ -35,6 +35,18 @@ export interface MissingColumnRef {
   readonly column: boolean;
 }
 
+/**
+ * ✎ fx-live-b70-meds: заголовок місячної колонки — «January · Jan»: назва й скорочення того самого слова. У тексті
+ * «Fill in: …» це читалось як повтор, тому скорочення, що є початком назви, відкидається («Running hours (h) · Oct» лишається).
+ */
+export function collapseShortName(name: string): string {
+  const match = /^(.+?) · ([^·]+)$/.exec(name);
+  if (match === null) return name;
+  const [, full = '', short = ''] = match;
+
+  return short.length > 0 && full.toLowerCase().startsWith(short.toLowerCase()) ? full : name;
+}
+
 /** AN-164b: колонки до заповнення без повторів коду; вхід поза колонками — підписом каталогу, а не кодом. */
 function missingColumnsOf(columns: CalculationIssue['columns']): readonly MissingColumnRef[] {
   const seen = new Set<string>();
@@ -43,7 +55,7 @@ function missingColumnsOf(columns: CalculationIssue['columns']): readonly Missin
     const key = column.code.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const name = localized(column.nameL10n);
+    const name = collapseShortName(localized(column.nameL10n));
     result.push(
       name === ''
         ? { code: column.code, name: t('document.missingInputRows.argument', { code: column.code }), column: false }

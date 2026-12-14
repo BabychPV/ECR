@@ -2708,6 +2708,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(1, "DF_RegDef_Ver");
 
+                    b.Property<byte>("DeletionPolicy")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValueSql("0", "DF_RegDef_DeletionPolicy");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -2731,13 +2735,25 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("2", "DF_RegDef_Src");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryDef");
 
-                    b.ToTable("RegistryDef", "cfg");
+                    b.HasIndex("SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistryDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
+
+                    b.ToTable("RegistryDef", "cfg", t =>
+                        {
+                            t.HasCheckConstraint("CK_RegistryDef_DeletionPolicy", "DeletionPolicy IN (0, 1, 2)");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.RegistryDefinitionDraft", b =>
@@ -3130,6 +3146,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ExportAliasesJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ExportName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
@@ -4877,6 +4901,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("DocumentAccessMode")
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_Project_DocAccessMode");
+
+                    b.Property<bool>("ExcludeFromSources")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false, "DF_Project_ExcludeFromSources");
 
                     b.Property<string>("ExternalSettingsJson")
                         .HasColumnType("nvarchar(max)");

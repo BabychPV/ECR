@@ -51,9 +51,9 @@ const AppTitleSuffix = 'ECR';
  * коректно через `<Breadcrumbs/>` — прогалина лише в дзеркалі цього тексту
  * в `document.title`.
  */
-export function formatDocumentTitle(chain: readonly Pick<CrumbEntry, 'text'>[]): string {
+export function formatDocumentTitle(chain: readonly Pick<CrumbEntry, 'text' | 'titleText'>[]): string {
   const parts = chain
-    .map((entry) => entry.text)
+    .map((entry) => entry.titleText ?? entry.text)
     // T1-15 (в): позначений ключ `⟦nav.security⟧` (каталог ще не доїхав) у заголовок вкладки
     // не йде — така частина пропускається, як і та, що ще резолвиться.
     .filter((text): text is string => text !== null && text.length > 0 && !text.includes('⟦'))
@@ -144,6 +144,22 @@ export function useRouteTransitionFocus(mainContentId: string): RefObject<HTMLDi
   useEffect(() => {
     document.title = title;
   }, [title]);
+
+  // ✎ fx-live-b70-meds (b70: вкладка кожного документа казала «Documents · ECR»): документ/таблиці дочитуються ПІСЛЯ рендера
+  // каркаса, а каркас сам не перемальовується — крихта (ключ документа) лишалась нерозв'язаною. Тому зміна кешу
+  // запитів документа перераховує заголовок із АКТУАЛЬНИХ збігів маршруту (ref, а не замикання).
+  const latest = useRef({ matches, search: location.search });
+  latest.current = { matches, search: location.search };
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        const root = event.query.queryKey[0];
+        if (event.type !== 'updated' || (root !== 'document' && root !== 'document-tables')) return;
+        const next = formatDocumentTitle(buildCrumbChain(latest.current.matches, queryClient, latest.current.search));
+        if (document.title !== next) document.title = next;
+      }),
+    [queryClient],
+  );
 
   useEffect(() => {
     if (previousPathname.current === location.pathname) return;

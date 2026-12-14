@@ -305,6 +305,13 @@ public sealed class RegistryDefConfiguration : IEntityTypeConfiguration<Registry
         builder.Property(x => x.CodeMode).HasConversion<byte>()
                .HasDefaultValueSql("0", "DF_RegDef_CodeMode").ValueGeneratedNever();
         builder.Property(x => x.IsHierarchical).HasDefaultValue(false, "DF_RegDef_Hier");
+
+        // ✎ no-hardcode-templates (людина 14.12): політика видалення і системна роль — у даних, не переліками кодів у коді.
+        builder.ToTable(t => t.HasCheckConstraint("CK_RegistryDef_DeletionPolicy", "DeletionPolicy IN (0, 1, 2)"));
+        builder.Property(x => x.DeletionPolicy).HasDefaultValueSql("0", "DF_RegDef_DeletionPolicy").ValueGeneratedNever();
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => x.SystemRole).IsUnique().HasFilter("[SystemRole] IS NOT NULL")
+               .HasDatabaseName("UX_RegistryDef_SystemRole");
         builder.Property(x => x.DataChangedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.DefinitionUpdatedAt).HasColumnType("datetime2(3)");
 

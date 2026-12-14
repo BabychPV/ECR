@@ -43,6 +43,7 @@ namespace Ecr.Application.Calculations.Package;
 /// </remarks>
 public sealed class ImportMethodologyScriptPackageHandler(
     IMethodologyDraftStore drafts,
+    IRegistryStore registries,
     ScriptAnalyzer analyzer,
     ScriptMaterializer materializer,
     IUnitOfWork uow,
@@ -102,6 +103,9 @@ public sealed class ImportMethodologyScriptPackageHandler(
         public List<MethodologyPackageIssueDto> Blockers { get; } = [];
 
         public List<MethodologyPackageIssueDto> Warnings { get; } = [];
+
+        /// <summary>Склад речовин версії: записи довідників ЦІЄЇ бази, у порядку пакета.</summary>
+        public List<long> SubstanceEntryIds { get; } = [];
 
         public bool Importable => Action is CreateMethodology or AddVersion;
     }
@@ -293,6 +297,13 @@ public sealed class ImportMethodologyScriptPackageHandler(
                 continue;
             }
 
+            await ResolveSubstancesAsync(item, ct).ConfigureAwait(false);
+            if (item.Blockers.Count > 0)
+            {
+                item.Action = Blocked;
+                continue;
+            }
+
             item.Existing = await drafts.FindByCodeAsync(item.Code, ct).ConfigureAwait(false);
             await DecideAsync(item, parsed, ct).ConfigureAwait(false);
             if (!item.Importable)
@@ -306,6 +317,55 @@ public sealed class ImportMethodologyScriptPackageHandler(
         }
 
         return items;
+    }
+
+    /// <summary>
+    /// Склад речовин пакета → записи довідників цієї бази за (довідник, код запису). ✎ integ-ms-builders-script-2: той самий
+    /// код речовини буває в кількох довідниках (E333 у LAND_AIR_SUBSTANCE, C333 у LAND_HSE400_SUBSTANCE, рядки
+    /// LAND_SUBSTANCE_APPLICABILITY), і без складу версії свіжа база дає <c>ambiguousSubstance</c>. Відсутній запис - блокер
+    /// плану (нічого не записано), а не чернетка, що не публікується.
+    /// </summary>
+    private async Task ResolveSubstancesAsync(Item item, CancellationToken ct)
+    {
+        var substances = item.Source.Content?.Substances ?? [];
+        if (substances.Count > SaveMethodologySubstancesHandler.MaxSubstances)
+        {
+            item.Blockers.Add(MethodologyPackageIssues.Of(
+                "tooManySubstances",
+                $"The version has {substances.Count} substances where the maximum is {SaveMethodologySubstancesHandler.MaxSubstances}.",
+                ("max", SaveMethodologySubstancesHandler.MaxSubstances.ToString(CultureInfo.InvariantCulture))));
+            return;
+        }
+
+        var definitions = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var substance in substances)
+        {
+            var registry = substance?.Registry?.Trim() ?? string.Empty;
+            var entry = substance?.Entry?.Trim() ?? string.Empty;
+            if (!definitions.TryGetValue(registry, out var definitionId))
+            {
+                definitionId = registry.Length == 0 ? null : (await registries.FindDefinitionAsync(registry, ct).ConfigureAwait(false))?.Id;
+                definitions[registry] = definitionId;
+            }
+
+            var found = definitionId is { } id && entry.Length > 0
+                ? await registries.FindEntryByCodeAsync(id, entry, ct).ConfigureAwait(false)
+                : null;
+            if (found is null || found.IsDeleted)
+            {
+                item.Blockers.Add(MethodologyPackageIssues.Of(
+                    "substanceMissing",
+                    $"Substance entry \"{entry}\" of registry \"{registry}\" is not in this system: load the registry first.",
+                    ("registry", registry),
+                    ("entry", entry)));
+                continue;
+            }
+
+            if (!item.SubstanceEntryIds.Contains(found.Id))
+            {
+                item.SubstanceEntryIds.Add(found.Id);
+            }
+        }
     }
 
     private static readonly MethodologyScriptPackageItemDto EmptyItem = new(null, null, null, null, null, false, null);
@@ -805,6 +865,18 @@ public sealed class ImportMethodologyScriptPackageHandler(
         // Номер версії перевіряє агрегат (`UQ_MethodologyVersion`), як і в конфігураторі.
         aggregate.AddVersion(draft);
         item.VersionId = await drafts.SaveDraftAsync(draft, copyFromVersionId: null, ct).ConfigureAwait(false);
+
+        // Склад речовин - ДО перевірки оточення й матеріалізації: довідник, який уже вживає методологія, розв'язує код
+        // речовини однозначно (ScriptSubstanceResolver), а матеріалізація бере речовини, які версія вже має.
+        for (var ordinal = 0; ordinal < item.SubstanceEntryIds.Count; ordinal++)
+        {
+            drafts.Add(draft.AddSubstance(item.SubstanceEntryIds[ordinal], ordinal));
+        }
+
+        if (item.SubstanceEntryIds.Count > 0)
+        {
+            await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
 
         var analysis = await analyzer.AnalyzeAsync(parsed.Text, aggregate, draft, ct).ConfigureAwait(false);
         if (analysis.Diagnostics.Count == 0 && analysis.Compilation.Script is { } script && analysis.Environment is { } environment)

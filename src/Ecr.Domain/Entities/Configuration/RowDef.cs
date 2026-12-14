@@ -111,6 +111,88 @@ public sealed class RowDef : Entity<int>
 
     private static readonly IReadOnlyDictionary<string, string> Empty = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// ✎ no-hardcode-templates (квіз 14.12 п. 1): «назва для розрахунків» — ім'я показника, під яким рядок читають
+    /// методології з документа-джерела (<c>Density20</c> для рядка <c>F_Density_20</c>). <c>null</c> — ключ рядка;
+    /// <c>""</c> — рядок не експортується (його ім'я дає інший рядок таблиці).
+    /// </summary>
+    public string? ExportName { get; private set; }
+
+    /// <summary>
+    /// ✎ no-hardcode-templates: імена, які рядок ДАЄ як запасне джерело, — JSON <c>{"&lt;ім'я&gt;":&lt;пріоритет&gt;}</c>
+    /// (<c>cfg.RowDef.ExportAliasesJson</c>); <c>null</c> — немає. Ім'я з псевдонімами в таблиці береться ЛИШЕ з них: перший
+    /// за пріоритетом (менше — раніше) рядок зі значенням; немає — імені немає. Розв'язувач —
+    /// <c>Ecr.Application.Registries.SourceExportNames</c>.
+    /// </summary>
+    public string? ExportAliasesJson
+    {
+        get => _exportAliasesJson;
+        private set
+        {
+            _exportAliasesJson = value;
+            _exportAliases = null;
+        }
+    }
+
+    private string? _exportAliasesJson;
+    private IReadOnlyDictionary<string, int>? _exportAliases;
+
+    /// <summary>Типізований доступ до <see cref="ExportAliasesJson"/>: ім'я → пріоритет (порожньо — немає).</summary>
+    public IReadOnlyDictionary<string, int> ExportAliases => _exportAliases ??= ParseAliases(_exportAliasesJson);
+
+    /// <summary>Задає «назву для розрахунків» (<c>null</c> — ключ рядка, <c>""</c> — не експортується).</summary>
+    /// <param name="exportName">Ім'я показника.</param>
+    public void SetExportName(string? exportName)
+    {
+        if (exportName is { Length: > 128 })
+        {
+            throw new ArgumentOutOfRangeException(nameof(exportName), "Назва для розрахунків довша за 128 символів.");
+        }
+
+        ExportName = exportName;
+    }
+
+    /// <summary>Задає імена, які рядок дає як запасне джерело (<c>null</c>/порожньо — прибрати).</summary>
+    /// <param name="aliases">Ім'я → пріоритет.</param>
+    public void SetExportAliases(IReadOnlyDictionary<string, int>? aliases)
+    {
+        if (aliases is null || aliases.Count == 0)
+        {
+            ExportAliasesJson = null;
+            return;
+        }
+
+        var ordered = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (name, priority) in aliases)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            ordered[name] = priority;
+        }
+
+        ExportAliasesJson = System.Text.Json.JsonSerializer.Serialize(ordered);
+    }
+
+    private static IReadOnlyDictionary<string, int> ParseAliases(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return EmptyAliases;
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(json) is { Count: > 0 } map
+                ? new Dictionary<string, int>(map, StringComparer.Ordinal)
+                : EmptyAliases;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return EmptyAliases;
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<string, int> EmptyAliases = new Dictionary<string, int>(StringComparer.Ordinal);
+
     /// <summary>Змінює порядок — презентаційна операція.</summary>
     public void Reorder(int ordinal) => Ordinal = ordinal;
 

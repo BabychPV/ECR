@@ -102,6 +102,29 @@ function render(key: string, params: Record<string, string>): string | null {
     // FP-7: зміна вікна дії запису довідника — скільки рядків перераховано (`SetEntryValidityHandler`).
     case 'registryAudit.entryValidityRescanned':
       return t('registryAudit.entryValidityRescanned', params);
+    // ✎ fx-live-1214-texts AC-1: решта ключів сервера з каталогом — без них журнал показував сирий конверт.
+    case 'integrationAudit.sourceColumnsChanged':
+      return t('integrationAudit.sourceColumnsChanged', params);
+    case 'integrationAudit.sourceEntityReclassified':
+      return t('integrationAudit.sourceEntityReclassified', params);
+    case 'registryAudit.airLimitsImport':
+      return t('registryAudit.airLimitsImport', params);
+    case 'registryAudit.entryMoved':
+      return t('registryAudit.entryMoved', params);
+    case 'registryAudit.entryPurged':
+      return t('registryAudit.entryPurged', params);
+    case 'registryAudit.entryRestored':
+      return t('registryAudit.entryRestored', params);
+    case 'registryAudit.entryRetired':
+      return t('registryAudit.entryRetired', params);
+    case 'registryAudit.hierarchySaved':
+      return t('registryAudit.hierarchySaved', params);
+    case 'registryAudit.naeAfImport':
+      return t('registryAudit.naeAfImport', params);
+    case 'registryAudit.naeExcelImport':
+      return t('registryAudit.naeExcelImport', params);
+    case 'registryAudit.naeRootCreated':
+      return t('registryAudit.naeRootCreated', params);
     // ✎ 25.11 (мова сервера, AC-2): причини змін, які раніше писались українським текстом.
     case 'audit.reason.methodologyImported':
       return t('audit.reason.methodologyImported', params);

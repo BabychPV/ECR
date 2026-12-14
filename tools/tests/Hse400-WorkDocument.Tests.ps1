@@ -52,6 +52,10 @@ Describe 'HSE400 work document of a year' {
         if ($src -notmatch 'Resolve-Hse400WorkDocument') { throw 'Build-Hse400Template.ps1 не викликає Resolve-Hse400WorkDocument' }
         if ($src -notmatch 'Test-Hse400MayCreateProject') { throw 'Build-Hse400Template.ps1 не перевіряє дозвіл створити проєкт' }
         if ($src -notmatch "\[string\]\`$ProjectCode = 'LANDUI2026'") { throw 'типовий -ProjectCode має бути LANDUI2026' }
+        # ✎ 14.12 (варіант 1 координатора): у LANDUI2026 (проєкт Land) HSE400 - пара проєкт-шаблон B74, документ - на ній.
+        $att = $src.IndexOf('/api/v1/projects/{0}/templates'); $crt = $src.IndexOf("Path '/api/v1/documents' -Body")
+        if ($att -lt 0 -or $crt -lt $att) { throw 'документ HSE400 має заводитись після приєднання шаблону до проєкту' }
+        if ($src.Substring($crt, 200) -notmatch 'templateId = \$templateId') { throw 'документ HSE400 має заводитись із templateId пари' }
     }
     It 'огляд M-2: рік робочого документа - з періодів проєкту (ProjectSummary року не має), і будівник викликає саме це' {
         # Справжні форми: документи { id, projectId }, проєкти { id, code } БЕЗ year, періоди { periods: [{ periodKey }] }.
