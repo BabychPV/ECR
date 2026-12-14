@@ -261,6 +261,21 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(screen.getByText(Catalog['extcalc.save.incomplete']!)).toBeTruthy();
   });
 
+  it('«Синхронізувати»: крок «Джерело» одразу показує, що синк іде (стан задачі з сервера), а не останній результат', async () => {
+    // ✎ integ-pi-sync-b71 (AC-3; live b71: після кліку шторка показувала «failed» минулого синку, тестер клікнув удруге).
+    // ⛔ Доказ: у `syncStatusText` не брати стан активної задачі — червоне.
+    sessionStorage.removeItem('extcalc-jobs'); // задача з попереднього тесту файлу — не наша
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    const source = (): string => document.querySelector('[data-calc-step="source"]')?.textContent ?? '';
+    await screen.findByTestId('extcalc-chain');
+    expect(Catalog['extcalc.syncStatus.Running']).toBeTruthy();
+    expect(source()).not.toContain(Catalog['extcalc.syncStatus.Running']);
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+    await waitFor(() => expect(source()).toContain(Catalog['extcalc.syncStatus.Running']));
+  });
+
   it('задача синхронізації переживає перемикання вкладки: «Синхронізувати» лишається вимкненою (стан із сервера)', async () => {
     serve();
     await loadCatalog('en', 'private');

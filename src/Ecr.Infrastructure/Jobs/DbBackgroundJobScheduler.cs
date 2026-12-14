@@ -185,6 +185,21 @@ public sealed class DbBackgroundJobScheduler(
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ integ-pi-sync-b71 (AC-3): ті самі правила, що <see cref="FindQueuedAsync{TJob}"/> (у транзакції — «немає»).</remarks>
+    public Task<string?> FindActiveAsync<TJob>(string targetKey, CancellationToken ct)
+        where TJob : IBackgroundJob
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetKey);
+        if ((queue as DbJobQueue)?.Context.Database.CurrentTransaction is not null
+            || System.Transactions.Transaction.Current is not null)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        return queue.FindActiveByTargetAsync(TargetKeyOf<TJob>(targetKey), ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>✎ PERF-06b (<c>D-572</c>): ті самі правила, що <see cref="FindQueuedAsync{TJob}"/> (у транзакції — «немає»), одним зверненням.</remarks>
     public async Task<IReadOnlyDictionary<string, string>> FindQueuedManyAsync<TJob>(
         IReadOnlyCollection<string> targetKeys, CancellationToken ct)
