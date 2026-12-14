@@ -193,6 +193,89 @@ public sealed class ServiceAccountRolesScriptTests(ServiceAccountRolesScriptTest
         Assert.Equal(0, await database.AdminScalarAsync(legacy, $"SELECT COUNT(*) FROM sys.database_principals WHERE name = N'{ServiceAccountGrants.LegacyReaderRole}';"));
     }
 
+    /// <remarks>
+    /// Атомарність (огляд #1199): обидві ролі вже мають зайві права й членства, а останній GRANT прогону (у старій базі,
+    /// після того як зайве в ОБОХ базах уже відкликано) падає — штучно, тригером DDL. Скрипт мусить упасти й лишити все як
+    /// до запуску: зайве не відкликане, користувача служби не створено. Мутація: прибрати BEGIN TRANSACTION/COMMIT із
+    /// кроку змін — відкликання вже зафіксоване, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Збій_пізнього_GRANT_відкочує_весь_прогін_ролі_як_до_запуску()
+    {
+        var login = await database.CreateLoginAsync();
+        var legacy = await database.CreateLegacyDatabaseAsync(ServiceAccountGrants.LegacyTables);
+        var service = ServiceAccountGrants.ServiceRole;
+        var reader = ServiceAccountGrants.LegacyReaderRole;
+        await database.ExecAsync(database.DatabaseName, $"""
+            IF DATABASE_PRINCIPAL_ID(N'{service}') IS NULL CREATE ROLE [{service}];
+            GRANT SELECT ON SCHEMA::dbo TO [{service}];
+            ALTER ROLE db_ddladmin ADD MEMBER [{service}];
+            """);
+        await database.ExecAsync(legacy, $"""
+            CREATE ROLE [{reader}];
+            GRANT SELECT ON OBJECT::dbo.Other TO [{reader}];
+            ALTER ROLE db_datawriter ADD MEMBER [{reader}];
+            """);
+        await database.ExecAsync(legacy, $"""
+            CREATE TRIGGER ecr_test_fail_late_grant ON DATABASE FOR GRANT_DATABASE AS
+            IF EVENTDATA().value('(/EVENT_INSTANCE/ObjectName)[1]', 'sysname') = N'{ServiceAccountGrants.LegacyTables[^1][4..]}'
+                THROW 50999, N'injected late GRANT failure', 1;
+            """);
+        try
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => database.RunAsync(login, legacy));
+
+            Assert.Contains("injected late GRANT failure", error.Message, StringComparison.Ordinal);
+            Assert.Contains($"SCHEMA:dbo:SELECT:G", await database.RolePermissionsAsync(database.DatabaseName, service));
+            Assert.Contains("db_ddladmin", await database.RoleMembershipsAsync(database.DatabaseName, service));
+            Assert.Equal(["OBJECT:dbo.Other:SELECT:G"], await database.RolePermissionsAsync(legacy, reader));
+            Assert.Equal(["db_datawriter"], await database.RoleMembershipsAsync(legacy, reader));
+            foreach (var db in new[] { database.DatabaseName, legacy })
+            {
+                Assert.Equal(0, await database.AdminScalarAsync(db, $"SELECT COUNT(*) FROM sys.database_principals WHERE sid = SUSER_SID(N'{login}');"));
+            }
+        }
+        finally
+        {
+            await database.ExecAsync(legacy, "DROP TRIGGER ecr_test_fail_late_grant ON DATABASE;");
+            await database.ExecAsync(database.DatabaseName, $"REVOKE SELECT ON SCHEMA::dbo FROM [{service}]; ALTER ROLE db_ddladmin DROP MEMBER [{service}];");
+        }
+    }
+
+    /// <remarks>
+    /// Користувач служби вже має права понад роль (член <c>db_owner</c>, прямий GRANT). Скрипт лише попереджає в журналі і
+    /// нічого з цього не знімає; другий прогін — 0 змін. Мутація: прибрати блок попереджень — рядка WARNING немає, червоне.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Права_користувача_служби_понад_роль_попередження_без_змін()
+    {
+        var login = await database.CreateLoginAsync();
+        var user = "direct_" + login;
+        await database.ExecAsync(database.DatabaseName, $"""
+            CREATE USER [{user}] FOR LOGIN [{login}];
+            ALTER ROLE db_owner ADD MEMBER [{user}];
+            GRANT SELECT ON SCHEMA::dbo TO [{user}];
+            """);
+
+        var first = await database.RunAsync(login, null);
+        var second = await database.RunAsync(login, null);
+
+        Assert.Contains(first.Messages, m => m.Contains($"WARNING: [{user}]", StringComparison.Ordinal)
+            && m.Contains("is also a member of [db_owner]", StringComparison.Ordinal));
+        Assert.Contains(first.Messages, m => m.Contains($"WARNING: [{user}]", StringComparison.Ordinal)
+            && m.Contains("has direct permissions", StringComparison.Ordinal) && m.Contains("SELECT ON SCHEMA::[dbo]", StringComparison.Ordinal));
+        Assert.DoesNotContain(first.Messages, m => m.Contains("WARNING", StringComparison.Ordinal) && m.Contains("CONNECT", StringComparison.Ordinal));
+        Assert.True(await database.IsMemberAsync(database.DatabaseName, "db_owner", login));
+        Assert.Equal(1, await database.AdminScalarAsync(database.DatabaseName,
+            $"SELECT COUNT(*) FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(N'{user}') AND class = 3 AND permission_name = N'SELECT';"));
+        Assert.True(await database.IsMemberAsync(database.DatabaseName, ServiceAccountGrants.ServiceRole, login));
+        Assert.Equal(0, second.Changes);
+    }
+
     /// <summary>Власна база зі схемою ECR, «старі» бази й логіни тесту — прибираються наприкінці класу.</summary>
     public sealed class Database : IAsyncLifetime
     {

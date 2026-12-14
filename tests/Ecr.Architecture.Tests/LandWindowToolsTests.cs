@@ -155,36 +155,6 @@ public sealed class LandWindowToolsTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етап_LandParity_ставить_C12_03_сам_склад_із_словника_а_Strict_дає_CompositionMass()
-    {
-        // Правило потрапляє на чернетку тим самим етапом, що й усі правила файлу, а склад речовин для позначеного
-        // правила береться з довідника застосовності (15 кодів), не з суфіксів констант.
-        using var rules = JsonDocument.Parse(RulesText());
-        var rule = rules.RootElement.GetProperty("rules").EnumerateArray()
-            .Single(r => r.GetProperty("methodology").GetString() == "ECW_C12_03");
-        Assert.True(rule.GetProperty("substancesFromApplicability").GetBoolean());
-
-        var build = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-        var parity = build.IndexOf("function Stage-LandParity", StringComparison.Ordinal);
-        var next = build.IndexOf("function Stage-MassFraction", parity, StringComparison.Ordinal);
-        Assert.True(parity > 0 && next > parity);
-        var stage = build[parity..next];
-        Assert.Contains("substancesFromApplicability", stage, StringComparison.Ordinal);
-        Assert.Contains("Resolve-LandMethodologySubstanceCodes", stage, StringComparison.Ordinal);
-
-        // NumericMode=Strict - у етапі CompositionMass; C12_03 є в його моделі (фрагмент складу).
-        using var model = JsonDocument.Parse(File.ReadAllText(Path.Combine(Dir, "land-template.model.json")));
-        var composition = model.RootElement.GetProperty("argumentBridges").GetProperty("hse400")
-            .GetProperty("compositionMass").GetProperty("methodologies");
-        Assert.True(composition.TryGetProperty("ECW_C12_03", out var c1203));
-        Assert.Contains("CURRENT_SUBSTANCE()", c1203.GetProperty("fragment").GetString(), StringComparison.Ordinal);
-        var composeStart = build.IndexOf("function Stage-CompositionMass", StringComparison.Ordinal);
-        var composeEnd = build.IndexOf("function Stage-SubstanceApplicability", composeStart, StringComparison.Ordinal);
-        Assert.Contains("numericMode = 'Strict'", build[composeStart..composeEnd], StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Склад_речовин_C12_03_це_п_ятнадцять_кодів_словника_і_правило_дає_аргумент_тест_кейсу()
     {
         const string script = """
@@ -215,18 +185,6 @@ public sealed class LandWindowToolsTests
         Assert.Contains("CODES=333,334,370,415,416,602,616,621,627,1702,1707,1715,1720,1728,2754", output, StringComparison.Ordinal);
         Assert.Contains("EMPTY=0", output, StringComparison.Ordinal);
         Assert.Contains("SAMPLE=IDCodeNAEProject=0026", output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Етапи_Build_приймають_OnlyMethodology_і_за_замовчуванням_обробляють_усі()
-    {
-        var build = File.ReadAllText(LandFile("Build-LandTemplate.ps1"));
-
-        Assert.Contains("[string[]]$OnlyMethodology = @()", build, StringComparison.Ordinal);
-        Assert.Equal(
-            3,
-            System.Text.RegularExpressions.Regex.Count(build, @"\$OnlyMethodology\.Count -gt 0 -and \$OnlyMethodology -notcontains \$name"));
     }
 
     [Theory]

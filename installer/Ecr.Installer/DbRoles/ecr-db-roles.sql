@@ -10,7 +10,7 @@ DECLARE @Changes int = 0, @msg nvarchar(2048), @sql nvarchar(max), @legacyProc n
 DECLARE @params nvarchar(200) = N'@ServiceAccount nvarchar(256), @CheckOnly bit, @Changes int OUTPUT';
 DECLARE @service nvarchar(max) = N'SET NOCOUNT ON;
 DECLARE @role sysname = N''ecr_service'', @rid int, @user sysname, @n sysname, @perm nvarchar(60), @cls nvarchar(10), @name nvarchar(256),
-    @state char(1), @major int, @minor int, @class tinyint, @target nvarchar(600), @missing nvarchar(max), @msg nvarchar(2048), @sql nvarchar(max);
+    @state char(1), @major int, @minor int, @class tinyint, @target nvarchar(600), @missing nvarchar(max), @extra nvarchar(max), @msg nvarchar(2048), @sql nvarchar(max);
 IF ISNULL(IS_MEMBER(N''db_owner''), 0) = 0
 BEGIN
     SET @msg = CONCAT(N''ECR-DB-ROLES: login '', QUOTENAME(SUSER_SNAME()), N'' is not db_owner in database '', QUOTENAME(DB_NAME()),
@@ -151,11 +151,29 @@ BEGIN
         EXEC (@sql); SET @Changes += 1;
         PRINT CONCAT(N''ECR-DB-ROLES: '', QUOTENAME(@user), N'' added to '', QUOTENAME(@role), N'' in '', QUOTENAME(DB_NAME()), N''.'');
     END;
+    IF @user <> N''dbo''
+    BEGIN
+        SELECT @extra = CONCAT(@extra, N'' '', QUOTENAME(r.name)) FROM sys.database_role_members m
+            JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
+            WHERE m.member_principal_id = DATABASE_PRINCIPAL_ID(@user) AND m.role_principal_id <> @rid;
+        IF @extra IS NOT NULL
+            PRINT CONCAT(N''ECR-DB-ROLES: WARNING: '', QUOTENAME(@user), N'' in '', QUOTENAME(DB_NAME()), N'' is also a member of'', @extra,
+                N'' beyond role '', QUOTENAME(@role), N'' - not changed; remove it by hand if not needed.'');
+        SET @extra = NULL;
+        SELECT @extra = CONCAT(@extra, N'' '', p.permission_name COLLATE DATABASE_DEFAULT, CASE p.class WHEN 0 THEN N'' ON DATABASE''
+            WHEN 1 THEN N'' ON '' + QUOTENAME(OBJECT_SCHEMA_NAME(p.major_id)) + N''.'' + QUOTENAME(OBJECT_NAME(p.major_id))
+            WHEN 3 THEN N'' ON SCHEMA::'' + QUOTENAME(SCHEMA_NAME(p.major_id)) ELSE CONCAT(N'' (class '', p.class, N'')'') END, N'';'')
+            FROM sys.database_permissions p WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(@user) AND p.state IN (''G'', ''W'')
+            AND NOT (p.class = 0 AND p.permission_name = N''CONNECT'');
+        IF @extra IS NOT NULL
+            PRINT CONCAT(N''ECR-DB-ROLES: WARNING: '', QUOTENAME(@user), N'' in '', QUOTENAME(DB_NAME()), N'' has direct permissions beyond role '',
+                QUOTENAME(@role), N'':'', @extra, N'' - not changed; revoke them by hand if not needed.'');
+    END;
 END;
 ';
 DECLARE @legacy nvarchar(max) = N'SET NOCOUNT ON;
 DECLARE @role sysname = N''ecr_legacy_reader'', @rid int, @user sysname, @n sysname, @perm nvarchar(60), @cls nvarchar(10), @name nvarchar(256),
-    @state char(1), @major int, @minor int, @class tinyint, @target nvarchar(600), @missing nvarchar(max), @msg nvarchar(2048), @sql nvarchar(max);
+    @state char(1), @major int, @minor int, @class tinyint, @target nvarchar(600), @missing nvarchar(max), @extra nvarchar(max), @msg nvarchar(2048), @sql nvarchar(max);
 IF ISNULL(IS_MEMBER(N''db_owner''), 0) = 0
 BEGIN
     SET @msg = CONCAT(N''ECR-DB-ROLES: login '', QUOTENAME(SUSER_SNAME()), N'' is not db_owner in database '', QUOTENAME(DB_NAME()),
@@ -266,6 +284,24 @@ BEGIN
         EXEC (@sql); SET @Changes += 1;
         PRINT CONCAT(N''ECR-DB-ROLES: '', QUOTENAME(@user), N'' added to '', QUOTENAME(@role), N'' in '', QUOTENAME(DB_NAME()), N''.'');
     END;
+    IF @user <> N''dbo''
+    BEGIN
+        SELECT @extra = CONCAT(@extra, N'' '', QUOTENAME(r.name)) FROM sys.database_role_members m
+            JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
+            WHERE m.member_principal_id = DATABASE_PRINCIPAL_ID(@user) AND m.role_principal_id <> @rid;
+        IF @extra IS NOT NULL
+            PRINT CONCAT(N''ECR-DB-ROLES: WARNING: '', QUOTENAME(@user), N'' in '', QUOTENAME(DB_NAME()), N'' is also a member of'', @extra,
+                N'' beyond role '', QUOTENAME(@role), N'' - not changed; remove it by hand if not needed.'');
+        SET @extra = NULL;
+        SELECT @extra = CONCAT(@extra, N'' '', p.permission_name COLLATE DATABASE_DEFAULT, CASE p.class WHEN 0 THEN N'' ON DATABASE''
+            WHEN 1 THEN N'' ON '' + QUOTENAME(OBJECT_SCHEMA_NAME(p.major_id)) + N''.'' + QUOTENAME(OBJECT_NAME(p.major_id))
+            WHEN 3 THEN N'' ON SCHEMA::'' + QUOTENAME(SCHEMA_NAME(p.major_id)) ELSE CONCAT(N'' (class '', p.class, N'')'') END, N'';'')
+            FROM sys.database_permissions p WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(@user) AND p.state IN (''G'', ''W'')
+            AND NOT (p.class = 0 AND p.permission_name = N''CONNECT'');
+        IF @extra IS NOT NULL
+            PRINT CONCAT(N''ECR-DB-ROLES: WARNING: '', QUOTENAME(@user), N'' in '', QUOTENAME(DB_NAME()), N'' has direct permissions beyond role '',
+                QUOTENAME(@role), N'':'', @extra, N'' - not changed; revoke them by hand if not needed.'');
+    END;
 END;
 ';
 IF @ServiceAccount = N'' SET @ServiceAccount = NULL;
@@ -302,17 +338,30 @@ BEGIN
         N' lacks ALTER ANY LOGIN (securityadmin) to create it - ask the DBA to create the login or to grant ALTER ANY LOGIN.');
     THROW 50005, @msg, 1;
 END;
--- 2. Changes.
-IF @ServiceAccount IS NOT NULL AND SUSER_ID(@ServiceAccount) IS NULL
-BEGIN
-    SET @sql = N'CREATE LOGIN ' + QUOTENAME(@ServiceAccount) + N' FROM WINDOWS;';
-    EXEC (@sql);
-    SET @Changes += 1;
-    PRINT CONCAT(N'ECR-DB-ROLES: login ', QUOTENAME(@ServiceAccount), N' created (Windows).');
-END;
-EXEC sys.sp_executesql @service, @params, @ServiceAccount, 0, @Changes OUTPUT;
-IF @LegacyDatabase IS NOT NULL
-    EXEC @legacyProc @legacy, @params, @ServiceAccount, 0, @Changes OUTPUT;
+-- 2. Changes: ONE transaction (XACT_ABORT ON) over both databases - a failure anywhere (e.g. a late GRANT after
+--    extra rights were revoked) rolls everything back, so no role is left with half-applied rights.
+BEGIN TRY
+    BEGIN TRANSACTION;
+    IF @ServiceAccount IS NOT NULL AND SUSER_ID(@ServiceAccount) IS NULL
+    BEGIN
+        SET @sql = N'CREATE LOGIN ' + QUOTENAME(@ServiceAccount) + N' FROM WINDOWS;';
+        EXEC (@sql);
+        SET @Changes += 1;
+        PRINT CONCAT(N'ECR-DB-ROLES: login ', QUOTENAME(@ServiceAccount), N' created (Windows).');
+    END;
+    EXEC sys.sp_executesql @service, @params, @ServiceAccount, 0, @Changes OUTPUT;
+    IF @LegacyDatabase IS NOT NULL
+        EXEC @legacyProc @legacy, @params, @ServiceAccount, 0, @Changes OUTPUT;
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    PRINT N'ECR-DB-ROLES: failed - every change of this run is rolled back, roles are as before the run.';
+    THROW;
+END CATCH;
+IF @ServiceAccount IS NOT NULL AND IS_SRVROLEMEMBER(N'sysadmin', @ServiceAccount) = 1
+    PRINT CONCAT(N'ECR-DB-ROLES: WARNING: login ', QUOTENAME(@ServiceAccount),
+        N' is sysadmin - it has every right regardless of the roles; not changed, remove it by hand if not needed.');
 IF @ServiceAccount IS NULL
     PRINT N'ECR-DB-ROLES: no service account given - roles ensured, no member added.';
 PRINT CONCAT(N'ECR-DB-ROLES: done, changes = ', @Changes, N'.');

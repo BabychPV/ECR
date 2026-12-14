@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -636,5 +638,119 @@ public sealed class MethodologyScriptPackageApiTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@type", eventType);
         command.Parameters.AddWithValue("@code", $"%\"{code}\"%");
         return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-builders-script-2: склад речовин версії переноситься пакетом за кодами (довідник, запис). Код речовини, який
+    /// є у двох довідниках, на свіжій базі без складу неоднозначний (<c>ambiguousSubstance</c>, матеріалізації немає); зі
+    /// складом пакета - розв'язаний (виходи матеріалізовано, речовина - запис вказаного довідника). Запису немає - блокер плану.
+    /// </summary>
+    /// <remarks>Мутація: прибрати запис складу у WriteAsync - виходів немає, тест червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "MPKG")]
+    public async Task Склад_речовин_пакета_розвязує_код_із_кількох_довідників_а_відсутній_запис_блокує()
+    {
+        var stand = await ArrangeAsync().ConfigureAwait(true);
+        var number = Random.Shared.Next(7000, 9999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string airCode;
+        long airEntryId;
+        await using (var db = Context())
+        {
+            static LocalizedText Text(string v) => new(new Dictionary<string, string> { ["en"] = v });
+            var air = new RegistryDef(EcrCode.Create($"SA{Guid.NewGuid():N}"[..20]), Text("air"), isTemporal: false);
+            var other = new RegistryDef(EcrCode.Create($"SO{Guid.NewGuid():N}"[..20]), Text("other"), isTemporal: false);
+            db.RegistryDefs.AddRange(air, other);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var airField = new RegistryFieldDef(air.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
+            var otherField = new RegistryFieldDef(other.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
+            db.RegistryFieldDefs.AddRange(airField, otherField);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var airEntry = new RegistryEntry(air.Id, EcrCode.Create($"E{number}"), Text(number));
+            var otherEntry = new RegistryEntry(other.Id, EcrCode.Create($"C{number}"), Text(number));
+            db.RegistryEntries.AddRange(airEntry, otherEntry);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            foreach (var (entry, field) in new[] { (airEntry, airField), (otherEntry, otherField) })
+            {
+                var value = new RegistryValue(entry.Id, field.Id);
+                value.Set(CellDataType.String, number, unitId: null);
+                db.RegistryValues.Add(value);
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            airCode = air.Code;
+            airEntryId = airEntry.Id;
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var editor = await SignInAsync(app, Editor).ConfigureAwait(true);
+        var text = $"rows from {stand.TableCode};\nforeach substance S in (\"{number}\") {{\n    output OUT_S per S : t = row.{stand.NumberColumn};\n}}";
+
+        JsonNode Package(string code, string entry) => new JsonObject
+        {
+            ["format"] = "ecr-methodology-package",
+            ["version"] = 2,
+            ["methodologies"] = new JsonArray(new JsonObject
+            {
+                ["code"] = code,
+                ["name"] = new JsonObject { ["en"] = code },
+                ["kind"] = "DataDriven",
+                ["includedAsLibrary"] = false,
+                ["content"] = new JsonObject
+                {
+                    ["version"] = "1.0",
+                    ["status"] = "Published",
+                    ["level"] = "Configuration",
+                    ["numericMode"] = "Strict",
+                    ["calendarMode"] = "Actual",
+                    ["traceLevel"] = "ErrorsOnly",
+                    ["scriptText"] = text,
+                    ["scriptHash"] = Convert.ToHexStringLower(ScriptCompiler.Hash(text)),
+                    ["imports"] = new JsonArray(),
+                    ["tests"] = new JsonArray(),
+                    ["substances"] = new JsonArray(new JsonObject { ["registry"] = airCode, ["entry"] = entry }),
+                },
+            }),
+        };
+
+        // Запису немає - блокер плану з довідником і кодом.
+        var missingCode = NewCode();
+        using (var plan = await JsonAsync(await ImportAsync(editor, Package(missingCode, "ENOPE"), dryRun: true).ConfigureAwait(true), HttpStatusCode.OK).ConfigureAwait(true))
+        {
+            var item = ReportItem(plan.RootElement, missingCode);
+            Assert.Equal("blocked", item.GetProperty("action").GetString());
+            var blocker = Assert.Single(item.GetProperty("blockers").EnumerateArray());
+            Assert.Equal("substanceMissing", blocker.GetProperty("code").GetString());
+            Assert.Equal("ENOPE", blocker.GetProperty("params").GetProperty("entry").GetString());
+        }
+
+        // Запис є - речовина з указаного довідника, виходи матеріалізовано (перевірка оточення чиста).
+        var code = NewCode();
+        var package = Package(code, $"E{number}");
+        string planHash;
+        using (var plan = await JsonAsync(await ImportAsync(editor, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK).ConfigureAwait(true))
+        {
+            Assert.Equal("createMethodology", ReportItem(plan.RootElement, code).GetProperty("action").GetString());
+            planHash = plan.RootElement.GetProperty("planHash").GetString()!;
+        }
+
+        int versionId;
+        using (var applied = await JsonAsync(await ImportAsync(editor, package, dryRun: false, planHash).ConfigureAwait(true), HttpStatusCode.OK).ConfigureAwait(true))
+        {
+            versionId = ReportItem(applied.RootElement, code).GetProperty("versionId").GetInt32();
+        }
+
+        await using (var db = Context())
+        {
+            Assert.Equal(airEntryId, (await db.MethodologySubstances.AsNoTracking().SingleAsync(s => s.MethodologyVersionId == versionId).ConfigureAwait(true)).SubstanceEntryId);
+            Assert.True(await db.MethodologyOutputs.AnyAsync(o => o.MethodologyVersionId == versionId).ConfigureAwait(true));
+        }
+
+        // Експорт повертає склад тими самими кодами.
+        var exported = await ExportAsync(editor, versionId).ConfigureAwait(true);
+        var substance = Assert.Single(ItemOf(exported, code)["content"]!["substances"]!.AsArray())!;
+        Assert.Equal(airCode, substance["registry"]!.GetValue<string>());
+        Assert.Equal($"E{number}", substance["entry"]!.GetValue<string>());
     }
 }
