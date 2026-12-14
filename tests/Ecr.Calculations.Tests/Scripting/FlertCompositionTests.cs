@@ -85,6 +85,71 @@ public sealed class FlertCompositionTests
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
     }
 
+    /// <summary>
+    /// ✎ fx-fg-density-alias (копія live b71): опубліковані версії FLERT_CONT_FG / FLERT_INT_FG / FLERT_INT_FG_N2 (199/196/197) читають
+    /// <c>DOCVALUE("HSE400", t, "F_Density20")</c> — ключі рядків шаблону старого генератора; версії незмінні. Той самий скрипт із
+    /// ключами <c>F_…</c> рахує рівно те саме, що з іменами показників, і жоден рядок не відхилено (hse400_composition_missing).
+    /// </summary>
+    /// <remarks>Мутація: <c>PreparedSourceDocuments.Read</c> без псевдоніма <c>F_X → X</c> — червоне (кожен рядок відхилено).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-2")]
+    public async Task FG__опубліковані_версії_з_ключами_F__рахують_так_само_як_з_іменами_показників()
+    {
+        var legacy = LegacyCatalog();
+        try
+        {
+            var parts = new[] { ContFgPart(1, 2, 3, 4, 7, 8), IntFgPart("Fuel gas"), IntFgPart("Nitrogen") };
+            foreach (var part in parts)
+            {
+                var data = Data(Hse400(), part);
+                var (canonical, canonicalRejected) = await FlertParityTests.RunAsync(FlertCatalogs.Example, Subject(part.Code), part, data);
+                var (aliased, aliasedRejected) = await FlertParityTests.RunAsync(legacy, legacy.Subjects.Single(s => s.Code == part.Code), part, data);
+
+                Assert.Equal(0, canonicalRejected);
+                Assert.True(aliasedRejected == 0, $"{part.Code}: {aliasedRejected} рядків відхилено зі скриптом на ключах F_");
+                Assert.Equal(Snapshot(canonical), Snapshot(aliased));
+                Assert.Contains(canonical, o => o.Values.Any(v => v.Value > 0));
+            }
+        }
+        finally
+        {
+            Directory.Delete(legacy.Directory, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// ✎ fx-fg-density-alias: псевдонім <c>F_X</c> — лише для обчислення вже опублікованих версій. Публікація нової версії й далі
+    /// знає лише імена показників (перелік читача HSE400): скрипт на ключах <c>F_…</c> відмовлено (expr.sourceRowUnknown).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Acceptance", "AC-1")]
+    public void FG__нова_версія_з_ключами_F__не_публікується()
+    {
+        var legacy = LegacyCatalog();
+        try
+        {
+            var sources = new Ecr.Expressions.Binding.SourceTemplateCatalog(
+            [
+                new Ecr.Expressions.Binding.SourceTemplateShape(
+                    "HSE400",
+                    [.. Sulphur.Keys.Select(t => new Ecr.Expressions.Binding.SourceTableShape(t, ReaderIndicators(t)))]),
+            ]);
+
+            var canonical = Ecr.Application.Calculations.MethodologySourceChecks.Find(SourceCalls(FlertCatalogs.Example, "FLERT_INT_FG"), sources);
+            var aliased = Ecr.Application.Calculations.MethodologySourceChecks.Find(SourceCalls(legacy, "FLERT_INT_FG"), sources);
+
+            Assert.Empty(canonical);
+            Assert.NotEmpty(aliased);
+            Assert.All(aliased, f => Assert.Equal("expr.sourceRowUnknown", f.Diagnostic.MessageKey));
+        }
+        finally
+        {
+            Directory.Delete(legacy.Directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(2, "FG_Makat")]
     [InlineData(3, "FG_HMB")]
@@ -343,4 +408,56 @@ public sealed class FlertCompositionTests
 
     private static FlertParityTests.FixtureData Data(IReadOnlyList<SourceDocumentValue>? hse400, params FlertParityTests.FixtureSubject[] parts)
         => new(Month, parts, hse400, []);
+
+    /// <summary>
+    /// Каталог-копія прикладу, скрипти якого читають HSE400 ключами рядків шаблону, як опубліковані на live версії 196/197/199
+    /// (старий генератор до 3d3e159c9): <c>F_&lt;показник&gt;</c>, у FG_Makat густина — <c>F_Density_20</c>.
+    /// </summary>
+    private static FlertCatalog LegacyCatalog()
+    {
+        var dir = Directory.CreateTempSubdirectory("flert-legacy-").FullName;
+        File.Copy(Path.Combine(FlertCatalogs.Example.Directory, FlertCatalog.SubjectsFile), Path.Combine(dir, FlertCatalog.SubjectsFile));
+        Directory.CreateDirectory(Path.Combine(dir, FlertCatalog.ScriptsFolder));
+        foreach (var script in Directory.GetFiles(Path.Combine(FlertCatalogs.Example.Directory, FlertCatalog.ScriptsFolder), "*.ecrs"))
+        {
+            var text = System.Text.RegularExpressions.Regex.Replace(
+                File.ReadAllText(script),
+                "DOCVALUE\\(\"HSE400\", \"([^\"]+)\", \"([^\"]+)\"\\)",
+                m => $"DOCVALUE(\"HSE400\", \"{m.Groups[1].Value}\", \"F_{(m.Groups[1].Value == "FG_Makat" && m.Groups[2].Value == "Density20" ? "Density_20" : m.Groups[2].Value)}\")");
+            File.WriteAllText(Path.Combine(dir, FlertCatalog.ScriptsFolder, Path.GetFileName(script)), text);
+        }
+
+        Assert.Contains("\"F_Density20\"", File.ReadAllText(Directory.GetFiles(Path.Combine(dir, FlertCatalog.ScriptsFolder), "FLERT_INT_FG@*.ecrs")[0]), StringComparison.Ordinal);
+        return FlertCatalog.Load(dir);
+    }
+
+    /// <summary>Виходи прогону рядок за рядком (для порівняння двох версій скрипта).</summary>
+    private static List<string> Snapshot(IEnumerable<CalculationOutput> outputs)
+        => [.. outputs
+            .OrderBy(o => o.SourceRowKey, StringComparer.Ordinal)
+            .SelectMany(o => o.Values
+                .OrderBy(v => v.OutputCode, StringComparer.Ordinal)
+                .Select(v => string.Create(CultureInfo.InvariantCulture, $"{o.SourceRowKey}|{v.OutputCode}|{v.Value}")))];
+
+    /// <summary>Показники таблиці, як їх дає перелік читача HSE400 (редактор і публікація) для рядків <c>F_…</c> шаблону.</summary>
+    private static List<string> ReaderIndicators(string table)
+    {
+        var keys = Indicators.Select(r => table == "FG_Makat" && r == "F_Density20" ? "F_Density_20" : r).ToList();
+        return [.. Ecr.Application.Registries.Hse400CompositionMapping.ToCompositionRows(
+                keys.Select(k => new Ecr.Application.Registries.Hse400DocumentCell(2026, 3, table, k, 1m)),
+                new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [table] = Ecr.Application.Registries.Hse400CompositionMapping.RawIndicators(table, keys),
+                })
+            .Select(r => r.Indicator)];
+    }
+
+    /// <summary>Виклики DOCVALUE скрипта суб'єкта — так само, як їх бере перевірка публікації методології.</summary>
+    private static List<(string Where, Ecr.Expressions.Ast.AstNode Root)> SourceCalls(FlertCatalog catalog, string code)
+    {
+        var text = File.ReadAllText(Directory.GetFiles(Path.Combine(catalog.Directory, FlertCatalog.ScriptsFolder), code + "@*.ecrs")[0]);
+        var compiled = Ecr.Scripting.ScriptCompiler.Compile(text, new Ecr.Scripting.ScriptCompileOptions(Ecr.Domain.Enums.NumericMode.Legacy, false)).Script;
+        Assert.NotNull(compiled);
+        return [.. compiled!.SourceCalls.Select(c => ("script", c))];
+    }
 }
