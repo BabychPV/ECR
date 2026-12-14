@@ -263,6 +263,8 @@ public sealed class GetJobStatusHandler(
             QueuePosition = position?.Position,
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
+            // ✎ fx-live-1214-texts AC-2: помилка проваленої задачі — конвертом ключа каталогу (мовою читача тут); старий текст — як є.
+            Error = await JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, status.Error, ct).ConfigureAwait(false),
             ResultUrl = JobResultUrl.For(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,

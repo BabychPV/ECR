@@ -182,5 +182,5 @@ public static class JobRetryPolicy
 
     /// <summary>Текст провалу для <c>/jobs</c>: без стека, без тексту винятку БАЗИ (V-03), у межах стовпця.</summary>
     public static string FailureText(Exception ex, string correlationId)
-        => JobProgressMessageCodec.Shorten(JobFailureText.For(ex, correlationId), IJobProgressStore.MaxErrorLength);
+        => JobProgressMessageCodec.Shorten(JobFailureText.ForStored(ex, correlationId), IJobProgressStore.MaxErrorLength);
 }
