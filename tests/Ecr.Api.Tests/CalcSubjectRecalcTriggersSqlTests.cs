@@ -272,6 +272,58 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ project-window (екран «рік → проєкт-джерело»): запис на рік, доданий З ЕКРАНА (служба <see cref="CalcSubjectService"/>,
+    /// справжні права й сховище), знімає відмову <c>ECR-CALC-4091</c> — період того року рахується з документів цього проєкту.
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>CalcSubjectStore.SetSourceYearAsync</c> не додавати запис — червоніє другий запуск.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Запис_року_доданий_з_екрана_знімає_відмову_запуску_періоду_цього_року()
+    {
+        var f = await ArrangeSourceDocumentAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        f.Documents.Set(5, 3m);
+
+        var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => RunAsync(f, 209805));
+        Assert.Equal(Ecr.Domain.Errors.ErrorCodes.CalcSubjectSourceProject, refused.ErrorCode);
+        Assert.Equal(RunCalcSubjectHandler.SourceProjectMissingKey, refused.Details!["messageKey"]);
+
+        int userId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            // Проєкт будівника — 2026 рік; підпис року 2098 робить його проєктом 2098 року (правило року — як у міграції 4f).
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET [Year] = 2098 WHERE Id = {f.Documents.ProjectId}"));
+
+            var name = $"sy_{Guid.NewGuid():N}"[..20];
+            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+            user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash($"T-{Guid.NewGuid():N}!"));
+            var role = new Ecr.Domain.Entities.Security.Role(EcrCode.Create($"SY_{Guid.NewGuid():N}"[..24]), Name("source years"));
+            db.Users.Add(user);
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            db.RolePermissions.Add(new Ecr.Domain.Entities.Security.RolePermission(role.Id, CalcSubjectStreamService.ManagePermission));
+            db.RolePermissions.Add(new Ecr.Domain.Entities.Security.RolePermission(role.Id, CalcSubjectStreamService.SourceBindingPermission));
+            db.RoleAssignments.Add(new Ecr.Domain.Entities.Security.RoleAssignment(role.Id, user.Id, null));
+            db.ResourceGrants.Add(new Ecr.Domain.Entities.Security.ResourceGrant(role.Id, ResourceKind.Project, f.Documents.ProjectId, GrantLevel.Read));
+            await db.SaveChangesAsync();
+            userId = user.Id;
+        }
+
+        await using (var provider = Provider(f, Substitute.For<IBackgroundJobScheduler>(), userId))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var years = await scope.ServiceProvider.GetRequiredService<CalcSubjectService>()
+                .SetSourceYearAsync(f.SubjectId, 2098, f.Documents.ProjectId, CancellationToken.None);
+            Assert.Contains(years.Items, y => y.Year == 2098 && y.ProjectId == f.Documents.ProjectId);
+        }
+
+        await RunAsync(f, 209805);
+        Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209805));
+    }
+
+    /// <summary>
     /// ✎ project-window (§7.7): проєкт-джерело року в архіві (або архівується) — явна відмова
     /// <c>ECR-CALC-4091 sourceProjectArchived</c> (читачі HSE400 про архів ще не знають — етап 7); чинні числа періоду
     /// лишаються; проєкт знову чинний — період рахується.
@@ -682,7 +734,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         return [.. rows.Select(r => $"{r.SourceRowKey}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
     }
 
-    private ServiceProvider Provider(Fixture f, IBackgroundJobScheduler jobs)
+    private ServiceProvider Provider(Fixture f, IBackgroundJobScheduler jobs, int? userId = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -693,7 +745,9 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         services.AddEcrInfrastructure(configuration);
         services.AddEcrCalculations();
         services.AddEcrApplication();
-        services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
+        var currentUser = Substitute.For<ICurrentUser>();
+        currentUser.UserId.Returns(userId);
+        services.AddSingleton(currentUser);
         services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(Now));
         services.AddScoped(_ => jobs);
         services.AddSingleton<IExternalTableSource>(f.Source);

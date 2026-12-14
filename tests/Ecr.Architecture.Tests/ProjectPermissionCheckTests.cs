@@ -192,6 +192,9 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::GetAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::PipelineAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectStreamService::SyncStateAsync",
+                // ✎ project-window (екран «рік → проєкт-джерело»): записи років — налаштування самого суб'єкта (він поза
+                // doc.Project); проєкт запису, якого викликач не бачить, віддається без Id і коду (ProjectVisibility).
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListSourceYearsAsync",
             ]),
         (
             "Calculation.Recalculate",

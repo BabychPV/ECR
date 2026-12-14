@@ -18,12 +18,14 @@ namespace Ecr.Application.Calculations.Subjects;
 /// Права (рішення агента L1, нових прав і сіду прав немає): читання — <see cref="ViewPermission"/>, прогін —
 /// <see cref="RunPermission"/>, погодження — <see cref="ApprovePermission"/>.
 /// </remarks>
-public sealed class CalcSubjectService(
+public sealed partial class CalcSubjectService(
     ICalcSubjectStore store,
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IBackgroundJobScheduler jobs,
-    IClock clock)
+    IClock clock,
+    IUnitOfWork? uow = null,
+    IAuditWriter? audit = null)
 {
     /// <summary>Право перегляду.</summary>
     public const string ViewPermission = "Calculation.View";
