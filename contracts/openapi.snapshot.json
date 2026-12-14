@@ -42484,6 +42484,22 @@
               "object"
             ]
           },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isReadOnly": {
             "type": "boolean"
           },

@@ -57620,6 +57620,10 @@ export interface components {
             cellDefaults: null | {
                 [key: string]: string;
             };
+            exportAliases?: null | {
+                [key: string]: number;
+            };
+            exportName?: null | string;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
             /** Format: int32 */
