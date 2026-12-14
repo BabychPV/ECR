@@ -32137,6 +32137,22 @@
               "object"
             ]
           },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "id": {
             "format": "int32",
             "type": "integer"
@@ -33940,6 +33956,24 @@
             "type": [
               "null",
               "object"
+            ]
+          },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "description": "✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). `null` — не чіпати;\n`{}` — прибрати.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "description": "✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела\n(`DOCVALUE`); `\"\"` — рядок не експортується; ключ рядка — назва за замовчуванням. `null`/відсутній — НЕ\nчіпати наявну.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "isReadOnly": {
@@ -42484,6 +42518,22 @@
               "object"
             ]
           },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isReadOnly": {
             "type": "boolean"
           },
@@ -43022,6 +43072,24 @@
           "allowManualOverride": {
             "description": "✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без\nпрапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.",
             "type": "boolean"
+          },
+          "exportAliases": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "description": "✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exportName": {
+            "description": "✎ no-hardcode-templates: «назва для розрахунків» (`null` — ключ рядка, `\"\"` — не експортується).",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "formulaDialect": {
             "oneOf": [
