@@ -25,8 +25,12 @@
 name: Evidence
 
 on:
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): `lane/**` прибрано з push — той самий SHA lane з
+  # відкритим PR у main давав два прогони Evidence (push + pull_request). Прогін lane — лише PR
+  # (група за номером PR: новий пуш скасовує лише прогін цього PR); lane без PR — `gh workflow run
+  # Evidence --ref <lane>`. Пояснення й заміри — у ci.yml.
   push:
-    branches: [dev/integration, 'lane/**']
+    branches: [dev/integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -42,6 +46,8 @@ concurrency:
   group: evidence-${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') && github.sha || (github.event.pull_request.number || github.ref) }}
   # ✎ 2026-09-29 (пряме рішення людини): на dev/integration — не скасовувати,
   # щоб кожен пуш отримав власний вердикт; на lane/** — скасовувати, як і раніше.
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): прогін lane — лише PR, група `evidence-<номер PR>`,
+  # тож новий пуш скасовує лише попередній прогін ЦЬОГО PR.
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') }}
 
 env:

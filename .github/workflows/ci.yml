@@ -29,8 +29,16 @@
 name: CI
 
 on:
+  # ✎ 2026-12-13 (картка ci-lane-no-duplicate-runs; людина 13.12 «Так, зроби обидві картки»; CLAUDE.md
+  # 12.10 п.3 «без дублів push+PR»): `lane/**` прибрано з push. Кожна lane має PR у main, і кожен пуш
+  # давав ДВА прогони на один SHA (push + pull_request; 24 год до зміни: 89 SHA lane, CI 89 push + 85 PR,
+  # 115 скасованих). Тепер прогін lane — лише pull_request: повний набір на merge-коміті PR, обов'язкові
+  # перевірки звітують на голові PR, як і раніше; новий пуш скасовує попередній прогін лише ЦЬОГО PR
+  # (група `ci-refs/pull/<N>/merge`). Lane без PR: `gh workflow run CI --ref <lane>` (повний набір,
+  # як «workflow_dispatch повного набору» правила 4) або `-f fast=true` (швидкий контур нижче).
+  # push у main і dev/integration — без змін; на rc/** push-прогону не було й немає.
   push:
-    branches: [ main, dev/integration, 'lane/**' ]
+    branches: [ main, dev/integration ]
   pull_request:
 
   # ⚠ Розклад потрібен двом завданням — `shuffle` (у кінці файла) і `deps-audit` (✎ 2026-12-08).
@@ -41,6 +49,11 @@ on:
 
   # Щоб перемішаний прогін можна було попросити руками, не чекаючи ночі.
   workflow_dispatch:
+    inputs:
+      fast:
+        description: 'Швидкий контур lane (lane-affected, lane-client) замість повного набору; лише для не-integ lane/**'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +66,8 @@ concurrency:
   group: ci-${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') && github.sha || github.ref }}
   # ✎ 2026-09-29 (пряме рішення людини): на dev/integration — не скасовувати,
   # щоб кожен пуш отримав власний вердикт; на lane/** — скасовувати, як і раніше.
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): прогін lane — лише PR, група `ci-refs/pull/<N>/merge`,
+  # тож новий пуш скасовує лише попередній прогін ЦЬОГО PR.
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev/integration') }}
 
 env:
@@ -143,16 +158,15 @@ jobs:
   # — ЧОТИРИ частини (api-1…api-4) замість двох: замір 2026-10-12 давав 33 і 24 хв
   # на частину (сума тестів 2829 с, один процес на частину), тепер ~700 с суми
   # (≈ 18 хв стіни разом зі складанням). Склад — `tools/api-test-shards.psd1`,
-  # повноту розбиття стереже `ApiTestShardsTests`. (2) На push у НЕ-інтеграційну
-  # `lane/**` важкі завдання (server-part, client, a11y, windows) пропускаються —
-  # там іде швидкий контур: Evidence (build + test + honesty-guard), `lane-affected`
-  # (тести зачеплених тестових класів) і `lane-client` (клієнт, якщо чіпали
-  # `src/Ecr.Web`). Повний набір — на `lane/integ-*`, `dev/integration`, `main`,
-  # PR (у т.ч. `rc/*` → `main`) і вручну. Імена обов'язкових перевірок не змінено.
+  # повноту розбиття стереже `ApiTestShardsTests`. (2) ✎ 2026-12-13 (ci-lane-no-duplicate-runs):
+  # push-прогону на `lane/**` більше немає; швидкий контур (важкі завдання server-part, client, a11y,
+  # windows пропущено; `lane-affected` + `lane-client`) — лише за `gh workflow run CI --ref <lane>
+  # -f fast=true` на НЕ-інтеграційній lane без PR. Повний набір — PR (у т.ч. lane/** і `rc/*` → `main`),
+  # `dev/integration`, `main` і звичайний ручний запуск. Імена обов'язкових перевірок не змінено.
   server-part:
     needs: gate
     name: server-part (${{ matrix.part }})
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # ✎ 2026-10-23 (правило 7 CLAUDE.md 12.10: завислі > 45 хв скасовувати): ліміт від зависань;
     # api-N ≈ 20–23 хв (✎ 2026-11-21, вісім частин; ціль ≤ 25 хв), core-persistence-1/2 ≈ 20 хв кожна. Без ключа діє типові 360 хв.
@@ -409,7 +423,7 @@ jobs:
     # «(повний, пропущено на rc)» — запас, якщо GitHub почне обчислювати ім'я: і тоді воно не
     # обов'язкове. На решті подій ім'я незмінне (його вимагає ruleset `main`). Див. перед `shuffle`.
     name: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && 'server (повний, пропущено на rc)' || 'server' }}
-    if: ${{ always() && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Усі частини server зелені
@@ -423,7 +437,7 @@ jobs:
   client:
     needs: gate
     name: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && 'client (повний, пропущено на rc)' || 'client' }}
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -460,7 +474,7 @@ jobs:
   # видно, але злиття він технічно не блокує.
   deps-audit:
     name: deps-audit
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.fast) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -480,7 +494,7 @@ jobs:
   a11y:
     needs: gate
     name: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && 'a11y (повний, пропущено на rc)' || format('a11y ({0})', matrix.theme) }}
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # ⚠ W4.3 (accessibility.a11y.test.tsx, коментар над ECR_A11Y_THEME) описував
     # матрицю light/dark як чинну — вона такою не була: ця джоба досі проганяла
@@ -548,7 +562,7 @@ jobs:
   worker-windows:
     needs: gate
     name: worker (windows)
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -608,7 +622,7 @@ jobs:
   msi-windows:
     needs: gate
     name: msi (windows)
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -759,7 +773,7 @@ jobs:
     name: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && 'windows (повний, пропущено на rc)' || 'windows' }}
     needs: [ worker-windows, msi-windows, msi-install, gate ]
     # ✎ 2026-10-12: на push у не-інтеграційну `lane/**` Windows-завдання пропущені навмисно — агрегатор теж.
-    if: ${{ always() && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Усі Windows-завдання зелені
@@ -810,7 +824,7 @@ jobs:
   # червоніє випадково за побудовою, і в обов'язкових гейтах він навчив би
   # перезапускати червоне замість читати його.
   shuffle:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.fast)
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
@@ -863,14 +877,17 @@ jobs:
   # Лише попередження/notice, завжди зелена; жодних `needs:` ні від, ні на неї —
   # сім гейтів не змінюються. paths-ignore не додано: Actions застосовує його до
   # всіх гілок `push` (включно з main), ризик пропущених обов'язкових перевірок.
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): push-прогону lane більше немає — перевірка йде на PR
+  # з `lane/**`; checkout голови PR (не merge-коміту), щоб merge-коміт PR не рахувався як «merge у lane».
   lane-shape:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/')
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'lane/')
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Форма lane-гілки (лише попередження)
         run: |
@@ -894,6 +911,8 @@ jobs:
           fi
           exit 0
 
+  # ✎ 2026-12-13 (ci-lane-no-duplicate-runs): тепер лише ручний запуск `-f fast=true` на lane без PR
+  # (push-прогону lane немає; на PR іде повний набір).
   # ✎ 2026-10-12 (CI-швидкість): швидкий контур для push у НЕ-інтеграційну `lane/**`.
   # Повний набір (server-part ×4, client, a11y, windows) там пропущено; його ганяють
   # `lane/integ-*`, `dev/integration`, PR у `main` (в т.ч. `rc/*`). Цей контур разом з
@@ -904,7 +923,7 @@ jobs:
   # ⛔ Не обов'язковий гейт: ні в `server`, ні в ruleset `main` не входить.
   lane-affected:
     name: lane-affected
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -943,7 +962,7 @@ jobs:
   # на integ/rc). Не обов'язковий гейт.
   lane-client:
     name: lane-client
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

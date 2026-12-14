@@ -726,10 +726,14 @@ public sealed partial class CalcSubjectSyncHandler(
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(settings.ChunkTimeout);
         var token = timeout.Token;
+
+        // ✎ fx-pi-sync-heavy-month-flake: Task.Run БЕЗ токена — інакше тайм-аут, що настав раніше, ніж потік пулу взяв читання
+        // (навантаження), дає скасовану задачу без жодного виклику адаптера, і «покинуте читання» / поділ залежать від годинника.
+        // Адаптер отримує скасований токен і завершується сам; живе читання (не чує скасування) — так само покинуте.
         var read = Task.Run(
             () => table.ReadTableAsync(
                 subject.DataSourceId, queryKey, query, QueryParameters(chunk.FromUtc, chunk.ToUtc, modified), MaxDeltaRows, token),
-            token);
+            CancellationToken.None);
         try
         {
             return await read.WaitAsync(settings.ChunkTimeout, ct).ConfigureAwait(false);
