@@ -596,7 +596,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
-        Assert.Equal(24, source.Calls.Count); // 12 місяців + 2 половини лютого; ✎ integ-pi-sync-b71: березень–грудень (≥ 28 діб, як лютий, що не встиг) — одразу половинами
+        Assert.Equal(23, source.Calls.Count); // 12 місяців + 2 половини лютого; ✎ integ-pi-sync-b71: березень–листопад (≥ 28 діб, як лютий, що не встиг) — одразу половинами; грудень обрізано до «зараз» — коротший, цілим
         Assert.Equal(["E1", "E2"], writes[1].Upserts.Select(u => u.RowKey).Order());
         Assert.Equal(12, writes.Count);
         Assert.True(writes[^1].Reconciled);
