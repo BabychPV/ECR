@@ -390,6 +390,10 @@ $rolesArgs = { param($db) "DB_SERVER=`"$script:pipe`" DB_NAME=`"$db`" LEGACY_DB=
 try {
     if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) { throw 'sqllocaldb немає на ранері (крок «SQL Server LocalDB» джоби msi-install)' }
     New-LocalUser -Name 'ecrci-svc' -Password (ConvertTo-SecureString $accountPassword -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+    # LocalDB зупиняється сама після кількох хвилин простою (крок джоби стартував її задовго до D6), а канал
+    # змінюється при кожному старті: «No process is on the other end of the pipe». Тому старт — тут, канал — після нього.
+    & sqllocaldb start MSSQLLocalDB | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sqllocaldb start MSSQLLocalDB: код $LASTEXITCODE" }
     $info = (& sqllocaldb info MSSQLLocalDB) -join "`n"
     $script:pipe = [regex]::Match($info, 'np:\\\\\.\\pipe\\[^\s]+').Value
     if (-not $script:pipe) { throw "немає каналу екземпляра MSSQLLocalDB: $info" }
