@@ -340,3 +340,12 @@ describe('cellCoordinateOf: FirstRowKey (огляд M4 (4) — перехід д
     expect(cellCoordinateOf({ rows: [], columns: slice.columns }, true, FirstRowKey, 'M10')).toBeNull();
   });
 });
+
+describe('fx-live-b70-meds AC-2: «Перейти» з Issues не рухає сторінку', () => {
+  it('запит із keepPage несе прапор до сітки; без нього — як доти', () => {
+    requestCellNavigation({ tableDefId: 1, rowKey: 'R', columnCode: null, keepPage: true });
+    expect(currentCellNavigation()?.keepPage).toBe(true);
+    requestCellNavigation({ tableDefId: 1, rowKey: 'R', columnCode: null });
+    expect(currentCellNavigation()?.keepPage).toBeUndefined();
+  });
+});

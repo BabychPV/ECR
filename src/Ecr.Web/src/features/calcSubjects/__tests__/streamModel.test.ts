@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { loadCatalog } from '@/shared/i18n';
-import { chainOf, describeCron, emptyStream, fillViewColumns, groupResultRows } from '../streamModel';
+import { chainOf, describeCron, displayUnit, emptyStream, fillViewColumns, groupResultRows } from '../streamModel';
 
 const step = (name: string, count: number, label: string | null = null, message: string | null = null) => ({ step: name, count, label, message });
 
@@ -54,5 +54,26 @@ describe('integ-calc-pi-4: модель потоку', () => {
     expect(describeCron('0 3 * * *')).toBe('Every day at 03:00');
     expect(describeCron('*/15 * * * *')).toBe('Every 15 minutes');
     expect(describeCron('0 0 1 1 *')).toBe('Custom schedule: 0 0 1 1 *');
+  });
+});
+
+describe('fx-live-b70-meds: ланцюг потоку з невдалим останнім синком', () => {
+  it('рядки збережені, останній синк Failed — «Отримання» одержано з попередженням, а не «дані не доходять»', () => {
+    const chain = chainOf({
+      subjectId: 1,
+      steps: [step('source', 0, 'Failed'), step('stored', 1376), step('results', 1376), step('rejectedRows', 0)],
+    });
+    expect(chain.map((c) => c.state)).toEqual(['error', 'warn', 'ok', 'off', 'off']);
+  });
+
+  it('рядків немає і синк Failed — «Отримання» лишається idle', () => {
+    const chain = chainOf({ subjectId: 1, steps: [step('source', 0, 'Failed'), step('stored', 0)] });
+    expect(chain[1]?.state).toBe('idle');
+  });
+
+  it('одиниця «one» (безрозмірна) у результатах не показується; решта — як є', () => {
+    expect(displayUnit('one')).toBe('');
+    expect(displayUnit('t')).toBe('t');
+    expect(displayUnit(undefined)).toBe('');
   });
 });
