@@ -48,7 +48,7 @@ public static class ExternalRegistryGuard
         => definition?.SystemRole is { } role && Flert.FlertCompositionSchema.PageOwnedRoles.Contains(role, StringComparer.Ordinal);
 
     /// <summary>
-    /// ✎ DESIGN-sg-flaring §5.7 (C4): запобіжник довідників факелів (<see cref="FlaringRegistryLock.RegistryCodes"/>) —
+    /// ✎ DESIGN-sg-flaring §5.7 (C4): запобіжник довідників факелів (<see cref="FlaringRegistryLock.Roles"/>) —
     /// право <c>GasComposition.Edit</c> і замкнені періоди старого/нового вікна кожного зачепленого запису. Для решти
     /// довідників — нічого (і зміни навіть не обчислюються).
     /// </summary>

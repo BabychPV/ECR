@@ -1,7 +1,6 @@
 # NoTemplateCodeLiteralsTests: наявні входження кодів шаблонів/довідників/таблиць/рядків у src/ (файл|код|кількість).
 # Храповик: лише видаляти рядки чи зменшувати числа (no-hardcode-templates, людина 14.12); сума ≤ MaxBaselineTotal у тесті.
 # Перезапис: ECR_UPDATE_NO_HARDCODE_BASELINE=1 (тест падає навмисно). Новий рядок чи більше число = порушення рішення.
-src/Ecr.Application/Calculations/MethodologyPackagePlanner.cs|HSE400|1
 src/Ecr.Application/Calculations/MonthRowResultOverlay.cs|F_|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_AREA|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_LIMITS|1
@@ -10,25 +9,11 @@ src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCE_SUBSTANCES|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|ERA_TABLE_33|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_AIR_SUBSTANCE|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_REGION|1
-src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|LAND_GENERIC_EQUIPSTATUS|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|FLARE_LOCATION|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|LP_SOUR_SPLIT|1
-src/Ecr.Application/Registries/FlaringRegistryLock.cs|TOX_GAS_STREAM|1
-src/Ecr.Application/Registries/Flert/FlertCompositionMapping.cs|FLERT|2
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|2
+src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|1
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|FLERT_ALIASES|1
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|GAS_COMPOSITION|1
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM|2
-src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM_CASE|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Export|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_HMB|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Internal|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Makat|1
+src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|STREAM|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|F_|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|HSE400|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LAND_HSE400_COMPOSITION|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_HMB|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_Internal|1
 src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|LAND_REGION|1
 src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|NAE_BUSINESS|1
 src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|NAE_TREE|1
@@ -39,13 +24,7 @@ src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE|1
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT|2
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT|2
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|FLERT|4
-src/Ecr.Infrastructure/Jobs/FlertCompositionSyncOptions.cs|FLERT|1
-src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs|FLERT|20
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
-src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs|HSE400|1
-src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|FG_Internal|1
-src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|LAND_HSE400_STREAM|1
 src/Ecr.Web/src/features/documents/calculationIssuesPanelModel.ts|HSE400|1
 src/Ecr.Web/src/features/documents/findHse400Document.ts|HSE400|1
 src/Ecr.Web/src/features/permits/air/airApi.ts|NAE_TREE|1

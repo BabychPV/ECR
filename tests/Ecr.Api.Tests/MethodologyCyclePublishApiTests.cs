@@ -280,7 +280,10 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         var stream = new TableDef(table.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (SourceLinks.ReadableTableIds).
+        var m01 = new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal);
+        m01.SetMonth(true, 1);
+        db.ColumnDefs.Add(m01);
         // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
         var density = new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item);
         density.SetExportName("Density20");

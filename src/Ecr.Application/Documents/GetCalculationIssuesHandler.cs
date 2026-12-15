@@ -183,7 +183,7 @@ public sealed class GetCalculationIssuesHandler(
             {
                 var named = visible[r.SourceDocumentId];
                 return new SourceIssueDto(
-                    ISourceIssueReader.SourceMonthEmpty,
+                    r.Kind,
                     r.MonthNumber,
                     r.SourcePeriodKey,
                     named ? r.SourceDocumentId : null,

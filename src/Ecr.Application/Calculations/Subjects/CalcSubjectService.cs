@@ -24,6 +24,7 @@ public sealed partial class CalcSubjectService(
     ICurrentUser currentUser,
     IBackgroundJobScheduler jobs,
     IClock clock,
+    ICalcSubjectSyncStore streamLinks,
     IUnitOfWork? uow = null,
     IAuditWriter? audit = null)
 {
@@ -105,7 +106,9 @@ public sealed partial class CalcSubjectService(
     /// <param name="subjectId">Суб'єкт.</param>
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Скасування.</param>
-    /// <exception cref="BusinessRuleException">Період погоджено (409) або ключ періоду неправильний (422).</exception>
+    /// <exception cref="BusinessRuleException">
+    /// Період погоджено або вікно проєкту-власника місяця закрите під новими правилами (409); ключ періоду неправильний (422).
+    /// </exception>
     public async Task<string> StartRunAsync(int subjectId, int periodKey, CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAsync(access, currentUser, RunPermission, ct).ConfigureAwait(false);
@@ -118,6 +121,10 @@ public sealed partial class CalcSubjectService(
 
         // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків — ручний запуск відмовляє.
         await EnsureHasProjectAsync(subject, periodKey, ct).ConfigureAwait(false);
+
+        // ✎ project-window (рішення власника 14.12): закрите вікно проєкту-власника місяця під новими правилами — відмова
+        // одразу, без задачі; той самий сторож ще раз спрацьовує в RunCalcSubjectHandler (задача, поставлена до закриття).
+        await CalcSubjectWindowGuard.EnsureRunAllowedAsync(streamLinks, subject, periodKey, clock.UtcNow, ct).ConfigureAwait(false);
 
         return await CalcSubjectRuns
             .EnqueueAsync(jobs, subjectId, subject.SourceEntityId is not null, periodKey, profile.UserId, ct)

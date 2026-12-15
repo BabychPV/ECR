@@ -911,15 +911,22 @@ public sealed class DocumentStore(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ListYearsAsync(
-        DocumentListFilter filter, IReadOnlyCollection<int> visibleProjectIds, CancellationToken ct)
+        DocumentListFilter filter,
+        IReadOnlyCollection<int> visibleProjectIds,
+        IReadOnlyCollection<int> fullProjectIds,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(visibleProjectIds);
+        ArgumentNullException.ThrowIfNull(fullProjectIds);
 
         // ✎ b27 documents-years: той самий базовий запит, що й перелік (власні документи, надання, звужена роль), — не
         // лише проєкти з грантом: власник одного документа без гранту проєкту інакше бачив порожній вибір року.
+        // ✎ fx-e2e-documents-years: плюс проєкти з повним грантом — рік із проєктом називається і без документів у ньому
+        // (проєкт наступного року після переходу — чернетка без документів).
         var projects = VisibleDocuments(null, 0, filter, [.. visibleProjectIds]).Select(d => d.ProjectId);
+        var full = fullProjectIds.ToArray();
         return await db.Periods.AsNoTracking()
-            .Where(p => projects.Contains(p.ProjectId))
+            .Where(p => projects.Contains(p.ProjectId) || full.Contains(p.ProjectId))
             .Select(p => p.PeriodKeyValue / 100)
             .Distinct()
             .OrderByDescending(year => year)

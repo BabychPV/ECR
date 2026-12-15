@@ -60,6 +60,7 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         Assert.Equal(JsonValueKind.Null, before.GetProperty("status").ValueKind);
         Assert.Equal(2027, before.GetProperty("targetYear").GetInt32());
         Assert.Equal(s.NextCode, before.GetProperty("suggestedCode").GetString());
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("copied").ValueKind);
 
         var created = await JsonAsync(app, await client.PostAsJsonAsync(Url($"{s.ProjectId}/rollover"), new { }));
         Assert.Equal("Created", created.GetProperty("status").GetString());
@@ -68,6 +69,12 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
         var successorId = created.GetProperty("successor").GetProperty("projectId").GetInt32();
         Assert.Equal(s.NextCode, created.GetProperty("successor").GetProperty("code").GetString());
         Assert.Equal("Draft", created.GetProperty("successor").GetProperty("status").GetString());
+
+        // ✎ §8.5: що перенесено — лічильники лише у відповіді на дію (екран результату); читання стану їх не має.
+        var copied = created.GetProperty("copied");
+        Assert.Equal(1, copied.GetProperty("templates").GetInt32());
+        Assert.Equal(2, copied.GetProperty("routes").GetInt32());
+        Assert.True(copied.GetProperty("grants").GetInt32() > 0);
 
         // Проєкт: дати +1 рік, чернетка, попередник, «як у системі» лишилось «як у системі», режим доступу, власник, правила.
         Assert.Equal(1L, await ScalarAsync($"""

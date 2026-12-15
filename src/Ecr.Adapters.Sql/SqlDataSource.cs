@@ -21,7 +21,7 @@ namespace Ecr.Adapters.Sql;
 /// єдиним постачальником реальних вимірів.
 /// <para>
 /// ⛔ Ні синонімів, ні linked server: сьогодні доступ до FLERT зроблений
-/// синонімами (<c>Utility_RebindFlertSynonyms</c>), і саме від цього
+/// синонімами (процедурою перев'язки старої системи), і саме від цього
 /// відмовляємось (`B18` §14.5). Синонім прив'язує НАШУ схему до чужого сервера:
 /// він переживає розгортання, не видний у міграціях і ламається мовчки при
 /// переїзді середовища. Тут джерело — рядок з'єднання в
@@ -120,9 +120,9 @@ public sealed partial class SqlDataSource(
 
     /// <summary>Ключ запиту складу газу FLERT (<c>D-476</c>) для <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/>.</summary>
     /// <remarks>
-    /// Колонки результату — форма <c>FLERT.dbo.usp_GetAllStreamDataFlattened</c> (72 колонки на локальній копії 11.11: потік, кейс,
-    /// 52 значення, вікна дії; поточні й історичні версії). Типового тексту НЕМАЄ; еталонний текст —
-    /// <c>EXEC dbo.usp_GetAllStreamDataFlattened;</c> (інструкція встановлення). Власний ключ джерела
+    /// Колонки результату — форма <see cref="Application.Registries.Flert.FlertSourceColumns"/> (потік, кейс, значення складу,
+    /// вікна дії; поточні й історичні версії; інші імена — налаштуванням). Типового тексту НЕМАЄ: запит (зазвичай
+    /// <c>EXEC &lt;схема&gt;.&lt;процедура&gt;;</c>) задає майданчик. Власний ключ джерела
     /// <c>Sql:&lt;код&gt;:CompositionQuery</c> перекриває спільний, як і для решти запитів.
     /// </remarks>
     public const string CompositionQueryKey = Application.Registries.Flert.FlertCompositionSchema.QueryKey;

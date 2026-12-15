@@ -28,6 +28,12 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
             CultureInfo.InvariantCulture,
             $"queued {result.Queued}, approved with changed composition {result.ApprovedChanged}, failed {result.Failed}, "
             + $"baseline stamps {result.Backfilled}, skipped after failed run {result.SkippedFailedSameStamp}");
+        if (result.SkippedWindowClosed > 0)
+        {
+            // ✎ project-window (рішення власника 14.12): застарілі місяці, не поставлені через закрите вікно проєкту-власника.
+            message += string.Create(CultureInfo.InvariantCulture, $", skipped: project window closed {result.SkippedWindowClosed}");
+        }
+
         await progress.ReportAsync(100, message, ct).ConfigureAwait(false);
 
         if (result.FirstError is not null)

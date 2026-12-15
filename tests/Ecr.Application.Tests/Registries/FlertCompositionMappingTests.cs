@@ -6,7 +6,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Registries;
 
 /// <summary>
-/// Зіставлення знімка FLERT <c>usp_GetAllStreamDataFlattened</c> із дзеркалом STREAM → STREAM_CASE → GAS_COMPOSITION
+/// Зіставлення знімка джерела складу (типова форма) із дзеркалом STREAM → STREAM_CASE → GAS_COMPOSITION
 /// (<c>D-476</c>, план FLERT F1): NULL/0 компонента, Σ = 0, пари дублів, версії й вікна, дрейф схеми, дублі номерів.
 /// </summary>
 /// <remarks>

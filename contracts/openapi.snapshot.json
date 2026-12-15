@@ -18744,6 +18744,13 @@
       "MethodologyPackageMethodologyDto": {
         "description": "Методологія пакета.",
         "properties": {
+          "kind": {
+            "description": "✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із\nвласною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —\nзавжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.\nКод методології більше нічого не вирішує: природу знає лише маніфест.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "description": "Ім'я в AF — стає кодом методології.",
             "type": "string"
@@ -25794,37 +25801,59 @@
         ],
         "type": "object"
       },
-      "ProjectRolloverEffectiveRecipientView": {
-        "description": "Хто отримає сповіщення зараз.",
+      "ProjectRolloverCopySummary": {
+        "description": "✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.",
         "properties": {
-          "displayName": {
-            "description": "Ім'я.",
-            "type": "string"
+          "grants": {
+            "description": "Доступів до проєкту (наданих і заборонених).",
+            "format": "int32",
+            "type": "integer"
           },
-          "email": {
-            "description": "Отримає лист.",
-            "type": "boolean"
+          "roleScopes": {
+            "description": "Областей дії ролей, куди додано новий проєкт.",
+            "format": "int32",
+            "type": "integer"
           },
-          "hasEmail": {
-            "description": "Чи задано адресу пошти (без неї лист не піде).",
-            "type": "boolean"
+          "routes": {
+            "description": "Маршрутів погодження проєкту.",
+            "format": "int32",
+            "type": "integer"
           },
-          "myTasks": {
-            "description": "Отримає завдання.",
-            "type": "boolean"
+          "sourceProjects": {
+            "description": "Записів «проєкт-джерело документів» на новий рік.",
+            "format": "int32",
+            "type": "integer"
           },
-          "userId": {
-            "description": "Користувач.",
+          "sourceProjectsSkipped": {
+            "description": "Записів «проєкт-джерело», які вже були (не змінено).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindings": {
+            "description": "Прив'язок потоків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindingsSkipped": {
+            "description": "Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templates": {
+            "description": "Приєднано шаблонів.",
             "format": "int32",
             "type": "integer"
           }
         },
         "required": [
-          "userId",
-          "displayName",
-          "email",
-          "myTasks",
-          "hasEmail"
+          "templates",
+          "routes",
+          "grants",
+          "roleScopes",
+          "streamBindings",
+          "streamBindingsSkipped",
+          "sourceProjects",
+          "sourceProjectsSkipped"
         ],
         "type": "object"
       },
@@ -25849,151 +25878,6 @@
           "projectId",
           "code",
           "status"
-        ],
-        "type": "object"
-      },
-      "ProjectRolloverRecipientInput": {
-        "description": "Рядок нового переліку: рівно одне з UserId / RoleId, хоча б один канал.",
-        "properties": {
-          "email": {
-            "default": true,
-            "description": "Пошта.",
-            "type": "boolean"
-          },
-          "myTasks": {
-            "default": true,
-            "description": "«Мої завдання».",
-            "type": "boolean"
-          },
-          "roleId": {
-            "description": "Роль.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "userId": {
-            "description": "Користувач.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "ProjectRolloverRecipientSource": {
-        "enum": [
-          "Project",
-          "System",
-          "Owner",
-          "ManageRole",
-          null
-        ]
-      },
-      "ProjectRolloverRecipientView": {
-        "description": "Рядок переліку отримувачів для екрана.",
-        "properties": {
-          "email": {
-            "description": "Канал «пошта».",
-            "type": "boolean"
-          },
-          "hasEmail": {
-            "description": "Для користувача — чи задано адресу пошти; для ролі — `null`.",
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "isActive": {
-            "description": "Користувач / роль активні (неактивні сповіщень не отримують).",
-            "type": "boolean"
-          },
-          "myTasks": {
-            "description": "Канал «Мої завдання».",
-            "type": "boolean"
-          },
-          "name": {
-            "description": "Ім'я користувача або код ролі.",
-            "type": "string"
-          },
-          "roleId": {
-            "description": "Роль; `null` — рядок користувача.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "userId": {
-            "description": "Користувач; `null` — рядок ролі.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "required": [
-          "userId",
-          "roleId",
-          "name",
-          "email",
-          "myTasks",
-          "isActive",
-          "hasEmail"
-        ],
-        "type": "object"
-      },
-      "ProjectRolloverRecipientsView": {
-        "description": "Отримувачі сповіщень переходу року.",
-        "properties": {
-          "effective": {
-            "description": "Хто отримає сповіщення зараз (для системних типових — порожньо).",
-            "items": {
-              "$ref": "#/components/schemas/ProjectRolloverEffectiveRecipientView"
-            },
-            "type": "array"
-          },
-          "effectiveSource": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/ProjectRolloverRecipientSource",
-                "description": "Звідки взято чинних отримувачів; `null` для системних типових."
-              }
-            ]
-          },
-          "mailConfigured": {
-            "description": "Чи налаштовано пошту: ні — листи чекають у черзі.",
-            "type": "boolean"
-          },
-          "projectId": {
-            "description": "Проєкт; `null` — системні типові.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "recipients": {
-            "description": "Перелік (порожній у проєкту — «як у системі»).",
-            "items": {
-              "$ref": "#/components/schemas/ProjectRolloverRecipientView"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "projectId",
-          "recipients",
-          "effectiveSource",
-          "effective",
-          "mailConfigured"
         ],
         "type": "object"
       },
@@ -26065,6 +25949,17 @@
           "canCreate": {
             "description": "Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.",
             "type": "boolean"
+          },
+          "copied": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverCopySummary",
+                "description": "Що перенесла дія «створити» — лише у відповіді на неї (`POST`); у читанні стану `null`. Скільки не перенесено\nпісля — у Message."
+              }
+            ]
           },
           "createdAt": {
             "description": "Момент останнього рішення про створення (UTC).",
@@ -34104,25 +33999,6 @@
         ],
         "type": "object"
       },
-      "SaveProjectRolloverRecipientsRequest": {
-        "description": "Новий перелік отримувачів (порожній — «як у системі» / без системних типових).",
-        "properties": {
-          "recipients": {
-            "description": "Рядки.",
-            "items": {
-              "$ref": "#/components/schemas/ProjectRolloverRecipientInput"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          }
-        },
-        "required": [
-          "recipients"
-        ],
-        "type": "object"
-      },
       "SaveProjectRolloverSettingsRequest": {
         "description": "Налаштування переходу року на проєкті; `null` — як у системі.",
         "properties": {
@@ -36937,11 +36813,6 @@
           },
           "port": {
             "description": "Порт.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "queuedMails": {
-            "description": "✎ project-window (етап 6, §9 п.8): листів у черзі, що чекають відправки (`Pending`). Пошту не налаштовано —\nвони чекають, доки її налаштують (нічого не губиться); сторінка сповіщень попереджає.",
             "format": "int32",
             "type": "integer"
           },
@@ -45180,43 +45051,6 @@
         },
         "required": [
           "reason"
-        ],
-        "type": "object"
-      },
-      "UserLookupView": {
-        "description": "Користувач у результатах пошуку.",
-        "properties": {
-          "displayName": {
-            "description": "Ім'я.",
-            "type": "string"
-          },
-          "email": {
-            "description": "Адреса пошти; `null` — не задано.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "id": {
-            "description": "Користувач.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "isActive": {
-            "description": "Активний.",
-            "type": "boolean"
-          },
-          "userName": {
-            "description": "Логін.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "userName",
-          "displayName",
-          "email",
-          "isActive"
         ],
         "type": "object"
       },
@@ -78604,211 +78438,6 @@
         ]
       }
     },
-    "/api/v1/projects/{id}/rollover/recipients": {
-      "get": {
-        "parameters": [
-          {
-            "description": "Проєкт.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "int32",
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "summary": "Перелік отримувачів проєкту і хто отримає сповіщення зараз.",
-        "tags": [
-          "ProjectRolloverRecipients"
-        ]
-      },
-      "put": {
-        "parameters": [
-          {
-            "description": "Проєкт.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "int32",
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/*+json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            },
-            "text/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            }
-          },
-          "description": "Скасування.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          }
-        },
-        "summary": "Замінює перелік отримувачів проєкту (порожній — «як у системі»).",
-        "tags": [
-          "ProjectRolloverRecipients"
-        ]
-      }
-    },
     "/api/v1/projects/{id}/rollover/settings": {
       "put": {
         "parameters": [
@@ -88772,145 +88401,6 @@
         "summary": "Зберігає системні налаштування переходу року.",
         "tags": [
           "ProjectRolloverSettings"
-        ]
-      }
-    },
-    "/api/v1/settings/project-rollover/recipients": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          }
-        },
-        "summary": "Системні типові отримувачі (для проєктів без власного переліку).",
-        "tags": [
-          "ProjectRolloverRecipients"
-        ]
-      },
-      "put": {
-        "requestBody": {
-          "content": {
-            "application/*+json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            },
-            "text/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveProjectRolloverRecipientsRequest"
-              }
-            }
-          },
-          "description": "Скасування.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRolloverRecipientsView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          }
-        },
-        "summary": "Замінює системні типові отримувачі.",
-        "tags": [
-          "ProjectRolloverRecipients"
         ]
       }
     },
@@ -99433,104 +98923,6 @@
         ]
       }
     },
-    "/api/v1/users/search": {
-      "get": {
-        "parameters": [
-          {
-            "description": "Текст; порожньо — перші за іменем.",
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Скільки рядків (1–50; 0 — 20).",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "format": "int32",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/UserLookupView"
-                  },
-                  "type": "array"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/UserLookupView"
-                  },
-                  "type": "array"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/UserLookupView"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          }
-        },
-        "summary": "Користувачі, у логіні, імені чи адресі яких є текст; активні першими.",
-        "tags": [
-          "UserSearch"
-        ]
-      }
-    },
     "/api/v1/users/{id}/alerts": {
       "put": {
         "description": "⚠ Адресати алертів — дані, а не конфігурація (`D-125`): перелік у\nзмінних оточення довелося б міняти розгортанням щоразу, коли хтось іде\nу відпустку.",
@@ -100596,9 +99988,6 @@
       "name": "ProjectRollover"
     },
     {
-      "name": "ProjectRolloverRecipients"
-    },
-    {
       "name": "ProjectRolloverSettings"
     },
     {
@@ -100702,9 +100091,6 @@
     },
     {
       "name": "Units"
-    },
-    {
-      "name": "UserSearch"
     }
   ]
 }

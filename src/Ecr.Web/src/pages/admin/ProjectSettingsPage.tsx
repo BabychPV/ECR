@@ -6,6 +6,7 @@ import type { ChangeProjectTimeZoneRequest, PeriodCalendarDto } from '@/api/type
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { CurrentPeriodSetting } from '@/features/projects/CurrentPeriodSetting';
+import { ProjectRolloverSection } from '@/features/projects/ProjectRolloverSection';
 import { ProjectWindowSection } from '@/features/projects/ProjectWindowSection';
 import { SettingsAction } from '@/features/projects/SettingsAction';
 import { StreamEnforcementSection } from '@/features/projects/StreamEnforcementSection';
@@ -168,6 +169,14 @@ export function ProjectSettingsPage({
       {selected.streamEnforcement !== undefined && (
         <Section id="stream-rules" title={t('projects.streamRules.title')}>
           <StreamEnforcementSection project={selected} canManage={managesProject} />
+        </Section>
+      )}
+
+      {/* ✎ project-window (етап 5, §8.5): перехід року — автоматичне створення чернетки наступного року на проєкті і
+          системні типові (глобальне `Project.Manage`). Без жодного права розділу немає. */}
+      {(managesProject || manages) && (
+        <Section id="rollover" title={t('projects.rollover.title')}>
+          <ProjectRolloverSection project={selected} canManage={managesProject} canManageDefault={manages} />
         </Section>
       )}
 

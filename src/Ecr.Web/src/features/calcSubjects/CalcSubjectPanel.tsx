@@ -131,7 +131,15 @@ export function CalcSubjectPanel({
       sortValue: (p) => p.status,
       render: (p) => (
         <Group gap="xs" wrap="wrap">
-          <Badge size="sm" variant="light" color={p.status === 'Approved' ? 'statusSuccess' : 'gray'}>
+          {/* ✎ project-window (етап 4): у погодженому рядку кнопок три («Return to work» поруч) — колонка стану стискалась,
+              і Mantine обрізав підпис значка до «APP…». Ширина за вмістом, без стискання (як `PermitStateBadge`). */}
+          <Badge
+            size="sm"
+            variant="light"
+            color={p.status === 'Approved' ? 'statusSuccess' : 'gray'}
+            style={{ width: 'max-content', flexShrink: 0 }}
+            data-testid={`flaring-status-${String(p.periodKey)}`}
+          >
             {statusText(p.status)}
           </Badge>
           {p.compositionChanged === true && (

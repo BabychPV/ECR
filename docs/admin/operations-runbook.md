@@ -208,7 +208,7 @@ Api й воркер на **одному** хості — різні ролі й 
 | `PiSqlClient:AllowedDsns` | порожньо | SRC-1: системні DSN, дозволені як адреса PI SQL Client (`DSN=<ім'я>`); порожньо — `DSN=` заборонено. Додавати лише DSN, налаштовані адміністратором цієї машини на драйвер PI SQL Client |
 | `Sources:TestTimeoutSeconds` | 90 | Дедлайн перевірки з'єднання з джерелом (кнопка «Проверить подключение» на картці й у формі), с; від 1 до 90 (клієнт перериває запит через 90 + 15 с). За дедлайном перевірка відповідає «джерело не відповіло за N с» і знімає замок перевірки, навіть якщо драйвер (PI SQL Client на обірваному сокеті) ще висить; повисле з'єднання ODBC закривається, а не повертається в оренду. У журналі безпеки подія `DataSourceConnectionTested` — з `ok` і `timedOut`, без причини (дефект 2026-12-09 source-test-hang) |
 | `Sql:CatalogQuery` / `Sql:ValueQuery` | немає (вбудовані) | те саме для SQL-джерела |
-| `Sql:<код джерела>:CompositionQuery` | немає (діє `Flert:Sync:CompositionQuery`) | `D-476`: перекриття запиту знімка складу газу FLERT для разового імпорту (п. 4.3) змінною `ECR_Secrets__Sql__FLERT__CompositionQuery`. Без неї діє несекретний `Flert:Sync:CompositionQuery` з appsettings (`EXEC dbo.usp_GetAllStreamDataFlattened;`) |
+| `Sql:<код джерела>:CompositionQuery` | немає (діє `Flert:Sync:CompositionQuery`) | `D-476`: перекриття запиту знімка складу газу FLERT для разового імпорту (п. 4.3) змінною `ECR_Secrets__Sql__FLERT__CompositionQuery`. Без неї діє несекретний `Flert:Sync:CompositionQuery` з налаштувань майданчика (умовчання немає) |
 | `Integration:AfTimeZoneId` | (порожньо = UTC) | ✎ 2026-09-30, D-212 PR-7: пояс, у якому AF віддає дати дії записів довідника без поясу (Windows або IANA, напр. `Asia/Atyrau`). Діє лише для синку темпорального довідника з атрибутами дат у політиці. Невідомий пояс зупиняє старт з ім'ям ключа. ⚠ Пояс серверів AF замовника — відкрите питання PI-адміністратору |
 | `PiWebApi:AllowedHosts` | `[]` (порожньо) | ✎ 2026-10-01: перелік хостів PI Web API, до яких дозволено підключати джерела. Елемент — точне ім'я хоста або `*.domain` (лише піддомени; сам `domain` не збігається); без урахування регістра. **Порожньо = без обмеження, окрім блок-листа** (loopback, link-local і хмарний metadata 169.254.x, unspecified, multicast — діє завжди, для всіх режимів автентифікації; перевіряється по кожній розв'язаній A/AAAA-адресі, у момент підключення — отже DNS rebinding не обійде). Приватні IP-літерали (`10.x`, `172.16–31.x`, `192.168.x`, `fc00::/7`) заборонені лише для джерел з Negotiate (потрібне ім'я хоста для Kerberos SPN). Адресу Negotiate-джерела можна змінити лише з явним `confirmEndpointChange: true` у запиті (в інтерфейсі — діалог підтвердження). Відповідь PI понад 50 МБ відхиляється. Масив задається так: у `appsettings.Production.json` — `"PiWebApi": { "AllowedHosts": [ "<хост PI Web API>", "*.<домен замовника>" ] }`, або змінними служби `ECR_PiWebApi__AllowedHosts__0`, `ECR_PiWebApi__AllowedHosts__1`, … ⚠ Інсталятор і `deploy-ecr.ps1` цього ключа не пишуть — задає адміністратор замовника вручну; імена хостів PI — дані замовника, у продукті їх немає (дефолт порожній; сторож `PiWebApiAllowedHostsDefaultTests`). Для вашого середовища кандидати allowlist: `ecrdev01`, `ecruat01`, `piaf01`; задає адміністратор замовника через `appsettings.Production.json` / `ECR_PiWebApi__AllowedHosts__0`. ⚠ Negotiate-джерело без списку: Warning у журнал і картка `sources` Degraded (`health.sources.negotiateNoAllowlist`, п. 3.1) — заповніть список. Після зміни — перезапуск `EcrApi` |
 | `Bootstrap:Password` | немає | запасний пароль `bootstrap`. Основний шлях — файл `bootstrap.secret` |
@@ -428,14 +428,20 @@ IF @@ROWCOUNT = 0
 | `Documents:StaleMapWarm:IntervalSeconds` | ні | `60` | Ціле число, не менше 10. |
 | `Documents:StaleMapWarm:RingIntervalSeconds` | ні | `600` | Ціле число, не менше 60. |
 | `Documents:VersionMigration:FromMonthEnabled` | ні | `false` | `true` або `false`. |
-| `Flert:Sync:CompositionQuery` | ні | `EXEC dbo.usp_GetAllStreamDataFlattened;` | Значення на старті не перевіряється. |
-| `Flert:Sync:DataSourceCode` | ні | `FLERT` | Значення на старті не перевіряється. |
+| `Flert:Sync:ColumnRenames` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Flert:Sync:ComponentColumns` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Flert:Sync:CompositionQuery` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Flert:Sync:DataSourceCode` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:MaxDeactivatePercent` | ні | `10` | Ціле число, не менше 0. |
 | `Health:RawDataPointWarnRows` | ні | `20000000` | Ціле число, не менше 0. |
 | `Health:WarmupOnStart` | ні | `true` | `true` або `false`. |
 | `Integration:AfTimeZoneId` | ні | — | Формат перевіряється на старті (див. текст відмови служби). |
 | `Integration:CatalogTimeoutSeconds` | ні | `10` | Ціле число, не менше 1. |
 | `Integration:RawDataExportMaxRows` | ні | `100000` | Ціле число, не менше 1. D-463: нуль — кожен експорт «Даних з PI» відмовою, а не «без стелі». |
+| `Integration:SourceColumnHints:ChangedAt` | ні | `Modified` | Значення на старті не перевіряється. |
+| `Integration:SourceColumnHints:End` | ні | `EndTime` | Значення на старті не перевіряється. |
+| `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
+| `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
@@ -994,15 +1000,18 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 видима, лише поки в ECR немає жодного потоку: у непорожню базу імпорт відмовляє (`reason=alreadyImported`, FLERT навіть
 не читається), тож правки ECR він не перетирає. Перед кнопкою (після того, як DBA FLERT видав права — нижче):
 1. Джерело з кодом `FLERT` (або іншим — тоді `Flert:Sync:DataSourceCode`), транспорт `Sql`. Крок вікна
-   `tools/gas-composition/Import-GasCompositionFromFlert.ps1 -Apply` заводить його сам, якщо його немає (через
+   `tools/gas-composition/Import-GasCompositionFromFlert.ps1 -Apply` (обов'язкові `-FlertDatabase`, `-DataSourceCode` і `-SourceMetricsQueryFile` — запит показників джерела поза git) заводить його сам, якщо його немає (через
    `POST /api/v1/data-sources` від імені оператора, з записом у журнал структурних змін): адреса
    `Server=<сервер FLERT>;Integrated Security=True;TrustServerCertificate=True;Application Intent=ReadOnly`, каталог `FLERT`,
    вхід — обліковий запис служби ECR (коли ECR і FLERT на одному сервері; новий SQL-логін не потрібен). Сухий прогін
    скрипта лише друкує, що заведе; наявне джерело скрипт не змінює (вимкнене чи не-`Sql` — вихід 4). Інакше — вручну в
    «Інтеграція → Джерела», зокрема під логіном лише для читання (`Server=<сервер FLERT>;Database=FLERT;User ID=ecr_flert_reader;Encrypt=True`,
    секрет з паролем — `ECR_Secrets__<ім'я>`). Linked server і синоніми НЕ потрібні (`D-268`).
-2. Текст запиту — несекретний `Flert:Sync:CompositionQuery` в `appsettings.json`, типово `EXEC dbo.usp_GetAllStreamDataFlattened;`
-   (форма результату — 70+ колонок `usp_GetAllStreamDataFlattened`: поточні й історичні версії, усі компоненти). Змінна
+2. Текст запиту — несекретний `Flert:Sync:CompositionQuery` у файлі майданчика (`%ProgramData%\ECR\config\appsettings.Production.json`),
+   напр. `EXEC <схема>.<процедура>;`; умовчання немає (✎ 12.2026, no-hardcode-sources): без коду джерела чи запиту
+   імпорт лише попереджає (`reason=notConfigured`) і FLERT не читає
+   (форма результату — 70+ колонок процедури складу: поточні й історичні версії, усі компоненти; інші імена колонок —
+   `Flert:Sync:ColumnRenames`, нові компоненти — `Flert:Sync:ComponentColumns`, ✎ 12.2026 no-hardcode-sources AC-3). Змінна
    служби `ECR_Secrets__Sql__FLERT__CompositionQuery`, якщо задана, його перекриває.
 
 **Права в базі FLERT** (DBA замовника; ECR у FLERT не пише нічого — запит виконується в транзакції, яку адаптер завжди
@@ -1012,11 +1021,11 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 ```sql
 USE [FLERT];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_reader];
+GRANT EXECUTE ON OBJECT::[<схема>].[<процедура складу>] TO [ecr_flert_reader];
 ```
 
-Цього досить: процедура і її шість таблиць (`FlaringStream`, `FlaringStreamType`, `FlaringStreamGasComposition` і три
-`…_History`) належать `dbo`, тож ланцюжок власності дає читання без `SELECT` на таблиці. Після імпорту логін можна
+Ім'я схеми й процедури — те саме, що в `Flert:Sync:CompositionQuery` (у репозиторії його немає). Цього досить, коли
+процедура і її таблиці належать одному власнику, тож ланцюжок власності дає читання без `SELECT` на таблиці. Після імпорту логін можна
 вимкнути — FLERT більше не читається.
 
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —

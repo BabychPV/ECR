@@ -55,8 +55,8 @@ public sealed record FlertStreamEntry(
 /// <param name="MwHysys">Молярна маса HYSYS; 0 у FLERT → <c>null</c>.</param>
 /// <param name="Z">Стисливість; 0 у FLERT → <c>null</c>.</param>
 /// <param name="RuleParse"><c>RuleParse</c> FLERT.</param>
-/// <param name="LegacyTypeId">Id <c>FlaringStreamType</c>.</param>
-/// <param name="LegacyCompositionId">Id <c>FlaringStreamGasComposition</c>.</param>
+/// <param name="LegacyTypeId">Id кейсу в джерелі.</param>
+/// <param name="LegacyCompositionId">Id версії складу в джерелі.</param>
 /// <param name="NoComposition">Σ = 0: складу немає (позначка, не нулі).</param>
 /// <param name="MolPctSum">Σ мол.% записаних рядків складу.</param>
 public sealed record FlertCaseEntry(
@@ -130,7 +130,7 @@ public enum FlertCaseMatchStatus
 public sealed record FlertCaseMatch(FlertCaseMatchStatus Status, FlertCaseEntry? Case, IReadOnlyList<string> Candidates);
 
 /// <summary>
-/// Чисте зіставлення знімка <c>FLERT.dbo.usp_GetAllStreamDataFlattened</c> із записами дзеркала
+/// Чисте зіставлення знімка джерела складу (форма — <see cref="FlertSourceColumns"/>) із записами дзеркала
 /// <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> (<c>D-476</c>, план FLERT F1).
 /// </summary>
 /// <remarks>
@@ -176,30 +176,36 @@ public static class FlertCompositionMapping
     /// <summary>Значення не читається як число, дата чи прапорець.</summary>
     public const string UnreadableValue = "unreadableValue";
 
-    /// <summary>Зіставляє знімок.</summary>
-    /// <param name="table">Результат запиту FLERT.</param>
-    public static FlertCompositionMirror Map(ExternalTable table)
+    /// <summary>Зіставляє знімок типової форми (<see cref="FlertSourceColumns.Default"/>).</summary>
+    /// <param name="table">Результат запиту джерела складу.</param>
+    public static FlertCompositionMirror Map(ExternalTable table) => Map(table, FlertSourceColumns.Default);
+
+    /// <summary>Зіставляє знімок за формою з налаштувань (no-hardcode-sources AC-3).</summary>
+    /// <param name="table">Результат запиту джерела складу.</param>
+    /// <param name="columns">Відповідність колонок джерела полям дзеркала й компонентам.</param>
+    public static FlertCompositionMirror Map(ExternalTable table, FlertSourceColumns columns)
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(columns);
 
         var issues = new List<FlertMappingIssue>();
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < table.Columns.Count; i++)
         {
-            index.TryAdd(table.Columns[i], i);
+            index.TryAdd(columns.ExpectedName(table.Columns[i]), i);
         }
 
-        var known = new HashSet<string>(
-            FlertCompositionSchema.MappedColumns.Concat(FlertCompositionSchema.KnownUnusedColumns), StringComparer.OrdinalIgnoreCase);
+        var mapped = columns.MappedColumns;
+        var known = new HashSet<string>(mapped.Concat(FlertCompositionSchema.KnownUnusedColumns), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var column in table.Columns.Where(c => !known.Contains(c)))
+        foreach (var column in table.Columns.Where(c => !known.Contains(columns.ExpectedName(c))))
         {
-            issues.Add(new(FlertIssueSeverity.Warning, UnknownColumn, column, $"Колонка «{column}» FLERT не зіставлена — ігнорується."));
+            issues.Add(new(FlertIssueSeverity.Warning, UnknownColumn, column, $"Колонка «{column}» джерела не зіставлена — ігнорується."));
         }
 
-        foreach (var column in FlertCompositionSchema.MappedColumns.Where(c => !index.ContainsKey(c)))
+        foreach (var column in mapped.Where(c => !index.ContainsKey(c)))
         {
-            issues.Add(new(FlertIssueSeverity.Error, MissingColumn, column, $"У результаті FLERT немає колонки «{column}»: схема змінилася."));
+            issues.Add(new(FlertIssueSeverity.Error, MissingColumn, column, $"У результаті джерела немає колонки «{column}»: схема змінилася."));
         }
 
         if (issues.Any(i => i.Severity == FlertIssueSeverity.Error))
@@ -261,11 +267,11 @@ public static class FlertCompositionMapping
 
             var code = CaseCode(tid, from);
             var aliasCount = issues.Count;
-            var rows = Components(reader, code, issues);
+            var rows = Components(reader, code, issues, columns);
             var aliases = string.Join("; ", issues
                 .Skip(aliasCount)
                 .Where(i => i.Kind == AliasConflict)
-                .Select(i => AliasText(reader, i.Subject)));
+                .Select(i => AliasText(reader, i.Subject, columns)));
             var sum = rows.Sum(x => x.MolPct);
 
             var entry = new FlertCaseEntry(
@@ -369,13 +375,14 @@ public static class FlertCompositionMapping
                + (validFrom is { } from ? "_" + from.ToString("yyyyMMdd", CultureInfo.InvariantCulture) : string.Empty);
 
     /// <summary>Рядки складу версії: правило псевдонімів, NULL/0 — без рядка.</summary>
-    private static List<FlertCompositionEntry> Components(RowReader reader, string caseCode, List<FlertMappingIssue> issues)
+    private static List<FlertCompositionEntry> Components(
+        RowReader reader, string caseCode, List<FlertMappingIssue> issues, FlertSourceColumns shape)
     {
         var rows = new List<FlertCompositionEntry>();
 
-        foreach (var component in FlertCompositionSchema.Components)
+        foreach (var component in shape.Components)
         {
-            var columns = FlertCompositionSchema.ComponentColumns.Where(c => c.Component == component).Select(c => c.Column).ToList();
+            var columns = shape.ComponentColumns.Where(c => c.Component == component).Select(c => c.Column).ToList();
             var shortValue = columns.Contains(component, StringComparer.Ordinal) ? Filled(reader.Decimal(component)) : null;
             var longColumn = columns.FirstOrDefault(c => !string.Equals(c, component, StringComparison.Ordinal));
             var longValue = longColumn is null ? null : Filled(reader.Decimal(longColumn));
@@ -400,10 +407,10 @@ public static class FlertCompositionMapping
     /// Текст розбіжного дубля для <see cref="FlertCaseEntry.FlertAliases"/>: <c>Carbon_Monoxide=0.0169820000000000</c> — значення
     /// довгої колонки FLERT як є (повна точність <c>decimal(20,16)</c>).
     /// </summary>
-    private static string AliasText(RowReader reader, string subject)
+    private static string AliasText(RowReader reader, string subject, FlertSourceColumns shape)
     {
         var component = subject[(subject.LastIndexOf('.') + 1)..];
-        var column = FlertCompositionSchema.ComponentColumns
+        var column = shape.ComponentColumns
             .First(c => c.Component == component && !string.Equals(c.Column, component, StringComparison.Ordinal)).Column;
         return column + "=" + reader.Decimal(column)?.ToString(CultureInfo.InvariantCulture);
     }
