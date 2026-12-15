@@ -906,7 +906,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         var start = script.IndexOf(marker, StringComparison.Ordinal);
         Assert.True(start >= 0, marker);
         var block = script[start..script.IndexOf(';', start)];
-        return [.. System.Text.RegularExpressions.Regex.Matches(block, @"N'([a-z]+\.[A-Za-z]+)'").Select(m => m.Groups[1].Value)];
+        // ⚠ Схема може мати підкреслення (sys_ecr.ProjectRolloverRecipient) — інакше її таблиця мовчки випадала б з переліку.
+        return [.. System.Text.RegularExpressions.Regex.Matches(block, @"N'([a-z_]+\.[A-Za-z]+)'").Select(m => m.Groups[1].Value)];
     }
 
     private async Task<List<(string Name, string Kind)>> TablesAsync(string query)
