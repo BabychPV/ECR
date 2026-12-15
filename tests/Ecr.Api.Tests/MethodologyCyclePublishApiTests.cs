@@ -277,7 +277,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         db.ColumnDefs.Add(calculated);
 
         // Таблиця-потік: шаблон — джерело прямого посилання (DOCVALUE).
-        var stream = new TableDef(table.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        var stream = new TableDef(table.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));

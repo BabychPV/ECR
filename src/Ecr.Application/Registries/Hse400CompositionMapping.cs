@@ -36,9 +36,6 @@ public static class Hse400CompositionMapping
     /// <summary>Код довідника складу газу.</summary>
     public const string RegistryCode = "LAND_HSE400_COMPOSITION";
 
-    /// <summary>Код шаблону HSE400.</summary>
-    public const string TemplateCode = "HSE400";
-
     /// <summary>Префікс ключа розрахункового рядка (<c>F_&lt;X&gt;</c> — формула <c>HSE400_&lt;таблиця&gt;_&lt;X&gt;</c>).</summary>
     public const string CalculatedPrefix = "F_";
 

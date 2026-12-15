@@ -324,14 +324,14 @@ public sealed class SourceCascadePendingGate(
         HashSet<int> edgeKeys, int projectId, CancellationToken ct)
     {
         var ids = edgeKeys.Select(k => -k).ToList();
-        var streams = Ecr.Application.Registries.Hse400CompositionMapping.Streams.ToList();
+        var readable = SourceLinks.ReadableTableIds(db);
         var rows = await (
                 from v in db.TemplateVersions.AsNoTracking()
                 where ids.Contains(v.TemplateId)
                 join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                 where !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted && streams.Contains(d.Code)
+                where readable.Contains(d.Id)
                 join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
                 where i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id

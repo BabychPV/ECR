@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class Hse400CompositionReader(
     EcrDbContext db,
     ICalculationResultStore results,
-    string templateCode = Hse400CompositionMapping.TemplateCode,
+    string templateCode,
     Hse400CompositionCache? cache = null,
     ILogger<Hse400CompositionReader>? logger = null)
 {
@@ -58,6 +58,9 @@ public sealed class Hse400CompositionReader(
     /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
     internal async Task<Hse400Composition> ReadCompositionAsync(bool approvedOnly, CancellationToken ct, int? projectId = null)
     {
+        // ✎ no-hardcode PR4: таблиці джерела — ті, що DOCVALUE може читати (SourceLinks.ReadableTableIds: місяці в колонках), а не
+        // список кодів потоків; потік = код таблиці.
+        var readable = SourceLinks.ReadableTableIds(db);
         var allTables = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == templateCode
@@ -65,24 +68,18 @@ public sealed class Hse400CompositionReader(
                 join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                 where !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
+                where readable.Contains(d.Id)
                 select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        // Код таблиці → канонічний префікс потоку; чужі таблиці шаблону складу не дають.
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
         foreach (var table in allTables)
         {
-            var stream = Hse400CompositionMapping.Streams.FirstOrDefault(
-                s => string.Equals(s, table.Code, StringComparison.OrdinalIgnoreCase));
-            if (stream is not null)
+            streamByTable[table.Id] = table.Code;
+            if (table.YearLayout)
             {
-                streamByTable[table.Id] = stream;
-                if (table.YearLayout)
-                {
-                    yearLayoutTables.Add(table.Id);
-                }
+                yearLayoutTables.Add(table.Id);
             }
         }
 
@@ -441,7 +438,7 @@ public sealed class Hse400CompositionReader(
         LoggerMessage.Define<int, string, int, int>(
             LogLevel.Warning,
             new EventId(4001, "Hse400OwnerConflict"),
-            "Склад HSE400: різні значення одного рівня власника для таблиці {TableDefId}, рядок {RowKey}, {Year}-{Month}; значення не взято.");
+            "Склад джерела: різні значення одного рівня власника для таблиці {TableDefId}, рядок {RowKey}, {Year}-{Month}; значення не взято.");
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
