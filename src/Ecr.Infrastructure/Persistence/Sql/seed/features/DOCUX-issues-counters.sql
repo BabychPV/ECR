@@ -14,8 +14,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.issueErrors.hint', N'kz', N'Құжат: қателер {errors}, ескертулер {warnings}. Осы парақ: қателер {sheetErrors}, ескертулер {sheetWarnings}. «Ескертпелерді» ашу үшін басыңыз.'),
     (N'document.issueErrors.unknownHint', N'ru', N'В таблицах документа есть ошибки проверки. Нажмите, чтобы открыть «Замечания».'),
     (N'document.issueErrors.unknownHint', N'kz', N'Құжат кестелерінде тексеру қателері бар. «Ескертпелерді» ашу үшін басыңыз.'),
-    (N'inspector.issues.sheetLocked', N'ru', N'Период {period} этого листа подан или утверждён: пустые ячейки здесь не считаются замечаниями.'),
-    (N'inspector.issues.sheetLocked', N'kz', N'Осы парақтың {period} кезеңі тапсырылды немесе бекітілді: мұндағы бос ұяшықтар ескерту ретінде саналмайды.'),
+    (N'inspector.issues.sheetLocked', N'ru', N'Этот месяц листа подан или утверждён: пустые ячейки здесь не считаются замечаниями.'),
+    (N'inspector.issues.sheetLocked', N'kz', N'Осы парақтың бұл айы тапсырылды немесе бекітілді: мұндағы бос ұяшықтар ескерту ретінде саналмайды.'),
     (N'inspector.issues.documentStill', N'ru', N'В документе остаются ошибок: {errors}, предупреждений: {warnings}.'),
     (N'inspector.issues.documentStill', N'kz', N'Құжатта қалды — қателер: {errors}, ескертулер: {warnings}.'),
     (N'inspector.issues.showDocument', N'ru', N'Показать весь документ'),
@@ -32,7 +32,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.issueErrors.unknown', N'en', N'Errors found', 1),
     (N'document.issueErrors.hint', N'en', N'Document: {errors} error(s), {warnings} warning(s). This sheet: {sheetErrors} error(s), {sheetWarnings} warning(s). Click to open Issues.', 1),
     (N'document.issueErrors.unknownHint', N'en', N'Document tables have validation errors. Click to open Issues.', 1),
-    (N'inspector.issues.sheetLocked', N'en', N'{period} is submitted or approved for this sheet: empty cells here are not counted as issues.', 1),
+    (N'inspector.issues.sheetLocked', N'en', N'This month is submitted or approved for this sheet: empty cells here are not counted as issues.', 1),
     (N'inspector.issues.documentStill', N'en', N'The document still has {errors} error(s) and {warnings} warning(s).', 1),
     (N'inspector.issues.showDocument', N'en', N'Show whole document', 1)
        ) AS v ([Key], Lang, Val, Scope)

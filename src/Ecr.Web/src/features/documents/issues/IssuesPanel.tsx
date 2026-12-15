@@ -225,7 +225,7 @@ function EmptyIssues({
       {/* ✎ fx-issues-counters-1215: чому порожні «*» аркуша тут не пункти — місяць подано (рішення людини 02.12). */}
       {scope === 'sheet' && lockedSheet && (
         <span className="ecr-issues-note" data-issues-sheet-locked="">
-          {t('inspector.issues.sheetLocked', { period: checkedPeriod })}
+          {t('inspector.issues.sheetLocked')}
         </span>
       )}
       {/* ✎ fx-issues-counters-1215: «0» аркуша поруч із проблемами деінде — названо, скільки їх у документі, і як до них дійти. */}
