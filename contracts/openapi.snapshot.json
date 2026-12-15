@@ -1807,7 +1807,7 @@
         "type": "object"
       },
       "ArchivePendingDocument": {
-        "description": "✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — аркуші з переліком місяців. Групи\nмістять КОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 груп.",
+        "description": "✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — рядок із лічильником. Групи містять\nКОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 рядків. Аркуші групи\nприходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на\n200 документів × 60 аркушів × 12 місяців навіть зі словником назв).",
         "properties": {
           "count": {
             "description": "Не поданих аркушів×місяців документа.",
@@ -1823,19 +1823,17 @@
             "description": "Номер документа.",
             "type": "string"
           },
-          "sheets": {
-            "description": "Аркуші (рядки складу) з місяцями.",
-            "items": {
-              "$ref": "#/components/schemas/ArchivePendingDocumentSheet"
-            },
-            "type": "array"
+          "rejectedCount": {
+            "description": "З них відхилених.",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "documentId",
           "documentName",
           "count",
-          "sheets"
+          "rejectedCount"
         ],
         "type": "object"
       },
@@ -1853,7 +1851,15 @@
             "type": "integer"
           },
           "periodKeys": {
-            "description": "Не подані періоди, за зростанням.",
+            "description": "Не подані періоди (чернетка або відхилено), за зростанням.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "rejectedPeriodKeys": {
+            "description": "З них відхилені (стан `Rejected`), за зростанням; решта — чернетка.",
             "items": {
               "format": "int32",
               "type": "integer"
@@ -1877,7 +1883,35 @@
           "sheetCode",
           "sheetName",
           "copyOrdinal",
-          "periodKeys"
+          "periodKeys",
+          "rejectedPeriodKeys"
+        ],
+        "type": "object"
+      },
+      "ArchivePendingDocumentSheets": {
+        "description": "Аркуші одного документа, не подані за місяцями (відповідь на відкриття групи).",
+        "properties": {
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentName": {
+            "description": "Номер документа (порожньо — у документа нічого не подати).",
+            "type": "string"
+          },
+          "sheets": {
+            "description": "Аркуші (рядки складу) з місяцями.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingDocumentSheet"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "documentId",
+          "documentName",
+          "sheets"
         ],
         "type": "object"
       },
@@ -1977,7 +2011,7 @@
             "type": "array"
           },
           "notSubmittedDocuments": {
-            "description": "Усі не подані, згруповані за документом (без межі).",
+            "description": "Усі документи з не поданим — рядок із лічильником (без межі); аркуші — запитом групи.",
             "items": {
               "$ref": "#/components/schemas/ArchivePendingDocument"
             },
@@ -81299,6 +81333,100 @@
           }
         },
         "summary": "Готовність року: що заважає кнопці «Archive» і автоматичній позначці, не подані й подані-непогоджені аркуші,\nзнятих з очікування, діючі зняття.",
+        "tags": [
+          "ProjectArchiveReadiness"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/archive-readiness/not-submitted/{documentId}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivePendingDocumentSheets"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivePendingDocumentSheets"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivePendingDocumentSheets"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Аркуші одного документа з не поданими місяцями (і відхиленими з них) — для відкритої групи панелі готовності.\nДокумент без не поданого — порожній перелік.",
         "tags": [
           "ProjectArchiveReadiness"
         ]

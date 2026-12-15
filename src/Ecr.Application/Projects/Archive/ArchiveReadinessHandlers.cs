@@ -32,17 +32,28 @@ public sealed record ArchivePendingSheet(
     string Status);
 
 /// <summary>
-/// ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — аркуші з переліком місяців. Групи
-/// містять КОЖЕН документ (без межі <see cref="ArchiveReadinessHandlers.MaxListed"/>): на 200 документів — 200 груп.
+/// ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — рядок із лічильником. Групи містять
+/// КОЖЕН документ (без межі <see cref="ArchiveReadinessHandlers.MaxListed"/>): на 200 документів — 200 рядків. Аркуші групи
+/// приходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на
+/// 200 документів × 60 аркушів × 12 місяців навіть зі словником назв).
 /// </summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="DocumentName">Номер документа.</param>
 /// <param name="Count">Не поданих аркушів×місяців документа.</param>
-/// <param name="Sheets">Аркуші (рядки складу) з місяцями.</param>
+/// <param name="RejectedCount">З них відхилених.</param>
 public sealed record ArchivePendingDocument(
     long DocumentId,
     string DocumentName,
     int Count,
+    int RejectedCount);
+
+/// <summary>Аркуші одного документа, не подані за місяцями (відповідь на відкриття групи).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="DocumentName">Номер документа (порожньо — у документа нічого не подати).</param>
+/// <param name="Sheets">Аркуші (рядки складу) з місяцями.</param>
+public sealed record ArchivePendingDocumentSheets(
+    long DocumentId,
+    string DocumentName,
     IReadOnlyList<ArchivePendingDocumentSheet> Sheets);
 
 /// <summary>Аркуш групи документа: не подані місяці.</summary>
@@ -50,13 +61,15 @@ public sealed record ArchivePendingDocument(
 /// <param name="SheetCode">Код аркуша.</param>
 /// <param name="SheetName">Назва аркуша мовами каталогу.</param>
 /// <param name="CopyOrdinal">Номер копії; 1 — оригінал.</param>
-/// <param name="PeriodKeys">Не подані періоди, за зростанням.</param>
+/// <param name="PeriodKeys">Не подані періоди (чернетка або відхилено), за зростанням.</param>
+/// <param name="RejectedPeriodKeys">З них відхилені (стан <c>Rejected</c>), за зростанням; решта — чернетка.</param>
 public sealed record ArchivePendingDocumentSheet(
     long DocumentSheetId,
     string SheetCode,
     IReadOnlyDictionary<string, string> SheetName,
     short CopyOrdinal,
-    IReadOnlyList<int> PeriodKeys);
+    IReadOnlyList<int> PeriodKeys,
+    IReadOnlyList<int> RejectedPeriodKeys);
 
 /// <summary>Готовність року проєкту до архіву (§10.1) і зняття аркушів з очікування (§10.2).</summary>
 /// <param name="ProjectId">Проєкт.</param>
@@ -71,7 +84,7 @@ public sealed record ArchivePendingDocumentSheet(
 /// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків документів.</param>
 /// <param name="NotSubmittedTotal">Не поданих очікуваних аркушів×періодів усього.</param>
 /// <param name="NotSubmitted">Перші з них (не більше <see cref="ArchiveReadinessHandlers.MaxListed"/>).</param>
-/// <param name="NotSubmittedDocuments">Усі не подані, згруповані за документом (без межі).</param>
+/// <param name="NotSubmittedDocuments">Усі документи з не поданим — рядок із лічильником (без межі); аркуші — запитом групи.</param>
 /// <param name="SubmittedNotApprovedTotal">Поданих, але не погоджених усього.</param>
 /// <param name="SubmittedNotApproved">Перші з них.</param>
 /// <param name="WaivedSheets">Знято з очікування аркушів×періодів.</param>
@@ -139,14 +152,22 @@ public sealed class ArchiveReadinessHandlers(
     /// <summary>Скільки аркушів перелічується у відповіді.</summary>
     public const int MaxListed = 200;
 
-    /// <summary>Готовність року.</summary>
+    /// <summary>
+    /// ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): аркуші одного документа з не поданими місяцями — той самий розрахунок
+    /// готовності, що й <see cref="GetAsync"/>, лише документ. Документ без не поданого — порожній перелік.
+    /// </summary>
     /// <param name="projectId">Проєкт.</param>
+    /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
-    public async Task<ArchiveReadinessView> GetAsync(int projectId, CancellationToken ct)
+    public async Task<ArchivePendingDocumentSheets> GetDocumentSheetsAsync(int projectId, long documentId, CancellationToken ct)
     {
-        var profile = await RequireAsync(projectId, ct).ConfigureAwait(false);
-        _ = profile;
+        _ = await RequireAsync(projectId, ct).ConfigureAwait(false);
+        var (_, readiness) = await EvaluateAsync(projectId, ct).ConfigureAwait(false);
+        return SheetsOf(documentId, readiness.NotSubmitted);
+    }
 
+    private async Task<(Project Project, ArchiveReadiness Readiness)> EvaluateAsync(int projectId, CancellationToken ct)
+    {
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
                       ?? throw ProjectVisibility.NotFound(projectId);
         var now = clock.UtcNow;
@@ -156,7 +177,18 @@ public sealed class ArchiveReadinessHandlers(
         var open = project.Status == ProjectStatus.Active ? ProjectArchiving.AdvanceAndListOpen(project, now, window) : [];
         var data = await store.ReadAsync(projectId, now, ct).ConfigureAwait(false);
         store.DiscardChanges();
-        var readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, open, data));
+        return (project, ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, open, data)));
+    }
+
+    /// <summary>Готовність року.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<ArchiveReadinessView> GetAsync(int projectId, CancellationToken ct)
+    {
+        var profile = await RequireAsync(projectId, ct).ConfigureAwait(false);
+        _ = profile;
+
+        var (project, readiness) = await EvaluateAsync(projectId, ct).ConfigureAwait(false);
         var waivers = await store.ListActiveWaiversAsync(projectId, ct).ConfigureAwait(false);
         var enabled = ProjectAutoArchiveRunner.ParseEnabled(
             await settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, ct).ConfigureAwait(false));
@@ -174,7 +206,7 @@ public sealed class ArchiveReadinessHandlers(
             readiness.DocumentReopenPeriodKeys,
             readiness.NotSubmitted.Count,
             [.. readiness.NotSubmitted.Take(MaxListed).Select(ToView)],
-            GroupByDocument(readiness.NotSubmitted),
+            SummarizeByDocument(readiness.NotSubmitted),
             readiness.SubmittedNotApproved.Count,
             [.. readiness.SubmittedNotApproved.Take(MaxListed).Select(ToView)],
             readiness.WaivedSheets,
@@ -435,11 +467,10 @@ public sealed class ArchiveReadinessHandlers(
     }
 
     /// <summary>
-    /// ✎ fx-lifecycle-not-submitted-grouped: групи за документом (номер, потім Id), у групі аркуші (код, копія, рядок складу)
-    /// з місяцями за зростанням. Без межі — групи компактні (документ × аркуш × перелік місяців).
+    /// ✎ fx-lifecycle-not-submitted-grouped: рядок на кожен документ із не поданим (номер, потім Id) — лічильник і відхилені.
     /// </summary>
     /// <param name="sheets">Не подані аркуші×періоди.</param>
-    public static IReadOnlyList<ArchivePendingDocument> GroupByDocument(IEnumerable<SheetPeriodStatus> sheets)
+    public static IReadOnlyList<ArchivePendingDocument> SummarizeByDocument(IEnumerable<SheetPeriodStatus> sheets)
     {
         ArgumentNullException.ThrowIfNull(sheets);
 
@@ -449,17 +480,35 @@ public sealed class ArchiveReadinessHandlers(
                 .GroupBy(s => (s.DocumentId, s.DocumentName))
                 .OrderBy(g => g.Key.DocumentName, StringComparer.Ordinal).ThenBy(g => g.Key.DocumentId)
                 .Select(g => new ArchivePendingDocument(
-                    g.Key.DocumentId,
-                    g.Key.DocumentName,
-                    g.Count(),
-                    [
-                        .. g.GroupBy(s => s.DocumentSheetId)
-                            .Select(sheet => (First: sheet.First(), Periods: sheet.Select(s => s.PeriodKey).Distinct().Order().ToList()))
-                            .OrderBy(x => x.First.SheetCode, StringComparer.Ordinal).ThenBy(x => x.First.CopyOrdinal).ThenBy(x => x.First.DocumentSheetId)
-                            .Select(x => new ArchivePendingDocumentSheet(
-                                x.First.DocumentSheetId, x.First.SheetCode, x.First.SheetName.Values, x.First.CopyOrdinal, x.Periods)),
-                    ])),
+                    g.Key.DocumentId, g.Key.DocumentName, g.Count(), g.Count(s => s.Status == SheetPeriodStatus.RejectedStatus))),
         ];
+    }
+
+    /// <summary>
+    /// Аркуші одного документа (код, копія, рядок складу) з не поданими місяцями за зростанням і відхиленими з них.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sheets">Не подані аркуші×періоди (усього проєкту — береться лише документ).</param>
+    public static ArchivePendingDocumentSheets SheetsOf(long documentId, IEnumerable<SheetPeriodStatus> sheets)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+
+        var own = sheets.Where(s => s.DocumentId == documentId).ToList();
+        return new ArchivePendingDocumentSheets(
+            documentId,
+            own.Count == 0 ? string.Empty : own[0].DocumentName,
+            [
+                .. own.GroupBy(s => s.DocumentSheetId)
+                    .Select(sheet => sheet.ToList())
+                    .OrderBy(x => x[0].SheetCode, StringComparer.Ordinal).ThenBy(x => x[0].CopyOrdinal).ThenBy(x => x[0].DocumentSheetId)
+                    .Select(x => new ArchivePendingDocumentSheet(
+                        x[0].DocumentSheetId,
+                        x[0].SheetCode,
+                        x[0].SheetName.Values,
+                        x[0].CopyOrdinal,
+                        [.. x.Select(s => s.PeriodKey).Distinct().Order()],
+                        [.. x.Where(s => s.Status == SheetPeriodStatus.RejectedStatus).Select(s => s.PeriodKey).Distinct().Order()])),
+            ]);
     }
 
     private static ArchivePendingSheet ToView(SheetPeriodStatus s)

@@ -5,7 +5,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.archiveReadiness.docCount',          N'en', N'{count} sheet-month(s) not submitted', 1),
     (N'projects.archiveReadiness.findDocument',      N'en', N'Find document', 1),
     (N'projects.archiveReadiness.noMatch',           N'en', N'No document matches.', 1),
-    (N'projects.archiveReadiness.month',             N'en', N'Month', 1)
+    (N'projects.archiveReadiness.month',             N'en', N'Month', 1),
+    (N'projects.archiveReadiness.docRejected',       N'en', N'returned: {count}', 1),
+    (N'projects.archiveReadiness.sheetsFailed',      N'en', N'The sheets of this document could not be loaded.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -19,7 +21,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.archiveReadiness.noMatch',           N'ru', N'Документов не найдено.'),
     (N'projects.archiveReadiness.noMatch',           N'kz', N'Құжат табылмады.'),
     (N'projects.archiveReadiness.month',             N'ru', N'Месяц'),
-    (N'projects.archiveReadiness.month',             N'kz', N'Ай')
+    (N'projects.archiveReadiness.month',             N'kz', N'Ай'),
+    (N'projects.archiveReadiness.docRejected',       N'ru', N'возвращено: {count}'),
+    (N'projects.archiveReadiness.docRejected',       N'kz', N'қайтарылды: {count}'),
+    (N'projects.archiveReadiness.sheetsFailed',      N'ru', N'Не удалось загрузить листы этого документа.'),
+    (N'projects.archiveReadiness.sheetsFailed',      N'kz', N'Бұл құжаттың парақтарын жүктеу мүмкін болмады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

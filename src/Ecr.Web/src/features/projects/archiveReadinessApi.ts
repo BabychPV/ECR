@@ -13,6 +13,7 @@ export type ArchiveReadinessView = Schemas['ArchiveReadinessView'];
 export type ArchivePendingSheet = Schemas['ArchivePendingSheet'];
 export type ArchivePendingDocument = Schemas['ArchivePendingDocument'];
 export type ArchivePendingDocumentSheet = Schemas['ArchivePendingDocumentSheet'];
+export type ArchivePendingDocumentSheets = Schemas['ArchivePendingDocumentSheets'];
 export type SheetPeriodWaiverView = Schemas['SheetPeriodWaiverView'];
 export type CreateSheetWaiverRequest = Schemas['CreateSheetWaiverRequest'];
 
@@ -24,6 +25,23 @@ export function archiveReadinessKey(projectId: number): readonly unknown[] {
 /** `GET /api/v1/projects/{id}/archive-readiness`. */
 export function fetchArchiveReadiness(projectId: number): Promise<ArchiveReadinessView> {
   return apiFetch<ArchiveReadinessView>(`/api/v1/projects/${String(projectId)}/archive-readiness`);
+}
+
+/**
+ * Ключ аркушів однієї групи «не подано» — під ключем готовності: зняття (інвалідація готовності) перечитує й відкриті групи.
+ */
+export function archiveDocumentSheetsKey(projectId: number, documentId: number): readonly unknown[] {
+  return [...archiveReadinessKey(projectId), 'not-submitted', documentId];
+}
+
+/**
+ * `GET /api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` — аркуші документа з не поданими місяцями
+ * (огляд #1257: аркуші всіх документів в одній відповіді — мегабайти на 200 документів; тепер — лише відкрита група).
+ */
+export function fetchArchiveDocumentSheets(projectId: number, documentId: number): Promise<ArchivePendingDocumentSheets> {
+  return apiFetch<ArchivePendingDocumentSheets>(
+    `/api/v1/projects/${String(projectId)}/archive-readiness/not-submitted/${String(documentId)}`,
+  );
 }
 
 /**

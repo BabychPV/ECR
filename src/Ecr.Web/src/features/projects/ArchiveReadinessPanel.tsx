@@ -8,7 +8,7 @@ import { localized } from '@/shared/i18n/localized';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
-import { NotSubmittedByDocument } from './NotSubmittedByDocument';
+import { NotSubmittedByDocument, type WaiveTarget } from './NotSubmittedByDocument';
 import {
   archiveReadinessKey,
   createSheetWaiver,
@@ -89,8 +89,8 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     retry: false,
   });
   const [waiving, setWaiving] = useState<ArchivePendingSheet | null>(null);
-  /** Не подані місяці аркуша, що знімається: їх більше одного — у діалозі вибір місяця. */
-  const [waivingMonths, setWaivingMonths] = useState<readonly number[]>([]);
+  /** Місяці для вибору (аркуша; документа; відхилені): їх більше одного — у діалозі вибір місяця за обсягом. */
+  const [waivingTarget, setWaivingTarget] = useState<WaiveTarget | null>(null);
   const [scope, setScope] = useState<WaiverScope>('sheetMonth');
   const [reason, setReason] = useState('');
 
@@ -180,6 +180,16 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
       : []),
   ];
 
+  /** Місяці для вибору за обсягом: аркуш×місяць — місяці аркуша, документ×місяць — усі не подані місяці документа. */
+  const monthsFor = (value: WaiverScope): readonly number[] =>
+    waivingTarget === null ? [] : value === 'sheetMonth' ? waivingTarget.sheetMonths : value === 'documentMonth' ? waivingTarget.documentMonths : [];
+  /** Вибраний місяць; стан аркуша — відхилений чи чернетка саме цього місяця. */
+  const pickMonth = (periodKey: number): void => {
+    if (waiving === null) return;
+    const rejected = waivingTarget?.rejectedMonths.includes(periodKey) === true;
+    setWaiving({ ...waiving, periodKey, status: rejected ? 'Rejected' : 'NotSubmitted' });
+  };
+
   const scopes: readonly { readonly value: WaiverScope; readonly label: string }[] =
     waiving === null
       ? []
@@ -241,11 +251,12 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
         <NotSubmittedByDocument
           documents={view.notSubmittedDocuments}
           canWaive={canWaive}
-          onWaive={(sheet, months) => {
+          projectId={projectId}
+          onWaive={(target) => {
             setScope('sheetMonth');
             setReason('');
-            setWaivingMonths(months);
-            setWaiving(sheet);
+            setWaivingTarget(target);
+            setWaiving(target.sheet);
           }}
         />
       )}
@@ -269,7 +280,13 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           <Radio.Group
             label={t('projects.archiveReadiness.scope')}
             value={scope}
-            onChange={(value) => setScope(value as WaiverScope)}
+            onChange={(value) => {
+              const next = value as WaiverScope;
+              setScope(next);
+              // Місяць документа може бути поза місяцями аркуша і навпаки — тримаємо вибраний у переліку обсягу.
+              const months = monthsFor(next);
+              if (waiving !== null && months.length > 0 && !months.includes(waiving.periodKey)) pickMonth(months[0] ?? waiving.periodKey);
+            }}
           >
             <Stack gap="xs" mt="xs">
               {scopes.map((option) => (
@@ -277,12 +294,12 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
               ))}
             </Stack>
           </Radio.Group>
-          {waiving !== null && waivingMonths.length > 1 && (scope === 'sheetMonth' || scope === 'documentMonth') && (
+          {waiving !== null && monthsFor(scope).length > 1 && (
             <NativeSelect
               label={t('projects.archiveReadiness.month')}
               value={String(waiving.periodKey)}
-              data={waivingMonths.map((key) => ({ value: String(key), label: period(key) }))}
-              onChange={(event) => setWaiving({ ...waiving, periodKey: Number(event.currentTarget.value) })}
+              data={monthsFor(scope).map((key) => ({ value: String(key), label: period(key) }))}
+              onChange={(event) => pickMonth(Number(event.currentTarget.value))}
               data-waiver-month=""
             />
           )}
