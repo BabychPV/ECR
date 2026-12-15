@@ -39,8 +39,14 @@ function view(): unknown {
     windowClosed: false,
     openPeriodKeys: [],
     documentReopenPeriodKeys: [],
-    notSubmittedTotal: 1,
+    notSubmittedTotal: 3,
     notSubmitted: [pending],
+    // ✎ fx-lifecycle-not-submitted-grouped: групи — усі документи, навіть ті, чиїх рядків немає в обрізаному переліку (DOC-9).
+    // ✎ огляд #1257: у відповіді панелі — лише рядок на документ; аркуші — запитом відкритої групи (documentSheets нижче).
+    notSubmittedDocuments: [
+      { documentId: 70, documentName: 'DOC-1', count: 3, rejectedCount: 1 },
+      { documentId: 90, documentName: 'DOC-9', count: 1, rejectedCount: 0 },
+    ],
     submittedNotApprovedTotal: 0,
     submittedNotApproved: [],
     waivedSheets: 1,
@@ -63,8 +69,25 @@ function view(): unknown {
   };
 }
 
-function respond(): { calls: { method: string; url: string; body: unknown }[] } {
-  const state = { calls: [] as { method: string; url: string; body: unknown }[] };
+/** Аркуші групи: DOC-1 — F1 (березень, квітень) і F3 (червень, повернений); DOC-9 — копія F2 (травень). */
+const documentSheets: Record<string, unknown> = {
+  '70': {
+    documentId: 70,
+    documentName: 'DOC-1',
+    sheets: [
+      { documentSheetId: 700, sheetCode: 'F1', sheetName: { en: 'Form 1' }, copyOrdinal: 1, periodKeys: [202603, 202604], rejectedPeriodKeys: [] },
+      { documentSheetId: 701, sheetCode: 'F3', sheetName: { en: 'Form 3' }, copyOrdinal: 1, periodKeys: [202606], rejectedPeriodKeys: [202606] },
+    ],
+  },
+  '90': {
+    documentId: 90,
+    documentName: 'DOC-9',
+    sheets: [{ documentSheetId: 900, sheetCode: 'F2', sheetName: {}, copyOrdinal: 2, periodKeys: [202605], rejectedPeriodKeys: [] }],
+  },
+};
+
+function respond(): { calls: { method: string; url: string; body: unknown }[]; gets: string[] } {
+  const state = { calls: [] as { method: string; url: string; body: unknown }[], gets: [] as string[] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -76,7 +99,9 @@ function respond(): { calls: { method: string; url: string; body: unknown }[] } 
         state.calls.push({ method, url, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
         return method === 'DELETE' ? new Response(null, { status: 204 }) : json({ id: 6 }, 201);
       }
-      return json(view());
+      state.gets.push(url);
+      const group = /\/archive-readiness\/not-submitted\/(\d+)$/.exec(url);
+      return json(group === null ? view() : documentSheets[group[1] ?? '']);
     }),
   );
   return state;
@@ -127,7 +152,8 @@ describe('ArchiveReadinessPanel', () => {
       show();
 
       expect(await screen.findByText('⟦projects.archiveReadiness.blocker.WindowOpen⟧')).toBeTruthy();
-      await user.click(await screen.findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' }));
+      await user.click(await screen.findByRole('button', { name: /DOC-1/ }));
+      await user.click((await screen.findAllByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' }))[0] as HTMLElement);
       const dialog = await screen.findByRole('dialog');
       const confirm = within(dialog).getByRole('button', { name: '⟦projects.archiveReadiness.waiveConfirm⟧' });
       // ⛔ Без причини дія недоступна (сервер теж відмовив би 422).
@@ -156,12 +182,53 @@ describe('ArchiveReadinessPanel', () => {
       respond();
       show();
 
-      await screen.findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' });
+      await userEvent.setup().click(await screen.findByRole('button', { name: /DOC-1/ }));
+      await screen.findAllByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' });
       expect(document.querySelector('button[data-sort-key="action"]')).toBeNull();
       expect(document.querySelector('button[data-sort-key="revoke"]')).toBeNull();
     },
     Slow,
   );
+  it(
+    'не подане згруповано за документом: кожен документ (і поза обрізаним переліком), аркуш із місяцями, зняття вибраного місяця',
+    async () => {
+      const state = respond();
+      const user = userEvent.setup();
+      show();
+
+      const groups = await screen.findAllByTestId('archive-not-submitted-document');
+      expect(groups.map((g) => g.getAttribute('data-document-id'))).toEqual(['70', '90']);
+      // Документ — рядок-група з лічильником, а не плоскі рядки «аркуш×місяць».
+      expect(within(groups[1] as HTMLElement).getByText(/DOC-9/)).toBeTruthy();
+      expect(within(groups[1] as HTMLElement).getByText('⟦projects.archiveReadiness.docCount (count=1)⟧')).toBeTruthy();
+      expect(document.querySelectorAll('[data-waive-sheet]')).toHaveLength(0);
+      // Аркуші не приходять, доки групу не відкрито (огляд #1257: 200 документів — жодного запиту аркушів).
+      expect(state.gets.filter((u) => u.includes('/not-submitted/'))).toEqual([]);
+
+      await user.click(within(groups[0] as HTMLElement).getByRole('button', { name: /DOC-1/ }));
+      const sheet = (await within(groups[0] as HTMLElement).findAllByTestId('archive-not-submitted-sheet'))[0] as HTMLElement;
+      expect(state.gets.filter((u) => u.includes('/not-submitted/'))).toEqual(['/api/v1/projects/7/archive-readiness/not-submitted/70']);
+      expect(sheet.getAttribute('data-months')).toBe('202603,202604');
+      await user.click(await within(sheet).findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('radio', { name: /scope\.sheetMonth/ }));
+      await user.selectOptions(within(dialog).getByRole('combobox', { name: '⟦projects.archiveReadiness.month⟧' }), '202604');
+      await user.type(within(dialog).getByRole('textbox', { name: /reason/ }), 'Idle in April');
+      await user.click(within(dialog).getByRole('button', { name: '⟦projects.archiveReadiness.waiveConfirm⟧' }));
+
+      await waitFor(() =>
+        expect(state.calls).toEqual([
+          {
+            method: 'POST',
+            url: '/api/v1/projects/7/sheet-waivers',
+            body: { documentId: 70, documentSheetId: 700, periodKey: 202604, reason: 'Idle in April' },
+          },
+        ]),
+      );
+    },
+    Slow,
+  );
+
   it(
     'знятий аркуш можна знову чекати: DELETE свого зняття',
     async () => {
@@ -172,6 +239,58 @@ describe('ArchiveReadinessPanel', () => {
       await user.click(await screen.findByRole('button', { name: '⟦projects.archiveReadiness.revoke⟧' }));
       await waitFor(() =>
         expect(state.calls).toEqual([{ method: 'DELETE', url: '/api/v1/projects/7/sheet-waivers/5', body: null }]),
+      );
+    },
+    Slow,
+  );
+
+  it(
+    'повернене лишається поверненим (огляд #1257): лічильник групи, позначка місяця; документ×місяць пропонує місяці документа',
+    async () => {
+      const state = respond();
+      const user = userEvent.setup();
+      show();
+
+      const groups = await screen.findAllByTestId('archive-not-submitted-document');
+      expect(within(groups[0] as HTMLElement).getByText('⟦projects.archiveReadiness.docRejected (count=1)⟧')).toBeTruthy();
+      // Аркуш без назви в каталозі — лише код копії, без висячого «·».
+      await user.click(within(groups[1] as HTMLElement).getByRole('button', { name: /DOC-9/ }));
+      expect(await within(groups[1] as HTMLElement).findByText('F2 #2')).toBeTruthy();
+      expect(groups[1]?.querySelector('[data-archive-rejected]')).toBeNull();
+
+      await user.click(within(groups[0] as HTMLElement).getByRole('button', { name: /DOC-1/ }));
+      const sheets = await within(groups[0] as HTMLElement).findAllByTestId('archive-not-submitted-sheet');
+      const f3 = sheets[1] as HTMLElement;
+      expect(f3.getAttribute('data-rejected-months')).toBe('202606');
+      expect(within(f3).getByText(/⟦status\.sheet\.Rejected⟧/)).toBeTruthy();
+      expect(within(sheets[0] as HTMLElement).queryByText(/⟦status\.sheet\.Rejected⟧/)).toBeNull();
+
+      // Документ×місяць: місяці всього документа (F1 березень–квітень і F3 червень), не лише аркуша, з якого відкрито.
+      await user.click(await within(sheets[0] as HTMLElement).findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('radio', { name: /scope\.documentMonth/ }));
+      const picker = within(dialog).getByRole('combobox', { name: '⟦projects.archiveReadiness.month⟧' });
+      expect(within(picker).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['202603', '202604', '202606']);
+      await user.selectOptions(picker, '202606');
+      // Назад на аркуш×місяць: червня в аркуші F1 немає — вибір повертається на місяць аркуша.
+      await user.click(within(dialog).getByRole('radio', { name: /scope\.sheetMonth/ }));
+      expect(
+        within(within(dialog).getByRole('combobox', { name: '⟦projects.archiveReadiness.month⟧' })).getAllByRole('option').map((o) => (o as HTMLOptionElement).value),
+      ).toEqual(['202603', '202604']);
+      expect((within(dialog).getByRole('combobox', { name: '⟦projects.archiveReadiness.month⟧' }) as HTMLSelectElement).value).toBe('202603');
+      await user.click(within(dialog).getByRole('radio', { name: /scope\.documentMonth/ }));
+      await user.selectOptions(within(dialog).getByRole('combobox', { name: '⟦projects.archiveReadiness.month⟧' }), '202606');
+      await user.type(within(dialog).getByRole('textbox', { name: /reason/ }), 'Site idle in June');
+      await user.click(within(dialog).getByRole('button', { name: '⟦projects.archiveReadiness.waiveConfirm⟧' }));
+
+      await waitFor(() =>
+        expect(state.calls).toEqual([
+          {
+            method: 'POST',
+            url: '/api/v1/projects/7/sheet-waivers',
+            body: { documentId: 70, documentSheetId: null, periodKey: 202606, reason: 'Site idle in June' },
+          },
+        ]),
       );
     },
     Slow,

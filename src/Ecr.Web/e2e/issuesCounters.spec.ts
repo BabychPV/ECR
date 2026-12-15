@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { headClipped } from './headFit';
 
 /**
  * ✎ fx-issues-counters-1215 (людина, live b74, P1-V9-0001) на РЕАЛЬНОМУ стенді (workflow `e2e-stand`, grep `issuesCounters`):
@@ -247,6 +248,9 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(trigger).toHaveAttribute('data-inspector-issues-sheet', '0');
         expect(Number(await trigger.getAttribute('data-inspector-issues'))).toBeGreaterThanOrEqual(documentErrors);
         await expect(aside).toBeVisible({ timeout: 15_000 });
+        // ux-header-clip-1366-inspector: меню розгорнуте, інспектор відкритий — «Approve», «Dec» і «YEAR …» не під інспектором.
+        await page.waitForTimeout(600);
+        expect(await headClipped(page), `${String(width)} px: шапка під інспектором`).toEqual([]);
         await shot(page, info, `${String(width)}-toast`);
 
         // «This sheet» поданого місяця: пояснено, чому порожньо, і скільки лишилось у документі.
@@ -276,8 +280,15 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
         if (await chip.isVisible()) {
           await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
-          await chip.hover();
-          await expect(page.getByRole('tooltip').filter({ hasText: /This sheet: [1-9]\d* error\(s\)/ }), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+          // fx-e2e-issues-counters-tooltip-flake (e2e 49591558400): одне наведення під час перекладки шапки (інспектор щойно
+          // закрито, меню згорнуто) не завжди відкривало підказку. Чекаємо СТАН (role=tooltip), повторюючи наведення з
+          // відведенням миші, а не таймінг одного hover.
+          const chipTip = page.getByRole('tooltip').filter({ hasText: /This sheet: [1-9]\d* error\(s\)/ });
+          await expect(async () => {
+            await page.mouse.move(0, 0);
+            await chip.hover();
+            await expect(chipTip).toBeVisible({ timeout: 2_000 });
+          }, 'підказка «!» називає обидві області').toPass({ timeout: 20_000 });
           await shot(page, info, `${String(width)}-chip`);
           chipClicked = true;
           await chip.click();

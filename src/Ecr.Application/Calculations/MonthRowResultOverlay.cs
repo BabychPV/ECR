@@ -31,9 +31,16 @@ namespace Ecr.Application.Calculations;
 /// а не з екземпляра перегляду (там може лежати застарілий результат прогону «усі місяці»). Без роутера, для річного
 /// проєкту і для копій аркушів — як раніше.
 /// </para>
+/// <para>
+/// ✎ project-window §10.4 (P6): період із маркером знімка (<paramref name="snapshot"/>) читає прив'язки й числа знімка
+/// (<c>arc.*</c>) — і для свого місяця, і для кожного періоду-власника; без маркера — наживо, як і досі.
+/// </para>
 /// </remarks>
 public sealed class MonthRowResultOverlay(
-    IMethodologyStore methodologies, ICalculationResultStore results, IMonthColumnRouter? router = null)
+    IMethodologyStore methodologies,
+    ICalculationResultStore results,
+    IMonthColumnRouter? router = null,
+    IArchivedCalculationSnapshot? snapshot = null)
 {
     /// <summary>Префікс ключа розрахункового рядка; той самий, що в модулі <c>month-columns</c>.</summary>
     public const string CalculatedRowPrefix = "F_";
@@ -141,7 +148,9 @@ public sealed class MonthRowResultOverlay(
             return cells;
         }
 
-        var bindings = await methodologies.GetColumnResultBindingsAsync([tableDefId], ct).ConfigureAwait(false);
+        var bindings = await IsSnapshotAsync(periodKey, ct).ConfigureAwait(false)
+            ? await snapshot!.GetColumnResultBindingsAsync(periodKey, [tableDefId], ct).ConfigureAwait(false)
+            : await methodologies.GetColumnResultBindingsAsync([tableDefId], ct).ConfigureAwait(false);
         var versions = bindings.Where(b => b.TableDefId == tableDefId).SelectMany(b => b.VersionIds).ToHashSet();
         if (versions.Count == 0)
         {
@@ -180,7 +189,11 @@ public sealed class MonthRowResultOverlay(
                 continue;
             }
 
-            IReadOnlyList<CalculationResultRow> current = results is ICurrentResultFilterReader narrow
+            IReadOnlyList<CalculationResultRow> current = await IsSnapshotAsync(period, ct).ConfigureAwait(false)
+                ? await snapshot!
+                    .ReadCurrentAsync(documentId, period, new CurrentResultFilter([read.Instance], [.. read.Codes], [.. versions]), ct)
+                    .ConfigureAwait(false)
+                : results is ICurrentResultFilterReader narrow
                 ? await narrow
                     .ReadCurrentMatchingAsync(
                         documentId,
@@ -249,6 +262,10 @@ public sealed class MonthRowResultOverlay(
 
         return overlaid;
     }
+
+    /// <summary>✎ P6: чи період читається зі знімка (є джерело знімка й маркер періоду).</summary>
+    private async Task<bool> IsSnapshotAsync(int periodKey, CancellationToken ct)
+        => snapshot is not null && await snapshot.IsSnapshotPeriodAsync(periodKey, ct).ConfigureAwait(false);
 
     /// <summary>
     /// B80 N0: колонки місяців з чужим власником → (період-власник, екземпляр тієї самої таблиці в ньому). Порожньо —

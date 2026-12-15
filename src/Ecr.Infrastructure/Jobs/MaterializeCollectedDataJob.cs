@@ -65,6 +65,14 @@ public sealed partial class MaterializeCollectedDataJob(
         Message = "MaterializeCollectedDataJob: мапінг {MapId} (колонка {ColumnDefId}) не має колонки у версії періоду {PeriodKey} екземпляра {TableInstanceId} (B2, перенос «з місяця»): поле цьому періоду не пишеться.")]
     private static partial void LogColumnNotInPeriodVersion(ILogger logger, int mapId, int columnDefId, long tableInstanceId, int periodKey);
 
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "MaterializeCollectedDataJob: сутність {SourceEntityId}, екземпляр {TableInstanceId}, період {PeriodKey}: проєкт в архіві або період перенесено в архів — запис пропущено (P6b).")]
+    private static partial void LogArchivedPeriodSkipped(ILogger logger, int sourceEntityId, long tableInstanceId, int periodKey);
+
+    private void LogArchivedPeriodSkipped(int sourceEntityId, long tableInstanceId, int periodKey)
+        => LogArchivedPeriodSkipped(_logger, sourceEntityId, tableInstanceId, periodKey);
+
     private void LogColumnNotInPeriodVersion(int mapId, int columnDefId, long tableInstanceId, int periodKey)
         => LogColumnNotInPeriodVersion(_logger, mapId, columnDefId, tableInstanceId, periodKey);
 
@@ -126,6 +134,57 @@ public sealed partial class MaterializeCollectedDataJob(
         // користувача (HTTP-запиту немає) і відмовляв `ECR-AUTH-0401` — у
         // проді матеріалізація не записувала жодної комірки.
         using var author = await actor.EnterAsync(ct).ConfigureAwait(false);
+
+        // ⛔ Стан періоду перевіряється ОДИН раз і до роботи. Пізній збір за
+        // закритий період не втрачається тихо: він лишається сирим, а в
+        // журналі покриття з'являється причина.
+        //
+        // ⛔ D16-03: разом зі станом читаються МЕЖІ періоду і пояс проєкту —
+        // згортка йде за періодом екземпляра, а не за вікном збору.
+        //
+        // ✎ P6b (project-window §7a #5): запит піднято ДО читання мапінгів (ті беруть таблицю з гарячого doc.TableInstance, і
+        // для перенесеного періоду задача мовчки закінчувалась «мапінгів немає»); перевірки стану періоду — на своїх місцях
+        // нижче. Тим самим запитом — чи проєкт архівовано/архівується або період ПЕРЕНЕСЕНО в архів
+        // (останній завершений itg.ArchiveRun проєкту, що його покрив, — ToArchive). Відколи резолв екземпляра знаходить
+        // архівні екземпляри, запис інтеграції за такий період уже не падає з 404 — пропуск тут явний: журнал + покриття.
+        var period = await (
+                from p in db.Periods.AsNoTracking()
+                join project in db.Projects.AsNoTracking() on p.ProjectId equals project.Id
+                where p.ProjectId == task.ProjectId && p.PeriodKeyValue == task.PeriodKey
+                select new
+                {
+                    p.State,
+                    p.PeriodStart,
+                    p.PeriodEnd,
+                    project.TimeZoneId,
+                    project.Status,
+                    project.IsArchiving,
+                    LastArchiveDirection = db.ArchiveRuns
+                        .Where(r => r.ProjectId == project.Id && r.Status == "Completed"
+                                    && r.FromPeriodKey <= task.PeriodKey && r.ToPeriodKey >= task.PeriodKey)
+                        .OrderByDescending(r => r.StartedAt)
+                        .Select(r => r.Direction)
+                        .FirstOrDefault(),
+                })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        var state = period?.State;
+
+        if (period is not null
+            && Application.Calculations.RecalculationWritePolicy.CheckProject(
+                period.Status, period.IsArchiving, period.LastArchiveDirection == ArchiveRun.ToArchive)
+            != Application.Calculations.RecalculationWriteDenial.None)
+        {
+            LogArchivedPeriodSkipped(task.SourceEntityId, task.TableInstanceId, task.PeriodKey);
+            await coverage
+                .RecordAsync(task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed,
+                    CoverageDetails.PeriodNotOpen(PeriodState.Closed), ct)
+                .ConfigureAwait(false);
+
+            await progress.ReportKeyAsync(100, "jobs.materializePeriodClosed", ct).ConfigureAwait(false);
+            return;
+        }
 
         await progress.ReportKeyAsync(10, "jobs.materializeReadingMappings", ct).ConfigureAwait(false);
 
@@ -206,22 +265,6 @@ public sealed partial class MaterializeCollectedDataJob(
                 return;
             }
         }
-
-        // ⛔ Стан періоду перевіряється ОДИН раз і до роботи. Пізній збір за
-        // закритий період не втрачається тихо: він лишається сирим, а в
-        // журналі покриття з'являється причина.
-        //
-        // ⛔ D16-03: разом зі станом читаються МЕЖІ періоду і пояс проєкту —
-        // згортка йде за періодом екземпляра, а не за вікном збору.
-        var period = await (
-                from p in db.Periods.AsNoTracking()
-                join project in db.Projects.AsNoTracking() on p.ProjectId equals project.Id
-                where p.ProjectId == task.ProjectId && p.PeriodKeyValue == task.PeriodKey
-                select new { p.State, p.PeriodStart, p.PeriodEnd, project.TimeZoneId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        var state = period?.State;
 
         // ⛔ Суміжне D16-03: `Scheduled` — не «закритий». Період ще не відкрито
         // (`OpenOffsetDays > 0` або задача станів ще не пройшла), збір не
