@@ -250,7 +250,7 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(aside).toBeVisible({ timeout: 15_000 });
         // ux-header-clip-1366-inspector: меню розгорнуте, інспектор відкритий — «Approve», «Dec» і «YEAR …» не під інспектором.
         await page.waitForTimeout(600);
-        expect.soft(await headClipped(page), `${String(width)} px: шапка під інспектором`).toEqual([]);
+        expect(await headClipped(page), `${String(width)} px: шапка під інспектором`).toEqual([]);
         await shot(page, info, `${String(width)}-toast`);
 
         // «This sheet» поданого місяця: пояснено, чому порожньо, і скільки лишилось у документі.

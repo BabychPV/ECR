@@ -968,7 +968,7 @@ test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no hea
           await page.waitForTimeout(600);
           const kind = c.documentId === arranged.documentId ? 'year' : 'month';
           const where = `${role} ${kind} місяць ${String(c.month)} ${String(width)} px ${textSize}`;
-          expect.soft(await headClipped(page), where).toEqual([]);
+          expect(await headClipped(page), where).toEqual([]);
           if (textSize === 'xlarge') expect.soft((await hintBandProblems(page)).problems, `${where}: підказки подання`).toEqual([]);
           await shots(page, `clip-${role}-${kind}-${String(width)}-${textSize}`);
         }
