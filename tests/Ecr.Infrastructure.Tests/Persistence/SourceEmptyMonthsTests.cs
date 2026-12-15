@@ -137,6 +137,22 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ fx-source-stream-ambiguous-text AC-3: довідник, названий у формулі, має СКЛАДЕНИЙ ключ — <c>REGFIND</c> за одним текстом
+    /// рядка запис однозначно не знаходить, тож пари «текст → потік» з нього не беруться, а рядок поза явними гілками формули
+    /// названо неоднозначним (не пропущено мовчки). Простий ключ того самого довідника — рядка немає (дизель — не газ).
+    /// </summary>
+    /// <remarks>Мутація: у <c>MappingAsync</c> поріг складеного ключа <c>&gt; 1</c> → <c>&gt; 2</c> — червоне.</remarks>
+    [Theory]
+    [InlineData(true, ISourceIssueReader.SourceStreamAmbiguous)]
+    [InlineData(false, null)]
+    public async Task Складений_ключ_довідника_неоднозначно(bool compositeKey, string? kind)
+    {
+        var rows = await ListAsync(await ArrangeAsync(new Options { CompositeKey = compositeKey, Fuel = "Diesel - Дизель" }));
+
+        Assert.Equal(kind, rows.SingleOrDefault()?.Kind);
+    }
+
+    /// <summary>
     /// AC-8 (P-1129-ACCESS): проєкт HSE400 у режимі власника — виконавець Land, який не є власником HSE400, бачить проблему й
     /// свій рядок, але не документ-джерело, проєкт і потоки; власник HSE400 — бачить. Рішення приймає справжня служба доступу.
     /// </summary>
@@ -442,6 +458,8 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool AmbiguousMapping { get; init; }
 
+        public bool CompositeKey { get; init; }
+
         public DocumentSourceState State { get; init; } = DocumentSourceState.Any;
 
         public TemplateLayout Layout { get; init; } = TemplateLayout.PerMonthCopies;
@@ -561,6 +579,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         var text = new RegistryFieldDef(stream.Id, EcrCode.Create("TEXT"), Text("TEXT"), CellDataType.String, 1);
         text.MarkKey(true);
         var prefix = new RegistryFieldDef(stream.Id, EcrCode.Create("PREFIX"), Text("PREFIX"), CellDataType.String, 2);
+        prefix.MarkKey(o.CompositeKey);
         var name = new RegistryFieldDef(fuel.Id, EcrCode.Create("NAME"), Text("NAME"), CellDataType.String, 1);
         db.RegistryFieldDefs.AddRange(text, prefix, name);
         var entry = new RegistryEntry(stream.Id, EcrCode.Create("S1"), Text("S1"), 1, Stamp);

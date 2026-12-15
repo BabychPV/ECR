@@ -56456,7 +56456,9 @@ export interface components {
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
              *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
-             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,
+             *             але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і
+             *             всі порожні потоки місяця; подання не блокує.
              */
             kind: string;
             /**
@@ -56464,7 +56466,7 @@ export interface components {
              * @description Місяць (1–12) документа-споживача, який читає місяць джерела.
              */
             monthNumber: number;
-            /** @description ✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
             rows?: null | components["schemas"]["SourceIssueRowDto"][];
             /**
              * Format: date-time
@@ -56492,7 +56494,7 @@ export interface components {
             sourcePeriodKey: number;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
-            /** @description ✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело. */
             streams?: null | string[];
         };
         /** @description ✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу. */

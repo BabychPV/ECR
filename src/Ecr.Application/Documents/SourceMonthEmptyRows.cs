@@ -29,9 +29,10 @@ public sealed record SourceMonthEmptyRow(long TableInstanceId, string RowKey, IR
 /// </summary>
 /// <remarks>
 /// <para>
-/// Потік рядка — текст палива чи потоку за словником (<c>LAND_HSE400_STREAM</c>: TEXT → PREFIX), без розбору формул: так
-/// само працює і з <c>REGFIND</c> довідника складу, і з <c>DOCVALUE</c>. Ключ словника — канонічний
-/// (<see cref="RegistryKeyNormalizer"/>), як у знімку довідників.
+/// Потік рядка — текст палива чи потоку за парами «текст → префікс потоку», які викликач виводить із формул
+/// (<c>Ecr.Expressions.Binding.SourceTableMappings</c>: довідник, що названо в аргументі таблиці <c>DOCVALUE</c>, і
+/// гілки умови), а не з кодів шаблонів чи довідників у коді. Ключ — канонічний (<see cref="RegistryKeyNormalizer"/>), як у
+/// знімку довідників.
 /// </para>
 /// <para>
 /// Не проблема («нуль за задумом»): рідке паливо чи текст поза словником; рядок без результату (неактивний, бракує
