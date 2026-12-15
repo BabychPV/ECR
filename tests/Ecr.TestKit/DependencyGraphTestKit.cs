@@ -33,6 +33,30 @@ public static class DependencyGraphTestKit
     }
 
     /// <summary>
+    /// ✎ fx-source-tables-month-rule: робить таблицю таблицею джерела для <c>DOCVALUE</c> (<c>SourceLinks.ReadableTableIds</c>) —
+    /// додає місячну колонку, якщо її немає.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="tableDefId">Таблиця.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task MakeSourceTableAsync(EcrDbContext db, int tableDefId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        if (await db.ColumnDefs.AnyAsync(c => c.TableDefId == tableDefId && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null, ct)
+                .ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var month = new ColumnDef(
+            tableDefId, Ecr.Domain.ValueObjects.EcrCode.Create("SRC_M01"),
+            new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "M01" }), 90, CellDataType.Decimal);
+        month.SetMonth(true, 1);
+        db.ColumnDefs.Add(month);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Робить шаблон документа споживачем джерела: формула колонки читає документ шаблону-джерела (<c>DOCVALUE</c>), версія
     /// опублікована — граф бачить ребро «джерело → шаблон» за AST.
     /// </summary>

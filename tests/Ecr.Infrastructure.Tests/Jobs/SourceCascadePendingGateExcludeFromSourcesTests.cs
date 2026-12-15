@@ -1,6 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceCascadePendingGateExcludeFromSourcesTests.cs
 using Ecr.Application.Ports;
-using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -29,9 +28,8 @@ public sealed class SourceCascadePendingGateExcludeFromSourcesTests(SqlServerFix
         var year = source.PeriodKey.Value / 100;
 
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        // ✎ no-hardcode PR4: таблицю джерела робить розкладка «місяці в колонках» (дані шаблону), а не код зі списку потоків.
-        await db.TableDefs.Where(t => t.Id == source.TableDefId)
-            .ExecuteUpdateAsync(x => x.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns), ct);
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (дані шаблону), а не код і не розкладка.
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, source.TableDefId, ct);
         var gate = new SourceCascadePendingGate(db, gateCache: null, Substitute.For<IDependencyGraphProvider>());
 
         var chosen = await gate.ChosenDirectAsync([edge], source.ProjectId, ct);

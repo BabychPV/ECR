@@ -23,6 +23,11 @@ public sealed partial class SystemHealthStore(
     HealthProbeSql? probes = null,
     HealthCountCache? failedCache = null) : ISystemHealthStore
 {
+    /// <summary>
+    /// Лише тести: обмежити джерела цими шаблонами (спільна тестова база — чужі ребра <c>DOCVALUE</c> змінюють «найгірше»).
+    /// </summary>
+    internal IReadOnlyCollection<int>? OnlySourceTemplates { get; init; }
+
     /// <summary>Вікно «прогалин покриття».</summary>
     private static readonly TimeSpan GapWindow = TimeSpan.FromDays(7);
 
@@ -151,7 +156,8 @@ public sealed partial class SystemHealthStore(
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => consumed.Contains(l.SourceTemplateId))
+            .Where(l => consumed.Contains(l.SourceTemplateId)
+                        && (OnlySourceTemplates is null || OnlySourceTemplates.Contains(l.SourceTemplateId)))
             .ToList();
         if (links.Count == 0)
         {
