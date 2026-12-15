@@ -45553,7 +45553,7 @@ export interface components {
             dryRun: boolean;
             /** @description Target registry; `null` — string NaeTreeSchema.RegistryCode (`NAE_TREE`). */
             registryCode: null | string;
-            /** @description AF element that holds the equipment tree; `null` — string NaeTreeSchema.DefaultAfRoot (`ECR_01_Air Equipment`). */
+            /** @description AF element that holds the equipment tree; `null` — the configured `Nae:AfTree:DefaultRoot` (none — nothing is read). */
             rootPath: null | string;
         };
         /**

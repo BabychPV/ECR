@@ -10,7 +10,7 @@ namespace Ecr.Application.Permits.AirLimits;
 /// the NAE tree through <see cref="AirScopeMatcher"/>. Permission <c>Registry.View</c>.
 /// </summary>
 /// <remarks>
-/// A registry that does not exist is NOT created here (Land bootstrap owns <c>LAND_REGION</c>; provisioning owns <c>AIR_AREA</c>):
+/// A registry that does not exist is NOT created here (the region registry of role <c>air.region</c> belongs to the site; provisioning owns <c>AIR_AREA</c>):
 /// <c>registryFound = false</c> and no options — the wizard shows an empty state.
 /// </remarks>
 public sealed class GetAirScopeFieldsHandler(

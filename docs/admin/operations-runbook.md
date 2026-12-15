@@ -461,6 +461,8 @@ IF @@ROWCOUNT = 0
 | `Logging:LogLevel:Default` | ні | `Information` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.AspNetCore` | ні | `Warning` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command` | ні | `Warning` | Значення на старті не перевіряється. |
+| `Nae:AfTree:DefaultRoot` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Nae:AfTree:SkipSegments` | ні | `AIR,{region},{region}_AIR,ONSHORE,OFFSHORE,ON,OFF,{area}` | Значення на старті не перевіряється. |
 | `Notifications:PublicBaseUrl` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Notifications:WebhookAllowedHostSuffixes` | ні | `.webhook.office.com;.logic.azure.com;.powerplatform.com` | Значення на старті не перевіряється. |
 | `PiSqlClient:CommandTimeoutSeconds` | ні | — | Ціле число, не менше 1. |

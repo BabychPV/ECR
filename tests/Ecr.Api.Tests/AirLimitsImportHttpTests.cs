@@ -1481,7 +1481,7 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
         var before = await db.PermitTypeDefs.AsNoTracking().Where(p => p.Code == AirLimitsSchema.TypeCode).Select(p => new { p.Id, p.Version, p.Status }).ToListAsync();
 
         var missing = $"NO_SUBST_{Guid.NewGuid():N}"[..20].ToUpperInvariant();
-        using (var broken = new EcrApiFactory(sql) { ExtraServices = s => s.AddSingleton(new AirLimitsSettings(NaeTreeSchema.RegistryCode, missing)) })
+        using (var broken = new EcrApiFactory(sql) { ExtraServices = s => s.AddSingleton(new AirLimitsSettings(NaeTreeSchema.RegistryCode, missing, AirTestSettings.RegionRegistry)) })
         {
             using var client = await SignedInAsync(broken, Admin);
             using var refused = await client.PostAsync(new Uri("/api/v1/air-limits/provision", UriKind.Relative), null);
@@ -1841,7 +1841,7 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
     private const string EmissionLimitsTable = "EMISSION_LIMITS";
 
     /// <summary>Region registry the REGION scope column points at by default.</summary>
-    private const string Regions = AirLimitsSchema.DefaultRegionRegistry;
+    private const string Regions = AirTestSettings.RegionRegistry;
 
     private static readonly System.Collections.Concurrent.ConcurrentQueue<string> RegionPool = new();
 

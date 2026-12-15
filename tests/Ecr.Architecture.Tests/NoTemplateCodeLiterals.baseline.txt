@@ -8,8 +8,6 @@ src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_LIMITS|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCES|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|AIR_SOURCE_SUBSTANCES|1
 src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|ERA_TABLE_33|1
-src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_AIR_SUBSTANCE|1
-src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs|LAND_REGION|1
 src/Ecr.Application/Registries/Flert/FlertCompositionMapping.cs|FLERT|2
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|COMPONENT|2
 src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs|FLERT_ALIASES|1
@@ -25,7 +23,6 @@ src/Ecr.Application/Registries/Hse400CompositionMapping.cs|HSE400|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LAND_HSE400_COMPOSITION|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_HMB|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_Internal|1
-src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|LAND_REGION|1
 src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|NAE_BUSINESS|1
 src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs|NAE_TREE|1
 src/Ecr.Application/RegistryImport/BuiltInImportProfiles.cs|ERA_TABLE_33|1
