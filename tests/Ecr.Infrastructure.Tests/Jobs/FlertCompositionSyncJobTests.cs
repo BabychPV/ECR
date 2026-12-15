@@ -47,30 +47,6 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
 
     private FlertRegistryCodes Codes => new($"STREAM_{_tag}", $"STREAM_CASE_{_tag}", $"GAS_COMPOSITION_{_tag}", $"COMPONENT_{_tag}");
 
-    /// <summary>
-    /// no-hardcode-sources AC-4: довідники факелів — лише за прапором майданчика <c>Flert:Sync:ProvisionFlaringRegistries</c>;
-    /// без нього імпорт складу їх не чіпає (ні провізії, ні зауваження про файл рядків).
-    /// </summary>
-    /// <remarks>Мутація (локально): провізія факелів без перевірки прапора → червоний.</remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Acceptance", "AC-4")]
-    public async Task Без_прапора_майданчика_довідники_факелів_не_заводяться()
-    {
-        var dataSource = await ArrangeSourceAsync();
-        await using var provider = BuildProvider();
-
-        var outcome = await RunAsync(provider, new FakeFlert(Snapshot()), dataSource, provisionFlaring: false);
-
-        Assert.Equal(FlertCompositionSyncJob.Succeeded, outcome.Status);
-        Assert.DoesNotContain(outcome.Issues, i => i.Kind == "flaringRegistry");
-        Assert.False(FlertCompositionSyncOptions.Read(new ConfigurationBuilder().Build()).ProvisionFlaringRegistries);
-        Assert.True(FlertCompositionSyncOptions.Read(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [FlertCompositionSyncOptions.ProvisionFlaringRegistriesKey] = "true" })
-            .Build()).ProvisionFlaringRegistries);
-    }
-
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -436,13 +412,11 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         return code;
     }
 
-    private async Task<FlertSyncOutcome> RunAsync(
-        ServiceProvider provider, FakeFlert source, string dataSource, bool provisionFlaring = true)
+    private async Task<FlertSyncOutcome> RunAsync(ServiceProvider provider, FakeFlert source, string dataSource)
     {
         await using var db = Context();
         return await Job(db, provider, source, Substitute.For<IConfiguration>())
-            .RunAsync(
-                new FlertCompositionSyncOptions(true, dataSource, ProvisionFlaringRegistries: provisionFlaring), Codes, CancellationToken.None);
+            .RunAsync(new FlertCompositionSyncOptions(true, dataSource), Codes, CancellationToken.None);
     }
 
     private async Task<long> ExecuteAsync(ServiceProvider provider, FakeFlert source, string dataSource)

@@ -1,6 +1,9 @@
 // src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -35,6 +38,9 @@ public sealed record FlaringPinSeed(string Column, string Train, int StreamId);
 /// кейсів — дані замовника, тож у публічному репозиторії їх немає. Вони лежать у локальному каталозі поза git
 /// (<see cref="FileName"/> у <see cref="FlaringRegistrySeedSource.DirectoryVariable"/>).
 /// ✎ no-hardcode-sources AC-4: версії розподілу (вікна), початок закріплень і позначки кейсів SOR/EOR — теж дані файла, не код.
+/// Чого у файлі немає (початок закріплень, позначки, стовпці лише SOR), береться з налаштувань <see cref="FlaringSeedDefaults"/>;
+/// файл попереднього формату (коефіцієнти слота полями <c>coef&lt;рік&gt;</c>) читається: кожен рік — версія з 1 січня до
+/// 1 січня наступного року з коефіцієнтом (останній — без кінця).
 /// </summary>
 /// <param name="Locations">Місця факела AF.</param>
 /// <param name="CaseSummer">Назва літнього кейсу розподілу (квітень–вересень).</param>
@@ -54,8 +60,8 @@ public sealed record FlaringRegistrySeed(
     IReadOnlyList<FlaringPinSeed> Pins,
     IReadOnlyList<FlaringSplitVersion> SplitVersions,
     DateOnly? PinValidFrom,
-    string SorMarker,
-    string EorMarker,
+    string? SorMarker,
+    string? EorMarker,
     IReadOnlyList<string>? SorOnlyColumns)
 {
     /// <summary>Ім'я файла в локальному каталозі.</summary>
@@ -68,10 +74,13 @@ public sealed record FlaringRegistrySeed(
         NumberHandling = JsonNumberHandling.Strict,
     };
 
+    private static readonly Regex LegacyCoef = new(@"^coef(\d{4})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
     /// <summary>Читає й перевіряє файл; порожні чи неповні частини — відмова з назвою частини.</summary>
     /// <param name="path">Повний шлях до файла.</param>
+    /// <param name="defaults">Те, чого у файлі немає; <c>null</c> — нічого.</param>
     /// <exception cref="FlaringRegistrySeedMissingException">Файла немає або він неповний.</exception>
-    public static FlaringRegistrySeed Load(string path)
+    public static FlaringRegistrySeed Load(string path, FlaringSeedDefaults? defaults = null)
     {
         if (!File.Exists(path))
         {
@@ -81,11 +90,23 @@ public sealed record FlaringRegistrySeed(
         FlaringRegistrySeed? seed;
         try
         {
-            seed = JsonSerializer.Deserialize<FlaringRegistrySeed>(File.ReadAllText(path), Json);
+            var node = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
+            seed = node is JsonObject root ? FromLegacy(root).Deserialize<FlaringRegistrySeed>(Json) : node.Deserialize<FlaringRegistrySeed>(Json);
         }
         catch (JsonException ex)
         {
             throw new FlaringRegistrySeedMissingException(path, "not valid JSON: " + ex.Message, ex);
+        }
+
+        if (seed is not null && defaults is not null)
+        {
+            seed = seed with
+            {
+                PinValidFrom = seed.PinValidFrom ?? defaults.PinValidFrom,
+                SorMarker = string.IsNullOrWhiteSpace(seed.SorMarker) ? defaults.SorMarker : seed.SorMarker,
+                EorMarker = string.IsNullOrWhiteSpace(seed.EorMarker) ? defaults.EorMarker : seed.EorMarker,
+                SorOnlyColumns = seed.SorOnlyColumns ?? defaults.SorOnlyColumns,
+            };
         }
 
         var problem = seed switch
@@ -107,11 +128,103 @@ public sealed record FlaringRegistrySeed(
         };
         return problem is null ? seed! : throw new FlaringRegistrySeedMissingException(path, problem);
     }
+
+    /// <summary>
+    /// Попередній формат: без <c>splitVersions</c>, коефіцієнти слота полями <c>coef&lt;рік&gt;</c> → версії за роками
+    /// (суфікс — рік, вікно — від 1 січня року до 1 січня наступного наявного року, останнє — без кінця) і <c>coefs</c>.
+    /// </summary>
+    private static JsonObject FromLegacy(JsonObject root)
+    {
+        if (root["splitVersions"] is not null || root["slots"] is not JsonArray slots)
+        {
+            return root;
+        }
+
+        var years = slots.OfType<JsonObject>()
+            .SelectMany(s => s.Select(p => LegacyCoef.Match(p.Key)).Where(m => m.Success))
+            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+            .Distinct()
+            .Order()
+            .ToList();
+        if (years.Count == 0)
+        {
+            return root;
+        }
+
+        root["splitVersions"] = new JsonArray([.. years.Select((y, i) => (JsonNode)new JsonObject
+        {
+            ["suffix"] = y.ToString(CultureInfo.InvariantCulture),
+            ["from"] = new DateOnly(y, 1, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["to"] = i + 1 < years.Count ? new DateOnly(years[i + 1], 1, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null,
+        })]);
+        foreach (var slot in slots.OfType<JsonObject>().Where(s => s["coefs"] is null))
+        {
+            var byYear = slot.Select(p => (Match: LegacyCoef.Match(p.Key), p.Value))
+                .Where(x => x.Match.Success)
+                .ToDictionary(x => int.Parse(x.Match.Groups[1].Value, CultureInfo.InvariantCulture), x => x.Value?.DeepClone());
+            if (years.All(byYear.ContainsKey))
+            {
+                slot["coefs"] = new JsonArray([.. years.Select(y => byYear[y])]);
+            }
+        }
+
+        return root;
+    }
+}
+
+/// <summary>
+/// ✎ no-hardcode-sources AC-4 (огляд L): те, чого у файлі рядків факелів немає — з налаштувань майданчика
+/// (<c>Flert:Sync:Flaring:*</c>); значення у файлі мають перевагу.
+/// </summary>
+/// <param name="PinValidFrom">Початок дії закріплень.</param>
+/// <param name="SorMarker">Фрагмент назви кейсу SOR.</param>
+/// <param name="EorMarker">Фрагмент назви кейсу EOR.</param>
+/// <param name="SorOnlyColumns">Стовпці закріплення лише з кейсом SOR.</param>
+public sealed record FlaringSeedDefaults(DateOnly? PinValidFrom, string? SorMarker, string? EorMarker, IReadOnlyList<string>? SorOnlyColumns)
+{
+    /// <summary>Ключ: початок дії закріплень (<c>yyyy-MM-dd</c>).</summary>
+    public const string PinValidFromKey = "Flert:Sync:Flaring:PinValidFrom";
+
+    /// <summary>Ключ: фрагмент назви кейсу SOR.</summary>
+    public const string SorMarkerKey = "Flert:Sync:Flaring:SorMarker";
+
+    /// <summary>Ключ: фрагмент назви кейсу EOR.</summary>
+    public const string EorMarkerKey = "Flert:Sync:Flaring:EorMarker";
+
+    /// <summary>Ключ: стовпці лише з кейсом SOR, через кому.</summary>
+    public const string SorOnlyColumnsKey = "Flert:Sync:Flaring:SorOnlyColumns";
+
+    /// <summary>З налаштувань; порожнє — немає значення.</summary>
+    /// <param name="read">Читач значення за ключем.</param>
+    /// <exception cref="ArgumentException">Дата не у форматі <c>yyyy-MM-dd</c>.</exception>
+    public static FlaringSeedDefaults From(Func<string, string?> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var pin = read(PinValidFromKey)?.Trim();
+        DateOnly? from = null;
+        if (!string.IsNullOrEmpty(pin))
+        {
+            from = DateOnly.TryParseExact(pin, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+                ? d
+                : throw new ArgumentException($"{PinValidFromKey}: '{pin}' is not a yyyy-MM-dd date.", nameof(read));
+        }
+
+        var columns = (read(SorOnlyColumnsKey) ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new FlaringSeedDefaults(
+            from,
+            NullIfBlank(read(SorMarkerKey)),
+            NullIfBlank(read(EorMarkerKey)),
+            columns.Length > 0 ? columns : null);
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 /// <summary>Де лежить <see cref="FlaringRegistrySeed"/>: явний каталог, інакше змінна середовища, інакше типовий шлях.</summary>
 /// <param name="directory">Каталог; <c>null</c> — <see cref="ResolveDirectory"/>.</param>
-public sealed class FlaringRegistrySeedSource(string? directory = null)
+/// <param name="defaults">Те, чого у файлі немає (налаштування майданчика); <c>null</c> — нічого.</param>
+public sealed class FlaringRegistrySeedSource(string? directory = null, FlaringSeedDefaults? defaults = null)
 {
     /// <summary>Змінна середовища з каталогом локальних даних поза git.</summary>
     public const string DirectoryVariable = "ECR_FLERT_LEGACY_DIR";
@@ -134,7 +247,7 @@ public sealed class FlaringRegistrySeedSource(string? directory = null)
 
     /// <summary>Читає файл.</summary>
     /// <exception cref="FlaringRegistrySeedMissingException">Файла немає або він неповний.</exception>
-    public FlaringRegistrySeed Load() => FlaringRegistrySeed.Load(Path);
+    public FlaringRegistrySeed Load() => FlaringRegistrySeed.Load(Path, defaults);
 }
 
 /// <summary>Локального файла рядків довідників факелів немає або він неповний — провізія відмовляє, нічого не створивши.</summary>

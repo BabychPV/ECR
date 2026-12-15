@@ -14,10 +14,6 @@ namespace Ecr.Infrastructure.Jobs;
 /// Текст запиту знімка з <see cref="CompositionQueryKey"/>; канал секретів його перекриває; <c>null</c> — лише канал секретів,
 /// а без нього — «не налаштовано» (адаптер відмовляє до звернення до джерела).
 /// </param>
-/// <param name="ProvisionFlaringRegistries">
-/// Чи заводити разом зі складом довідники факелів (<see cref="ProvisionFlaringRegistriesKey"/>; no-hardcode-sources AC-4).
-/// Типово — ні: довідники факелів потрібні лише майданчику з методологіями факелів кислого газу.
-/// </param>
 /// <remarks>
 /// ⚠ Ключі — ЛІТЕРАЛАМИ (сторож <c>ConfigurationKeysTests</c> шукає повний рядок ключа).
 /// <para>
@@ -35,15 +31,8 @@ public sealed record FlertCompositionSyncOptions(
     bool Enabled,
     string? DataSourceCode,
     int MaxDeactivatePercent = FlertCompositionSyncOptions.DefaultMaxDeactivatePercent,
-    string? CompositionQuery = null,
-    bool ProvisionFlaringRegistries = false)
+    string? CompositionQuery = null)
 {
-    /// <summary>
-    /// Ключ: заводити довідники факелів (ролі <c>flare.*</c>) разом з імпортом складу. Типово <c>false</c>: продукт не вважає,
-    /// що в кожного майданчика є факели кислого газу; майданчик, якому вони потрібні, вмикає ключ.
-    /// </summary>
-    public const string ProvisionFlaringRegistriesKey = "Flert:Sync:ProvisionFlaringRegistries";
-
     /// <summary>
     /// Ключ: текст запиту знімка складу газу. Не секрет (у ньому немає ні адреси, ні облікових даних) — тому в appsettings,
     /// а не в змінній служби; власний ключ джерела в каналі секретів, якщо заданий, має перевагу.
@@ -104,7 +93,6 @@ public sealed record FlertCompositionSyncOptions(
                 : DefaultMaxDeactivatePercent,
             CompositionQuery: configuration[CompositionQueryKey] is { Length: > 0 } query && !string.IsNullOrWhiteSpace(query)
                 ? query.Trim()
-                : null,
-            ProvisionFlaringRegistries: bool.TryParse(configuration[ProvisionFlaringRegistriesKey], out var flaring) && flaring);
+                : null);
     }
 }

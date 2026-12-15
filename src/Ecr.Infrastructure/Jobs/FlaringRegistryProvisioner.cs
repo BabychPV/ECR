@@ -225,8 +225,8 @@ public sealed class FlaringRegistryProvisioner(
                 var names = stream is { } s && caseNames.TryGetValue(s, out var list) ? list : [];
                 writes.Add(new RegistryEntryWrite(PinCode(column, train), Values(
                     ("COLUMN", column), ("TRAIN", train), ("STREAM", stream),
-                    ("CASE_SOR", OnlyCase(names, seed.SorMarker, "SOR", label, warnings)),
-                    ("CASE_EOR", sorOnly.Contains(column) ? null : OnlyCase(names, seed.EorMarker, "EOR", label, warnings))))
+                    ("CASE_SOR", OnlyCase(names, seed.SorMarker!, "SOR", label, warnings)),
+                    ("CASE_EOR", sorOnly.Contains(column) ? null : OnlyCase(names, seed.EorMarker!, "EOR", label, warnings))))
                 {
                     DisplayName = $"{column} · {train} → stream {streamId}",
                     Validity = new ValidityWindow(seed.PinValidFrom, null),
