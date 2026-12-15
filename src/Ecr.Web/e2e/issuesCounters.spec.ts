@@ -276,8 +276,15 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
         if (await chip.isVisible()) {
           await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
-          await chip.hover();
-          await expect(page.getByRole('tooltip').filter({ hasText: /This sheet: [1-9]\d* error\(s\)/ }), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+          // fx-e2e-issues-counters-tooltip-flake (e2e 49591558400): одне наведення під час перекладки шапки (інспектор щойно
+          // закрито, меню згорнуто) не завжди відкривало підказку. Чекаємо СТАН (role=tooltip), повторюючи наведення з
+          // відведенням миші, а не таймінг одного hover.
+          const chipTip = page.getByRole('tooltip').filter({ hasText: /This sheet: [1-9]\d* error\(s\)/ });
+          await expect(async () => {
+            await page.mouse.move(0, 0);
+            await chip.hover();
+            await expect(chipTip).toBeVisible({ timeout: 2_000 });
+          }, 'підказка «!» називає обидві області').toPass({ timeout: 20_000 });
           await shot(page, info, `${String(width)}-chip`);
           chipClicked = true;
           await chip.click();
