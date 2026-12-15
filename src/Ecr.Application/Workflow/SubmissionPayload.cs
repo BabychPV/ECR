@@ -80,15 +80,34 @@ public static class SubmissionPayload
     {
         ArgumentNullException.ThrowIfNull(payloadJson);
 
-        switch (FirstSignificant(payloadJson))
+        var cells = FirstSignificant(payloadJson) switch
         {
-            case '[':
-                return JsonSerializer.Deserialize<List<SubmissionPayloadCell>>(payloadJson) ?? [];
-            case '{':
-                return JsonSerializer.Deserialize<SubmissionPayloadCellsOnly>(payloadJson)?.Cells ?? [];
-            default:
-                return ReadViaDocument(payloadJson);
+            '[' => JsonSerializer.Deserialize<List<SubmissionPayloadCell>>(payloadJson) ?? [],
+            '{' => JsonSerializer.Deserialize<SubmissionPayloadCellsOnly>(payloadJson)?.Cells ?? [],
+            _ => ReadViaDocument(payloadJson),
+        };
+
+        return Canonical(cells);
+    }
+
+    /// <summary>
+    /// ✎ fx-issues-counters-1215: текст із самих пробілів у ЗБЕРЕЖЕНОМУ зрізі (записаний до нормалізації як
+    /// <c>("", null)</c>) читається порожнечею <c>(null, null)</c> — як пише <see cref="Write"/> тепер. Без цього
+    /// старий зріз і живі дані розходились би лише формою порожнечі: затвердження бачило б «аркуш змінено»
+    /// (<c>ApprovalSnapshotRefresh.SheetChanged</c>), а порівняння версій — фантомну зміну. Список змінюється на місці.
+    /// </summary>
+    private static List<SubmissionPayloadCell> Canonical(List<SubmissionPayloadCell> cells)
+    {
+        for (var i = 0; i < cells.Count; i++)
+        {
+            var cell = cells[i];
+            if (cell.Type is null && cell.Value is { } value && string.IsNullOrWhiteSpace(value))
+            {
+                cells[i] = cell with { Value = null };
+            }
         }
+
+        return cells;
     }
 
     /// <summary>Перший символ після пробільних символів JSON; <c>'\0'</c> — немає.</summary>
@@ -143,8 +162,22 @@ public static class SubmissionPayload
             return EmptyHeader;
         }
 
-        return JsonSerializer.Deserialize<Dictionary<string, SubmissionPayloadHeaderValue>>(headerElement.GetRawText())
-               ?? EmptyHeader;
+        var header = JsonSerializer.Deserialize<Dictionary<string, SubmissionPayloadHeaderValue>>(headerElement.GetRawText());
+        if (header is null)
+        {
+            return EmptyHeader;
+        }
+
+        // ✎ fx-issues-counters-1215: те саме правило порожнечі, що й для клітинок (`Canonical`).
+        foreach (var (code, value) in header.ToList())
+        {
+            if (value.Type is null && value.Value is { } text && string.IsNullOrWhiteSpace(text))
+            {
+                header[code] = value with { Value = null };
+            }
+        }
+
+        return header;
     }
 
     private static SubmissionPayloadCell Encode(long row, int column, CellValueData v)
@@ -175,7 +208,9 @@ public static class SubmissionPayload
         {
             return (n.ToString(CultureInfo.InvariantCulture), null);
         }
-        if (valueString is { } s)
+        // ✎ fx-issues-counters-1215: текст із самих пробілів — «порожньо» (те саме правило, що `CellValueData.IsEmptyOrBlank`):
+        // інакше зріз, записаний до нормалізації комірок, відрізнявся б від живих даних лише формою порожнечі.
+        if (valueString is { } s && !string.IsNullOrWhiteSpace(s))
         {
             return (s, null);
         }
