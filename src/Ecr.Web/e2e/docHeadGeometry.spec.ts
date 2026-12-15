@@ -948,7 +948,17 @@ test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no hea
         // інспектором, підказки подання не лягають на ряд фактів.
         for (const [width, textSize] of [[1366, 'normal'], [1600, 'normal'], [1366, 'xlarge']] as const) {
           await page.setViewportSize({ width, height: 900 });
-          await openMonthly(page, c.documentId, arranged.year * 100 + c.month);
+          const key = arranged.year * 100 + c.month;
+          if (c.documentId === arranged.documentId) {
+            // Річний документ відкривається на місяці, що потребує уваги; потрібний місяць — вкладкою смуги (як у тестах вище).
+            await openDocument(page, arranged);
+            await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(key)}"]`).click();
+            await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
+            await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', String(key), { timeout: 30_000 });
+            await page.waitForTimeout(1_500);
+          } else {
+            await openMonthly(page, c.documentId, key);
+          }
           const expand = page.getByRole('button', { name: /^Expand menu/ });
           if (await expand.isVisible()) await expand.click();
           const aside = page.locator('aside.ecr-insp');
