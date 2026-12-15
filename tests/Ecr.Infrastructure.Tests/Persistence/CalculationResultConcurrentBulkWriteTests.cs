@@ -53,6 +53,12 @@ public sealed class CalculationResultConcurrentBulkWriteTests(SqlServerFixture s
     [Fact]
     public async Task Одночасні_масові_записи_одного_періоду_без_дедлоків_і_таймаутів()
     {
+        // ⛔ Власна партиція ДО запису: без меж 209912/210001 ~360 тис. рядків calc.* лягали в крайню праву партицію
+        // pf_ByPeriodKey, і кожен пізніший SPLIT тестової межі нижче за 209912 (PartitionBounds.EnsureAsync для далеких
+        // років архівації, напр. ArchiveFingerprintTests 2089/2090) переносив їх цілком з усіма 10 індексами — ≈330 МБ
+        // журналу на SPLIT (замір 15.12: журнал 161 → 801 МБ, стеля колекції 192 МБ). У власній партиції [209912, 210001)
+        // нижчі SPLIT-и розбивають порожню партицію (операція метаданих), вищих меж тести не додають.
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, 209912, 209912);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey: 209912);
         var (versionId, unitId) = await ArrangeMethodologyAsync(builder);
