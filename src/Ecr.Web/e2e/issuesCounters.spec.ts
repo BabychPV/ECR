@@ -185,7 +185,16 @@ async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
 
 /** Перевірка кнопкою «Validate»; повертає число помилок документа з тосту. */
 async function validate(page: Page): Promise<number> {
-  await page.getByRole('button', { name: /Validate|Перевір/i }).first().click();
+  // Поданий місяць (дії рішення на виду) — «Validate» у меню «More»; чернетка — кнопка на панелі.
+  const button = page.getByRole('button', { name: /^(Validate|Перевір)/i }).first();
+  const more = page.getByRole('button', { name: /^More/ }).first();
+  await expect(button.or(more).first()).toBeVisible({ timeout: 60_000 });
+  if (await button.isVisible()) {
+    await button.click();
+  } else {
+    await more.click();
+    await page.getByRole('menuitem', { name: /^(Validate|Перевір)/i }).click();
+  }
   const toast = page.locator('[data-validation-toast]').first();
   await expect(toast, 'тост перевірки').toBeVisible({ timeout: 60_000 });
   const text = (await toast.textContent()) ?? '';
