@@ -227,6 +227,7 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
       const page = await context.newPage();
       const aside = page.locator('aside[data-inspector="issues"]');
       const list = aside.locator('[data-inspector-issues-list]');
+      let chipClicked = false;
 
       for (const [width, height] of [[1366, 768], [1600, 900]] as const) {
         await page.setViewportSize({ width, height });
@@ -263,20 +264,34 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         const otherErrors = await validate(page);
         expect(otherErrors).toBe(documentErrors);
         await expect(page.locator('[data-validation-toast]').first()).toContainText(/«Water sheet»: [1-9]\d* error\(s\)/);
+        // «!» стоїть у рядку заповненості шапки; той рядок ховається, коли статусу тісно (< 900 px, ux-typing-1366): закрити
+        // інспектор і згорнути меню — як людина на своєму екрані.
+        await aside.getByRole('button', { name: 'Close inspector' }).click();
+        const collapse = page.getByRole('button', { name: /^Collapse menu/ });
+        if (await collapse.isVisible()) await collapse.click();
         const chip = page.getByTestId('sheet-fill-error-dot');
-        await expect(chip).toBeVisible({ timeout: 30_000 });
+        await expect(chip).toHaveCount(1, { timeout: 30_000 });
         await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
-        await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
-        await chip.hover();
-        await expect(page.getByText(/This sheet: [1-9]\d* error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
-        await shot(page, info, `${String(width)}-chip`);
-        await chip.click();
+        if (await chip.isVisible()) {
+          await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
+          await chip.hover();
+          await expect(page.getByText(/This sheet: [1-9]\d* error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+          await shot(page, info, `${String(width)}-chip`);
+          chipClicked = true;
+          await chip.click();
+        } else {
+          // Рядок заповненості прихований шириною (рішення ux-typing-1366) — на цій ширині «!» не показується взагалі.
+          info.annotations.push({ type: 'note', description: `${String(width)} px: рядок заповненості прихований шириною` });
+          await shot(page, info, `${String(width)}-chip-hidden`);
+          await page.locator('[data-inspector-issues]').click();
+        }
         await expect(aside).toBeVisible({ timeout: 15_000 });
         await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
         await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
         await expect(list.locator('[data-issues-sheet-locked]')).toHaveCount(0);
         await shot(page, info, `${String(width)}-other-sheet`);
       }
+      expect(chipClicked, '«!» шапки видно й натиснуто хоча б на одній ширині').toBe(true);
     } finally {
       await context.close();
     }
