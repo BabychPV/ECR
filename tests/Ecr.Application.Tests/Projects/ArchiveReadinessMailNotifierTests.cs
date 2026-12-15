@@ -1,0 +1,253 @@
+using Ecr.Application.Ports;
+using Ecr.Application.Projects.Archive;
+using Ecr.Application.Projects.Rollover;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Projects;
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P2): листи «рік не готовий» / «заархівовано» — перелік аркушів із посиланнями, мова
+/// адресата, адресати (власник → ролі з керуванням, без переліку переходу року), приборкання повторів (відбиток причин +
+/// 7 днів).
+/// </summary>
+/// <remarks>
+/// Мутації (локально, 15.12): без раннього виходу «ті самі причини» / відбиток не звіряється / 70 днів замість 7 — червоний
+/// «Ті_самі_причини…»; адресати через повний <c>ResolveAsync</c> (перелік переходу року) — червоний «Без_активного_власника…»;
+/// «не готовий» без <c>SaveChanges</c> у транзакції чи «заархівовано» після <c>SaveChanges</c> — червоний
+/// <c>ArchiveReadinessTests.Листи_автопозначки_в_транзакції…</c> і (перше) два тести <c>ArchiveReadinessMailTests</c>.
+/// </remarks>
+public sealed class ArchiveReadinessMailNotifierTests
+{
+    private const int ProjectId = 70;
+    private const int Owner = 5;
+
+    private static readonly DateTime Now = new(2027, 3, 1, 4, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime WindowEnd = new(2027, 2, 15, 0, 0, 0, DateTimeKind.Utc);
+
+    private readonly IProjectRolloverRecipientStore _projects = Substitute.For<IProjectRolloverRecipientStore>();
+    private readonly ISheetWorkflowMailStore _mailboxes = Substitute.For<ISheetWorkflowMailStore>();
+    private readonly INotificationOutbox _outbox = Substitute.For<INotificationOutbox>();
+    private readonly FakeNotices _notices = new();
+    private readonly IClock _clock = Substitute.For<IClock>();
+    private readonly List<(string Code, string Subject, string Body, string? To)> _queued = [];
+
+    private readonly FakeUiStringCatalog _catalog = new FakeUiStringCatalog()
+        .Add("en", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Project {code} not ready")
+        .Add("en", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Reasons: {reasons}. Sheets ({count}):{sheets}Open {link}")
+        .Add("en", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} / {sheet} ({period}): {status} - {link}")
+        .Add("en", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "not submitted")
+        .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
+        .Add("en", ArchiveReadinessMailNotifier.MoreSheetsKey, "... and {count} more")
+        .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.NotSubmitted), "not submitted sheets")
+        .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved), "unapproved sheets")
+        .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
+        .Add("en", ArchiveReadinessMailNotifier.ArchivedBodyKey, "Archived {code}: {link}")
+        .Add("ru", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Проект {code} не готов")
+        .Add("ru", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Причины: {reasons}.{sheets}")
+        .Add("ru", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} {sheet} {period}: {status}")
+        .Add("ru", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "не подан")
+        .Add("ru", ArchiveReadinessMailNotifier.StatusSubmittedKey, "подан, не согласован")
+        .Add("ru", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.NotSubmitted), "неподанные листы")
+        .Add("ru", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved), "несогласованные листы");
+
+    public ArchiveReadinessMailNotifierTests()
+    {
+        _clock.UtcNow.Returns(Now);
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns((int?)Owner);
+        _projects.UsersAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(0)
+                .Select(id => new ProjectRolloverUserCard(id, $"u{id}", $"User {id}", $"u{id}@example.test", true)).ToList());
+        _projects.ProjectLink(ProjectId).Returns("/projects/70/lifecycle");
+        _mailboxes.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(0)
+                .Select(id => new SheetMailbox(id, $"u{id}@example.test", id == Owner ? "en" : "ru")).ToList());
+        _mailboxes.SheetLink(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<string>())
+            .Returns(call => $"/documents/{call.ArgAt<long>(0)}?periodKey={call.ArgAt<PeriodKey>(1).Value}");
+        _outbox.EnqueueAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                _queued.Add((call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<string>(2), call.ArgAt<string?>(3)));
+                return Task.CompletedTask;
+            });
+    }
+
+    private ArchiveReadinessMailNotifier Notifier()
+        => new(new ProjectRolloverRecipientResolver(_projects), _projects, _mailboxes, _catalog, _outbox, _notices, _clock);
+
+    private static SheetPeriodStatus Sheet(int status, long documentId = 1, long sheetId = 100, int periodKey = 202601, short copy = 1)
+        => new(
+            documentId, $"DOC-{documentId}", sheetId, "F1", new LocalizedText(new Dictionary<string, string> { ["en"] = "F1" }),
+            copy, periodKey, status, NoWorkflow: false, Waived: false);
+
+    private static ArchiveReadiness Readiness(IReadOnlyList<SheetPeriodStatus> sheets, int recalcs = 0)
+        => ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(Now, WindowEnd, [], new ArchiveReadinessData(sheets, [], recalcs, 0)));
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Лист_не_готовий_перелічує_аркуші_зі_станом_і_посиланням_власнику_його_мовою()
+    {
+        var readiness = Readiness([Sheet(0, 1, 100, 202601), Sheet(1, 2, 200, 202602, copy: 2)]);
+
+        await Notifier().NotReadyAsync(ProjectId, "P-2026", readiness, CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal((ArchiveReadinessMailNotifier.NotReadyEventCode, "Project P-2026 not ready", "u5@example.test"), (mail.Code, mail.Subject, mail.To));
+        Assert.Equal(
+            "Reasons: not submitted sheets; unapproved sheets. Sheets (2):\n"
+            + "- DOC-2 / F1 #2 (202602): submitted, not approved - /documents/2?periodKey=202602\n"
+            + "- DOC-1 / F1 (202601): not submitted - /documents/1?periodKey=202601\n"
+            + "Open /projects/70/lifecycle",
+            mail.Body);
+
+        // ⛔ Відбиток причин записано разом із листом.
+        var notice = Assert.Single(_notices.Rows);
+        Assert.Equal((ProjectId, ArchiveNoticeKind.NotReady), notice.Key);
+        Assert.Equal(ArchiveReadinessMailNotifier.BlockersHash(readiness), notice.Value.BlockersHash);
+        Assert.Equal(Now, notice.Value.SentAt);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Понад_20_аркушів_хвіст_числом()
+    {
+        var sheets = Enumerable.Range(1, 23).Select(i => Sheet(0, i, 100 + i)).ToList();
+
+        await Notifier().NotReadyAsync(ProjectId, "P", Readiness(sheets), CancellationToken.None);
+
+        var body = Assert.Single(_queued).Body;
+        Assert.Equal(ProjectArchiving.MaxListedSheets, body.Split('\n').Count(l => l.StartsWith("- DOC-", StringComparison.Ordinal)));
+        Assert.Contains("Sheets (23):", body, StringComparison.Ordinal);
+        Assert.Contains("\n... and 3 more\n", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Ті_самі_причини_без_повтору_до_7_днів_зміна_причин_і_7_днів_дають_лист()
+    {
+        var notifier = Notifier();
+        var readiness = Readiness([Sheet(0)], recalcs: 2);
+        await notifier.NotReadyAsync(ProjectId, "P", readiness, CancellationToken.None);
+        Assert.Single(_queued);
+
+        // Наступні прогони: те саме (лічильник перерахунків інший — лише факт входить у відбиток).
+        _clock.UtcNow.Returns(Now.AddDays(6).AddHours(23));
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(0)], recalcs: 5), CancellationToken.None);
+        Assert.Single(_queued);
+
+        // Аркуш подано: причини змінились — лист одразу.
+        _clock.UtcNow.Returns(Now.AddDays(1));
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(1)], recalcs: 5), CancellationToken.None);
+        Assert.Equal(2, _queued.Count);
+        Assert.Contains("submitted, not approved", _queued[1].Body, StringComparison.Ordinal);
+
+        // Ті самі причини: 7 днів від ОСТАННЬОГО листа — ще ні, а за мить після — так.
+        _clock.UtcNow.Returns(Now.AddDays(8).AddMinutes(-1));
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(1)], recalcs: 1), CancellationToken.None);
+        Assert.Equal(2, _queued.Count);
+        _clock.UtcNow.Returns(Now.AddDays(8));
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(1)], recalcs: 1), CancellationToken.None);
+        Assert.Equal(3, _queued.Count);
+        Assert.Equal(Now.AddDays(8), _notices.Rows[(ProjectId, ArchiveNoticeKind.NotReady)].SentAt);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public void Відбиток_не_залежить_від_порядку_і_бачить_кожен_аркуш()
+    {
+        var a = Readiness([Sheet(0, 1, 100), Sheet(0, 2, 200)]);
+        var b = Readiness([Sheet(0, 2, 200), Sheet(0, 1, 100)]);
+        Assert.Equal(ArchiveReadinessMailNotifier.BlockersHash(a), ArchiveReadinessMailNotifier.BlockersHash(b));
+        Assert.Equal(32, ArchiveReadinessMailNotifier.BlockersHash(a).Length);
+        Assert.NotEqual(ArchiveReadinessMailNotifier.BlockersHash(a), ArchiveReadinessMailNotifier.BlockersHash(Readiness([Sheet(0, 1, 100)])));
+        Assert.NotEqual(
+            ArchiveReadinessMailNotifier.BlockersHash(a),
+            ArchiveReadinessMailNotifier.BlockersHash(Readiness([Sheet(0, 1, 100), Sheet(0, 2, 200, 202602)])));
+        Assert.NotEqual(
+            ArchiveReadinessMailNotifier.BlockersHash(Readiness([Sheet(0)])),
+            ArchiveReadinessMailNotifier.BlockersHash(Readiness([Sheet(0)], recalcs: 1)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_активного_власника_ролі_з_керуванням_кожному_своєю_мовою_перелік_переходу_року_не_читається()
+    {
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        _projects.RolesWithPermissionAsync(ProjectRolloverRecipientResolver.ManagePermission, Arg.Any<CancellationToken>())
+            .Returns([40]);
+        _projects.RoleHoldersAsync(Arg.Is<IReadOnlyCollection<int>>(r => r.Single() == 40), ProjectId, Arg.Any<CancellationToken>())
+            .Returns([Owner, 8]);
+
+        await Notifier().NotReadyAsync(ProjectId, "P", Readiness([Sheet(0)]), CancellationToken.None);
+
+        Assert.Equal(2, _queued.Count);
+        Assert.Contains(_queued, m => m is { To: "u5@example.test", Subject: "Project P not ready" });
+        Assert.Contains(_queued, m => m.To == "u8@example.test" && m.Subject == "Проект P не готов" && m.Body.Contains("не подан", StringComparison.Ordinal));
+        await _projects.DidNotReceiveWithAnyArgs().ListAsync(default, default);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Немає_адресата_з_поштою_відбиток_не_пишеться()
+    {
+        _mailboxes.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        await Notifier().NotReadyAsync(ProjectId, "P", Readiness([Sheet(0)]), CancellationToken.None);
+
+        Assert.Empty(_queued);
+        Assert.Empty(_notices.Rows);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Заархівовано_лист_і_відбиток_забуто()
+    {
+        await Notifier().NotReadyAsync(ProjectId, "P", Readiness([Sheet(0)]), CancellationToken.None);
+        Assert.Single(_notices.Rows);
+
+        await Notifier().ArchivedAsync(ProjectId, "P", CancellationToken.None);
+
+        Assert.Equal(
+            (ArchiveReadinessMailNotifier.ArchivedEventCode, "Project P archived", "Archived P: /projects/70/lifecycle"),
+            (_queued[1].Code, _queued[1].Subject, _queued[1].Body));
+        Assert.Empty(_notices.Rows);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public void Коди_подій_і_ключі_причин()
+    {
+        Assert.Equal(["project.archive.notReady", "project.archive.archived"], ArchiveReadinessMailNotifier.EventCodes);
+        Assert.Equal(
+            "notifications.projectArchiveNotReady.reason.submittedNotApproved",
+            ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved));
+    }
+
+    /// <summary>Сховище відбитків у пам'яті.</summary>
+    private sealed class FakeNotices : IArchiveNoticeStore
+    {
+        public Dictionary<(int, ArchiveNoticeKind), ArchiveNotice> Rows { get; } = [];
+
+        public Task<ArchiveNotice?> FindAsync(int projectId, ArchiveNoticeKind kind, CancellationToken ct)
+            => Task.FromResult(Rows.GetValueOrDefault((projectId, kind)));
+
+        public Task SaveAsync(int projectId, ArchiveNoticeKind kind, ArchiveNotice notice, CancellationToken ct)
+        {
+            Rows[(projectId, kind)] = notice;
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(int projectId, CancellationToken ct)
+        {
+            foreach (var key in Rows.Keys.Where(k => k.Item1 == projectId).ToList())
+            {
+                Rows.Remove(key);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+}
