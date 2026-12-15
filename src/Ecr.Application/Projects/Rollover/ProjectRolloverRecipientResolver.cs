@@ -75,6 +75,18 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
             }
         }
 
+        return await ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Лише запасна частина ланцюжка: активний власник проєкту, а без нього — носії ролей із правом
+    /// <see cref="ManagePermission"/> (прямі призначення, що діють у проєкті). Перелік отримувачів переходу року не
+    /// читається — ✎ етап 7, порція 2: листи архіву (<see cref="Archive.ArchiveReadinessMailNotifier"/>).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<ProjectRolloverRecipients> ResolveOwnerOrManagersAsync(int projectId, CancellationToken ct)
+    {
         if (await store.OwnerAsync(projectId, ct).ConfigureAwait(false) is { } owner
             && (await store.UsersAsync([owner], ct).ConfigureAwait(false)).Any(u => u.Id == owner && u.IsActive))
         {

@@ -1,0 +1,206 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Ecr.Application.Ports;
+using Ecr.Application.Projects.Rollover;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Projects.Archive;
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P2): листи про готовність року до архіву — реалізація
+/// <see cref="IArchiveReadinessNotifier"/>: «рік не готовий» (перелік аркушів «не подано / подано, не погоджено» з
+/// посиланнями) і «проєкт заархівовано автоматично».
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ Виклик — ЛИШЕ всередині транзакції позначки (<see cref="ProjectArchiving.ArchiveAsync"/>, порт
+/// <see cref="ProjectArchivingPorts.Notifier"/>): рядок черги (<see cref="INotificationOutbox"/>, без власного
+/// <c>SaveChanges</c>) і відбиток причин (<see cref="IArchiveNoticeStore"/>) комітяться разом із позначкою (чи порожньою
+/// транзакцією «не готовий») — або не комітиться нічого.
+/// </para>
+/// <para>
+/// Приборкання повторів (рішення власника П8): лист «не готовий» іде, лише коли змінився перелік причин
+/// (<see cref="BlockersHash"/>) або від останнього листа минуло <see cref="RepeatAfter"/>. Завдання ходить щогодини —
+/// без цього адресат отримував би лист щогодини.
+/// </para>
+/// <para>
+/// Адресати — запасна частина ланцюжка переходу року (<see cref="ProjectRolloverRecipientResolver.ResolveOwnerOrManagersAsync"/>):
+/// власник, без нього — ролі з керуванням (прямі призначення). Перелік отримувачів переходу року сюди не входить —
+/// його підказка в інтерфейсі описує лише листи переходу року.
+/// </para>
+/// <para>⚠ Дані не рухаються: лист не читає й не пише <c>arc.*</c>.</para>
+/// </remarks>
+public sealed class ArchiveReadinessMailNotifier(
+    ProjectRolloverRecipientResolver resolver,
+    IProjectRolloverRecipientStore projects,
+    ISheetWorkflowMailStore mailboxes,
+    IUiStringCatalog catalog,
+    INotificationOutbox outbox,
+    IArchiveNoticeStore notices,
+    IClock clock) : IArchiveReadinessNotifier
+{
+    /// <summary>Код події черги «рік не готовий до архіву».</summary>
+    public const string NotReadyEventCode = "project.archive.notReady";
+
+    /// <summary>Код події черги «проєкт заархівовано автоматично».</summary>
+    public const string ArchivedEventCode = "project.archive.archived";
+
+    /// <summary>Усі коди подій архіву (для «відправити зараз»).</summary>
+    public static readonly IReadOnlyList<string> EventCodes = [NotReadyEventCode, ArchivedEventCode];
+
+    /// <summary>Ключі шаблону «не готовий».</summary>
+    public const string NotReadySubjectKey = "notifications.projectArchiveNotReady.subject";
+
+    /// <inheritdoc cref="NotReadySubjectKey"/>
+    public const string NotReadyBodyKey = "notifications.projectArchiveNotReady.body";
+
+    /// <summary>Рядок переліку аркушів: <c>{document} {sheet} {period} {status} {link}</c>.</summary>
+    public const string SheetLineKey = "notifications.projectArchiveNotReady.sheetLine";
+
+    /// <summary>Стан аркуша «не подано».</summary>
+    public const string StatusNotSubmittedKey = "notifications.projectArchiveNotReady.statusNotSubmitted";
+
+    /// <summary>Стан аркуша «подано, не погоджено».</summary>
+    public const string StatusSubmittedKey = "notifications.projectArchiveNotReady.statusSubmitted";
+
+    /// <summary>Хвіст переліку понад <see cref="ProjectArchiving.MaxListedSheets"/>: <c>{count}</c>.</summary>
+    public const string MoreSheetsKey = "notifications.projectArchiveNotReady.more";
+
+    /// <summary>Префікс ключа причини: <c>…reason.{ArchiveBlocker}</c> (ім'я переліку з малої).</summary>
+    public const string ReasonKeyPrefix = "notifications.projectArchiveNotReady.reason.";
+
+    /// <summary>Ключі шаблону «заархівовано».</summary>
+    public const string ArchivedSubjectKey = "notifications.projectArchived.subject";
+
+    /// <inheritdoc cref="ArchivedSubjectKey"/>
+    public const string ArchivedBodyKey = "notifications.projectArchived.body";
+
+    /// <summary>Повтор листа з тими самими причинами (П8: раз на 7 днів).</summary>
+    public static readonly TimeSpan RepeatAfter = TimeSpan.FromDays(7);
+
+    /// <summary>Ключ каталогу причини.</summary>
+    /// <param name="blocker">Причина.</param>
+    public static string ReasonKey(ArchiveBlocker blocker)
+    {
+        var name = blocker.ToString();
+        return ReasonKeyPrefix + char.ToLowerInvariant(name[0]) + name[1..];
+    }
+
+    /// <summary>
+    /// Відбиток переліку причин (SHA-256): види причин, незакриті місяці, місяці винятків документів і КОЖЕН аркуш×період
+    /// «не подано» / «подано, не погоджено». Лічильники перерахунків і синхронізацій входять лише фактом (вони
+    /// змінюються щохвилини — лист щогодини через них не потрібен). Порядок не важить.
+    /// </summary>
+    /// <param name="readiness">Оцінка готовності.</param>
+    public static byte[] BlockersHash(ArchiveReadiness readiness)
+    {
+        ArgumentNullException.ThrowIfNull(readiness);
+        static string Sheet(string tag, SheetPeriodStatus s)
+            => string.Create(CultureInfo.InvariantCulture, $"{tag}:{s.DocumentId}|{s.DocumentSheetId}|{s.PeriodKey}");
+
+        var lines = readiness.Blockers(ArchiveMode.Automatic).Select(b => "B:" + b)
+            .Concat(readiness.OpenPeriodKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"O:{k}")))
+            .Concat(readiness.DocumentReopenPeriodKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"R:{k}")))
+            .Concat(readiness.NotSubmitted.Select(s => Sheet("N", s)))
+            .Concat(readiness.SubmittedNotApproved.Select(s => Sheet("S", s)))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        return SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines)));
+    }
+
+    /// <inheritdoc />
+    public async Task NotReadyAsync(int projectId, string projectCode, ArchiveReadiness readiness, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(readiness);
+        var now = clock.UtcNow;
+        var hash = BlockersHash(readiness);
+        var last = await notices.FindAsync(projectId, ArchiveNoticeKind.NotReady, ct).ConfigureAwait(false);
+        if (last is not null && last.BlockersHash.AsSpan().SequenceEqual(hash) && now - last.SentAt < RepeatAfter)
+        {
+            return;
+        }
+
+        // ⚠ Подані-непогоджені — першими: їх закриває погоджувач однією дією.
+        var sheets = readiness.SubmittedNotApproved.Concat(readiness.NotSubmitted).ToList();
+        var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
+        var blockers = readiness.Blockers(ArchiveMode.Automatic);
+
+        var queued = await EnqueueAsync(
+            NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, projectId,
+            strings =>
+            {
+                string Text(string key) => strings.GetValueOrDefault(key, key);
+                var lines = listed.Select(s => Text(SheetLineKey)
+                    .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
+                    .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
+                    .Replace("{period}", s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                    .Replace(
+                        "{status}",
+                        Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusNotSubmittedKey),
+                        StringComparison.Ordinal)
+                    .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
+                var more = sheets.Count - listed.Count;
+
+                // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
+                var list = "\n" + string.Join('\n', lines);
+                if (more > 0)
+                {
+                    list += '\n' + Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal);
+                }
+
+                list += "\n";
+
+                return new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["code"] = projectCode,
+                    ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
+                    ["count"] = Count(sheets.Count),
+                    ["sheets"] = list,
+                    ["link"] = projects.ProjectLink(projectId),
+                };
+            },
+            ct).ConfigureAwait(false);
+
+        // ⚠ Адресата з поштою немає — відбиток не пишеться: щойно пошту вкажуть, лист піде наступним прогоном.
+        if (queued > 0)
+        {
+            await notices.SaveAsync(projectId, ArchiveNoticeKind.NotReady, new ArchiveNotice(hash, now), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ArchivedAsync(int projectId, string projectCode, CancellationToken ct)
+    {
+        _ = await EnqueueAsync(
+            ArchivedEventCode, ArchivedSubjectKey, ArchivedBodyKey, projectId,
+            _ => new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["code"] = projectCode,
+                ["link"] = projects.ProjectLink(projectId),
+            },
+            ct).ConfigureAwait(false);
+
+        // Повернення з архіву (P8) і нова неготовність — знову з першого листа.
+        await notices.ClearAsync(projectId, ct).ConfigureAwait(false);
+    }
+
+    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string SheetLabel(SheetPeriodStatus sheet)
+        => sheet.CopyOrdinal > 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{sheet.SheetCode} #{sheet.CopyOrdinal}")
+            : sheet.SheetCode;
+
+    private async Task<int> EnqueueAsync(
+        string eventCode, string subjectKey, string bodyKey, int projectId,
+        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args, CancellationToken ct)
+    {
+        var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+        var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
+        return await ProjectMailQueue
+            .EnqueueAsync(mailboxes, catalog, outbox, eventCode, subjectKey, bodyKey, mailUsers, args, ct)
+            .ConfigureAwait(false);
+    }
+}

@@ -8088,7 +8088,13 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - Зведення кампанії: адитивне `waivedSheets` у підсумках і рядках проєкту.
   - Створення/клонування/чернетка наступного року на рік, уже перенесений в архів, — 422 `err.ECR-PRJ-0422.yearArchived`.
   - Порт `IArchiveReadinessStore` (факти готовності, стани аркушів документа, позначки, кандидати автопозначки);
-    `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. `IArchiveReadinessNotifier` — точка розширення без реалізації.
+    `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. ✎ 15.12 (порція 2, P2): `IArchiveReadinessNotifier` —
+    `ArchiveReadinessMailNotifier`, листи `project.archive.notReady` (`notifications.projectArchiveNotReady.*`: причини,
+    до 20 аркушів «не подано / подано, не погоджено» з посиланнями) і `project.archive.archived` (`notifications.projectArchived.*`);
+    адресати — власник, без нього ролі з `Project.Manage` (перелік переходу року не читається); виклик — у транзакції
+    позначки. Повтор «не готовий» — лише при зміні відбитка причин або через 7 днів: порт `IArchiveNoticeStore`,
+    таблиця `sys_ecr.ArchiveNotice` (`ProjectId`, `Kind`, `BlockersHash binary(32)`, `SentAt`; PK `(ProjectId, Kind)`, FK на
+    `doc.Project` з каскадом; поза EF, `08-system-tables.sql`; нового `GRANT` немає). HTTP-контракт не змінюється.
   - ✎ Порція 2, P3 (вікно обслуговування, §10.3): порт `IMaintenanceWindow` (`ReadAsync`, кеш вузла 5 с, `Invalidate`) —
     стан `Maintenance.ArchiveTransfer` у `sys_ecr.SystemSetting` (JSON: `state` `Announced|Paused`, `year`, `startsAtUtc`,
     `expiresAtUtc`; прострочений чи нечитабельний = вікна немає); реалізація — `MaintenanceWindowStore`. На паузі

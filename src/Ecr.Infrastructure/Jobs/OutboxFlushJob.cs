@@ -26,6 +26,7 @@ public sealed class OutboxFlushJob(OutboxDispatcher dispatcher) : IOutboxFlushJo
         SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode,
         SheetWorkflowNotifier.ApprovedEventCode,
         .. ProjectRolloverNotifier.EventCodes,
+        .. Application.Projects.Archive.ArchiveReadinessMailNotifier.EventCodes, // ✎ етап 7, порція 2 (P2): листи архіву
     ];
 
     /// <inheritdoc />

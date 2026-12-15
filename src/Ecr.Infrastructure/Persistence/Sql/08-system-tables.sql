@@ -140,3 +140,24 @@ BEGIN
         ON sys_ecr.ProjectRolloverRecipient (ProjectId, UserId, RoleId);
 END
 GO
+
+-- ✎ project-window (етап 7, порція 2, P2): останній лист про архів на проєкт і вид — приборкання повторів листа «рік не
+-- готовий» (новий лист — лише коли змінився відбиток причин або минуло 7 днів). Поза моделлю EF (без міграції); читає й
+-- пише порт `IArchiveNoticeStore` (ArchiveNoticeStore) сирим SQL у транзакції позначки архіву, разом із рядком черги
+-- листа. Прав окремо не треба: звичайна таблиця, її покривають `db_datareader`/`db_datawriter` служби.
+--   Kind: 1 — «рік не готовий» (наступні види додають P7/P8). BlockersHash — SHA-256 переліку причин.
+-- ⚠ FK на проєкт із каскадом: видалення проєкту прибирає його рядки. `arc.*` таблиця не стосується.
+IF OBJECT_ID(N'sys_ecr.ArchiveNotice', N'U') IS NULL
+BEGIN
+    CREATE TABLE sys_ecr.ArchiveNotice
+    (
+        ProjectId    int           NOT NULL,
+        Kind         tinyint       NOT NULL,
+        BlockersHash binary(32)    NOT NULL,
+        SentAt       datetime2(3)  NOT NULL,
+        CONSTRAINT PK_ArchiveNotice PRIMARY KEY (ProjectId, Kind),
+        CONSTRAINT FK_ArchiveNotice_Project FOREIGN KEY (ProjectId)
+            REFERENCES doc.Project (Id) ON DELETE CASCADE
+    );
+END
+GO

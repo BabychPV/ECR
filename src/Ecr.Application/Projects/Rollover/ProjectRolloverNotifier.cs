@@ -63,9 +63,6 @@ public sealed class ProjectRolloverNotifier(
     /// <inheritdoc cref="UnownedSubjectKey"/>
     public const string UnownedBodyKey = "notifications.projectRolloverUnowned.body";
 
-    /// <summary>Довжина теми в черзі (<c>itg.NotificationOutbox.Subject</c>).</summary>
-    private const int SubjectMaxLength = 400;
-
     /// <summary>Лист «чернетку наступного року створено» (з приміткою про новішу версію шаблону, якщо є).</summary>
     /// <param name="predecessorId">Попередник (його отримувачі).</param>
     /// <param name="predecessorCode">Код попередника.</param>
@@ -140,42 +137,8 @@ public sealed class ProjectRolloverNotifier(
     {
         var recipients = await resolver.ResolveAsync(projectId, ct).ConfigureAwait(false);
         var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
-        if (mailUsers.Count == 0)
-        {
-            return 0;
-        }
-
-        // Дві облікові записи з однією адресою — один лист.
-        var boxes = (await mailboxes.MailboxesAsync(mailUsers, ct).ConfigureAwait(false))
-            .DistinctBy(m => m.Email, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        var queued = 0;
-        foreach (var group in boxes.GroupBy(m => m.Language, StringComparer.OrdinalIgnoreCase))
-        {
-            var strings = (await catalog.GetAsync(group.Key, ct).ConfigureAwait(false)).Strings;
-            var values = args(strings);
-
-            string Fill(string key)
-                => values.Aggregate(
-                    strings.GetValueOrDefault(key, key),
-                    (acc, arg) => acc.Replace("{" + arg.Key + "}", arg.Value, StringComparison.Ordinal));
-
-            var subject = Fill(subjectKey)
-                .Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ');
-            if (subject.Length > SubjectMaxLength)
-            {
-                subject = subject[..SubjectMaxLength];
-            }
-
-            var body = Fill(bodyKey);
-            foreach (var chunk in SheetWorkflowNotifier.Chunks(group.Select(m => m.Email)))
-            {
-                await outbox.EnqueueAsync(eventCode, subject, body, chunk, ct).ConfigureAwait(false);
-                queued++;
-            }
-        }
-
-        return queued;
+        return await ProjectMailQueue
+            .EnqueueAsync(mailboxes, catalog, outbox, eventCode, subjectKey, bodyKey, mailUsers, args, ct)
+            .ConfigureAwait(false);
     }
 }

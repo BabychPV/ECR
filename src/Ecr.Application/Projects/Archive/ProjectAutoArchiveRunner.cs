@@ -41,9 +41,11 @@ public sealed record ProjectAutoArchiveSummary(
 /// §10.3, не в цій порції).
 /// </para>
 /// <para>
-/// Не готовий після закриття вікна — <see cref="IArchiveReadinessNotifier.NotReadyAsync"/> (точка розширення: листи й
-/// «Мої завдання» додасть етап 6; доти реалізації немає). Виклик — на кожному прогоні; приборкання повторів — справа
-/// реалізації сповіщень.
+/// Не готовий після закриття вікна — <see cref="IArchiveReadinessNotifier.NotReadyAsync"/>, позначено —
+/// <see cref="IArchiveReadinessNotifier.ArchivedAsync"/> (✎ порція 2, P2: <see cref="ArchiveReadinessMailNotifier"/>).
+/// ⛔ Обидва — всередині транзакції позначки (<see cref="ProjectArchivingPorts.Notifier"/>), не після неї: інакше лист і
+/// позначка комітились би окремо (а лист «не готовий» узагалі губився б у <c>DiscardChanges</c>). Виклик — на кожному
+/// прогоні; приборкання повторів — справа реалізації сповіщень.
 /// </para>
 /// </remarks>
 public sealed class ProjectAutoArchiveRunner(
@@ -84,7 +86,7 @@ public sealed class ProjectAutoArchiveRunner(
         var notReady = new List<ProjectAutoArchiveItem>();
         var errors = new List<ProjectAutoArchiveError>();
         var now = clock.UtcNow;
-        var ports = new ProjectArchivingPorts(periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver);
+        var ports = new ProjectArchivingPorts(periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver, notifier);
 
         // ⚠ Межа «рік закінчився» — з запасом на добу (пояс майданчика); точне «вікно закрите» — резолвер нижче.
         var candidates = await readiness
@@ -114,19 +116,11 @@ public sealed class ProjectAutoArchiveRunner(
                 if (result.Archived)
                 {
                     archived.Add(new ProjectAutoArchiveItem(project.Id, project.Code, []));
-                    if (notifier is not null)
-                    {
-                        await notifier.ArchivedAsync(project.Id, project.Code, ct).ConfigureAwait(false);
-                    }
                 }
                 else
                 {
                     var blockers = result.Readiness?.Blockers(ArchiveMode.Automatic) ?? [ArchiveBlocker.OpenPeriods];
                     notReady.Add(new ProjectAutoArchiveItem(project.Id, project.Code, blockers));
-                    if (notifier is not null && result.Readiness is not null)
-                    {
-                        await notifier.NotReadyAsync(project.Id, project.Code, result.Readiness, ct).ConfigureAwait(false);
-                    }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
