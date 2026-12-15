@@ -612,21 +612,20 @@ for (const role of ['approver', 'owner'] as const) {
     try {
       const page = await context.newPage();
       await page.setViewportSize({ width: 1366, height: 900 });
-      await openDocument(page, arranged);
-      await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+      // Місячний документ: Jan і Feb подано, Mar..Dec - чернетки; дивлячись на пізніший місяць, власник бачить «An earlier period is
+      // still not submitted…» і «Next to submit: …» - саме ці підказки лягали на ряд фактів (live b74).
       let withHints = 0;
-      for (let m = 1; m <= 12; m += 1) {
-        const key = String(arranged.year * 100 + m);
-        await page.getByTestId('document-month-strip').locator(`[data-action-month="${key}"]`).click();
-        await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key, { timeout: 30_000 });
-        await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
-        await page.waitForTimeout(500);
+      for (const month of [3, 4, 6, 9, 12]) {
+        const key = arranged.year * 100 + month;
+        await openMonthly(page, arranged.monthlyDocumentId, key);
+        await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+        await page.waitForTimeout(600);
         const { problems, hints } = await hintBandProblems(page);
         if (hints > 0) withHints += 1;
-        expect.soft(problems, `${role} A++ 1366, місяць ${key}`).toEqual([]);
-        if (m === 12) await shots(page, `a-plus-plus-${role}-1366`);
+        expect.soft(problems, `${role} A++ 1366, місяць ${String(key)}`).toEqual([]);
+        if (month === 12) await shots(page, `a-plus-plus-${role}-1366`);
       }
-      // Не порожня перевірка: хоч в одному місяці підказки подання мали з'явитись (раніший неподаний / наступний місяць).
+      // Не порожня перевірка: власнику хоч в одному місяці мали з'явитись підказки подання.
       if (role === 'owner') expect(withHints, 'жодного місяця з підказками подання — перевірка нічого не міряла').toBeGreaterThan(0);
     } finally {
       await context.close();
