@@ -20,6 +20,7 @@ import { AddRegionModal } from '../AddRegionModal';
  */
 
 function read(url: string): unknown {
+  if (url.includes('/registries/system-codes')) return [{ role: 'air.region', code: 'LAND_REGION' }, { role: 'air.area', code: 'AIR_AREA' }];
   if (url.includes('/registries/LAND_REGION/rows')) {
     return { items: [{ id: 1, code: 'KZ-ATY', display: 'Atyrau' }], nextCursor: null, totalCount: 1 };
   }

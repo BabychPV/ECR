@@ -17,6 +17,7 @@ import { PanelParam } from '@/features/permits/permit/tableParams';
 import { PermitEditorHead, PermitStateStepper } from '@/features/permits/shell/PermitEditorHead';
 import { permitImportPath, PermitsPaths } from '@/features/permits/shell/permitPaths';
 import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
+import { airOwnTables, useAirSchema } from '@/features/permits/air/airSchema';
 
 // Діалоги життєвого циклу — окремий чанк: на першому показі `?dialog=` порожній (бюджет маршруту, D-132).
 const LifecycleDialogs = lazy(() =>
@@ -39,8 +40,7 @@ const AirTypeCode = 'AIR';
 const AirTabId = 'air';
 // P1 07.11 (людина): у дозволу AIR таблиці джерел і речовин показує «Sources & parameters» (усі поля, правка рядків), тож
 // їхні загальні вкладки з Add row / Paste / Import file — зайві й ховаються. Дані й API ті самі; інші типи без змін.
-// = AirLimitsSchema.SourcesTable / SubstancesTable.
-const AirOwnTables: ReadonlySet<string> = new Set(['AIR_SOURCES', 'AIR_SOURCE_SUBSTANCES']);
+// ✎ no-hardcode-templates PR9c: коди цих таблиць — від сервера (`useAirSchema`); поки не прийшли, таблиці AIR не показуються.
 
 // «Used in» (PERMIT-USAGE): де дозвіл обрано значенням шапки чи колонки документа — окремим чанком, як і інші вкладки.
 const PermitUsageTab = lazy(() =>
@@ -117,8 +117,10 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 
   const requested = params.get(TabParam) ?? OverviewTabId;
   const hasAir = permit.typeCode === AirTypeCode;
+  const airSchema = useAirSchema(hasAir);
   const mayImport = mayEdit && permit.status !== PermitStatus.Expired;
-  const tables = hasAir ? permit.tables.filter((table) => !AirOwnTables.has(table.code)) : permit.tables;
+  const airTables = airSchema.data === undefined ? null : airOwnTables(airSchema.data);
+  const tables = hasAir ? (airTables === null ? [] : permit.tables.filter((table) => !airTables.has(table.code))) : permit.tables;
   const tab =
     tables.some((table) => table.code === requested) || (hasAir && requested === AirTabId) || requested === UsageTabId
       ? requested

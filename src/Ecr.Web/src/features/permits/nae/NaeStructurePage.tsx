@@ -3,6 +3,7 @@ import { Button, Group, Stack, Text } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 import { useRegistryDefinition } from '@/features/registries/rc812/data';
 import { useRegistryTree } from '@/features/registries/tree/useRegistryTree';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryTreeEditor } from '@/features/registries/tree/RegistryTreeEditor';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -13,7 +14,6 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { useMayWritePermits } from '../list/permitListRights';
 import { PermitsSubnav } from '../shell/PermitsSubnav';
 import { NaeEmptyState, NaeSeedRootsButton } from './NaeEmptyState';
-import { NaeRegistryCode } from './nodeAttributes';
 import { useSplitTop } from './useSplitTop';
 import { WhereUsed } from './WhereUsed';
 import './naeStructure.css';
@@ -57,12 +57,23 @@ interface Draft {
  *
  * ⚠ Вибраний вузол живе в адресі (`?node=<id>`): оновлення сторінки й посилання повертають на той самий вузол.
  */
-export function NaeStructurePage(): JSX.Element {
-  const canEdit = useMayWritePermits();
+export function NaeStructurePage(): JSX.Element | null {
   // ⚠ `?registry=<код>` підміняє довідник структури (лише формат коду): так e2e працює на власному довіднику, а не на
-  // спільному `NAE_TREE`, який у стенді створює лише завантаження з AF. Без параметра - `NAE_TREE`.
+  // спільному дереві НАЕ, який у стенді створює лише завантаження з AF. Без параметра — довідник ролі `nae.tree`
+  // (✎ no-hardcode-templates PR9b: код дає сервер, не код клієнта).
   const [registryParam] = useUrlState('registry');
-  const registryCode = registryParam !== null && /^[A-Za-z0-9_]{1,64}$/.test(registryParam) ? registryParam : NaeRegistryCode;
+  const systemCodes = useSystemRegistryCodes();
+  const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
+  const registryCode = registryParam !== null && /^[A-Za-z0-9_]{1,64}$/.test(registryParam) ? registryParam : naeRegistryCode;
+  if (registryCode === null) {
+    return systemCodes.error === null ? null : <ErrorAlert error={systemCodes.error} onRetry={() => void systemCodes.refetch()} />;
+  }
+
+  return <NaeStructureView registryCode={registryCode} isSystemTree={registryCode === naeRegistryCode} />;
+}
+
+function NaeStructureView({ registryCode, isSystemTree }: { readonly registryCode: string; readonly isSystemTree: boolean }): JSX.Element {
+  const canEdit = useMayWritePermits();
   const definition = useRegistryDefinition(registryCode);
   const [nodeParam, setNodeParam] = useUrlState('node');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -172,7 +183,7 @@ export function NaeStructurePage(): JSX.Element {
         canEdit={canEdit}
         hideEntryCode={codeAutomatic}
         emptyState={canEdit ? emptyState : undefined}
-        hideAddRoot={registryCode === NaeRegistryCode}
+        hideAddRoot={isSystemTree}
         selectedId={selected}
         onSelect={(id) => setNodeParam(id === null ? null : String(id))}
         onAddChild={

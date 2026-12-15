@@ -62,6 +62,7 @@ beforeEach(() => {
   reply = (body) => report({ dryRun: body['dryRun'] === true, applied: body['dryRun'] !== true });
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
     if (path === '/api/v1/data-sources') return Promise.resolve(sources);
     if (path === '/api/v1/nae-tree/af-import') return Promise.resolve(reply(JSON.parse(String(init?.body))));
 
@@ -154,6 +155,7 @@ describe('AfImportPanel', () => {
 describe('NaeStructurePage: довідник не завантажено', () => {
   beforeEach(() => {
     vi.mocked(apiFetch).mockImplementation((path: string) => {
+      if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
       if (path.endsWith('/definition') || path.includes('/tree') || path.endsWith('/hierarchy')) {
         return Promise.reject(new EcrApiError({ status: 404, title: 'not found' } as never));
       }

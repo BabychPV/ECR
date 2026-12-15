@@ -6,7 +6,11 @@ import { apiFetch } from '@/api/client';
 import * as rowsApi from '@/features/registries/rows/api';
 import { TestProviders } from '@/test/render';
 import type { Permit } from '../../api/types';
-import { NaeRegistryCode, NaeSourceLevel } from '../../nae/nodeAttributes';
+import { NaeSourceLevel } from '../../nae/nodeAttributes';
+
+/** ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`; навмисно не «NAE_TREE». */
+const NaeRegistryCode = 'NAE_STRUCT_X';
+const systemCodes = [{ role: 'nae.tree', code: NaeRegistryCode }];
 import { fieldsOf, labelOfId, pickerOptions, type PermitField } from '../model';
 import { RowFields } from '../RowFields';
 import { usePickerData } from '../usePermitData';
@@ -54,6 +58,7 @@ beforeEach(() => {
   treeFails = false;
   getRows.mockImplementation((code) => Promise.resolve(rowsFor(code) as never));
   fetchApi.mockImplementation((path: string) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve(systemCodes) as never;
     if (path.includes('/entries?')) return Promise.resolve(entries) as never;
     if (path.endsWith('/tree')) return treeFails ? Promise.reject(new Error('tree down')) : (Promise.resolve({ nodes: treeNodes }) as never);
     return Promise.resolve([]) as never;
@@ -86,6 +91,20 @@ function pickerFor(columns: ReturnType<typeof column>[], over: Partial<Permit> =
 }
 
 describe('пікер NAE: лише вузли джерела', () => {
+  /** ✎ #1243 огляд (MED): без кодів не читаємо весь `/rows` (регіони, райони…) — людина 05.11: «має бути тільки nae». */
+  it('коди системних довідників не прийшли: жодного читання реєстру, пікер каже про відмову', async () => {
+    const base = fetchApi.getMockImplementation()!;
+    fetchApi.mockImplementation((path: string, init?: RequestInit) =>
+      path === '/api/v1/registries/system-codes' ? Promise.reject(new Error('codes down')) : base(path, init),
+    );
+    const { hook } = pickerFor([nae]);
+    await waitFor(() => expect(hook.result.current.failed).not.toBeNull());
+
+    expect(hook.result.current.pending).toBe(false);
+    expect(getRows).not.toHaveBeenCalled();
+    expect(fetchApi.mock.calls.map(([path]) => String(path)).filter((path) => path.includes('/entries'))).toEqual([]);
+  });
+
   it('стовпець на NAE_TREE читає /entries?level=SRC (з asOf), а не /rows; підпис «номер NAE · назва»', async () => {
     const { fields, hook } = pickerFor([nae]);
     await waitFor(() => expect(hook.result.current.pending).toBe(false));
@@ -111,7 +130,9 @@ describe('пікер NAE: лише вузли джерела', () => {
 
   it('вузол іншого рівня, що прослизнув у відповідь, відсікається', async () => {
     fetchApi.mockImplementation((path: string) =>
-      path.includes('/entries?')
+      path === '/api/v1/registries/system-codes'
+        ? (Promise.resolve(systemCodes) as never)
+        : path.includes('/entries?')
         ? (Promise.resolve([entry(1, 'T-1', 'Atyrau', 'REGION'), entry(2, 'T-2', 'Barge', 'SITE'), ...entries]) as never)
         : (Promise.resolve({ nodes: treeNodes }) as never),
     );

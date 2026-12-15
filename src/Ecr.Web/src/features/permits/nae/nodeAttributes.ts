@@ -2,8 +2,7 @@ import { EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { TreeLevel, TreeNode } from '@/shared/ui/TreeEditor';
 
-/** Код довідника структури НВ (NAE plan N2: сід `NAE_TREE` - у серверній лінії N2). */
-export const NaeRegistryCode = 'NAE_TREE';
+// ✎ no-hardcode-templates PR9b: код довідника структури НВ — від сервера за роллю `nae.tree` (`useSystemRegistryCodes`).
 
 export type NodeDetail = components['schemas']['RegistryEntryDetailDto'];
 export type NodeUpsertBody = components['schemas']['RegistryEntryUpsertDto'];

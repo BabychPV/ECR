@@ -1,5 +1,4 @@
 import { language, t } from '@/shared/i18n';
-import { NaeRegistryCode } from '../air/airApi';
 import { textOf } from '../typeEditor/labels';
 import type { PermitListDto, PermitListUseDto } from './listsApi';
 
@@ -69,10 +68,10 @@ export function usedMoreText(total: number): string {
 }
 
 /** Підпис кількості значень: «12 values», «1 value», для дерева НАЕ — «N nodes», для таблиці дозволу — словами. */
-export function valuesText(row: ListRow): string {
+export function valuesText(row: ListRow, naeRegistryCode: string | null = null): string {
   if (row.kind === 'permit') return t('permits.lists.values.permit');
   if (row.entries === null) return '—';
-  if (row.registryCode === NaeRegistryCode) return t('permits.lists.values.nodes', { count: row.entries });
+  if (naeRegistryCode !== null && row.registryCode === naeRegistryCode) return t('permits.lists.values.nodes', { count: row.entries });
 
   return row.entries === 1 ? t('permits.lists.values.one') : t('permits.lists.values.other', { count: row.entries });
 }

@@ -81,9 +81,9 @@ function lists(editable: boolean): PermitListDto[] {
       usedBy: [use('Air', 'Emission', 'Method', 'Air permit')],
     },
     {
-      key: 'shared:NAE_TREE',
+      key: 'shared:NAE_STRUCT_X',
       scope: 'SharedRegistry',
-      registryCode: 'NAE_TREE',
+      registryCode: 'NAE_STRUCT_X',
       typeCode: null,
       nameL10n: { en: 'NAE structure' },
       itemCount: 120,
@@ -137,6 +137,11 @@ function stub(over: Partial<Backend> = {}): Calls {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      // ✎ PR9b: дерево НАЕ — за роллю `nae.tree`, код дає сервер.
+      // Код навмисно не «NAE_TREE»: список НАЕ впізнається лише за роллю `nae.tree` (огляд #1243).
+      if (url === '/api/v1/registries/system-codes') {
+        return codesHang ? new Promise<Response>(() => undefined) : json([{ role: 'nae.tree', code: 'NAE_STRUCT_X' }]);
+      }
       calls.requests.push(url);
       const key = keyOf(url);
       if (key === undefined) {
@@ -192,6 +197,8 @@ afterEach(() => {
   delete (globalThis as { __where?: string }).__where;
 });
 
+let codesHang = false;
+
 describe('Lists: перелік', () => {
   it('показує списки з одного запиту; з правом немає підказки «лише читання», а «значення в роботі» - лише у шторці', async () => {
     const calls = stub();
@@ -245,6 +252,23 @@ describe('Lists: перелік', () => {
 
     expect(await screen.findByText('NAE structure tab')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  /** ✎ #1243 огляд (LOW): поки коди невідомі, рядок НАЕ не відкриває шторку (і нікуди не веде). */
+  it('коди ще йдуть: клік по рядку НАЕ нічого не відкриває', async () => {
+    codesHang = true;
+    try {
+      stub();
+      show();
+
+      fireEvent.click(await screen.findByText('NAE structure'));
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('NAE structure tab')).toBeNull();
+    } finally {
+      codesHang = false;
+    }
   });
 
   it('рядок відкривається з клавіатури: Enter на рядку ставить ?panel=', async () => {
