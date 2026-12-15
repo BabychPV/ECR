@@ -8084,6 +8084,12 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - Створення/клонування/чернетка наступного року на рік, уже перенесений в архів, — 422 `err.ECR-PRJ-0422.yearArchived`.
   - Порт `IArchiveReadinessStore` (факти готовності, стани аркушів документа, позначки, кандидати автопозначки);
     `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. `IArchiveReadinessNotifier` — точка розширення без реалізації.
+  - ✎ Порція 2, P3 (вікно обслуговування, §10.3): порт `IMaintenanceWindow` (`ReadAsync`, кеш вузла 5 с, `Invalidate`) —
+    стан `Maintenance.ArchiveTransfer` у `sys_ecr.SystemSetting` (JSON: `state` `Announced|Paused`, `year`, `startsAtUtc`,
+    `expiresAtUtc`; прострочений чи нечитабельний = вікна немає); реалізація — `MaintenanceWindowStore`. На паузі
+    `QuartzJobAdapter` не стартує задачу (повторна перевірка щохвилини, спроба та сама, час паузи поза стелею
+    `JobDeferral`), `JobWorker` не бере з черги; білий список — атрибут `[RunsDuringMaintenance]` (`ArchiveJob`,
+    `OutboxFlushJob`, `PartitionCheckJob`, далі диригент P7). HTTP-контракт не змінюється.
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

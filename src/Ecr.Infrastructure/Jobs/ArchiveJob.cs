@@ -20,6 +20,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// має ані DDL-прав, ані права запису в <c>arc.*</c>. Ця задача лише **викликає**
 /// процедуру, стежить за прогресом і алертить.
 /// </remarks>
+[RunsDuringMaintenance] // P3: саме перенесення — виняток з паузи вікна обслуговування.
 public sealed class ArchiveJob(
     EcrDbContext db,
     ISqlCapabilities capabilities,
