@@ -88,7 +88,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     [Theory]
     [InlineData(Reader.BridgeField, 1)]
     [InlineData(Reader.OtherField, 0)]
-    [InlineData(Reader.DirectScript, 1)]
+    [InlineData(Reader.DirectScript, 0)]
     [InlineData(Reader.DocValueScript, 1)]
     [InlineData(Reader.FormulaArgument, 1)]
     [InlineData(Reader.FormulaOtherArgument, 0)]
@@ -103,7 +103,8 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         => Assert.Single(await ListAsync(await ArrangeAsync(new Options { FuelAsLookup = true })));
 
     /// <summary>
-    /// Текст, якого словник потоків не має: «Fuel gas» (ECW_C12_01 у скрипті веде його до FG_Internal) і сам префікс потоку.
+    /// Текст, якого словник потоків не має: «Fuel gas» (умова в аргументі таблиці DOCVALUE веде його до FG_Internal — з AST,
+    /// ✎ no-hardcode PR5) і сам префікс потоку.
     /// </summary>
     [Theory]
     [InlineData("Fuel gas", 1)]
@@ -113,7 +114,43 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     public async Task Текст_скрипта_C12_01_і_префікс_потоку(string text, int expected)
         => Assert.Equal(
             expected,
-            (await ListAsync(await ArrangeAsync(new Options { Fuel = text, Reader = Reader.DirectScript }))).Count);
+            (await ListAsync(await ArrangeAsync(new Options { Fuel = text, Reader = Reader.DocValueScript }))).Count);
+
+    /// <summary>
+    /// ✎ no-hardcode PR5 (координатор 15.12): таблицю обирає умова, з якої потік за текстом не виводиться, — рядок названо окремим
+    /// видом з усіма порожніми потоками місяця, а не мовчки пропущено й не вгадано. Однозначне відображення цього виду не дає.
+    /// </summary>
+    /// <remarks>Мутація: у <c>ListAsync</c> не додавати неоднозначні рядки — перший рядок червоніє.</remarks>
+    [Theory]
+    [InlineData(true, "Diesel - Дизель", ISourceIssueReader.SourceStreamAmbiguous)]
+    [InlineData(false, "Diesel - Дизель", null)]
+    [InlineData(false, Gas, ISourceIssueReader.SourceMonthEmpty)]
+    public async Task Неоднозначна_умова_таблиці_окремий_вид(bool ambiguous, string fuel, string? kind)
+    {
+        var rows = await ListAsync(await ArrangeAsync(new Options { AmbiguousMapping = ambiguous, Fuel = fuel }));
+
+        Assert.Equal(kind, rows.SingleOrDefault()?.Kind);
+        if (kind is not null)
+        {
+            Assert.Equal(["FG_Internal"], Assert.Single(Assert.Single(rows).Rows).Streams);
+        }
+    }
+
+    /// <summary>
+    /// ✎ fx-source-stream-ambiguous-text AC-3: довідник, названий у формулі, має СКЛАДЕНИЙ ключ — <c>REGFIND</c> за одним текстом
+    /// рядка запис однозначно не знаходить, тож пари «текст → потік» з нього не беруться, а рядок поза явними гілками формули
+    /// названо неоднозначним (не пропущено мовчки). Простий ключ того самого довідника — рядка немає (дизель — не газ).
+    /// </summary>
+    /// <remarks>Мутація: у <c>MappingAsync</c> поріг складеного ключа <c>&gt; 1</c> → <c>&gt; 2</c> — червоне.</remarks>
+    [Theory]
+    [InlineData(true, ISourceIssueReader.SourceStreamAmbiguous)]
+    [InlineData(false, null)]
+    public async Task Складений_ключ_довідника_неоднозначно(bool compositeKey, string? kind)
+    {
+        var rows = await ListAsync(await ArrangeAsync(new Options { CompositeKey = compositeKey, Fuel = "Diesel - Дизель" }));
+
+        Assert.Equal(kind, rows.SingleOrDefault()?.Kind);
+    }
 
     /// <summary>
     /// AC-8 (P-1129-ACCESS): проєкт HSE400 у режимі власника — виконавець Land, який не є власником HSE400, бачить проблему й
@@ -374,7 +411,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         /// <summary>Скрипт читає інше поле.</summary>
         OtherField,
 
-        /// <summary>Скрипт читає довідник складу сам.</summary>
+        /// <summary>Скрипт читає лише довідник (не джерело) — не читач (✎ no-hardcode PR5: довідника складу більше немає).</summary>
         DirectScript,
 
         /// <summary>Скрипт читає DOCVALUE сам.</summary>
@@ -419,6 +456,10 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool DocValueBridge { get; init; }
 
+        public bool AmbiguousMapping { get; init; }
+
+        public bool CompositeKey { get; init; }
+
         public DocumentSourceState State { get; init; } = DocumentSourceState.Any;
 
         public TemplateLayout Layout { get; init; } = TemplateLayout.PerMonthCopies;
@@ -439,7 +480,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         var graph = w.Graph(db);
         return new DocumentSourceMonthGate(
             db, graph,
-            new SourceEmptyMonths(db, graph, Results(), cache, w.CompositionCode, w.StreamCode));
+            new SourceEmptyMonths(db, graph, Results(), cache));
     }
 
     private async Task<(int Rows, int Queries)> CountAsync(EmptyWorld w, int[] periods, Hse400CompositionCache? cache)
@@ -479,7 +520,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     {
         var o = options ?? new Options();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        ColumnDef fuelColumn = null!, volume = null!, other = null!, note = null!;
+        ColumnDef fuelColumn = null!, volume = null!, other = null!, note = null!, map = null!;
 
         // Структура Land — до публікації версії (опублікована заморожена). Колонка-міст — формула на ColumnDefIds[1].
         var world = await SourceIssueWorld.ArrangeAsync(sql, o.State, async (c, consumer, code) =>
@@ -490,7 +531,17 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
             other = new ColumnDef(consumer.TableDefId, EcrCode.Create($"VOL_{tag}_M04"), Text("v4"), 62, CellDataType.Decimal);
             other.SetMonth(true, 4);
             note = new ColumnDef(consumer.TableDefId, EcrCode.Create($"NOTE_{tag}"), Text("note"), 63, CellDataType.String);
-            c.ColumnDefs.AddRange(fuelColumn, volume, other, note);
+            map = new ColumnDef(consumer.TableDefId, EcrCode.Create($"MAP_{tag}"), Text("map"), 64, CellDataType.Decimal);
+            c.ColumnDefs.AddRange(fuelColumn, volume, other, note, map);
+            await c.SaveChangesAsync();
+
+            // ✎ no-hardcode PR5: «текст → потік» — з AST формули таблиці (словник потоків і умова «Fuel gas»), не з коду.
+            var table = o.AmbiguousMapping
+                ? $"if([{fuelColumn.Code}] <> 'Diesel', 'FG_Internal', 'FG_HMB')"
+                : $"if([{fuelColumn.Code}] = 'Fuel gas', 'FG_Internal', REGFIELD(REGFIND('STR{tag}', [{fuelColumn.Code}]), 'PREFIX'))";
+            var mapping = new FormulaDef(consumer.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', {table}, 'Density20')", ExpressionDialect.Template);
+            mapping.AssignColumn(map.Id);
+            c.FormulaDefs.Add(mapping);
             await c.SaveChangesAsync();
             if (o.Layout != TemplateLayout.PerMonthCopies)
             {
@@ -515,10 +566,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
 
         // Джерело: рядки вводу й березнева колонка.
-        var sourceMonth = new ColumnDef(streamTable.Id, EcrCode.Create("M03"), Text("M03"), 1, CellDataType.Decimal);
-        sourceMonth.SetMonth(true, 3);
-        db.ColumnDefs.Add(sourceMonth);
-        await db.SaveChangesAsync();
+        var sourceMonth = await db.ColumnDefs.SingleAsync(c => c.TableDefId == streamTable.Id && c.MonthNumber == 3);
         var sourceInstance = await db.TableInstances.Where(i => i.TableDefId == streamTable.Id).Select(i => i.Id).SingleAsync();
         await AddCellsAsync(sourceInstance, streamTable.Id, March, "H2S", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.H2S }));
         await AddCellsAsync(sourceInstance, streamTable.Id, March, "Methane", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.Methane }));
@@ -529,7 +577,9 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         db.RegistryDefs.AddRange(stream, fuel);
         await db.SaveChangesAsync();
         var text = new RegistryFieldDef(stream.Id, EcrCode.Create("TEXT"), Text("TEXT"), CellDataType.String, 1);
+        text.MarkKey(true);
         var prefix = new RegistryFieldDef(stream.Id, EcrCode.Create("PREFIX"), Text("PREFIX"), CellDataType.String, 2);
+        prefix.MarkKey(o.CompositeKey);
         var name = new RegistryFieldDef(fuel.Id, EcrCode.Create("NAME"), Text("NAME"), CellDataType.String, 1);
         db.RegistryFieldDefs.AddRange(text, prefix, name);
         var entry = new RegistryEntry(stream.Id, EcrCode.Create("S1"), Text("S1"), 1, Stamp);

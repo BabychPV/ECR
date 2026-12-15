@@ -447,6 +447,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
             TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, table.Id);
         var instanceId = await new BulkCellLoader(Sql.ConnectionString, 1000)
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new TableInstance(new PeriodKey(periodKey), instanceId, doc.DocumentId, table.Id, Now));

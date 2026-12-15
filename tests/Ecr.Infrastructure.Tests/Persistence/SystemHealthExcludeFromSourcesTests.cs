@@ -1,5 +1,4 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SystemHealthExcludeFromSourcesTests.cs
-using Ecr.Application.Registries;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -26,12 +25,12 @@ public sealed class SystemHealthExcludeFromSourcesTests(SqlServerFixture sql)
         var year = source.PeriodKey.Value / 100;
 
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var stream = Hse400CompositionMapping.Streams[0];
-        await db.TableDefs.Where(t => t.Id == source.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(t => t.Code, stream), ct);
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (дані шаблону), а не код і не розкладка.
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, source.TableDefId, ct);
         await db.Templates.Where(t => t.Id == source.TemplateId)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
-        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync(ct);
-        var store = new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance, hse400TemplateCode: code);
+        await Hse400DocumentReaderTests.ConsumerEdgeAsync(sql, source);
+        var store = new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance) { OnlySourceTemplates = [source.TemplateId] };
 
         var facts = await store.Hse400SourceAsync(year, ct);
         Assert.NotNull(facts);

@@ -142,7 +142,9 @@ public sealed record CalculationIssuesDto(
 /// затвердження заблоковано, <c>sourceMonthNotApproved</c>); <c>SourceChangedAfterApproval</c> — місяць споживача
 /// затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
 /// коли числа ті самі). ✎ land-gas-silent-zero: <c>SourceMonthEmpty</c> — у джерелі за місяць введено самі нулі (складу газу
-/// немає), а рядки (<c>Rows</c>) пораховано на ньому; подання не блокує.
+/// немає), а рядки (<c>Rows</c>) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: <c>SourceStreamAmbiguous</c> — те саме,
+/// але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і
+/// всі порожні потоки місяця; подання не блокує.
 /// </param>
 /// <param name="MonthNumber">Місяць (1–12) документа-споживача, який читає місяць джерела.</param>
 /// <param name="SourcePeriodKey">Місяць документа-джерела <c>yyyyMM</c>.</param>
@@ -158,8 +160,8 @@ public sealed record CalculationIssuesDto(
 /// (UTC; вид <c>SourceChangedAfterApproval</c>). Момент не розкриває документа-джерела, тож віддається й читачеві, що його
 /// не бачить. <c>null</c> — рядок <c>ApprovedOnly</c>.
 /// </param>
-/// <param name="Streams">✎ Лише <c>SourceMonthEmpty</c>: потоки без складу; <c>null</c> — читач не може відкрити джерело.</param>
-/// <param name="Rows">✎ Лише <c>SourceMonthEmpty</c>: зачеплені рядки видимих читачеві таблиць; інакше <c>null</c>.</param>
+/// <param name="Streams">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: потоки без складу; <c>null</c> — читач не може відкрити джерело.</param>
+/// <param name="Rows">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: зачеплені рядки видимих читачеві таблиць; інакше <c>null</c>.</param>
 public sealed record SourceIssueDto(
     string Kind,
     int MonthNumber,

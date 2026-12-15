@@ -150,6 +150,8 @@ public static class DependencyInjection
         services.AddSingleton(new Application.Integration.SourceCatalogPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Integration:CatalogTimeoutSeconds", Application.Integration.SourceCatalogPolicy.DefaultTimeoutSeconds),
             1, 60))));
+        // no-hardcode-sources AC-1: імена колонок для підказок ролей майстра — з конфігурації, типово стандарт RTQP.
+        services.AddSingleton(Application.Integration.SourceColumnHints.From(key => configuration[key]));
         // source-test-hang: дедлайн перевірки з'єднання поверх драйвера, 1–90 с (стеля — клієнт чекає 90 + 15 с).
         services.AddSingleton(new Application.Integration.SourceTestPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, Application.Integration.SourceTestPolicy.TimeoutSecondsKey, Application.Integration.SourceTestPolicy.DefaultTimeoutSeconds),
@@ -589,7 +591,7 @@ public static class DependencyInjection
 
         // D-476 / D-NEW: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
         services.AddScoped<Jobs.FlertRegistryProvisioner>();
-        services.AddSingleton(_ => new Jobs.FlaringRegistrySeedSource()); // fx-flert-stream-ids: рядки факелів — локальний файл поза git
+        services.AddSingleton(_ => new Jobs.FlaringRegistrySeedSource(null, Jobs.FlaringSeedDefaults.From(key => configuration[key]))); // fx-flert-stream-ids: рядки факелів — локальний файл поза git
         services.AddScoped<Jobs.FlaringRegistryProvisioner>(); // SGF-flaring §5.7: FLARE_LOCATION, LP_SOUR_SPLIT, TOX_GAS_STREAM
         services.AddScoped<Jobs.FlertCompositionSyncJob>();
         services.AddScoped<IGasCompositionProvisioning, Jobs.GasCompositionProvisioning>();

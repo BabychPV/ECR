@@ -18985,6 +18985,13 @@
       "MethodologyPackageMethodologyDto": {
         "description": "Методологія пакета.",
         "properties": {
+          "kind": {
+            "description": "✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із\nвласною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —\nзавжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.\nКод методології більше нічого не вирішує: природу знає лише маніфест.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "description": "Ім'я в AF — стає кодом методології.",
             "type": "string"
@@ -26035,6 +26042,62 @@
         ],
         "type": "object"
       },
+      "ProjectRolloverCopySummary": {
+        "description": "✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.",
+        "properties": {
+          "grants": {
+            "description": "Доступів до проєкту (наданих і заборонених).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "roleScopes": {
+            "description": "Областей дії ролей, куди додано новий проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "routes": {
+            "description": "Маршрутів погодження проєкту.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjects": {
+            "description": "Записів «проєкт-джерело документів» на новий рік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjectsSkipped": {
+            "description": "Записів «проєкт-джерело», які вже були (не змінено).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindings": {
+            "description": "Прив'язок потоків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindingsSkipped": {
+            "description": "Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templates": {
+            "description": "Приєднано шаблонів.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templates",
+          "routes",
+          "grants",
+          "roleScopes",
+          "streamBindings",
+          "streamBindingsSkipped",
+          "sourceProjects",
+          "sourceProjectsSkipped"
+        ],
+        "type": "object"
+      },
       "ProjectRolloverNeighbour": {
         "description": "Сусідній рік проєкту.",
         "properties": {
@@ -26127,6 +26190,17 @@
           "canCreate": {
             "description": "Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.",
             "type": "boolean"
+          },
+          "copied": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverCopySummary",
+                "description": "Що перенесла дія «створити» — лише у відповіді на неї (`POST`); у читанні стану `null`. Скільки не перенесено\nпісля — у Message."
+              }
+            ]
           },
           "createdAt": {
             "description": "Момент останнього рішення про створення (UTC).",
@@ -38828,7 +38902,7 @@
             ]
           },
           "kind": {
-            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.",
+            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,\n        але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і\n        всі порожні потоки місяця; подання не блокує.",
             "type": "string"
           },
           "monthNumber": {
@@ -38837,7 +38911,7 @@
             "type": "integer"
           },
           "rows": {
-            "description": "✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
+            "description": "✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
             "items": {
               "$ref": "#/components/schemas/SourceIssueRowDto"
             },
@@ -38890,7 +38964,7 @@
             ]
           },
           "streams": {
-            "description": "✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело.",
+            "description": "✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело.",
             "items": {
               "type": "string"
             },
