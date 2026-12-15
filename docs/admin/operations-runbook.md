@@ -428,6 +428,8 @@ IF @@ROWCOUNT = 0
 | `Documents:StaleMapWarm:IntervalSeconds` | ні | `60` | Ціле число, не менше 10. |
 | `Documents:StaleMapWarm:RingIntervalSeconds` | ні | `600` | Ціле число, не менше 60. |
 | `Documents:VersionMigration:FromMonthEnabled` | ні | `false` | `true` або `false`. |
+| `Flert:Sync:ColumnRenames` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Flert:Sync:ComponentColumns` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:CompositionQuery` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:DataSourceCode` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:MaxDeactivatePercent` | ні | `10` | Ціле число, не менше 0. |
@@ -998,7 +1000,7 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 видима, лише поки в ECR немає жодного потоку: у непорожню базу імпорт відмовляє (`reason=alreadyImported`, FLERT навіть
 не читається), тож правки ECR він не перетирає. Перед кнопкою (після того, як DBA FLERT видав права — нижче):
 1. Джерело з кодом `FLERT` (або іншим — тоді `Flert:Sync:DataSourceCode`), транспорт `Sql`. Крок вікна
-   `tools/gas-composition/Import-GasCompositionFromFlert.ps1 -Apply` заводить його сам, якщо його немає (через
+   `tools/gas-composition/Import-GasCompositionFromFlert.ps1 -Apply` (обов'язкові `-FlertDatabase`, `-DataSourceCode` і `-SourceMetricsQueryFile` — запит показників джерела поза git) заводить його сам, якщо його немає (через
    `POST /api/v1/data-sources` від імені оператора, з записом у журнал структурних змін): адреса
    `Server=<сервер FLERT>;Integrated Security=True;TrustServerCertificate=True;Application Intent=ReadOnly`, каталог `FLERT`,
    вхід — обліковий запис служби ECR (коли ECR і FLERT на одному сервері; новий SQL-логін не потрібен). Сухий прогін
@@ -1008,7 +1010,8 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 2. Текст запиту — несекретний `Flert:Sync:CompositionQuery` у файлі майданчика (`%ProgramData%\ECR\config\appsettings.Production.json`),
    напр. `EXEC <схема>.<процедура>;`; умовчання немає (✎ 12.2026, no-hardcode-sources): без коду джерела чи запиту
    імпорт лише попереджає (`reason=notConfigured`) і FLERT не читає
-   (форма результату — 70+ колонок `usp_GetAllStreamDataFlattened`: поточні й історичні версії, усі компоненти). Змінна
+   (форма результату — 70+ колонок процедури складу: поточні й історичні версії, усі компоненти; інші імена колонок —
+   `Flert:Sync:ColumnRenames`, нові компоненти — `Flert:Sync:ComponentColumns`, ✎ 12.2026 no-hardcode-sources AC-3). Змінна
    служби `ECR_Secrets__Sql__FLERT__CompositionQuery`, якщо задана, його перекриває.
 
 **Права в базі FLERT** (DBA замовника; ECR у FLERT не пише нічого — запит виконується в транзакції, яку адаптер завжди
@@ -1018,11 +1021,11 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 ```sql
 USE [FLERT];
 CREATE USER [ecr_flert_reader] FOR LOGIN [ecr_flert_reader];
-GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_reader];
+GRANT EXECUTE ON OBJECT::[<схема>].[<процедура складу>] TO [ecr_flert_reader];
 ```
 
-Цього досить: процедура і її шість таблиць (`FlaringStream`, `FlaringStreamType`, `FlaringStreamGasComposition` і три
-`…_History`) належать `dbo`, тож ланцюжок власності дає читання без `SELECT` на таблиці. Після імпорту логін можна
+Ім'я схеми й процедури — те саме, що в `Flert:Sync:CompositionQuery` (у репозиторії його немає). Цього досить, коли
+процедура і її таблиці належать одному власнику, тож ланцюжок власності дає читання без `SELECT` на таблиці. Після імпорту логін можна
 вимкнути — FLERT більше не читається.
 
 **Розрахунки факелів (суб'єкти `FLERT_*`, `flert-provision`)** читають події факелів старої системи тим самим джерелом —
