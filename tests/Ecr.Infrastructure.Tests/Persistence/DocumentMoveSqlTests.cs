@@ -828,7 +828,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // архів незмінний (B69): будь-який рядок документа — відмова перенесення
         ["arc.AuditCellChange"] = "Archive", ["arc.CalculationResult"] = "Archive", ["arc.CalculationStep"] = "Archive",
         ["arc.CellChange"] = "Archive", ["arc.CellPermitPart"] = "Archive", ["arc.TableInstance"] = "Archive",
-        ["arc.CellFormulaOverride"] = "Archive", ["arc.TableRow"] = "Archive", ["arc.CellStyle"] = "Archive", ["arc.CellValue"] = "Archive",
+        ["arc.CellFormulaOverride"] = "Archive", ["arc.TableRow"] = "Archive", ["arc.CellStyle"] = "Archive", ["arc.CellValue"] = "Archive", ["arc.CalcSnapshotRun"] = "Archive",
     };
 
     /// <summary>Класифіковані таблиці без жодного зі сканованих стовпців: прив'язані лише через FK, у переліку Move їх немає.</summary>
