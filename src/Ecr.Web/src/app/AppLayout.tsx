@@ -43,6 +43,7 @@ const NotFoundPage = lazy(async () => ({ default: (await import('./NotFoundPage'
 import { routeTransitionClassName } from './motionTokens';
 import { useRouteTransitionFocus } from './useRouteTransitionFocus';
 import { usePreferenceSync } from '@/features/preferences/usePreferenceSync';
+import { MaintenanceBanner } from '@/features/maintenance/MaintenanceBanner';
 // ✎ debt-1109 x8: кнопка «My tasks» з лічильниками (черги завдань, передач, погоджень, повернень) — лінивим чанком,
 // як і 404 та годинник бездіяльності: спільний чанк оболонки довів DocumentPage/DocumentsPage до межі 250 КБ (D-132).
 // ⚠ «My tasks» і «Справка» — один лінивий компонент (`HeaderLaunchers.tsx`, бюджет `D-132`).
@@ -630,6 +631,8 @@ export function AppLayout(): JSX.Element {
               {t('err.http.unavailable')}
             </Alert>
           )}
+          {/* ✎ P7b: вікно нічного перенесення року в архів — усім, хто увійшов (оголошення / пауза). */}
+          <MaintenanceBanner enabled={!me.mustChangePassword} />
 
           {/*
            * Контейнер переходу (`PR nav-arch #7`, директива B6/D) — ВСЕРЕДИНІ

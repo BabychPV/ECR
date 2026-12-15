@@ -5310,6 +5310,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (перелік замінюється цілком; 422 — рядок не «рівно користувач або роль», без каналу, невідомий, >100) | 8 |
 | `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
+| `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
@@ -8141,6 +8142,12 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `Projects.Archive.Transfer.Enabled` (рядка немає — УВІМКНЕНО, рішення власника 15.12, П2). Пишеться лише ключ, значення якого змінюється; зміна — `aud.SecurityEvent`
     `ProjectArchiveSettingsUpdated` (нові й попередні значення). Дія завдань не ставить і `arc.*` не чіпає;
     перемикач перенесення читає диригент (P7a).
+- ✎ Етап 7, друга порція, P7b (2026-12-15) — банер вікна обслуговування:
+  - `GET /maintenance/window` → `MaintenanceWindowView` `{ window: { state: Announced|Paused, year, startsAtUtc, expiresAtUtc } | null }`
+    (`null` — рядка `Maintenance.ArchiveTransfer` немає, він не читається або прострочений). Без права — будь-хто, хто увійшов;
+    анонім — 401. Читає `IMaintenanceWindow` (кеш вузла ~5 с), `Cache-Control: no-store`. Споживач — банер в оболонці
+    застосунку (`features/maintenance/MaintenanceBanner.tsx`, опитування раз на 60 с лише у видимій вкладці). Правки
+    користувачів на паузі сервер не відхиляє (план не передбачає): на кроці 2 процедури вони чекають Sch-M, як і раніше.
 
 ## ✎ 2026-12-14 Сповіщення переходу року (project-window, етап 6, перша порція; DESIGN-PROJECT-WINDOW-2026-12-12 §9)
 
