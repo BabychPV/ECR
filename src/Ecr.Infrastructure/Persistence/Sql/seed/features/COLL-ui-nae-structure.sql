@@ -62,8 +62,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.nae.import.noSources', N'kz', N'Жүктеуге арналған белсенді дерек көзі жоқ.'),
     (N'permits.nae.import.root', N'ru', N'Корневой элемент AF'),
     (N'permits.nae.import.root', N'kz', N'AF түбірлік элементі'),
-    (N'permits.nae.import.rootHint', N'ru', N'Оставьте пустым, чтобы взять ECR_01_Air Equipment.'),
-    (N'permits.nae.import.rootHint', N'kz', N'ECR_01_Air Equipment алу үшін бос қалдырыңыз.'),
+    (N'permits.nae.import.rootHint', N'ru', N'Оставьте пустым, чтобы взять корень, заданный администратором.'),
+    (N'permits.nae.import.rootHint', N'kz', N'Әкімші берген түбірді алу үшін бос қалдырыңыз.'),
     (N'permits.nae.import.preview', N'ru', N'Просмотр (пробный запуск)'),
     (N'permits.nae.import.preview', N'kz', N'Алдын ала қарау (сынақ іске қосу)'),
     (N'permits.nae.import.apply', N'ru', N'Загрузить'),
@@ -111,7 +111,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.nae.import.issue.existingElsewhere', N'ru', N'Этот ключ NAE уже принадлежит другому узлу.'),
     (N'permits.nae.import.issue.existingElsewhere', N'kz', N'Бұл NAE кілті басқа түйінге тиесілі.'),
     (N'permits.nae.import.issue.sourceIncomplete', N'ru', N'Список из AF может быть усечён.'),
-    (N'permits.nae.import.issue.sourceIncomplete', N'kz', N'AF тізімі қысқартылған болуы мүмкін.')
+    (N'permits.nae.import.issue.sourceIncomplete', N'kz', N'AF тізімі қысқартылған болуы мүмкін.'),
+    (N'permits.nae.import.issue.noRoot', N'ru', N'Не задан корень AF: укажите его в поле или попросите администратора задать корень по умолчанию.'),
+    (N'permits.nae.import.issue.noRoot', N'kz', N'AF түбірі берілмеген: оны өріске енгізіңіз немесе әкімшіден әдепкі түбірді беруді сұраңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -150,7 +152,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.nae.import.source', N'en', N'Data source', 1),
     (N'permits.nae.import.noSources', N'en', N'There is no active data source to load from.', 1),
     (N'permits.nae.import.root', N'en', N'AF root element', 1),
-    (N'permits.nae.import.rootHint', N'en', N'Leave empty to use ECR_01_Air Equipment.', 1),
+    (N'permits.nae.import.rootHint', N'en', N'Leave empty to use the root set by the administrator.', 1),
     (N'permits.nae.import.preview', N'en', N'Preview (dry run)', 1),
     (N'permits.nae.import.apply', N'en', N'Load', 1),
     (N'permits.nae.import.close', N'en', N'Close', 1),
@@ -174,8 +176,19 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.nae.import.issue.duplicateBusinessKey', N'en', N'The same NAE code, region and area occur twice in AF.', 1),
     (N'permits.nae.import.issue.pathFlattened', N'en', N'More than two grouping levels under the area: the path was flattened.', 1),
     (N'permits.nae.import.issue.existingElsewhere', N'en', N'This NAE key already belongs to another node.', 1),
-    (N'permits.nae.import.issue.sourceIncomplete', N'en', N'The AF listing may be truncated.', 1)
+    (N'permits.nae.import.issue.sourceIncomplete', N'en', N'The AF listing may be truncated.', 1),
+    (N'permits.nae.import.issue.noRoot', N'en', N'No AF root: enter it in the field or ask the administrator to set the default root.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 -- COLL:ui-nae-structure ── кінець секції ──
+-- ✎ no-hardcode-sources: підказка кореня AF без імені елемента замовника (корінь — налаштування Nae:AfTree:DefaultRoot).
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'permits.nae.import.rootHint', N'en', N'Leave empty to use ECR_01_Air Equipment.', N'Leave empty to use the root set by the administrator.'),
+    (N'permits.nae.import.rootHint', N'ru', N'Оставьте пустым, чтобы взять ECR_01_Air Equipment.', N'Оставьте пустым, чтобы взять корень, заданный администратором.'),
+    (N'permits.nae.import.rootHint', N'kz', N'ECR_01_Air Equipment алу үшін бос қалдырыңыз.', N'Әкімші берген түбірді алу үшін бос қалдырыңыз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO

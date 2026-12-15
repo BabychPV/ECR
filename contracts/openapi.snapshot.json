@@ -905,7 +905,7 @@
             "type": "array"
           },
           "registryCode": {
-            "description": "Registry the value comes from (Registry: `LAND_REGION`, `AIR_AREA`; List: the type's own list registry).",
+            "description": "Registry the value comes from (Registry: the registries of roles `air.region`, `air.area`; List: the type's own list registry).",
             "type": [
               "null",
               "string"
@@ -19302,7 +19302,7 @@
             ]
           },
           "registry": {
-            "description": "Код довідника (наприклад `LAND_AIR_SUBSTANCE`).",
+            "description": "Код довідника (наприклад довідник речовин).",
             "type": [
               "null",
               "string"
@@ -20470,7 +20470,7 @@
             "type": "boolean"
           },
           "sourceRegistryCode": {
-            "description": "Registry the region list was read from (`LAND_REGION`).",
+            "description": "Registry the region list was read from (system role `air.region`).",
             "type": "string"
           }
         },
@@ -46322,7 +46322,7 @@
     },
     "/api/v1/air-limits/provision": {
       "post": {
-        "description": "Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at\n(`LAND_AIR_SUBSTANCE` by default) must exist, otherwise `422 ECR-PRM-0422`.",
+        "description": "Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at\n(system role `air.substance`) must exist, otherwise `422 ECR-PRM-0422`.",
         "responses": {
           "200": {
             "content": {
@@ -72427,7 +72427,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Creates one region root per live entry of the `LAND_REGION` registry. Only for an EMPTY tree (otherwise\n`422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.",
+        "summary": "Creates one region root per live entry of the region registry (system role `air.region`). Only for an EMPTY tree (otherwise\n`422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.",
         "tags": [
           "NaeTree"
         ]
