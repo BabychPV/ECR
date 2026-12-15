@@ -6,7 +6,7 @@ import { calculationIssuesKey } from '@/features/calculationIssues/api';
 import { queryKeys } from '@/api/queryKeys';
 import { calcStatusKey } from '../../calcStatus/useDocumentCalcStatus';
 import { useDocumentIssues } from '../useDocumentIssues';
-import { issueErrorsKey } from '../issueErrorsKey';
+import { issueSummary } from '../documentIssuesModel';
 import { calcSavedCellsOf, noteSavedCells, resetSavedCells } from '../savedEdits';
 import { noteSettleRead } from '@/features/grid/sliceReadMarks';
 
@@ -88,10 +88,11 @@ describe('useDocumentIssues: оновлення після перерахунк�
   });
 
   /*
-   * ⛔ integ-fx-grid-freshness AC-2 (тестер A-02): помилки моделі Issues — у кеш (`issueErrorsKey`), звідки їх читає крапка шапки;
-   * ворота «ще перераховується» помилкою не рахуються (як і в Issues).
+   * ⛔ integ-fx-grid-freshness AC-2 (тестер A-02): помилки моделі Issues — те саме число, що бачить крапка шапки;
+   * ворота «ще перераховується» помилкою не рахуються (як і в Issues). ✎ fx-issues-counters-1215: у кеш (`issueErrorsKey`)
+   * підсумок кладе інспектор (`issueSummary`, той самий, що в тосту й кнопки) — тут перевіряється сам підсумок моделі.
    */
-  it('модель Issues кладе число помилок у кеш для шапки; ворота «ще перераховується» — не помилка', async () => {
+  it('підсумок моделі Issues для шапки; ворота «ще перераховується» — не помилка', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     const finding = (ruleCode: string, messageKey: string | null) => ({
@@ -104,7 +105,7 @@ describe('useDocumentIssues: оновлення після перерахунк�
       columnCode: null,
       periodKey: 202606,
     });
-    const { rerender } = renderHook(
+    const { rerender, result } = renderHook(
       ({ messages }: { messages: unknown[] }) =>
         useDocumentIssues({ documentId: 11, periodKey: 202606, yearLayout: false, tables: [], messages: messages as never, calc: [], activeCopyId: null }),
       { wrapper: wrapperOf(client), initialProps: { messages: [finding('ECR-SUB-4221', 'err.ECR-SUB-4221.ownRecalculationPending')] } },
@@ -112,20 +113,14 @@ describe('useDocumentIssues: оновлення після перерахунк�
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBe(0);
+    expect(issueSummary(result.current, null).document.errors).toBe(0);
 
     rerender({ messages: [finding('ECR-HDR-0422', null)] });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBe(1);
+    expect(issueSummary(result.current, null).document.errors).toBe(1);
 
-    // Перевірки немає (не вантажилась / не запускалась) — модель не знає помилок перевірки: шапка лишається на сирому числі.
-    rerender({ messages: null as never });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBeNull();
   });
 
   /*

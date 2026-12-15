@@ -45,6 +45,11 @@ function read(url: string): unknown {
   if (url.endsWith('/api/v1/projects/7/periods')) {
     return { projectId: 7, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'Asia/Aqtau', policy: { id: 1, code: 'ECR-Standard', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 45 }, periods: [] };
   }
+  // ✎ 15.12: розділ «Next-year project» тепер містить редактор отримувачів переходу року (перелік проєкту і ролі).
+  if (url.endsWith('/api/v1/projects/7/rollover/recipients')) {
+    return { projectId: 7, recipients: [], effectiveSource: 'Owner', effective: [], mailConfigured: true };
+  }
+  if (url.endsWith('/api/v1/roles/approvers')) return [];
 
   return null;
 }

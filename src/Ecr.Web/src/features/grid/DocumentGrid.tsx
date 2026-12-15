@@ -4176,7 +4176,9 @@ export function gridColumns(
       requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget
         ? null
         : {
-            ...(requiredHint === null ? {} : { title: requiredHint, 'aria-required': 'true' }),
+            // ✎ fx-issues-counters-1215: `aria-required` — лише колонці шаблону (вся колонка обов'язкова); колонка методології
+            // каже «для частини рядків» підказкою, без ознаки «обов'язкова вся колонка» для читалки.
+            ...(requiredHint === null ? {} : column.isRequired ? { title: requiredHint, 'aria-required': 'true' } : { title: requiredHint }),
             ...(isNumeric || headerStyled !== null || decisionTarget
               ? {
                   class: [

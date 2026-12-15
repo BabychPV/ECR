@@ -259,6 +259,10 @@ describe('блок «рік → проєкт-джерело» розрахунк
     const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
     expect(server.sent).toEqual([]);
     expect(dialog.textContent).toContain('Periods of 2026 of Test stream A will stop running');
+    // ✎ 15.12: наслідок видалення названо — запуск року відмовляє з ECR-CALC-4091, доки не додано новий запис.
+    expect(within(dialog).getByTestId('extcalc-src-year-remove-refused').textContent).toBe(
+      'After the record is deleted, calculation for 2026 is refused with error ECR-CALC-4091 ("no source project for the year") until a new record is added.',
+    );
 
     // Без причини підтвердити не можна.
     const confirm = within(dialog).getByRole('button', { name: 'Delete record' }) as HTMLButtonElement;
