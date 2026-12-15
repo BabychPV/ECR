@@ -243,3 +243,33 @@ function Get-DeployVerifyKeys($Plan) {
     $k.Add('/api/v1/settings/project-window')
     , @($k | Select-Object -Unique)
 }
+
+# fx-sweep-count-human-edits (b74 15.12: "mass recalc 11" were all from tester edits on 3 documents). For any window the
+# red flag counts only recalculations nobody caused by hand. A document counts as "edited by a person" only through a
+# DIRECT edit job - the queue's own manual rule (DbJobQueue.ManualFilter: author set, not a fan-out child, not a reader's
+# foreignOwnerPass) or a humanEdit seed in the payload. Cascade passes carry the editor too, so "any job with an author"
+# would hide one edit that wrongly fans out to N documents (review #1257). Document = itg.JobProgress.DocumentId (no
+# value - old jobs - is document 0: counted as system). No double quote in the text (Sql passes it to sqlcmd -Q): CHAR(34).
+# One row: system recalcs | human-caused recalcs | documents edited by people. Read-only.
+function Get-DeploySweepRecalcSql([string]$SinceUtc) {
+    if ($SinceUtc -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$') { throw "sweep: since must be yyyy-MM-ddTHH:mm:ss, got '$SinceUtc'" }
+    @"
+SET NOCOUNT ON;
+WITH j AS (SELECT JobCode, ISNULL(DocumentId, 0) AS DocId,
+                  CASE WHEN (CreatedByUserId IS NOT NULL AND FanOutParentJobId IS NULL
+                             AND ISNULL(CASE WHEN ISJSON(Payload) = 1 THEN JSON_VALUE(Payload, '$.foreignOwnerPass') END, N'false') <> N'true')
+                         OR Payload LIKE '%' + CHAR(34) + 'humanEdit' + CHAR(34) + ':true%' THEN 1 ELSE 0 END AS Direct
+           FROM itg.JobProgress WHERE CreatedAt >= '$SinceUtc'),
+     h AS (SELECT DISTINCT DocId FROM j WHERE DocId <> 0 AND Direct = 1)
+SELECT CONCAT((SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND DocId NOT IN (SELECT DocId FROM h)), '|',
+              (SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND DocId IN (SELECT DocId FROM h)), '|',
+              (SELECT COUNT(*) FROM h));
+"@
+}
+
+function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int]$HumanRecalcs, [int]$HumanDocuments) {
+    $msg = "calcSubject runs $CalcSubjectRuns, system document recalcs $SystemRecalcs; $HumanRecalcs after user edits in $HumanDocuments document(s) (not counted)"
+    $red = $CalcSubjectRuns -gt 10 -or $SystemRecalcs -gt 10
+    if ($red) { $msg = "RED FLAG mass recalc - $msg - report to the coordinator (no rollback by itself)" }
+    [pscustomobject]@{ Red = $red; Message = $msg }
+}

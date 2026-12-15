@@ -265,6 +265,7 @@ public static class DependencyInjection
         services.AddScoped<IConstantStore, ConstantStore>();
         services.AddSingleton<CalculationYearResultsCache>(); // CRY03: власне сховище зі стелею, сирі факти до звуження
         services.AddScoped<ICalculationResultStore, CalculationResultStore>();
+        services.AddScoped<IArchivedCalculationSnapshot, ArchivedCalculationSnapshotStore>(); // P6: знімок обчислених значень архіву
         services.AddScoped<ICalcSubjectStore, CalcSubjectStore>(); // ✎ integ-calc-subject
         services.AddSingleton<CalcSubjectSupersededScanMemo>(); // fx-calc-subject-superseded-scan (MED-2 #1167)
         services.AddSingleton<CalcSubjectRegistryFactsCache>(); // ✎ огляд #1111 №2: записи довідників для штампів — раз на зміну

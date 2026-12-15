@@ -69,7 +69,8 @@ public sealed partial class ArchiveTransferJob(
     // ✎ P8a: черга повернень з архіву і ядро повернення в роботу; без них (старі тести) — лише перенесення.
     IArchiveRestoreQueue? restores = null,
     ProjectUnarchiving? unarchiving = null,
-    ArchiveRestoreExecutor? restoreExecutor = null) : IBackgroundJob
+    ArchiveRestoreExecutor? restoreExecutor = null,
+    IArchivedCalculationSnapshot? snapshots = null) : IBackgroundJob
 {
     /// <summary>Стан рядка журналу: відкладено до наступної ночі.</summary>
     public const string DeferredStatus = "Deferred";
@@ -290,12 +291,15 @@ public sealed partial class ArchiveTransferJob(
     }
 
     /// <summary>
-    /// ⚠ Точка для P6: кеш періодів зі знімком обчислень (<c>"arc-calc-snapshot-periods"</c>, 30 с) після перенесення
-    /// (і повернення, P8) треба скинути, інакше до 30 с зріз API бачив би рік ще «гарячим». Порту кешу на момент P7a немає
-    /// (P6 не злитий) — P6 підставляє виклик сюди.
+    /// ⚠ Кеш періодів зі знімком обчислень (P6, 30 с, на процес) після перенесення (і повернення, P8) скидається тут,
+    /// інакше до 30 с зріз API бачив би рік ще «гарячим»; інші вузли підхоплюють зміну за строк кешу.
     /// </summary>
     /// <param name="year">Рік, що змінив місце.</param>
-    private void InvalidateSnapshotPeriodsCache(int year) => LogSnapshotCacheHook(log, year);
+    private void InvalidateSnapshotPeriodsCache(int year)
+    {
+        snapshots?.InvalidatePeriodMarkers();
+        LogSnapshotCacheHook(log, year);
+    }
 
     /// <summary>✎ P8a: під паузою — повернення з архіву за чергою; <c>false</c> — збій, після якого решту ночі не робимо.</summary>
     private async Task<bool> RestoreAllAsync(IReadOnlyList<ArchiveRestoreRequest> pending, CancellationToken ct)

@@ -2120,7 +2120,7 @@ public interface ICalculationYearReader
 
 > CALC-RESULTS (2026-11-11): `CalculationResultStore` реалізує й цей порт — правило актуального прогону (власний
 > документний прогін періоду перед проєктним) одне на обидва читання (`EffectiveRuns`). Стеля — 50 000 × кількість
-> періодів, понад неї — `ECR-CALC-0422` `resultsTooLarge`, як і для одного періоду. Лише гаряча схема (архів — ні).
+> періодів, понад неї — `ECR-CALC-0422` `resultsTooLarge`, як і для одного періоду. Архівні періоди (P6): рядки, підписи, формули — з `arc.*`, числа — зі знімка.
 >
 > ✎ 2026-11-11, сторінковий огляд (перф, CalculationYearPerfTests): факти читаються в одному з трьох обсягів —
 > **увесь документ зі значеннями** (експорт), **зведення** (`Aggregate`: SQL групує числа й комірки формул до виходу з
@@ -5437,6 +5437,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (✎ етап 6: перелік отримувачів проєкту і хто отримає сповіщення зараз) | 8 |
 | `PUT` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (порожній перелік — «як у системі») | 8 |
 | `GET` | `/api/v1/projects/{id}/archive-readiness` | `Project.Manage` + грант Manage (✎ project-window, етап 7: готовність року до архіву; нічого не змінює) | 8 |
+| `GET` | `/api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` | `Project.Manage` + грант Manage (✎ fx-lifecycle-not-submitted-grouped, огляд #1257: аркуші одного документа з не поданими й поверненими місяцями для відкритої групи панелі готовності; нічого не змінює) | 8 |
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
@@ -8069,6 +8070,10 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `manualBlockers` (для кнопки) — `WindowOpen`, `OpenPeriods`, `DocumentReopens`, `NotSubmitted`, `SubmittedNotApproved`,
     `Recalculations`, `StreamSyncs`; переліки не поданих і поданих-непогоджених (до 200, з `…Total`), `waivedSheets`,
     діючі позначки `waivers`, `autoMarkEnabled`, `canWaive`. Права — як у кнопки «Архівувати».
+  - ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): `notSubmittedDocuments` — рядок на кожен документ із не поданим
+    (`count`, `rejectedCount`, без межі 200); `GET /projects/{id}/archive-readiness/not-submitted/{documentId}` →
+    `ArchivePendingDocumentSheets` — аркуші документа з `periodKeys` і `rejectedPeriodKeys` (той самий розрахунок готовності;
+    документ без не поданого — порожній перелік). Права — ті самі.
   - `POST /projects/{id}/sheet-waivers` — тіло `{ documentId, documentSheetId|null, periodKey|null, reason }` → 201
     `SheetPeriodWaiverView`. Відмови: поданий/погоджений у межах позначки — 409 `err.ECR-PRD-0409.waiverSubmittedOrApproved`;
     діюча позначка вже є — 409 `waiverExists`; заархівований проєкт — 409 `projectArchivedWaiver`; нічого не очікується —
@@ -8090,6 +8095,33 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     позначки. Повтор «не готовий» — лише при зміні відбитка причин або через 7 днів: порт `IArchiveNoticeStore`,
     таблиця `sys_ecr.ArchiveNotice` (`ProjectId`, `Kind`, `BlockersHash binary(32)`, `SentAt`; PK `(ProjectId, Kind)`, FK на
     `doc.Project` з каскадом; поза EF, `08-system-tables.sql`; нового `GRANT` немає). HTTP-контракт не змінюється.
+  - ✎ P6 (§10.4): порт `IArchivedCalculationSnapshot` (реалізація `ArchivedCalculationSnapshotStore`, лише читання `arc.*`): зріз таблиці
+    періоду з маркером знімка накладає прив'язки й числа знімка; огляд року читає рядки/підписи/формули архіву. Контракт HTTP не змінено.
+  - ✎ P6b (§7a #5, безшовне читання архіву): екземпляр таблиці перенесеного року (лише `arc.TableInstance`) резолвиться
+    за ідентифікатором (`RowStore.ResolveTableInstancesAsync`, `ArchiveAwareCellReader.ReadArchivedTableInstancesByIdAsync`;
+    рішення доступу зрізу — `AccessDecisionService.SliceContextsAsync`). Архівний запит — лише на ідентифікатори, яких немає
+    в `doc.TableInstance` (гарячий шлях без змін). `GET …/tables/{instance}` — 200 з рядками й комірками архіву (F-13) і
+    числами знімка (`ArchivedTableSliceApiTests`); вивантаження CSV/JSON/xlsx і звуження огляду року для обмежених
+    читачів — прив'язки знімка для місяця з маркером. Інші читання, що резолвлять екземпляр (кроки розрахунку, статус
+    рядка, обов'язкові входи, історія дозволів, джерело комірки), на резолві більше не 404; їхні власні джерела даних
+    для перенесеного року окремо не перевірено.
+    Запис у перенесений екземпляр (`PATCH …/cells`; решта записів — тим самим `EditRules`) — наявна відмова `403 ECR-ACCS-0403`,
+    `reason = ProjectArchived` (доти — `404 ECR-DOC-0404 document`, бо екземпляр не знаходився). Форма відповідей не змінилася.
+    Кеш маркерів знімка (30 с, на процес) скидає `IArchivedCalculationSnapshot.InvalidatePeriodMarkers()`; диригент
+    перенесення/повернення (P7/P8) кличе його після зафіксованої транзакції; інші вузли — не пізніше ніж за 30 с.
+  - ✎ P6b-fix (§7a #5): записи БЕЗ правки людини за перенесений період. `RecalculationWritePolicy.CheckProject(status,
+    isArchiving, periodTransferred)` — перенесення (останній завершений `itg.ArchiveRun` проєкту, що покрив період, —
+    `ToArchive`) дає ту саму відмову `ProjectArchived` (нового значення переліку немає). `RecalculationJob`: гейт
+    `EnsureNotArchivedAsync` — ДО першого `INSERT calc.CalculationRun` (названий період створював прогін до гейта станів і
+    лишав `Failed`-рядок у гарячому `calc.*`); той самий запит, без нового звернення, у `RefusedPeriodsAsync` (розклад
+    проєкту/нічний — пропуск документа з журналом, B81) і `GuardCompletionAsync`; відмова `ECR-CALC-4221` не тимчасова —
+    `JobRetryPolicy` не повторює. `MaterializeCollectedDataJob` (синхронізація з джерела): перевірка тим самим запитом
+    стану періоду, піднятим до читання мапінгів, — журнал + покриття `SkippedPeriodClosed`, без винятку.
+    Решта шляхів: перерахунок після зміни прив'язки/методології, джерела, реєстру — постановка `RecalculationJob` (гейт
+    вище); прохід читача `FormulaRecalculationJob` — `WindowClosed` (вікно архівного проєкту завершене, періоди закриті);
+    скрипти методологій — усередині `RecalculationJob`; повторна перевірка — лише після успішного перерахунку;
+    перенесення документа — адмінський SQL (`tools/document-move`), не автоматичний шлях. Тести:
+    `RecalculationJobClosedPeriodTests.Перенесений_рік_…`, `MaterializeIntegrationActorTests.Синхронізація_перенесеного_…`.
   - ✎ Порція 2, P3 (вікно обслуговування, §10.3): порт `IMaintenanceWindow` (`ReadAsync`, кеш вузла 5 с, `Invalidate`) —
     стан `Maintenance.ArchiveTransfer` у `sys_ecr.SystemSetting` (JSON: `state` `Announced|Paused`, `year`, `startsAtUtc`,
     `expiresAtUtc`; прострочений чи нечитабельний = вікна немає); реалізація — `MaintenanceWindowStore`. На паузі

@@ -56,14 +56,21 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
             stable = NotIdentifier().Replace($"v_{template}_{doc.SheetCode}_{table}", "_");
         }
 
+        // ✎ P5 (project-window §10.4): версійна вʼюха _vN теж має архівну гілку (позначка _IsArchived - остання колонка).
+        var versioned = await ScalarAsync<string>(
+            $"SELECT name FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name LIKE N'{stable}[_]v[0-9]%'");
+        Assert.False(string.IsNullOrEmpty(versioned), $"вʼюхи _vN для {stable} немає");
+
         // 1. До архівації — один гарячий рядок.
         Assert.Equal((1, 0, 5.25m), await StableAsync(stable, column, doc.DocumentId));
+        Assert.Equal((1, 0, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
         Assert.Equal((1, 0), await LongAsync(doc.DocumentId));
 
         // 2. Після архівації гарячі партиції порожні, а вʼюхи віддають той самий рядок з архіву.
         await ArchiveAsync(doc.ProjectId);
         Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellValue WHERE PeriodKey = {Period}"));
         Assert.Equal((1, 1, 5.25m), await StableAsync(stable, column, doc.DocumentId));
+        Assert.Equal((1, 1, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
         Assert.Equal((1, 1), await LongAsync(doc.DocumentId));
 
         // 3. Проміжний стан «обидві схеми» (крок 1 повернення вже скопіював екземпляр, архів ще не прибрано):
@@ -86,6 +93,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
             """);
         Assert.True(await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CellValue WHERE PeriodKey = {Period}") > 0);
         Assert.Equal((1, 0, 5.25m), await StableAsync(stable, column, doc.DocumentId));
+        Assert.Equal((1, 0, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
         Assert.Equal((1, 0), await LongAsync(doc.DocumentId));
 
         // 4. Повернення (повтор після часткової копії пропускає наявне) — архів порожній, рядок один і гарячий.
@@ -93,6 +101,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
             $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
         Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CellValue WHERE PeriodKey = {Period}"));
         Assert.Equal((1, 0, 5.25m), await StableAsync(stable, column, doc.DocumentId));
+        Assert.Equal((1, 0, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
 
         // 5. Права: обліковий запис SSRS читає архівний рік КРІЗЬ вʼюху (ланцюг власності), а arc.* напряму — ні.
         await ArchiveAsync(doc.ProjectId);

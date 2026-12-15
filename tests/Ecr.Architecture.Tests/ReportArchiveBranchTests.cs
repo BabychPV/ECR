@@ -31,6 +31,10 @@ public sealed class ReportArchiveBranchTests
     [InlineData(
         "rpt.v_DocumentCellsByPermit",
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
+    // P5 (project-window §10.4): стан рядка розрахунку - екземпляри й рядки з arc.*, прогони - чинні (знімок періоду).
+    [InlineData(
+        "rpt.v_CalculationRowStatus",
+        new[] { "doc.TableRow ", "doc.TableInstance ", "calc.CalculationRun=>arc.v_CalcRunEff" })]
     public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables)
     {
         var sql = Sql();
@@ -48,10 +52,10 @@ public sealed class ReportArchiveBranchTests
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
 
         var expected = hot;
-        foreach (var table in archivedTables)
+        foreach (var (from, to) in archivedTables.Select(Mapping))
         {
-            Assert.Contains(table, hot, StringComparison.Ordinal);
-            expected = expected.Replace(table, string.Concat("arc.", table.AsSpan("doc.".Length)), StringComparison.Ordinal);
+            Assert.Contains(from, hot, StringComparison.Ordinal);
+            expected = expected.Replace(from, to, StringComparison.Ordinal);
         }
 
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
@@ -62,9 +66,84 @@ public sealed class ReportArchiveBranchTests
 
         // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (окрім умови «немає в doc.*»).
         var archive = branches[1][..^(NotInHot.Length + 1)];
-        foreach (var table in archivedTables)
+        foreach (var (from, _) in archivedTables.Select(Mapping))
         {
-            Assert.DoesNotContain(table, archive, StringComparison.Ordinal);
+            Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// P5 (project-window §10.4, рішення П5): генератори вʼюх (<c>_vN</c> і стабільних) пишуть фрагмент обчислень лише
+    /// підстановками <c>{CR}/{RUN}/{BND}</c>; гарячу гілку розгортає <c>rpt.fn_ViewBranchSources(.., 0)</c> у живі
+    /// <c>calc.*</c>/<c>cfg.*</c>, архівну — <c>(.., 1)</c> у чинні джерела <c>arc.v_Calc*Eff</c> (знімок періоду).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Пряме ім'я живої таблиці у фрагменті потрапило б і в архівну гілку: заархівований рік показував би числа за
+    /// поточними прив'язками, а не за знімком на момент перенесення.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window §10.4")]
+    [InlineData("rpt.usp_GenerateTemplateViews")]
+    [InlineData("rpt.usp_GenerateStableViews")]
+    public void Генератор_пише_джерела_обчислень_підстановками_і_будує_обидві_гілки(string procedure)
+    {
+        var sql = Sql();
+        var start = sql.IndexOf($"CREATE OR ALTER PROCEDURE {procedure}\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"Процедуру {procedure} не знайдено.");
+        var body = sql[start..sql.IndexOf("\nGO", start, StringComparison.Ordinal)];
+
+        foreach (var live in new[] { "calc.CalculationRun AS", "calc.CalculationResult AS", "cfg.CalculationBinding AS bb", "cfg.CalculationBinding AS b\n" })
+        {
+            Assert.DoesNotContain(live, body, StringComparison.Ordinal);
+        }
+
+        foreach (var token in new[] { "{RUN} AS ru", "{CR} AS cr", "{BND} AS bb", "{BPKbb}" })
+        {
+            Assert.Contains(token, body, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("rpt.fn_ViewBranchSources(", body, StringComparison.Ordinal);
+        Assert.Matches(@"rpt\.fn_ViewBranchSources\(@\w+, 0\)", body);
+        Assert.Matches(@"rpt\.fn_ViewBranchSources\(@\w+, 1\)", body);
+        Assert.Contains("\nUNION ALL\n", body, StringComparison.Ordinal);
+        Assert.Contains(NotInHot.TrimStart('\n'), body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "project-window §10.4")]
+    public void Архівні_джерела_обчислень_це_чинні_вʼюхи_знімка()
+    {
+        var sql = Sql();
+        var start = sql.IndexOf("CREATE OR ALTER FUNCTION rpt.fn_ViewBranchSources", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = sql[start..sql.IndexOf("\nGO", start, StringComparison.Ordinal)];
+        var archive = body[..body.IndexOf("RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text", StringComparison.Ordinal)];
+        var hot = body[archive.Length..];
+
+        foreach (var (token, eff, live) in new[]
+                 {
+                     ("{CR}", "arc.v_CalcResultEff", "calc.CalculationResult"),
+                     ("{RUN}", "arc.v_CalcRunEff", "calc.CalculationRun"),
+                     ("{BND}", "arc.v_CalcBindingEff", "cfg.CalculationBinding"),
+                 })
+        {
+            Assert.Contains($"N'{token}', N'{eff}'", archive, StringComparison.Ordinal);
+            Assert.Contains($"N'{token}', N'{live}'", hot, StringComparison.Ordinal);
+            Assert.DoesNotContain(live, archive, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("N'{BPKbb}', N' AND bb.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
+        Assert.Contains("N'{BPKb}', N' AND b.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
+    }
+
+    private static (string From, string To) Mapping(string table)
+    {
+        var arrow = table.IndexOf("=>", StringComparison.Ordinal);
+
+        return arrow >= 0
+            ? (table[..arrow] + " ", table[(arrow + 2)..] + " ")
+            : (table, string.Concat("arc.", table.AsSpan("doc.".Length)));
     }
 }

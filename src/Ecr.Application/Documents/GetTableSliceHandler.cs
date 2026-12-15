@@ -74,6 +74,11 @@ namespace Ecr.Application.Documents;
 /// ✎ C-1 (D-475): стан помилок формул (<see cref="TableSliceDto.CalcErrors"/>). <c>null</c> — тести, що конструюють
 /// обробник вручну (тоді позначок у відповіді немає).
 /// </param>
+/// <param name="archivedCalculations">
+/// ✎ project-window §10.4 (P6): знімок обчислених значень заархівованого періоду — для періоду з маркером колонки
+/// <c>Calculated</c> і рядки <c>F_</c> беруть прив'язки й числа знімка, а не живі. <c>null</c> — лише тести, що
+/// конструюють обробник вручну (тоді — наживо, як до P6).
+/// </param>
 public sealed class GetTableSliceHandler(
     IRowStore rowStore,
     ICellStore cellStore,
@@ -95,7 +100,8 @@ public sealed class GetTableSliceHandler(
     Permits.Groups.IPermitGroupResolver? groups = null,
     IMonthColumnRouter? monthRouter = null,
     IFormulaOverrideStore? formulaOverrides = null,
-    IFormulaErrorStore? formulaErrors = null)
+    IFormulaErrorStore? formulaErrors = null,
+    IArchivedCalculationSnapshot? archivedCalculations = null)
 {
     /// <summary>
     /// Q-17: колонки таблиці з іншим власником, період якого НЕ в області ролі читача (<c>InPeriod(власник)</c>).
@@ -341,7 +347,7 @@ public sealed class GetTableSliceHandler(
         if (results is not null && calculated.Count > 0)
         {
             var owners = await CalculatedOwnerPeriodsAsync(documentId, instance, table, calculated, ct).ConfigureAwait(false);
-            var overlaid = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog)
+            var overlaid = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog, archivedCalculations)
                 .ApplyAsync(
                     documentId,
                     instance.PeriodKey,
@@ -360,7 +366,7 @@ public sealed class GetTableSliceHandler(
             if (results is not null)
             {
                 // B80 N0: на маршрутизованому місячному документі місяць m — з екземпляра періоду-власника m.
-                cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter)
+                cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
                     .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct)
                     .ConfigureAwait(false);
             }

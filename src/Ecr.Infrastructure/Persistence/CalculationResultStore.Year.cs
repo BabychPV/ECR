@@ -21,6 +21,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// просить у SQL лише маску місяців на вихід, без рядків і підписів, а сторінка таблиці
 /// (<see cref="CalculationYearReadRequest.SliceResults"/>) читає лише свої екземпляри.
 /// </para>
+/// <para>
+/// ✎ project-window §10.4 (P6): заархівовані періоди (<c>itg.ArchiveRun</c>) читають рядки, підписи й комірки формул з
+/// <c>arc.TableRow</c>/<c>arc.CellValue</c>/<c>arc.TableInstance</c>, а періоди з маркером знімка — прогони й числа знімка
+/// (<c>arc.CalcSnapshotRun</c>, <c>arc.CalculationResult</c>); стан архіву періодів — один запит
+/// (<see cref="ArchivedCalculationSnapshotStore.PeriodStatesAsync"/>). Лише читання <c>arc.*</c>.
+/// </para>
 /// </remarks>
 public sealed partial class CalculationResultStore : ICalculationYearReader
 {
@@ -64,17 +70,27 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var documentId = request.DocumentId;
         var keys = request.PeriodKeys.Distinct().Order().ToList();
 
+        // ✎ P6: заархівовані періоди й періоди зі знімком — один запит; прогони знімка — лише коли знімок є.
+        var (archived, snapshotKeys) = await ArchivedCalculationSnapshotStore.PeriodStatesAsync(db, keys, ct).ConfigureAwait(false);
+        var snapshotRuns = snapshotKeys.Count == 0
+            ? []
+            : await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, documentId, snapshotKeys, ct).ConfigureAwait(false);
+
         // Прогін кожного періоду — тим самим правилом, що й ReadCurrentAsync; рядок числа належить періоду лише тоді,
         // коли його прогін у наборі саме цього періоду (проєктний прогін іншого періоду тут не рахується).
-        var effective = keys.ToDictionary(k => k, k => EffectiveRuns(current, documentId, k).Select(r => r.Id).ToHashSet());
+        // ✎ P6: період зі знімком — прогони знімка (тим самим правилом), а не живі.
+        var effective = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
+                ? EffectiveRuns([.. snapshotRuns.Where(r => r.PeriodKey == k)], documentId, k)
+                : EffectiveRuns(current, documentId, k))
+            .Select(r => r.Id).ToHashSet());
 
         // Місяці з однаковим набором прогонів — один запит (набори двох видів: документні прогони, або документні +
         // проєктні), тож запитів ≤ 2 на практиці і ніколи не на місяць понад число різних наборів.
         var limit = Ceiling * keys.Count;
         var groups = effective
             .Where(kv => kv.Value.Count > 0)
-            .GroupBy(kv => string.Join(',', kv.Value.Order()), StringComparer.Ordinal)
-            .Select(g => (Keys: g.Select(kv => kv.Key).ToList(), Runs: g.First().Value.ToList()))
+            .GroupBy(kv => (snapshotKeys.Contains(kv.Key) ? "s:" : "l:") + string.Join(',', kv.Value.Order()), StringComparer.Ordinal)
+            .Select(g => new RunGroup(g.Select(kv => kv.Key).ToList(), g.First().Value.ToList(), snapshotKeys.Contains(g.First().Key)))
             .ToList();
 
         // CRY03: числова частина зведення (ключі, агрегат виходів, числа без екземпляра) — з кешу, якщо актуальні прогони
@@ -104,7 +120,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             }
         }
 
-        var runs = RunsOf(keyRows, current);
+        var runs = RunsOf(keyRows, [.. current, .. snapshotRuns]);
         var resultKeys = keyRows
             .Select(k => new YearResultKey(k.PeriodKey, k.TableInstanceId, k.MethodologyVersionId, k.OutputCode))
             .Distinct()
@@ -125,34 +141,39 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         {
             if (request.Aggregate)
             {
-                formulaMonths = await AggregateFormulaCellsAsync(documentId, keys, instanceIds, limit, ct).ConfigureAwait(false);
+                formulaMonths = await AggregateFormulaCellsAsync(documentId, keys, archived, instanceIds, limit, ct).ConfigureAwait(false);
             }
             else
             {
-                formulaCells = await FormulaCellValuesAsync(documentId, keys, instanceIds, limit, ct).ConfigureAwait(false);
+                formulaCells = await FormulaCellValuesAsync(documentId, keys, archived, instanceIds, limit, ct).ConfigureAwait(false);
             }
 
             if (request.IncludeRows)
             {
-                rows = [.. await ReadRowsAsync(keys, instanceIds, ct).ConfigureAwait(false)];
+                rows = await ReadRowsCoreAsync(keys, archived, instanceIds, ct).ConfigureAwait(false);
             }
 
             if (request.LabelColumnIds.Count > 0)
             {
-                // ⚠ «ColumnDefId + 0»: колонка — залишковий фільтр, а не частина пошуку. Інакше перелік колонок (по одній на
-                // таблицю) множив пошуки на рядок: DMV — 10.6 млн читань і 6.5 с на 240 тис. рядків огляду для експорту.
-                var sql = $"""
-                    SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
-                           CAST(c.ValueRegistryEntryId AS bigint) AS EntryId, c.ValueNumeric
-                      FROM doc.TableRow AS row {LiveRowSeek}
-                     INNER LOOP JOIN doc.CellValue AS c {CellSeek}
-                        ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-                     WHERE {RowsOf(keys, instanceIds)}
-                       AND c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct())})
-                       AND c.IsEmpty = 0
-                    """;
-                labelCells = [.. (await db.Database.SqlQueryRaw<LabelCellRow>(sql).ToListAsync(ct).ConfigureAwait(false))
-                    .Select(c => new YearLabelCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueString, c.EntryId, c.ValueNumeric))];
+                foreach (var (part, archive) in Parts(keys, archived))
+                {
+                    // ⚠ «ColumnDefId + 0»: колонка — залишковий фільтр, а не частина пошуку. Інакше перелік колонок (по одній
+                    // на таблицю) множив пошуки на рядок: DMV — 10.6 млн читань і 6.5 с на 240 тис. рядків огляду для експорту.
+                    // ✎ P6: заархівовані періоди — ті самі підписи з arc.TableRow/arc.CellValue.
+                    var t = Tables(archive);
+                    var sql = $"""
+                        SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
+                               CAST(c.ValueRegistryEntryId AS bigint) AS EntryId, c.ValueNumeric
+                          FROM {t.LiveRows}
+                         {t.Join} {t.Cells}
+                            ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
+                         WHERE {RowsOf(part, instanceIds)}
+                           AND c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct())})
+                           AND c.IsEmpty = 0
+                        """;
+                    labelCells.AddRange((await db.Database.SqlQueryRaw<LabelCellRow>(sql).ToListAsync(ct).ConfigureAwait(false))
+                        .Select(c => new YearLabelCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueString, c.EntryId, c.ValueNumeric)));
+                }
             }
         }
 
@@ -198,6 +219,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ P6: заархівовані періоди — рядки з <c>arc.TableRow</c> (стан архіву — один запит).</remarks>
     public async Task<IReadOnlyList<YearRow>> ReadRowsAsync(
         IReadOnlyList<int> periodKeys, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
     {
@@ -208,13 +230,66 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             return [];
         }
 
-        var sql = $"""
-            SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
-              FROM doc.TableRow AS row {RowSeek}
-             WHERE {RowsOf(periodKeys.Distinct(), tableInstanceIds.Distinct())}
-            """;
-        return await db.Database.SqlQueryRaw<YearRow>(sql).ToListAsync(ct).ConfigureAwait(false);
+        var keys = periodKeys.Distinct().ToList();
+        var (archived, _) = await ArchivedCalculationSnapshotStore.PeriodStatesAsync(db, keys, ct).ConfigureAwait(false);
+        return await ReadRowsCoreAsync(keys, archived, [.. tableInstanceIds.Distinct()], ct).ConfigureAwait(false);
     }
+
+    private async Task<List<YearRow>> ReadRowsCoreAsync(
+        List<int> keys, HashSet<int> archived, List<long> instanceIds, CancellationToken ct)
+    {
+        var rows = new List<YearRow>();
+        foreach (var (part, archive) in Parts(keys, archived))
+        {
+            var sql = $"""
+                SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
+                  FROM {Tables(archive).Rows}
+                 WHERE {RowsOf(part, instanceIds)}
+                """;
+            rows.AddRange(await db.Database.SqlQueryRaw<YearRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// ✎ P6: періоди запиту, поділені на гарячі й заархівовані (<c>itg.ArchiveRun</c>); порожня частина не дає запиту.
+    /// Рік переноситься цілком, тож на практиці частина одна.
+    /// </summary>
+    private static IEnumerable<(List<int> Keys, bool Archive)> Parts(List<int> keys, HashSet<int> archived)
+    {
+        var live = keys.Where(k => !archived.Contains(k)).ToList();
+        if (live.Count > 0)
+        {
+            yield return (live, false);
+        }
+
+        var cold = keys.Where(archived.Contains).ToList();
+        if (cold.Count > 0)
+        {
+            yield return (cold, true);
+        }
+    }
+
+    /// <summary>
+    /// ✎ P6: таблиці рядків/комірок/екземплярів для частини запиту. Гаряча — з підказками пошуку (CRY01); архівна —
+    /// columnstore <c>arc.*</c> без індексів пошуку (тож і без підказок та LOOP).
+    /// </summary>
+    private static (string Rows, string LiveRows, string Cells, string Instances, string Join) Tables(bool archive)
+        => archive
+            ? ("arc.TableRow AS row", "arc.TableRow AS row", "arc.CellValue AS c", "arc.TableInstance AS ti", "INNER JOIN")
+            : ($"doc.TableRow AS row {RowSeek}", $"doc.TableRow AS row {LiveRowSeek}", $"doc.CellValue AS c {CellSeek}",
+               $"doc.TableInstance AS ti {InstanceSeek}", "INNER LOOP JOIN");
+
+    /// <summary>
+    /// Набір актуальних прогонів для групи місяців; <paramref name="Snapshot"/> — прогони й числа знімка
+    /// (<c>arc.CalculationResult</c>), інакше — живі <c>calc.CalculationResult</c>.
+    /// </summary>
+    private sealed record RunGroup(List<int> Keys, List<long> Runs, bool Snapshot);
+
+    /// <summary>✎ P6: таблиця чисел групи — живе (з пошуком CRY01) або знімок (columnstore, без підказок).</summary>
+    private static string ResultsOf(RunGroup group, bool seek = false)
+        => group.Snapshot ? "arc.CalculationResult AS r" : seek ? $"calc.CalculationResult AS r {ResultSeek}" : "calc.CalculationResult AS r";
 
     /// <summary>Стеля екземплярів на період — та сама, що в <c>RowStore.GetTableInstancesAsync</c>.</summary>
     private const int MaxTableInstancesPerPeriod = 1000;
@@ -356,7 +431,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// сторінки (плюс числа без екземпляра), <c>null</c> — увесь документ.
     /// </summary>
     private async Task<List<YearResult>> ResultValuesAsync(
-        long documentId, List<(List<int> Keys, List<long> Runs)> groups, List<long>? slice, CancellationToken ct)
+        long documentId, List<RunGroup> groups, List<long>? slice, CancellationToken ct)
     {
         // ⚠ CRY01: сирим SQL, а не LINQ — параметризовані переліки EF давали пошук лише за PeriodKey (див. ключі вище).
         // Сторінка: пари (період, прогін) ведуть LOOP-пошук по ключу DocRun до Kind і TableInstanceId — читаються лише
@@ -366,20 +441,21 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                    CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, r.Value
             """;
         var kept = new List<YearResult>();
-        foreach (var (groupKeys, groupRuns) in groups)
+        foreach (var group in groups)
         {
+            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
             var output = ((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture);
             var sql = slice is null
                 ? $"""
                     SELECT {Projection}
-                      FROM calc.CalculationResult AS r
+                      FROM {ResultsOf(group)}
                      WHERE {OutputsOf(groupKeys, groupRuns)}
                      ORDER BY r.PeriodKey, r.Id
                     """
                 : $"""
                     SELECT {Projection}
                       FROM {RunPairs(groupKeys, groupRuns)}
-                     INNER LOOP JOIN calc.CalculationResult AS r {ResultSeek}
+                     {(group.Snapshot ? "INNER JOIN" : "INNER LOOP JOIN")} {ResultsOf(group, seek: true)}
                         ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
                        AND r.Kind = {output}
                        AND (r.TableInstanceId IS NULL{(slice.Count == 0 ? string.Empty : $" OR r.TableInstanceId IN ({List(slice)})")})
@@ -400,15 +476,15 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// <c>IN (@p…)</c> EF давали пошук лише за PeriodKey по ВСІХ партиціях, а DocumentId — залишковим фільтром (CRY01).
     /// </summary>
     private async Task<List<YearKeyRow>> KeyRowsAsync(
-        long documentId, List<(List<int> Keys, List<long> Runs)> groups, CancellationToken ct)
+        long documentId, List<RunGroup> groups, CancellationToken ct)
     {
         var keyRows = new List<YearKeyRow>();
-        foreach (var (groupKeys, groupRuns) in groups)
+        foreach (var group in groups)
         {
             var sql = $"""
                 SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
-                  FROM calc.CalculationResult AS r
-                 WHERE {OutputsOf(groupKeys, groupRuns)}
+                  FROM {ResultsOf(group)}
+                 WHERE {OutputsOf(group.Keys, group.Runs)}
                  GROUP BY r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode
                 """;
             keyRows.AddRange(await db.Database
@@ -466,20 +542,21 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// екземплярів читача — це те, що кешується (CRY03).
     /// </summary>
     private async Task<(List<AggregateResultRow> Lines, List<YearResult> Legacy)> LoadAggregateResultsAsync(
-        long documentId, List<(List<int> Keys, List<long> Runs)> groups, CancellationToken ct)
+        long documentId, List<RunGroup> groups, CancellationToken ct)
     {
         var lines = new List<AggregateResultRow>();
         var legacy = new List<YearResult>();
-        foreach (var (groupKeys, groupRuns) in groups)
+        foreach (var group in groups)
         {
+            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
             // ⚠ Лише цілі числа сервера (періоди, прогони) — у тексті запиту, щоб партиції відсікалися статично;
             // документ — параметром.
             var sql = $"""
                 SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId,
                        {MonthMask("r.PeriodKey")} AS Months
-                  FROM calc.CalculationResult AS r
-                  LEFT JOIN doc.TableInstance AS ti
+                  FROM {ResultsOf(group)}
+                  LEFT JOIN {(group.Snapshot ? "arc" : "doc")}.TableInstance AS ti
                     ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
                    AND ti.PeriodKey IN ({List(groupKeys)})
                  WHERE r.PeriodKey IN ({List(groupKeys)})
@@ -499,7 +576,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             var legacySql = $"""
                 SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, CAST(0 AS decimal(34,16)) AS Value
-                  FROM calc.CalculationResult AS r
+                  FROM {ResultsOf(group)}
                  WHERE {OutputsOf(groupKeys, groupRuns)}
                    AND r.TableInstanceId IS NULL
                 """;
@@ -534,55 +611,67 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     /// <summary>Розраховані комірки формул шаблону зі значеннями (екземпляри сторінки або увесь документ).</summary>
     private async Task<List<YearFormulaCell>> FormulaCellValuesAsync(
-        long documentId, List<int> keys, List<long> instanceIds, int limit, CancellationToken ct)
+        long documentId, List<int> keys, HashSet<int> archived, List<long> instanceIds, int limit, CancellationToken ct)
     {
+        var cells = new List<FormulaCellRow>();
+        foreach (var (part, archive) in Parts(keys, archived))
+        {
+            var t = Tables(archive);
         // ⚠ Рядки — пошуком по екземплярах, комірки — пошуком по (PeriodKey, TableRowId) кожного рядка: ціна залежить від
         // розміру таблиці (документа), а не від усієї партиції. IsCalculated у предикаті, але не в ключі індексу —
         // рядок читає всі свої комірки (див. 02-contracts.md, «Calculation results за рік», про відфільтрований індекс).
         // Рядки — IX_TableRow_Live (CRY01): без key lookup за IsDeleted на кожен рядок.
-        var sql = $"""
-            SELECT TOP ({limit + 1}) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
-              FROM doc.TableRow AS row {LiveRowSeek}
-             INNER LOOP JOIN doc.CellValue AS c {CellSeek}
-                ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-             WHERE {RowsOf(keys, instanceIds)}
-               AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
-            """;
-        var cells = await db.Database.SqlQueryRaw<FormulaCellRow>(sql).ToListAsync(ct).ConfigureAwait(false);
+            var sql = $"""
+                SELECT TOP ({limit + 1}) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
+                  FROM {t.LiveRows}
+                 {t.Join} {t.Cells}
+                    ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
+                 WHERE {RowsOf(part, instanceIds)}
+                   AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
+                """;
+            cells.AddRange(await db.Database.SqlQueryRaw<FormulaCellRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+        }
+
         ThrowIfOverCeiling(cells.Count, limit, documentId, keys[0]);
         return cells.ConvertAll(c => new YearFormulaCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueNumeric));
     }
 
     /// <summary>Зведення: комірки формул, згруповані в SQL до (таблиця, рядок, колонка) з маскою місяців.</summary>
     private async Task<List<YearFormulaCellMonths>> AggregateFormulaCellsAsync(
-        long documentId, List<int> keys, List<long> instanceIds, int limit, CancellationToken ct)
+        long documentId, List<int> keys, HashSet<int> archived, List<long> instanceIds, int limit, CancellationToken ct)
     {
+        var rows = new List<AggregateFormulaRow>();
+        foreach (var (part, archive) in Parts(keys, archived))
+        {
+            var t = Tables(archive);
         // ⚠ CRY01, заміри (синтетика 20 × 1 000 × 12): рядки — IX_TableRow_Live, а не UQ_TableRow_Key, бо в тому немає
         // IsDeleted і кожен із 240 тис. рядків платив key lookup — читання doc.TableRow 498 тис. → 2.7 тис. Комірки й
         // далі — пошук у PK_CellValue на рядок (513 тис. читань): відфільтрований індекс за IsCalculated — окреме рішення
         // (ціна запису розрахованих комірок +21–25 %, заміри CRY01).
-        var sql = $"""
-            SELECT MIN(ti.Id) AS TableInstanceId, row.RowKey, c.ColumnDefId,
-                   {MonthMask("c.PeriodKey")} AS Months,
-                   COUNT_BIG(*) AS Cells
-              FROM doc.TableInstance AS ti {InstanceSeek}
-             INNER LOOP JOIN doc.TableRow AS row {LiveRowSeek}
-                ON row.PeriodKey = ti.PeriodKey AND row.TableInstanceId = ti.Id
-             INNER LOOP JOIN doc.CellValue AS c {CellSeek}
-                ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-             WHERE ti.PeriodKey IN ({List(keys)})
-               AND ti.DocumentId = @documentId
-               AND row.IsDeleted = 0
-               AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
-             GROUP BY ti.TableDefId, ti.SheetCopyId, row.RowKey, c.ColumnDefId
-            """;
-        // ⚠ Без переліку екземплярів у тексті запиту: OPENJSON у напівз'єднанні оптимізатор ставив ПІСЛЯ з'єднання з
-        // комірками (розбір JSON на кожну комірку — 1.8–2.0 с проти ~0.5 с). Екземпляри документа за рік — це й так усі
-        // його екземпляри цих періодів; групи поза переліком будівника (стеля екземплярів) відкидаються тут.
-        var rows = await db.Database
-            .SqlQueryRaw<AggregateFormulaRow>(sql, new SqlParameter("@documentId", documentId))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            var sql = $"""
+                SELECT MIN(ti.Id) AS TableInstanceId, row.RowKey, c.ColumnDefId,
+                       {MonthMask("c.PeriodKey")} AS Months,
+                       COUNT_BIG(*) AS Cells
+                  FROM {t.Instances}
+                 {t.Join} {t.LiveRows}
+                    ON row.PeriodKey = ti.PeriodKey AND row.TableInstanceId = ti.Id
+                 {t.Join} {t.Cells}
+                    ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
+                 WHERE ti.PeriodKey IN ({List(part)})
+                   AND ti.DocumentId = @documentId
+                   AND row.IsDeleted = 0
+                   AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
+                 GROUP BY ti.TableDefId, ti.SheetCopyId, row.RowKey, c.ColumnDefId
+                """;
+            // ⚠ Без переліку екземплярів у тексті запиту: OPENJSON у напівз'єднанні оптимізатор ставив ПІСЛЯ з'єднання з
+            // комірками (розбір JSON на кожну комірку — 1.8–2.0 с проти ~0.5 с). Екземпляри документа за рік — це й так
+            // усі його екземпляри цих періодів; групи поза переліком будівника (стеля екземплярів) відкидаються тут.
+            rows.AddRange(await db.Database
+                .SqlQueryRaw<AggregateFormulaRow>(sql, new SqlParameter("@documentId", documentId))
+                .ToListAsync(ct)
+                .ConfigureAwait(false));
+        }
+
         ThrowIfOverCeiling(rows.Sum(r => r.Cells), limit, documentId, keys[0]);
 
         var known = instanceIds.ToHashSet();

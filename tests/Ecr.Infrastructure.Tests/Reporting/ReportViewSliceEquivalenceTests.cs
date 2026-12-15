@@ -642,12 +642,14 @@ public sealed class ReportViewSliceEquivalenceTests(SqlServerFixture sql)
         {
             await GenerateAsync(doc.TemplateVersionId, routing);
             var text = await DefinitionAsync(view);
+            // ✎ P5 (project-window §10.4): форма rv - у гарячій гілці (до UNION ALL архівної над arc.*).
+            var hot = text[..System.Text.RegularExpressions.Regex.Match(text, @"\r?\nUNION ALL\r?\n").Index];
 
             // (1) гілка справді згенерована: наборова має підказку LOOP і фільтр періоду прогону; предикатна - лише фільтр.
-            Assert.Contains("ru.PeriodKey = ti.PeriodKey", text, StringComparison.Ordinal);
-            Assert.Equal(predicate ? 0 : 1, System.Text.RegularExpressions.Regex.Count(text, "INNER LOOP JOIN calc.CalculationResult"));
-            Assert.Equal(predicate, text.Contains("ISJSON(b.MatchJson)", StringComparison.Ordinal));
-            Assert.Equal(predicate ? 0 : 1, System.Text.RegularExpressions.Regex.Count(text, "LEFT HASH JOIN \\(SELECT q.SourceRowKey"));
+            Assert.Contains("ru.PeriodKey = ti.PeriodKey", hot, StringComparison.Ordinal);
+            Assert.Equal(predicate ? 0 : 1, System.Text.RegularExpressions.Regex.Count(hot, "INNER LOOP JOIN calc.CalculationResult"));
+            Assert.Equal(predicate, hot.Contains("ISJSON(b.MatchJson)", StringComparison.Ordinal));
+            Assert.Equal(predicate ? 0 : 1, System.Text.RegularExpressions.Regex.Count(hot, "LEFT HASH JOIN \\(SELECT q.SourceRowKey"));
 
             // (3) старий вигляд = той самий текст без фільтра періоду прогону й без підказки.
             var oldText = text
