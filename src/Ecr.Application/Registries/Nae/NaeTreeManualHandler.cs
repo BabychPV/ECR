@@ -14,7 +14,7 @@ namespace Ecr.Application.Registries.Nae;
 
 /// <summary>
 /// NAE tree without AF (human 02.11: «якщо AF немає як створити або імпортувати?»): a manual region root, region roots from
-/// <c>LAND_REGION</c> for an empty tree, and the Excel import of the whole tree (analyse → preview → apply, all or nothing).
+/// the region registry (role <c>air.region</c>) for an empty tree, and the Excel import of the whole tree (analyse → preview → apply, all or nothing).
 /// </summary>
 /// <remarks>
 /// Create-only, like the AF load: an existing node is never renamed, moved or changed — a differing stored name is reported
@@ -101,7 +101,7 @@ public sealed class NaeTreeManualHandler(
         return new NaeRootResultDto(settings.RegistryCode, ids[regionKey], areaKey is null ? null : ids[areaKey], true, provisioned);
     }
 
-    /// <summary>One region root per live <c>LAND_REGION</c> entry; only for an empty tree.</summary>
+    /// <summary>One region root per live entry of the region registry (role <c>air.region</c>); only for an empty tree.</summary>
     /// <param name="ct">Cancellation token.</param>
     public async Task<NaeSeedRootsResultDto> SeedRootsAsync(CancellationToken ct)
     {

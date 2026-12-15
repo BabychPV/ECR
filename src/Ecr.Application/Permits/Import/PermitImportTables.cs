@@ -56,10 +56,10 @@ internal static class PermitImportTables
     public static async Task<PermitImportTable> DescribeAsync(
         IRegistryStore registries, RegistryDef table, NaeTreeSettings? nae, AirLimitsSettings? air, CancellationToken ct)
     {
-        var naeDef = await registries.FindDefinitionAsync((nae ?? NaeTreeSettings.Default).RegistryCode, ct).ConfigureAwait(false);
-        var settings = air ?? AirLimitsSettings.Default;
-        var region = await registries.FindDefinitionAsync(settings.RegionRegistryCode, ct).ConfigureAwait(false);
-        var area = await registries.FindDefinitionAsync(settings.AreaRegistryCode, ct).ConfigureAwait(false);
+        var naeDef = await registries.FindDefinitionAsync(nae?.RegistryCode ?? NaeTreeSchema.RegistryCode, ct).ConfigureAwait(false);
+        // ✎ no-hardcode-sources AC-5: no settings — no Region/Area registry (their codes are configuration, not code).
+        var region = air is null ? null : await registries.FindDefinitionAsync(air.RegionRegistryCode, ct).ConfigureAwait(false);
+        var area = await registries.FindDefinitionAsync(air?.AreaRegistryCode ?? AirLimitsSchema.DefaultAreaRegistry, ct).ConfigureAwait(false);
         return new PermitImportTable(table, naeDef?.Id, region?.Id, area?.Id);
     }
 

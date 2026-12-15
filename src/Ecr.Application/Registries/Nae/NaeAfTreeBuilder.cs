@@ -62,7 +62,7 @@ public sealed record NaeTreePlan(IReadOnlyList<NaeTreeNodePlan> Nodes, IReadOnly
 /// <list type="bullet">
 /// <item>an element is an NAE when it carries a <c>Region</c> attribute and has no child element;</item>
 /// <item>REGION / AREA come from the <c>Region</c> / <c>On_Offshore</c> attributes, not from path names;</item>
-/// <item>SITE is the first path segment between the root (after the leading region / area / "Air" segments) and the NAE, EQUIP is
+/// <item>SITE is the first path segment between the root (after the leading grouping segments of <see cref="NaeAfPathRules"/>) and the NAE, EQUIP is
 /// the last one when there are two or more (more than two: warning <c>pathFlattened</c>);</item>
 /// <item>an NAE with no SITE segment hangs straight under its area / region (SITE is optional since 04.11).</item>
 /// </list>
@@ -75,9 +75,11 @@ public static class NaeAfTreeBuilder
     /// <summary>Builds the plan.</summary>
     /// <param name="snapshot">Elements under the root.</param>
     /// <param name="rootPath">The root element path (its last segment is used to cut the relative path).</param>
-    public static NaeTreePlan Build(NaeAfSnapshot snapshot, string rootPath)
+    /// <param name="rules">Grouping segments to skip (configuration); <c>null</c> — <see cref="NaeAfPathRules.Default"/>.</param>
+    public static NaeTreePlan Build(NaeAfSnapshot snapshot, string rootPath, NaeAfPathRules? rules = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        rules ??= NaeAfPathRules.Default;
         if (snapshot.Elements.Any(e => !string.IsNullOrWhiteSpace(e.Template)))
         {
             return NaeAfTemplateTreeBuilder.Build(snapshot);
@@ -134,7 +136,7 @@ public static class NaeAfTreeBuilder
                 continue;
             }
 
-            var middle = RelativeMiddle(segments, rootName, region, area);
+            var middle = RelativeMiddle(segments, rootName, rules.Skips(region, area));
             if (middle.Count > 2)
             {
                 issues.Add(new NaeAfIssueDto(
@@ -204,7 +206,7 @@ public static class NaeAfTreeBuilder
             issues);
     }
 
-    private static List<string> RelativeMiddle(List<string> segments, string rootName, string region, string area)
+    private static List<string> RelativeMiddle(List<string> segments, string rootName, HashSet<string> dropped)
     {
         var start = 0;
         for (var i = 0; i < segments.Count; i++)
@@ -222,10 +224,6 @@ public static class NaeAfTreeBuilder
             relative.RemoveAt(relative.Count - 1);
         }
 
-        var dropped = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "AIR", region, region + "_AIR", "ONSHORE", "OFFSHORE", "ON", "OFF", area,
-        };
         while (relative.Count > 0 && dropped.Contains(Upper(relative[0])))
         {
             relative.RemoveAt(0);

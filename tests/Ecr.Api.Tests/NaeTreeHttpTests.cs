@@ -63,6 +63,49 @@ public sealed class NaeTreeHttpTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task No_root__nothing_is_read_and_the_report_says_noRoot()
+    {
+        // ✎ no-hardcode-sources AC-5: the customer's AF root is configuration (Nae:AfTree:DefaultRoot), not a code default.
+        var fake = new FakeAf(Standard());
+        using var app = Factory(fake);
+        using var client = await SignedInAsync(app, Full);
+
+        var report = await ReadAsync(await client.PostAsJsonAsync(
+            new Uri("/api/v1/nae-tree/af-import", UriKind.Relative),
+            new { dataSourceId = 1, rootPath = (string?)null, registryCode = NewCode(), dryRun = true }));
+
+        Assert.Empty(fake.Roots);
+        Assert.Equal(0, report.GetProperty("elementsRead").GetInt32());
+        Assert.Equal(ImportNaeFromAfHandler.NoRootIssue, Assert.Single(report.GetProperty("issues").EnumerateArray()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Configured_root__is_read_when_the_request_has_none()
+    {
+        var fake = new FakeAf(Standard());
+        using var app = Track(new EcrApiFactory(sql)
+        {
+            ExtraServices = s =>
+            {
+                s.AddSingleton<INaeAfReader>(fake);
+                s.AddSingleton(NaeAfPathRules.From(key => key == NaeAfPathRules.DefaultRootKey ? Root : key == NaeAfPathRules.SkipSegmentsKey ? AirTestSettings.NaeSkipSegments : null));
+            },
+        });
+        using var client = await SignedInAsync(app, Full);
+
+        var report = await ReadAsync(await client.PostAsJsonAsync(
+            new Uri("/api/v1/nae-tree/af-import", UriKind.Relative),
+            new { dataSourceId = 1, rootPath = (string?)null, registryCode = NewCode(), dryRun = true }));
+
+        Assert.Equal([Root], fake.Roots);
+        Assert.True(Created(report, NaeTreeSchema.LevelSource) > 0, report.ToString());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task DryRun__reports_the_plan_and_writes_nothing()
     {
         using var app = Factory(new FakeAf(Standard()));
@@ -257,7 +300,13 @@ public sealed class NaeTreeHttpTests(SqlServerFixture sql)
     {
         public NaeAfSnapshot Snapshot { get; set; } = new([.. elements], true);
 
-        public Task<NaeAfSnapshot> ReadAsync(int dataSourceId, string rootPath, CancellationToken ct) => Task.FromResult(Snapshot);
+        public List<string> Roots { get; } = [];
+
+        public Task<NaeAfSnapshot> ReadAsync(int dataSourceId, string rootPath, CancellationToken ct)
+        {
+            Roots.Add(rootPath);
+            return Task.FromResult(Snapshot);
+        }
     }
 
     private Func<string>? serverErrors;

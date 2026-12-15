@@ -243,6 +243,7 @@ public static class DependencyInjection
             sp.GetService<Microsoft.Extensions.Logging.ILogger<DocumentDependencies.DependencyGraphProvider>>()));
         services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
         services.AddScoped(sp => Jobs.SystemRegistryRoles.Nae(sp.GetRequiredService<EcrDbContext>(), configuration));
+        services.AddSingleton(Application.Registries.Nae.NaeAfPathRules.From(key => configuration[key]));
         services.AddScoped<IRegistryDraftStore, RegistryDraftStore>();
         services.AddScoped<IRegistryExternalKeyStore, RegistryExternalKeyStore>(); // FEATURE-REGISTRY-SYNC S2
         services.AddScoped<IUnitCatalog, UnitCatalog>();

@@ -33,8 +33,8 @@ public sealed partial class PermitImportMapHttpTests
         {
             ExtraServices = s =>
             {
-                s.AddSingleton(new NaeTreeSettings(world.NaeRegistry, NaeTreeSettings.Default.RegionSourceRegistryCode));
-                s.AddSingleton(new AirLimitsSettings(world.NaeRegistry, AirLimitsSettings.Default.SubstanceRegistryCode, world.RegionRegistry, world.AreaRegistry));
+                s.AddSingleton(new NaeTreeSettings(world.NaeRegistry, AirTestSettings.Nae.RegionSourceRegistryCode));
+                s.AddSingleton(new AirLimitsSettings(world.NaeRegistry, AirTestSettings.Air.SubstanceRegistryCode, world.RegionRegistry, world.AreaRegistry));
                 s.AddSingleton<IStartupFilter>(new AdminDuplicateRequestHttpTests.MeetingStartupFilter(meetings));
             },
         };
