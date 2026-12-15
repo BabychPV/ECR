@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { headClipped } from './headFit';
 
 /**
  * ✎ fx-issues-counters-1215 (людина, live b74, P1-V9-0001) на РЕАЛЬНОМУ стенді (workflow `e2e-stand`, grep `issuesCounters`):
@@ -247,6 +248,9 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(trigger).toHaveAttribute('data-inspector-issues-sheet', '0');
         expect(Number(await trigger.getAttribute('data-inspector-issues'))).toBeGreaterThanOrEqual(documentErrors);
         await expect(aside).toBeVisible({ timeout: 15_000 });
+        // ux-header-clip-1366-inspector: меню розгорнуте, інспектор відкритий — «Approve», «Dec» і «YEAR …» не під інспектором.
+        await page.waitForTimeout(600);
+        expect.soft(await headClipped(page), `${String(width)} px: шапка під інспектором`).toEqual([]);
         await shot(page, info, `${String(width)}-toast`);
 
         // «This sheet» поданого місяця: пояснено, чому порожньо, і скільки лишилось у документі.

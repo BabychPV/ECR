@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { headClipped } from './headFit';
 
 /**
  * ✎ doc-header-redesign AC-0 / AC-4 / AC-5 (картка `doc-header-redesign`, макет v5; людина 09.12: «при перемиканні місяців не має
@@ -921,6 +922,45 @@ test('docHeadGeometry: approver on a monthly Submitted sheet and owner on Draft 
     }
   } finally {
     await owner.close();
+  }
+});
+
+/**
+ * ✎ ux-header-clip-1366-inspector (AC-U): рік і місяць, поданий місяць (погоджувач: Return for edits · More · Approve) і чернетка
+ * (власник: Validate · More · Submit), меню розгорнуте, Issues відкрито, 1366 і 1600 — жодна дія, вкладка місяця чи мітка
+ * періоду не під інспектором.
+ */
+test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no header action, month tab or period badge under the inspector, year and month, Submitted and Draft (ux-header-clip-1366-inspector)', async ({ browser }) => {
+  const cases = [
+    // Рік: лютий повернуто тестом AC-2 у чернетку, квітень подав власник (AC-2) — поданий місяць року тут квітень.
+    { who: 'approver', documentId: arranged.documentId, month: 4 },
+    { who: 'approver', documentId: arranged.monthlyDocumentId, month: 2 },
+    { who: 'owner', documentId: arranged.documentId, month: 5 },
+    { who: 'owner', documentId: arranged.monthlyDocumentId, month: 5 },
+  ] as const;
+  for (const role of ['approver', 'owner'] as const) {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      for (const c of cases.filter((x) => x.who === role)) {
+        for (const width of [1366, 1600]) {
+          await page.setViewportSize({ width, height: 900 });
+          await openMonthly(page, c.documentId, arranged.year * 100 + c.month);
+          const expand = page.getByRole('button', { name: /^Expand menu/ });
+          if (await expand.isVisible()) await expand.click();
+          const aside = page.locator('aside.ecr-insp');
+          if ((await aside.count()) === 0) await page.locator('[data-inspector-issues]').evaluate((element) => (element as HTMLElement).click());
+          await expect(aside).toBeVisible({ timeout: 15_000 });
+          await page.waitForTimeout(600);
+          const kind = c.documentId === arranged.documentId ? 'year' : 'month';
+          expect.soft(await headClipped(page), `${role} ${kind} місяць ${String(c.month)} ${String(width)} px`).toEqual([]);
+          await shots(page, `clip-${role}-${kind}-${String(width)}`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
   }
 });
 
