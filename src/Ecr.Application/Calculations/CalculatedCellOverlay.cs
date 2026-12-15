@@ -42,7 +42,7 @@ namespace Ecr.Application.Calculations;
 ///
 /// ✎ project-window §10.4 (P6): період із маркером знімка (<paramref name="snapshot"/>) бере прив'язки й числа ЗНІМКА
 /// (<c>arc.*</c>), а не живі <c>cfg.*</c>/<c>calc.*</c>: зміна прив'язки чи перерахунок після перенесення року не змінюють
-/// архівних цифр. Період без маркера — як і досі (наживо). <c>null</c> — знімок не читається (експорт, тести).
+/// архівних цифр. Період без маркера — як і досі (наживо). <c>null</c> — знімок не читається (тести).
 /// </remarks>
 public sealed partial class CalculatedCellOverlay(
     IMethodologyStore methodologies,

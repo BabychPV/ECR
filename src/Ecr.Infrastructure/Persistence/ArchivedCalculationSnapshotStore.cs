@@ -30,6 +30,9 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
     private const string MarkerCacheKey = "arc-calc-snapshot-periods";
 
     /// <inheritdoc />
+    public void InvalidatePeriodMarkers() => memory?.Remove(MarkerCacheKey);
+
+    /// <inheritdoc />
     public async Task<bool> IsSnapshotPeriodAsync(int periodKey, CancellationToken ct)
     {
         if (memory is not null && memory.TryGetValue(MarkerCacheKey, out HashSet<int>? known) && known is not null)

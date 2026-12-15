@@ -323,6 +323,48 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+    /// <summary>
+    /// ✎ P6b (project-window §7a #5): екземпляри таблиць з архіву за ідентифікаторами — для
+    /// <c>RowStore.ResolveTableInstancesAsync</c>, коли гаряча схема екземпляра не має (рік перенесено).
+    /// </summary>
+    /// <remarks>
+    /// Той самий вигляд <see cref="TableInstanceRef"/>, що й <see cref="ReadArchivedTableInstancesAsync"/>; ідентифікатор,
+    /// що трапився в кількох періодах архіву, — найменший період (як у <see cref="ReadArchivedSlicesAsync"/>).
+    /// Лише читання <c>arc.TableInstance</c>.
+    /// </remarks>
+    public async Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesByIdAsync(
+        IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        if (tableInstanceIds.Count == 0)
+        {
+            return [];
+        }
+
+        var idsJson = System.Text.Json.JsonSerializer.Serialize(tableInstanceIds.Distinct());
+        return await db.Database
+            .SqlQuery<TableInstanceRef>($"""
+                WITH ti AS (
+                    SELECT t.Id, MIN(t.PeriodKey) AS PeriodKey
+                    FROM arc.TableInstance t
+                    -- межа вибірки — перелік ідентифікаторів (`where` малими: так його бачить сторож правила 6)
+                    where t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON({idsJson}) AS j)
+                    GROUP BY t.Id
+                )
+                SELECT t.Id AS TableInstanceId, t.DocumentId, t.TableDefId,
+                       CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, t.PeriodKey)
+                            ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, t.PeriodKey) END AS TemplateVersionId,
+                       t.PeriodKey, t.SheetCopyId,
+                       CAST(0 AS bit) AS HasFormulaErrors,
+                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
+                FROM ti
+                JOIN arc.TableInstance t ON t.Id = ti.Id AND t.PeriodKey = ti.PeriodKey
+                JOIN doc.Document d ON d.Id = t.DocumentId
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Чи має документ хоч один архівний екземпляр таблиці в цьому періоді.</summary>
     /// <remarks>
     /// ⚠ Дешевий <c>EXISTS</c> (<c>TOP (1)</c>), а не повний

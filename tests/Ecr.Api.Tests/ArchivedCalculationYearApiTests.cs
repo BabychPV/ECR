@@ -40,7 +40,8 @@ namespace Ecr.Api.Tests;
 /// <c>ArchivedCalculationSnapshotStoreTests</c> (Infrastructure) на рівні читача року.
 /// </para>
 /// <para>
-/// Мутації (локально): огляд року без прогонів знімка — червоний (999 або порожньо замість 7.5).
+/// Мутації (локально): огляд року без прогонів знімка — червоний (999 або порожньо замість 7.5); звуження обмеженого
+/// читача за живими прив'язками — червоний (число зникає після вимкнення прив'язки, P6b).
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
@@ -62,13 +63,17 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
         try
         {
             string hot;
+            string hotLimited;
             using (var app = new EcrApiFactory(sql))
             {
-                hot = (await YearAsync(app, s).ConfigureAwait(true)).Rows;
+                hot = (await YearAsync(app, s, s.UserName).ConfigureAwait(true)).Rows;
+                hotLimited = (await YearAsync(app, s, s.LimitedUserName).ConfigureAwait(true)).Rows;
             }
 
-            // Контроль: до перенесення рядок огляду справді має число — інакше рівність нічого не доводила б.
+            // Контроль: до перенесення рядок огляду справді має число — інакше рівність нічого не доводила б. Обмежений
+            // читач (Deny на колонку входу — звуження ввімкнено) теж бачить число: прив'язана колонка йому видима.
             Assert.Contains("7.5", hot, StringComparison.Ordinal);
+            Assert.Contains("7.5", hotLimited, StringComparison.Ordinal);
 
             await ArchiveAsync(s.Doc.ProjectId).ConfigureAwait(true);
             archived = true;
@@ -76,8 +81,9 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
 
             using (var app = new EcrApiFactory(sql))
             {
-                var cold = await YearAsync(app, s).ConfigureAwait(true);
+                var cold = await YearAsync(app, s, s.UserName).ConfigureAwait(true);
                 Assert.Equal(hot, cold.Rows);
+                Assert.Equal(hotLimited, (await YearAsync(app, s, s.LimitedUserName).ConfigureAwait(true)).Rows);
 
                 // Після перенесення наживо: прив'язку змінено й вимкнено, число перераховано, прогін замінено.
                 await ExecuteAsync($"""
@@ -86,9 +92,12 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
                     UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE Id = {s.RunId};
                     """).ConfigureAwait(true);
 
-                var drifted = await YearAsync(app, s).ConfigureAwait(true);
+                var drifted = await YearAsync(app, s, s.UserName).ConfigureAwait(true);
                 Assert.Equal(hot, drifted.Rows);
                 Assert.Equal(cold.Summary, drifted.Summary);
+
+                // ✎ P6b: звуження обмеженого читача — за прив'язками ЗНІМКА; живу прив'язку вимкнено, а число лишається.
+                Assert.Equal(hotLimited, (await YearAsync(app, s, s.LimitedUserName).ConfigureAwait(true)).Rows);
             }
 
             ArchiveFingerprint.AssertUnchanged(
@@ -109,17 +118,17 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
         }
     }
 
-    private sealed record Scenario(TestDocument Doc, string UserName, int BindingId, long RunId);
+    private sealed record Scenario(TestDocument Doc, string UserName, string LimitedUserName, int BindingId, long RunId);
 
     /// <summary>
     /// Огляд року 2047 (<c>GET …/calculation-results/year/summary</c> і <c>…/rows</c> усіх таблиць зведення) — текстом JSON.
     /// </summary>
-    private static async Task<(string Summary, string Rows)> YearAsync(EcrApiFactory app, Scenario s)
+    private static async Task<(string Summary, string Rows)> YearAsync(EcrApiFactory app, Scenario s, string userName)
     {
         using var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative),
-            new { userName = s.UserName, password = Password }).ConfigureAwait(false);
+            new { userName, password = Password }).ConfigureAwait(false);
         Assert.True(login.IsSuccessStatusCode, $"Вхід: {login.StatusCode}: {app.ErrorsText}");
 
         var root = $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/calculation-results/year";
@@ -191,6 +200,21 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        // ✎ P6b: обмежений читач — та сама роль і Deny на колонку входу (звуження огляду ввімкнено).
+        var limitedName = $"p6l{Guid.NewGuid():N}"[..20];
+        var limited = new User(limitedName, limitedName, AuthProvider.Local);
+        limited.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(limited);
+        var limitedRole = new Role(EcrCode.Create($"P6L{Guid.NewGuid():N}"[..14]), Name("P6 limited year reader"));
+        db.Roles.Add(limitedRole);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(limitedRole.Id, "Document.View"));
+        db.RolePermissions.Add(new RolePermission(limitedRole.Id, "Calculation.View"));
+        db.ResourceGrants.Add(new ResourceGrant(limitedRole.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Write));
+        db.ResourceGrants.Add(new ResourceGrant(limitedRole.Id, ResourceKind.Column, doc.ColumnDefIds[1], GrantLevel.Read, isDeny: true));
+        db.RoleAssignments.Add(new RoleAssignment(limitedRole.Id, limited.Id, principalSid: null));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
         var rowKey = await db.TableRows.AsNoTracking().Where(r => r.Id == doc.RowIds[0])
             .Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(false);
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
@@ -201,7 +225,7 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
                     {rowKey}, {Output}, CAST(7.5 AS decimal(34,16)), {unit}, {doc.TableInstanceId})
             """).ConfigureAwait(false);
 
-        return new Scenario(doc, userName, binding.Id, run.Id);
+        return new Scenario(doc, userName, limitedName, binding.Id, run.Id);
     }
 
     /// <summary>Архівація так, як її виконує система (див. <c>ArchiveCalcSnapshotTests.ArchiveAsync</c>).</summary>

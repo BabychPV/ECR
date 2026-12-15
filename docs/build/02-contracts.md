@@ -8079,5 +8079,15 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. `IArchiveReadinessNotifier` — точка розширення без реалізації.
   - ✎ P6 (§10.4): порт `IArchivedCalculationSnapshot` (реалізація `ArchivedCalculationSnapshotStore`, лише читання `arc.*`): зріз таблиці
     періоду з маркером знімка накладає прив'язки й числа знімка; огляд року читає рядки/підписи/формули архіву. Контракт HTTP не змінено.
-    ⚠ `GET /documents/{id}/tables/{instance}` архівного екземпляра досі 404 (`RowStore.ResolveTableInstancesAsync` — лише
-    `doc.TableInstance`); накладка зрізу діятиме, щойно резолв навчиться `arc.TableInstance`.
+  - ✎ P6b (§7a #5, безшовне читання архіву): екземпляр таблиці перенесеного року (лише `arc.TableInstance`) резолвиться
+    за ідентифікатором (`RowStore.ResolveTableInstancesAsync`, `ArchiveAwareCellReader.ReadArchivedTableInstancesByIdAsync`;
+    рішення доступу зрізу — `AccessDecisionService.SliceContextsAsync`). Архівний запит — лише на ідентифікатори, яких немає
+    в `doc.TableInstance` (гарячий шлях без змін). `GET …/tables/{instance}` — 200 з рядками й комірками архіву (F-13) і
+    числами знімка (`ArchivedTableSliceApiTests`); вивантаження CSV/JSON/xlsx і звуження огляду року для обмежених
+    читачів — прив'язки знімка для місяця з маркером. Інші читання, що резолвлять екземпляр (кроки розрахунку, статус
+    рядка, обов'язкові входи, історія дозволів, джерело комірки), на резолві більше не 404; їхні власні джерела даних
+    для перенесеного року окремо не перевірено.
+    Запис у перенесений екземпляр (`PATCH …/cells`; решта записів — тим самим `EditRules`) — наявна відмова `403 ECR-ACCS-0403`,
+    `reason = ProjectArchived` (доти — `404 ECR-DOC-0404 document`, бо екземпляр не знаходився). Форма відповідей не змінилася.
+    Кеш маркерів знімка (30 с, на процес) скидає `IArchivedCalculationSnapshot.InvalidatePeriodMarkers()`; диригент
+    перенесення/повернення (P7/P8) кличе його після зафіксованої транзакції; інші вузли — не пізніше ніж за 30 с.

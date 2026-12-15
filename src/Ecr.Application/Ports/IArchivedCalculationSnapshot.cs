@@ -38,4 +38,12 @@ public interface IArchivedCalculationSnapshot
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<CalculationResultRow>> ReadCurrentAsync(
         long documentId, int periodKey, CurrentResultFilter? filter, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ P6b: скидає кеш маркерів знімка цього процесу. Викликати ПІСЛЯ зафіксованого перенесення року в архів чи
+    /// повернення з нього (диригент P7/P8): інакше до <c>MarkerLifetime</c> (30 с) період читався б за старим маркером —
+    /// після повернення зі знімка, якого вже немає (порожньо), після перенесення — наживо (числа ще однакові).
+    /// </summary>
+    /// <remarks>Інші процеси (кілька вузлів) підхоплять зміну не пізніше, ніж за <c>MarkerLifetime</c>.</remarks>
+    public void InvalidatePeriodMarkers();
 }

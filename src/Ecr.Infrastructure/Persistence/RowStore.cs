@@ -99,6 +99,18 @@ public sealed class RowStore(
                 ct).ConfigureAwait(false))
             .ToDictionary(r => r.TableInstanceId);
 
+        // ✎ P6b (§7a #5): рік перенесено — екземпляр лише в arc.TableInstance. Запит — тільки на відсутні в гарячій
+        // схемі (гарячий шлях без змін). Читання далі бере рядки й комірки з архіву (F-13); запис відмовляє
+        // ProjectArchived (EditRules), бо перенесений рік належить архівованому проєкту.
+        if (archive is not null && found.Count < ids.Count)
+        {
+            var missingIds = ids.Where(id => !found.ContainsKey(id)).ToList();
+            foreach (var archived in await archive.ReadArchivedTableInstancesByIdAsync(missingIds, ct).ConfigureAwait(false))
+            {
+                found[archived.TableInstanceId] = archived;
+            }
+        }
+
         // ⛔ Відсутній — відмова, а не пропуск: словник без запису викликач
         // міг би прочитати як «такого екземпляра не просили».
         //

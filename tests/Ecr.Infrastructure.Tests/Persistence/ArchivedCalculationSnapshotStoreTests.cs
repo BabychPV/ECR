@@ -8,6 +8,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -44,15 +45,25 @@ public sealed class ArchivedCalculationSnapshotStoreTests(SqlServerFixture sql)
     public async Task Сховище_віддає_прив_язки_й_числа_знімка_незалежно_від_живих_змін()
     {
         var s = await ArrangeAsync(StorePeriod);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
         await using (var db = sql.CreateContext())
         {
-            // До перенесення маркера немає — викликач читає наживо.
-            Assert.False(await new ArchivedCalculationSnapshotStore(db).IsSnapshotPeriodAsync(StorePeriod, default));
+            // До перенесення маркера немає — викликач читає наживо (і набір маркерів тепер у кеші).
+            Assert.False(await new ArchivedCalculationSnapshotStore(db, cache).IsSnapshotPeriodAsync(StorePeriod, default));
         }
 
         await ArchiveAsync(s.Doc.ProjectId, StorePeriod);
         try
         {
+            // ✎ P6b: кеш маркерів після перенесення застарілий, доки диригент його не скине.
+            await using (var db = sql.CreateContext())
+            {
+                var cached = new ArchivedCalculationSnapshotStore(db, cache);
+                Assert.False(await cached.IsSnapshotPeriodAsync(StorePeriod, default));
+                cached.InvalidatePeriodMarkers();
+                Assert.True(await cached.IsSnapshotPeriodAsync(StorePeriod, default));
+            }
+
             var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
             await AssertSnapshotAsync(s);
 
