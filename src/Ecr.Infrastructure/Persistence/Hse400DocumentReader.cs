@@ -135,9 +135,9 @@ public sealed class Hse400DocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (таблиці-потоки, як у Hse400CompositionReader), — затвердження
-        // аркуша без потоків перерахунку не дає.
-        var streams = Hse400CompositionMapping.Streams.ToList();
+        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (SourceLinks.ReadableTableIds, як у Hse400CompositionReader), —
+        // затвердження аркуша без них перерахунку не дає. ✎ no-hardcode PR4: правило з даних, а не список кодів потоків.
+        var readable = SourceLinks.ReadableTableIds(db);
         var tables = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == templateCode
@@ -145,7 +145,7 @@ public sealed class Hse400DocumentReader(
                 join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                 where !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted && streams.Contains(d.Code)
+                where readable.Contains(d.Id)
                 select d.Id)
             .ToListAsync(ct).ConfigureAwait(false);
         if (tables.Count == 0)
@@ -198,11 +198,13 @@ public sealed class Hse400DocumentReader(
             .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.PublishedAt).ThenByDescending(v => v.Id).First().Id);
         var versionIds = current.Values.ToList();
 
+        // ✎ no-hardcode PR4: таблиця джерела — та, яку DOCVALUE може читати («місяці в колонках» чи місячні колонки), а не код зі списку потоків.
+        var readable = SourceLinks.ReadableTableIds(db);
         var tables = await (
                 from s in db.SheetDefs.AsNoTracking()
                 where versionIds.Contains(s.TemplateVersionId) && !s.IsDeleted
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
+                where readable.Contains(d.Id)
                 select new { s.TemplateVersionId, d.Id, d.Code })
             .ToListAsync(ct).ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
@@ -228,18 +230,11 @@ public sealed class Hse400DocumentReader(
             var own = new List<SourceTableShape>();
             foreach (var table in tables.Where(t => t.TemplateVersionId == versionId).OrderBy(t => t.Code, StringComparer.Ordinal))
             {
-                var stream = Hse400CompositionMapping.Streams.FirstOrDefault(
-                    s => string.Equals(s, table.Code, StringComparison.OrdinalIgnoreCase));
-                if (stream is null)
-                {
-                    continue;
-                }
-
-                own.Add(new SourceTableShape(stream, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? [])));
+                own.Add(new SourceTableShape(table.Code, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? [])));
             }
 
             // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише
-            // відображення складу HSE400 (таблиці-потоки). Шаблон без жодного потоку (HSE401 тощо) — не джерело: у вибір
+            // таблиці з місяцями в колонках (✎ no-hardcode PR4, SourceLinks.ReadableTableIds). Шаблон без жодної такої таблиці — не джерело: у вибір
             // редактора й у перевірку він не потрапляє (DOCVALUE на нього — «невідомий шаблон-джерело», а не порожній перелік).
             if (own.Count > 0)
             {
