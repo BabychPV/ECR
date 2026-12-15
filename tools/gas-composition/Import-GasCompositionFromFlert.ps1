@@ -3,35 +3,39 @@
   Разовий імпорт складу газу FLERT → ECR як крок вікна (D-NEW, людина 24.11): спершу сухий прогін, потім імпорт і звірка.
 
 .DESCRIPTION
-  -DryRun (типово): лише ЧИТАЄ. FLERT — кількості потоків/кейсів/складів/ненульових компонентів, Σ і CHECKSUM_AGG
-  компонентів (дублі CO/Carbon_Monoxide, H2/Hydrogen, O2/Oxygen згорнуто до короткої назви, як в імпорті); ECR — чи вже є
-  потоки (є — імпорт неможливий, вихід 2).
+  -DryRun (типово): лише ЧИТАЄ. Джерело — показники запиту з файлу -SourceMetricsQueryFile (одним рядком: кількості
+  потоків, кейсів, складів, ненульових компонентів, Σ мол.% і CHECKSUM_AGG(CHECKSUM(TypeId, Component, MolPct)) — так само, як
+  рахує ECR нижче); ECR — чи вже є потоки (є — імпорт неможливий, вихід 2).
+  ⛔ no-hardcode-sources AC-3 (людина 14.12): імена таблиць, процедури й бази джерела — факти майданчика, у репозиторії їх
+  немає; текст запиту показників тримає оператор вікна поза git.
   -VerifyOnly: лише звірка вже імпортованого ECR із FLERT (кількості, Σ, контрольна сума); вихід 3 при розбіжності.
   -Apply: те саме, далі POST /api/v1/gas-composition/import від імені оператора (права GasComposition.Edit і
   Integration.Manage), очікування прогону itg.MaintenanceRun «flert-composition-sync» і звірка ECR з FLERT тими самими
   кількостями й контрольними сумами. Розбіжність — вихід 3.
 
   ⛔ У FLERT скрипт не пише нічого (лише SELECT). Імпорт робить застосунок. З'єднання — джерело ext.DataSource з кодом
-  -DataSourceCode (типово FLERT). Немає — -Apply заводить його сам через POST /api/v1/data-sources від імені оператора
+  -DataSourceCode. Немає — -Apply заводить його сам через POST /api/v1/data-sources від імені оператора
   (журнал структурних змін пише застосунок): транспорт Sql, Windows-вхід служби ECR (Integrated Security, без SQL-логіна
   і без секрету), сервер -FlertEndpointServer (типово -FlertServer), каталог -FlertDatabase. Сухий прогін лише друкує, що
   заведе. Наявне джерело не змінюється: вимкнене чи не-Sql — відмова (вихід 4). Запит — Flert:Sync:CompositionQuery з
-  appsettings (EXEC dbo.usp_GetAllStreamDataFlattened;), якщо його не перекрито ECR_Secrets__Sql__<код>__CompositionQuery.
+  appsettings (EXEC <схема>.<процедура>;), якщо його не перекрито ECR_Secrets__Sql__<код>__CompositionQuery.
   Повторний запуск безпечний: у непорожню базу імпорт відмовляє.
 
 .EXAMPLE
-  powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi -FlertServer PISQL01_PI
+  powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi -FlertServer <сервер> `
+    -FlertDatabase <база> -DataSourceCode <код> -SourceMetricsQueryFile <файл.sql>
 .EXAMPLE
   $cred = Get-Credential; powershell -File tools/gas-composition/Import-GasCompositionFromFlert.ps1 -EcrServer localhost -EcrDatabase EcrLandUi `
-    -FlertServer PISQL01_PI -Apply -BaseUrl https://ecr.local -Credential $cred
+    -FlertServer <сервер> -FlertDatabase <база> -DataSourceCode <код> -SourceMetricsQueryFile <файл.sql> -Apply -BaseUrl https://ecr.local -Credential $cred
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $EcrServer,
     [Parameter(Mandatory)] [string] $EcrDatabase,
     [Parameter(Mandatory)] [string] $FlertServer,
-    [string] $FlertDatabase = 'FLERT',
-    [string] $DataSourceCode = 'FLERT',
+    [Parameter(Mandatory)] [string] $FlertDatabase,
+    [Parameter(Mandatory)] [string] $DataSourceCode,
+    [Parameter(Mandatory)] [string] $SourceMetricsQueryFile,
     [string] $FlertEndpointServer,
     [switch] $Apply,
     [switch] $VerifyOnly,
@@ -54,41 +58,15 @@ function Invoke-Sql([string] $Server, [string] $Database, [string] $Query) {
     finally { Remove-Item $file -ErrorAction SilentlyContinue }
 }
 
-# FLERT: потоки, кейси, склади, ненульові компоненти (коротка назва перемагає довгу), Σ і контрольна сума.
-$flertQuery = @'
-WITH u AS (
-  SELECT t.ID AS TypeId, v.Col, v.Val
-    FROM dbo.FlaringStreamType t
-    JOIN dbo.FlaringStreamGasComposition g ON g.StreamTypeID = t.ID
-   CROSS APPLY (VALUES
-     (N'Nitrogen', g.Nitrogen), (N'CO2', g.CO2), (N'H2S', g.H2S), (N'Methane', g.Methane), (N'Ethane', g.Ethane), (N'Propane', g.Propane),
-     (N'IC4_1', g.IC4_1), (N'NC4_1', g.NC4_1), (N'IC5_1', g.IC5_1), (N'NC5_1', g.NC5_1), (N'C6_1', g.C6_1), (N'Benzene', g.Benzene),
-     (N'C7_1', g.C7_1), (N'Toluene', g.Toluene), (N'C8_1', g.C8_1), (N'pXylene', g.pXylene), (N'EBenzene', g.EBenzene), (N'C9_1', g.C9_1),
-     (N'C10_1', g.C10_1), (N'C11_1', g.C11_1), (N'C12_1', g.C12_1), (N'C13_1', g.C13_1), (N'C14_1', g.C14_1), (N'CN1_2', g.CN1_2),
-     (N'CN2_2', g.CN2_2), (N'CN3_1', g.CN3_1), (N'MMercaptan', g.MMercaptan), (N'EMercaptan', g.EMercaptan), (N'nPMercaptan', g.nPMercaptan),
-     (N'nBMercaptan', g.nBMercaptan), (N'CS2', g.CS2), (N'COS', g.COS), (N'H2O', g.H2O), (N'TEGlycol', g.TEGlycol),
-     (N'Carbon_Monoxide', g.Carbon_Monoxide), (N'Hydrogen', g.Hydrogen), (N'Oxygen', g.Oxygen),
-     (N'SO2', g.SO2), (N'O2', g.O2), (N'NH3', g.NH3), (N'H2', g.H2), (N'CO', g.CO), (N'C2H7NO', g.C2H7NO), (N'Sulfur', g.Sulfur),
-     (N'C2H6S2', g.C2H6S2), (N'C3H8S2', g.C3H8S2), (N'C4H10S2', g.C4H10S2), (N'C4H11NO2', g.C4H11NO2), (N'Methanol', g.Methanol)) AS v(Col, Val)
-), r AS (
-  SELECT s.TypeId, s.Col AS Component, COALESCE(NULLIF(s.Val, 0), NULLIF(l.Val, 0)) AS MolPct
-    FROM u s
-    LEFT JOIN u l ON l.TypeId = s.TypeId
-                 AND l.Col = CASE s.Col WHEN N'CO' THEN N'Carbon_Monoxide' WHEN N'H2' THEN N'Hydrogen' WHEN N'O2' THEN N'Oxygen' END
-   WHERE s.Col NOT IN (N'Carbon_Monoxide', N'Hydrogen', N'Oxygen')
-     AND COALESCE(NULLIF(s.Val, 0), NULLIF(l.Val, 0)) IS NOT NULL
-)
-SELECT (SELECT COUNT(*) FROM dbo.FlaringStream), (SELECT COUNT(*) FROM dbo.FlaringStreamType),
-       (SELECT COUNT(*) FROM dbo.FlaringStreamGasComposition), (SELECT COUNT(*) FROM r),
-       (SELECT CAST(SUM(CAST(MolPct AS decimal(38, 16))) AS nvarchar(60)) FROM r),
-       (SELECT CHECKSUM_AGG(CHECKSUM(TypeId, Component, CAST(MolPct AS decimal(28, 16)))) FROM r);
-'@
+# Джерело: показники з файлу оператора (поза git) — кількості, Σ і контрольна сума, тими самими правилами, що й ECR нижче.
+if (-not (Test-Path -LiteralPath $SourceMetricsQueryFile)) { throw "Немає файлу запиту показників джерела: $SourceMetricsQueryFile" }
+$flertQuery = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $SourceMetricsQueryFile).Path)
 
-# ECR: ті самі показники з довідників STREAM / STREAM_CASE / GAS_COMPOSITION (живі, увімкнені рядки).
+# ECR: ті самі показники з довідників складу газу за системною роллю (живі, увімкнені рядки).
 $ecrQuery = @'
-DECLARE @stream int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'STREAM');
-DECLARE @case int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'STREAM_CASE');
-DECLARE @comp int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'GAS_COMPOSITION');
+DECLARE @stream int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.stream');
+DECLARE @case int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.case');
+DECLARE @comp int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.composition');
 WITH c AS (
   SELECT e.Id, MAX(CASE WHEN f.Code = N'LEGACY_TYPE_ID' THEN CAST(v.ValueNumeric AS int) END) AS TypeId,
                MAX(CASE WHEN f.Code = N'LEGACY_COMPOSITION_ID' THEN CAST(v.ValueNumeric AS int) END) AS CompId
@@ -124,7 +102,7 @@ function Read-Metrics([string] $Server, [string] $Database, [string] $Query) {
 
 function Get-EcrStreams {
     $rows = Invoke-Sql $EcrServer $EcrDatabase @'
-SELECT COUNT(*) FROM dic.RegistryEntry e JOIN cfg.RegistryDef d ON d.Id = e.RegistryDefId WHERE d.Code = N'STREAM' AND e.IsDeleted = 0;
+SELECT COUNT(*) FROM dic.RegistryEntry e JOIN cfg.RegistryDef d ON d.Id = e.RegistryDefId WHERE d.SystemRole = N'gas.stream' AND e.IsDeleted = 0;
 '@
     return [int]$rows[0]
 }
@@ -166,7 +144,7 @@ if ($createSource) {
     Write-Host "Джерела «$DataSourceCode» в ECR немає. $(if ($Apply) { 'Заводжу' } else { '-Apply заведе' }) через POST /api/v1/data-sources:"
     Write-Host "  код $DataSourceCode, транспорт Sql, адреса «$sourceEndpoint», каталог $FlertDatabase,"
     Write-Host '  вхід — обліковий запис служби ECR (Windows), SQL-логін і секрет не потрібні; запис — у журнал структурних змін.'
-    Write-Host '  ⚠ Обліковому запису служби ECR потрібне право EXECUTE на FLERT.dbo.usp_GetAllStreamDataFlattened (runbook §4.3).'
+    Write-Host '  ⚠ Обліковому запису служби ECR потрібне право EXECUTE на процедуру з Flert:Sync:CompositionQuery (runbook §4.3).'
 }
 else {
     $cols = $sourceRow[0] -split '\|'

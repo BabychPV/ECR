@@ -62,7 +62,7 @@ function importStatusText(status: string): string {
 }
 
 /** Чому імпорт не застосовано; невідома причина — без пояснення (статус уже сказав головне). */
-function importReasonText(reason: string): string {
+function importReasonText(reason: string, settingKey: string | null | undefined): string {
   switch (reason) {
     case 'emptyResult':
       return t('gasComposition.import.reason.emptyResult');
@@ -78,6 +78,8 @@ function importReasonText(reason: string): string {
       return t('gasComposition.import.reason.writerRejected');
     case 'alreadyImported':
       return t('gasComposition.import.reason.alreadyImported');
+    case 'notConfigured':
+      return t('gasComposition.import.reason.notConfigured', { key: settingKey ?? '' });
     default:
       return '';
   }
@@ -86,7 +88,7 @@ function importReasonText(reason: string): string {
 /** Стан прогону імпорту текстом мовою інтерфейсу. */
 function importRunText(run: GasImportRun): string {
   const head = t('gasComposition.import.lastRun', { time: formatDateTime(run.startedAt), status: importStatusText(run.status) });
-  if (run.reason !== null && run.reason !== undefined) return `${head} ${importReasonText(run.reason)}`.trim();
+  if (run.reason !== null && run.reason !== undefined) return `${head} ${importReasonText(run.reason, run.message)}`.trim();
   return `${head} ${t('gasComposition.import.counts', { rows: run.sourceRows, added: run.added })}`;
 }
 /**

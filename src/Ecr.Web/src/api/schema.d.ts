@@ -47427,6 +47427,13 @@ export interface components {
         };
         /** @description Методологія пакета. */
         MethodologyPackageMethodologyDto: {
+            /**
+             * @description ✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із
+             *     власною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —
+             *     завжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.
+             *     Код методології більше нічого не вирішує: природу знає лише маніфест.
+             */
+            kind?: null | string;
             /** @description Ім'я в AF — стає кодом методології. */
             name: string;
             /** @description Версії методології. */
@@ -50801,6 +50808,49 @@ export interface components {
              */
             periodKey: null | number;
         };
+        /** @description ✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату. */
+        ProjectRolloverCopySummary: {
+            /**
+             * Format: int32
+             * @description Доступів до проєкту (наданих і заборонених).
+             */
+            grants: number;
+            /**
+             * Format: int32
+             * @description Областей дії ролей, куди додано новий проєкт.
+             */
+            roleScopes: number;
+            /**
+             * Format: int32
+             * @description Маршрутів погодження проєкту.
+             */
+            routes: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело документів» на новий рік.
+             */
+            sourceProjects: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело», які вже були (не змінено).
+             */
+            sourceProjectsSkipped: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків.
+             */
+            streamBindings: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).
+             */
+            streamBindingsSkipped: number;
+            /**
+             * Format: int32
+             * @description Приєднано шаблонів.
+             */
+            templates: number;
+        };
         /** @description Сусідній рік проєкту. */
         ProjectRolloverNeighbour: {
             /** @description Код. */
@@ -50851,6 +50901,7 @@ export interface components {
             activationWarnings: string[];
             /** @description Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає. */
             canCreate: boolean;
+            copied?: null | components["schemas"]["ProjectRolloverCopySummary"];
             /**
              * Format: date-time
              * @description Момент останнього рішення про створення (UTC).
@@ -56761,7 +56812,9 @@ export interface components {
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
              *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
-             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,
+             *             але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і
+             *             всі порожні потоки місяця; подання не блокує.
              */
             kind: string;
             /**
@@ -56769,7 +56822,7 @@ export interface components {
              * @description Місяць (1–12) документа-споживача, який читає місяць джерела.
              */
             monthNumber: number;
-            /** @description ✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
             rows?: null | components["schemas"]["SourceIssueRowDto"][];
             /**
              * Format: date-time
@@ -56797,7 +56850,7 @@ export interface components {
             sourcePeriodKey: number;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
-            /** @description ✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело. */
             streams?: null | string[];
         };
         /** @description ✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу. */

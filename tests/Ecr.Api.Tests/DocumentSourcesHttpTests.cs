@@ -95,6 +95,7 @@ public sealed class DocumentSourcesHttpTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         await db.Templates.Where(x => x.Id == doc.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
         await db.TableDefs.Where(x => x.Id == doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, doc.TableDefId);
         return (doc.TemplateId, await db.Templates.Where(x => x.Id == doc.TemplateId).Select(x => x.Code).SingleAsync());
     }
 

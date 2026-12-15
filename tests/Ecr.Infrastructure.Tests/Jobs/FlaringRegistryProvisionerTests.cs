@@ -148,6 +148,64 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
             .Select(e => e.Code).ToListAsync());
     }
 
+    /// <summary>
+    /// no-hardcode-sources AC-4 (огляд L): версії розподілу, початок закріплень, позначки кейсів і стовпці лише SOR беруться з
+    /// файла — інші значення, ніж у звичайній фікстурі, дають інші записи.
+    /// </summary>
+    /// <remarks>Мутації (локально, мають бути червоні): OnlyCase з літералом SOR/EOR; ігнор sorOnlyColumns; вшиті версії.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-4")]
+    public async Task Версії_позначки_і_стовпці_лише_SOR_беруться_з_файла()
+    {
+        const string seed = """
+            { "locations":[{"code":"L1","afName":"Somewhere - LP Flare","onshore":true,"typeReport":300,"unit":"LP"}],
+              "caseSummer":"900 Summer","caseWinter":"900 Winter",
+              "splitVersions":[{"suffix":"A","from":"2019-01-01","to":"2021-06-01"},{"suffix":"B","from":"2021-06-01"}],
+              "pinValidFrom":"2020-02-01","sorMarker":"START","eorMarker":"FINISH","sorOnlyColumns":["481"],
+              "slots":[{"slot":1,"streamId":9001,"coefs":[0.3,0.7]}],
+              "pins":[{"column":"481","train":"Train 1","streamId":9121},{"column":"417","train":"Train 1","streamId":9120}] }
+            """;
+        var dir = Path.Combine(Path.GetTempPath(), "ecr-flaring-alt-" + _tag);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(dir, FlaringRegistrySeed.FileName), seed);
+            await using var provider = BuildProvider(dir);
+            var codes = FlertCompositionSyncJob.FlaringCodes(Gas);
+
+            var report = await EnsureAsync(provider, codes, caseNames:
+            [
+                ("S9121", "481A START"), ("S9121", "481A FINISH"),
+                ("S9120", "417 START"), ("S9120", "417 FINISH"), ("S9120", "417 SOR"), ("S9120", "417 EOR"),
+            ]);
+
+            Assert.Equal([codes.Location, codes.Split, codes.Pin], report.Created);
+            await using var db = Context();
+            var a = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Code == "S1_A" && db.RegistryDefs.Any(d => d.Id == e.RegistryDefId && d.Code == codes.Split));
+            Assert.Equal(((DateOnly?)new DateOnly(2019, 1, 1), (DateOnly?)new DateOnly(2021, 6, 1)), (a.ValidFrom, a.ValidTo));
+            Assert.Equal(0.3m, (await ValuesAsync(db, codes.Split, "S1_A"))["COEF"].ValueNumeric);
+            var b = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Code == "S1_B" && db.RegistryDefs.Any(d => d.Id == e.RegistryDefId && d.Code == codes.Split));
+            Assert.Equal(((DateOnly?)new DateOnly(2021, 6, 1), (DateOnly?)null), (b.ValidFrom, b.ValidTo));
+            Assert.Equal(0.7m, (await ValuesAsync(db, codes.Split, "S1_B"))["COEF"].ValueNumeric);
+            Assert.False(await db.RegistryEntries.AnyAsync(e => e.Code == "S1_2024" && db.RegistryDefs.Any(d => d.Id == e.RegistryDefId && d.Code == codes.Split)));
+
+            var p417 = await ValuesAsync(db, codes.Pin, "P417_TRAIN1");
+            Assert.Equal("417 START", p417["CASE_SOR"].ValueString);
+            Assert.Equal("417 FINISH", p417["CASE_EOR"].ValueString);
+            var p481 = await ValuesAsync(db, codes.Pin, "P481_TRAIN1");
+            Assert.Equal("481A START", p481["CASE_SOR"].ValueString);
+            Assert.True(!p481.TryGetValue("CASE_EOR", out var eor) || eor.ValueString is null);
+            var pin = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Code == "P417_TRAIN1" && db.RegistryDefs.Any(d => d.Id == e.RegistryDefId && d.Code == codes.Pin));
+            Assert.Equal(new DateOnly(2020, 2, 1), pin.ValidFrom);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>Огляд M4: рядок, який відхилив writer, — відмова й відкат, а не напівзаповнений довідник із зауваженням.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -167,7 +225,8 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
     }
 
     private async Task<FlaringRegistryReport> EnsureAsync(
-        ServiceProvider provider, FlaringRegistryCodes codes, Func<IServiceProvider, CancellationToken, Task>? prepare = null)
+        ServiceProvider provider, FlaringRegistryCodes codes, Func<IServiceProvider, CancellationToken, Task>? prepare = null,
+        (string Stream, string Name)[]? caseNames = null)
     {
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -185,7 +244,7 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
 
                 var ids = await services.GetRequiredService<EcrDbContext>().RegistryEntries
                     .Where(e => e.RegistryDefId == set.Stream.Id).ToDictionaryAsync(e => e.Code, e => e.Id, tx);
-                var cases = new (string Stream, string Name)[]
+                var cases = caseNames ?? new (string Stream, string Name)[]
                 {
                     ("S9121", "481A SOR"), ("S9121", "481A EOR"), ("S9122", "481B SOR"), ("S9122", "481B EOR"),
                     ("S9120", "417 SOR"), ("S9120", "417 SOR Rev2"), ("S9120", "417 EOR"), ("S9130", "North units - SOR Rev A"),

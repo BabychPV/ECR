@@ -324,6 +324,13 @@ internal static class SourceIssueWorld
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync();
 
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (SourceLinks.ReadableTableIds), не розкладка.
+        var march = new ColumnDef(
+            stream.Id, EcrCode.Create("M03"), new LocalizedText(new Dictionary<string, string> { ["en"] = "M03" }), 1, CellDataType.Decimal);
+        march.SetMonth(true, 3);
+        db.ColumnDefs.Add(march);
+        await db.SaveChangesAsync();
+
         var instanceId = await new BulkCellLoader(sql.ConnectionString, 1000)
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new TableInstance(new PeriodKey(March), instanceId, source.DocumentId, stream.Id, Stamp));

@@ -42,7 +42,11 @@ public sealed record PackageVersion(
 /// <summary>Правило категорії версії (вираз діалекту Methodology); у пакеті — вузол <c>categoryRule</c>.</summary>
 public sealed record PackageCategoryRule(string Expression);
 
-public sealed record PackageMethodology(string Name, IReadOnlyList<PackageVersion> Versions);
+/// <summary>Методологія пакета; <c>kind</c> — <c>Bespoke</c> для модуля з власною процедурою (параметр <c>--bespoke</c>), інакше не пишеться.</summary>
+public sealed record PackageMethodology(
+    string Name,
+    IReadOnlyList<PackageVersion> Versions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null);
 
 /// <summary>
 /// Пакет <c>ecr-methodology-package</c> v1 — вхід майбутнього <c>POST /methodologies/import?dryRun</c>
@@ -84,7 +88,20 @@ public sealed record MethodologyPackage(
     private static readonly HashSet<string> RowScopeFormulas =
         new(["ECW_Location", "ECW_RepairStatus", "ECW_Category"], StringComparer.Ordinal);
 
-    public static MethodologyPackage From(MethodologyModel model, AnalysisReport report, string library)
+    /// <summary>Природа модуля з власною процедурою в пакеті (поле <c>kind</c>).</summary>
+    public const string BespokeKind = "Bespoke";
+
+    /// <summary>Складає пакет.</summary>
+    /// <param name="model">Модель AF.</param>
+    /// <param name="report">Звіт аналізу.</param>
+    /// <param name="library">Бібліотека.</param>
+    /// <param name="bespoke">
+    /// Методології з власною процедурою (<c>--bespoke</c>): їм пакет пише <c>kind = Bespoke</c>. Список задає оператор, а
+    /// не код — застосунок природу за кодом не вгадує (no-hardcode PR6c).
+    /// </param>
+    /// <returns>Пакет.</returns>
+    public static MethodologyPackage From(
+        MethodologyModel model, AnalysisReport report, string library, IReadOnlySet<string>? bespoke = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(report);
@@ -129,7 +146,8 @@ public sealed record MethodologyPackage(
                             hasCategoryConstants: constants[(g.Key, v)]
                                 .Any(c => c.Category.Length > 0 && !string.Equals(c.Category, library, StringComparison.Ordinal))),
                         string.Equals(g.Key, ModuleMethodology, StringComparison.Ordinal) ? ModuleLevel : null))
-                    .ToList()))
+                    .ToList(),
+                bespoke?.Contains(g.Key) == true ? BespokeKind : null))
             .ToList();
 
         return new MethodologyPackage(FormatName, CurrentVersion, library, methodologies, report.Blockers);

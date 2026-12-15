@@ -155,15 +155,50 @@ public sealed class FlertRegistryProvisionerTests(SqlServerFixture sql)
         Assert.Empty(third.Warnings);
     }
 
+    /// <summary>
+    /// no-hardcode-sources AC-3: нова колонка компонента з налаштування (<see cref="FlertSourceColumns.ComponentColumnsKey"/>)
+    /// додає компонент у довідник без коду; робочі коди читають форму з конфігурації.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>EnsureComponentsAsync</c> бере <c>FlertCompositionSchema.Components</c> → червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
+    public async Task Компонент_із_налаштування_форми_джерела_додається_в_довідник()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [FlertSourceColumns.ComponentColumnsKey] = $"Argon_{_tag}",
+                ["SystemRegistries:gas.stream"] = Codes.Stream,
+                ["SystemRegistries:gas.case"] = Codes.Case,
+                ["SystemRegistries:gas.composition"] = Codes.Composition,
+                ["SystemRegistries:gas.component"] = Codes.Component,
+            })
+            .Build();
+        Assert.Contains($"Argon_{_tag}", FlertRegistryCodes.FromConfiguration(config).Columns.Components);
+
+        await using var provider = BuildProvider();
+        var codes = Codes with { Columns = FlertSourceColumns.From(k => config[k]) };
+
+        var first = await EnsureAsync(provider, codes);
+
+        Assert.Empty(first.Problems);
+        Assert.Contains($"Argon_{_tag}", first.ComponentsAdded);
+        Assert.Equal(FlertCompositionSchema.Components.Count + 1, first.ComponentsAdded.Count);
+    }
+
     /// <summary>Виклик як у задачі: власна область від <c>svc-integration</c>, одна транзакція.</summary>
-    private async Task<FlertRegistrySet> EnsureAsync(ServiceProvider provider)
+    private Task<FlertRegistrySet> EnsureAsync(ServiceProvider provider) => EnsureAsync(provider, Codes);
+
+    private static async Task<FlertRegistrySet> EnsureAsync(ServiceProvider provider, FlertRegistryCodes codes)
     {
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
         using var author = await services.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
         FlertRegistrySet? set = null;
         await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
-            async tx => set = await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(Codes, tx),
+            async tx => set = await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(codes, tx),
             CancellationToken.None);
         return set!;
     }

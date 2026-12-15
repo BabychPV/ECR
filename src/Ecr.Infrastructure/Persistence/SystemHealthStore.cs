@@ -1,7 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs
 
 using Ecr.Application.Ports;
-using Ecr.Application.Registries;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -21,9 +21,13 @@ public sealed partial class SystemHealthStore(
     EcrDbContext db,
     ILogger<SystemHealthStore> logger,
     HealthProbeSql? probes = null,
-    HealthCountCache? failedCache = null,
-    string hse400TemplateCode = Hse400CompositionMapping.TemplateCode) : ISystemHealthStore
+    HealthCountCache? failedCache = null) : ISystemHealthStore
 {
+    /// <summary>
+    /// Лише тести: обмежити джерела цими шаблонами (спільна тестова база — чужі ребра <c>DOCVALUE</c> змінюють «найгірше»).
+    /// </summary>
+    internal IReadOnlyCollection<int>? OnlySourceTemplates { get; init; }
+
     /// <summary>Вікно «прогалин покриття».</summary>
     private static readonly TimeSpan GapWindow = TimeSpan.FromDays(7);
 
@@ -134,35 +138,49 @@ public sealed partial class SystemHealthStore(
     }
 
     /// <summary>
-    /// B80 (N1, RW.5): зв'язка HSE400 → склад Land за рік <paramref name="year"/>: стан-ворота, скільки місяців обраного
+    /// B80 (N1, RW.5): зв'язка шаблон-джерело → споживачі за рік <paramref name="year"/>: стан-ворота, скільки місяців обраного
     /// документа затверджено і чи є місяць із введеними даними без затвердження. Той самий вибір документа і ті самі
     /// ворота, що в <see cref="Hse400CompositionReader"/>.
     /// </summary>
+    /// <remarks>
+    /// ✎ no-hardcode PR4: джерело — не шаблон із кодом у налаштуваннях, а кожен шаблон, який читає хоч одне ребро <c>DOCVALUE</c>
+    /// (<c>cfg.FormulaDependency</c> виду 6). Кілька джерел — найгірше з них: «лише затверджене», якщо так хоч в одного;
+    /// найменше затверджених місяців серед тих, що мають документ року; попередження — якщо воно є хоч в одного.
+    /// </remarks>
     internal async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
     {
-        // ✎ P4: джерело — шаблон HSE400 (DOCVALUE); документ ніхто не читає напряму — фактів джерела немає.
-        var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Find(l => string.Equals(l.TemplateCode, hse400TemplateCode, StringComparison.OrdinalIgnoreCase));
-        if (link is null)
+        // ✎ P4: документ ніхто не читає напряму (немає ребра DOCVALUE) — фактів джерела немає.
+        var consumed = await db.FormulaDependencies.AsNoTracking()
+            .Where(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind && d.SourceTemplateId != null)
+            .Select(d => d.SourceTemplateId!.Value)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Where(l => consumed.Contains(l.SourceTemplateId)
+                        && (OnlySourceTemplates is null || OnlySourceTemplates.Contains(l.SourceTemplateId)))
+            .ToList();
+        if (links.Count == 0)
         {
             return null;
         }
 
-        var approvedOnly = link.State == Domain.Entities.Configuration.DocumentSourceState.ApprovedOnly;
-        var tables = await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == hse400TemplateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
-                select new { d.Id, d.Code })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var tableIds = tables
-            .Where(t => Hse400CompositionMapping.Streams.Any(s => string.Equals(s, t.Code, StringComparison.OrdinalIgnoreCase)))
-            .Select(t => t.Id)
-            .ToList();
+        var facts = new List<HealthHse400SourceFacts>();
+        foreach (var link in links)
+        {
+            facts.Add(await SourceFactsAsync(link, year, ct).ConfigureAwait(false));
+        }
+
+        return new HealthHse400SourceFacts(
+            facts.Exists(f => f.ApprovedOnly),
+            facts.Where(f => f.ApprovedMonths is not null).Select(f => f.ApprovedMonths).Min(),
+            facts.Exists(f => f.UnapprovedMonthWithData));
+    }
+
+    /// <summary>Факти одного шаблону-джерела за рік (див. <see cref="Hse400SourceAsync"/>).</summary>
+    private async Task<HealthHse400SourceFacts> SourceFactsAsync(SourceLink link, int year, CancellationToken ct)
+    {
+        var approvedOnly = link.State == DocumentSourceState.ApprovedOnly;
+        var tableIds = await SourceLinks.TableIdsAsync(db, link.SourceTemplateId, ct).ConfigureAwait(false);
 
         var yearStart = year * 100;
         var yearEnd = (year + 1) * 100;

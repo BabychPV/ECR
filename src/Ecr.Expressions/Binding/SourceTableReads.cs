@@ -123,16 +123,8 @@ public static class SourceTableReads
             case LiteralNode { Value: string code } when !string.IsNullOrWhiteSpace(code):
                 return [new SourceTableRead(string.Empty, FormulaDependency.SourceTableLiteral, code, null, null)];
 
-            case FunctionNode { Arguments.Count: 2 } field
-                when string.Equals(field.Name, RegistryForms.Field, StringComparison.OrdinalIgnoreCase)
-                     && field.Arguments[1] is LiteralNode { Value: string fieldCode }
-                     && !string.IsNullOrWhiteSpace(fieldCode)
-                     && field.Arguments[0] is FunctionNode { Arguments.Count: > 0 } entry
-                     && (string.Equals(entry.Name, RegistryForms.Find, StringComparison.OrdinalIgnoreCase)
-                         || string.Equals(entry.Name, RegistryForms.One, StringComparison.OrdinalIgnoreCase))
-                     && ReferenceResolver.RegistryCodeLiteral(entry.Arguments[0]) is { } registry
-                     && !string.IsNullOrWhiteSpace(registry):
-                return [new SourceTableRead(string.Empty, FormulaDependency.SourceTableRegistry, null, registry, fieldCode)];
+            case FunctionNode when RegistryOf(table) is { } registry:
+                return [new SourceTableRead(string.Empty, FormulaDependency.SourceTableRegistry, null, registry.Registry, registry.Field)];
 
             case ConditionalNode conditional:
                 var branches = TableOf(conditional.WhenTrue).Concat(TableOf(conditional.WhenFalse)).ToList();
@@ -142,6 +134,21 @@ public static class SourceTableReads
                 return [Any];
         }
     }
+
+    /// <summary><c>REGFIELD(REGFIND('R', …), 'F')</c> (чи <c>REGONE</c>) з літералами R і F — (R, F); інше — <c>null</c>.</summary>
+    /// <param name="node">Вузол.</param>
+    internal static (string Registry, string Field)? RegistryOf(AstNode node)
+        => node is FunctionNode { Arguments.Count: 2 } field
+           && string.Equals(field.Name, RegistryForms.Field, StringComparison.OrdinalIgnoreCase)
+           && field.Arguments[1] is LiteralNode { Value: string fieldCode }
+           && !string.IsNullOrWhiteSpace(fieldCode)
+           && field.Arguments[0] is FunctionNode { Arguments.Count: > 0 } entry
+           && (string.Equals(entry.Name, RegistryForms.Find, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(entry.Name, RegistryForms.One, StringComparison.OrdinalIgnoreCase))
+           && ReferenceResolver.RegistryCodeLiteral(entry.Arguments[0]) is { } registry
+           && !string.IsNullOrWhiteSpace(registry)
+            ? (registry, fieldCode)
+            : null;
 
     private static readonly SourceTableRead Any = new(string.Empty, FormulaDependency.SourceTableAny, null, null, null);
 }

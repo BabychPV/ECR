@@ -660,8 +660,14 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const source = cause.source;
     const sourceTarget: IssueTarget | null =
       source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
+    // ✎ fx-source-stream-ambiguous-text: неоднозначна умова — причина у формулі рядка, тож перехід спершу до рядка.
+    const sourceFirst = source !== undefined && cause.kind !== 'sourceAmbiguous';
     const target: IssueTarget | null =
-      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? (sourceTarget ?? firstCell) : firstCell;
+      cause.kind === 'hse400'
+        ? { type: 'hse400', periodKey: Math.min(...acc.months) }
+        : sourceFirst
+          ? (sourceTarget ?? firstCell)
+          : (firstCell ?? sourceTarget);
     const text = calcText(cause.kind, {
       months,
       subjects: namesOf([...acc.subjects]),
@@ -701,7 +707,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: acc.atLeast,
       entries,
       target,
-      targetLabel: cause.kind === 'hse400' || sourceTarget !== null ? 'openHse400' : 'goTo',
+      targetLabel: cause.kind === 'hse400' || target?.type === 'source' ? 'openHse400' : 'goTo',
       secondary: cause.kind === 'hse400' ? firstCell : null,
       details: [
         // ✎ docvalue-missing-message: відома причина (немає складу HSE400) — людський рядок, код лишається технічним.
@@ -981,6 +987,8 @@ function calcText(
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
     case 'sourceEmptyMonth':
       return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
+    case 'sourceAmbiguous':
+      return { problem: t('inspector.issues.calc.sourceAmbiguous.problem', { months: params.months }), why: t('inspector.issues.calc.sourceAmbiguous.why') };
     case 'sourceOther':
       return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
     case 'hse400':
