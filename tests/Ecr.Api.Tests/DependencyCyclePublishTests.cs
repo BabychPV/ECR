@@ -147,7 +147,7 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
             var streams = new SheetDef(current.Id, EcrCode.Create("S0"), Name("Streams"), 1);
             db.SheetDefs.Add(streams);
             await db.SaveChangesAsync();
-            var stream = new TableDef(streams.Id, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            var stream = new TableDef(streams.Id, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
             db.TableDefs.Add(stream);
             await db.SaveChangesAsync();
             db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));

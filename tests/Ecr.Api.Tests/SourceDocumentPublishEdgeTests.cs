@@ -112,7 +112,7 @@ public sealed class SourceDocumentPublishEdgeTests(SqlServerFixture sql)
         var sheet = new SheetDef(version.Id, EcrCode.Create("S1"), Name("Sheet"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("FG_Internal"), Name("T"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("FG_Internal"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var column = new ColumnDef(

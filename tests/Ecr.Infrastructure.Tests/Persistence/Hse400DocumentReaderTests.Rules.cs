@@ -106,6 +106,10 @@ public sealed partial class Hse400DocumentReaderTests
                 .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true));
         }
 
+        // ✎ no-hardcode PR4: шаблон «один документ на проєкт», але його ніхто не читає (немає ребра DOCVALUE) — фактів немає.
+        Assert.Null((await HealthAsync(m, now)).Hse400Source);
+        await ConsumerEdgeAsync(m.Document);
+
         var any = (await HealthAsync(m, now)).Hse400Source!;
         Assert.False(any.ApprovedOnly);
         Assert.Equal(0, any.ApprovedMonths);
@@ -153,11 +157,11 @@ public sealed partial class Hse400DocumentReaderTests
         var january = await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 1, DateTime.UtcNow, DateTime.UtcNow);
         await SourceIssueWorld.AddCopyStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 2, DateTime.UtcNow, DateTime.UtcNow);
 
-        // Сторонній аркуш шаблону лише з таблицею не-потоку, затверджений за березень.
+        // Сторонній аркуш шаблону лише з таблицею, яку DOCVALUE не читає (статична, ✎ no-hardcode PR4), затверджений за березень.
         var otherSheet = await SourceIssueWorld.AddSheetAsync(sql, m.Document);
         await using (var db = sql.CreateContext())
         {
-            db.TableDefs.Add(new TableDef(otherSheet, EcrCode.Create("NOTES"), Name("notes"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed));
+            db.TableDefs.Add(new TableDef(otherSheet, EcrCode.Create("NOTES"), Name("notes"), 1, TableLayoutKind.Static, TableRowMode.Fixed));
             await db.SaveChangesAsync();
         }
 
@@ -252,7 +256,19 @@ public sealed partial class Hse400DocumentReaderTests
     private async Task<SystemHealthSnapshot> HealthAsync(Months m, DateTime utcNow)
     {
         await using var db = sql.CreateContext();
-        return await new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance, hse400TemplateCode: m.Code)
+        return await new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance)
             .ReadAsync(utcNow, CancellationToken.None);
     }
+
+    /// <summary>Ребро DOCVALUE (вид 6) формули на шаблон документа — тобто в шаблону-джерела є споживач.</summary>
+    internal static async Task ConsumerEdgeAsync(SqlServerFixture sql, TestDocument source)
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT cfg.FormulaDef (TableDefId, Scope, ColumnDefId, Expression) VALUES ({source.TableDefId}, 0, {source.ColumnDefIds[0]}, N'DOCVALUE(''X'', ''T'', ''V'')');
+            INSERT cfg.FormulaDependency (SourceKind, FormulaDefId, DependsOnKind, SourceTemplateId, SortOrder) VALUES (0, SCOPE_IDENTITY(), 6, {source.TemplateId}, 0);
+            """);
+    }
+
+    private Task ConsumerEdgeAsync(TestDocument source) => ConsumerEdgeAsync(sql, source);
 }

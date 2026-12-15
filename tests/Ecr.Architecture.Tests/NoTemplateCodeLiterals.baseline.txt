@@ -18,7 +18,6 @@ src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_HMB|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Internal|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|FG_Makat|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|F_|1
-src/Ecr.Application/Registries/Hse400CompositionMapping.cs|HSE400|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LAND_HSE400_COMPOSITION|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_HMB|1
 src/Ecr.Application/Registries/Hse400CompositionMapping.cs|LPG_Internal|1
@@ -33,7 +32,6 @@ src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
 src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT|2
 src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs|FLERT|20
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
-src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs|HSE400|1
 src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|FG_Internal|1
 src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs|LAND_HSE400_STREAM|1
 src/Ecr.Web/src/features/documents/calculationIssuesPanelModel.ts|HSE400|1
