@@ -137,6 +137,7 @@ function readinessView(submitted: number): unknown {
     documentReopenPeriodKeys: [],
     notSubmittedTotal: 0,
     notSubmitted: [],
+    notSubmittedDocuments: [],
     submittedNotApprovedTotal: submitted,
     submittedNotApproved: submitted > 0 ? [sheet] : [],
     waivedSheets: 0,

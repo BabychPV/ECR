@@ -27,6 +27,20 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
     public async Task<ActionResult<ArchiveReadinessView>> Get(int projectId, CancellationToken ct)
         => Ok(await handlers.GetAsync(projectId, ct).ConfigureAwait(false));
 
+    /// <summary>
+    /// Аркуші одного документа з не поданими місяцями (і відхиленими з них) — для відкритої групи панелі готовності.
+    /// Документ без не поданого — порожній перелік.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpGet("archive-readiness/not-submitted/{documentId:long}")]
+    [ProducesResponseType<ArchivePendingDocumentSheets>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ArchivePendingDocumentSheets>> GetDocumentSheets(int projectId, long documentId, CancellationToken ct)
+        => Ok(await handlers.GetDocumentSheetsAsync(projectId, documentId, ct).ConfigureAwait(false));
+
     /// <summary>«Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.</summary>
     /// <remarks>
     /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (серед охоплених є поданий чи погоджений),

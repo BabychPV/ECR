@@ -5437,6 +5437,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (✎ етап 6: перелік отримувачів проєкту і хто отримає сповіщення зараз) | 8 |
 | `PUT` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (порожній перелік — «як у системі») | 8 |
 | `GET` | `/api/v1/projects/{id}/archive-readiness` | `Project.Manage` + грант Manage (✎ project-window, етап 7: готовність року до архіву; нічого не змінює) | 8 |
+| `GET` | `/api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` | `Project.Manage` + грант Manage (✎ fx-lifecycle-not-submitted-grouped, огляд #1257: аркуші одного документа з не поданими й поверненими місяцями для відкритої групи панелі готовності; нічого не змінює) | 8 |
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
@@ -8069,6 +8070,10 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `manualBlockers` (для кнопки) — `WindowOpen`, `OpenPeriods`, `DocumentReopens`, `NotSubmitted`, `SubmittedNotApproved`,
     `Recalculations`, `StreamSyncs`; переліки не поданих і поданих-непогоджених (до 200, з `…Total`), `waivedSheets`,
     діючі позначки `waivers`, `autoMarkEnabled`, `canWaive`. Права — як у кнопки «Архівувати».
+  - ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): `notSubmittedDocuments` — рядок на кожен документ із не поданим
+    (`count`, `rejectedCount`, без межі 200); `GET /projects/{id}/archive-readiness/not-submitted/{documentId}` →
+    `ArchivePendingDocumentSheets` — аркуші документа з `periodKeys` і `rejectedPeriodKeys` (той самий розрахунок готовності;
+    документ без не поданого — порожній перелік). Права — ті самі.
   - `POST /projects/{id}/sheet-waivers` — тіло `{ documentId, documentSheetId|null, periodKey|null, reason }` → 201
     `SheetPeriodWaiverView`. Відмови: поданий/погоджений у межах позначки — 409 `err.ECR-PRD-0409.waiverSubmittedOrApproved`;
     діюча позначка вже є — 409 `waiverExists`; заархівований проєкт — 409 `projectArchivedWaiver`; нічого не очікується —

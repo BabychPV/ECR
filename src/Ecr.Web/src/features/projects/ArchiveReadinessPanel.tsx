@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Alert, Button, Group, Modal, Radio, Stack, Text, Textarea, Title } from '@mantine/core';
+import { Alert, Button, Group, Modal, NativeSelect, Radio, Stack, Text, Textarea, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatPeriodKey } from '@/shared/format/periodKey';
@@ -8,6 +8,7 @@ import { localized } from '@/shared/i18n/localized';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
+import { NotSubmittedByDocument, type WaiveTarget } from './NotSubmittedByDocument';
 import {
   archiveReadinessKey,
   createSheetWaiver,
@@ -88,6 +89,8 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     retry: false,
   });
   const [waiving, setWaiving] = useState<ArchivePendingSheet | null>(null);
+  /** Місяці для вибору (аркуша; документа; відхилені): їх більше одного — у діалозі вибір місяця за обсягом. */
+  const [waivingTarget, setWaivingTarget] = useState<WaiveTarget | null>(null);
   const [scope, setScope] = useState<WaiverScope>('sheetMonth');
   const [reason, setReason] = useState('');
 
@@ -133,7 +136,8 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
   const view = readiness.data;
   const canWaive = view.canWaive;
 
-  const pendingColumns = (withAction: boolean): readonly DataTableColumn<ArchivePendingSheet>[] => [
+  // Подані, але не погоджені — плоский перелік (дій тут немає: зняти можна лише не поданий).
+  const pendingColumns: readonly DataTableColumn<ArchivePendingSheet>[] = [
     { key: 'document', label: t('projects.archiveReadiness.column.document'), mono: true, render: (row) => row.documentName },
     {
       key: 'sheet',
@@ -142,29 +146,6 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     },
     { key: 'period', label: t('projects.archiveReadiness.column.period'), render: (row) => period(row.periodKey) },
     { key: 'status', label: t('projects.archiveReadiness.column.status'), render: (row) => sheetStatus(row.status) },
-    ...(withAction && canWaive
-      ? [
-          {
-            key: 'action',
-            label: '',
-            sortable: false,
-            render: (row: ArchivePendingSheet) => (
-              <Button
-                size="xs"
-                variant="default"
-                onClick={() => {
-                  setScope('sheetMonth');
-                  setReason('');
-                  setWaiving(row);
-                }}
-                data-waive-sheet={pendingKey(row)}
-              >
-                {t('projects.archiveReadiness.waive')}
-              </Button>
-            ),
-          } satisfies DataTableColumn<ArchivePendingSheet>,
-        ]
-      : []),
   ];
 
   const waiverColumns: readonly DataTableColumn<SheetPeriodWaiverView>[] = [
@@ -198,6 +179,16 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
         ]
       : []),
   ];
+
+  /** Місяці для вибору за обсягом: аркуш×місяць — місяці аркуша, документ×місяць — усі не подані місяці документа. */
+  const monthsFor = (value: WaiverScope): readonly number[] =>
+    waivingTarget === null ? [] : value === 'sheetMonth' ? waivingTarget.sheetMonths : value === 'documentMonth' ? waivingTarget.documentMonths : [];
+  /** Вибраний місяць; стан аркуша — відхилений чи чернетка саме цього місяця. */
+  const pickMonth = (periodKey: number): void => {
+    if (waiving === null) return;
+    const rejected = waivingTarget?.rejectedMonths.includes(periodKey) === true;
+    setWaiving({ ...waiving, periodKey, status: rejected ? 'Rejected' : 'NotSubmitted' });
+  };
 
   const scopes: readonly { readonly value: WaiverScope; readonly label: string }[] =
     waiving === null
@@ -242,7 +233,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
         <Stack gap="xs" data-archive-submitted="">
           <Title order={5}>{t('projects.archiveReadiness.submitted')}</Title>
           <DataTable<ArchivePendingSheet>
-            columns={pendingColumns(false)}
+            columns={pendingColumns}
             rows={view.submittedNotApproved}
             rowKey={pendingKey}
           />
@@ -256,16 +247,18 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
         </Stack>
       )}
 
-      {view.notSubmitted.length > 0 && (
-        <Stack gap="xs" data-archive-not-submitted="">
-          <Title order={5}>{t('projects.archiveReadiness.notSubmitted')}</Title>
-          <DataTable<ArchivePendingSheet> columns={pendingColumns(true)} rows={view.notSubmitted} rowKey={pendingKey} />
-          {view.notSubmittedTotal > view.notSubmitted.length && (
-            <Text size="xs" c="dimmed">
-              {t('projects.archiveReadiness.more', { count: view.notSubmittedTotal - view.notSubmitted.length })}
-            </Text>
-          )}
-        </Stack>
+      {view.notSubmittedDocuments.length > 0 && (
+        <NotSubmittedByDocument
+          documents={view.notSubmittedDocuments}
+          canWaive={canWaive}
+          projectId={projectId}
+          onWaive={(target) => {
+            setScope('sheetMonth');
+            setReason('');
+            setWaivingTarget(target);
+            setWaiving(target.sheet);
+          }}
+        />
       )}
 
       {view.waivers.length > 0 && (
@@ -287,7 +280,13 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           <Radio.Group
             label={t('projects.archiveReadiness.scope')}
             value={scope}
-            onChange={(value) => setScope(value as WaiverScope)}
+            onChange={(value) => {
+              const next = value as WaiverScope;
+              setScope(next);
+              // Місяць документа може бути поза місяцями аркуша і навпаки — тримаємо вибраний у переліку обсягу.
+              const months = monthsFor(next);
+              if (waiving !== null && months.length > 0 && !months.includes(waiving.periodKey)) pickMonth(months[0] ?? waiving.periodKey);
+            }}
           >
             <Stack gap="xs" mt="xs">
               {scopes.map((option) => (
@@ -295,6 +294,15 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
               ))}
             </Stack>
           </Radio.Group>
+          {waiving !== null && monthsFor(scope).length > 1 && (
+            <NativeSelect
+              label={t('projects.archiveReadiness.month')}
+              value={String(waiving.periodKey)}
+              data={monthsFor(scope).map((key) => ({ value: String(key), label: period(key) }))}
+              onChange={(event) => pickMonth(Number(event.currentTarget.value))}
+              data-waiver-month=""
+            />
+          )}
           <Textarea
             label={t('projects.archiveReadiness.reason')}
             value={reason}

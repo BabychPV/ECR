@@ -236,6 +236,43 @@ IF OBJECT_ID(N'rpt.ViewScopeSig', N'U') IS NULL
         CONSTRAINT UQ_ViewScopeSig_Scope UNIQUE (TemplateId, Scope));
 GO
 
+-- ✎ project-window етап 7, §10.4 (P5): ДЖЕРЕЛА гілки згенерованої вʼюхи. Генератори (обидві процедури нижче) пишуть фрагмент
+-- обчислень із підстановками, а не з іменами таблиць: {CR} результати, {RUN} прогони, {BND} прив'язки; {BPKbb} / {BPKb} - умова
+-- «прив'язка ПЕРІОДУ екземпляра» (ti) для псевдонімів bb / b; {BPKcol} / {BPKoi} - те саме для похідної b власників (orv:
+-- колонка PeriodKey і умова з'єднання з oi). @Archive = 0 (гаряча гілка) - рівно колишній текст (calc.* / cfg.*, умови порожні),
+-- тож гарячий текст вʼюх байт-у-байт той самий. @Archive = 1 (архівна гілка) - «чинні джерела» arc.v_Calc*Eff (знімок періоду з
+-- маркером, інакше живі, 12-archive-tables.sql) з умовою періоду, і doc.TableInstance / doc.TableRow / doc.CellValue -> arc.*
+-- (без підказки FORCESEEK: на кластерному columnstore arc.CellValue вона - помилка). Решта doc.* (Document, Project, Period,
+-- DocumentSheet), wf.*, cfg.*, rpt.ViewSlot не архівуються. Умову «екземпляра немає в doc.*» генератор дописує ПІСЛЯ заміни.
+-- Текст функції входить у відбиток (rpt.fn_ViewsFingerprint). Лише перетворює рядок; кличуть генератори (EXECUTE AS OWNER).
+CREATE OR ALTER FUNCTION rpt.fn_ViewBranchSources (@Text nvarchar(max), @Archive bit)
+RETURNS nvarchar(max)
+AS
+BEGIN
+    IF @Archive = 1
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+                   N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
+                   N'doc.TableInstance', N'arc.TableInstance'),
+                   N'doc.TableRow', N'arc.TableRow'),
+                   N'doc.CellValue', N'arc.CellValue'),
+                   N'{CR}', N'arc.v_CalcResultEff'),
+                   N'{RUN}', N'arc.v_CalcRunEff'),
+                   N'{BND}', N'arc.v_CalcBindingEff'),
+                   N'{BPKbb}', N' AND bb.PeriodKey = ti.PeriodKey'),
+                   N'{BPKb}', N' AND b.PeriodKey = ti.PeriodKey'),
+                   N'{BPKcol}', N', bb.PeriodKey'),
+                   N'{BPKoi}', N' AND b.PeriodKey = oi.PeriodKey');
+    RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+               N'{CR}', N'calc.CalculationResult'),
+               N'{RUN}', N'calc.CalculationRun'),
+               N'{BND}', N'cfg.CalculationBinding'),
+               N'{BPKbb}', N''),
+               N'{BPKb}', N''),
+               N'{BPKcol}', N''),
+               N'{BPKoi}', N'');
+END;
+GO
+
 -- AN-155d: відбиток УСІХ входів, від яких залежить текст вʼюх rpt.v_*_vN та стабільних (обидві процедури нижче):
 --   * @MonthRouting і (D-474) cfg.TemplateVersion.Layout та (B138) WorkflowMode кожної опублікованої версії;
 --   * визначення самих процедур і цієї функції (правка 05-rpt-views.sql => інший відбиток => перегенерація);
@@ -260,7 +297,9 @@ BEGIN
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprint')), N''),
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
+            -- ✎ P5: джерела гарячої й архівної гілок.
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
@@ -284,9 +323,15 @@ BEGIN
         N';rp=', CAST((SELECT b.FromColumnDefId AS f, b.ToColumnDefId AS t, b.ProjectId AS p
                          FROM cfg.ColumnRenameProject AS b ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
                          FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-        N';bp=', CAST((SELECT cb.TableDefId AS t FROM cfg.CalculationBinding AS cb
-                        WHERE cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}'
-                        GROUP BY cb.TableDefId ORDER BY cb.TableDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)));
+        -- ✎ P5: і прив'язки знімка заархівованих періодів (архівна гілка читає їх, форма rv - за об'єднанням).
+        N';bp=', CAST((SELECT u.TableDefId AS t
+                         FROM (SELECT cb.TableDefId FROM cfg.CalculationBinding AS cb
+                                WHERE cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}'
+                               UNION
+                               SELECT sb.TableDefId FROM arc.CalcSnapshotBinding AS sb
+                                WHERE sb.IsActive = 1 AND REPLACE(sb.MatchJson, CHAR(32), N'') <> N'{}'
+                                  AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS sm WHERE sm.PeriodKey = sb.PeriodKey)) AS u
+                        ORDER BY u.TableDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)));
     RETURN CONVERT(varchar(64), HASHBYTES('SHA2_256', @s), 2);
 END;
 GO
@@ -615,6 +660,10 @@ BEGIN
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
+    -- ✎ P5 (project-window §10.4): архівна гілка. @pcPass = 1 - прохід, що будує текст у формі pc (усі немаршрутизовані колонки
+    -- одним apply, як при @MonthRouting = 1), - джерело архівної гілки вʼюхи без маршрутизації (@mr = 0); @pcBody - його текст
+    -- SELECT..WHERE, @arcCnt / @arcRv / @arcOrv - таблиці в ньому й чи є там rv / orv; @body / @hotCnt - те саме гарячого проходу.
+    DECLARE @pcPass bit, @pcBody nvarchar(max), @body nvarchar(max), @arcCnt int, @arcRv bit, @arcOrv bit, @hotCnt int;
     DECLARE @slot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, PRIMARY KEY (ColumnDefId, Slot));
     -- D-474: маршрутизація місяців версії поточної вʼюхи (@MonthRouting = 1 або cfg.TemplateVersion.Layout = 1).
     DECLARE @mr bit;
@@ -643,6 +692,8 @@ BEGIN
     FETCH NEXT FROM cur_views INTO @id, @sheet, @header, @view;
     WHILE @@FETCH_STATUS = 0
     BEGIN
+        SELECT @pcPass = NULL, @pcBody = NULL, @arcCnt = 0, @arcRv = 0, @arcOrv = 0;
+build_view:
         -- ⚠ Цикл, а не `STRING_AGG`: підлога сервера — 2016 SP1 (`D-101`).
         SELECT @select = N'', @selectText = N'', @joins = N'', @n = 0,
                @ownerRows = N'', @ownerCells = N'', @monthMask = 0, @needAnchor = 0, @extra = 0,
@@ -657,14 +708,22 @@ BEGIN
         SET @mr = CASE WHEN @MonthRouting = 1
                          OR EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
+        -- ✎ P5: без маршрутизації (@mr = 0) спершу прохід pc (архівна гілка: одна таблиця на всі колонки замість приєднання на
+        -- колонку - інакше UNION ALL двох гілок подвоїв би лічильник таблиць запиту), потім гарячий (текст як до P5).
+        IF @pcPass IS NULL
+            SET @pcPass = CASE WHEN @mr = 0 THEN 1 ELSE 0 END;
         -- ✎ L5: обчислювані маршрутизуються лише за розкладкою версії (та сама умова, без прапора).
         SET @rc = CASE WHEN EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
         SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvStub = N'', @orvStubRv = N'', @orvText = N'', @orvOn = 0;
         -- Q-17.perf: чи є в таблиці активна прив'язка з предикатом MatchJson (тоді rv - посередній apply на рядок, нижче).
         -- rv наборового варіанта стає колонками apply-джерела рядків r (alias r), посередній - окремим apply rv.
+        -- ✎ P5: живі прив'язки АБО прив'язки знімка заархівованого періоду (архівна гілка читає знімок тією самою формою rv).
         SET @rvPred = CASE WHEN EXISTS (SELECT 1 FROM cfg.CalculationBinding
-                                         WHERE IsActive = 1 AND TableDefId = @id AND REPLACE(MatchJson, CHAR(32), N'') <> N'{}') THEN 1 ELSE 0 END;
+                                         WHERE IsActive = 1 AND TableDefId = @id AND REPLACE(MatchJson, CHAR(32), N'') <> N'{}')
+                                 OR EXISTS (SELECT 1 FROM arc.CalcSnapshotBinding AS sb
+                                             WHERE sb.IsActive = 1 AND sb.TableDefId = @id AND REPLACE(sb.MatchJson, CHAR(32), N'') <> N'{}'
+                                               AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS sm WHERE sm.PeriodKey = sb.PeriodKey)) THEN 1 ELSE 0 END;
         SET @rvRef = CASE WHEN @rvPred = 0 THEN N'r' ELSE N'rv' END;
         SELECT @fromSql = N'', @tiAp = N'', @rowApply = N'', @famAgg = N'';
         -- B6 L8 (Аудит-2 17.11): ліміт SQL Server - 1024 колонки у вʼюсі. Річна Land T9_07 (590 колонок, 448 обчислюваних)
@@ -717,7 +776,7 @@ BEGIN
 
             SET @numRef = @alias + N'.ValueNumeric';
             SET @strRef = @alias + N'.ValueString';
-            IF @routed = 0 AND @mr = 1
+            IF @routed = 0 AND (@mr = 1 OR @pcPass = 1)
             BEGIN
                 -- Q-17.perf (T3_00 Land: 232 колонки = 232 LEFT JOIN doc.CellValue = 233 seek-ів на рядок, 5,4 млн виконань): при прапорі ON
                 -- усі НЕмаршрутизовані колонки (PerPeriodInstance/Static, а в MonthsInColumns - Formula/Calculated) читає ОДИН
@@ -1066,18 +1125,18 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                           JOIN rpt.ViewSlot AS fm ON fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
                                                                AND fm.Slot IN (' + STUFF(@orvSlots, 1, 1, N'') + N')
                                                                AND ((fm.Mo > 0 AND oi.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))
-                                                          JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
-                                                                  FROM cfg.CalculationBinding AS bb
+                                                          JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId{BPKcol}
+                                                                  FROM {BND} AS bb
                                                                   JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                                  WHERE bb.IsActive = 1 AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')
                                                                    AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
-                                                               ON b.ColumnDefId = fm.ColumnDefId
-                                                          JOIN calc.CalculationRun AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
+                                                               ON b.ColumnDefId = fm.ColumnDefId{BPKoi}
+                                                          JOIN {RUN} AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
                                                                AND (ru.DocumentId = od.Id
-                                                                    OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                                    OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN calc.CalculationResult AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND cr.MethodologyVersionId = b.MvId AND cr.OutputCode = b.OutputCode
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                          WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND oi.SheetCopyId IS NULL) AS u
@@ -1104,17 +1163,17 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                            CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
                                     FROM (SELECT cr.SourceRowKey, b.Id AS BindingId, b.ColumnDefId, cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                                  CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
-                                          FROM calc.CalculationRun AS ru
-                                          INNER LOOP JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
+                                          FROM {RUN} AS ru
+                                          INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
-                                                             FROM cfg.CalculationBinding AS bb
+                                                             FROM {BND} AS bb
                                                              JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
-                                                            WHERE bb.IsActive = 1 AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
+                                                            WHERE bb.IsActive = 1{BPKbb} AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
                                           WHERE ru.ProjectId = d.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = ti.PeriodKey
                                             AND (ru.DocumentId = d.Id
-                                                 OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                 OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                       WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                         AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))
                                             AND (cr.TableInstanceId = ti.Id
@@ -1147,18 +1206,18 @@ OUTER APPLY (SELECT ' + STUFF(@rvAgg, 1, 2, N'') + N'
                                       CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
                                FROM (SELECT b.Id AS BindingId, b.ColumnDefId, cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                             CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
-                                     FROM cfg.CalculationBinding AS b
+                                     FROM {BND} AS b
                                      JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = b.MethodologyId
-                                     JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id
+                                     JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id
                                           AND cr.MethodologyVersionId = mv.Id AND cr.OutputCode = b.OutputCode AND cr.SourceRowKey = r.RowKey
-                                     JOIN (SELECT ru.Id FROM calc.CalculationRun AS ru
+                                     JOIN (SELECT ru.Id FROM {RUN} AS ru
                                             WHERE ru.ProjectId = d.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = ti.PeriodKey
                                               AND (ru.DocumentId = d.Id
-                                                   OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                   OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                         WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                           AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))) AS rr
                                           ON rr.Id = cr.CalculationRunId
-                                     WHERE b.IsActive = 1 AND b.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND b.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
+                                     WHERE b.IsActive = 1{BPKb} AND b.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND b.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                        AND (cr.TableInstanceId = ti.Id OR cr.TableInstanceId IS NULL)';
             SET @rvApply = @rvApply + N'
                                        AND (REPLACE(b.MatchJson, CHAR(32), N'''') = N''{}''
@@ -1187,7 +1246,8 @@ CROSS APPLY (SELECT ' + STUFF(@orvStubRv, 1, 2, N'') + N') AS orv';
         -- 256 таблиць у запиті: 5 службових + по одній на колонку.
         -- Q-17.7: у MonthsInColumns кожна введена колонка додає ще одну таблицю (комірка власника), плюс
         -- екземпляр+рядок на потрібний місяць і якір (@extra) — ліміт той самий, лічильник більший.
-        IF @n + @extra > 250
+        -- ✎ P5: межа гарячої вʼюхи - як до P5 (прохід pc архівної гілки її не перевіряє: його лічильник іде в суму нижче).
+        IF @pcPass = 0 AND @n + @extra > 250
         BEGIN
             -- ⚠ Не THROW тут: на старті (виклик без параметра) одна задовга
             -- таблиця не має лишати без вʼюх усі інші. Помилка — наприкінці.
@@ -1244,11 +1304,12 @@ LEFT JOIN (SELECT g.DocumentId,
         SET @copyCols = CONCAT(@copyCols, N',
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission');
 
-        SET @sql = CONCAT(
-N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
-AS
-', @marker, N': ', @header, N'. Не редагувати руками.
-SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
+        -- ✎ P5 (project-window §10.4, рішення П5/П10): _IsArchived - ОСТАННЬОЮ колонкою (адитивна): 0 - гаряча гілка, 1 - архівна.
+        SET @copyCols = CONCAT(@copyCols, N',
+       CAST({ISARC} AS bit) AS _IsArchived');
+
+        -- ✎ P5: текст гілки SELECT..WHERE (джерела - підстановками, rpt.fn_ViewBranchSources); вʼюха - гаряча UNION ALL архівна нижче.
+        SET @body = CONCAT(N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        d.Id AS _DocumentId, d.BusinessKey AS _DocumentKey,
        ', @pkExpr, N' AS _PeriodKey,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS _Status,
@@ -1264,7 +1325,41 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END, N';');
+       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END);
+
+        -- ✎ P5: прохід pc (лише @mr = 0) дав текст архівної гілки - тепер гарячий прохід з тими самими входами.
+        IF @pcPass = 1
+        BEGIN
+            SELECT @pcBody = @body, @arcCnt = @n + @extra, @arcOrv = @orvOn, @pcPass = 0,
+                   @arcRv = CASE WHEN @rowApply <> N'' OR @rvApply <> N'' THEN 1 ELSE 0 END;
+            GOTO build_view;
+        END
+        SET @hotCnt = @n + @extra;
+        IF @pcBody IS NULL   -- @mr = 1: гаряча гілка вже у формі pc, архівна - той самий текст
+            SELECT @pcBody = @body, @arcCnt = @hotCnt, @arcOrv = @orvOn,
+                   @arcRv = CASE WHEN @rowApply <> N'' OR @rvApply <> N'' THEN 1 ELSE 0 END;
+        -- ⛔ П5 (людина 15.12: «рік не переноситься через ліміт» - небажано): ліміт таблиць запиту - на ОБИДВІ гілки разом. Архівна
+        -- гілка в формі pc, плюс її 9 службових таблиць (ti, d, p, r, a, ras x2, dsh, g), умова «немає в doc.*» і чинні джерела
+        -- (arc.v_Calc*Eff - 4 таблиці замість однієї, 4 посилання): +12 на rv і на orv. Гаряча з приєднанням на колонку, що
+        -- разом не вміщується, бере форму pc (ті самі значення одним apply; таблиця понад 250 колонок - і далі 50422 вище).
+        SET @arcCnt = @arcCnt + 10 + 12 * CAST(@arcRv AS int) + 12 * CAST(@arcOrv AS int);
+        IF @hotCnt + @arcCnt > 250 AND @body <> @pcBody
+            SELECT @body = @pcBody, @hotCnt = @arcCnt - 10 - 12 * CAST(@arcRv AS int) - 12 * CAST(@arcOrv AS int);
+        IF @hotCnt + @arcCnt > 250
+        BEGIN
+            SET @failure = COALESCE(@failure, CONCAT(N'rpt.usp_GenerateTemplateViews: ', @header, N' (таблиця ', @id,
+                                  N') з архівною гілкою має ', @hotCnt + @arcCnt, N' таблиць у запиті, вʼюха вміщує щонайбільше 250.'));
+            GOTO next_table;
+        END
+
+        SET @sql = CONCAT(
+N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
+AS
+', @marker, N': ', @header, N'. Не редагувати руками.
+', REPLACE(rpt.fn_ViewBranchSources(@body, 0), N'{ISARC}', N'0'), N'
+UNION ALL
+', REPLACE(rpt.fn_ViewBranchSources(@pcBody, 1), N'{ISARC}', N'1'), N'
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);');
 
         -- ⚠ Порівнюється текст від позначки, а не весь: заголовок
         -- `CREATE OR ALTER VIEW` сервер не зобов'язаний зберігати дослівно.
@@ -1422,7 +1517,8 @@ GO
 --   * limits     : more than 1000 columns (SQL Server view limit 1024) -> 50422 for that table, the others are generated;
 --   * names      : a stable name equal to another stable name or to any _vN name is NOT generated (50409 at the end);
 --   * archive    : R-1 (D-498) - UNION ALL over arc.* for the instances absent from doc.* (_IsArchived = 1, last column);
---                  the hot copy wins. The _vN views stay "live data only" (table-count limit of a query).
+--                  the hot copy wins. ✎ P5: the archive branch reads calculated values from arc.v_Calc*Eff (the snapshot
+--                  of the period), the _vN views have an archive branch too (rpt.usp_GenerateTemplateViews).
 -- Idempotent: the text is a pure function of the structure; an equal existing view is left alone (Unchanged).
 -- Result set: ViewName, Action (Created / Altered / Unchanged), Warning (nullable).
 -- AN-155d: @OnlyIfChanged = 1 — як у rpt.usp_GenerateTemplateViews (власна розширена властивість `ecr.stableviews.fingerprint`);
@@ -1953,8 +2049,12 @@ BEGIN
                    + CASE WHEN EXISTS (SELECT 1 FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND Rc = 0)
                           THEN N' AND ti.TableDefId IN (' + COALESCE(@rcTids, N'0') + N')' ELSE N'' END;
         SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvStub = N'', @orvText = N'';
+        -- ✎ P5: прив'язки з предикатом - живі АБО знімка заархівованого періоду (архівна гілка читає знімок тією самою формою rv).
         SET @rvPred = CASE WHEN EXISTS (SELECT 1 FROM cfg.CalculationBinding AS cb JOIN @gt AS x ON x.TableDefId = cb.TableDefId
-                                         WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}') THEN 1 ELSE 0 END;
+                                         WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}')
+                                 OR EXISTS (SELECT 1 FROM arc.CalcSnapshotBinding AS sb JOIN @gt AS x ON x.TableDefId = sb.TableDefId
+                                             WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND sb.IsActive = 1 AND REPLACE(sb.MatchJson, CHAR(32), N'') <> N'{}'
+                                               AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS sm WHERE sm.PeriodKey = sb.PeriodKey)) THEN 1 ELSE 0 END;
         SET @rvRef = CASE WHEN @rvPred = 0 THEN N'r' ELSE N'rv' END;
 
         INSERT INTO @ci (ColId, Code, DataType, Fam, IsMonth, MonthNo, Ord, Routed, Rc)
@@ -2338,17 +2438,17 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                            CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
                                     FROM (SELECT cr.SourceRowKey, b.Id AS BindingId, b.ColumnDefId, cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                                  CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
-                                          FROM calc.CalculationRun AS ru
-                                          INNER LOOP JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
+                                          FROM {RUN} AS ru
+                                          INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
-                                                             FROM cfg.CalculationBinding AS bb
+                                                             FROM {BND} AS bb
                                                              JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
-                                                            WHERE bb.IsActive = 1 AND bb.TableDefId = ti.TableDefId AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
+                                                            WHERE bb.IsActive = 1{BPKbb} AND bb.TableDefId = ti.TableDefId AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
                                           WHERE ru.ProjectId = d.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = ti.PeriodKey
                                             AND (ru.DocumentId = d.Id
-                                                 OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                 OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                       WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                         AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))
                                             AND (cr.TableInstanceId = ti.Id
@@ -2390,18 +2490,18 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                                AND fm.Slot IN (' + STUFF(@orvSlots, 1, 1, N'') + N')
                                                                AND ((fm.Mo > 0 AND oi.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))'
                     + CASE WHEN @scopeC = N'' THEN N'' ELSE N' AND fm.Scope IN (0, COALESCE(ovps.Scope, 0))' END + N'
-                                                          JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
-                                                                  FROM cfg.CalculationBinding AS bb
+                                                          JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId{BPKcol}
+                                                                  FROM {BND} AS bb
                                                                   JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                                  WHERE bb.IsActive = 1 AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')
                                                                    AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
-                                                               ON b.ColumnDefId = fm.ColumnDefId AND b.TableDefId = oi.TableDefId
-                                                          JOIN calc.CalculationRun AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
+                                                               ON b.ColumnDefId = fm.ColumnDefId AND b.TableDefId = oi.TableDefId{BPKoi}
+                                                          JOIN {RUN} AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
                                                                AND (ru.DocumentId = od.Id
-                                                                    OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                                    OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN calc.CalculationResult AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND cr.MethodologyVersionId = b.MvId AND cr.OutputCode = b.OutputCode
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                          WHERE oi.TableDefId IN (' + COALESCE(@rcTids, N'0') + N') AND oi.SheetCopyId IS NULL) AS u
@@ -2424,18 +2524,18 @@ OUTER APPLY (SELECT ' + STUFF(@rvAgg, 1, 2, N'') + N'
                                       CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
                                FROM (SELECT b.Id AS BindingId, b.ColumnDefId, cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                             CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
-                                     FROM cfg.CalculationBinding AS b
+                                     FROM {BND} AS b
                                      JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = b.MethodologyId
-                                     JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id
+                                     JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id
                                           AND cr.MethodologyVersionId = mv.Id AND cr.OutputCode = b.OutputCode AND cr.SourceRowKey = r.RowKey
-                                     JOIN (SELECT ru.Id FROM calc.CalculationRun AS ru
+                                     JOIN (SELECT ru.Id FROM {RUN} AS ru
                                             WHERE ru.ProjectId = d.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = ti.PeriodKey
                                               AND (ru.DocumentId = d.Id
-                                                   OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS ru2
+                                                   OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                         WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                           AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))) AS rr
                                           ON rr.Id = cr.CalculationRunId
-                                     WHERE b.IsActive = 1 AND b.TableDefId = ti.TableDefId AND b.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
+                                     WHERE b.IsActive = 1{BPKb} AND b.TableDefId = ti.TableDefId AND b.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                        AND (cr.TableInstanceId = ti.Id OR cr.TableInstanceId IS NULL)';
             SET @rvApply = @rvApply + N'
                                        AND (REPLACE(b.MatchJson, CHAR(32), N'''') = N''{}''
@@ -2523,13 +2623,13 @@ WHERE ti.TableDefId IN (', @tids, N')',
         -- only the instances absent from doc.* (intermediate archive/restore states: the hot copy wins, like F-13).
         -- AN-163 seeks doc.CellValue through its clustered B-tree (FORCESEEK); arc.CellValue is a clustered columnstore, where
         -- that hint is an error ("cannot be used with the column store index"), so the archive tail drops it.
-        SET @tailArc = REPLACE(REPLACE(REPLACE(REPLACE(@tail,
-                           N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
-                           N'doc.TableInstance', N'arc.TableInstance'),
-                           N'doc.TableRow', N'arc.TableRow'),
-                           N'doc.CellValue', N'arc.CellValue')
+        -- ✎ P5 (project-window §10.4): the calculation fragment carries {CR}/{RUN}/{BND} placeholders - the hot tail gets the
+        -- live calc.*/cfg.* (text as before), the archive tail the effective sources arc.v_Calc*Eff (the snapshot of a period
+        -- with a marker: a binding changed after the transfer does not change archived numbers) - rpt.fn_ViewBranchSources.
+        SET @tailArc = rpt.fn_ViewBranchSources(@tail, 1)
                      + N'
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)';
+        SET @tail = rpt.fn_ViewBranchSources(@tail, 0);
         SET @sql = CONCAT(
 N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
@@ -3343,6 +3443,10 @@ GO
 --                       AND s.[Month] = CASE WHEN v._Month BETWEEN 1 AND 12 THEN v._Month ELSE v._PeriodKey % 100 END
 -- The document's own current run wins over the project run (as in the results readers). No XML method (.value): it would
 -- fail with Msg 1934 for a reader with QUOTED_IDENTIFIER OFF; methodology codes (EcrCode) hold nothing XML escapes.
+-- ✎ P5 (project-window §10.4): the hot branch UNION ALL the archive branch - the same text with doc.TableInstance /
+-- doc.TableRow -> arc.* and the runs from arc.v_CalcRunEff (the snapshot of the archived period), only the instances absent
+-- from doc.* (guard ReportArchiveBranchTests); IsArchived - the LAST column (0 hot, 1 archive). calc.CalculationRowStatus
+-- itself is not transferred.
 CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
 AS
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
@@ -3366,7 +3470,8 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
                  AND x.RowKey = g.RowKey AND x.Reason <> 0
                ORDER BY m.Code
                  FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
-       g.CalculationRunId
+       g.CalculationRunId,
+       CAST(0 AS bit) AS IsArchived
   FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
                COUNT(*) AS Total,
                SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
@@ -3384,7 +3489,50 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
                                        AND r.RowKey = g.RowKey AND r.IsDeleted = 0
  WHERE NOT (g.RunDocumentId IS NULL
             AND EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey));
+                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+UNION ALL
+SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
+       g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
+       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, g.TableInstanceId, g.RowKey, r.Id AS RowId,
+       CASE WHEN g.Counted = g.Total THEN N'Calculated'
+            WHEN g.Counted > 0 THEN N'Partly'
+            WHEN g.Inactive = 0 THEN N'Not calculated — empty status'
+            ELSE N'Not calculated — inactive' END AS CalculationStatus,
+       STUFF((SELECT N', ' + m.Code
+                FROM calc.CalculationRowStatus AS x
+                JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+                 AND x.RowKey = g.RowKey AND x.Reason = 0
+               ORDER BY m.Code
+                 FOR XML PATH('')), 1, 2, N'') AS CountedBy,
+       STUFF((SELECT N', ' + m.Code + CASE x.Reason WHEN 2 THEN N' (empty status)' ELSE N' (inactive)' END
+                FROM calc.CalculationRowStatus AS x
+                JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+                 AND x.RowKey = g.RowKey AND x.Reason <> 0
+               ORDER BY m.Code
+                 FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
+       g.CalculationRunId,
+       CAST(1 AS bit) AS IsArchived
+  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
+               COUNT(*) AS Total,
+               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+          FROM calc.CalculationRowStatus AS s
+          JOIN arc.v_CalcRunEff       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
+         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
+  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
+  JOIN arc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
+  JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
+  LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
+  LEFT JOIN arc.TableRow         AS r   ON r.PeriodKey = g.PeriodKey AND r.TableInstanceId = g.TableInstanceId
+                                       AND r.RowKey = g.RowKey AND r.IsDeleted = 0
+ WHERE NOT (g.RunDocumentId IS NULL
+            AND EXISTS (SELECT 1 FROM arc.v_CalcRunEff AS own
+                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 
 -- ⛔ Право читання для ОБЛІКОВОГО ЗАПИСУ SSRS — роль бази `rpt_reader`:

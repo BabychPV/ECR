@@ -188,6 +188,14 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         return (string)(await command.ExecuteScalarAsync())!;
     }
 
+    /// <summary>P5 (project-window §10.4): гаряча гілка тексту вʼюхи - до <c>UNION ALL</c> архівної.</summary>
+    private static string HotBranch(string definition)
+    {
+        var union = System.Text.RegularExpressions.Regex.Match(definition, @"\r?\nUNION ALL\r?\n");
+        Assert.True(union.Success, "архівної гілки немає");
+        return definition[..union.Index];
+    }
+
     private static string RowKeyOf(TestDocument doc, int index) => $"R{index + 1}_{doc.SheetCode["SHEET".Length..]}";
 
     /// <summary>
@@ -273,6 +281,14 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         await GenerateAsync(f, routing: false);
         var current = await ViewDefinitionAsync(f.View);
         Assert.Contains("_Text]", current, StringComparison.Ordinal);
+        // P5 (project-window §10.4): архівна гілка (UNION ALL до кінця тексту) і службова колонка _IsArchived (остання) - адитивні;
+        // гаряча гілка до них - байт-у-байт еталон.
+        const string archiveBranch = @"\r?\nUNION ALL\r?\n[\s\S]*$";
+        const string archivedColumn = @",\r?\n\s+CAST\(0 AS bit\) AS _IsArchived";
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, @"\r?\nUNION ALL\r?\n"));
+        current = System.Text.RegularExpressions.Regex.Replace(current, archiveBranch, ";");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, archivedColumn));
+        current = System.Text.RegularExpressions.Regex.Replace(current, archivedColumn, "");
         // RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName, умова копії у приєднанні стану й
         // приєднання doc.DocumentSheet — теж адитивні (стан і колонки копії), текст до них незмінний.
         // B138: службова колонка _WorkflowMode (константа версії, остання в списку) — теж адитивна; рівно одна.
@@ -453,7 +469,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var f = await BuildAsync(columnCount: 205);
         await GenerateAsync(f);
 
-        var definition = await ViewDefinitionAsync(f.View);
+        // P5: форма читання - у гарячій гілці (архівна - той самий текст над arc.*, ReportArchiveBranchTests).
+        var definition = HotBranch(await ViewDefinitionAsync(f.View));
 
         // На рядок doc.CellValue читають лише sc (власна обчислена) і pc (власна копія РАЗОМ з нероутованими колонками, Q-17.perf3:
         // окремого apply sv немає); власників у apply на рядок немає.
@@ -846,7 +863,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var on = await MeasureAsync(star);
         var onHash = await ContentHashAsync(f);
 
-        var definition = await ViewDefinitionAsync(f.View);
+        var definition = HotBranch(await ViewDefinitionAsync(f.View));
         var report = $"ON {on} OFF {off} hash ON {onHash} OFF {offHash}";
         Assert.True(offHash == onHash, "ХЕШ " + report);
         Assert.True(System.Text.RegularExpressions.Regex.Count(definition, "\\) AS pc\\b") == 1, "pc " + report);
@@ -1158,8 +1175,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             var types = await ViewColumnTypesAsync(f.View);
             Assert.Contains(types, t => t.StartsWith(f.Derived + ":decimal:", StringComparison.Ordinal));
             // RS: дві службові колонки копій (_SheetCopyOrdinal, _SheetDisplayName) — після колонок шаблону; B138: за ними _WorkflowMode
-            // і _RecalculatedAfterSubmission.
-            Assert.StartsWith(text + ":nvarchar:", types[^5], StringComparison.Ordinal);
+            // і _RecalculatedAfterSubmission; P5: остання - _IsArchived.
+            Assert.StartsWith(text + ":nvarchar:", types[^6], StringComparison.Ordinal);
             Assert.Single(types, t => t.Contains("_Text:", StringComparison.Ordinal));
         }
     }

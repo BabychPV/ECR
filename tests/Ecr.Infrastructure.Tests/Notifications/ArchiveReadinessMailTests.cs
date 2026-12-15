@@ -27,10 +27,14 @@ namespace Ecr.Infrastructure.Tests.Notifications;
 /// ⛔ Лист і позначка (чи відбиток причин) — в ОДНІЙ транзакції: збій після постановки листа відкочує лист, збій листа —
 /// позначку. Кожен тест знімає відбиток <c>arc.*</c> до/після: листи архіву не чіпають.
 /// </para>
-/// <para>Рядки черги тесту відрізняються адресою власника (унікальна на тест).</para>
+/// <para>
+/// Рядки черги тесту відрізняються адресою власника (унікальна на тест) і ПРИБИРАЮТЬСЯ після тесту
+/// (<see cref="DisposeAsync"/>): <c>OutboxDispatcher.FlushAsync</c> у тестах черги шле всі <c>Pending</c> рядки спільної
+/// бази, і залишені листи робили їх червоними.
+/// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ArchiveReadinessMailTests(SqlServerFixture sql)
+public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2099, 1, 10, 3, 0, 0, DateTimeKind.Utc);
 
@@ -42,6 +46,19 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql)
         .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedBodyKey, "Archived {code}: {link}");
+
+    /// <summary>Адреси власників тесту — їхні рядки черги прибираються після тесту.</summary>
+    private readonly List<string> _emails = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var email in _emails)
+        {
+            await ExecuteAsync($"DELETE FROM itg.NotificationOutbox WHERE Recipients = N'{email}'");
+        }
+    }
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -182,6 +199,7 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql)
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(ct: CancellationToken.None);
         var email = $"arc-{Guid.NewGuid():N}@example.test";
+        _emails.Add(email);
         int ownerId;
         await using (var db = builder.CreateContext())
         {
