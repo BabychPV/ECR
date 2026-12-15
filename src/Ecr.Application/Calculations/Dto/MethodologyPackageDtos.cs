@@ -27,8 +27,14 @@ public sealed record MethodologyPackageDto(
 /// <summary>Методологія пакета.</summary>
 /// <param name="Name">Ім'я в AF — стає кодом методології.</param>
 /// <param name="Versions">Версії методології.</param>
+/// <param name="Kind">
+/// ✎ no-hardcode PR6c: природа нової методології з маніфесту — <c>DataDriven</c> або <c>Bespoke</c> (модуль із
+/// власною процедурою), без регістру. Порожнє або відсутнє — <c>DataDriven</c>; методологія-бібліотека пакета —
+/// завжди <c>Library</c>; наявна методологія природи не змінює. Інше значення — блокер <c>invalidMethodologyKind</c>.
+/// Код методології більше нічого не вирішує: природу знає лише маніфест.
+/// </param>
 public sealed record MethodologyPackageMethodologyDto(
-    string Name, IReadOnlyList<MethodologyPackageVersionDto> Versions);
+    string Name, IReadOnlyList<MethodologyPackageVersionDto> Versions, string? Kind = null);
 
 /// <summary>Версія методології пакета.</summary>
 /// <param name="Version">Номер версії в AF.</param>
