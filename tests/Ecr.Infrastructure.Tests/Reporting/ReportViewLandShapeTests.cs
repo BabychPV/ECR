@@ -565,7 +565,8 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         // seek-и замість скану - ~1,3 на рядок), екземплярів - не по одному на рядок.
             Assert.True(onFacts.TableRowSeekExecutions <= 5L * s.Rows, report);
             Assert.True(onFacts.InstanceSeekExecutions <= s.Instances, report);
-            Assert.True(onFacts.NestedLoops <= 25, report);
+            // ✎ P5 (project-window §10.4): план містить і архівну гілку (той самий текст над arc.*, UNION ALL) - межа на дві гілки.
+            Assert.True(onFacts.NestedLoops <= 2 * 25, report);
             // rv - seek IX_CalculationResult_DocRun на (екземпляр x актуальний прогін документа; їх до 12), а не на рядок/результат.
             Assert.True(onFacts.DocRunSeekExecutions <= 13L * s.Instances, report);
             // Шлях з предикатом не гірший за вʼюху без прапора і малий у абсолюті: предикат документа проходить у похідну власників.
