@@ -116,7 +116,8 @@
 
 ```powershell
 dotnet build tools\Ecr.MethodologyImport
-dotnet tools\Ecr.MethodologyImport\bin\Debug\net10.0\Ecr.MethodologyImport.dll export --sql $cs --out $sp\legacy-package.json --rules-out $sp\legacy-rules.json
+dotnet tools\Ecr.MethodologyImport\bin\Debug\net10.0\Ecr.MethodologyImport.dll export --sql $cs --out $sp\legacy-package.json --rules-out $sp\legacy-rules.json --bespoke HSE400,Flert,Thermaloxidizer
+# --bespoke: природа модулів із власною процедурою йде маніфестом пакета (kind), застосунок за кодом її не вгадує (no-hardcode PR6c)
 powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrLandMsLegacy -Documents 0 -SmallFiles -DataPath F:\ecr-wt\upgdata-ms
 # API на порту 5094 як у першому колі; далі етапи Build-LandTemplate.ps1 з тими самими параметрами:
 #   Accounts,Units,Registries,Contract | Template | Project,Documents | Methodologies

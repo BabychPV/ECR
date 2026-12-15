@@ -232,10 +232,6 @@ public static class MethodologyPackagePlanner
     /// <summary>Одиниця безрозмірного числа — підставляється, коли одиниці AF у каталозі немає.</summary>
     public const string DimensionlessUnit = "one";
 
-    /// <summary>Модулі з власною процедурою CLR (<see cref="MethodologyKind.Bespoke"/>).</summary>
-    private static readonly HashSet<string> BespokeModules =
-        new(["HSE400", "Flert", "Thermaloxidizer"], StringComparer.OrdinalIgnoreCase);
-
     /// <summary>Складає план.</summary>
     /// <param name="package">Пакет.</param>
     /// <param name="existing">Наявні методології за кодом (без огляду на регістр).</param>
@@ -282,6 +278,12 @@ public static class MethodologyPackagePlanner
         foreach (var m in methodologies)
         {
             RequireCode(m.Name, "methodology", m.Name, null, null, blockers);
+            if (!TryParseKind(m.Kind, out _))
+            {
+                blockers.Add(new("invalidMethodologyKind", m.Name, null, m.Name,
+                    $"Природа методології «{m.Kind}» невідома: допустимі DataDriven та Bespoke."));
+            }
+
             foreach (var v in m.Versions ?? [])
             {
                 if (string.IsNullOrWhiteSpace(v.Version))
@@ -377,7 +379,7 @@ public static class MethodologyPackagePlanner
             var isLibrary = string.Equals(m.Name, libraryCode, StringComparison.OrdinalIgnoreCase);
             var kind = current?.Kind
                 ?? (isLibrary ? MethodologyKind.Library
-                    : BespokeModules.Contains(m.Name) ? MethodologyKind.Bespoke
+                    : TryParseKind(m.Kind, out var declared) ? declared
                     : MethodologyKind.DataDriven);
 
             var versions = new List<PlannedMethodologyVersion>();
@@ -551,6 +553,24 @@ public static class MethodologyPackagePlanner
             .OfType<string>()
             .Where(c => c.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>Природа методології з маніфесту: порожня — <see cref="MethodologyKind.DataDriven"/>; <c>Library</c> маніфест не задає.</summary>
+    /// <param name="text">Значення <c>kind</c> пакета.</param>
+    /// <param name="kind">Розібрана природа.</param>
+    /// <returns><c>false</c> — значення невідоме.</returns>
+    private static bool TryParseKind(string? text, out MethodologyKind kind)
+    {
+        kind = MethodologyKind.DataDriven;
+        var trimmed = text?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return true;
+        }
+
+        return char.IsLetter(trimmed[0])
+            && Enum.TryParse(trimmed, ignoreCase: true, out kind)
+            && kind is MethodologyKind.DataDriven or MethodologyKind.Bespoke;
     }
 
     /// <summary>Область формули з рядка пакета (L2-1): порожнє - <c>Substance</c>, імена - без регістру.</summary>
