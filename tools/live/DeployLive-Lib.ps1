@@ -245,17 +245,23 @@ function Get-DeployVerifyKeys($Plan) {
 }
 
 # fx-sweep-count-human-edits (b74 15.12: "mass recalc 11" were all from tester edits on 3 documents). For any window the
-# red flag counts only recalculations nobody caused by hand: a document counts as "edited by a person" when any job of it
-# since the start has an author (CreatedByUserId) or a humanEdit seed; its follow-up system recalcs are counted apart.
-# No double quote in the text (Sql passes it to sqlcmd -Q): CHAR(34). One row: system recalcs | human-caused recalcs | documents edited by people. Read-only.
+# red flag counts only recalculations nobody caused by hand. A document counts as "edited by a person" only through a
+# DIRECT edit job - the queue's own manual rule (DbJobQueue.ManualFilter: author set, not a fan-out child, not a reader's
+# foreignOwnerPass) or a humanEdit seed in the payload. Cascade passes carry the editor too, so "any job with an author"
+# would hide one edit that wrongly fans out to N documents (review #1257). Document = itg.JobProgress.DocumentId (no
+# value - old jobs - is document 0: counted as system). No double quote in the text (Sql passes it to sqlcmd -Q): CHAR(34).
+# One row: system recalcs | human-caused recalcs | documents edited by people. Read-only.
 function Get-DeploySweepRecalcSql([string]$SinceUtc) {
     if ($SinceUtc -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$') { throw "sweep: since must be yyyy-MM-ddTHH:mm:ss, got '$SinceUtc'" }
     @"
 SET NOCOUNT ON;
-WITH j AS (SELECT JobCode, CreatedByUserId, Payload, CASE WHEN ISJSON(Payload) = 1 THEN TRY_CONVERT(bigint, JSON_VALUE(Payload, '$.documentId')) END AS DocId
+WITH j AS (SELECT JobCode, ISNULL(DocumentId, 0) AS DocId,
+                  CASE WHEN (CreatedByUserId IS NOT NULL AND FanOutParentJobId IS NULL
+                             AND ISNULL(CASE WHEN ISJSON(Payload) = 1 THEN JSON_VALUE(Payload, '$.foreignOwnerPass') END, N'false') <> N'true')
+                         OR Payload LIKE '%' + CHAR(34) + 'humanEdit' + CHAR(34) + ':true%' THEN 1 ELSE 0 END AS Direct
            FROM itg.JobProgress WHERE CreatedAt >= '$SinceUtc'),
-     h AS (SELECT DISTINCT DocId FROM j WHERE DocId IS NOT NULL AND (CreatedByUserId IS NOT NULL OR Payload LIKE '%' + CHAR(34) + 'humanEdit' + CHAR(34) + ':true%'))
-SELECT CONCAT((SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND (DocId IS NULL OR DocId NOT IN (SELECT DocId FROM h))), '|',
+     h AS (SELECT DISTINCT DocId FROM j WHERE DocId <> 0 AND Direct = 1)
+SELECT CONCAT((SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND DocId NOT IN (SELECT DocId FROM h)), '|',
               (SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND DocId IN (SELECT DocId FROM h)), '|',
               (SELECT COUNT(*) FROM h));
 "@
