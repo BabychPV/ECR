@@ -5,7 +5,6 @@ import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import type { SavedCell } from '@/features/documents/issues/savedEdits';
 import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validateMonths';
-import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -481,11 +480,6 @@ function DocumentPageBody(): JSX.Element {
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
   const queryClient = useQueryClient();
-  // ✎ b26: пункти Issues поза правилами (розрахунок, обов'язкові, джерело) — публікує інспектор; тост «Validate» їх звіряє.
-  const issuesOutsideRulesRef = useRef<IssuesOutsideRules>({ errors: 0, warnings: 0 });
-  const onIssuesOutsideRules = useCallback((outside: IssuesOutsideRules): void => {
-    issuesOutsideRulesRef.current = outside;
-  }, []);
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -515,16 +509,8 @@ function DocumentPageBody(): JSX.Element {
       } else {
         setValidatedSeq((value) => value + 1);
       }
-
-      const errors = result.messages.filter((message) => message.severity === 'Error');
-      const warnings = result.messages.filter((message) => message.severity !== 'Error');
-
-      // ⚠ Тост лише повідомляє, що перевірка завершилась: сам перелік — на екрані, під заголовком (`ФВ-14.24`);
-      // узгоджений з Issues (b26 validate-vs-issues). ✎ b27 route-budget: код показу — лінивий чанк `showValidationToast`.
-      const outside = issuesOutsideRulesRef.current;
-      void import('@/features/documents/showValidationToast').then((module) => {
-        module.showValidationToast(errors.length, warnings.length, outside);
-      });
+      // ✎ fx-issues-counters-1215: тост показує інспектор за `validatedSeq` — з моделі Issues, у яку вже ліг цей результат
+      // (одне джерело з кнопкою, вкладками й «!» шапки); тут — лише сигнал.
     },
     onError: showApiError,
   });
@@ -1502,7 +1488,6 @@ function DocumentPageBody(): JSX.Element {
           userId={session.data?.userId}
           onValidate={() => void validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true })}
           onRevalidate={revalidateSilently}
-          onIssuesOutsideRules={onIssuesOutsideRules}
           extraTriggers={
             <Suspense fallback={null}>
               <TableChatButton documentId={documentId} />

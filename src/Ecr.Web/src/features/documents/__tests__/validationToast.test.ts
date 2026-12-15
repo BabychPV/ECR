@@ -1,42 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import type { DocumentIssues, IssueItem } from '../issues/documentIssuesModel';
-import { issuesOutsideRules, validationToastOf } from '../validationToast';
+import type { IssueSummary } from '../issues/documentIssuesModel';
+import { validationToastFor } from '../validationToast';
 
-function item(kind: IssueItem['kind'], severity: IssueItem['severity'], count: number): IssueItem {
-  return { kind, severity, count } as unknown as IssueItem;
-}
+const summary = (document: [number, number], sheet: [number, number]): IssueSummary => ({
+  document: { errors: document[0], warnings: document[1] },
+  sheet: { errors: sheet[0], warnings: sheet[1] },
+});
 
-const doc = (...items: IssueItem[]): DocumentIssues => ({ items, checked: true });
-
-describe('validate-vs-issues: тост не суперечить Issues', () => {
-  it('AC-0/AC-2: правила чисті, а в Issues червоний розрахунок (348) — тост не зелений і називає число', () => {
-    const outside = issuesOutsideRules(doc(item('calc', 'error', 348)));
-    const toast = validationToastOf(0, 0, outside);
+/** ✎ fx-issues-counters-1215: тост — з того самого підсумку, що Issues, і називає обидві області. */
+describe('validationToastFor: тост не суперечить Issues', () => {
+  it('на аркуші 0, у документі 24 помилки — червоний, не «немає помилок», обидві області з числами', () => {
+    const toast = validationToastFor(summary([24, 25], [0, 0]), 'Equipment');
 
     expect(toast.color).toBe('statusError');
-    expect(toast.key).toBe('document.validation.issuesErrors');
-    expect(toast.count).toBe(348);
+    expect(toast.key).toBe('document.validation.summaryErrors');
+    expect(toast.params).toEqual({ errors: 24, warnings: 25, sheet: 'Equipment', sheetErrors: 0, sheetWarnings: 0 });
     expect(toast.offerIssues).toBe(true);
   });
 
-  it('AC-2: лише попередження — жовтий; 0 і 0 — зелений із текстом про те, що перевірено', () => {
-    expect(validationToastOf(0, 0, issuesOutsideRules(doc(item('calc', 'warning', 3)))).color).toBe('statusWarning');
-    expect(validationToastOf(0, 2).color).toBe('statusWarning');
+  it('лише попередження — жовтий з тими самими областями', () => {
+    const toast = validationToastFor(summary([0, 3], [0, 1]), 'Water');
 
-    const clean = validationToastOf(0, 0, issuesOutsideRules(doc()));
-    expect(clean.color).toBe('green');
-    expect(clean.key).toBe('document.validation.clean');
-    expect(clean.offerIssues).toBe(false);
+    expect(toast.color).toBe('statusWarning');
+    expect(toast.key).toBe('document.validation.summaryWarnings');
+    expect(toast.params).toMatchObject({ warnings: 3, sheetWarnings: 1 });
   });
 
-  it('AC-1: помилки правил і пункти Issues разом — обидва числа; пункти правил із Issues не рахуються двічі', () => {
-    const outside = issuesOutsideRules(doc(item('rule', 'error', 5), item('header', 'error', 1), item('required', 'error', 2)));
-    expect(outside).toEqual({ errors: 2, warnings: 0 });
-
-    const toast = validationToastOf(5, 0, outside);
-    expect(toast.key).toBe('document.validation.errorsIssues');
-    expect(toast.count).toBe(5);
-    expect(toast.issues).toBe(2);
-    expect(validationToastOf(5, 0).key).toBe('document.validationErrors');
+  it('зелений «clean» — лише коли в документі справді нічого', () => {
+    expect(validationToastFor(summary([0, 0], [0, 0]), 'Water')).toMatchObject({ color: 'green', key: 'document.validation.clean', offerIssues: false });
   });
 });

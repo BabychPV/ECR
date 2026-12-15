@@ -70,6 +70,28 @@ public sealed class BlankTextIsEmptyTests
         Assert.Equal("x", CellValueReader.Read(FromWire("x"), column)?.ValueString);
     }
 
+    /// <summary>
+    /// Запис у сховище (<c>NormalizedCellStore</c>, <c>BulkCellLoader</c>) нормалізує той самий випадок: текст із пробілів
+    /// лягає явною порожнечею, тож розбіжність «сервер — заповнено, сітка — порожньо» не відтвориться новим записом.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [MemberData(nameof(Cases))]
+    public void Запис_нормалізує_текст_із_пробілів_у_порожнечу(int tableId, string columnCode, int period, string blank)
+    {
+        _ = (tableId, columnCode, period);
+        var stored = new CellValueData { ValueString = blank, IsCalculated = true }.Normalized();
+
+        Assert.True(stored.IsEmpty);
+        Assert.Null(stored.ValueString);
+        Assert.True(stored.IsCalculated);
+        Assert.True(new CellValueData { ValueString = blank }.IsEmptyOrBlank());
+
+        var filled = new CellValueData { ValueString = " x " };
+        Assert.Same(filled, filled.Normalized());
+        Assert.False(filled.IsEmptyOrBlank());
+    }
+
     /// <summary>Значення так, як воно приходить через API: після JSON.</summary>
     private static object? FromWire(string value)
     {

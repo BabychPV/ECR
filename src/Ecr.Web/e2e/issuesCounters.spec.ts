@@ -1,0 +1,254 @@
+import { randomBytes } from 'node:crypto';
+import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+
+/**
+ * ✎ fx-issues-counters-1215 (людина, live b74, P1-V9-0001) на РЕАЛЬНОМУ стенді (workflow `e2e-stand`, grep `issuesCounters`):
+ * форма випадку людини — документ «рік», на активному аркуші місяць ПОДАНО й проблем 0, а на іншому аркуші документа є
+ * помилки (обов'язкова колонка шаблону порожня; в одній комірці — текст із самих пробілів, який тепер теж «порожньо»).
+ *
+ * Перевіряє (AC-0/AC-2/AC-3): тост «Validate» називає обидві області й не каже «немає помилок»; «!» шапки — кнопка з тим
+ * самим числом, що й тост, з підказкою, і веде в Issues; порожній «This sheet» пояснює подання місяця і веде до решти
+ * документа. Інший аркуш (не поданий, з обов'язковою колонкою) — «This sheet» показує свої пункти, без примітки про подання.
+ * Знімки 1366 і 1600 — у `test-results` (артефакт `e2e-stand-report-*`).
+ *
+ * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard).
+ */
+const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+
+async function ok<T>(response: APIResponse, what: string): Promise<T> {
+  const body = await response.text();
+  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
+
+  return (body.length > 0 ? JSON.parse(body) : {}) as T;
+}
+
+function column(ordinal: number, header: string, dataType: 'String' | 'Decimal', month: number | null, isRequired: boolean): Record<string, unknown> {
+  return {
+    headerL10n: { en: header },
+    ordinal,
+    dataType,
+    isRequired,
+    isReadOnly: false,
+    isHidden: false,
+    precision: dataType === 'Decimal' ? 18 : null,
+    scale: dataType === 'Decimal' ? 2 : null,
+    defaultValue: null,
+    displayFormat: null,
+    lookupFilter: null,
+    lookupRegistryDefId: null,
+    styleId: null,
+    unitId: null,
+    ...(month === null ? {} : { isMonthColumn: true, monthNumber: month }),
+  };
+}
+
+interface Slice {
+  tableInstanceId: number;
+  periodKey: number;
+  rows: { rowKey: string; rowVersion: string }[];
+}
+
+interface Arranged {
+  readonly documentId: number;
+  readonly january: number;
+}
+
+async function arrange(request: APIRequestContext): Promise<Arranged> {
+  const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
+  const year = new Date().getUTCFullYear() - 1;
+
+  const template = await ok<{ templateId: number }>(
+    await request.post('/api/v1/templates', { data: { code: `E2EIssC${stamp}`, nameL10n: { en: `E2E issues counters ${stamp}` } } }),
+    'шаблон',
+  );
+  const version = await ok<{ versionId: number }>(
+    await request.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }),
+    'версія',
+  );
+  const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'розкладка «рік»');
+  // S1 — аркуш людини (без обов'язкових колонок, місяць буде подано); S2 — інший аркуш з обов'язковою колонкою шаблону.
+  for (const [sheet, name, ordinal, required] of [
+    ['S1', 'Equipment sheet', 1, false],
+    ['S2', 'Water sheet', 2, true],
+  ] as const) {
+    await ok(
+      await request.put(`${base}/sheets/${sheet}`, { data: { nameL10n: { en: name }, ordinal, isMandatory: true, isVisible: true, sheetGroup: null } }),
+      `аркуш ${sheet}`,
+    );
+    const table = await ok<{ id: number }>(
+      await request.put(`${base}/sheets/${sheet}/tables/T${sheet}`, {
+        data: { nameL10n: { en: `${name} table` }, ordinal: 0, layoutKind: 'MonthsInColumns', rowMode: 'Dynamic', maxDynamicRows: 20 },
+      }),
+      `таблиця ${sheet}`,
+    );
+    const columns: [string, Record<string, unknown>][] = [
+      ['NAME', column(0, `${sheet} description`, 'String', null, required)],
+      ...Array.from({ length: 12 }, (_, i): [string, Record<string, unknown>] => [
+        `M${String(i + 1).padStart(2, '0')}`,
+        column(i + 1, `Month ${String(i + 1).padStart(2, '0')}`, 'Decimal', i + 1, false),
+      ]),
+    ];
+    for (const [code, body] of columns) {
+      await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець ${sheet}.${code}`);
+    }
+  }
+  await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: issues counters' } }), 'публікація');
+
+  const policy = await ok<{ id: number }>(
+    await request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2EIssCP${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
+    }),
+    'політика періодів',
+  );
+  const project = await ok<{ projectId: number }>(
+    await request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy',
+        code: `E2EIssCPrj${stamp}`, nameL10n: { en: `E2E issues counters ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
+        templateVersionId: version.versionId, periodPolicyId: policy.id, year,
+      },
+    }),
+    'проєкт',
+  );
+  await ok(
+    await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }),
+    'вікно проєкту',
+  );
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація');
+
+  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await request.get(`${base}/structure`), 'структура');
+  const document = await ok<{ documentId: number }>(
+    await request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: version.versionId },
+    }),
+    'документ',
+  );
+  const documentUrl = `/api/v1/documents/${String(document.documentId)}`;
+  const january = year * 100 + 1;
+  let waterInstance = 0;
+  for (let m = 1; m <= 12; m += 1) {
+    const tables = await ok<{ tableInstanceId: number; sheetCode: string }[]>(
+      await request.get(`${documentUrl}/tables?periodKey=${String(year * 100 + m)}`),
+      `таблиці ${String(m)}`,
+    );
+    if (m === 1) waterInstance = tables.find((t) => t.sheetCode === 'S2')?.tableInstanceId ?? 0;
+  }
+  expect(waterInstance, 'екземпляр таблиці S2 за січень').toBeGreaterThan(0);
+
+  // Два рядки S2 без опису (обов'язкова колонка): один порожній, у другому опис — самі пробіли (тепер теж «порожньо»).
+  await ok(await request.post(`${documentUrl}/rows`, { data: { tableInstanceId: waterInstance, rowKey: null } }), 'рядок S2 #1');
+  await ok(await request.post(`${documentUrl}/rows`, { data: { tableInstanceId: waterInstance, rowKey: null } }), 'рядок S2 #2');
+  const slice = await ok<Slice>(await request.get(`${documentUrl}/tables/${String(waterInstance)}`), 'зріз S2');
+  const blankRow = slice.rows[1];
+  if (blankRow === undefined) throw new Error('у зрізі S2 немає двох рядків');
+  await ok(
+    await request.patch(`${documentUrl}/cells`, {
+      data: {
+        tableInstanceId: slice.tableInstanceId,
+        periodKey: slice.periodKey,
+        origin: 'UserEdit',
+        rows: [{ rowKey: blankRow.rowKey, baseVersion: blankRow.rowVersion, cells: [{ columnCode: 'NAME', value: '   ' }, { columnCode: 'M01', value: 5 }] }],
+      },
+    }),
+    'PATCH S2: опис із пробілів',
+  );
+
+  // Січень аркуша людини (S1) — подано.
+  const equipment = structure.sheets.find((s) => s.code === 'S1')?.id ?? 0;
+  const submit = await request.post(`${documentUrl}/submit`, { data: { sheetDefId: equipment, periodKey: january, acknowledgeWarnings: true } });
+  expect(submit.status(), `подання S1 за січень: ${await submit.text()}`).toBe(204);
+
+  return { documentId: document.documentId, january };
+}
+
+async function signedIn(browser: Browser): Promise<BrowserContext> {
+  const context = await browser.newContext();
+  const login = await context.request.post('/api/v1/login/local', { data: { userName: Admin.userName, password: Admin.password } });
+  expect(login.ok(), `вхід ${Admin.userName}: ${String(login.status())}`).toBe(true);
+
+  return context;
+}
+
+async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
+  await page.screenshot({ path: info.outputPath(`issues-counters-${name}.png`) });
+}
+
+/** Перевірка кнопкою «Validate»; повертає число помилок документа з тосту. */
+async function validate(page: Page): Promise<number> {
+  await page.getByRole('button', { name: /Validate|Перевір/i }).first().click();
+  const toast = page.locator('[data-validation-toast]').first();
+  await expect(toast, 'тост перевірки').toBeVisible({ timeout: 60_000 });
+  const text = (await toast.textContent()) ?? '';
+  const errors = /Document: (\d+) error/.exec(text);
+  expect(errors, `тост без області «Document»: ${text}`).not.toBeNull();
+
+  return Number(errors?.[1] ?? 0);
+}
+
+test.describe('issuesCounters: один підрахунок Issues з названою областю (fx-issues-counters-1215)', () => {
+  test.describe.configure({ mode: 'serial', timeout: 360_000 });
+
+  test('поданий місяць, на аркуші 0, у документі помилки: тост, «!» шапки й Issues узгоджені й пояснені', async ({ browser }, info) => {
+    const context = await signedIn(browser);
+    try {
+      const arranged = await arrange(context.request);
+      const page = await context.newPage();
+
+      for (const [width, height] of [[1366, 768], [1600, 900]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S1`);
+
+        const documentErrors = await validate(page);
+        expect(documentErrors, 'у документі є помилки (S2)').toBeGreaterThan(0);
+        const toast = page.locator('[data-validation-toast]').first();
+        await expect(toast).toHaveAttribute('data-validation-toast', 'document.validation.summaryErrors');
+        await expect(toast).toContainText('«Equipment sheet»: 0 error(s)');
+        await expect(toast).not.toContainText(/no errors/i);
+        await shot(page, info, `${String(width)}-toast`);
+
+        // «!» шапки — кнопка з тим самим числом і підказкою; веде в Issues.
+        const chip = page.getByTestId('sheet-fill-error-dot');
+        await expect(chip).toBeVisible({ timeout: 30_000 });
+        await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
+        await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
+        await chip.hover();
+        await expect(page.getByText(/This sheet: 0 error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+        await shot(page, info, `${String(width)}-chip`);
+        await chip.click();
+        const aside = page.locator('aside[data-inspector="issues"]');
+        await expect(aside).toBeVisible({ timeout: 15_000 });
+
+        // «This sheet» поданого місяця: пояснено, чому порожньо, і скільки лишилось у документі.
+        await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
+        const list = aside.locator('[data-inspector-issues-list]');
+        await expect(list).toHaveAttribute('data-issues-scope', 'sheet');
+        await expect(list.locator('[data-issues-sheet-locked]')).toBeVisible();
+        await expect(list.locator('[data-issues-document-still]')).toContainText(`${String(documentErrors)} error(s)`);
+        await shot(page, info, `${String(width)}-empty-sheet`);
+        await list.locator('[data-issues-show-document]').click();
+        await expect(list).toHaveAttribute('data-issues-scope', 'document');
+        await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
+        await shot(page, info, `${String(width)}-issues-document`);
+      }
+
+      // AC-U: інший аркуш (не поданий, обов'язкова колонка) — «This sheet» показує свої пункти, без примітки про подання.
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S2`);
+      const documentErrors = await validate(page);
+      const toast = page.locator('[data-validation-toast]').first();
+      await expect(toast).toContainText(new RegExp(`«Water sheet»: [1-9]\\d* error\\(s\\)`));
+      const chip = page.getByTestId('sheet-fill-error-dot');
+      await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
+      await chip.click();
+      const aside = page.locator('aside[data-inspector="issues"]');
+      await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
+      const list = aside.locator('[data-inspector-issues-list]');
+      await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
+      await expect(list.locator('[data-issues-sheet-locked]')).toHaveCount(0);
+      await shot(page, info, '1366-other-sheet');
+    } finally {
+      await context.close();
+    }
+  });
+});

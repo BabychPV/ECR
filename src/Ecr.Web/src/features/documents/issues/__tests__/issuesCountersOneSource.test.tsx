@@ -217,7 +217,7 @@ describe.each([human, other])('fx-issues-counters: $name', (c) => {
     const dot = await waitFor(() => screen.getByTestId('sheet-fill-error-dot'));
     expect(dot.tagName).toBe('BUTTON');
     expect(dot.textContent ?? '').toContain(`count=${String(want.document.errors)}`);
-    const hint = document.querySelector('[data-hint-text]')?.textContent ?? '';
+    const hint = Array.from(document.querySelectorAll('[data-hint-text]'), (node) => node.textContent ?? '').find((text) => text.includes('document.issueErrors')) ?? '';
     expect(hint).toContain('document.issueErrors.hint');
     expect(hint).toContain(`errors=${String(want.document.errors)}`);
     expect(hint).toContain(`sheetErrors=${String(want.sheet.errors)}`);
