@@ -1,0 +1,294 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { signIn } from './multiSheet';
+
+/**
+ * ✎ fx-col-header-badge-clip (дефект людини на live b76, документ 96, аркуш 3.00, 1366 px, Dark): у заголовку колонки
+ * «Description of equipment * (1)» лічильник порожніх обов'язкових комірок біля зірочки обрізаний — другий рядок назви
+ * зрізаний знизу, число не читається.
+ *
+ * Правило для БУДЬ-ЯКОГО заголовка (будь-який шаблон, довга назва, зірочка, лічильник на 1–3 цифри): лічильник видно
+ * ПОВНІСТЮ — його рамка всередині комірки шапки й усіх предків, що обрізають; число не обрізане; назва переноситься
+ * або скорочується трикрапкою, але лічильник не ховає; висота шапки та сама. Жодних назв/кодів колонок у перевірці:
+ * заголовки й лічильники беруться з DOM.
+ *
+ * ⚠ Фікстура через API (як `requiredInputsBanner.spec.ts`, але без методологій): колонки шаблону `isRequired`, у
+ * `needsInput.ts` порожня комірка обов'язкової колонки в рядку зі значенням — `block`, а кількість таких = лічильник
+ * шапки. 123 рядки: колонка 1 порожня в одному (лічильник 1), колонка 2 — у дванадцяти (12), колонка 3 — у всіх (123).
+ * Дані одноразові. ⛔ Без стенда файл ПАДАЄ (вхід/API), а не пропускається (honesty-guard).
+ */
+test.describe.configure({ mode: 'serial', timeout: 600_000 });
+
+const Stamp = Date.now().toString(36).toUpperCase().slice(-6);
+const TableCode = `TCH${Stamp}`;
+const Rows = 123;
+/** Колонка → скільки рядків у ній ПОРОЖНІ (= очікуваний лічильник у шапці). */
+const Required = [
+  { code: 'REQ1', header: 'Description of equipment', empty: 1 },
+  { code: 'REQ2', header: 'Description of installed capacity and the operating mode of the unit', empty: 12 },
+  { code: 'REQ3', header: 'Fuel type used for the start-up of the boiler house during a cold season', empty: 123 },
+] as const;
+
+async function ok<T>(response: APIResponse, what: string): Promise<T> {
+  const body = await response.text();
+  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
+
+  return (body.length > 0 ? JSON.parse(body) : {}) as T;
+}
+
+function column(ordinal: number, header: string, dataType: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    headerL10n: { en: header, ru: `${header} (ru)` },
+    ordinal,
+    dataType,
+    isRequired: false,
+    isReadOnly: false,
+    isHidden: false,
+    precision: dataType === 'Decimal' ? 18 : null,
+    scale: dataType === 'Decimal' ? 2 : null,
+    defaultValue: null,
+    displayFormat: null,
+    lookupFilter: null,
+    lookupRegistryDefId: null,
+    styleId: null,
+    unitId: null,
+    ...extra,
+  };
+}
+
+interface Arranged {
+  readonly documentId: number;
+  readonly anchor: number;
+}
+
+async function arrange(request: APIRequestContext): Promise<Arranged> {
+  const stamp = String(Date.now());
+  const year = new Date().getUTCFullYear() - 1;
+  const template = await ok<{ templateId: number }>(
+    await request.post('/api/v1/templates', { data: { code: `E2ETch${stamp}`, nameL10n: { en: `E2E col header badge ${stamp}` } } }),
+    'шаблон',
+  );
+  const version = await ok<{ versionId: number }>(
+    await request.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }),
+    'версія',
+  );
+  const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'розкладка «рік»');
+  await ok(
+    await request.put(`${base}/sheets/S1`, { data: { nameL10n: { en: 'Equipment' }, ordinal: 1, isMandatory: true, isVisible: true, sheetGroup: null } }),
+    'аркуш',
+  );
+  const table = await ok<{ id: number }>(
+    await request.put(`${base}/sheets/S1/tables/${TableCode}`, {
+      data: { nameL10n: { en: 'Equipment table' }, ordinal: 0, layoutKind: 'MonthsInColumns', rowMode: 'Dynamic', maxDynamicRows: 200 },
+    }),
+    'таблиця',
+  );
+  const columns: [string, Record<string, unknown>][] = [
+    ...Required.map((r, i): [string, Record<string, unknown>] => [r.code, column(i, r.header, 'String', { isRequired: true })]),
+    ['NAME', column(3, 'Name', 'String')],
+    ...Array.from({ length: 12 }, (_, i): [string, Record<string, unknown>] => [
+      `M${String(i + 1).padStart(2, '0')}`,
+      column(i + 4, `Month ${String(i + 1).padStart(2, '0')}`, 'Decimal', { isMonthColumn: true, monthNumber: i + 1 }),
+    ]),
+  ];
+  for (const [code, body] of columns) {
+    await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець ${code}`);
+  }
+  await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: column header badge' } }), 'публікація шаблону');
+  const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'структура');
+
+  const policy = await ok<{ id: number }>(
+    await request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2ETc${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
+    }),
+    'політика періодів',
+  );
+  const project = await ok<{ projectId: number }>(
+    await request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy',
+        code: `E2ETcPrj${stamp}`, nameL10n: { en: `E2E col header badge ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
+        templateVersionId: version.versionId, periodPolicyId: policy.id, year,
+      },
+    }),
+    'проєкт',
+  );
+  await ok(
+    await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }),
+    'вікно проєкту',
+  );
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація');
+
+  const document = await ok<{ documentId: number }>(
+    await request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: version.versionId },
+    }),
+    'документ',
+  );
+  const anchor = year * 100 + 1;
+  for (let m = 1; m <= 12; m += 1) {
+    await ok(await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(year * 100 + m)}`), `таблиці ${String(m)}`);
+  }
+  const tables = await ok<{ tableInstanceId: number; tableCode: string }[]>(
+    await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(anchor)}`),
+    'таблиці якоря',
+  );
+  const instance = tables.find((t) => t.tableCode === TableCode)?.tableInstanceId ?? 0;
+  const rowKeys = Array.from({ length: Rows }, (_, i) => `R${String(i + 1).padStart(3, '0')}`);
+  for (const rowKey of rowKeys) {
+    await ok(await request.post(`/api/v1/documents/${String(document.documentId)}/rows`, { data: { tableInstanceId: instance, rowKey } }), `рядок ${rowKey}`);
+  }
+  const slice = await ok<{ periodKey: number; rows: { rowKey: string; rowVersion: number }[] }>(
+    await request.get(`/api/v1/documents/${String(document.documentId)}/tables/${String(instance)}`),
+    'зріз',
+  );
+  expect(slice.rows.length, 'рядків у зрізі').toBeGreaterThanOrEqual(Rows);
+  // Рядок i має значення в NAME (тож «зі значенням»); обов'язкова колонка заповнена в усіх, крім останніх `empty` рядків.
+  for (let from = 0; from < Rows; from += 30) {
+    const chunk = slice.rows.filter((r) => rowKeys.includes(r.rowKey)).slice(from, from + 30);
+    await ok(
+      await request.patch(`/api/v1/documents/${String(document.documentId)}/cells`, {
+        data: {
+          tableInstanceId: instance,
+          periodKey: slice.periodKey,
+          origin: 'UserEdit',
+          rows: chunk.map((row) => {
+            const index = rowKeys.indexOf(row.rowKey);
+            const filled = Required.filter((r) => index < Rows - r.empty).map((r) => ({ columnCode: r.code, value: 'x' }));
+
+            return { rowKey: row.rowKey, baseVersion: row.rowVersion, cells: [{ columnCode: 'NAME', value: `Unit ${String(index + 1)}` }, ...filled] };
+          }),
+        },
+      }),
+      `значення ${String(from)}`,
+    );
+  }
+
+  return { documentId: document.documentId, anchor };
+}
+
+async function preference(page: Page, key: 'theme' | 'language', value: string): Promise<void> {
+  await ok(
+    await page.request.put(`/api/v1/me/preferences/${key}`, { headers: { 'Content-Type': 'application/json' }, data: JSON.stringify(value) }),
+    `налаштування ${key}`,
+  );
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  const body = await page.screenshot({ fullPage: false });
+  await test.info().attach(name, { body, contentType: 'image/png' });
+  const dir = process.env['ECR_E2E_SHOTS_DIR'] ?? '';
+  if (dir !== '') {
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, `${name}.png`) });
+  }
+}
+
+interface BadgeGeometry {
+  readonly code: string;
+  readonly text: string;
+  readonly problems: string[];
+}
+
+/** Для КОЖНОГО лічильника в шапці: рамка всередині комірки й усіх обрізаючих предків, число не обрізане, назва не зрізана. */
+async function measure(page: Page): Promise<BadgeGeometry[]> {
+  return page.evaluate(() => {
+    const eps = 0.75;
+    const out: { code: string; text: string; problems: string[] }[] = [];
+    for (const badge of Array.from(document.querySelectorAll<HTMLElement>('revo-grid revogr-header .ecr-header-required-count'))) {
+      const problems: string[] = [];
+      const code = badge.getAttribute('data-needs-input-column') ?? '';
+      const text = (badge.textContent ?? '').trim();
+      const box = badge.getBoundingClientRect();
+      const cell = badge.closest<HTMLElement>('.rgHeaderCell');
+      if (cell === null) {
+        out.push({ code, text, problems: ['лічильник поза .rgHeaderCell'] });
+        continue;
+      }
+      const cellBox = cell.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) problems.push('лічильник без розміру');
+      if (box.top < cellBox.top - eps || box.bottom > cellBox.bottom + eps) problems.push(`по вертикалі поза коміркою: ${box.top.toFixed(1)}–${box.bottom.toFixed(1)} проти ${cellBox.top.toFixed(1)}–${cellBox.bottom.toFixed(1)}`);
+      if (box.left < cellBox.left - eps || box.right > cellBox.right + eps) problems.push(`по горизонталі поза коміркою: ${box.left.toFixed(1)}–${box.right.toFixed(1)} проти ${cellBox.left.toFixed(1)}–${cellBox.right.toFixed(1)}`);
+      // Кожен предок, що обрізає (overflow ≠ visible), мусить повністю містити рамку лічильника.
+      for (let node: HTMLElement | null = badge.parentElement; node !== null && node !== cell.parentElement; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+        const r = node.getBoundingClientRect();
+        const label = `${node.tagName.toLowerCase()}.${node.className}`;
+        if (style.overflowY !== 'visible' && (box.top < r.top - eps || box.bottom > r.bottom + eps)) problems.push(`обрізається по висоті предком ${label}: ${box.top.toFixed(1)}–${box.bottom.toFixed(1)} проти ${r.top.toFixed(1)}–${r.bottom.toFixed(1)}`);
+        if (style.overflowX !== 'visible' && (box.left < r.left - eps || box.right > r.right + eps)) problems.push(`обрізається по ширині предком ${label}: ${box.left.toFixed(1)}–${box.right.toFixed(1)} проти ${r.left.toFixed(1)}–${r.right.toFixed(1)}`);
+      }
+      if (badge.scrollWidth > badge.clientWidth + 1) problems.push(`число обрізане: scrollWidth ${String(badge.scrollWidth)} > clientWidth ${String(badge.clientWidth)}`);
+      if (badge.scrollHeight > badge.clientHeight + 1) problems.push(`число обрізане по висоті: ${String(badge.scrollHeight)} > ${String(badge.clientHeight)}`);
+      // Зірочка поруч — теж видима.
+      const star = badge.parentElement?.querySelector<HTMLElement>('.ecr-header-required') ?? null;
+      if (star !== null) {
+        const s = star.getBoundingClientRect();
+        if (s.bottom > cellBox.bottom + eps || s.top < cellBox.top - eps || s.right > cellBox.right + eps) problems.push('зірочка поза коміркою');
+      }
+      // Назва: або повністю в межах свого блоку, або з трикрапкою — але ЖОДНОГО рядка, зрізаного навпіл по висоті.
+      const name = badge.closest<HTMLElement>('.ecr-header-name');
+      if (name !== null) {
+        const nameBox = name.getBoundingClientRect();
+        if (nameBox.bottom > cellBox.bottom + eps || nameBox.top < cellBox.top - eps) problems.push('блок назви вилізає за комірку');
+        const lineHeight = parseFloat(getComputedStyle(name).lineHeight);
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        for (const rect of Array.from(range.getClientRects())) {
+          if (rect.height === 0 || rect.width === 0) continue;
+          const hiddenTop = nameBox.top - rect.top;
+          const hiddenBottom = rect.bottom - nameBox.bottom;
+          // Рядок (не лічильник — той перевірений вище), чия частина лежить за межею блоку, — зрізаний рядок.
+          const visible = rect.height - Math.max(0, hiddenTop) - Math.max(0, hiddenBottom);
+          if (rect.height >= (Number.isFinite(lineHeight) ? lineHeight * 0.5 : 6) && visible > 1 && visible < rect.height - eps) {
+            problems.push(`рядок назви зрізаний: видно ${visible.toFixed(1)} з ${rect.height.toFixed(1)} px`);
+            break;
+          }
+        }
+      }
+      out.push({ code, text, problems });
+    }
+
+    return out;
+  });
+}
+
+async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark', documentId: number, anchor: number): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await preference(page, 'theme', theme);
+  await page.goto(`/documents/${String(documentId)}?periodKey=${String(anchor)}`);
+  await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 60_000 });
+  const badges = page.locator('revo-grid revogr-header .ecr-header-required-count');
+  // Лічильники приходять із зрізу після першого кадру: чекаємо всі три з очікуваними числами.
+  await expect
+    .poll(async () => (await badges.allTextContents()).map((t) => t.trim()).sort(), { timeout: 60_000, message: 'лічильники в шапці' })
+    .toEqual(Required.map((r) => String(r.empty)).sort());
+  await page.waitForTimeout(500);
+  const header = page.locator('revo-grid revogr-header').first();
+  await header.scrollIntoViewIfNeeded();
+  const geometry = await measure(page);
+  await shot(page, `col-header-badge-${String(width)}-${theme}`);
+  const bad = geometry.filter((g) => g.problems.length > 0).map((g) => `«${g.text}» (${g.code}) @${String(width)} ${theme}: ${g.problems.join('; ')}`);
+  expect(bad, `лічильник у шапці обрізаний:\n${bad.join('\n')}`).toEqual([]);
+  // Висота шапки не росте від довгої назви з лічильником: усі комірки шапки однієї висоти.
+  const heights = await page.locator('revo-grid revogr-header .rgHeaderCell').evaluateAll((cells) =>
+    cells.map((cell) => Math.round(cell.getBoundingClientRect().height)),
+  );
+  expect(new Set(heights).size, `висота комірок шапки різна: ${heights.join(',')}`).toBeLessThanOrEqual(1);
+}
+
+test('column header badge (any width, theme, 1–3 digits) is fully visible and not clipped', async ({ page }) => {
+  await signIn(page);
+  const arranged = await arrange(page.request);
+  try {
+    for (const width of [1366, 1600]) {
+      for (const theme of ['light', 'dark'] as const) {
+        await openAndMeasure(page, width, theme, arranged.documentId, arranged.anchor);
+      }
+    }
+  } finally {
+    await preference(page, 'theme', 'light');
+  }
+});
