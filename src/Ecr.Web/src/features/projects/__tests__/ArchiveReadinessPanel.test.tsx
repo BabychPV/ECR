@@ -27,6 +27,9 @@ const pending: ArchivePendingSheet = {
   status: 'NotSubmitted',
 };
 
+/** ✎ fx-pending-sheet-dangling-dot: подані-непогоджені рядки, якщо тест їх задає (інакше перелік порожній). */
+let submittedPending: ArchivePendingSheet[] = [];
+
 function view(): unknown {
   return {
     projectId: 7,
@@ -47,8 +50,8 @@ function view(): unknown {
       { documentId: 70, documentName: 'DOC-1', count: 3, rejectedCount: 1 },
       { documentId: 90, documentName: 'DOC-9', count: 1, rejectedCount: 0 },
     ],
-    submittedNotApprovedTotal: 0,
-    submittedNotApproved: [],
+    submittedNotApprovedTotal: submittedPending.length,
+    submittedNotApproved: submittedPending,
     waivedSheets: 1,
     recalculationsActive: 0,
     streamSyncsActive: 0,
@@ -118,6 +121,7 @@ function show(): void {
 }
 
 afterEach(() => {
+  submittedPending = [];
   vi.unstubAllGlobals();
 });
 
@@ -295,4 +299,23 @@ describe('ArchiveReadinessPanel', () => {
     },
     Slow,
   );
-});
+  it(
+    'подані-непогоджені: аркуш без назви - лише код, роздільник «·» тільки між непорожніми частинами (b77 MED-1)',
+    async () => {
+      submittedPending = [
+        { ...pending, documentSheetId: 710, sheetCode: 'S03_UNNAMED', sheetName: {}, status: 'Submitted' },
+        { ...pending, documentSheetId: 711, sheetCode: 'S04', sheetName: { en: '   ' }, copyOrdinal: 2, status: 'Submitted' },
+        { ...pending, documentSheetId: 712, sheetCode: 'S05', sheetName: { en: 'Named' }, status: 'Submitted' },
+      ];
+      respond();
+      show();
+
+      expect(await screen.findByText('S03_UNNAMED')).toBeTruthy();
+      expect(screen.getByText('S04 #2')).toBeTruthy();
+      expect(screen.getByText('S05 · Named')).toBeTruthy();
+      const text = document.body.textContent ?? '';
+      expect(text).not.toMatch(/·\s*(?:$|[^\p{L}\p{N}\s])/u);
+      expect(/S03_UNNAMED\s*·/.test(text)).toBe(false);
+    },
+    Slow,
+  );});
