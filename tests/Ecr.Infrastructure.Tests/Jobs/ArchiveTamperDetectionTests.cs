@@ -21,6 +21,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// ⚠ Період <see cref="Period"/> не архівує жоден інший тест збірки (його читає лише <c>PartitionScanTests</c> — за своїми
 /// рядками). Процедура працює з партицією цілком, тому кожен тест повертає період у гарячу схему в <c>finally</c>
 /// (<c>arc.usp_RestoreYear</c>) і на старті прибирає знахідки свого періоду від попереднього тесту.
+/// Обчислені значення попередніх тестів лишаються в періоді живими — правки знімка звужені до прогону й прив'язки тесту.
 /// </para>
 /// <para>
 /// Мутації (RED, B70): прибрати з <c>ConsistencyCheckJob.CheckAsync</c> виклик <c>ArchiveTamperCheck</c> — червоніють
@@ -32,6 +33,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// перевизначення) і доповнення еталона; звіряти відсутні в еталоні види як нуль (без пропуску в
 /// <c>PeriodPrint.SameKind</c>) — червоніє еталон до B87 (хибна знахідка); не доповнювати збіглий старий еталон — він
 /// же; доповнювати й при розбіжності — червоніє «еталон до B87 зі зміненою коміркою».
+/// </para>
+/// <para>
+/// Мутації (RED, P4): прибрати види 7–10 з <c>arc.ArchiveRowHash</c> — червоніють чотири правки знімка; звіряти відсутні
+/// в еталоні поля знімка як нуль (без <c>SameKind</c> для них) — червоніє «еталон до P4».
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
@@ -294,6 +299,103 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         }
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window §10.4 (P4)")]
+    [InlineData("arc.CalculationResult", "UPDATE arc.CalculationResult SET Value = Value + 1 WHERE PeriodKey = {0} AND CalculationRunId = {1} AND OutputCode = N'OUT_A';")]
+    [InlineData("arc.CalcSnapshotRun", "UPDATE arc.CalcSnapshotRun SET Status = N'Superseded' WHERE PeriodKey = {0} AND Id = {1};")]
+    [InlineData("arc.CalcSnapshotBinding", "UPDATE arc.CalcSnapshotBinding SET IsActive = 0 WHERE PeriodKey = {0} AND Id = {2};")]
+    [InlineData("arc.CalcSnapshotPeriod", "DELETE FROM arc.CalcSnapshotPeriod WHERE PeriodKey = {0};")]
+    public async Task Пряма_правка_знімка_обчислених_значень_дає_знахідку(string table, string tamper)
+    {
+        // ⛔ P4: знімок (результати, прогони, прив'язки, маркер) — частина архіву року й так само не має змінюватися;
+        //    зникнення маркера мовчки перемкнуло б звіти на живі значення.
+        var (doc, seed) = await ArrangeArchivedWithCalcAsync();
+        try
+        {
+            Assert.Equal(1, await ExecuteCountAsync(string.Format(CultureInfo.InvariantCulture, tamper, Period, seed.CurrentRunId, seed.BindingA)));
+
+            await RunJobAsync();
+
+            var finding = await TamperFindingAsync();
+            Assert.True(finding is not null, $"правка {table} не дала знахідки");
+            Assert.Equal(3, finding.Value.Severity);
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId);
+        }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window §10.4 (P4)")]
+    public async Task Еталон_до_P4_не_дає_хибної_знахідки_доповнюється_і_далі_ловить_правку_знімка()
+    {
+        // ⛔ Шлях оновлення (прийом B87): на живих базах лежать еталони без полів знімка. Період зі знімком звірка
+        //    «відсутнє = 0» дала б хибну знахідку; збіглий старий еталон доповнюється, і далі правка знімка — знахідка.
+        var (doc, seed) = await ArrangeArchivedWithCalcAsync();
+        try
+        {
+            var (_, written) = await ReferenceAsync(withReferenceOnly: false);
+            Assert.Contains("\"crh\":", written!, StringComparison.Ordinal);
+            var legacy = WithoutFields(written!, "cr", "crh", "sr", "srh", "sb", "sbh", "sm", "smh");
+            await ExecuteAsync($"""
+                UPDATE itg.ArchiveRun SET ChecksumSourceJson = N'{legacy}', ChecksumTargetJson = N'{legacy}'
+                 WHERE Direction = N'ToArchive' AND FromPeriodKey <= {Period} AND ToPeriodKey >= {Period}
+                   AND ChecksumTargetJson = N'{written}';
+                """);
+
+            await RunJobAsync();
+
+            Assert.Null(await TamperFindingAsync());
+            var (source, extended) = await ReferenceAsync(withReferenceOnly: false);
+            Assert.Equal(source, extended);
+            Assert.StartsWith("{\"v\":1,\"origin\":\"archive\"", extended, StringComparison.Ordinal);
+            Assert.Contains("\"crh\":", extended!, StringComparison.Ordinal);
+            Assert.Contains("\"smh\":", extended!, StringComparison.Ordinal);
+
+            await RunJobAsync();
+            Assert.Null(await TamperFindingAsync());
+
+            await ExecuteAsync($"UPDATE arc.CalculationResult SET Value = Value * 2 WHERE PeriodKey = {Period} AND CalculationRunId = {seed.CurrentRunId} AND OutputCode = N'OUT_B';");
+
+            await RunJobAsync();
+
+            Assert.NotNull(await TamperFindingAsync());
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId);
+        }
+    }
+
+    /// <summary>Еталон без названих полів кожного періоду (формат до P4).</summary>
+    private static string WithoutFields(string json, params string[] names)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        foreach (var period in node["periods"]!.AsArray())
+        {
+            var entry = period!.AsObject();
+            foreach (var name in names)
+            {
+                Assert.True(entry.Remove(name), $"еталон процедури без поля {name}");
+            }
+        }
+
+        return node.ToJsonString();
+    }
+
+    /// <summary>Документ <see cref="Period"/> з обчисленими значеннями (<see cref="CalcSnapshotSeed"/>), заархівований процедурою.</summary>
+    private async Task<(TestDocument Doc, CalcSnapshotSeed Seed)> ArrangeArchivedWithCalcAsync()
+    {
+        CalcSnapshotSeed? seed = null;
+        var doc = await ArrangeArchivedAsync(beforeArchive: async d => seed = await CalcSnapshotSeed.CreateAsync(sql, d));
+        return (doc, seed!);
+    }
+
     /// <summary>Еталон у форматі до B87: без полів частин місяця, стилів і перевизначень.</summary>
     private static string WithoutB87Fields(string json)
     {
@@ -312,7 +414,8 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
 
     /// <summary>Документ із двома комірками в <see cref="Period"/>, заархівований процедурою.</summary>
     /// <param name="withExtras">Ще й частини місяця, стиль і ручне перевизначення формули (B87).</param>
-    private async Task<TestDocument> ArrangeArchivedAsync(bool withExtras = false)
+    /// <param name="beforeArchive">Що ще додати до архівації (P4: обчислені значення).</param>
+    private async Task<TestDocument> ArrangeArchivedAsync(bool withExtras = false, Func<TestDocument, Task>? beforeArchive = null)
     {
         await ExecuteAsync($"""
             DELETE FROM aud.ConsistencyIssue
@@ -328,6 +431,11 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         if (withExtras)
         {
             await ExtrasAsync(doc);
+        }
+
+        if (beforeArchive is not null)
+        {
+            await beforeArchive(doc);
         }
 
         // Архівувати можна лише заархівовані проєкти періоду (ЗАПОБІЖНИК 1 процедури) — той самий перехід, що в системі.

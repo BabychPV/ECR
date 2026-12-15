@@ -190,7 +190,7 @@ END;
 DECLARE @MvKnownDoc TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
 INSERT @MvKnownDoc VALUES
  (N'arc.AuditCellChange'),(N'arc.CalculationResult'),(N'arc.CalculationStep'),(N'arc.CellChange'),(N'arc.CellPermitPart'),
- (N'arc.TableInstance'),(N'arc.CellFormulaOverride'),(N'arc.TableRow'),(N'arc.CellStyle'),(N'arc.CellValue'),
+ (N'arc.TableInstance'),(N'arc.CellFormulaOverride'),(N'arc.TableRow'),(N'arc.CellStyle'),(N'arc.CellValue'),(N'arc.CalcSnapshotRun'),
  (N'aud.CellChange'),(N'aud.RowChange'),
  (N'calc.CalculationInput'),(N'calc.CalculationIssue'),(N'calc.CalculationResult'),(N'calc.CalculationRun'),(N'calc.CalculationStep'),
  (N'calc.CalculationRowStatus'),(N'calc.FormulaError'),(N'calc.SubmissionSnapshot'),
@@ -204,7 +204,7 @@ INSERT @MvKnownDoc VALUES
 -- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)
 DECLARE @MvKnownPrj TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
 INSERT @MvKnownPrj VALUES
- (N'calc.CalcSubject'),(N'calc.CalcSubjectProject'),(N'calc.CalcSubjectProjectFilter'),(N'calc.CalcSubjectSourceProject'),(N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.Period'),(N'doc.Project'),(N'doc.ProjectRollover'),
+ (N'arc.CalcSnapshotRun'),(N'calc.CalcSubject'),(N'calc.CalcSubjectProject'),(N'calc.CalcSubjectProjectFilter'),(N'calc.CalcSubjectSourceProject'),(N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.Period'),(N'doc.Project'),(N'doc.ProjectRollover'),
  (N'doc.ProjectTemplate'),(N'doc.ProjectTemplateVersion'),(N'doc.ProjectWindowChange'),(N'itg.ArchiveRun'),(N'rpt.ViewProjectScope'),(N'sys_ecr.ProjectRolloverRecipient'),(N'wf.ApprovalRoute');
 
 DECLARE @MvScanTbl sysname, @MvScanCol sysname, @MvScanSql nvarchar(max), @MvScanN int;
