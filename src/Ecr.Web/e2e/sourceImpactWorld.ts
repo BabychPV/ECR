@@ -312,6 +312,17 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
       'таблиця потоку',
     );
     await ok(await page.request.put(`${base}/tables/${String(table.id)}/columns/A`, { data: column(0, 'A', 'Decimal') }), 'колонка джерела');
+    // ✎ fx-e2e-main-regress-1215 (#1233, no-hardcode PR4): джерело DOCVALUE — таблиця з МІСЯЧНИМИ колонками (з даних шаблону,
+    // SourceLinks.ReadableTableIds), а не код таблиці зі списку потоків; читач документа-джерела бере лише місячні колонки.
+    for (let month = 1; month <= 12; month += 1) {
+      const code = `M${String(month).padStart(2, '0')}`;
+      await ok(
+        await page.request.put(`${base}/tables/${String(table.id)}/columns/${code}`, {
+          data: { ...column(month, code, 'Decimal'), isMonthColumn: true, monthNumber: month },
+        }),
+        `місячна колонка ${code}`,
+      );
+    }
     await ok(
       await page.request.put(`${base}/tables/${String(table.id)}/rows/${StreamRowKey}`, {
         data: { labelL10n: { en: StreamRowKey }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
