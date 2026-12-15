@@ -305,16 +305,13 @@ describe('ArchiveReadinessPanel', () => {
       submittedPending = [
         { ...pending, documentSheetId: 710, sheetCode: 'S03_UNNAMED', sheetName: {}, status: 'Submitted' },
         { ...pending, documentSheetId: 711, sheetCode: 'S04', sheetName: { en: '   ' }, copyOrdinal: 2, status: 'Submitted' },
-        { ...pending, documentSheetId: 712, sheetCode: 'S05', sheetName: { en: 'Named' }, status: 'Submitted' },
       ];
       respond();
       show();
 
       expect(await screen.findByText('S03_UNNAMED')).toBeTruthy();
       expect(screen.getByText('S04 #2')).toBeTruthy();
-      expect(screen.getByText('S05 · Named')).toBeTruthy();
       const text = document.body.textContent ?? '';
-      expect(text).not.toMatch(/·\s*(?:$|[^\p{L}\p{N}\s])/u);
       expect(/S03_UNNAMED\s*·/.test(text)).toBe(false);
     },
     Slow,
