@@ -478,6 +478,90 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
         Assert.Empty(AppliedOrEmpty());
     }
 
+    /// <remarks>
+    /// ✎ P6b (project-window §7a #5): рік ПЕРЕНЕСЕНО справжньою <c>arc.usp_ArchiveYear</c> — перерахунок документа (названим
+    /// періодом і всім скоупом) відмовляє <c>ProjectArchived</c> ДО першого запису: у гарячих <c>calc.*</c>/<c>doc.*</c>
+    /// перенесеного періоду нічого (ні прогону, навіть <c>Failed</c>, ні результатів, ні екземплярів), <c>arc.*</c> не змінено.
+    /// Другий стовпчик — проєкт після перенесення знову «активний» (стан, якого застосунок не робить, але база дозволяє):
+    /// відмова — за самим фактом перенесення. Мутації: (1) прибрати ранній гейт задачі (<c>EnsureNotArchivedAsync</c> до
+    /// прогону названого періоду) — <c>Failed</c>-прогін у гарячому <c>calc.CalculationRun</c>; (2) не передавати факт
+    /// перенесення (<c>periodTransferred: false</c>) — прогін пише. Кожен випадок — свій далекий рік, повертається в
+    /// <c>finally</c> (<c>arc.usp_RestoreYear</c>).
+    /// </remarks>
+    [Theory]
+    [InlineData(204901, true, true)]
+    [InlineData(205001, false, true)]
+    [InlineData(205101, true, false)]
+    [InlineData(205201, false, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window §7a #5 (P6b)")]
+    public async Task Перенесений_рік_не_перераховується_і_гарячі_calc_doc_порожні(int periodKey, bool namedPeriod, bool projectArchived)
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, periodKey, periodKey);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(periodKey: periodKey, rowCount: 1);
+        await ExecuteSqlAsync(builder, $"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {document.ProjectId};
+            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+            """);
+        try
+        {
+            if (!projectArchived)
+            {
+                await ExecuteSqlAsync(builder, $"UPDATE doc.Project SET Status = 1, ClosedAt = NULL WHERE Id = {document.ProjectId};");
+            }
+
+            var fingerprint = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            Arrange(document);
+
+            await using (var db = builder.CreateContext())
+            {
+                var thrown = await Record.ExceptionAsync(() => Job(db).ExecuteAsync(
+                    new RecalculationRequest(
+                        document.ProjectId, document.DocumentId, namedPeriod ? (int?)periodKey : null, TriggeredByUserId: 7),
+                    NoOpProgress.Instance, CancellationToken.None));
+
+                var error = Assert.IsType<BusinessRuleException>(thrown);
+                Assert.Equal("err.ECR-CALC-4221.projectArchived", error.Details?["messageKey"]);
+            }
+
+            Assert.Empty(AppliedOrEmpty());
+            Assert.Equal(0, await CountAsync(builder, $"""
+                SELECT (SELECT COUNT(*) FROM calc.CalculationRun WHERE PeriodKey = {periodKey} OR DocumentId = {document.DocumentId})
+                     + (SELECT COUNT(*) FROM calc.CalculationResult WHERE PeriodKey = {periodKey})
+                     + (SELECT COUNT(*) FROM calc.CalculationRowStatus WHERE PeriodKey = {periodKey})
+                     + (SELECT COUNT(*) FROM doc.TableInstance WHERE PeriodKey = {periodKey})
+                     + (SELECT COUNT(*) FROM doc.TableRow WHERE PeriodKey = {periodKey})
+                     + (SELECT COUNT(*) FROM doc.CellValue WHERE PeriodKey = {periodKey})
+                """));
+            ArchiveFingerprint.AssertUnchanged(fingerprint, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await ExecuteSqlAsync(builder, $"""
+                UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {document.ProjectId};
+                EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+                """);
+        }
+    }
+
+    private async Task ExecuteSqlAsync(TestDocumentBuilder builder, string text)
+        => _ = await CommandAsync(text, scalar: false);
+
+    private async Task<int> CountAsync(TestDocumentBuilder builder, string query)
+        => Convert.ToInt32(await CommandAsync(query, scalar: true), System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task<object?> CommandAsync(string text, bool scalar)
+    {
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        return scalar ? await command.ExecuteScalarAsync() : await command.ExecuteNonQueryAsync();
+    }
+
     /// <summary>Активує проєкт, закриває всі його періоди й архівує (шлях D-123), без перевірки винятків документа.</summary>
     private static async Task ArchiveAsync(TestDocumentBuilder builder, int projectId)
     {

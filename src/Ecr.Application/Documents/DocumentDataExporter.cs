@@ -79,7 +79,8 @@ public sealed class DocumentDataExporter(
     IDocumentHeaderStore? headers = null,
     IFormulaEngine? formulaEngine = null,
     Microsoft.Extensions.Logging.ILogger<Calculations.CalculatedCellOverlay>? overlayLog = null,
-    Permits.Groups.IPermitGroupResolver? groups = null)
+    Permits.Groups.IPermitGroupResolver? groups = null,
+    IArchivedCalculationSnapshot? archivedCalculations = null)
 {
     private const string RowKeyHeader = "rowKey";
 
@@ -163,9 +164,10 @@ public sealed class DocumentDataExporter(
 
         // ⛔ F-02: колонка `Calculated` — числом методології, як у сітці й xlsx
         // (`CalculatedCellOverlay`). Порти необов'язкові лише заради тестів.
+        // ✎ P6b (§10.4): період із маркером знімка архіву — прив'язки й числа знімка (`archivedCalculations`).
         if (methodologies is not null && results is not null)
         {
-            slices = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog)
+            slices = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog, archivedCalculations)
                 .ApplyAsync(documentId, periodKey, snapshot, instances, rowIds, slices, ct)
                 .ConfigureAwait(false);
         }

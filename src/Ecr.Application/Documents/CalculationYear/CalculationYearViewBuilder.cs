@@ -20,6 +20,10 @@ namespace Ecr.Application.Documents.CalculationYear;
 /// видно, лише коли читаються ВСІ колонки, до яких він прив'язаний у таблиці, що дала число; без прив'язки —
 /// не видно (закрито за замовчуванням). Формули шаблону — за колонкою комірки в межах читання ЇЇ місяця.
 /// </para>
+/// <para>
+/// ✎ P6b (project-window §10.4): місяць із маркером знімка архіву звужується прив'язками ЗНІМКА (<c>snapshot</c>), як і
+/// його числа (<c>ICalculationYearReader</c>): зміна прив'язки після перенесення не відкриває й не ховає архівних чисел.
+/// </para>
 /// </remarks>
 public sealed class CalculationYearViewBuilder(
     ICalculationYearReader reader,
@@ -27,7 +31,8 @@ public sealed class CalculationYearViewBuilder(
     IMethodologyStore methodologies,
     IPeriodStore periods,
     IUnitCatalog units,
-    IAccessDecisionService access)
+    IAccessDecisionService access,
+    IArchivedCalculationSnapshot? snapshot = null)
 {
     /// <summary>Розмірності, для яких сума за рік має сенс. Решта (і невідоме) — не сумується.</summary>
     public static readonly IReadOnlySet<string> AdditiveDimensions =
@@ -193,6 +198,20 @@ public sealed class CalculationYearViewBuilder(
     {
         var tableIds = monthScopes.Values.SelectMany(s => s.TableIds()).Distinct().ToList();
         var bindings = await methodologies.GetColumnResultBindingsAsync(tableIds, ct).ConfigureAwait(false);
+
+        // ✎ P6b: прив'язки знімка — лише для місяців із маркером (маркери кешовані; запит прив'язок — на такий місяць).
+        var snapshotBindings = new Dictionary<int, IReadOnlyList<ColumnResultBinding>>();
+        if (snapshot is not null)
+        {
+            foreach (var period in monthScopes.Keys)
+            {
+                if (await snapshot.IsSnapshotPeriodAsync(period, ct).ConfigureAwait(false))
+                {
+                    snapshotBindings[period] = await snapshot.GetColumnResultBindingsAsync(period, tableIds, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
         var defByInstance = instances.ToDictionary(i => i.TableInstanceId, i => i.TableDefId);
         var decided = new Dictionary<(int Period, int? TableDefId, int Version, string Output), bool>();
 
@@ -206,7 +225,7 @@ public sealed class CalculationYearViewBuilder(
             }
 
             var scope = monthScopes[period];
-            var matching = bindings.Where(b =>
+            var matching = snapshotBindings.GetValueOrDefault(period, bindings).Where(b =>
                 string.Equals(b.OutputCode, output, StringComparison.OrdinalIgnoreCase)
                 && b.VersionIds.Contains(version)
                 && (tableDefId is not { } t || b.TableDefId == t)).ToList();

@@ -39,11 +39,16 @@ namespace Ecr.Application.Calculations;
 /// ⚠ Таблиця без колонки <c>Calculated</c> не коштує ЖОДНОГО запиту: зріз —
 /// найгарячіше читання системи (бюджет 1.5 с), і більшість таблиць методологій
 /// не мають.
+///
+/// ✎ project-window §10.4 (P6): період із маркером знімка (<paramref name="snapshot"/>) бере прив'язки й числа ЗНІМКА
+/// (<c>arc.*</c>), а не живі <c>cfg.*</c>/<c>calc.*</c>: зміна прив'язки чи перерахунок після перенесення року не змінюють
+/// архівних цифр. Період без маркера — як і досі (наживо). <c>null</c> — знімок не читається (тести).
 /// </remarks>
 public sealed partial class CalculatedCellOverlay(
     IMethodologyStore methodologies,
     ICalculationResultStore results,
-    ILogger<CalculatedCellOverlay>? log = null)
+    ILogger<CalculatedCellOverlay>? log = null,
+    IArchivedCalculationSnapshot? snapshot = null)
 {
     /// <summary>Скільки прикладів неоднозначних комірок потрапляє в один запис журналу.</summary>
     private const int AmbiguousSamples = 5;
@@ -70,9 +75,13 @@ public sealed partial class CalculatedCellOverlay(
             return output;
         }
 
-        var bindings = await methodologies
-            .GetColumnResultBindingsAsync([.. withCalculated.Select(t => t.TableDefId).Distinct()], ct)
-            .ConfigureAwait(false);
+        // ✎ P6: джерело прив'язок і чисел — знімок періоду з маркером, інакше живе (одне рішення на виклик: період один).
+        var fromSnapshot = snapshot is not null
+                           && await snapshot.IsSnapshotPeriodAsync(periodKey, ct).ConfigureAwait(false);
+        IReadOnlyCollection<int> tableDefIds = [.. withCalculated.Select(t => t.TableDefId).Distinct()];
+        var bindings = fromSnapshot
+            ? await snapshot!.GetColumnResultBindingsAsync(periodKey, tableDefIds, ct).ConfigureAwait(false)
+            : await methodologies.GetColumnResultBindingsAsync(tableDefIds, ct).ConfigureAwait(false);
 
         if (bindings.Count == 0)
         {
@@ -82,7 +91,12 @@ public sealed partial class CalculatedCellOverlay(
         // Q-17: вибирати з бази лише те, що може дістатися комірок цих таблиць (код виходу, версія методології,
         // екземпляр). Порт без звуження (тест-подвійник) читається повністю, як і раніше.
         IReadOnlyList<CalculationResultRow> current;
-        if (results is ICurrentResultFilterReader narrow)
+        if (fromSnapshot)
+        {
+            current = await snapshot!.ReadCurrentAsync(documentId, periodKey, OwnFilter(withCalculated, bindings), ct)
+                .ConfigureAwait(false);
+        }
+        else if (results is ICurrentResultFilterReader narrow)
         {
             // ✎ LAND-YEAR L2b: колонки з чужим власником читаються з періоду-власника — у вибірку періоду перегляду не йдуть.
             var wanted = withCalculated
@@ -252,6 +266,25 @@ public sealed partial class CalculatedCellOverlay(
         }
 
         return output;
+    }
+
+    /// <summary>
+    /// ✎ P6: звуження читання знімка — те саме, що й живого (<see cref="ICurrentResultFilterReader"/>): екземпляри
+    /// виклику, виходи й версії прив'язок власних (не чужих власників) колонок.
+    /// </summary>
+    private static CurrentResultFilter OwnFilter(
+        IReadOnlyList<OverlayTable> tables, IReadOnlyList<ColumnResultBinding> bindings)
+    {
+        var wanted = tables
+            .SelectMany(t => t.CalculatedColumnIds
+                .Where(c => t.CalculatedOwnerPeriods?.ContainsKey(c) != true)
+                .Select(c => (t.TableDefId, ColumnDefId: c)))
+            .ToHashSet();
+        var used = bindings.Where(b => wanted.Contains((b.TableDefId, b.ColumnDefId))).ToList();
+        return new CurrentResultFilter(
+            [.. tables.Select(t => t.TableInstanceId).Distinct()],
+            [.. used.Select(b => b.OutputCode).Distinct(StringComparer.OrdinalIgnoreCase)],
+            [.. used.SelectMany(b => b.VersionIds).Distinct()]);
     }
 
     /// <summary>

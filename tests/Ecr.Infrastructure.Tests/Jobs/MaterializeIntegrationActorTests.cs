@@ -151,6 +151,80 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
         Assert.Null(await LastChangeAsync(stand, stand.ColumnDefIds[0]));
     }
 
+    /// <summary>
+    /// ✎ P6b (project-window §7a #5): синхронізація з джерела за період, ПЕРЕНЕСЕНИЙ справжньою <c>arc.usp_ArchiveYear</c>,
+    /// пропускається явно (журнал + покриття <c>SkippedPeriodClosed</c>), без винятку: гарячі <c>doc.*</c> періоду
+    /// порожні, журналу змін немає, <c>arc.*</c> не змінено.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Період у <c>doc.Period</c> лишається <c>Open</c> (його відкриває підготовка) — тож пропуск дає саме перевірка
+    /// архіву, а не стан періоду. Другий випадок — проєкт після перенесення знову «активний»: пропуск за самим фактом
+    /// перенесення. Мутація: прибрати гейт архіву в <c>MaterializeCollectedDataJob</c> — архівований проєкт: задача падає
+    /// 403 <c>ProjectArchived</c> (до P6b — 404), «активний»: запис іде в архівні рядки (відмова/збій замість пропуску).
+    /// Свій далекий рік, повертається в <c>finally</c>.
+    /// </remarks>
+    [Theory]
+    [InlineData(205301, true)]
+    [InlineData(205401, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window §7a #5 (P6b)")]
+    public async Task Синхронізація_перенесеного_періоду_пропускається_явно_і_нічого_не_пише(int periodKey, bool projectArchived)
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, periodKey, periodKey);
+        var stand = await ArrangeAsync(TableRowMode.Fixed, newRow: false, periodKey: periodKey);
+        await ExecuteAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {stand.Chain.ProjectId};
+            EXEC arc.usp_ArchiveYear @ProjectId = {stand.Chain.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+            """);
+        try
+        {
+            if (!projectArchived)
+            {
+                await ExecuteAsync($"UPDATE doc.Project SET Status = 1, ClosedAt = NULL WHERE Id = {stand.Chain.ProjectId};");
+            }
+
+            var fingerprint = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+
+            await using (var provider = BuildProvider(new RowStoreHook()))
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                await RunJobAsync(scope, stand);
+            }
+
+            var coverage = Assert.Single(await CoverageAsync(stand));
+            Assert.Equal(CollectionCoverage.SkippedPeriodClosed, coverage.Status);
+            Assert.Equal(0, Convert.ToInt32(
+                await ScalarAsync($"""
+                    SELECT (SELECT COUNT(*) FROM doc.TableInstance WHERE PeriodKey = {periodKey})
+                         + (SELECT COUNT(*) FROM doc.TableRow WHERE PeriodKey = {periodKey})
+                         + (SELECT COUNT(*) FROM doc.CellValue WHERE PeriodKey = {periodKey})
+                         + (SELECT COUNT(*) FROM calc.CalculationRun WHERE PeriodKey = {periodKey})
+                    """),
+                System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(0, await AuditCountAsync(stand));
+            ArchiveFingerprint.AssertUnchanged(fingerprint, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await ExecuteAsync($"""
+                UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {stand.Chain.ProjectId};
+                EXEC arc.usp_RestoreYear @ProjectId = {stand.Chain.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+                """);
+            await RevokeAsync(stand.RoleId);
+        }
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
+    }
+
     /// <summary>(д) Комірку, яку людина правила ДО прогону, інтеграція не переписує.</summary>
     /// <remarks>
     /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати відсіювання <c>manual</c> у
@@ -481,10 +555,10 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
     /// призначав йому цю роль — без неї задача падала на <c>ECR-DOC-0404</c>.
     /// Роль знімається у <c>finally</c> кожного тесту: база спільна для всієї колекції.
     /// </remarks>
-    private async Task<Stand> ArrangeAsync(TableRowMode rowMode, bool newRow, bool twoColumns = false)
+    private async Task<Stand> ArrangeAsync(TableRowMode rowMode, bool newRow, bool twoColumns = false, int periodKey = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var chain = await builder.BuildAsync(rowMode: rowMode, ct: CancellationToken.None);
+        var chain = await builder.BuildAsync(periodKey: periodKey, rowMode: rowMode, ct: CancellationToken.None);
 
         await using var db = builder.CreateContext();
 
@@ -506,7 +580,7 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
             codes.Add(await db.ColumnDefs.Where(c => c.Id == id).Select(c => c.Code).SingleAsync());
         }
 
-        var entityId = await ArrangeMappingAsync(db, rowKey, columnIds);
+        var entityId = await ArrangeMappingAsync(db, rowKey, columnIds, MidJanuary.AddYears((periodKey / 100) - MidJanuary.Year));
         var svcId = await SvcIntegrationIdAsync();
         var roleId = await CreateWriterRoleAsync(db, chain.ProjectId);
 
@@ -522,8 +596,8 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
             new MaterializeTask(
                 stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Chain.TableInstanceId,
                 stand.Chain.PeriodKey.Value,
-                new DateTime(2026, 1, 9, 0, 0, 0, DateTimeKind.Utc),
-                new DateTime(2026, 1, 16, 0, 0, 0, DateTimeKind.Utc)),
+                new DateTime(stand.Chain.PeriodKey.Value / 100, 1, 9, 0, 0, 0, DateTimeKind.Utc),
+                new DateTime(stand.Chain.PeriodKey.Value / 100, 1, 16, 0, 0, 0, DateTimeKind.Utc)),
             Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }
@@ -599,7 +673,7 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
     /// Сутність із матеріалізованими мапінгами в рядок: на кожну колонку — своє
     /// поле з двома точками посеред січня (3 + 4, згортка <c>Sum</c> = 7).
     /// </summary>
-    private static async Task<int> ArrangeMappingAsync(EcrDbContext db, string rowKey, int[] columnDefIds)
+    private static async Task<int> ArrangeMappingAsync(EcrDbContext db, string rowKey, int[] columnDefIds, DateTime midJanuary)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
 
@@ -623,15 +697,15 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
             map.SetMaterialization(rowKey, AggregationKind.Sum);
             db.EntityFieldMaps.Add(map);
 
-            points.Add(new SourceDataPoint(field, MidJanuary, 3m, null, null, "Good"));
-            points.Add(new SourceDataPoint(field, MidJanuary.AddHours(1), 4m, null, null, "Good"));
+            points.Add(new SourceDataPoint(field, midJanuary, 3m, null, null, "Good"));
+            points.Add(new SourceDataPoint(field, midJanuary.AddHours(1), 4m, null, null, "Good"));
         }
 
         await db.SaveChangesAsync(CancellationToken.None);
 
         var store = new CollectionStore(db, new TestClock(Now));
         var runId = await store.StartRunAsync(
-            entity.Id, MidJanuary, MidJanuary.AddHours(2), isCatchUp: false, triggeredByUserId: null, CancellationToken.None);
+            entity.Id, midJanuary, midJanuary.AddHours(2), isCatchUp: false, triggeredByUserId: null, CancellationToken.None);
         await store.UpsertRawPointsAsync(runId, entity.Id, points, CancellationToken.None);
 
         return entity.Id;
