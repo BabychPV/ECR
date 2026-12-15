@@ -1,0 +1,33 @@
+// src/Ecr.Api/Controllers/ProjectArchiveSettingsController.cs
+using Ecr.Application.Projects.Archive;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Ecr.Api.Controllers;
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P1): системні налаштування архіву — автопозначка (<c>Projects.Archive.AutoMark</c>)
+/// і нічне перенесення (<c>Projects.Archive.Transfer.Enabled</c>).
+/// </summary>
+[ApiController]
+[Route("api/v1/settings/project-archive")]
+[Authorize]
+public sealed class ProjectArchiveSettingsController(ProjectArchiveSettingsHandlers handlers) : ControllerBase
+{
+    /// <summary>Чинні системні налаштування архіву.</summary>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet]
+    [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Get(CancellationToken ct)
+        => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
+
+    /// <summary>Зберігає системні налаштування архіву; <c>null</c> — значення не змінювати.</summary>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut]
+    [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Put([FromBody] SaveProjectArchiveSettingsRequest request, CancellationToken ct)
+        => Ok(await handlers.SaveAsync(request, ct).ConfigureAwait(false));
+}

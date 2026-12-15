@@ -5308,6 +5308,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/settings/project-rollover` | глобальне `Project.Manage` (перемикач завдання, N і K — від 1 до 366, інакше 422) | 8 |
 | `GET` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (✎ project-window, етап 6: системні типові отримувачі сповіщень переходу року) | 8 |
 | `PUT` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (перелік замінюється цілком; 422 — рядок не «рівно користувач або роль», без каналу, невідомий, >100) | 8 |
+| `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
+| `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
@@ -8082,6 +8084,13 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - Створення/клонування/чернетка наступного року на рік, уже перенесений в архів, — 422 `err.ECR-PRJ-0422.yearArchived`.
   - Порт `IArchiveReadinessStore` (факти готовності, стани аркушів документа, позначки, кандидати автопозначки);
     `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. `IArchiveReadinessNotifier` — точка розширення без реалізації.
+- ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
+  - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
+    `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:
+    `Projects.Archive.AutoMark` (рядка немає — ВИМКНЕНО), `Projects.Archive.Transfer.Enabled` (рядка немає — УВІМКНЕНО,
+    рішення власника 15.12, П2). Пишеться лише ключ, значення якого змінюється; зміна — `aud.SecurityEvent`
+    `ProjectArchiveSettingsUpdated` (нові й попередні значення). Дія завдань не ставить і `arc.*` не чіпає;
+    перемикач перенесення читає диригент (P7a).
 
 ## ✎ 2026-12-14 Сповіщення переходу року (project-window, етап 6, перша порція; DESIGN-PROJECT-WINDOW-2026-12-12 §9)
 
