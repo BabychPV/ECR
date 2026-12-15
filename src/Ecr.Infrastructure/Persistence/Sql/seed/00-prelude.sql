@@ -168,6 +168,12 @@ USING (VALUES
   -- застосування — набраний код проєкту, обов'язкова причина, подія `ProjectDeletedWithData` у журналі безпеки.
   (N'Project.DeleteWithData',   N'Project',     0),
   -- PURGE:project ── кінець секції ──
+  -- PROJECTS:unarchive ── право «Повертати проєкт з архіву в роботу» (project-window, етап 7, порція 2, P8a; 15.12) ──
+  -- Глобальне (`PermissionScopes.Global`): повернення року з `arc.*` повертає партицію УСІМ проєктам року. Не небезпечне
+  -- (0), як `Calculation.ReopenSubjectPeriod` (рішення власника П7: «нікому автоматично», крім `%` системного
+  -- адміністратора); решті ролей адміністратор видає свідомо. Кожне застосування — причина, журнал, лист власнику.
+  (N'Project.Unarchive',        N'Project',     0),
+  -- PROJECTS:unarchive ── кінець секції ──
   -- REG:delete ── право «Архівувати й видалити довідник» (✎ 29.11, P-1129-REGDEL: «функція видалення довідника, але безпечна») ──
   -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Project.DeleteWithData`: з вбудованих ролей його бере
   -- лише `SystemAdministrator` шаблоном `%`. Кожне застосування — причина й подія `RegistryArchived`/`RegistryRestored`/

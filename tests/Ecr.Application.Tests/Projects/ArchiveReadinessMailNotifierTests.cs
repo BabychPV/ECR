@@ -224,6 +224,7 @@ public sealed class ArchiveReadinessMailNotifierTests
             [
                 "project.archive.notReady", "project.archive.archived",
                 "archive.transfer.announced", "archive.transfer.done", "archive.transfer.deferred", "archive.transfer.failed",
+                "archive.transfer.unarchived", "archive.transfer.restoreFailed", // ✎ P8a: повернення з архіву
             ],
             ArchiveReadinessMailNotifier.EventCodes);
         Assert.Equal(

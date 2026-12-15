@@ -30,6 +30,7 @@ public static partial class ServiceAccountGrants
     public static readonly IReadOnlyList<string> Procedures =
     [
         "arc.usp_ArchiveYear", "arc.usp_EnsureAuditPartitions", "arc.usp_ArchiveAudit",
+        "arc.usp_RestoreYear", // ✎ project-window (етап 7, P8a): нічне повернення року з архіву (ArchiveRestoreExecutor)
         "rpt.usp_GenerateTemplateViews", "rpt.usp_GenerateStableViews",
         "rpt.usp_GenerateDatasetViews", "rpt.usp_DescribeDatasetSource", "rpt.usp_PreviewDataset", "rpt.usp_DatasetViewState",
         "rpt.usp_DatasetOutOfRangeRows", "rpt.usp_GenerateRegistryViews", "rpt.usp_GenerateHeaderViews",

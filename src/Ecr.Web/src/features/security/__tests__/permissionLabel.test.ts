@@ -127,8 +127,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // (звітні набори, D-595; назви ru/kz/en — seed/features/RDS-report-datasets.sql). Разом 60.
   // ✎ 2026-12-13: 61-ше — `Calculation.ReopenSubjectPeriod` (project-window, етап 4, §7.6: повернення погодженого місяця
   // потоку; назви ru/kz/en — seed/features/CALCSUBJ-period-reopen.sql).
-  it('у каталозі 61 право — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(61);
+  // ✎ 2026-12-15: 62-ге — `Project.Unarchive` (project-window, етап 7, P8a: повернення проєкту з архіву; назви ru/kz/en —
+  // seed/features/PROJECTS-unarchive.sql).
+  it('у каталозі 62 права — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(62);
   });
 
   it('кожне право має назву в каталозі рядків', () => {

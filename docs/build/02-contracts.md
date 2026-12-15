@@ -8102,6 +8102,12 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `ArchiveTransferPreviewHandler` (`Project.Manage`, без HTTP-маршруту); диригент `ArchiveTransferJob` (cron 03:45,
     `[RunsDuringMaintenance]`, кроки в `itg.MaintenanceRun` з `JobCode = archive-transfer`). Перемикач
     `Projects.Archive.Transfer.Enabled`: рядка немає — увімкнено. HTTP-контракт не змінюється; нових об'єктів БД немає.
+  - ✎ Порція 2, P8a (повернення з архіву, §10.5): право `Project.Unarchive` (глобальне, `IsDangerous = 0`, нікому
+    автоматично — П7); `UnarchiveProjectHandler` (без HTTP-маршруту до P8b): рік не в архіві — проєкт одразу `Active` з
+    новим вікном (≥ сьогодні + 7 днів, П9); рік в архіві — запит у чергу `IArchiveRestoreQueue` (таблиця
+    `itg.ArchiveTransferRequest`), стан `PendingRestore`. Диригент `ArchiveTransferJob` під тією ж паузою ПЕРЕД перенесенням
+    виконує `arc.usp_RestoreYear` (`ArchiveRestoreExecutor`, `EXECUTE` служби) і `ProjectUnarchiving.CompleteRestoreAsync`;
+    кроки `restored`/`unarchived`/`restoreRefused`/`restoreFailed`; листи `archive.transfer.{unarchived,restoreFailed}`.
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:
