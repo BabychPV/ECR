@@ -798,6 +798,29 @@
         ],
         "type": "object"
       },
+      "AirLimitsSchemaDto": {
+        "description": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them\n(«Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).",
+        "properties": {
+          "sourcesTable": {
+            "description": "Table of sources (one row per NAE in the permit).",
+            "type": "string"
+          },
+          "substancesTable": {
+            "description": "Table of substances (one row per NAE and substance).",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "Permit type code.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "typeCode",
+          "sourcesTable",
+          "substancesTable"
+        ],
+        "type": "object"
+      },
       "AirRegionCodeDto": {
         "description": "One region.",
         "properties": {
@@ -46695,6 +46718,36 @@
           }
         },
         "summary": "Makes sure the permit type `AIR_LIMITS` (\"Air Limits Import\") is published with its two tables and that the built-in\nimport profile `ERA_TABLE_33` exists. Needs `Permit.EditType` and `Permit.PublishType`.",
+        "tags": [
+          "AirLimits"
+        ]
+      }
+    },
+    "/api/v1/air-limits/schema": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes\nreveal no permit data.",
         "tags": [
           "AirLimits"
         ]

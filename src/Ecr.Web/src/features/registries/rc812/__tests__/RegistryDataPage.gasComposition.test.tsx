@@ -43,6 +43,8 @@ const notFound = (code: string): Response =>
     404,
   );
 
+let codesDown = false;
+
 /** Перелік довідників без складу газу; опис і рядки будь-якого довідника — 404, як на стенді до імпорту. */
 function serve(
   permissions: readonly string[] = ['Registry.View', 'Registry.EditData', 'Registry.EditDefinition', 'GasComposition.View'],
@@ -64,6 +66,7 @@ function serve(
       });
     }
     // ✎ no-hardcode-templates PR9: які коди — склад газу, каже сервер за ролями.
+    if (url.includes('/registries/system-codes') && codesDown) return json({ title: 'failure' }, 500);
     if (url.includes('/registries/system-codes')) return json([{ role: 'gas.stream', code: 'STREAM' }, { role: 'gas.case', code: 'STREAM_CASE' }, { role: 'gas.composition', code: 'GAS_COMPOSITION' }]);
     const missing = /\/api\/v1\/registries\/([^/?]+)\//.exec(url);
     if (missing !== null) return notFound(decodeURIComponent(missing[1]!));
@@ -157,6 +160,21 @@ describe('D-NEW: довідники складу газу керуються с�
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(requested(fetchMock).filter((url) => url.includes('/api/v1/registries/STREAM'))).toEqual([]);
+  });
+
+  /** ✎ #1242 огляд (LOW): коди не прийшли — опис довідника не питається (жодного 404 на складі газу), помилка з кодами. */
+  it('коди системних довідників не прийшли — опис не запитується, помилка замість сітки', async () => {
+    codesDown = true;
+    try {
+      const fetchMock = serve();
+      await loadCatalog('en', 'private');
+      show('STREAM');
+
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      expect(requested(fetchMock).filter((url) => url.includes('/api/v1/registries/STREAM'))).toEqual([]);
+    } finally {
+      codesDown = false;
+    }
   });
 
   it('(b) шапка називає код один раз і без лічильника 0', async () => {

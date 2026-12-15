@@ -83,7 +83,9 @@ export function RegistryDataPage(): JSX.Element {
   // ✎ no-hardcode-templates PR9: які коди — склад газу, каже сервер (ролі довідників); до відповіді опис не питаємо.
   const systemCodes = useSystemRegistryCodes();
   const gasCode = isGasCompositionRegistryCode(code, systemCodes.data);
-  const definition = useRegistryDefinition(code, !systemCodes.isPending && (!gasCode || (list.isSuccess && registry !== undefined)));
+  // ✎ #1242 огляд: коди невідомі (ще йдуть або сервер відмовив) — опис не питаємо: довідник складу газу, якого ще немає,
+  // дав би 404; відмова кодів показується помилкою з повтором.
+  const definition = useRegistryDefinition(code, systemCodes.isSuccess && (!gasCode || (list.isSuccess && registry !== undefined)));
   const temporal = definition.data?.isTemporal ?? registry?.isTemporal ?? false;
 
   const [asOfParam, setAsOf] = useUrlState('asOf');
@@ -453,7 +455,7 @@ export function RegistryDataPage(): JSX.Element {
 
           <AsyncBoundary
             isPending={definition.isPending || rows.isPending}
-            error={definition.error ?? rows.error}
+            error={systemCodes.error ?? definition.error ?? rows.error}
             data={gridRows}
             isEmpty={(data) => data.length === 0}
             emptyTitle={debouncedSearch !== '' ? t('registries.searchNoMatches') : t('registries.data.emptyTitle')}
@@ -467,7 +469,9 @@ export function RegistryDataPage(): JSX.Element {
             }
             skeleton="table"
             // ⛔ Відмова опису: повторювати треба САМЕ опис — інакше «повторити» мертва.
-            onRetry={() => void (definition.error !== null ? definition.refetch() : rows.refetch())}
+            onRetry={() =>
+              void (systemCodes.error !== null ? systemCodes.refetch() : definition.error !== null ? definition.refetch() : rows.refetch())
+            }
           >
             {() => (
               <>

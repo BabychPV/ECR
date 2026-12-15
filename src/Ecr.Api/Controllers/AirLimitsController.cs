@@ -46,6 +46,14 @@ public sealed class AirLimitsController(
         => Ok(await provision.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
+    /// ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
+    /// reveal no permit data.
+    /// </summary>
+    [HttpGet("air-limits/schema")]
+    [ProducesResponseType<AirLimitsSchemaDto>(StatusCodes.Status200OK)]
+    public Task<ActionResult<AirLimitsSchemaDto>> Schema() => Task.FromResult<ActionResult<AirLimitsSchemaDto>>(Ok(AirLimitsSchemaDto.Current));
+
+    /// <summary>
     /// Region codes and, per region, area codes used by the NAE tree (with the names of its group nodes) - what the import wizard
     /// offers instead of free text. Permission <c>Registry.View</c>.
     /// </summary>

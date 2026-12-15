@@ -7,6 +7,7 @@ import {
   replacePermitType,
 } from '@/features/permits/api/typesApi';
 import type { PermitType, PermitTypeColumn } from '@/features/permits/api/types';
+import { getAirSchema, type AirSchema } from '../airSchema';
 
 /*
  * «Add as new column» (P1 06.11): a file column that no field reads becomes a NEW column of the permit's sources (or
@@ -14,10 +15,8 @@ import type { PermitType, PermitTypeColumn } from '@/features/permits/api/types'
  * field with the column's CODE reads it (the server stores a field whose name equals a column code of the table).
  */
 
-/** AIR type and its two import tables (AirLimitsSchema). */
+/** AIR type code (AirLimitsSchema). ✎ PR9c: the two import tables come from the server (`useAirSchema`). */
 export const AirType = 'AIR';
-export const SourcesTable = 'AIR_SOURCES';
-export const SubstancesTable = 'AIR_SOURCE_SUBSTANCES';
 
 export type NewColumnKind = 'text' | 'number' | 'whole' | 'date';
 export type NewColumnLevel = 'Parent' | 'Child';
@@ -42,8 +41,8 @@ const Parsers: Readonly<Record<NewColumnKind, NonNullable<ImportFieldSpec['parse
   date: 'Date',
 };
 
-export function tableFor(level: NewColumnLevel): string {
-  return level === 'Parent' ? SourcesTable : SubstancesTable;
+export function tableFor(level: NewColumnLevel, schema: AirSchema): string {
+  return level === 'Parent' ? schema.sourcesTable : schema.substancesTable;
 }
 
 /** Name for the form: the file header without line breaks and extra spaces, at most 100 characters. */
@@ -125,7 +124,7 @@ export class AddColumnError extends Error {
  * code and name is reused without a new version.
  */
 export async function addPermitTableColumn(request: NewColumnRequest, reason: string): Promise<string> {
-  const table = tableFor(request.level);
+  const table = tableFor(request.level, await getAirSchema());
   const current = await getPermitType(AirType);
   const target = current.tables.find((candidate) => candidate.code === table);
   if (target !== undefined) {

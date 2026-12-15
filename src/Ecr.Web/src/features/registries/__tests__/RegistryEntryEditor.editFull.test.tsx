@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -118,7 +118,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// ✎ #1242 огляд: без кодів системних довідників редактор лише читає, а опис не питається — тут коди відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => codes.state,
+}));
+const knownCodes = {
+  data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+  isSuccess: true,
+  isPending: false,
+  error: null,
+  refetch: () => undefined,
+};
+const codes = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+beforeEach(() => {
+  codes.state = knownCodes;
+});
+
 describe('RegistryEntryEditor: правка не затирає незмінене (X-03, R-04)', () => {
+  /** ✎ #1242 огляд (LOW): поки коди системних довідників невідомі, будь-який довідник може бути складом газу — лише перегляд. */
+  it('коди ще йдуть — поля лише для читання і без смуги «зовнішній довідник»', async () => {
+    codes.state = { data: undefined, isSuccess: false, isPending: true, error: null, refetch: () => undefined };
+    serve();
+    mount();
+
+    const ru = (await screen.findByLabelText(/registries\.name⟧ · Русский/)) as HTMLInputElement;
+    expect(ru.matches(':disabled')).toBe(true);
+    expect(document.querySelector('[data-registry-external]')).toBeNull();
+  });
+
   it('діалог показує всі мови назви й значення полів із запису', async () => {
     const net = serve();
     mount();
