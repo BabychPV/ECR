@@ -62,7 +62,7 @@ public sealed record NaeTreeImportReportDto(
 
 /// <summary>Result of <c>POST /api/v1/nae-tree/seed-roots</c>.</summary>
 /// <param name="RegistryCode">Registry (<c>NAE_TREE</c>).</param>
-/// <param name="SourceRegistryCode">Registry the region list was read from (<c>LAND_REGION</c>).</param>
+/// <param name="SourceRegistryCode">Registry the region list was read from (system role <c>air.region</c>).</param>
 /// <param name="Created">Region codes created as roots, in order.</param>
 /// <param name="RegistryProvisioned">The registry was created by this call.</param>
 public sealed record NaeSeedRootsResultDto(

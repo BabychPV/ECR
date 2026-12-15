@@ -37,7 +37,7 @@ public sealed class AirLimitsController(
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at
-    /// (<c>LAND_AIR_SUBSTANCE</c> by default) must exist, otherwise <c>422 ECR-PRM-0422</c>.
+    /// (system role <c>air.substance</c>) must exist, otherwise <c>422 ECR-PRM-0422</c>.
     /// </remarks>
     [HttpPost("air-limits/provision")]
     [ProducesResponseType<AirLimitsProvisionReport>(StatusCodes.Status200OK)]
