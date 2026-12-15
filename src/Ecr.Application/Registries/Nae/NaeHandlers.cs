@@ -445,10 +445,14 @@ public sealed class ImportNaeFromAfHandler(
     NaeTreeProvisioner provisioner,
     NaeTreeNodeApplier applier,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    NaeAfPathRules pathRules)
 {
     /// <summary>Most issues returned in the report.</summary>
     public const int MaxIssues = 200;
+
+    /// <summary>Issue code: no AF root in the request and none configured (<see cref="NaeAfPathRules.DefaultRootKey"/>).</summary>
+    public const string NoRootIssue = "noRoot";
 
     internal const string RejectedKey = "err.ECR-REG-0422.naeImportRejected";
 
@@ -468,10 +472,19 @@ public sealed class ImportNaeFromAfHandler(
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var code = EcrCode.Create(string.IsNullOrWhiteSpace(request.RegistryCode) ? NaeTreeSchema.RegistryCode : request.RegistryCode.Trim()).Value;
-        var root = string.IsNullOrWhiteSpace(request.RootPath) ? NaeTreeSchema.DefaultAfRoot : request.RootPath.Trim();
+        var root = string.IsNullOrWhiteSpace(request.RootPath) ? pathRules.DefaultRoot : request.RootPath.Trim();
+        if (root is null)
+        {
+            // ✎ no-hardcode-sources AC-5: імені кореня AF замовника в коді немає — без кореня нічого не читаємо.
+            return new NaeAfImportReport(
+                code, request.DryRun, Applied: false, RegistryProvisioned: false, ElementsRead: 0, SourceComplete: false,
+                [.. NaeTreeSchema.LevelCodes.Select(l => new NaeAfLevelCountDto(l, 0, 0))], Skipped: 0,
+                [new NaeAfIssueDto("skipped", NoRootIssue, "",
+                    $"No AF root: pass rootPath or set {NaeAfPathRules.DefaultRootKey}.")]);
+        }
 
         var snapshot = await afReader.ReadAsync(request.DataSourceId, root, ct).ConfigureAwait(false);
-        var plan = NaeAfTreeBuilder.Build(snapshot, root);
+        var plan = NaeAfTreeBuilder.Build(snapshot, root, pathRules);
         var issues = plan.Issues.ToList();
 
         // What already exists (by technical code and by business key): the load never changes or moves it.

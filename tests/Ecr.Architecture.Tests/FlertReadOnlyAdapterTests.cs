@@ -103,7 +103,7 @@ public sealed partial class FlertReadOnlyAdapterTests
     [Trait("Requirement", "D-476")]
     public void GRANT_логіну_FLERT_точний_і_однаковий_в_інструкції_і_runbook()
     {
-        const string grant = "GRANT EXECUTE ON OBJECT::[dbo].[usp_GetAllStreamDataFlattened] TO [ecr_flert_reader];";
+        const string grant = "GRANT EXECUTE ON OBJECT::[<схема>].[<процедура складу>] TO [ecr_flert_reader];";
         foreach (var doc in new[] { "docs/build/11-install-guide.md", "docs/admin/operations-runbook.md" })
         {
             var text = File.ReadAllText(Path.Combine(SourceTree.Root, doc));

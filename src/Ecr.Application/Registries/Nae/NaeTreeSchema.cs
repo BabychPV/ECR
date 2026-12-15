@@ -5,11 +5,7 @@ namespace Ecr.Application.Registries.Nae;
 /// creation codes in configuration section <c>SystemRegistries</c>).</summary>
 /// <param name="RegistryCode">NAE tree registry (the same one the air limits permits point at).</param>
 /// <param name="RegionSourceRegistryCode">Registry the seed-roots action reads the regions from.</param>
-public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceRegistryCode)
-{
-    /// <summary>Defaults: <c>NAE_TREE</c>, <c>LAND_REGION</c>.</summary>
-    public static NaeTreeSettings Default { get; } = new(NaeTreeSchema.RegistryCode, "LAND_REGION");
-}
+public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceRegistryCode);
 
 /// <summary>Fixed names of the NAE tree registry (NAE plan N2).</summary>
 /// <remarks>
@@ -24,9 +20,6 @@ public static class NaeTreeSchema
 
     /// <summary>✎ no-hardcode-templates PR8: system role of the NAE tree registry (<c>cfg.RegistryDef.SystemRole</c>).</summary>
     public const string Role = "nae.tree";
-
-    /// <summary>Default AF element that holds the equipment tree.</summary>
-    public const string DefaultAfRoot = "ECR_01_Air Equipment";
 
     /// <summary>Level: region (Atyrau, Mangistau).</summary>
     public const string LevelRegion = "REGION";

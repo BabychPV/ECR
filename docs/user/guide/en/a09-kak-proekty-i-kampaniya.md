@@ -17,7 +17,7 @@ Goal: create a reporting year with its calendar, template version and period pol
    - “Reporting period” — defines the whole calendar. It cannot be changed once periods exist.
    - “Site time zone (IANA)” — for example `Asia/Atyrau`. Lock dates are calculated in this zone.
    - “Template version” — choose from the published versions. A draft has no frozen structure, so drafts are not offered.
-   - “Period policy” — the rule for opening and closing months (see A9.5).
+   - “Period policy” — the rule for opening and closing months (see A9.5). The project window of a new project follows the system default; how to change it, see A9.10.
 4. Click “Save”.
 
 ![The “New project” dialog with the fields “Code”, “Name”, “Reporting period”, “Site time zone (IANA)”, “Template version” and “Period policy”](img/admin-howto/a09-project-new-dialog.webp)
@@ -33,7 +33,7 @@ Goal: create a reporting year with its calendar, template version and period pol
 
 Goal: go to the settings of a specific project.
 
-**Who can:** a role with the “Configure periods” permission (Period.Configure), for example “Period administrator”.
+**Who can:** a role with the “Configure reporting periods” permission (Period.Configure), for example “Period administrator”. Most settings below also need the “Manage projects” permission (Project.Manage) and Manage-level access to the project.
 
 1. Open “Projects”.
 2. Click the project name (for example, “LANDUI2026”).
@@ -68,12 +68,13 @@ Goal: allow data entry again for a month that is already locked.
 - There is no “Reopen” button. Your role has no special permission.
 - The dialog does not close. Fill in “Reason”: without it confirmation is not available.
 - The documents of the month are still read-only. Check whether the sheet has been submitted or approved (section [5](05-podacha-i-utverzhdenie.md)).
+- “Open until” is later than the end of the project window. A month cannot be reopened beyond the window; extend the window first (A9.10).
 
 ## A9.4. How to pin the current period
 
 Goal: make the chosen month the current one for everyone in the project, even if the calendar would choose an earlier open month.
 
-**Who can:** a role with the permission to configure periods.
+**Who can:** a role with the “Configure reporting periods” permission (Period.Configure) and Manage-level access to the project.
 
 1. Open the project card and the “General” tab.
 2. In the “Current period” block, click “Pin current period…”.
@@ -92,7 +93,7 @@ Goal: make the chosen month the current one for everyone in the project, even if
 
 Goal: set how many days after the start of a month it opens, moves into the grace period and closes.
 
-**Who can:** a role with the permission to configure periods. Policies are shared by all projects that use them.
+**Who can:** a role with the “Manage projects” permission (Project.Manage). Policies are shared by all projects that use them, so you also need Manage-level access to every such project; otherwise the system refuses with “The policy is used by projects you do not manage”.
 
 1. Open the project card and the “General” tab.
 2. Click “Manage period policies…”.
@@ -102,7 +103,7 @@ Goal: set how many days after the start of a month it opens, moves into the grac
 
 ![The “Manage policies” dialog with the offset columns, the “Used by” column and the date preview](img/admin-howto/a09-period-policies.webp)
 
-**Result:** the new timings apply to all projects that use this policy. The states of the months are recalculated automatically every 10 minutes.
+**Result:** the new timings apply to all projects that use this policy as their project policy. The states of their months change at once, right on saving (and are then kept up to date every 10 minutes). Months that are already closed are not reopened by a policy change.
 
 **If it does not work:**
 - A change affected another project. Look at the “Used by” column before saving: the policy may be shared.
@@ -110,9 +111,9 @@ Goal: set how many days after the start of a month it opens, moves into the grac
 
 ## A9.6. How to clone a project for the next year
 
-Goal: create a new draft project with the same templates, settings and approval route.
+Goal: create a new draft project for the next year with the same templates and settings. For a draft that also carries the approval route and access, use the next-year project (A9.12).
 
-**Who can:** a role with the permission to configure periods.
+**Who can:** a role with the “Manage projects” permission (Project.Manage).
 
 1. Open the project card and the “Lifecycle” tab.
 2. Click “Clone project…”.
@@ -120,10 +121,10 @@ Goal: create a new draft project with the same templates, settings and approval 
 
 ![The “Clone project” dialog with the “Code” field and a note that data is not copied](img/admin-howto/a09-clone-dialog.webp)
 
-**Result:** a new draft project is created. Registries, settings and the sheet composition are copied. Documents and entered values are not copied.
+**Result:** a new draft project is created, with dates shifted by one year. Copied: the templates in the same versions with their rules, the period policy, the time zone, the kind of period and the window setting (own or “As in the system”). You become the owner, and document access starts in owner mode. Not copied: the approval route (set it as in A9.7), access rights, registries, documents and entered values.
 
 **If it does not work:**
-- The “Clone project…” button is unavailable. Check the permission to configure periods.
+- The “Clone project…” button is unavailable. Check the “Manage projects” permission.
 - The code is already in use. Choose another code.
 - The clone is not active. Activate it on the same “Lifecycle” tab (“Activate project…”) when you are ready to start the reporting year.
 
@@ -131,7 +132,7 @@ Goal: create a new draft project with the same templates, settings and approval 
 
 Goal: set who approves submitted sheets of all templates of the project, and in what order.
 
-**Who can:** a role with the permission to configure periods. The route can be overridden for a single template (“Edit exception” in the same table).
+**Who can:** a role with the “Manage projects” permission (Project.Manage) and Manage-level access to the project. The route can be overridden for a single template (“Edit exception” in the same table).
 
 1. Open the project card and the “Templates” tab.
 2. Click “Edit approval route…”.
@@ -185,3 +186,99 @@ Goal: see how report submission is going for a month across all projects.
 **If it does not work:**
 - “Reporting campaign” is missing from the menu. Your role has no permission to view the campaign.
 - The summary is empty. The selected month has no projects. Switch the period with the arrows.
+
+## A9.10. How to change the project window
+
+Goal: change how many days after the end of the year the project still accepts edits and recalculation.
+
+**Who can:** a role with the “Manage projects” permission (Project.Manage) and Manage-level access to the project.
+
+1. Open the project card and the “General” tab, the “Project window” block.
+2. Click “Change window…”.
+3. Choose “As in the system” or “Own number of days” and enter the number.
+4. Enter the “Reason” (required).
+5. Read “What will change”: the last day of the window, the months whose state changes, the template windows that move.
+6. Click “Save”.
+
+**Result:** the window of the project moves, and the states of its months follow it at once. The change, with the reason, is in the change log of the project.
+
+**If it does not work:**
+- Saving is refused with a list of templates. Their own window is wider than the new window of the project: narrow it first (A9.11).
+- The project is archived: its window cannot be changed.
+- To change the default for all projects set to “As in the system”, use “System default…” in the same block (the “Manage projects” permission in general; a reason is required). Projects whose year has already ended keep their window.
+
+## A9.11. How to set a template rule in a project
+
+Goal: let the documents of one template take late edits differently from the rest of the project.
+
+**Who can:** a role with the “Manage projects” permission (Project.Manage) and Manage-level access to the project.
+
+1. Open the project card and the “Templates” tab.
+2. In the row of the template, click “Change rule” (the “Rule” column).
+3. Choose the rule: “As in the project”, “Monthly” (then choose the “Period policy”), “Whole window: year data” or “Whole window: all data”.
+4. If needed, set the “Template window”: an own number of days from 0 to the project window.
+5. If needed, choose what to do with “Closed months after the year ends”: “As in the system”, “Reopen automatically” or “Keep closed”.
+6. Save.
+
+**Result:** the rule applies to this template in this project only. The “Rule” column shows the rule and the end of the template window.
+
+**If it does not work:**
+- The number of days is refused. The window of a template cannot be wider than the window of the project; extend the window of the project first (A9.10).
+- “Change rule” is missing. The project is archived, or you have no Manage-level access.
+
+## A9.12. How to prepare the project for the next year
+
+Goal: get the draft of the next-year project with settings, templates, routes and access, and activate it when the new year is about to start.
+
+**Who can:** a role with the “Manage projects” permission (Project.Manage) and Manage-level access to the project from which you create the draft.
+
+1. Open the project card and the “Lifecycle” tab, the “Next-year project” block. If the system has already created the draft, it is shown there with the date and the author (“created automatically”).
+2. If there is no draft, click “Create next-year project”, check the “Code of the new project” and click “Create draft”. The project must cover one calendar year.
+3. Read the window “What was copied” and the list “Not copied” (for example, stream links to add by hand).
+4. Open the draft. Under “Before activation, check” read the warnings: no templates, no approval routes, fewer stream links, no source project of documents for the year (A9.13).
+5. When the draft is ready, click “Activate project…” on the “Lifecycle” tab.
+
+**Result:** the next-year project is active. The draft had no documents and no data; the copy brings settings, templates in the same versions with their rules, approval routes, access, role scopes (with their own period bounds shifted by a year) and stream links. If you delete the draft, the system does not create it again: use the button.
+
+To change the automatic creation, open the “General” tab, the “Next-year project” block: “Change year rollover…” for this project, “Year rollover system defaults…” for all projects (the “Manage projects” permission in general).
+
+<!-- project-window: етап 6/7 — додати після злиття -->
+
+**If it does not work:**
+- The button is missing, and the block says the project does not cover a single calendar year. A next-year project is not created for such a project; clone it (A9.6).
+- A project for that year already exists. The system did not create a draft; use the existing project.
+- Warnings before activation do not block it; fix them if the data of the new year needs them.
+
+## A9.13. How to set the source project of documents for a year
+
+Goal: say from which project the calculation of an external stream takes document values for a given year.
+
+**Who can:** a role that may set up streams (the same rights as for changing a stream). Others see the block read-only.
+
+1. Open “External calculations”, choose the calculation and its “Settings” tab.
+2. In the block “Source project of documents by year” click “Add year”, enter the year and choose the project. To replace a project, click “Change project” in the row of the year; to remove a record, click “Delete”.
+3. Enter the “Reason” and confirm.
+
+**Result:** the record is saved at once, separately from the “Save” button of the stream form, and goes to the log with the reason and your name.
+
+**If it does not work:**
+- The year has approved months. Return them to work first (A9.14).
+- The window of the owner project is closed (strict PI stream rules). Extend the project window (A9.10).
+- The project is not offered. The list shows only projects of that year that are available to you and not archived.
+
+## A9.14. How to turn on strict PI stream rules and return a month to work
+
+Goal: make the stream data of a project follow the project window, and correct an approved month.
+
+**Who can:** strict rules — the “Manage projects” permission (Project.Manage) and Manage-level access to the project; returning a month — the permission “Return an approved stream month to work”.
+
+1. Open the project card and the “General” tab, the “PI stream rules” block.
+2. Click “Turn on strict rules…”. The dialog checks the stream links. If it lists streams that break the rule “one stream — one object”, leave each stream in projects whose dates do not overlap and that share a time zone, then check again.
+3. Enter the “Reason” and click “Turn on”.
+4. To return an approved month to work: “External calculations” → the calculation → the “Periods and rows” tab → “Return to work” on the month; enter the reason.
+
+**Result:** the project follows the rules described in section A8.5 (“PI data under the project window”). The month returned to work is open again; the postponed changes of the source are applied by the next synchronization.
+
+**If it does not work:**
+- The rules cannot be turned on. The dialog lists the streams that break the rule.
+- “Return to work” is missing or refused. You have no permission, the month belongs to no project, the window of the project is closed or the project is archived.

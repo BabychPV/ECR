@@ -31,6 +31,12 @@ public sealed record FlertRegistryCodes(string Stream, string Case, string Compo
     /// <summary>Шукати довідники за системною роллю й позначати нею створені (робочі довідники).</summary>
     public bool ByRole { get; init; }
 
+    /// <summary>
+    /// Форма результату джерела складу: колонки й компоненти (no-hardcode-sources AC-3). Провізія додає в довідник
+    /// компонентів усі <see cref="FlertSourceColumns.Components"/>, зіставлення читає за нею знімок.
+    /// </summary>
+    public FlertSourceColumns Columns { get; init; } = FlertSourceColumns.Default;
+
     /// <summary>Робочі довідники: ролі складу газу, коди для створення — з налаштувань.</summary>
     /// <param name="configuration">Налаштування.</param>
     public static FlertRegistryCodes FromConfiguration(IConfiguration configuration) => new(
@@ -40,6 +46,7 @@ public sealed record FlertRegistryCodes(string Stream, string Case, string Compo
         SystemRegistryCodes.For(configuration, FlertCompositionSchema.ComponentRole))
     {
         ByRole = true,
+        Columns = FlertSourceColumns.From(key => configuration[key]),
     };
 
     /// <summary>Роль для пошуку; <c>null</c> — тестові коди (пошук за кодом).</summary>
@@ -105,7 +112,7 @@ public const string ProvisionOperation = "ProvisionFlert";
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] StreamFields =
     [
-        (FlertCompositionSchema.StreamLegacyId, "FLERT stream Id", "Id потока FLERT", CellDataType.Int, true),
+        (FlertCompositionSchema.StreamLegacyId, "Source stream Id", "Id потока источника", CellDataType.Int, true),
         (FlertCompositionSchema.StreamNumber, "Stream number", "Номер потока", CellDataType.String, false),
         (FlertCompositionSchema.StreamName, "Name", "Название", CellDataType.String, false),
         (FlertCompositionSchema.StreamIsOnshore, "Onshore", "Суша", CellDataType.Bool, false),
@@ -124,11 +131,11 @@ public const string ProvisionOperation = "ProvisionFlert";
         (FlertCompositionSchema.CaseDensityOp, "ρ op (HYSYS)", "ρ раб. (HYSYS)", CellDataType.Decimal, false),
         (FlertCompositionSchema.CaseMwHysys, "MW (HYSYS)", "MW (HYSYS)", CellDataType.Decimal, false),
         (FlertCompositionSchema.CaseZ, "Z", "Z", CellDataType.Decimal, false),
-        (FlertCompositionSchema.CaseRuleParse, "FLERT rule", "Правило FLERT", CellDataType.String, false),
-        (FlertCompositionSchema.CaseLegacyTypeId, "FLERT case Id", "Id кейса FLERT", CellDataType.Int, false),
-        (FlertCompositionSchema.CaseLegacyCompositionId, "FLERT composition Id", "Id состава FLERT", CellDataType.Int, false),
+        (FlertCompositionSchema.CaseRuleParse, "Source rule", "Правило источника", CellDataType.String, false),
+        (FlertCompositionSchema.CaseLegacyTypeId, "Source case Id", "Id кейса источника", CellDataType.Int, false),
+        (FlertCompositionSchema.CaseLegacyCompositionId, "Source composition Id", "Id состава источника", CellDataType.Int, false),
         (FlertCompositionSchema.CaseNoComposition, "No composition", "Нет состава", CellDataType.Bool, false),
-        (FlertCompositionSchema.CaseFlertAliases, "FLERT alias values", "Значения дублей FLERT", CellDataType.String, false),
+        (FlertCompositionSchema.CaseFlertAliases, "Source alias values", "Значения дублей источника", CellDataType.String, false),
     ];
 
     /// <summary>
@@ -147,7 +154,7 @@ public const string ProvisionOperation = "ProvisionFlert";
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] ComponentFields =
     [
         ("FORMULA", "Formula", "Формула", CellDataType.String, false),
-        (FlertCompositionSchema.ComponentHysysName, "HYSYS / FLERT name", "Имя HYSYS / FLERT", CellDataType.String, false),
+        (FlertCompositionSchema.ComponentHysysName, "HYSYS / source column", "Имя HYSYS / колонки источника", CellDataType.String, false),
         ("MW", "Molar mass, g/mol", "Молярная масса, г/моль", CellDataType.Decimal, false),
         ("N_C", "Carbon atoms", "Атомов C", CellDataType.Int, false),
         ("N_H", "Hydrogen atoms", "Атомов H", CellDataType.Int, false),
@@ -165,7 +172,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         ArgumentNullException.ThrowIfNull(codes);
 
         var userId = currentUser.UserId
-                     ?? throw new InvalidOperationException("Провізія довідників FLERT без автора (svc-integration).");
+                     ?? throw new InvalidOperationException("Провізія довідників складу газу без автора (svc-integration).");
         var created = new List<string>();
         var problems = new List<string>();
         var warnings = new List<string>();
@@ -182,9 +189,9 @@ public const string ProvisionOperation = "ProvisionFlert";
         var stream = await FindAsync(codes.Stream, codes.Role(FlertCompositionSchema.StreamRole), ct).ConfigureAwait(false);
         if (stream is null)
         {
-            stream = await CreateAsync(codes.Stream, "FLERT streams", "Потоки FLERT", isTemporal: false,
+            stream = await CreateAsync(codes.Stream, "Gas streams", "Потоки газа", isTemporal: false,
                 RegistrySourceKind.Local, StreamFields, _ => null, userId, ct).ConfigureAwait(false);
-            await AddKeyAsync(stream, "BY_LEGACY_ID", "By FLERT Id", isPrimary: false,
+            await AddKeyAsync(stream, "BY_LEGACY_ID", "By source Id", isPrimary: false,
                 [FlertCompositionSchema.StreamLegacyId], userId, ct).ConfigureAwait(false);
             await MarkRoleAsync(stream, codes.Role(FlertCompositionSchema.StreamRole), ct).ConfigureAwait(false);
             created.Add(stream.Code);
@@ -199,7 +206,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         if (@case is null)
         {
             var streamId = stream.Id;
-            @case = await CreateAsync(codes.Case, "FLERT stream cases", "Кейсы потоков FLERT", isTemporal: true,
+            @case = await CreateAsync(codes.Case, "Gas stream cases", "Кейсы потоков газа", isTemporal: true,
                 RegistrySourceKind.Local, CaseFields,
                 f => f == FlertCompositionSchema.CaseStream ? (streamId, false) : null, userId, ct).ConfigureAwait(false);
             await AddKeyAsync(@case, "PK", "Stream + case", isPrimary: true,
@@ -218,7 +225,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         {
             var caseId = @case.Id;
             var componentId = component.Id;
-            composition = await CreateAsync(codes.Composition, "FLERT gas composition", "Состав газа FLERT", isTemporal: false,
+            composition = await CreateAsync(codes.Composition, "Gas composition", "Состав газа", isTemporal: false,
                 RegistrySourceKind.Local, CompositionFields,
                 f => f switch
                 {
@@ -243,7 +250,7 @@ public const string ProvisionOperation = "ProvisionFlert";
             await AddSum100Async(@case, composition.Code, ct).ConfigureAwait(false);
         }
 
-        var added = await EnsureComponentsAsync(component, userId, ct).ConfigureAwait(false);
+        var added = await EnsureComponentsAsync(component, codes.Columns.Components, userId, ct).ConfigureAwait(false);
         await EnsureGroupsAsync(component, userId, ct).ConfigureAwait(false);
 
         foreach (var code in created)
@@ -447,8 +454,9 @@ public const string ProvisionOperation = "ProvisionFlert";
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Відсутні в <c>COMPONENT</c> коди компонентів FLERT — з ім'ям колонки в <c>HYSYS_NAME</c>, якщо поле є.</summary>
-    private async Task<IReadOnlyList<string>> EnsureComponentsAsync(RegistryDef component, int userId, CancellationToken ct)
+    /// <summary>Відсутні в довіднику компонентів коди форми джерела — з ім'ям колонки в <c>HYSYS_NAME</c>, якщо поле є.</summary>
+    private async Task<IReadOnlyList<string>> EnsureComponentsAsync(
+        RegistryDef component, IReadOnlyList<string> components, int userId, CancellationToken ct)
     {
         var have = await db.RegistryEntries
             .Where(e => e.RegistryDefId == component.Id)
@@ -456,7 +464,7 @@ public const string ProvisionOperation = "ProvisionFlert";
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var existing = have.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = FlertCompositionSchema.Components.Where(c => !existing.Contains(c)).ToList();
+        var missing = components.Where(c => !existing.Contains(c)).ToList();
         if (missing.Count == 0)
         {
             return [];

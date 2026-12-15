@@ -203,10 +203,34 @@ describe('calculationIssuesPanelModel: місяць без складу (SourceM
 
   it('після «не затверджено» і «змінено», перед невідомим видом', () => {
     const causes = buildIssueCauses(
-      rows([source({ kind: 'SomethingNew' }), empty({}), source({ kind: 'SourceChangedAfterApproval' }), source({})]),
+      rows([
+        source({ kind: 'SomethingNew' }),
+        empty({ kind: 'SourceStreamAmbiguous' }),
+        empty({}),
+        source({ kind: 'SourceChangedAfterApproval' }),
+        source({}),
+      ]),
       [t3],
     );
 
-    expect(causes.map((cause) => cause.kind)).toEqual(['sourceNotApproved', 'sourceChanged', 'sourceEmptyMonth', 'sourceOther']);
+    expect(causes.map((cause) => cause.kind)).toEqual([
+      'sourceNotApproved',
+      'sourceChanged',
+      'sourceEmptyMonth',
+      'sourceAmbiguous',
+      'sourceOther',
+    ]);
+  });
+
+  /** ✎ fx-source-stream-ambiguous-text. Мутація: прибрати гілку `SourceStreamAmbiguous` у `sourceKindOf` — червоне. */
+  it('неоднозначна умова таблиці — свій вид (не загальний), окремо від «без складу», рядки й перехід до рядка', () => {
+    const causes = buildIssueCauses(rows([empty({ kind: 'SourceStreamAmbiguous', streams: ['FG_HMB', 'FG_Internal'] }), empty({})]), [t3]);
+    const ambiguous = causes.find((cause) => cause.kind === 'sourceAmbiguous');
+
+    expect(causes).toHaveLength(2);
+    expect(ambiguous).toBeDefined();
+    expect(ambiguous!.cells).toEqual([{ tableInstanceId: 57, rowKey: 'SB-3', rowNumber: null, columnCode: null }]);
+    expect(ambiguous!.target).toEqual({ tableInstanceId: 57, rowKey: 'SB-3', columnCode: null });
+    expect(ambiguous!.subjects).toEqual([formatPeriodKey(202611)]);
   });
 });

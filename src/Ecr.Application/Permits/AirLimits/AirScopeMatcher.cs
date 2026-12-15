@@ -14,7 +14,7 @@ public sealed record AirScopeMatch(string? NaeRegion, string? NaeArea)
 }
 
 /// <summary>
-/// ✎ AIR-ON-AIR: the ONE place that maps a Region/Area registry entry (<c>LAND_REGION</c>, <c>LAND_AREA</c>) to the NAE tree scope.
+/// ✎ AIR-ON-AIR: the ONE place that maps a Region/Area registry entry (roles <c>air.region</c>, <c>air.area</c>) to the NAE tree scope.
 /// </summary>
 /// <remarks>
 /// Region entry → NAE tree region by normalised English name (<c>Atyrau</c> → <c>ATYRAU</c>). Area entry → NAE tree area ONLY where

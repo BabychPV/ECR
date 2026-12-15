@@ -36,7 +36,7 @@ public sealed class PermitRowNaeSourceHttpTests(SqlServerFixture sql)
         var tree = await SeedTreeAsync();
         using var app = new EcrApiFactory(sql)
         {
-            ExtraServices = s => s.AddSingleton(new NaeTreeSettings(tree.Code, NaeTreeSettings.Default.RegionSourceRegistryCode)),
+            ExtraServices = s => s.AddSingleton(new NaeTreeSettings(tree.Code, AirTestSettings.Nae.RegionSourceRegistryCode)),
         };
         using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
         var type = $"PNS{_tag}";
@@ -76,7 +76,7 @@ public sealed class PermitRowNaeSourceHttpTests(SqlServerFixture sql)
         var tree = await SeedTreeAsync();
         using var app = new EcrApiFactory(sql)
         {
-            ExtraServices = s => s.AddSingleton(new NaeTreeSettings(tree.Code, NaeTreeSettings.Default.RegionSourceRegistryCode)),
+            ExtraServices = s => s.AddSingleton(new NaeTreeSettings(tree.Code, AirTestSettings.Nae.RegionSourceRegistryCode)),
         };
         using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
         var type = $"PNU{_tag}";

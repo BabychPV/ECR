@@ -2067,7 +2067,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'periods.kind',                    N'en', N'Reporting period', 1),
     (N'periods.kindHint',                N'en', N'Defines the whole calendar; it cannot be changed once periods exist.', 1),
     (N'periods.clone',                   N'en', N'Clone project', 1),
-    (N'periods.cloneHint',               N'en', N'Registries, settings and the sheet composition are copied. Data is not.', 1),
+    (N'periods.cloneHint',               N'en', N'Templates with their versions and rules, the period policy, time zone and project window are copied. The approval route, access and data are not.', 1),
     (N'periods.cloned',                  N'en', N'The clone is ready and selected.', 1),
     (N'periods.archive',                 N'en', N'Archive', 1),
     (N'periods.archiveConfirm',          N'en', N'The project becomes read-only. It is not deleted: submitted forms still refer to it.', 1),

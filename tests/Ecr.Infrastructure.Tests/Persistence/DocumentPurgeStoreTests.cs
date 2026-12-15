@@ -47,6 +47,7 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
                 TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
             db.TableDefs.Add(table);
             await db.SaveChangesAsync();
+            await DependencyGraphTestKit.MakeSourceTableAsync(db, table.Id);
             var instanceId = await new BulkCellLoader(sql.ConnectionString, 1000)
                 .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
             db.TableInstances.Add(new TableInstance(source.PeriodKey, instanceId, source.DocumentId, table.Id, At));
@@ -142,6 +143,7 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
                 source.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
             db.TableDefs.Add(table);
             await db.SaveChangesAsync();
+            await DependencyGraphTestKit.MakeSourceTableAsync(db, table.Id);
             await InstanceAsync(source.DocumentId, table.Id);
 
             var own = new Document(source.ProjectId, $"OWN{tag}", 1, At);
