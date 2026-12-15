@@ -38,11 +38,6 @@ src/Ecr.Web/src/features/documents/findHse400Document.ts|HSE400|1
 src/Ecr.Web/src/features/permits/air/airApi.ts|NAE_TREE|1
 src/Ecr.Web/src/features/permits/air/import/addColumn.ts|AIR_SOURCES|1
 src/Ecr.Web/src/features/permits/air/import/addColumn.ts|AIR_SOURCE_SUBSTANCES|1
-src/Ecr.Web/src/features/permits/nae/AddRegionModal.tsx|LAND_REGION|1
-src/Ecr.Web/src/features/permits/nae/AreaSelect.tsx|AIR_AREA|1
 src/Ecr.Web/src/features/permits/nae/nodeAttributes.ts|NAE_TREE|1
-src/Ecr.Web/src/features/registries/externalRegistry.ts|GAS_COMPOSITION|1
-src/Ecr.Web/src/features/registries/externalRegistry.ts|STREAM|1
-src/Ecr.Web/src/features/registries/externalRegistry.ts|STREAM_CASE|1
 src/Ecr.Web/src/pages/admin/PermitPage.tsx|AIR_SOURCES|1
 src/Ecr.Web/src/pages/admin/PermitPage.tsx|AIR_SOURCE_SUBSTANCES|1

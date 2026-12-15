@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
+import type { components } from '@/api/schema';
 
 /**
  * ✎ no-hardcode-templates PR9: коди системних довідників приходять із сервера за роллю (`GET /registries/system-codes`):
@@ -20,10 +21,7 @@ export type SystemRegistryRoleName = (typeof SystemRegistryRole)[keyof typeof Sy
 /** Роль → код. */
 export type SystemRegistryCodes = ReadonlyMap<string, string>;
 
-interface SystemRegistryCodeDto {
-  readonly role: string;
-  readonly code: string;
-}
+type SystemRegistryCodeDto = components['schemas']['SystemRegistryCodeDto'];
 
 /** Ключ кешу: у домені `registries`, тож збереження опису довідника (скидання `registries`) перечитує й коди. */
 export const systemRegistryCodesKey = ['registries', 'systemCodes'] as const;
