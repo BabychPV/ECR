@@ -6,14 +6,13 @@ import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { lookupLabel, useLookupOptions } from '@/features/registries/rc812/data';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { AreaSelect } from './AreaSelect';
 import { createNaeRoot, type CreateNaeRootRequest, type NaeRootResult } from './naeManualApi';
 
-/** Довідник регіонів, з якого вибирається корінь (його ж читає `seed-roots`). */
-export const RegionRegistryCode = 'LAND_REGION';
 
 export interface AddRegionModalProps {
   readonly opened: boolean;
@@ -26,9 +25,11 @@ export interface AddRegionModalProps {
  * ⚠ Сервер приймає в regionCode АНГЛІЙСЬКУ НАЗВУ регіону (`Atyrau`; верхній регістр і код вузла `R_ATYRAU` він
  * будує сам), а не код запису довідника: назву читаємо з картки запису, а не з `display` (це мова користувача).
  */
-async function englishName(rowId: number, fallback: string): Promise<string> {
+async function englishName(regionRegistry: string, rowId: number, fallback: string): Promise<string> {
   if (rowId === 0) return fallback;
-  const entry = await apiFetch<components['schemas']['RegistryEntryDetailDto']>(`/api/v1/registries/${RegionRegistryCode}/entries/${String(rowId)}`);
+  const entry = await apiFetch<components['schemas']['RegistryEntryDetailDto']>(
+    `/api/v1/registries/${encodeURIComponent(regionRegistry)}/entries/${String(rowId)}`,
+  );
 
   return entry.displayL10n?.values?.['en'] ?? fallback;
 }
@@ -36,12 +37,15 @@ async function englishName(rowId: number, fallback: string): Promise<string> {
 const orNull = (value: string): string | null => (value.trim() === '' ? null : value.trim());
 
 /**
- * «Додати регіон» (структура НВ без AF): регіон із довідника `LAND_REGION`, за бажанням район і назви найглибшого вузла.
+ * «Додати регіон» (структура НВ без AF): регіон із довідника регіонів (роль `air.region`, код — із сервера), за бажанням район і назви найглибшого вузла.
  * ⚠ Сторінка тягне діалог через `lazy()` (бюджет чанка маршруту, `D-132`).
  */
 export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps): JSX.Element {
   const queryClient = useQueryClient();
-  const regions = useLookupOptions(RegionRegistryCode, '', null);
+  // ✎ no-hardcode-templates PR9: довідник регіонів — за роллю (код дає сервер), а не за кодом у коді.
+  const systemCodes = useSystemRegistryCodes();
+  const regionRegistry = systemRegistryCode(systemCodes.data, SystemRegistryRole.AirRegion);
+  const regions = useLookupOptions(regionRegistry, '', null);
   const [regionCode, setRegionCode] = useState('');
   const [areaCode, setAreaCode] = useState('');
   const [nameEn, setNameEn] = useState('');
@@ -54,7 +58,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
 
   const create = useMutation({
     mutationFn: async (args: { readonly rowId: number; readonly fallback: string; readonly body: Omit<CreateNaeRootRequest, 'regionCode'> }) =>
-      createNaeRoot({ ...args.body, regionCode: await englishName(args.rowId, args.fallback) }),
+      createNaeRoot({ ...args.body, regionCode: await englishName(regionRegistry ?? '', args.rowId, args.fallback) }),
     onSuccess: async (result) => {
       showDone(result.created ? t('permits.nae.manual.added') : t('permits.nae.manual.existed'));
       // Довідник міг з'явитися: визначення, рівні й дерево читаються заново.

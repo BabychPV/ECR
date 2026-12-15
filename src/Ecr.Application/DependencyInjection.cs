@@ -409,6 +409,7 @@ public static class DependencyInjection
         // мапінг і історія опису.
         services.AddScoped<Registries.GetRegistryDefinitionHandler>();
         services.AddScoped<Registries.GetRegistryTargetHandler>();
+        services.AddScoped<Registries.GetSystemRegistryCodesHandler>(); // no-hardcode PR9
         services.AddScoped<Registries.SaveRegistryDefinitionHandler>();
         services.AddScoped<Registries.GetRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.SaveRegistryDefinitionDraftHandler>();

@@ -22,6 +22,7 @@ import { t } from '@/shared/i18n';
 import { RegistryExternalKeysPanel } from './RegistryExternalKeysPanel';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isExternalRegistry, isGasCompositionRegistryCode } from './externalRegistry';
+import { useSystemRegistryCodes } from './systemRegistryCodes';
 
 // ✎ D-132: `isExternalRegistry` — у `./externalRegistry`, щоб сторінка даних довідника не тягнула редактор запису
 // в чанк маршруту заради однієї перевірки. Реекспорт — для наявних імпортів.
@@ -211,7 +212,8 @@ function EntryForm({
 
   // D-211: External — лише перегляд; поля й збереження неактивні, підказка каже, де правити.
   // D-NEW: склад газу (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) пише лише сторінка «Склад газу» — тут теж перегляд.
-  const gasComposition = isGasCompositionRegistryCode(registry.code);
+  const systemCodes = useSystemRegistryCodes();
+  const gasComposition = isGasCompositionRegistryCode(registry.code, systemCodes.data);
   const readOnly = isExternalRegistry(registry) || gasComposition;
 
   const [code, setCode] = useState(initial.code);

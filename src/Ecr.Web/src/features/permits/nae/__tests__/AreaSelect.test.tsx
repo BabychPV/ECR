@@ -10,15 +10,22 @@ vi.mock('@/api/client', async (importOriginal) => ({ ...(await importOriginal<ty
 describe('AreaSelect', () => {
   beforeEach(() => {
     vi.mocked(apiFetch).mockReset();
-    vi.mocked(apiFetch).mockResolvedValue({
-      items: [{ id: 11, code: 'OFFSHORE', display: 'Offshore' }, { id: 12, code: 'ONSHORE', display: 'Onshore' }],
-      nextCursor: null,
-      totalCount: 2,
-    });
+    // ✎ no-hardcode-templates PR9: код довідника районів — від сервера за роллю `air.area`.
+    vi.mocked(apiFetch).mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/api/v1/registries/system-codes'
+          ? [{ role: 'air.area', code: 'AREAS_X' }]
+          : {
+              items: [{ id: 11, code: 'OFFSHORE', display: 'Offshore' }, { id: 12, code: 'ONSHORE', display: 'Onshore' }],
+              nextCursor: null,
+              totalCount: 2,
+            },
+      ),
+    );
   });
   afterEach(cleanup);
 
-  it('читає AIR_AREA, дає порожній варіант і віддає код вибраного запису', async () => {
+  it('читає довідник ролі air.area (код від сервера), дає порожній варіант і віддає код вибраного запису', async () => {
     const onChange = vi.fn();
     renderWithQuery(<AreaSelect label="Area" value="" onChange={onChange} />);
 
@@ -26,7 +33,8 @@ describe('AreaSelect', () => {
     await waitFor(() => expect(select.disabled).toBe(false));
     fireEvent.click(select);
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3));
-    expect(vi.mocked(apiFetch).mock.calls[0]?.[0]).toContain('/registries/AIR_AREA/rows');
+    // Код із відповіді сервера, а не з коду клієнта: інший код ролі — інший довідник.
+    expect(vi.mocked(apiFetch).mock.calls.some(([path]) => String(path).includes('/registries/AREAS_X/rows'))).toBe(true);
     // Перший варіант - порожній («без району»).
     expect(screen.getAllByRole('option')[0]?.textContent).toMatch(/permits\.nae\.manual\.areaNone/);
     fireEvent.click(screen.getByRole('option', { name: /Onshore/ }));

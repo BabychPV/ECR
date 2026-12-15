@@ -63,6 +63,8 @@ function serve(
         userName: 'tester',
       });
     }
+    // ✎ no-hardcode-templates PR9: які коди — склад газу, каже сервер за ролями.
+    if (url.includes('/registries/system-codes')) return json([{ role: 'gas.stream', code: 'STREAM' }, { role: 'gas.case', code: 'STREAM_CASE' }, { role: 'gas.composition', code: 'GAS_COMPOSITION' }]);
     const missing = /\/api\/v1\/registries\/([^/?]+)\//.exec(url);
     if (missing !== null) return notFound(decodeURIComponent(missing[1]!));
     if (url.endsWith('/api/v1/registries')) {

@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.mocked(showDone).mockClear();
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'air.region', code: 'LAND_REGION' }, { role: 'air.area', code: 'AIR_AREA' }]);
     if (path === '/api/v1/nae-tree/roots') return Promise.resolve({ created: true, regionEntryId: 5, areaEntryId: null, registryCode: 'NAE_TREE', registryProvisioned: false });
     if (path === '/api/v1/nae-tree/seed-roots') {
       return seedError === null ? Promise.resolve({ created: seedCreated, registryCode: 'NAE_TREE', registryProvisioned: false, sourceRegistryCode: 'LAND_REGION' }) : Promise.reject(seedError);
