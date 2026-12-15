@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
+import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
 import { saveBatch, type RegistryBatchResult, type RegistryRow } from '@/features/registries/rows/api';
 import { formatDateOnly, formatTime, parseDateOnly, todayDateOnly } from '@/shared/format';
@@ -79,8 +80,10 @@ export function RegistryDataPage(): JSX.Element {
   const registry = list.data?.find((r) => r.code === code);
   // P3 F13 #841: довідники складу газу до імпорту чи першого потоку не існують — спершу перелік, і лише якщо довідник у ньому є,
   // опис. Інакше кожне відкриття давало `404` у консолі браузера на запиті, відповідь якого відома наперед.
-  const gasCode = isGasCompositionRegistryCode(code);
-  const definition = useRegistryDefinition(code, !gasCode || (list.isSuccess && registry !== undefined));
+  // ✎ no-hardcode-templates PR9: які коди — склад газу, каже сервер (ролі довідників); до відповіді опис не питаємо.
+  const systemCodes = useSystemRegistryCodes();
+  const gasCode = isGasCompositionRegistryCode(code, systemCodes.data);
+  const definition = useRegistryDefinition(code, !systemCodes.isPending && (!gasCode || (list.isSuccess && registry !== undefined)));
   const temporal = definition.data?.isTemporal ?? registry?.isTemporal ?? false;
 
   const [asOfParam, setAsOf] = useUrlState('asOf');

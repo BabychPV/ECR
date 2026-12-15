@@ -24686,6 +24686,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/system-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає
+         *     кодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemRegistryCodeDto"][];
+                        "text/json": components["schemas"]["SystemRegistryCodeDto"][];
+                        "text/plain": components["schemas"]["SystemRegistryCodeDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/archive": {
         parameters: {
             query?: never;
@@ -57302,6 +57343,13 @@ export interface components {
              * @description Подій покриття за тиждень, де дані за інтервал не перенесено.
              */
             gaps: number;
+        };
+        /** @description ✎ no-hardcode-templates PR9: код системного довідника за роллю (`GET /registries/system-codes`). */
+        SystemRegistryCodeDto: {
+            /** @description Код довідника з цією роллю; якщо його ще немає — код, з яким провізія його створить. */
+            code: string;
+            /** @description Системна роль (`gas.stream`, `nae.tree`, `air.region`…). */
+            role: string;
         };
         /** @description Кандидат у згадку: лише користувач, який бачить таблицю. */
         TableDiscussionMentionCandidateDto: {

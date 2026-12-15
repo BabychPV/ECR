@@ -40092,6 +40092,24 @@
         ],
         "type": "object"
       },
+      "SystemRegistryCodeDto": {
+        "description": "✎ no-hardcode-templates PR9: код системного довідника за роллю (`GET /registries/system-codes`).",
+        "properties": {
+          "code": {
+            "description": "Код довідника з цією роллю; якщо його ще немає — код, з яким провізія його створить.",
+            "type": "string"
+          },
+          "role": {
+            "description": "Системна роль (`gas.stream`, `nae.tree`, `air.region`…).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "code"
+        ],
+        "type": "object"
+      },
       "TableDiscussionMentionCandidateDto": {
         "description": "Кандидат у згадку: лише користувач, який бачить таблицю.",
         "properties": {
@@ -81361,6 +81379,45 @@
           }
         },
         "summary": "Перемикає master-джерело <b>набору</b> довідників. Право `Integration.Manage`.",
+        "tags": [
+          "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/system-codes": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає\nкодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.",
         "tags": [
           "Registries"
         ]
