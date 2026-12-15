@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { headClipped } from './headFit';
 
 /**
  * ✎ doc-header-redesign AC-0 / AC-4 / AC-5 (картка `doc-header-redesign`, макет v5; людина 09.12: «при перемиканні місяців не має
@@ -612,21 +613,20 @@ for (const role of ['approver', 'owner'] as const) {
     try {
       const page = await context.newPage();
       await page.setViewportSize({ width: 1366, height: 900 });
-      await openDocument(page, arranged);
-      await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+      // Місячний документ: Jan і Feb подано, Mar..Dec - чернетки; дивлячись на пізніший місяць, власник бачить «An earlier period is
+      // still not submitted…» і «Next to submit: …» - саме ці підказки лягали на ряд фактів (live b74).
       let withHints = 0;
-      for (let m = 1; m <= 12; m += 1) {
-        const key = String(arranged.year * 100 + m);
-        await page.getByTestId('document-month-strip').locator(`[data-action-month="${key}"]`).click();
-        await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key, { timeout: 30_000 });
-        await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
-        await page.waitForTimeout(500);
+      for (const month of [3, 4, 6, 9, 12]) {
+        const key = arranged.year * 100 + month;
+        await openMonthly(page, arranged.monthlyDocumentId, key);
+        await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+        await page.waitForTimeout(600);
         const { problems, hints } = await hintBandProblems(page);
         if (hints > 0) withHints += 1;
-        expect.soft(problems, `${role} A++ 1366, місяць ${key}`).toEqual([]);
-        if (m === 12) await shots(page, `a-plus-plus-${role}-1366`);
+        expect.soft(problems, `${role} A++ 1366, місяць ${String(key)}`).toEqual([]);
+        if (month === 12) await shots(page, `a-plus-plus-${role}-1366`);
       }
-      // Не порожня перевірка: хоч в одному місяці підказки подання мали з'явитись (раніший неподаний / наступний місяць).
+      // Не порожня перевірка: власнику хоч в одному місяці мали з'явитись підказки подання.
       if (role === 'owner') expect(withHints, 'жодного місяця з підказками подання — перевірка нічого не міряла').toBeGreaterThan(0);
     } finally {
       await context.close();
@@ -771,6 +771,51 @@ test('docHeadGeometry: grid card — toolbar buttons → "Select a cell…" hint
   }
 });
 
+/**
+ * ✎ fx-live-b64-meds AC-3 (тестер b64): ~40 px порожньо між підказкою «Select a cell…» і заголовками колонок, 18 px від шапки
+ * документа до картки аркуша. Тут на 1366, 1600, 1885: підказка → сітка ≤ 12 px, шапка → картка ≤ 12 px.
+ */
+test('docHeadGeometry: hint → grid ≤ 12 px and document header → sheet card ≤ 12 px at 1366, 1600, 1885 (fx-live-b64-meds AC-3)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const width of [1366, 1600, 1885]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openDocument(page, arranged);
+      await expect(page.locator('[data-formula-bar]').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(600);
+      const gaps = await page.evaluate(() => {
+        const hint = document.querySelector('[data-formula-bar]');
+        const grid = hint?.closest('.ecr-doc-work')?.querySelector('revo-grid') ?? document.querySelector('revo-grid');
+        const head = document.querySelector('[data-testid="document-head"]');
+        const card = document.querySelector('.ecr-doc-split');
+        const gap = (above: Element | null | undefined, below: Element | null | undefined): number =>
+          above == null || below == null ? Number.NaN : below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+
+        // Між підказкою й сіткою може стояти рядок «no rows yet · Add row» (порожня динамічна таблиця) - це зміст, а не порожнеча:
+        // міряємо проміжки «підказка → перший елемент» і «останній елемент → сітка».
+        const row = hint?.parentElement ?? null;
+        const between: Element[] = [];
+        for (let node = row?.nextElementSibling ?? null; node !== null && !node.contains(grid ?? null); node = node.nextElementSibling) between.push(node);
+
+        return {
+          hintToGrid: Math.max(gap(row, between[0] ?? grid), gap(between[between.length - 1] ?? row, grid)),
+          headToCard: gap(head, card),
+        };
+      });
+      console.log(`[docHead] b64 AC-3 ${String(width)}: hint→grid ${gaps.hintToGrid.toFixed(1)} px; header→card ${gaps.headToCard.toFixed(1)} px`);
+      await shots(page, `hint-grid-gap-${String(width)}`);
+      expect.soft(gaps.hintToGrid, `${String(width)} px: від підказки до сітки`).toBeLessThanOrEqual(12);
+      expect.soft(gaps.hintToGrid, `${String(width)} px: сітка під підказкою`).toBeGreaterThanOrEqual(0);
+      expect.soft(gaps.headToCard, `${String(width)} px: від шапки до картки`).toBeLessThanOrEqual(12);
+      expect.soft(gaps.headToCard, `${String(width)} px: картка під шапкою`).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('docHeadGeometry: approver — the approve / return / reopen actions work from the new header (AC-2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
@@ -877,6 +922,60 @@ test('docHeadGeometry: approver on a monthly Submitted sheet and owner on Draft 
     }
   } finally {
     await owner.close();
+  }
+});
+
+/**
+ * ✎ ux-header-clip-1366-inspector (AC-U): рік і місяць, поданий місяць (погоджувач: Return for edits · More · Approve) і чернетка
+ * (власник: Validate · More · Submit), меню розгорнуте, Issues відкрито, 1366 і 1600 — жодна дія, вкладка місяця чи мітка
+ * періоду не під інспектором.
+ */
+test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no header action, month tab or period badge under the inspector, year and month, Submitted and Draft (ux-header-clip-1366-inspector)', async ({ browser }) => {
+  const cases = [
+    // Рік: лютий повернуто тестом AC-2 у чернетку, квітень подав власник (AC-2) — поданий місяць року тут квітень.
+    { who: 'approver', documentId: arranged.documentId, month: 4 },
+    { who: 'approver', documentId: arranged.monthlyDocumentId, month: 2 },
+    { who: 'owner', documentId: arranged.documentId, month: 5 },
+    { who: 'owner', documentId: arranged.monthlyDocumentId, month: 5 },
+  ] as const;
+  for (const role of ['approver', 'owner'] as const) {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      for (const c of cases.filter((x) => x.who === role)) {
+        // ✎ ux-tester-b48-meds AC-6 (координатор 15.12: та сама шапка, одне рішення): і за розміру тексту A++ — нічого не під
+        // інспектором, підказки подання не лягають на ряд фактів.
+        for (const [width, textSize] of [[1366, 'normal'], [1600, 'normal'], [1366, 'xlarge']] as const) {
+          await page.setViewportSize({ width, height: 900 });
+          const key = arranged.year * 100 + c.month;
+          if (c.documentId === arranged.documentId) {
+            // Річний документ відкривається на місяці, що потребує уваги; потрібний місяць — вкладкою смуги (як у тестах вище).
+            await openDocument(page, arranged);
+            await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(key)}"]`).click();
+            await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
+            await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', String(key), { timeout: 30_000 });
+            await page.waitForTimeout(1_500);
+          } else {
+            await openMonthly(page, c.documentId, key);
+          }
+          const expand = page.getByRole('button', { name: /^Expand menu/ });
+          if (await expand.isVisible()) await expand.click();
+          const aside = page.locator('aside.ecr-insp');
+          if ((await aside.count()) === 0) await page.locator('[data-inspector-issues]').evaluate((element) => (element as HTMLElement).click());
+          await expect(aside).toBeVisible({ timeout: 15_000 });
+          if (textSize === 'xlarge') await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+          await page.waitForTimeout(600);
+          const kind = c.documentId === arranged.documentId ? 'year' : 'month';
+          const where = `${role} ${kind} місяць ${String(c.month)} ${String(width)} px ${textSize}`;
+          expect(await headClipped(page), where).toEqual([]);
+          if (textSize === 'xlarge') expect.soft((await hintBandProblems(page)).problems, `${where}: підказки подання`).toEqual([]);
+          await shots(page, `clip-${role}-${kind}-${String(width)}-${textSize}`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
   }
 });
 
