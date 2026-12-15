@@ -1435,7 +1435,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         foreach (var record in upserts)
         {
-            var value = record.Value;
+            // ✎ fx-issues-counters-1215: текст із самих пробілів пишеться як явна порожнеча (`CellValueData.Normalized`).
+            var value = record.Value.Normalized();
 
             row.SetInt32(0, record.Address.PeriodKey.Value);
             row.SetInt64(1, record.Address.TableRowId);
