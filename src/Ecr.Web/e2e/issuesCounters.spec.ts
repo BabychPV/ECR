@@ -229,7 +229,9 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
       const list = aside.locator('[data-inspector-issues-list]');
       let chipClicked = false;
 
-      for (const [width, height] of [[1366, 768], [1600, 900]] as const) {
+      for (const [width, height] of [[1366, 768], [1600, 900], [1920, 1080]] as const) {
+        // 1920 — лише якщо на 1366/1600 рядок заповненості прихований шириною (тоді «!» перевіряється тут).
+        if (width === 1920 && chipClicked) break;
         await page.setViewportSize({ width, height });
 
         // (1) Форма випадку людини: аркуш S1, січень ПОДАНО, на аркуші 0, у документі помилки (S2).
@@ -286,7 +288,9 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
           await page.locator('[data-inspector-issues]').click();
         }
         await expect(aside).toBeVisible({ timeout: 15_000 });
-        await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
+        // Перемикач областей є лише коли «аркуш» і «документ» різняться; тут усі пункти — на цьому аркуші.
+        const sheetScope = aside.getByTestId('issues-scope').getByText(/^This sheet/);
+        if (await sheetScope.isVisible()) await sheetScope.click();
         await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
         await expect(list.locator('[data-issues-sheet-locked]')).toHaveCount(0);
         await shot(page, info, `${String(width)}-other-sheet`);
