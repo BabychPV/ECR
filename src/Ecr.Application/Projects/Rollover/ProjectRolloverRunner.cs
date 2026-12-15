@@ -64,7 +64,10 @@ public sealed class ProjectRolloverRunner(
     IProjectWindowStore settings,
     ProjectSuccessorFactory factory,
     IUnitOfWork uow,
-    IClock clock)
+    IClock clock,
+
+    // ✎ project-window (етап 6): лист-нагадування в транзакції позначки `RemindedAt`; `null` — без листів.
+    ProjectRolloverNotifier? notifier = null)
 {
     /// <summary>Кореляція записів журналу, зроблених завданням.</summary>
     public const string CorrelationId = "project-rollover";
@@ -140,14 +143,14 @@ public sealed class ProjectRolloverRunner(
 
                         break;
                     case ProjectSuccessorOutcome.SuccessorExists:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, "A next-year project already exists (created manually)", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, ProjectRolloverMessage.ManualExists(), ct).ConfigureAwait(false))
                         {
                             manual.Add(item);
                         }
 
                         break;
                     case ProjectSuccessorOutcome.CodeTaken:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, $"Code {result.Code} is already in use: the next-year project seems to exist", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, ProjectRolloverMessage.CodeTaken(result.Code), ct).ConfigureAwait(false))
                         {
                             manual.Add(item);
                         }
@@ -161,7 +164,7 @@ public sealed class ProjectRolloverRunner(
 
                         break;
                     case ProjectSuccessorOutcome.CodeInvalid:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, $"Code {result.Code} does not follow the project code rule", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, ProjectRolloverMessage.CodeInvalid(result.Code), ct).ConfigureAwait(false))
                         {
                             refused.Add(item);
                         }
@@ -186,7 +189,7 @@ public sealed class ProjectRolloverRunner(
                 var draft = pending.Successor is { Status: ProjectStatus.Draft };
                 if (draft && pending is { Status: ProjectRolloverStatus.Created, RemindedAt: null }
                     && IsReminderDue(pending.TargetYear, defaults.ReminderDays, now, pending.TimeZoneId)
-                    && await RemindAsync(pending.PredecessorProjectId, now, ct).ConfigureAwait(false))
+                    && await RemindAsync(pending, now, ct).ConfigureAwait(false))
                 {
                     reminders.Add(new ProjectRolloverRunItem(
                         pending.PredecessorProjectId, pending.PredecessorCode, pending.TargetYear,
@@ -245,8 +248,14 @@ public sealed class ProjectRolloverRunner(
         return recorded;
     }
 
-    private async Task<bool> RemindAsync(int predecessorId, DateTime now, CancellationToken ct)
+    /// <remarks>
+    /// ⛔ Етап 6: лист — лише коли позначка <c>RemindedAt</c> ставиться саме зараз (<c>MarkReminded</c> = <c>true</c>), і в
+    /// тій самій транзакції. Рядок, нагаданий раніше (зокрема до етапу 6, коли нагадування йшло лише в журнал), листа
+    /// вже не дає — повтору немає.
+    /// </remarks>
+    private async Task<bool> RemindAsync(ProjectRolloverPending pending, DateTime now, CancellationToken ct)
     {
+        var predecessorId = pending.PredecessorProjectId;
         var reminded = false;
         await uow.ExecuteInTransactionAsync(async token =>
         {
@@ -256,6 +265,13 @@ public sealed class ProjectRolloverRunner(
                 || !rollover.MarkReminded(now))
             {
                 return;
+            }
+
+            if (notifier is not null && pending.Successor is { } successor)
+            {
+                await notifier
+                    .ReminderAsync(predecessorId, pending.PredecessorCode, successor.Id, successor.Code, pending.TargetYear, token)
+                    .ConfigureAwait(false);
             }
 
             await uow.SaveChangesAsync(token).ConfigureAwait(false);

@@ -5306,6 +5306,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/settings/project-window` | глобальне `Project.Manage` (причина обов'язкова; шаблон, ширший за нове вікно свого проєкту, — 409) | 8 |
 | `GET` | `/api/v1/settings/project-rollover` | глобальне `Project.Manage` (✎ project-window, етап 5b: системні типові переходу року) | 8 |
 | `PUT` | `/api/v1/settings/project-rollover` | глобальне `Project.Manage` (перемикач завдання, N і K — від 1 до 366, інакше 422) | 8 |
+| `GET` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (✎ project-window, етап 6: системні типові отримувачі сповіщень переходу року) | 8 |
+| `PUT` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (перелік замінюється цілком; 422 — рядок не «рівно користувач або роль», без каналу, невідомий, >100) | 8 |
 | `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
@@ -5432,6 +5434,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{id}/rollover` | `Project.Manage` + грант Manage (✎ project-window, етап 5: стан переходу року) | 8 |
 | `POST` | `/api/v1/projects/{id}/rollover` | глобальне `Project.Manage` + грант Manage на попередника (чернетка наступного року) | 8 |
 | `PUT` | `/api/v1/projects/{id}/rollover/settings` | `Project.Manage` + грант Manage (✎ етап 5b: перехід року на проєкті; `null` — як у системі) | 8 |
+| `GET` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (✎ етап 6: перелік отримувачів проєкту і хто отримає сповіщення зараз) | 8 |
+| `PUT` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (порожній перелік — «як у системі») | 8 |
 | `GET` | `/api/v1/projects/{id}/archive-readiness` | `Project.Manage` + грант Manage (✎ project-window, етап 7: готовність року до архіву; нічого не змінює) | 8 |
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
@@ -5621,6 +5625,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/permissions` | `Security.ManageRoles` | 3 |
 | `POST` | `/api/v1/roles` | `Security.ManageRoles` | 3 |
 | `GET` | `/api/v1/users` | `Security.ManageUsers` | 3 |
+| `GET` | `/api/v1/users/search` | `Security.ManageUsers` (✎ project-window, етап 6: пошук для вибору отримувача; `q`, `limit` 1–50; ✎ 15.12 — також `Project.Manage` глобальне або в проєкті з грантом Manage, тоді `email` = `null` і без пошуку за адресою) | 8 |
 | `GET` | `/api/v1/roles/{id}/grants` | `Security.ManageRoles` | 3 |
 | `PUT` | `/api/v1/roles/{id}/grants` | `Security.ManageRoles` | 3 |
 | `POST` | `/api/v1/roles/{id}/permissions/preview` | `Security.ManageRoles` | 3 |
@@ -6840,7 +6845,7 @@ public sealed record RowDto(
 | `05-rpt-views.sql` | генеровані вʼюхи `rpt.v_*` |
 | `06-rcsi.sql` | `ALTER DATABASE … SET READ_COMMITTED_SNAPSHOT ON` |
 | `07-partition-tables.sql` | **прив'язка партиційованих таблиць до схем** + `DATA_COMPRESSION = PAGE` на `PK_CellValue` |
-| `08-system-tables.sql` | таблиці `sys_ecr.*`: `Language`, `SystemSetting`, `UiString`, `UiStringRevision` |
+| `08-system-tables.sql` | таблиці `sys_ecr.*`: `Language`, `SystemSetting`, `UiString`, `UiStringRevision`, ✎ `ProjectRolloverRecipient` (етап 6 вікна проєкту) |
 | `09-seed.sql` | seed чистої БД — **єдиний скрипт, який виконує застосунок**, а не SQL Agent |
 | `10-triggers.sql` | тригери незмінності `TR_ColumnDef_Immutable`, `TR_RowDef_Immutable`, `TR_FormulaDef_Immutable` |
 | `11-audit-tables.sql` | таблиці `aud.*`: `CellChange`, `StructureChange`, `SecurityEvent`, `PublicationEvent`, `SimulationSession` |
@@ -8086,3 +8091,40 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     рішення власника 15.12, П2). Пишеться лише ключ, значення якого змінюється; зміна — `aud.SecurityEvent`
     `ProjectArchiveSettingsUpdated` (нові й попередні значення). Дія завдань не ставить і `arc.*` не чіпає;
     перемикач перенесення читає диригент (P7a).
+
+## ✎ 2026-12-14 Сповіщення переходу року (project-window, етап 6, перша порція; DESIGN-PROJECT-WINDOW-2026-12-12 §9)
+
+- Таблиця `sys_ecr.ProjectRolloverRecipient` (поза моделлю EF, `08-system-tables.sql`, без міграції): `Id`, `ProjectId NULL`
+  (`NULL` — системні типові; FK на `doc.Project` з каскадом), `UserId NULL` / `RoleId NULL` (рівно одне, `CK_…_Target`;
+  FK немає — рядок зниклого користувача/ролі пропускається), `Email bit`, `MyTasks bit`; унікальність
+  `(ProjectId, UserId, RoleId)`. Права служби — `db_datareader`/`db_datawriter` (нового `GRANT` немає).
+- Порт `IProjectRolloverRecipientStore` (перелік, заміна, копія на наступника, власник, картки, носії ролей у проєкті, ролі
+  з правом, шаблони з новішою версією, посилання на проєкт, пошук користувачів).
+- Розв'язувач `ProjectRolloverRecipientResolver`: перелік проєкту → (порожній) системні типові → користувачі + прямі
+  носії ролей (активні, призначення діє в проєкті), канали одного користувача — «або»; нікого → власник
+  (`doc.Project.OwnerUserId`, активний); немає → носії ролей із `Project.Manage`, чиє призначення діє в проєкті.
+- `GET /projects/{id}/rollover/recipients` → `ProjectRolloverRecipientsView` `{ projectId, recipients: [{ userId, roleId,
+  name, email, myTasks, isActive, hasEmail }], effectiveSource: Project|System|Owner|ManageRole, effective: [{ userId,
+  displayName, email, myTasks, hasEmail }], mailConfigured }`. `PUT` — тіло `{ recipients: [{ userId?, roleId?, email,
+  myTasks }] }` → те саме; повтори зводяться; журнал `aud.StructureChange` (`Project` / `ChangeRolloverRecipients`).
+  Відмови 422: `err.ECR-REQ-0422.rolloverRecipientInvalid`, `…rolloverRecipientNoChannel`, `…rolloverRecipientUnknown`
+  (`recipient`), `…rolloverRecipientsTooMany` (`max` = 100).
+- `GET/PUT /settings/project-rollover/recipients` — те саме для системних типових (`projectId: null`, `effectiveSource: null`,
+  `effective: []`); журнал `aud.SecurityEvent` `ProjectRolloverRecipientsUpdated`.
+- `GET /users/search?q=&limit=` → `UserLookupView[]` `{ id, userName, displayName, email, isActive }` (логін, ім'я або адреса
+  містить `q`; активні першими; `limit` 0 → 20, поза 1–50 — 422 `err.ECR-REQ-0422.userSearchLimit`).
+  ✎ 15.12: викликач без `Security.ManageUsers`, але з `Project.Manage` (глобальне або в проєкті з грантом Manage хоча
+  б на один проєкт), отримує `email: null`, і `q` не шукається в адресі; без жодного з прав — 403.
+- Листи (`ProjectRolloverNotifier`, черга `itg.NotificationOutbox` з явними адресами, мова адресата, шаблони каталогу):
+  `project.rollover.created` (`notifications.projectRolloverCreated.*`; лише чернетка, створена ЗАВДАННЯМ; примітка
+  `…newerTemplates` — є новіша опублікована версія шаблону), `project.rollover.reminder`
+  (`notifications.projectRolloverReminder.*`), `project.rollover.unowned` (`notifications.projectRolloverUnowned.*`).
+  Рядок черги пишеться в ТІЙ САМІЙ транзакції, що й подія: фабрика переходу року / позначка `RemindedAt` (рядок,
+  нагаданий раніше, листа не дає) / рядок журналу `itg.MaintenanceRun` завдання. Перелік власних отримувачів
+  попередника копіюється на наступника.
+- `OutboxFlushJob.EventCodes`: + `sheet.approved` і три коди переходу року; завдання переходу року ставить
+  «відправити зараз» (злиттям), якщо щось поставлено.
+- `GET/PUT /notifications/smtp` → `SmtpSettingsView` + `queuedMails` (рядків черги `Pending`); пошта не налаштована —
+  листи лишаються в черзі.
+- Клієнт: `features/projects/rollover/rolloverRecipientsApi.ts`, редактор `RolloverRecipientsEditor.tsx` (ще не вбудований
+  у налаштування проєкту), попередження про чергу в `SmtpSettingsPanel`.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
-import { Badge, Button, Group, NumberInput, Paper, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, NumberInput, Paper, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
@@ -235,6 +235,10 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
         }}
       >
         <Stack gap="sm">
+          {/* ✎ 15.12: після видалення запуск року відмовляє (ECR-CALC-4091), доки не додано новий запис. */}
+          <Alert color="statusWarning" variant="light" data-testid="extcalc-src-year-remove-refused">
+            {t('extcalc.srcYears.removeRefused', { year: shownRemoving === null ? '' : String(shownRemoving.year) })}
+          </Alert>
           <Textarea
             required
             label={t('extcalc.srcYears.reason')}

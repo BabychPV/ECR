@@ -17,6 +17,7 @@ import {
   createNextYearProject,
   fetchProjectRollover,
   projectRolloverKey,
+  rolloverMessageText,
   type ProjectRolloverCopySummary,
   type ProjectRolloverNeighbour,
   type ProjectRolloverView,
@@ -206,6 +207,7 @@ function NextYearBody({
   const [result, setResult] = useState<{ code: string; copied: ProjectRolloverCopySummary } | null>(null);
 
   const successor = view.successor;
+  const messageText = rolloverMessageText(view);
   const warnings = view.activationWarnings;
 
   const created = async (next: ProjectRolloverView): Promise<void> => {
@@ -259,9 +261,9 @@ function NextYearBody({
           ...(view.activatedAt === null
             ? []
             : [{ label: t('projects.rollover.activatedAt'), value: <Timestamp value={view.activatedAt} /> }]),
-          ...(view.message === null || view.message === ''
+          ...(messageText === null || messageText === ''
             ? []
-            : [{ label: t('projects.rollover.details'), value: view.message }]),
+            : [{ label: t('projects.rollover.details'), value: messageText }]),
         ]}
       />
 

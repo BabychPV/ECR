@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import {
+  Alert,
   Badge,
   Button,
   Checkbox,
@@ -171,6 +172,12 @@ export function SmtpSettingsPanel(): JSX.Element {
           {sourceLabel(settings.data.source)}
         </Badge>
       </Group>
+      {/* ✎ project-window етап 6: пошту не налаштовано — листи не губляться, а чекають у черзі; кажемо скільки. */}
+      {!settings.data.configured && (settings.data.queuedMails ?? 0) > 0 ? (
+        <Alert color="statusWarning" variant="light" data-smtp-queued={settings.data.queuedMails ?? 0}>
+          {t('smtp.queuedWaiting', { count: settings.data.queuedMails ?? 0 })}
+        </Alert>
+      ) : null}
 
       <Group grow align="flex-start">
         <TextInput label={t('smtp.host')} readOnly={locked} value={form.host} onChange={(e) => set({ host: e.currentTarget.value })} />
