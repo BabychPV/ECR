@@ -89,6 +89,9 @@ function causeTitle(cause: IssueCause): string {
         : t('document.calcIssues.source.changed.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceEmptyMonth':
       return t('document.calcIssues.source.emptyMonth.title', { months: namesOf(cause.subjects, 4) });
+    case 'sourceAmbiguous':
+      // ✎ fx-source-stream-ambiguous-text: причина — умова вибору таблиці у формулі, не документ-джерело.
+      return t('document.calcIssues.source.ambiguous.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceOther':
       return t('document.calcIssues.source.other.title', { months: namesOf(cause.subjects, 4) });
     case 'hse400':

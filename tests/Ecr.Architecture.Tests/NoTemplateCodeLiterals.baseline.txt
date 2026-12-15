@@ -23,7 +23,6 @@ src/Ecr.Expressions/Binding/TypeChecker.cs|HSE400|2
 src/Ecr.Expressions/Binding/TypeChecker.cs|STREAM_CASE|1
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|FLARE_UNIT|2
 src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
-src/Ecr.Infrastructure/Jobs/FlaringRegistrySeed.cs|FLERT|2
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
 src/Ecr.Web/src/features/documents/calculationIssuesPanelModel.ts|HSE400|1
 src/Ecr.Web/src/features/documents/findHse400Document.ts|HSE400|1
