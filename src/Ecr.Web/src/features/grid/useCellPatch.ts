@@ -249,10 +249,10 @@ async function settleJob(
   if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
   // ✎ fx-ux-b48-meds AC-1: автоперерахунок методологій, який поставила ця задача правки, слідкувач веде тим самим `…/settle` (довгий запит, а
   // не `calc-status` щосекунди: ≈ 3-4 фонові запити на правку). Реєструється ДО запису стану в кеш — інтервал чипа вже бачить задачу веденою.
-  const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId && !followedAutoRuns.has(run.jobId));
-  runs.forEach((run) => followedAutoRuns.add(run.jobId));
+  const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId);
+  for (const run of runs) followedAutoRuns.add(run.jobId);
   setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
-  runs.forEach((run) => followRecalculation(queryClient, run.jobId, documentId, periodKey, { settle: true }));
+  for (const run of runs) followRecalculation(queryClient, run.jobId, documentId, periodKey, { settle: true });
   return { job: settled.job, fresh: freshOfSettle(settled, asked, periodKey) };
 }
 
@@ -331,7 +331,6 @@ export function followRecalculation(
         // ⚠ Лише коли прихована: інакше перший запит іде синхронно зі стартом слідкувача, як і раніше.
         if (isHidden()) await untilVisible();
         if (follower.jobId !== polledJob) {
-          followedAutoRuns.delete(polledJob);
           polledJob = follower.jobId;
           attempt = 0;
           queuedStreak = 0;

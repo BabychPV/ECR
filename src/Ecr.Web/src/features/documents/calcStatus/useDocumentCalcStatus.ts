@@ -70,7 +70,7 @@ export function calcStatusPollMs(
 ): number | false {
   // ✎ fx-ux-b48-meds AC-1: усі задачі, що йдуть, веде довгий запит `…/jobs/{id}/settle` (сервер чекає кінця й віддає стан) —
   // опитування `calc-status` щосекунди для них дублювало б його (≈ 3-4 зайві запити на правку). Кінець задачі кладе стан у кеш.
-  if (!localActive && data !== undefined && data.activeJobs.length > 0 && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
+  if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
   if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusActivePollMs;
   const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
