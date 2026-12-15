@@ -944,7 +944,9 @@ test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no hea
     try {
       const page = await context.newPage();
       for (const c of cases.filter((x) => x.who === role)) {
-        for (const width of [1366, 1600]) {
+        // ✎ ux-tester-b48-meds AC-6 (координатор 15.12: та сама шапка, одне рішення): і за розміру тексту A++ — нічого не під
+        // інспектором, підказки подання не лягають на ряд фактів.
+        for (const [width, textSize] of [[1366, 'normal'], [1600, 'normal'], [1366, 'xlarge']] as const) {
           await page.setViewportSize({ width, height: 900 });
           await openMonthly(page, c.documentId, arranged.year * 100 + c.month);
           const expand = page.getByRole('button', { name: /^Expand menu/ });
@@ -952,10 +954,13 @@ test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no hea
           const aside = page.locator('aside.ecr-insp');
           if ((await aside.count()) === 0) await page.locator('[data-inspector-issues]').evaluate((element) => (element as HTMLElement).click());
           await expect(aside).toBeVisible({ timeout: 15_000 });
+          if (textSize === 'xlarge') await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
           await page.waitForTimeout(600);
           const kind = c.documentId === arranged.documentId ? 'year' : 'month';
-          expect.soft(await headClipped(page), `${role} ${kind} місяць ${String(c.month)} ${String(width)} px`).toEqual([]);
-          await shots(page, `clip-${role}-${kind}-${String(width)}`);
+          const where = `${role} ${kind} місяць ${String(c.month)} ${String(width)} px ${textSize}`;
+          expect.soft(await headClipped(page), where).toEqual([]);
+          if (textSize === 'xlarge') expect.soft((await hintBandProblems(page)).problems, `${where}: підказки подання`).toEqual([]);
+          await shots(page, `clip-${role}-${kind}-${String(width)}-${textSize}`);
         }
       }
     } finally {
