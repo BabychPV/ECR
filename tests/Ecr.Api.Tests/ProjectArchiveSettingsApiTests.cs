@@ -66,9 +66,9 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         Assert.Contains(fingerprint.Buckets, b => b.Table == "doc.Project" && b.Count > 0);
         try
         {
-            // Рядків немає: автопозначка ВИМКНЕНА, перенесення УВІМКНЕНЕ (рішення власника 15.12, П2).
+            // Рядків немає: обидва УВІМКНЕНІ (рішення власника 15.12: П2 і автопозначка).
             var defaults = await JsonAsync(baseApp, await client.GetAsync(SettingsUrl));
-            Assert.False(defaults.GetProperty("autoMark").GetBoolean());
+            Assert.True(defaults.GetProperty("autoMark").GetBoolean());
             Assert.True(defaults.GetProperty("transferEnabled").GetBoolean());
 
             // Без глобального Project.Manage — 403 і на читання, і на запис; нічого не записано.
@@ -77,32 +77,32 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
             Assert.Null(await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey));
             Assert.Null(await RawSettingAsync(ProjectArchiveSettings.TransferEnabledKey));
 
-            // Увімкнути автопозначку: пишеться лише її ключ; рядка перенесення не з'являється (лишається «увімкнено»).
-            var marked = await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = true }));
-            Assert.True(marked.GetProperty("autoMark").GetBoolean());
+            // Вимкнути автопозначку: пишеться лише її ключ; рядка перенесення не з'являється (лишається «увімкнено»).
+            var marked = await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = false }));
+            Assert.False(marked.GetProperty("autoMark").GetBoolean());
             Assert.True(marked.GetProperty("transferEnabled").GetBoolean());
-            Assert.Equal("1", await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey));
+            Assert.Equal("0", await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey));
             Assert.Null(await RawSettingAsync(ProjectArchiveSettings.TransferEnabledKey));
 
             // Вимкнути перенесення; автопозначка (null) не змінюється.
             var off = await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = (bool?)null, transferEnabled = false }));
-            Assert.True(off.GetProperty("autoMark").GetBoolean());
+            Assert.False(off.GetProperty("autoMark").GetBoolean());
             Assert.False(off.GetProperty("transferEnabled").GetBoolean());
             Assert.Equal("0", await RawSettingAsync(ProjectArchiveSettings.TransferEnabledKey));
             var read = await JsonAsync(baseApp, await client.GetAsync(SettingsUrl));
-            Assert.Equal((true, false), (read.GetProperty("autoMark").GetBoolean(), read.GetProperty("transferEnabled").GetBoolean()));
+            Assert.Equal((false, false), (read.GetProperty("autoMark").GetBoolean(), read.GetProperty("transferEnabled").GetBoolean()));
 
             // Те саме ще раз — нічого не пишеться і журналу немає.
-            await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = true, transferEnabled = false }));
+            await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = false, transferEnabled = false }));
             Assert.Equal(2L, await ScalarAsync(
                 $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'{ProjectArchiveSettingsHandlers.UpdatedEventType}' AND ChangedByUserId = {manager.UserId}"));
             Assert.Equal(1L, await ScalarAsync(
                 $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'{ProjectArchiveSettingsHandlers.UpdatedEventType}' AND ChangedByUserId = {manager.UserId} AND JSON_VALUE(DetailsJson, '$.transferEnabled') = N'false' AND JSON_VALUE(DetailsJson, '$.previousTransferEnabled') = N'true'"));
 
-            // Назад: усе вимкнути й увімкнути — значення зберігаються, як надіслано.
-            var back = await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = false, transferEnabled = true }));
-            Assert.Equal((false, true), (back.GetProperty("autoMark").GetBoolean(), back.GetProperty("transferEnabled").GetBoolean()));
-            Assert.Equal("0", await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey));
+            // Назад: обидва увімкнути — значення зберігаються, як надіслано.
+            var back = await JsonAsync(baseApp, await client.PutAsJsonAsync(SettingsUrl, new { autoMark = true, transferEnabled = true }));
+            Assert.Equal((true, true), (back.GetProperty("autoMark").GetBoolean(), back.GetProperty("transferEnabled").GetBoolean()));
+            Assert.Equal("1", await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey));
             Assert.Equal("1", await RawSettingAsync(ProjectArchiveSettings.TransferEnabledKey));
 
             // ⛔ Лише налаштування: жодного завдання не поставлено, архів (і проєкти, періоди) — побайтно ті самі.

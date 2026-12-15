@@ -39,7 +39,7 @@ public sealed class ArchiveReadinessMailNotifier(
     IUiStringCatalog catalog,
     INotificationOutbox outbox,
     IArchiveNoticeStore notices,
-    IClock clock) : IArchiveReadinessNotifier
+    IClock clock) : IArchiveReadinessNotifier, IArchiveTransferNotifier
 {
     /// <summary>Код події черги «рік не готовий до архіву».</summary>
     public const string NotReadyEventCode = "project.archive.notReady";
@@ -47,8 +47,27 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <summary>Код події черги «проєкт заархівовано автоматично».</summary>
     public const string ArchivedEventCode = "project.archive.archived";
 
+    /// <summary>✎ P7a: префікс кодів подій нічного перенесення: <c>archive.transfer.{announced,done,deferred,failed}</c>.</summary>
+    public const string TransferEventPrefix = "archive.transfer.";
+
     /// <summary>Усі коди подій архіву (для «відправити зараз»).</summary>
-    public static readonly IReadOnlyList<string> EventCodes = [NotReadyEventCode, ArchivedEventCode];
+    public static readonly IReadOnlyList<string> EventCodes =
+    [
+        NotReadyEventCode, ArchivedEventCode,
+        .. Enum.GetValues<ArchiveTransferMail>().Select(TransferEventCode),
+    ];
+
+    /// <summary>Код події листа перенесення.</summary>
+    /// <param name="kind">Вид.</param>
+    public static string TransferEventCode(ArchiveTransferMail kind) => TransferEventPrefix + Camel(kind);
+
+    /// <summary>Ключ теми листа перенесення: <c>notifications.archiveTransfer.{kind}.subject</c>.</summary>
+    /// <param name="kind">Вид.</param>
+    public static string TransferSubjectKey(ArchiveTransferMail kind) => $"notifications.archiveTransfer.{Camel(kind)}.subject";
+
+    /// <summary>Ключ тексту листа перенесення: <c>notifications.archiveTransfer.{kind}.body</c>.</summary>
+    /// <param name="kind">Вид.</param>
+    public static string TransferBodyKey(ArchiveTransferMail kind) => $"notifications.archiveTransfer.{Camel(kind)}.body";
 
     /// <summary>Ключі шаблону «не готовий».</summary>
     public const string NotReadySubjectKey = "notifications.projectArchiveNotReady.subject";
@@ -184,6 +203,36 @@ public sealed class ArchiveReadinessMailNotifier(
 
         // Повернення з архіву (P8) і нова неготовність — знову з першого листа.
         await notices.ClearAsync(projectId, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Адресати — власник кожного проєкту року (без нього — ролі з керуванням), без повторів: партиція спільна, тож лист
+    /// про рік однаково стосується всіх його проєктів. ⚠ Без власного <c>SaveChanges</c> — коміт робить диригент.
+    /// </remarks>
+    public async Task TransferAsync(
+        ArchiveTransferMail kind, IReadOnlyList<int> projectIds, IReadOnlyDictionary<string, string> args, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(projectIds);
+        ArgumentNullException.ThrowIfNull(args);
+        var users = new SortedSet<int>();
+        foreach (var projectId in projectIds.Distinct())
+        {
+            var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+            users.UnionWith(recipients.Users.Where(u => u.Email).Select(u => u.UserId));
+        }
+
+        _ = await ProjectMailQueue
+            .EnqueueAsync(
+                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,
+                _ => new Dictionary<string, string>(args, StringComparer.Ordinal), ct)
+            .ConfigureAwait(false);
+    }
+
+    private static string Camel(ArchiveTransferMail kind)
+    {
+        var name = kind.ToString();
+        return char.ToLowerInvariant(name[0]) + name[1..];
     }
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);

@@ -83,6 +83,12 @@ public sealed partial class RecurringScheduleService(
     /// <summary>Cron нічних перевірок: 02:15, поза вікном роботи людей.</summary>
     public const string NightlyCron = "0 15 2 * * ?";
 
+    /// <summary>
+    /// ✎ project-window (етап 7, порція 2, P7a): cron нічного перенесення в архів — оголошення о 03:45 (пояс сервера); пауза
+    /// через <c>ArchiveTransferTiming.AnnounceLead</c> (04:00), очікування задач до 04:30 (рішення власника П3).
+    /// </summary>
+    public const string ArchiveTransferCron = "0 45 3 * * ?";
+
     /// <summary>Cron погодинних задач: на 5-й хвилині кожної години.</summary>
     public const string HourlyCron = "0 5 * * * ?";
 
@@ -349,12 +355,25 @@ public sealed partial class RecurringScheduleService(
     }
 
     /// <summary>
+    /// ✎ P7a: розклад нічного диригента перенесення року в архів (<see cref="ArchiveTransferCron"/>). Наздоганяння пропущеної
+    /// ночі (<c>NightlyCatchUp</c>) для нього немає свідомо: оголошення й пауза серед робочого дня — гірше за добу затримки.
+    /// </summary>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="ct">Скасування.</param>
+    public static Task ScheduleArchiveTransferAsync(IBackgroundJobScheduler scheduler, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return scheduler.ScheduleAsync<Infrastructure.Jobs.ArchiveTransferJob>(ArchiveTransferCron, null, ct);
+    }
+
+    /// <summary>
     /// Ставить постійні розклади.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>ArchiveJob</c> сюди НЕ входить свідомо. Архівація року — свідомий
-    /// крок людини, який змінює фізичне розміщення даних; задача, що робить це
-    /// «за розкладом», рано чи пізно заархівує рік, який ще правлять.
+    /// ⛔ <c>ArchiveJob</c> (перенесення одного проєкту) сюди НЕ входить свідомо. ✎ P7a: за розкладом рік переносить лише
+    /// диригент <see cref="ScheduleArchiveTransferAsync"/> — і лише рік, де КОЖЕН проєкт заархівований і готовий (рішення
+    /// власника 15.12, П2: «коли приходить час після зміщення, механізм спрацьовує»; вимикає перемикач
+    /// <c>Projects.Archive.Transfer.Enabled</c> = 0).
     /// </remarks>
     private async Task ScheduleAsync()
     {
@@ -441,10 +460,12 @@ public sealed partial class RecurringScheduleService(
             .ConfigureAwait(false);
 
         // ✎ project-window (етап 7, §10.1): автоматична позначка «заархівовано». Перемикач `Projects.Archive.AutoMark`
-        // (типово вимкнено: прогін лише читає налаштування). Дані не переносить.
+        // (типово увімкнено, рішення власника 15.12; «0» вимикає). Дані не переносить — це робить диригент уночі.
         await scheduler
             .ScheduleAsync<Infrastructure.Jobs.ProjectAutoArchiveJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
+
+        await ScheduleArchiveTransferAsync(scheduler, CancellationToken.None).ConfigureAwait(false);
 
         var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
 

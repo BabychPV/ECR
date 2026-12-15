@@ -133,7 +133,8 @@ public sealed class MaintenancePauseAdapterTests
             .Select(t => t.Name)
             .Order(StringComparer.Ordinal);
 
-        Assert.Equal([nameof(ArchiveJob), nameof(OutboxFlushJob), nameof(PartitionCheckJob)], exempt);
+        // ✎ P7a: + сам диригент перенесення (ArchiveTransferJob).
+        Assert.Equal([nameof(ArchiveJob), nameof(ArchiveTransferJob), nameof(OutboxFlushJob), nameof(PartitionCheckJob)], exempt);
 
         // Те, що §10.3 зупиняє: потоки й події PI, збір, перерахунки (і нічний), стан періодів.
         foreach (var paused in new[]

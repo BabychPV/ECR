@@ -123,41 +123,9 @@ public sealed class ArchiveJob(
                 ct)
             .ConfigureAwait(false);
 
-        // ⚠ Таймаут ставиться на КОНТЕКСТ і повертається назад. Контекст задачі
-        // scoped (QuartzJobAdapter створює scope на прогін), тож чужого запиту
-        // ця стеля не зачепить; але лишити її на решту запитів САМОЇ задачі
-        // означало б сховати за чотирма годинами зависання читання нижче —
-        // читання журналу прогонів мусить далі падати швидко.
-        var previousTimeout = db.Database.GetCommandTimeout();
-        db.Database.SetCommandTimeout(CommandTimeoutSeconds);
-
-        try
-        {
-            // ⚠ Викликається ПРОЦЕДУРА. Копіювання, звірка сум і звільнення
-            // партицій — усе там, під окремим principal (D-66). Спроба зробити
-            // те саме з застосунку впала б на правах, і — гірше — зробила б
-            // половину.
-            await db.Database.ExecuteSqlRawAsync(
-                "EXEC arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize",
-                [
-                    new SqlParameter("@ProjectId", request.ProjectId),
-                    new SqlParameter("@FromPeriodKey", range.From),
-                    new SqlParameter("@ToPeriodKey", range.To),
-                    new SqlParameter("@BatchSize", capabilities.ArchiveBatchSize),
-                ],
-                ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            db.Database.SetCommandTimeout(previousTimeout);
-        }
-
-        var run = await db.ArchiveRuns
-            .AsNoTracking()
-            .Where(r => r.ProjectId == request.ProjectId)
-            .OrderByDescending(r => r.StartedAt)
-            .Select(r => new RunRow(r.Id, r.Status, r.RowsMoved, r.LastDonePeriodKey))
-            .FirstOrDefaultAsync(ct)
+        // ✎ P7a: виклик процедури й читання прогону — ArchiveYearExecutor (той самий для нічного диригента).
+        var run = await new ArchiveYearExecutor(db, capabilities)
+            .ExecuteAsync(request.ProjectId, range.From, range.To, ct)
             .ConfigureAwait(false);
 
         // ⚠ При провалі — алерт і ЗУПИНКА, не повторна спроба. Дані джерела на
@@ -176,14 +144,80 @@ public sealed class ArchiveJob(
                         {
                             ["status"] = run.Status,
                             ["rowsMoved"] = run.RowsMoved.ToString(CultureInfo.InvariantCulture),
-                            ["lastPeriod"] = run.LastDone?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                            ["lastPeriod"] = run.LastDonePeriodKey?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
                         })),
                 ct)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Рядок прогону архівації.</summary>
-    private sealed record RunRow(long Id, string Status, long RowsMoved, int? LastDone);
+}
+
+/// <summary>Підсумок прогону архівації (рядок <c>itg.ArchiveRun</c> проєкту-ініціатора).</summary>
+/// <param name="RunId">Прогін.</param>
+/// <param name="Status">Стан: <c>Completed</c>, <c>Failed</c>, <c>Running</c>.</param>
+/// <param name="RowsMoved">Перенесено рядків.</param>
+/// <param name="LastDonePeriodKey">Останній завершений період.</param>
+public sealed record ArchiveYearRun(long RunId, string Status, long RowsMoved, int? LastDonePeriodKey);
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P7a): виклик <c>arc.usp_ArchiveYear</c> на діапазон і читання прогону — спільне ядро
+/// <see cref="ArchiveJob"/> (ручна задача на проєкт) і нічного диригента (<see cref="ArchiveTransferJob"/>, один виклик на рік:
+/// процедура однаково переносить партицію цілком).
+/// </summary>
+/// <remarks>
+/// ⛔ Перевірок «можна чи ні» тут немає: їх роблять викликачі (стан і грейс — <see cref="ArchiveJob"/>, план —
+/// диригент) і, остаточно, ЗАПОБІЖНИКИ процедури (50012/50013/50016/50017 — відмова до будь-якого запису).
+/// </remarks>
+/// <param name="db">Контекст (scoped задачі).</param>
+/// <param name="capabilities">Розмір пакета копіювання.</param>
+public class ArchiveYearExecutor(EcrDbContext db, ISqlCapabilities capabilities)
+{
+    /// <summary>Переносить діапазон в архів і повертає прогін ініціатора; <c>null</c> — рядка прогону немає.</summary>
+    /// <param name="projectId">Проєкт-ініціатор (журнал процедура пише всім проєктам діапазону).</param>
+    /// <param name="fromPeriodKey">Перший період.</param>
+    /// <param name="toPeriodKey">Останній період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="SqlException">Відмова запобіжника або збій процедури.</exception>
+    public virtual async Task<ArchiveYearRun?> ExecuteAsync(int projectId, int fromPeriodKey, int toPeriodKey, CancellationToken ct)
+    {
+        // ⚠ Таймаут ставиться на КОНТЕКСТ і повертається назад. Контекст задачі
+        // scoped (QuartzJobAdapter створює scope на прогін), тож чужого запиту
+        // ця стеля не зачепить; але лишити її на решту запитів САМОЇ задачі
+        // означало б сховати за чотирма годинами зависання читання нижче —
+        // читання журналу прогонів мусить далі падати швидко.
+        var previousTimeout = db.Database.GetCommandTimeout();
+        db.Database.SetCommandTimeout(ArchiveJob.CommandTimeoutSeconds);
+
+        try
+        {
+            // ⚠ Викликається ПРОЦЕДУРА. Копіювання, звірка сум і звільнення
+            // партицій — усе там, під окремим principal (D-66). Спроба зробити
+            // те саме з застосунку впала б на правах, і — гірше — зробила б
+            // половину.
+            await db.Database.ExecuteSqlRawAsync(
+                "EXEC arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize",
+                [
+                    new SqlParameter("@ProjectId", projectId),
+                    new SqlParameter("@FromPeriodKey", fromPeriodKey),
+                    new SqlParameter("@ToPeriodKey", toPeriodKey),
+                    new SqlParameter("@BatchSize", capabilities.ArchiveBatchSize),
+                ],
+                ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            db.Database.SetCommandTimeout(previousTimeout);
+        }
+
+        return await db.ArchiveRuns
+            .AsNoTracking()
+            .Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.StartedAt)
+            .ThenByDescending(r => r.Id)
+            .Select(r => new ArchiveYearRun(r.Id, r.Status, r.RowsMoved, r.LastDonePeriodKey))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+    }
 }
 
 /// <summary>

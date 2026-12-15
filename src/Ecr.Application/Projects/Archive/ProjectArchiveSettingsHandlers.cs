@@ -22,13 +22,13 @@ public sealed record SaveProjectArchiveSettingsRequest(bool? AutoMark, bool? Tra
 /// типові значення, коли рядка немає.
 /// </summary>
 /// <remarks>
-/// ⚠ Типові РІЗНІ, і це свідомо:
+/// Обидва типово УВІМКНЕНІ — рядка немає або не «0»/«false» (рішення власника 15.12: «коли приходить час після зміщення,
+/// механізм спрацьовує»; перемикачі лишаються, щоб вимкнути):
 /// <list type="bullet">
-/// <item><see cref="AutoMarkKey"/> — рядка немає або не «1» → ВИМКНЕНО (<see cref="ProjectAutoArchiveRunner.ParseEnabled"/>,
-/// етап 7, порція 1);</item>
-/// <item><see cref="TransferEnabledKey"/> — рядка немає або не «0» → УВІМКНЕНО (рішення власника 15.12, П2: «коли приходить час
-/// після зміщення, механізм спрацьовує»; перемикач лишається, щоб вимкнути).</item>
+/// <item><see cref="AutoMarkKey"/> — <see cref="ProjectAutoArchiveRunner.ParseEnabled"/> (у порції 1 типово було вимкнено);</item>
+/// <item><see cref="TransferEnabledKey"/> — <see cref="ParseTransferEnabled"/> (П2).</item>
 /// </list>
+/// Диригент перенесення проєктів не позначає: позначку ставить автопозначка (чи кнопка), рік переноситься вночі після неї.
 /// Цей клас лише зберігає й показує значення: перенесення (диригент) читає <see cref="TransferEnabledKey"/> сам (P7a).
 /// </remarks>
 public static class ProjectArchiveSettings

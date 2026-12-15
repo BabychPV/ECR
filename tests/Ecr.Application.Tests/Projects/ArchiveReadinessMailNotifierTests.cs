@@ -220,10 +220,40 @@ public sealed class ArchiveReadinessMailNotifierTests
     [Trait("Requirement", "project-window")]
     public void Коди_подій_і_ключі_причин()
     {
-        Assert.Equal(["project.archive.notReady", "project.archive.archived"], ArchiveReadinessMailNotifier.EventCodes);
+        Assert.Equal(
+            [
+                "project.archive.notReady", "project.archive.archived",
+                "archive.transfer.announced", "archive.transfer.done", "archive.transfer.deferred", "archive.transfer.failed",
+            ],
+            ArchiveReadinessMailNotifier.EventCodes);
         Assert.Equal(
             "notifications.projectArchiveNotReady.reason.submittedNotApproved",
             ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved));
+    }
+
+    /// <summary>
+    /// ✎ P7a: лист нічного перенесення — один на адресата, навіть коли він власник кількох проєктів року; код події і
+    /// підстановки за видом; відбитків «не готовий» не чіпає.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Лист_перенесення_один_на_власника_кількох_проєктів_року()
+    {
+        _projects.OwnerAsync(71, Arg.Any<CancellationToken>()).Returns((int?)Owner);
+        _catalog.Add("en", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.Done), "Year {year} archived")
+            .Add("en", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.Done), "{projects}: {rowsMoved} rows in {duration}");
+
+        await Notifier().TransferAsync(
+            ArchiveTransferMail.Done, [ProjectId, 71],
+            new Dictionary<string, string> { ["year"] = "2060", ["projects"] = "P70, P71", ["rowsMoved"] = "12", ["duration"] = "00:01:02" },
+            CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal(
+            ("archive.transfer.done", "Year 2060 archived", "P70, P71: 12 rows in 00:01:02", "u5@example.test"),
+            (mail.Code, mail.Subject, mail.Body, mail.To));
+        Assert.Equal("notifications.archiveTransfer.deferred.subject", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.Deferred));
+        Assert.Empty(_notices.Rows);
     }
 
     /// <summary>Сховище відбитків у пам'яті.</summary>

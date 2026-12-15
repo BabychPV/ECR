@@ -18,12 +18,13 @@ public sealed class OutboxFlushJobTests
         // ⛔ Мутація: `FlushAsync(null)` (уся черга) — при недоступній пошті кожне подання витрачало б спробу чужих
         // подій (J1-01), і зведення збоїв ставали б `Failed` за хвилини. Тут — рівно два коди листів аркуша.
         // ✎ project-window етап 6: + «затверджено» (лист ставив задачу, а задача його не слала) і три листи переходу року.
-        // ✎ етап 7, порція 2 (P2): + два листи архіву.
+        // ✎ етап 7, порція 2 (P2): + два листи архіву; (P7a) + чотири листи нічного перенесення.
         Assert.Equal(
             [
                 SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode,
                 SheetWorkflowNotifier.ApprovedEventCode, "project.rollover.created", "project.rollover.reminder",
                 "project.rollover.unowned", "project.archive.notReady", "project.archive.archived",
+                "archive.transfer.announced", "archive.transfer.done", "archive.transfer.deferred", "archive.transfer.failed",
             ],
             OutboxFlushJob.EventCodes);
         Assert.True(typeof(IOutboxFlushJob).IsAssignableFrom(typeof(OutboxFlushJob)));

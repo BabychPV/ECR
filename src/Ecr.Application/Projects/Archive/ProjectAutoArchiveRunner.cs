@@ -60,7 +60,7 @@ public sealed class ProjectAutoArchiveRunner(
     IProjectWindowResolver? windowResolver = null,
     IArchiveReadinessNotifier? notifier = null)
 {
-    /// <summary>Ключ перемикача в <c>sys_ecr.SystemSetting</c>; типово — вимкнено.</summary>
+    /// <summary>Ключ перемикача в <c>sys_ecr.SystemSetting</c>; типово — увімкнено (рішення власника 15.12).</summary>
     public const string EnabledKey = "Projects.Archive.AutoMark";
 
     /// <summary>Кореляція записів журналу завдання.</summary>
@@ -69,9 +69,12 @@ public sealed class ProjectAutoArchiveRunner(
     /// <summary>Умовний Id системи в журналі — та сама умовність, що в задачах (<c>PeriodStateJob.SystemUserId</c>).</summary>
     public const int SystemUserId = 0;
 
-    /// <summary>Сире значення перемикача → чинне: лише <c>1</c>/<c>true</c> вмикає; рядка немає чи інше — вимкнено.</summary>
+    /// <summary>
+    /// Сире значення перемикача → чинне: лише <c>0</c>/<c>false</c> вимикає; рядка немає чи інше — увімкнено (рішення
+    /// власника 15.12, етап 7, порція 2: як і перенесення — коли вікно закрилось і рік готовий, механізм спрацьовує сам).
+    /// </summary>
     /// <param name="raw">Значення; <c>null</c> — рядка немає.</param>
-    public static bool ParseEnabled(string? raw) => raw?.Trim() is "1" or "true" or "True" or "TRUE";
+    public static bool ParseEnabled(string? raw) => ProjectWindowSettings.ParseFlag(raw);
 
     /// <summary>Прогін.</summary>
     /// <param name="ct">Токен скасування.</param>
