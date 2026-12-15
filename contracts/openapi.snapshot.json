@@ -44878,6 +44878,131 @@
           "Private"
         ]
       },
+      "UnarchivePendingView": {
+        "description": "✎ P8b: поставлене нічне повернення року проєкту з архіву.",
+        "properties": {
+          "requestId": {
+            "description": "Запит черги.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestedAtUtc": {
+            "description": "Коли попросили (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "windowOffsetDays": {
+            "description": "Нове власне зміщення вікна; `null` — «як у системі».",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "year": {
+            "description": "Рік, який повернеться (партиція спільна — для всіх проєктів року).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "year",
+          "windowOffsetDays",
+          "requestedAtUtc"
+        ],
+        "type": "object"
+      },
+      "UnarchiveProjectRequest": {
+        "description": "Запит повернення проєкту з архіву.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова, ≤ int ProjectUnarchiving.MaxReasonLength.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "windowOffsetDays": {
+            "description": "Нове власне зміщення вікна; `null` — «як у системі».",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "windowOffsetDays"
+        ],
+        "type": "object"
+      },
+      "UnarchiveProjectResult": {
+        "description": "Чим закінчився запит повернення.",
+        "properties": {
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "restoreRequestId": {
+            "description": "Запит нічного повернення року; `null` — рік не переносився, проєкт уже в роботі.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "description": "string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState.",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/ProjectWindowView",
+            "description": "Нове вікно (після нічного повернення — те саме)."
+          },
+          "year": {
+            "description": "Рік проєкту.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "state",
+          "year",
+          "restoreRequestId",
+          "window"
+        ],
+        "type": "object"
+      },
+      "UnarchiveStateView": {
+        "description": "✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.",
+        "properties": {
+          "pending": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnarchivePendingView",
+                "description": "Чекаючий запит; `null` — нічого не поставлено."
+              }
+            ]
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "pending"
+        ],
+        "type": "object"
+      },
       "UncoveredColumn": {
         "description": "Колонка документа, за якою не стоїть нічого.",
         "properties": {
@@ -81868,6 +81993,232 @@
         ]
       }
     },
+    "/api/v1/projects/{projectId}/unarchive": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveStateView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveStateView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveStateView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Чи поставлено нічне повернення року проєкту з архіву (`pending` — `null`: ні).",
+        "tags": [
+          "ProjectUnarchive"
+        ]
+      },
+      "post": {
+        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnarchiveProjectRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnarchiveProjectRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnarchiveProjectRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Повертає проєкт у роботу: рік не переносився — одразу (`state = Active`); перенесено — нічне повернення року\n(`state = PendingRestore`, `restoreRequestId`). Нове вікно — щонайменше до сьогодні + 7 днів (П9).",
+        "tags": [
+          "ProjectUnarchive"
+        ]
+      }
+    },
     "/api/v1/public/bootstrap": {
       "get": {
         "description": "⚠ Дія не приймає ЖОДНОГО параметра — ні шляху, ні рядка запиту, ні тіла.\nЦе і є доказ того, що відповідь не може залежати від імені користувача:\nїй нізвідки його взяти.",
@@ -101913,6 +102264,9 @@
     },
     {
       "name": "ProjectStreamEnforcement"
+    },
+    {
+      "name": "ProjectUnarchive"
     },
     {
       "name": "ProjectWindow"

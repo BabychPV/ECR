@@ -24,6 +24,18 @@ public sealed record UnarchiveProjectRequest(string? Reason, int? WindowOffsetDa
 /// <param name="Window">Нове вікно (після нічного повернення — те саме).</param>
 public sealed record UnarchiveProjectResult(int ProjectId, string State, int Year, long? RestoreRequestId, ProjectWindowView Window);
 
+/// <summary>✎ P8b: поставлене нічне повернення року проєкту з архіву.</summary>
+/// <param name="RequestId">Запит черги.</param>
+/// <param name="Year">Рік, який повернеться (партиція спільна — для всіх проєктів року).</param>
+/// <param name="WindowOffsetDays">Нове власне зміщення вікна; <c>null</c> — «як у системі».</param>
+/// <param name="RequestedAtUtc">Коли попросили (UTC).</param>
+public sealed record UnarchivePendingView(long RequestId, int Year, int? WindowOffsetDays, DateTime RequestedAtUtc);
+
+/// <summary>✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="Pending">Чекаючий запит; <c>null</c> — нічого не поставлено.</param>
+public sealed record UnarchiveStateView(int ProjectId, UnarchivePendingView? Pending);
+
 /// <summary>
 /// ✎ project-window (етап 7, порція 2, P8a, §10.5): ядро повернення проєкту з архіву — спільне для обробника (рік не
 /// переносився: одразу) і нічного диригента (рік повернуто <c>arc.usp_RestoreYear</c>: завершення запиту черги).
@@ -244,6 +256,27 @@ public sealed class UnarchiveProjectHandler(
 
     /// <summary>Стан: чекає нічного повернення року з архіву.</summary>
     public const string PendingRestoreState = "PendingRestore";
+
+    /// <summary>
+    /// ✎ P8b: чи поставлено нічне повернення року проєкту — для позначки «Повернення заплановано на ніч». Права — як у
+    /// решти дій вкладки (<c>Project.Manage</c> у проєкті й грант <c>Manage</c>): стан бачить керівник проєкту, навіть
+    /// без <c>Project.Unarchive</c>. Нічого не змінює.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="AccessDeniedException">Немає права чи гранта (403).</exception>
+    /// <exception cref="NotFoundException">Проєкту немає або він невидимий.</exception>
+    public async Task<UnarchiveStateView> GetStateAsync(int projectId, CancellationToken ct)
+    {
+        _ = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
+            .ConfigureAwait(false);
+        _ = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false) ?? throw ProjectVisibility.NotFound(projectId);
+        var pending = await queue.FindPendingAsync(projectId, ct).ConfigureAwait(false);
+        return new UnarchiveStateView(
+            projectId,
+            pending is null ? null : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt));
+    }
 
     /// <summary>Повертає проєкт у роботу або ставить нічне повернення року.</summary>
     /// <param name="projectId">Проєкт.</param>

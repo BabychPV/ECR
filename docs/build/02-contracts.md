@@ -5441,6 +5441,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` | `Project.Manage` + грант Manage (✎ fx-lifecycle-not-submitted-grouped, огляд #1257: аркуші одного документа з не поданими й поверненими місяцями для відкритої групи панелі готовності; нічого не змінює) | 8 |
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
+| `GET` | `/api/v1/projects/{id}/unarchive` | `Project.Manage` + грант Manage (✎ етап 7, порція 2, P8b: поставлене нічне повернення з архіву; нічого не змінює) | 8 |
+| `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; повтор — 409) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404; ✎ policy-calendar 12.12: адитивне `yearEditWindow` — прапорець шаблону D-579) | 8 |
@@ -8141,6 +8143,19 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `itg.ArchiveTransferRequest`), стан `PendingRestore`. Диригент `ArchiveTransferJob` під тією ж паузою ПЕРЕД перенесенням
     виконує `arc.usp_RestoreYear` (`ArchiveRestoreExecutor`, `EXECUTE` служби) і `ProjectUnarchiving.CompleteRestoreAsync`;
     кроки `restored`/`unarchived`/`restoreRefused`/`restoreFailed`; листи `archive.transfer.{unarchived,restoreFailed}`.
+  - ✎ Порція 2, P8b (2026-12-16, HTTP і клієнт повернення): `POST /projects/{id}/unarchive` — тіло
+    `UnarchiveProjectRequest { reason (обов'язкова, ≤ 400), windowOffsetDays: int|null }` → 200 `UnarchiveProjectResult`
+    `{ projectId, state: Active|PendingRestore, year, restoreRequestId|null, window: ProjectWindowView }` (`202` не
+    вживається: у цьому API він означає задачу з `jobId`). Відмови: 403 без права/гранта/видимості всіх документів
+    (`err.ECR-AUTH-0403.archiveNeedsViewAll`); 422 `err.ECR-REQ-0422.unarchiveReasonRequired`, `unarchiveWindowTooShort`
+    (`minDate`), `windowOffsetOutOfRange`; 409 `err.ECR-PRD-0409.unarchivePending`, `unarchiveNotArchived`,
+    `unarchiveInProgress`, `templateWindowWider`. `GET /projects/{id}/unarchive` → `UnarchiveStateView`
+    `{ projectId, pending: { requestId, year, windowOffsetDays, requestedAtUtc } | null }` (`Project.Manage` + грант).
+    Споживач — вкладка Lifecycle (`features/projects/archive/UnarchiveDialog.tsx`, `unarchiveApi.ts`): рядок «Return from
+    archive…» лише з `Project.Unarchive` для заархівованого проєкту; діалог бере ДАТУ останнього дня вікна (≥ сьогодні + 7,
+    пропозиція +30 — П9) і шле зміщення від кінця року; позначка «Return scheduled for tonight». Тексти —
+    `seed/features/PROJECTS-unarchive-ui.sql`. ⚠ Виправлено `ArchiveRestoreQueue.FindPendingAsync` (P8a): `Take(1)` без
+    `OrderBy` давав попередження EF (у тестах — 500).
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

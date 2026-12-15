@@ -1,5 +1,5 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react';
-import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { Suspense, lazy, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { Alert, Badge, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -9,6 +9,7 @@ import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
+import { fetchUnarchiveState, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
@@ -22,6 +23,11 @@ import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import './projects.css';
+
+/* ✎ P8b: діалог «Повернути з архіву» (з полем дати) — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
+const UnarchiveDialog = lazy(async () => ({
+  default: (await import('@/features/projects/archive/UnarchiveDialog')).UnarchiveDialog,
+}));
 
 /**
  * Документів у проєкті за його роки (зведення сервера за рік — та сама межа видимості, що й перелік).
@@ -128,6 +134,16 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     enabled: activeProject,
     retry: false,
   });
+  // ✎ project-window (етап 7, порція 2, P8b): поставлене нічне повернення з архіву — лише для заархівованого проєкту й
+  // керівника (сервер: `Project.Manage` + грант Manage); 403 — без позначки.
+  const archivedProject = project?.status === 'Archived';
+  const managesProject = can(session.data, 'Project.Manage') && hasProjectGrant(session.data ?? undefined, projectId, 'Manage');
+  const unarchiveState = useQuery({
+    queryKey: unarchiveStateKey(projectId),
+    queryFn: () => fetchUnarchiveState(projectId),
+    enabled: archivedProject && managesProject,
+    retry: false,
+  });
   const summary = useDocumentListSummary(null, undefined, projectId, year);
   const documents = summary.data === undefined ? null : documentTotal(summary.data);
 
@@ -139,6 +155,9 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const [deleteCode, setDeleteCode] = useState('');
   // ✎ 25.11: видалення проєкту з усіма даними — лише `Project.DeleteWithData` (SystemAdministrator).
   const [purging, setPurging] = useState(false);
+  // ✎ P8b: діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
+  const [unarchiveAsked, setUnarchiveAsked] = useState(false);
+  const [unarchiving, setUnarchiving] = useState(false);
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
@@ -209,7 +228,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
 
   if (project === undefined) return null;
 
-  const manages = can(session.data, 'Project.Manage') && hasProjectGrant(session.data ?? undefined, projectId, 'Manage');
+  const manages = managesProject;
   const noRight = manages ? null : t('projects.lifecycle.noRight');
   const purges = can(session.data, 'Project.DeleteWithData');
   const activateWhy = noRight ?? activateReason(project.status);
@@ -222,6 +241,11 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         ? t('projects.lifecycle.archive.submittedNotApproved', { count: submittedNotApproved })
         : null
       : archiveReason(block, project.periodKind));
+  // ✎ P8b (§10.5): «Повернути з архіву» — рядок бачить лише носій `Project.Unarchive` (нікому автоматично — П7) і лише
+  // для заархівованого проєкту; решта перевірок сервера — видимою причиною.
+  const unarchives = can(session.data, 'Project.Unarchive') && project.status === 'Archived';
+  const pending = unarchiveState.data?.pending ?? null;
+  const unarchiveWhy = noRight ?? (pending === null ? null : t('projects.unarchive.pendingReason'));
   // c1/c2: лише чернетка без документів; кількість невідома — заборона з причиною «перевіряємо», а не дозвіл.
   const deleteWhy =
     noRight ??
@@ -241,6 +265,16 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">
           {t('projects.purge.incomplete', { deleted: project.purgeIncomplete.deleted, total: project.purgeIncomplete.total })}
         </Alert>
+      )}
+      {pending !== null && (
+        <Group gap="xs" mb="sm" data-unarchive-pending={pending.year}>
+          <Badge color="statusInfo" variant="light">
+            {t('projects.unarchive.pending')}
+          </Badge>
+          <Text size="sm" c="dimmed">
+            {t('projects.unarchive.pendingHint', { year: pending.year })}
+          </Text>
+        </Group>
       )}
       <div className="ecr-lifecycle" data-project-lifecycle="">
         <ActionRow
@@ -302,6 +336,27 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
             </Button>
           )}
         />
+        {unarchives && (
+          <ActionRow
+            id="unarchive"
+            description={t('projects.unarchive.desc')}
+            reason={unarchiveWhy}
+            button={(describedBy) => (
+              <Button
+                variant="outline"
+                color="statusWarning"
+                disabled={unarchiveWhy !== null}
+                onClick={() => {
+                  setUnarchiveAsked(true);
+                  setUnarchiving(true);
+                }}
+                aria-describedby={describedBy}
+              >
+                {t('projects.unarchive.action')}
+              </Button>
+            )}
+          />
+        )}
         <DocumentAccessModeRow
           projectId={projectId}
           mode={project.documentAccessMode ?? 'Legacy'}
@@ -320,6 +375,11 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           />
         )}
       </div>
+      {unarchives && unarchiveAsked && (
+        <Suspense fallback={null}>
+          <UnarchiveDialog opened={unarchiving} onClose={() => setUnarchiving(false)} project={project} year={year} />
+        </Suspense>
+      )}
       {purges && (
         <PurgeProjectModal
           projectId={projectId}

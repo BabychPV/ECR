@@ -28,6 +28,8 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
                    FROM itg.ArchiveTransferRequest WITH (UPDLOCK, HOLDLOCK)
                   WHERE ProjectId = {projectId} AND Direction = {Restore} AND Status = {ArchiveRestoreStatus.Pending}
                  """)
+            // ⚠ P8b: без OrderBy EF попереджає RowLimitingOperationWithoutOrderBy (у тестах — виняток, EfWarningGuard).
+            .OrderBy(r => r.Id)
             .Take(1)
             .ToListAsync(ct).ConfigureAwait(false);
         return rows.Count == 0
