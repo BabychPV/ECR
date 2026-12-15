@@ -212,7 +212,7 @@ public sealed partial class FlertCompositionSyncJob(
             return FlertSyncOutcome.Refused(Degraded, "emptyResult", 0, []);
         }
 
-        var mirror = FlertCompositionMapping.Map(table);
+        var mirror = FlertCompositionMapping.Map(table, codes.Columns);
         if (mirror.HasErrors)
         {
             return FlertSyncOutcome.Refused(Failed, "mappingErrors", mirror.SourceRows, mirror.Issues);
