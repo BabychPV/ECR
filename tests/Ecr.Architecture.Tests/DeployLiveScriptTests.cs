@@ -263,6 +263,33 @@ public sealed class DeployLiveScriptTests
         Assert.Contains("if ($Step -in @('Backup', 'Stop')) { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// fx-sweep-count-human-edits (b74 15.12): «mass recalc 11» — усі перерахунки від правок людини (тестера) на трьох
+    /// документах. Правило: для будь-якого вікна червоний прапор дають лише перерахунки, яких не спричинила людина
+    /// (задача з автором або з насінням <c>humanEdit</c> на документі); людські лічаться окремо й названі в рядку.
+    /// </summary>
+    [Fact]
+    public void DL_15_sweep_червоний_прапор_лише_від_системних_перерахунків()
+    {
+        var output = RunLib("""
+            $v = Get-DeploySweepVerdict -CalcSubjectRuns 0 -SystemRecalcs 0 -HumanRecalcs 11 -HumanDocuments 3; "B74 $($v.Red) | $($v.Message)"
+            $v = Get-DeploySweepVerdict -CalcSubjectRuns 0 -SystemRecalcs 11 -HumanRecalcs 0 -HumanDocuments 0; "SYS $($v.Red) | $($v.Message)"
+            $v = Get-DeploySweepVerdict -CalcSubjectRuns 11 -SystemRecalcs 0 -HumanRecalcs 0 -HumanDocuments 0; "SUBJ $($v.Red)"
+            $v = Get-DeploySweepVerdict -CalcSubjectRuns 10 -SystemRecalcs 10 -HumanRecalcs 500 -HumanDocuments 40; "EDGE $($v.Red)"
+            "SQL " + ((Get-DeploySweepRecalcSql '2026-12-15T05:00:00') -replace '\s+', ' ')
+            """);
+        Assert.Contains("B74 False | ", output, StringComparison.Ordinal);
+        Assert.Contains("11 after user edits in 3 document(s)", output, StringComparison.Ordinal);
+        Assert.Contains("SYS True | ", output, StringComparison.Ordinal);
+        Assert.Contains("RED FLAG", output, StringComparison.Ordinal);
+        Assert.Contains("SUBJ True", output, StringComparison.Ordinal);
+        Assert.Contains("EDGE False", output, StringComparison.Ordinal);
+        Assert.Contains("\"humanEdit\":true", output, StringComparison.Ordinal);
+        Assert.Contains("CreatedByUserId IS NOT NULL", output, StringComparison.Ordinal);
+        Assert.Contains("'2026-12-15T05:00:00'", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("B74 True", output, StringComparison.Ordinal);
+    }
+
     private static (int Exit, string Output) RunFile(string file, params string[] args)
     {
         var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell())
