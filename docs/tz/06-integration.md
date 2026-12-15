@@ -122,7 +122,7 @@ D-50 вирішує, хто веде **словник потоків** (ECR). С
 
 | | Чинна система | ECR |
 |---|---|---|
-| Доступ | синоніми (`Utility_RebindFlertSynonyms`) і набір RTQP-об'єктів | `ext.DataSource(Transport = Sql)`, адаптер за `IExternalDataSource` |
+| Доступ | синоніми старої системи і набір RTQP-об'єктів | `ext.DataSource(Transport = Sql)`, адаптер за `IExternalDataSource` |
 | Де живе залежність від чужого сервера | у **нашій** схемі | у полі `Endpoint` конфігурації джерела |
 
 ⛔ Синонімів і linked server у схемі ядра немає. Синонім переживає
