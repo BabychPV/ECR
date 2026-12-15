@@ -26,7 +26,14 @@ namespace Ecr.Application.Notifications;
 public sealed record SmtpSettingsView(
     string Host, int Port, SmtpEncryptionMode EncryptionMode, string FromAddress, string? FromName,
     SmtpAuthMode AuthMode, string? UserName, bool HasPassword, bool IsEnabled, string Source, bool Configured,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt)
+{
+    /// <summary>
+    /// ✎ project-window (етап 6, §9 п.8): листів у черзі, що чекають відправки (<c>Pending</c>). Пошту не налаштовано —
+    /// вони чекають, доки її налаштують (нічого не губиться); сторінка сповіщень попереджає.
+    /// </summary>
+    public int QueuedMails { get; init; }
+}
 
 /// <summary>Запит на зміну налаштувань SMTP.</summary>
 /// <param name="Host">Сервер.</param>
@@ -54,7 +61,10 @@ public sealed class GetSmtpSettingsHandler(
         await PermissionCheck.RequireAsync(access, currentUser, ListNotificationChannelsHandler.Permission, ct)
             .ConfigureAwait(false);
 
-        return ToView(await store.FindAsync(ct).ConfigureAwait(false), sender.IsConfigured);
+        return ToView(await store.FindAsync(ct).ConfigureAwait(false), sender.IsConfigured) with
+        {
+            QueuedMails = await store.QueuedMailCountAsync(ct).ConfigureAwait(false),
+        };
     }
 
     internal static SmtpSettingsView ToView(SmtpSettings? row, bool transportConfigured)
@@ -171,7 +181,10 @@ public sealed class SaveSmtpSettingsHandler(
 
         cache.Invalidate();
 
-        return GetSmtpSettingsHandler.ToView(row, sender.IsConfigured);
+        return GetSmtpSettingsHandler.ToView(row, sender.IsConfigured) with
+        {
+            QueuedMails = await store.QueuedMailCountAsync(ct).ConfigureAwait(false),
+        };
     }
 
     /// <summary>Ключ відмови: адресу змінено, а збережений пароль не підтверджено введенням.</summary>

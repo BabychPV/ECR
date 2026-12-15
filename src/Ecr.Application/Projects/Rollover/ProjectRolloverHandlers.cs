@@ -27,7 +27,10 @@ public sealed record ProjectRolloverNeighbour(int ProjectId, string Code, Projec
 /// <param name="CreatedAutomatically">Чернетку створило завдання, а не людина.</param>
 /// <param name="CreatedAt">Момент останнього рішення про створення (UTC).</param>
 /// <param name="ActivatedAt">Момент активації наступника (UTC).</param>
-/// <param name="Message">Пояснення (що не перенесено, чому не створено).</param>
+/// <param name="Message">
+/// Пояснення (що не перенесено, чому не створено) — запасний англійський текст; мовою читача — за
+/// <paramref name="MessageKey"/>. Старі рядки (до 15.12) — збережений текст як є.
+/// </param>
 /// <param name="RolloverEnabled">Автоматичний перехід на проєкті; <c>null</c> — «як у системі».</param>
 /// <param name="RolloverLeadDays">Випередження на проєкті, днів; <c>null</c> — «як у системі».</param>
 /// <param name="Eligible">Проєкт на один календарний рік (інакше наступник не створюється).</param>
@@ -40,6 +43,8 @@ public sealed record ProjectRolloverNeighbour(int ProjectId, string Code, Projec
 /// Що перенесла дія «створити» — лише у відповіді на неї (<c>POST</c>); у читанні стану <c>null</c>. Скільки не перенесено
 /// після — у <paramref name="Message"/>.
 /// </param>
+/// <param name="MessageKey">✎ 15.12: ключ каталогу пояснення; <c>null</c> — пояснення немає або воно старе (лише текст).</param>
+/// <param name="MessageParams">Підстановки <c>{name}</c> для <paramref name="MessageKey"/>.</param>
 public sealed record ProjectRolloverView(
     int ProjectId,
     ProjectRolloverNeighbour? Predecessor,
@@ -58,7 +63,9 @@ public sealed record ProjectRolloverView(
     bool EffectiveRolloverEnabled,
     int EffectiveRolloverLeadDays,
     IReadOnlyList<string> ActivationWarnings,
-    ProjectRolloverCopySummary? Copied = null);
+    ProjectRolloverCopySummary? Copied = null,
+    string? MessageKey = null,
+    IReadOnlyDictionary<string, string>? MessageParams = null);
 
 /// <summary>✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.</summary>
 /// <param name="Templates">Приєднано шаблонів.</param>
@@ -330,6 +337,7 @@ public sealed class ProjectRolloverHandlers(
         IReadOnlyList<string> warnings = project.Status == ProjectStatus.Draft
             ? ActivationWarnings(await rollovers.ActivationFactsAsync(project, ct).ConfigureAwait(false))
             : [];
+        var message = ProjectRolloverMessage.Read(rollover?.Message);
         return new ProjectRolloverView(
             projectId,
             Neighbour(profile, predecessor, justCreatedId),
@@ -339,7 +347,7 @@ public sealed class ProjectRolloverHandlers(
             CreatedAutomatically: rollover is { Status: ProjectRolloverStatus.Created, CreatedByUserId: null },
             rollover?.CreatedAt,
             rollover?.ActivatedAt,
-            rollover?.Message,
+            message.Text,
             project.RolloverEnabled,
             project.RolloverLeadDays,
             eligible,
@@ -349,7 +357,9 @@ public sealed class ProjectRolloverHandlers(
             CanCreate: eligible && successor is null,
             EffectiveRolloverEnabled: project.RolloverEnabled ?? defaults.Enabled,
             EffectiveRolloverLeadDays: project.RolloverLeadDays ?? defaults.LeadDays,
-            ActivationWarnings: warnings);
+            ActivationWarnings: warnings,
+            MessageKey: message.Key,
+            MessageParams: message.Params);
     }
 
     /// <summary>⛔ Сусіда, якого читач не бачить, відповідь не називає (існування чужого проєкту — не його факт).</summary>
