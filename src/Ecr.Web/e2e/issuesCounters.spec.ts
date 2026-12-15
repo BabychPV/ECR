@@ -277,7 +277,7 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         if (await chip.isVisible()) {
           await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
           await chip.hover();
-          await expect(page.getByText(/This sheet: [1-9]\d* error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+          await expect(page.getByRole('tooltip').filter({ hasText: /This sheet: [1-9]\d* error\(s\)/ }), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
           await shot(page, info, `${String(width)}-chip`);
           chipClicked = true;
           await chip.click();
