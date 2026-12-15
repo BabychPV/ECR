@@ -215,19 +215,19 @@ test('yearCommitRequests: committing one cell of a year document sends <= 4 API 
     if (url.pathname.startsWith('/api/')) seen.push(`${request.method()} ${url.pathname.replace(/\d{3,}/g, 'N')}${url.search.includes('issues=true') ? ' issues' : ''}`);
   };
   const commit = async (value: string): Promise<string[]> => {
-    await cellAt(page, 10, 0).click();
+    await cellAt(page, 1, 0).click();
     await page.waitForTimeout(300);
     seen.length = 0;
     page.on('request', onRequest);
     await page.keyboard.type(value);
     await page.keyboard.press('Enter');
-    await expect(cellAt(page, 10, 0)).toHaveText(value, { timeout: 10_000 });
+    await expect(cellAt(page, 1, 0)).toHaveText(value, { timeout: 10_000 });
     await page.waitForTimeout(6_000);
     page.off('request', onRequest);
     return [...seen];
   };
   const first = await commit('3');
-  const second = await commit('11');
+  const second = await commit('4');
   const NL = String.fromCharCode(10);
   console.log(`MEASURE year-commit-requests first=${String(first.length)} second=${String(second.length)}${NL}--first${NL}${first.join(NL)}${NL}--second${NL}${second.join(NL)}`);
   // `source-impact` (разова на сесію) і опитування «моїх задач» у стелю не входять — як в `uxB48Meds`.
