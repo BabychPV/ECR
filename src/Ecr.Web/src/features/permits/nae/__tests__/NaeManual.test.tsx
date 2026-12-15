@@ -228,6 +228,19 @@ describe('AddRegionModal', () => {
     });
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith(5, expect.objectContaining({ regionEntryId: 5 })));
   });
+
+  /** ✎ PR9a огляд (LOW): поки код довідника регіонів невідомий, «Додати» вимкнено — інакше `/registries//entries/N`. */
+  it('коди системних довідників ще не прийшли — кнопка вимкнена, нічого не шле', async () => {
+    const base = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) =>
+      path === '/api/v1/registries/system-codes' ? new Promise(() => undefined) : base(path, init),
+    );
+    renderWithQuery(<AddRegionModal opened onClose={vi.fn()} onAdded={vi.fn()} />);
+
+    const submit = await screen.findByText('permits.nae.manual.addRegionSubmit');
+    expect(submit.closest('button')?.disabled).toBe(true);
+    expect(calls('/api/v1/nae-tree/roots')).toHaveLength(0);
+  });
 });
 
 const report = (over: Partial<NaeTreeImportReport> = {}): NaeTreeImportReport => ({

@@ -73,7 +73,8 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
     // ⛔ B145b: один POST на відкриття. Зонд: діалог, що закрився, але лишився в дереві (власний `Modal` ще ~200 мс у
     // DOM, регіон обраний, кнопка активна), слав другий `POST /nae-tree/roots` з тим самим тілом. Єдиний власник
     // (`NaeStructurePage`) знімає діалог із дерева одразу — це другий шар, щоб захист не залежав від власника.
-    if (!opened || create.isPending) return;
+    // ✎ PR9a огляд: без коду довідника регіонів (коди ще йдуть) запит пішов би на `/registries//entries/N`.
+    if (!opened || create.isPending || regionRegistry === null) return;
 
     if (chosen === '') {
       setError(t('permits.nae.manual.regionRequired'));
@@ -133,7 +134,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
           <Button variant="default" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={submit} loading={busy} disabled={create.isPending} data-nae-add-region-submit="">
+          <Button onClick={submit} loading={busy} disabled={create.isPending || regionRegistry === null} data-nae-add-region-submit="">
             {t('permits.nae.manual.addRegionSubmit')}
           </Button>
         </Group>
