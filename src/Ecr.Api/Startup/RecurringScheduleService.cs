@@ -460,7 +460,7 @@ public sealed partial class RecurringScheduleService(
             .ConfigureAwait(false);
 
         // ✎ project-window (етап 7, §10.1): автоматична позначка «заархівовано». Перемикач `Projects.Archive.AutoMark`
-        // (типово вимкнено: прогін лише читає налаштування). Дані не переносить.
+        // (типово увімкнено, рішення власника 15.12; «0» вимикає). Дані не переносить — це робить диригент уночі.
         await scheduler
             .ScheduleAsync<Infrastructure.Jobs.ProjectAutoArchiveJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);

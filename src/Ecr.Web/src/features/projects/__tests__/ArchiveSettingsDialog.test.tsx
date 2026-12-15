@@ -11,8 +11,8 @@ import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
  * ✎ project-window (етап 7, порція 2, P1): «Archive settings…» поруч із системними типовими переходу року — лише
- * глобальному `Project.Manage`; діалог показує значення сервера (без рядків: автопозначка вимкнена, перенесення
- * увімкнене), попередження «на всі проєкти» і шле лише змінене (`null` — не змінювати). Тексти — справжній en-каталог.
+ * глобальному `Project.Manage`; діалог показує значення сервера (без рядків: обидва увімкнені — рішення власника
+ * 15.12), попередження «на всі проєкти» і шле лише змінене (`null` — не змінювати). Тексти — справжній en-каталог.
  *
  * ⛔ Мутації (локально): у `ArchiveSettingsDialog` слати обидва значення завжди — червоний «шле лише змінене»;
  * показати кнопку без `canManageDefault` — червоний «права».
@@ -48,7 +48,7 @@ const RolloverView = {
 };
 
 /** Рядків налаштувань немає — так їх показує сервер. */
-const Defaults: ProjectArchiveSettingsView = { autoMark: false, transferEnabled: true };
+const Defaults: ProjectArchiveSettingsView = { autoMark: true, transferEnabled: true };
 
 function serve(current: ProjectArchiveSettingsView, options: { readonly refuse?: boolean } = {}): { sent: Sent[]; reads: string[] } {
   const sent: Sent[] = [];
@@ -127,21 +127,21 @@ describe('системні перемикачі архіву', () => {
     expect(screen.queryByRole('button', { name: 'Archive settings…' })).toBeNull();
   });
 
-  it('значення сервера без рядків: автопозначка вимкнена, перенесення увімкнене; попередження про всі проєкти; без змін — Save вимкнена', async () => {
+  it('значення сервера без рядків: автопозначка й перенесення увімкнені; попередження про всі проєкти; без змін — Save вимкнена', async () => {
     const { reads } = serve(Defaults);
     await show();
     expect(reads.filter((path) => path.endsWith('/settings/project-archive'))).toEqual([]);
 
     const dialog = await openDialog();
     await waitFor(() => expect(transferSwitch(dialog).checked).toBe(true));
-    expect(autoMarkSwitch(dialog).checked).toBe(false);
+    expect(autoMarkSwitch(dialog).checked).toBe(true);
     expect(dialog.querySelector('[data-archive-settings-warning]')?.textContent).toContain('apply to all projects');
     expect(dialog.querySelector('[data-archive-transfer-off]')).toBeNull();
     expect(save(dialog).disabled).toBe(true);
     expect(dialog.querySelector('[data-disabled-reason]')).not.toBeNull();
   });
 
-  it('шле лише змінене: увімкнення автопозначки не чіпає перенесення (null)', async () => {
+  it('шле лише змінене: вимкнення автопозначки не чіпає перенесення (null)', async () => {
     const { sent } = serve(Defaults);
     await show();
 
@@ -152,7 +152,7 @@ describe('системні перемикачі архіву', () => {
     fireEvent.click(save(dialog));
 
     await waitFor(() => expect(sent.length).toBe(1));
-    expect(sent[0]).toEqual({ method: 'PUT', path: '/api/v1/settings/project-archive', body: { autoMark: true, transferEnabled: null } });
+    expect(sent[0]).toEqual({ method: 'PUT', path: '/api/v1/settings/project-archive', body: { autoMark: false, transferEnabled: null } });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Archive settings' })).toBeNull());
   });
 

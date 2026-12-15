@@ -12,11 +12,13 @@ using Xunit;
 namespace Ecr.Application.Tests.Projects;
 
 /// <summary>
-/// ✎ project-window (етап 7, порція 2, P1): системні перемикачі архіву — типові, коли рядка немає (автопозначка
-/// ВИМКНЕНА, перенесення УВІМКНЕНЕ — рішення власника 15.12, П2), запис лише зміненого ключа, журнал, право.
+/// ✎ project-window (етап 7, порція 2, P1): системні перемикачі архіву — типові, коли рядка немає (обидва УВІМКНЕНІ —
+/// рішення власника 15.12, П2 і автопозначка), запис лише зміненого ключа, журнал, право.
 /// </summary>
 /// <remarks>
 /// Мутації (локально): <see cref="ProjectArchiveSettings.ParseTransferEnabled"/> → «лише 1 вмикає» — червоні тести типових;
+/// ✎ 15.12: <see cref="ProjectAutoArchiveRunner.ParseEnabled"/> назад на «лише 1 вмикає» — червоні тести типових тут і в
+/// <c>ArchiveReadinessTests</c>;
 /// прибрати <c>PermissionCheck.RequireAsync</c> із <c>SaveAsync</c> — червоний тест права; писати обидва ключі завжди —
 /// червоний тест «рядок перенесення не з'являється».
 /// </remarks>
@@ -65,12 +67,13 @@ public sealed class ProjectArchiveSettingsTests
 
     [Theory]
     [Trait("Requirement", "project-window")]
-    [InlineData(null, null, false, true)]           // рядків немає: автопозначка вимкнена, перенесення увімкнене (П2)
+    [InlineData(null, null, true, true)]            // рядків немає: обидва увімкнені (рішення власника 15.12)
     [InlineData("1", "0", true, false)]
     [InlineData("0", "1", false, true)]
     [InlineData("true", "false", true, false)]
-    [InlineData("so-so", "so-so", false, true)]     // зіпсоване значення — типове
-    public async Task Чинні_значення_рядка_немає_автопозначка_вимкнена_перенесення_увімкнене(
+    [InlineData("false", null, false, true)]
+    [InlineData("so-so", "so-so", true, true)]      // зіпсоване значення — типове
+    public async Task Чинні_значення_рядка_немає_обидва_увімкнені(
         string? autoMark, string? transfer, bool expectedAutoMark, bool expectedTransfer)
     {
         if (autoMark is not null)
@@ -99,18 +102,18 @@ public sealed class ProjectArchiveSettingsTests
 
     [Fact]
     [Trait("Requirement", "project-window")]
-    public async Task Увімкнення_автопозначки_пише_лише_її_ключ_рядок_перенесення_не_зявляється()
+    public async Task Вимкнення_автопозначки_пише_лише_її_ключ_рядок_перенесення_не_зявляється()
     {
-        var saved = await Handler().SaveAsync(new SaveProjectArchiveSettingsRequest(true, true), CancellationToken.None);
+        var saved = await Handler().SaveAsync(new SaveProjectArchiveSettingsRequest(false, true), CancellationToken.None);
 
-        Assert.Equal(new ProjectArchiveSettingsView(true, true), saved);
-        Assert.Equal(new Dictionary<string, string> { [ProjectArchiveSettings.AutoMarkKey] = "1" }, _rows);
+        Assert.Equal(new ProjectArchiveSettingsView(false, true), saved);
+        Assert.Equal(new Dictionary<string, string> { [ProjectArchiveSettings.AutoMarkKey] = "0" }, _rows);
         await _store.Received(1).WriteSettingAsync(
-            ProjectArchiveSettings.AutoMarkKey, "1", Arg.Any<string>(), 9, Now, Arg.Any<CancellationToken>());
+            ProjectArchiveSettings.AutoMarkKey, "0", Arg.Any<string>(), 9, Now, Arg.Any<CancellationToken>());
         await _audit.Received(1).WriteSecurityEventAsync(
             Arg.Is<SecurityEventRecord>(e => e.EventType == ProjectArchiveSettingsHandlers.UpdatedEventType
-                && e.DetailsJson!.Contains("\"autoMark\":true", StringComparison.Ordinal)
-                && e.DetailsJson.Contains("\"previousAutoMark\":false", StringComparison.Ordinal)),
+                && e.DetailsJson!.Contains("\"autoMark\":false", StringComparison.Ordinal)
+                && e.DetailsJson.Contains("\"previousAutoMark\":true", StringComparison.Ordinal)),
             Arg.Any<CancellationToken>());
         await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
@@ -119,13 +122,13 @@ public sealed class ProjectArchiveSettingsTests
     [Trait("Requirement", "project-window")]
     public async Task Вимкнення_перенесення_пише_нуль_а_null_значення_не_змінює()
     {
-        _rows[ProjectArchiveSettings.AutoMarkKey] = "1";
+        _rows[ProjectArchiveSettings.AutoMarkKey] = "0";
 
         var saved = await Handler().SaveAsync(new SaveProjectArchiveSettingsRequest(null, false), CancellationToken.None);
 
-        Assert.Equal(new ProjectArchiveSettingsView(true, false), saved);
+        Assert.Equal(new ProjectArchiveSettingsView(false, false), saved);
         Assert.Equal("0", _rows[ProjectArchiveSettings.TransferEnabledKey]);
-        Assert.Equal("1", _rows[ProjectArchiveSettings.AutoMarkKey]);
+        Assert.Equal("0", _rows[ProjectArchiveSettings.AutoMarkKey]);
         await _store.DidNotReceive().WriteSettingAsync(
             ProjectArchiveSettings.AutoMarkKey, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
         Assert.False((await Handler().GetAsync(CancellationToken.None)).TransferEnabled);
@@ -135,9 +138,9 @@ public sealed class ProjectArchiveSettingsTests
     [Trait("Requirement", "project-window")]
     public async Task Без_змін_нічого_не_пишеться_і_журналу_немає()
     {
-        var saved = await Handler().SaveAsync(new SaveProjectArchiveSettingsRequest(false, true), CancellationToken.None);
+        var saved = await Handler().SaveAsync(new SaveProjectArchiveSettingsRequest(true, true), CancellationToken.None);
 
-        Assert.Equal(new ProjectArchiveSettingsView(false, true), saved);
+        Assert.Equal(new ProjectArchiveSettingsView(true, true), saved);
         Assert.Empty(_rows);
         await _audit.DidNotReceive().WriteSecurityEventAsync(Arg.Any<SecurityEventRecord>(), Arg.Any<CancellationToken>());
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());

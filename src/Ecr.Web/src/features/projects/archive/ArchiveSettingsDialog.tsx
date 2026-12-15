@@ -13,8 +13,8 @@ import { fetchProjectArchiveSettings, projectArchiveSettingsKey, saveProjectArch
  * і нічне перенесення повністю готового року в архів. `GET/PUT /api/v1/settings/project-archive`, глобальне
  * `Project.Manage`.
  *
- * ⚠ Перемикачі діють на ВСІ проєкти: попередження видно завжди. Типові, коли значення ще не задавали: автопозначка
- * вимкнена, перенесення увімкнене (рішення власника 15.12) — їх показує сервер, клієнт не вгадує.
+ * ⚠ Перемикачі діють на ВСІ проєкти: попередження видно завжди. Типові, коли значення ще не задавали: обидва
+ * увімкнені (рішення власника 15.12) — їх показує сервер, клієнт не вгадує.
  * Сервер шле лише змінене (`null` — не змінювати), тож випадкове збереження не створює рядка перенесення.
  */
 export function ArchiveSettingsDialog({
@@ -33,7 +33,7 @@ export function ArchiveSettingsDialog({
   });
   const saved = settings.data;
 
-  const [autoMark, setAutoMark] = useState(false);
+  const [autoMark, setAutoMark] = useState(true);
   const [transfer, setTransfer] = useState(true);
   const [filled, setFilled] = useState(false);
 

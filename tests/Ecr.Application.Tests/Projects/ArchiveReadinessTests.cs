@@ -273,17 +273,35 @@ public sealed class ArchiveReadinessTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Decision", "project-window §10.1")]
-    public async Task Автопозначка_типово_вимкнена_і_нічого_не_читає()
+    public async Task Автопозначка_вимкнена_лише_явним_0_і_тоді_нічого_не_читає()
     {
-        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns((string?)null);
+        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns("0");
 
         var summary = await Runner().RunAsync(CancellationToken.None);
 
         Assert.False(summary.Enabled);
         await _store.DidNotReceive().ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
-        Assert.False(ProjectAutoArchiveRunner.ParseEnabled("0"));
-        Assert.False(ProjectAutoArchiveRunner.ParseEnabled("yes"));
+
+        // ✎ Рішення власника 15.12: рядка немає — увімкнено; вимикає лише «0»/«false».
+        Assert.True(ProjectAutoArchiveRunner.ParseEnabled(null));
+        Assert.True(ProjectAutoArchiveRunner.ParseEnabled("yes"));
         Assert.True(ProjectAutoArchiveRunner.ParseEnabled(" 1 "));
+        Assert.False(ProjectAutoArchiveRunner.ParseEnabled(" 0 "));
+        Assert.False(ProjectAutoArchiveRunner.ParseEnabled("false"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "project-window §10.1")]
+    public async Task Автопозначка_типово_увімкнена_рядка_немає_прогін_шукає_кандидатів()
+    {
+        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns((string?)null);
+        _store.ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var summary = await Runner().RunAsync(CancellationToken.None);
+
+        Assert.True(summary.Enabled);
+        await _store.Received(1).ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

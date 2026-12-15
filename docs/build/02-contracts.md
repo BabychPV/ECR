@@ -8079,7 +8079,7 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - `POST /projects/{id}/archive`: відмова 409 `err.ECR-PRD-0409.archiveSubmittedNotApproved` (`count`, `sheets`) і
     `archivePeriodsChanged` (місяць повторно відкрито між читанням і замком); позначка пише `aud.StructureChange`
     (`Project` / `Archive`). Автопозначка — `ProjectAutoArchiveJob` (щогодини), ключ `Projects.Archive.AutoMark`
-    (рядка немає — вимкнено), те саме ядро `ProjectArchiving`.
+    (рядка немає — вимкнено; ✎ з порції 2 — увімкнено, див. нижче), те саме ядро `ProjectArchiving`.
   - Зведення кампанії: адитивне `waivedSheets` у підсумках і рядках проєкту.
   - Створення/клонування/чернетка наступного року на рік, уже перенесений в архів, — 422 `err.ECR-PRJ-0422.yearArchived`.
   - Порт `IArchiveReadinessStore` (факти готовності, стани аркушів документа, позначки, кандидати автопозначки);
@@ -8105,8 +8105,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:
-    `Projects.Archive.AutoMark` (рядка немає — ВИМКНЕНО), `Projects.Archive.Transfer.Enabled` (рядка немає — УВІМКНЕНО,
-    рішення власника 15.12, П2). Пишеться лише ключ, значення якого змінюється; зміна — `aud.SecurityEvent`
+    `Projects.Archive.AutoMark` (рядка немає — УВІМКНЕНО, рішення власника 15.12; лише `0`/`false` вимикає),
+    `Projects.Archive.Transfer.Enabled` (рядка немає — УВІМКНЕНО, рішення власника 15.12, П2). Пишеться лише ключ, значення якого змінюється; зміна — `aud.SecurityEvent`
     `ProjectArchiveSettingsUpdated` (нові й попередні значення). Дія завдань не ставить і `arc.*` не чіпає;
     перемикач перенесення читає диригент (P7a).
 
