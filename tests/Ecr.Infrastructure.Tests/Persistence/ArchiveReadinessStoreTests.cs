@@ -126,7 +126,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
             Assert.True(error.Number == 50017, $"{from}..{to}: {error.Number} {error.Message}");
         }
 
-        Assert.Equal(fingerprint, await FingerprintAsync(includeHotPartitions: true));
+        ArchiveFingerprint.AssertUnchanged(fingerprint, await FingerprintAsync(includeHotPartitions: true));
     }
 
     /// <summary>§10.6 п. 1: рік, перенесений в архів, — за останнім завершеним прогоном будь-якого проєкту.</summary>
@@ -201,14 +201,14 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
             SELECT COUNT(*) FROM doc.TableRow r JOIN doc.TableInstance i ON i.Id = r.TableInstanceId AND i.PeriodKey = r.PeriodKey
              WHERE i.DocumentId = {neverOpened}
             """));
-        Assert.Equal(fingerprint, await FingerprintAsync(includeHotPartitions: false));
+        ArchiveFingerprint.AssertUnchanged(fingerprint, await FingerprintAsync(includeHotPartitions: false));
     }
 
     /// <summary>
     /// ⛔ Вимога власника: жодного впливу на <c>arc.*</c>. Дії порції — читання готовності, зняття й повернення, зведення
     /// кампанії, ручна позначка «заархівовано» реальним ядром, відкриття документа архівованого проєкту, відмова процедури
-    /// за меж партицій, перевірка року в архіві — і відбиток кожної таблиці <c>arc.*</c> (кількість рядків і
-    /// <c>CHECKSUM_AGG</c>) до й після однаковий.
+    /// за меж партицій, перевірка року в архіві — і відбиток <see cref="ArchiveFingerprint"/> (кожна таблиця <c>arc.*</c>
+    /// і <c>itg.ArchiveRun</c>: кількість, <c>CHECKSUM_AGG</c>, SHA-256 рядків на період) до й після однаковий.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -223,7 +223,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         var neverOpened = await NeverOpenedDocumentAsync(db, chain);
 
         var arcBefore = await FingerprintAsync(includeHotPartitions: false);
-        Assert.Contains("arc.", arcBefore, StringComparison.Ordinal);
+        Assert.Contains(arcBefore.Tables, t => t.StartsWith("arc.", StringComparison.Ordinal));
 
         var store = new ArchiveReadinessStore(db);
         _ = await store.ReadAsync(chain.ProjectId, Now, CancellationToken.None);
@@ -258,49 +258,21 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
             $"EXEC arc.usp_ArchiveYear @ProjectId = {chain.ProjectId}, @FromPeriodKey = 202613, @ToPeriodKey = 202613"));
 
-        Assert.Equal(arcBefore, await FingerprintAsync(includeHotPartitions: false));
+        ArchiveFingerprint.AssertUnchanged(arcBefore, await FingerprintAsync(includeHotPartitions: false));
     }
 
     private static ArchiveReadinessFacts Facts(ArchiveReadinessData data)
         => new(Now.AddYears(2), Now.AddYears(1), [], data);
 
     /// <summary>
-    /// Відбиток: для кожної таблиці <c>arc.*</c> (і, за потреби, партиційованих <c>doc.*</c> та <c>itg.ArchiveRun</c>) —
-    /// кількість рядків і <c>CHECKSUM_AGG(BINARY_CHECKSUM(*))</c>.
+    /// Відбиток <see cref="ArchiveFingerprint"/>: кожна таблиця <c>arc.*</c> і <c>itg.ArchiveRun</c> (за потреби — ще й
+    /// партиційовані <c>doc.*</c>) — <c>COUNT_BIG</c>, <c>CHECKSUM_AGG(BINARY_CHECKSUM(*))</c> і SHA-256 рядків на період.
     /// </summary>
-    private async Task<string> FingerprintAsync(bool includeHotPartitions)
-    {
-        var tables = new List<string>();
-        await using (var connection = new SqlConnection(sql.ConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = connection.CreateCommand();
-            command.CommandText = includeHotPartitions
-                ? """
-                  SELECT s.name + N'.' + t.name FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
-                   WHERE s.name = N'arc'
-                      OR (s.name = N'doc' AND t.name IN (N'TableInstance', N'TableRow', N'CellValue'))
-                      OR (s.name = N'itg' AND t.name = N'ArchiveRun')
-                   ORDER BY 1
-                  """
-                : "SELECT s.name + N'.' + t.name FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = N'arc' ORDER BY 1";
-            await using var reader = await command.ExecuteReaderAsync();
-            while (await reader.ReadAsync())
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        var parts = new List<string>();
-        foreach (var table in tables)
-        {
-            var count = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM {table}");
-            var checksum = await ScalarAsync<long>($"SELECT ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0) FROM {table}");
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{table}:{count}:{checksum}"));
-        }
-
-        return string.Join("|", parts);
-    }
+    private Task<ArchiveFingerprintSnapshot> FingerprintAsync(bool includeHotPartitions)
+        => ArchiveFingerprint.CaptureAsync(
+            sql.ConnectionString,
+            CancellationToken.None,
+            includeHotPartitions ? ["doc.TableInstance", "doc.TableRow", "doc.CellValue"] : null);
 
     /// <summary>Документ з аркушем у складі, без екземплярів таблиць (ще не відкривали).</summary>
     private static async Task<long> NeverOpenedDocumentAsync(EcrDbContext db, TestDocument chain)
