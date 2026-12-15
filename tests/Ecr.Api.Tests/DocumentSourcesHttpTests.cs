@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Calculations.Sources;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -95,7 +94,8 @@ public sealed class DocumentSourcesHttpTests(SqlServerFixture sql)
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 209901);
         await using var db = sql.CreateContext();
         await db.Templates.Where(x => x.Id == doc.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
-        await db.TableDefs.Where(x => x.Id == doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal").SetProperty(y => y.LayoutKind, TableLayoutKind.MonthsInColumns));
+        await db.TableDefs.Where(x => x.Id == doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, doc.TableDefId);
         return (doc.TemplateId, await db.Templates.Where(x => x.Id == doc.TemplateId).Select(x => x.Code).SingleAsync());
     }
 

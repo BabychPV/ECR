@@ -256,7 +256,8 @@ public sealed partial class Hse400DocumentReaderTests
     private async Task<SystemHealthSnapshot> HealthAsync(Months m, DateTime utcNow)
     {
         await using var db = sql.CreateContext();
-        return await new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance)
+        // ✎ fx-source-tables-month-rule AC-3: лише своє джерело — чужі ребра спільної EcrTest_* не змінюють «найгірше».
+        return await new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance) { OnlySourceTemplates = [m.Document.TemplateId] }
             .ReadAsync(utcNow, CancellationToken.None);
     }
 
