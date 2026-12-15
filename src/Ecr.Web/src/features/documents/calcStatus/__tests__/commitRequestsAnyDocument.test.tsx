@@ -142,6 +142,12 @@ describe('коміт комірки: стеля 4 запити для будь-�
     const total = sent.length + FixedRequests;
     process.stdout.write(`[замір] ${scenario.name}: ${String(total)} запитів (PATCH + revalidate + ${sent.join(', ')})` + String.fromCharCode(10));
     expect(total, `запити коміту:\n${['PATCH cells', 'POST revalidate', ...sent].join('\n')}`).toBeLessThanOrEqual(Budget);
+    // Переліки, яких `settle` не віддав (місячний ключ дерева таблиць документа «рік»), перечитуються ОДИН раз після паузи в правках.
+    if (scenario.yearKeys) {
+      sent.length = 0;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(sent.filter((line) => line === 'calculation-issues calculation-issues'), 'місячний перелік після паузи').toHaveLength(1);
+    }
     stops.forEach((stop) => stop());
   }));
 });

@@ -60,15 +60,43 @@ export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId:
   }
 }
 
+/** ✎ ux-b48-commit-requests: пауза в правках, після якої перечитуються переліки, яких `settle` не віддав (як зведення переліку документів). */
+export const SecondaryIssuesRefetchDelayMs = 15_000;
+const secondaryTimers = new WeakMap<QueryClient, Map<number, ReturnType<typeof setTimeout>>>();
+
+function scheduleSecondaryIssuesRefetch(
+  queryClient: QueryClient,
+  documentId: number,
+  others: (query: { queryKey: QueryKey }) => boolean,
+): void {
+  const timers = secondaryTimers.get(queryClient) ?? new Map<number, ReturnType<typeof setTimeout>>();
+  secondaryTimers.set(queryClient, timers);
+  const pending = timers.get(documentId);
+  if (pending !== undefined) clearTimeout(pending);
+  timers.set(
+    documentId,
+    setTimeout(() => {
+      timers.delete(documentId);
+      void queryClient.refetchQueries({ predicate: (query) => others(query) && query.isStale(), type: 'active' });
+    }, SecondaryIssuesRefetchDelayMs),
+  );
+}
+
 /**
  * Після перерахунку формул документа (сітка, кінець задачі в `calc-status`): усі переліки проблем документа застаріли — і
  * заповненість/помилки таблиць (✎ integ-issues-freshness (в): дерево таблиць оновлюється разом з Issues).
  */
 export function refreshCalcIssues(queryClient: QueryClient, documentId: number, fresh: FreshAfterSettle = {}): void {
   const issues = fresh.issues != null && putFresh(queryClient, fresh.issues.key, fresh.issues.data) ? fresh.issues.key : null;
-  void queryClient.invalidateQueries({
-    predicate: (query) => isCalcIssuesKey(query.queryKey, documentId) && (issues === null || !sameKey(query.queryKey, issues)),
-  });
+  const others = (query: { queryKey: QueryKey }): boolean => isCalcIssuesKey(query.queryKey, documentId) && (issues === null || !sameKey(query.queryKey, issues));
+  if (issues === null) {
+    void queryClient.invalidateQueries({ predicate: others });
+  } else {
+    // ✎ ux-b48-commit-requests: `settle` віддає ОДИН перелік; інші активні (документ «рік»: місячний ключ дерева таблиць поруч із річним
+    // Issues) стають застарілими без запиту й перечитуються ОДИН раз після паузи в правках — на коміт це 0 запитів, а не 1-2.
+    void queryClient.invalidateQueries({ predicate: others, refetchType: 'none' });
+    scheduleSecondaryIssuesRefetch(queryClient, documentId, others);
+  }
   const status = fresh.tableStatus != null ? tableStatusKey(documentId, fresh.tableStatus.periodKey) : null;
   if (status === null || fresh.tableStatus == null || !putFresh(queryClient, status, fresh.tableStatus.data)) {
     refreshTableStatus(queryClient, documentId);
