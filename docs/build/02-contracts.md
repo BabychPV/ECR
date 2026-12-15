@@ -5608,7 +5608,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/permissions` | `Security.ManageRoles` | 3 |
 | `POST` | `/api/v1/roles` | `Security.ManageRoles` | 3 |
 | `GET` | `/api/v1/users` | `Security.ManageUsers` | 3 |
-| `GET` | `/api/v1/users/search` | `Security.ManageUsers` (✎ project-window, етап 6: пошук для вибору отримувача; `q`, `limit` 1–50) | 8 |
+| `GET` | `/api/v1/users/search` | `Security.ManageUsers` (✎ project-window, етап 6: пошук для вибору отримувача; `q`, `limit` 1–50; ✎ 15.12 — також `Project.Manage` глобальне або в проєкті з грантом Manage, тоді `email` = `null` і без пошуку за адресою) | 8 |
 | `GET` | `/api/v1/roles/{id}/grants` | `Security.ManageRoles` | 3 |
 | `PUT` | `/api/v1/roles/{id}/grants` | `Security.ManageRoles` | 3 |
 | `POST` | `/api/v1/roles/{id}/permissions/preview` | `Security.ManageRoles` | 3 |
@@ -8067,6 +8067,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `effective: []`); журнал `aud.SecurityEvent` `ProjectRolloverRecipientsUpdated`.
 - `GET /users/search?q=&limit=` → `UserLookupView[]` `{ id, userName, displayName, email, isActive }` (логін, ім'я або адреса
   містить `q`; активні першими; `limit` 0 → 20, поза 1–50 — 422 `err.ECR-REQ-0422.userSearchLimit`).
+  ✎ 15.12: викликач без `Security.ManageUsers`, але з `Project.Manage` (глобальне або в проєкті з грантом Manage хоча
+  б на один проєкт), отримує `email: null`, і `q` не шукається в адресі; без жодного з прав — 403.
 - Листи (`ProjectRolloverNotifier`, черга `itg.NotificationOutbox` з явними адресами, мова адресата, шаблони каталогу):
   `project.rollover.created` (`notifications.projectRolloverCreated.*`; лише чернетка, створена ЗАВДАННЯМ; примітка
   `…newerTemplates` — є новіша опублікована версія шаблону), `project.rollover.reminder`

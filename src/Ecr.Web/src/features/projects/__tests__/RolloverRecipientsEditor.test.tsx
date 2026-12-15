@@ -14,7 +14,8 @@ import { testTheme } from "@/test/render";
 /**
  * ✎ project-window (етап 6, §9 п.1, п.7): редактор отримувачів сповіщень переходу року. Перелік і чинні отримувачі —
  * із сервера; канали й видалення змінюють чернетку; «Зберегти» шле перелік ЦІЛКОМ (`PUT`) на адресу проєкту або
- * системних типових; без `Security.ManageUsers` — лише ролі (уже додані користувачі лишаються в переліку і в тілі).
+ * системних типових; без `Security.ManageUsers` і `Project.Manage` — лише ролі (уже додані користувачі лишаються в переліку
+ * і в тілі); ✎ 15.12: з одним `Project.Manage` пошук є, але без адрес (сервер їх не віддає).
  *
  * Мутації (локально): у `saveRolloverRecipients` завжди адреса проєкту — червоний тест системних; не повертати рядки
  * користувачів у тілі — червоний тест збереження.
@@ -67,7 +68,11 @@ const ProjectView = {
   mailConfigured: false,
 };
 
-function serve(permissions: string[], view: unknown = ProjectView): Sent[] {
+function serve(
+  permissions: string[],
+  view: unknown = ProjectView,
+  searchEmail: string | null = "b.n@example.test",
+): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
     "fetch",
@@ -106,7 +111,7 @@ function serve(permissions: string[], view: unknown = ProjectView): Sent[] {
             id: 12,
             userName: "b.n",
             displayName: "Bolat N.",
-            email: "b.n@example.test",
+            email: searchEmail,
             isActive: true,
           },
         ]);
@@ -143,7 +148,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("RolloverRecipientsEditor", () => {
   it("показує перелік, попередження «пошту не налаштовано», «без адреси» і хто отримає зараз", async () => {
-    serve(["Project.Manage"]);
+    serve(["Document.View"]);
     show(7);
 
     await waitFor(() => expect(row("u11")).not.toBeNull());
@@ -156,7 +161,7 @@ describe("RolloverRecipientsEditor", () => {
       document.querySelector('[data-rollover-effective="Project"]')
         ?.textContent,
     ).toContain("Aigerim S.");
-    // Без Security.ManageUsers — пошуку користувачів немає, ролі є.
+    // Без Security.ManageUsers і Project.Manage — пошуку користувачів немає, ролі є.
     await waitFor(() =>
       expect(
         document.querySelector('[data-rollover-users="unavailable"]'),
@@ -190,6 +195,37 @@ describe("RolloverRecipientsEditor", () => {
     );
     expect(sent[0]?.body).toEqual({
       recipients: [{ userId: 11, email: true, myTasks: true }],
+    });
+  });
+
+  it("лише Project.Manage: пошук користувачів є, адреси не показуються, «без адреси» не вигадується", async () => {
+    const sent = serve(["Project.Manage"], ProjectView, null);
+    show(7);
+    await waitFor(() => expect(row("u11")).not.toBeNull());
+    expect(
+      document.querySelector('[data-rollover-users="unavailable"]'),
+    ).toBeNull();
+
+    const search = await screen.findByRole("textbox", {
+      name: /projectRollover\.recipients\.addUser/,
+    });
+    fireEvent.change(search, { target: { value: "Bol" } });
+    const option = await screen.findByRole("option", { name: /Bolat N\./ });
+    expect(option.textContent).toBe("Bolat N.");
+    fireEvent.click(option);
+    await waitFor(() => expect(row("u12")).not.toBeNull());
+    expect(row("u12").querySelector("[data-rollover-no-email]")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /projectRollover\.recipients\.save/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      recipients: [
+        { userId: 11, email: true, myTasks: false },
+        { roleId: 3, email: true, myTasks: true },
+        { userId: 12, email: true, myTasks: true },
+      ],
     });
   });
 

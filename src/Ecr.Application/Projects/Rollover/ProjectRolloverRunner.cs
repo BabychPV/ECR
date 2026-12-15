@@ -143,21 +143,21 @@ public sealed class ProjectRolloverRunner(
 
                         break;
                     case ProjectSuccessorOutcome.SuccessorExists:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, "A next-year project already exists (created manually)", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, ProjectRolloverMessage.ManualExists(), ct).ConfigureAwait(false))
                         {
                             manual.Add(item);
                         }
 
                         break;
                     case ProjectSuccessorOutcome.CodeTaken:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, $"Code {result.Code} is already in use: the next-year project seems to exist", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.ManualExists, ProjectRolloverMessage.CodeTaken(result.Code), ct).ConfigureAwait(false))
                         {
                             manual.Add(item);
                         }
 
                         break;
                     case ProjectSuccessorOutcome.CodeInvalid:
-                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, $"Code {result.Code} does not follow the project code rule", ct).ConfigureAwait(false))
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, ProjectRolloverMessage.CodeInvalid(result.Code), ct).ConfigureAwait(false))
                         {
                             refused.Add(item);
                         }

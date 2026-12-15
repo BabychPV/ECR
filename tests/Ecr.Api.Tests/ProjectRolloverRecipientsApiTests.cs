@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// HTTP, справжній SQL (таблиця поза моделлю EF).
 /// </summary>
 /// <remarks>Права: перелік проєкту — <c>Project.Manage</c> і грант Manage (грант Read — 403); системні типові — глобальне
-/// <c>Project.Manage</c>; пошук — <c>Security.ManageUsers</c>.</remarks>
+/// <c>Project.Manage</c>; пошук — <c>Security.ManageUsers</c> або (✎ 15.12) <c>Project.Manage</c> без адрес пошти.</remarks>
 [Collection("SqlServer")]
 public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
 {
@@ -109,7 +109,7 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Права_перелік_проєкту_вимагає_гранта_Manage_системні_Project_Manage_пошук_Security_ManageUsers()
     {
-        // Право є, але грант на проєкт лише Read — перелік проєкту закритий; пошук без Security.ManageUsers — теж.
+        // Право є, але грант на проєкт лише Read — перелік проєкту закритий.
         var reader = await ArrangeAsync(["Project.Manage", "Document.View"], GrantLevel.Read);
         using var app = new EcrApiFactory(sql);
         var client = await SignInAsync(app, reader.UserName);
@@ -117,26 +117,67 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await client.PutAsJsonAsync(Url(reader.ProjectId), new { recipients = Array.Empty<object>() })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Search(reader.Tag))).StatusCode);
 
-        // Без Project.Manage — системні типові закриті.
+        // ✎ 15.12: глобальне Project.Manage (редактор системних типових) — пошук є, але без адрес пошти і без пошуку за адресою.
+        var managerFound = await JsonAsync(app, await client.GetAsync(Search(reader.Tag)));
+        var managerRow = Assert.Single(managerFound.EnumerateArray(), u => u.GetProperty("id").GetInt32() == reader.OtherUserId);
+        Assert.Equal($"rrt_{reader.Tag}", managerRow.GetProperty("userName").GetString());
+        Assert.Equal("Recipient " + reader.Tag, managerRow.GetProperty("displayName").GetString());
+        Assert.Equal(JsonValueKind.Null, managerRow.GetProperty("email").ValueKind);
+        Assert.DoesNotContain("@example.test", managerFound.GetRawText(), StringComparison.Ordinal);
+        Assert.Empty((await JsonAsync(app, await client.GetAsync(Search($"{reader.Tag}@example")))).EnumerateArray());
+
+        // Без Project.Manage і без Security.ManageUsers — системні типові і пошук закриті.
         var viewer = await ArrangeAsync(["Document.View"], GrantLevel.Manage);
         var viewerClient = await SignInAsync(app, viewer.UserName);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync(Defaults)).StatusCode);
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await viewerClient.PutAsJsonAsync(Defaults, new { recipients = Array.Empty<object>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync(Search(viewer.Tag))).StatusCode);
 
-        // Керування користувачами — пошук знаходить за тегом логіна; без хеша пароля.
+        // Керування користувачами — пошук знаходить за тегом логіна і за адресою, з адресою; без хеша пароля.
         var admin = await ArrangeAsync(["Security.ManageUsers"], GrantLevel.Read);
         var adminClient = await SignInAsync(app, admin.UserName);
         var response = await adminClient.GetAsync(Search(admin.Tag));
         var found = await JsonAsync(app, response);
-        Assert.Contains(found.EnumerateArray(), u => u.GetProperty("id").GetInt32() == admin.OtherUserId);
+        var adminRow = Assert.Single(found.EnumerateArray(), u => u.GetProperty("id").GetInt32() == admin.OtherUserId);
+        Assert.Equal($"rrt_{admin.Tag}@example.test", adminRow.GetProperty("email").GetString());
         Assert.DoesNotContain("password", found.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            (await JsonAsync(app, await adminClient.GetAsync(Search($"{admin.Tag}@example")))).EnumerateArray(),
+            u => u.GetProperty("id").GetInt32() == admin.OtherUserId);
         Assert.Equal(
             HttpStatusCode.UnprocessableEntity,
             (await adminClient.GetAsync(new Uri($"/api/v1/users/search?q=x&limit=51", UriKind.Relative))).StatusCode);
+    }
+
+    /// <summary>
+    /// ✎ 15.12: роль з ОБЛАСТЮ (лише проєкт сценарію) з <c>Project.Manage</c> — пошук є, коли на цей проєкт грант Manage
+    /// (такий менеджер відкриває редактор отримувачів проєкту), і 403, коли грант лише Read.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    [InlineData(GrantLevel.Manage, HttpStatusCode.OK)]
+    [InlineData(GrantLevel.Read, HttpStatusCode.Forbidden)]
+    public async Task Пошук_для_менеджера_проєкту_з_областю_вимагає_гранта_Manage_і_ховає_адреси(
+        GrantLevel level, HttpStatusCode expected)
+    {
+        var s = await ArrangeAsync(["Project.Manage", "Document.View"], level, scoped: true);
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        var response = await client.GetAsync(Search(s.Tag));
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {body}\n{app.ErrorsText}");
+        if (expected == HttpStatusCode.OK)
+        {
+            var row = Assert.Single(JsonDocument.Parse(body).RootElement.EnumerateArray(), u => u.GetProperty("id").GetInt32() == s.OtherUserId);
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("email").ValueKind);
+            Assert.DoesNotContain("@example.test", body, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -208,9 +249,10 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
 
     /// <summary>
     /// Проєкт будівника; користувач сесії з роллю (права <paramref name="permissions"/>, грант <paramref name="level"/> на
-    /// проєкт); другий користувач із поштою (логін містить тег); чужий проєкт.
+    /// проєкт); другий користувач із поштою (логін містить тег); чужий проєкт. <paramref name="scoped"/> — роль з
+    /// областю «лише проєкт сценарію».
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level)
+    private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level, bool scoped = false)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
@@ -235,7 +277,13 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
             db.RolePermissions.Add(new RolePermission(role.Id, permission));
         }
 
-        db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+        var assignment = new RoleAssignment(role.Id, user.Id, null);
+        if (scoped)
+        {
+            assignment.SetScope(RoleAssignmentScope.Create([doc.ProjectId]));
+        }
+
+        db.RoleAssignments.Add(assignment);
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, level));
         await db.SaveChangesAsync();
 

@@ -1,11 +1,12 @@
 import { useEffect, useState, type JSX } from 'react';
-import { Alert, Button, NumberInput, Radio, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Button, Divider, NumberInput, Radio, Stack, Switch, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { showDone } from '@/shared/ui/notify';
+import { RolloverRecipientsEditor } from './rollover/RolloverRecipientsEditor';
 import {
   fetchProjectRolloverSettings,
   projectRolloverDefaultsKey,
@@ -168,6 +169,8 @@ export function ProjectRolloverDialog({
  *
  * ⚠ Перемикач діє на ВСІ проєкти, що йдуть «як у системі» (власне значення проєкту має перевагу —
  * `ProjectRolloverRunner`): попередження про це видно завжди, а не лише при вимиканні.
+ * ✎ 15.12: під налаштуваннями — системні типові отримувачі сповіщень (`RolloverRecipientsEditor` без `projectId`, те саме
+ * глобальне `Project.Manage`); у редактора своя кнопка збереження, кнопка діалогу зберігає лише перемикач і дні.
  */
 export function ProjectRolloverDefaultsDialog({
   opened,
@@ -229,7 +232,7 @@ export function ProjectRolloverDefaultsDialog({
   else if (!changed) disabledReason = t('projects.rollover.settings.unchanged');
 
   return (
-    <FormModal opened={opened} onClose={onClose} title={t('projects.rollover.defaults.title')} dirty={changed}>
+    <FormModal opened={opened} onClose={onClose} title={t('projects.rollover.defaults.title')} dirty={changed} size="lg">
       <Stack gap="sm" data-project-rollover-defaults-dialog="">
         <Text size="sm" c="dimmed">
           {t('projects.rollover.defaults.hint')}
@@ -273,6 +276,15 @@ export function ProjectRolloverDefaultsDialog({
         />
 
         {save.error !== null && <ErrorAlert error={save.error} />}
+
+        {opened && (
+          <>
+            <Divider />
+            <div data-rollover-defaults-recipients="">
+              <RolloverRecipientsEditor />
+            </div>
+          </>
+        )}
 
         <DialogFooter wrap="nowrap">
           <Button variant="default" onClick={onClose}>

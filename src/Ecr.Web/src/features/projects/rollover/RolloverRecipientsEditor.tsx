@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { useId, useState, type JSX } from "react";
 import {
   Alert,
   Badge,
@@ -77,9 +77,10 @@ function sourceText(
  * системні типові (без `projectId`). Рядок — користувач або роль, канали «Пошта» і «Мої завдання»; порожній перелік —
  * «як у системі» (для системних — власник проєкту). Під переліком — хто отримає зараз.
  *
- * ⚠ Ще НЕ вбудовано в налаштування проєкту: це робить окрема гілка разом із блоком «Перехід року».
- * ⚠ Пошук користувачів — право `Security.ManageUsers`; без нього можна обрати лише ролі (`/roles/approvers`, доступний
- * і з `Project.Manage`). Уже додані користувачі лишаються й без цього права.
+ * Вбудовано: розділ «Next-year project» налаштувань проєкту (`ProjectRolloverSection`, з `projectId`) і діалог системних
+ * типових переходу року (`ProjectRolloverDefaultsDialog`, без `projectId`).
+ * ⚠ Пошук користувачів — `Security.ManageUsers` або `Project.Manage` (✎ 15.12; без першого сервер не віддає адрес
+ * пошти й не шукає за ними); без жодного можна обрати лише ролі (`/roles/approvers`). Уже додані користувачі лишаються.
  */
 export function RolloverRecipientsEditor({
   projectId,
@@ -88,7 +89,10 @@ export function RolloverRecipientsEditor({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const session = useSession();
-  const canSearchUsers = can(session.data, "Security.ManageUsers");
+  const seesEmails = can(session.data, "Security.ManageUsers");
+  const canSearchUsers = seesEmails || can(session.data, "Project.Manage");
+  // Два редактори можуть бути на сторінці одночасно (проєкт + діалог системних типових) — id заголовка унікальний.
+  const titleId = useId();
   const key = rolloverRecipientsKey(projectId);
   const view = useQuery({
     queryKey: key,
@@ -126,7 +130,7 @@ export function RolloverRecipientsEditor({
   });
 
   const title = (
-    <Title order={4} id="rollover-recipients-title">
+    <Title order={4} id={titleId}>
       {t("projectRollover.recipients.title")}
     </Title>
   );
@@ -172,7 +176,8 @@ export function RolloverRecipientsEditor({
         email: true,
         myTasks: true,
         isActive: user.isActive,
-        hasEmail: (user.email ?? "") !== "",
+        // Без `Security.ManageUsers` адреси сервер не віддає: чи є вона — невідомо до збереження (тоді скаже сервер).
+        hasEmail: seesEmails ? (user.email ?? "") !== "" : null,
       },
     ]);
   };
@@ -207,7 +212,7 @@ export function RolloverRecipientsEditor({
   return (
     <Stack
       gap="sm"
-      aria-labelledby="rollover-recipients-title"
+      aria-labelledby={titleId}
       component="section"
     >
       {title}

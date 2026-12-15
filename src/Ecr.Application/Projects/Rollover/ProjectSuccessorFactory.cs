@@ -206,7 +206,8 @@ public sealed class ProjectSuccessorFactory(
             rollovers.Add(rollover);
         }
 
-        rollover.MarkCreated(successor.Id, actor.UserId, now, Message(copied));
+        // ✎ 15.12: пояснення — ключем каталогу (ProjectRolloverMessage), мовою читача на клієнті.
+        rollover.MarkCreated(successor.Id, actor.UserId, now, ProjectRolloverMessage.ForCopy(copied));
 
         // ⛔ Етап 6 (§9 п.4): лист — у ЦІЙ транзакції (рядок черги без власного SaveChanges): відкат створення = листа
         // немає. Лише для чернетки, створеної ЗАВДАННЯМ: людина, що створила її дією, про неї знає.
@@ -282,25 +283,5 @@ public sealed class ProjectSuccessorFactory(
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return new ProjectSuccessorResult(
             ProjectSuccessorOutcome.Created, successor.Code, successor.Id, copied, successor.Templates.Count);
-    }
-
-    /// <summary>Пояснення в рядку переходу: лише те, що НЕ перенесено (порожньо — перенесено все).</summary>
-    private static string? Message(ProjectRolloverCopy copied)
-    {
-        var parts = new List<string>();
-        if (copied.StreamBindingsSkipped > 0)
-        {
-            parts.Add(string.Create(
-                CultureInfo.InvariantCulture, $"Stream bindings not copied (one stream - one object rule): {copied.StreamBindingsSkipped}"));
-        }
-
-        if (copied.SourceProjectsSkipped > 0)
-        {
-            parts.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Source-project records for the new year already present (unchanged): {copied.SourceProjectsSkipped}"));
-        }
-
-        return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 }

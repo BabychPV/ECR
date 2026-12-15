@@ -206,15 +206,17 @@ public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock,
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ProjectRolloverUserCard>> SearchUsersAsync(
-        string? text, int limit, CancellationToken ct)
+        string? text, int limit, bool matchEmail, CancellationToken ct)
     {
         var query = db.Users.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(text))
         {
             var needle = text.Trim();
-            query = query.Where(u => u.UserName.Contains(needle)
-                                     || u.DisplayName.Contains(needle)
-                                     || (u.Email != null && u.Email.Contains(needle)));
+            query = matchEmail
+                ? query.Where(u => u.UserName.Contains(needle)
+                                   || u.DisplayName.Contains(needle)
+                                   || (u.Email != null && u.Email.Contains(needle)))
+                : query.Where(u => u.UserName.Contains(needle) || u.DisplayName.Contains(needle));
         }
 
         return await query

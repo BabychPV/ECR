@@ -92,6 +92,8 @@ public interface IProjectRolloverRecipientStore
     /// <summary>Пошук користувачів для вибору отримувача: логін, ім'я або адреса містить текст; активні першими.</summary>
     /// <param name="text">Текст; порожньо — перші за іменем.</param>
     /// <param name="limit">Скільки повернути.</param>
+    /// <param name="matchEmail">Шукати й за адресою пошти (лише для <c>Security.ManageUsers</c>).</param>
     /// <param name="ct">Скасування.</param>
-    public Task<IReadOnlyList<ProjectRolloverUserCard>> SearchUsersAsync(string? text, int limit, CancellationToken ct);
+    public Task<IReadOnlyList<ProjectRolloverUserCard>> SearchUsersAsync(
+        string? text, int limit, bool matchEmail, CancellationToken ct);
 }

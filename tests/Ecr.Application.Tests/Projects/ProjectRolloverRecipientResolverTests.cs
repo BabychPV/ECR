@@ -178,7 +178,7 @@ public sealed class ProjectRolloverRecipientResolverTests
 
         public string ProjectLink(int projectId) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<ProjectRolloverUserCard>> SearchUsersAsync(string? text, int limit, CancellationToken ct)
+        public Task<IReadOnlyList<ProjectRolloverUserCard>> SearchUsersAsync(string? text, int limit, bool matchEmail, CancellationToken ct)
             => throw new NotSupportedException();
     }
 }

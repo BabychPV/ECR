@@ -27,8 +27,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projectRollover.recipients.channelMyTasks',           N'en', N'My tasks', 1),
     (N'projectRollover.recipients.remove',                   N'en', N'Remove {name}', 1),
     (N'projectRollover.recipients.addUser',                  N'en', N'Add a user', 1),
-    (N'projectRollover.recipients.addUserPlaceholder',       N'en', N'Find by name, login or email', 1),
-    (N'projectRollover.recipients.usersUnavailable',         N'en', N'Choosing users requires the right to manage users; roles can still be chosen.', 1),
+    (N'projectRollover.recipients.addUserPlaceholder',       N'en', N'Find by name or login', 1),
+    (N'projectRollover.recipients.usersUnavailable',         N'en', N'Choosing users requires the right to manage users or projects; roles can still be chosen.', 1),
     (N'projectRollover.recipients.noEmail',                  N'en', N'no email address: no letters', 1),
     (N'projectRollover.recipients.inactive',                 N'en', N'inactive: not notified', 1),
     (N'projectRollover.recipients.save',                     N'en', N'Save recipients', 1),
@@ -95,10 +95,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projectRollover.recipients.remove',                   N'kz', N'{name} алып тастау'),
     (N'projectRollover.recipients.addUser',                  N'ru', N'Добавить пользователя'),
     (N'projectRollover.recipients.addUser',                  N'kz', N'Пайдаланушы қосу'),
-    (N'projectRollover.recipients.addUserPlaceholder',       N'ru', N'Поиск по имени, логину или почте'),
-    (N'projectRollover.recipients.addUserPlaceholder',       N'kz', N'Аты, логині немесе поштасы бойынша іздеу'),
-    (N'projectRollover.recipients.usersUnavailable',         N'ru', N'Для выбора пользователей нужно право управления пользователями; роли выбрать можно.'),
-    (N'projectRollover.recipients.usersUnavailable',         N'kz', N'Пайдаланушыларды таңдау үшін пайдаланушыларды басқару құқығы керек; рөлдерді таңдауға болады.'),
+    (N'projectRollover.recipients.addUserPlaceholder',       N'ru', N'Поиск по имени или логину'),
+    (N'projectRollover.recipients.addUserPlaceholder',       N'kz', N'Аты немесе логині бойынша іздеу'),
+    (N'projectRollover.recipients.usersUnavailable',         N'ru', N'Для выбора пользователей нужно право управления пользователями или проектами; роли выбрать можно.'),
+    (N'projectRollover.recipients.usersUnavailable',         N'kz', N'Пайдаланушыларды таңдау үшін пайдаланушыларды немесе жобаларды басқару құқығы керек; рөлдерді таңдауға болады.'),
     (N'projectRollover.recipients.noEmail',                  N'ru', N'нет адреса почты: писем не будет'),
     (N'projectRollover.recipients.noEmail',                  N'kz', N'пошта мекенжайы жоқ: хаттар болмайды'),
     (N'projectRollover.recipients.inactive',                 N'ru', N'неактивен: не уведомляется'),
@@ -123,6 +123,38 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projectRollover.recipients.mailNotConfigured',        N'kz', N'Пошта бапталмаған: хаттар кезекте күтеді және SMTP бапталғанда жіберіледі.'),
     (N'smtp.queuedWaiting',                                  N'ru', N'Писем в очереди: {count}. Почта не настроена, поэтому они хранятся и уйдут, когда SMTP будет настроен.'),
     (N'smtp.queuedWaiting',                                  N'kz', N'Кезектегі хаттар: {count}. Пошта бапталмаған, сондықтан олар сақталады және SMTP бапталғанда жіберіледі.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- ✎ 15.12: пояснення рядка переходу року (doc.ProjectRollover.Message) — ключем каталогу (ProjectRolloverMessage); en-тексти
+-- збігаються з англійськими запасними текстами сервера (ProjectRolloverMessage.Fallbacks).
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'projects.rollover.message.streamBindingsSkipped', N'en', N'Stream bindings not copied (one stream - one object rule): {streams}', 1),
+    (N'projects.rollover.message.sourceProjectsSkipped', N'en', N'Source-project records for the new year already present (unchanged): {sources}', 1),
+    (N'projects.rollover.message.bothSkipped',           N'en', N'Stream bindings not copied (one stream - one object rule): {streams}; Source-project records for the new year already present (unchanged): {sources}', 1),
+    (N'projects.rollover.message.manualExists',          N'en', N'A next-year project already exists (created manually)', 1),
+    (N'projects.rollover.message.codeTaken',             N'en', N'Code {code} is already in use: the next-year project seems to exist', 1),
+    (N'projects.rollover.message.codeInvalid',           N'en', N'Code {code} does not follow the project code rule', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'projects.rollover.message.streamBindingsSkipped', N'ru', N'Привязки потоков не перенесены (правило «один поток — один объект»): {streams}'),
+    (N'projects.rollover.message.streamBindingsSkipped', N'kz', N'Ағын байланыстары көшірілмеді («бір ағын — бір объект» ережесі): {streams}'),
+    (N'projects.rollover.message.sourceProjectsSkipped', N'ru', N'Записи «проект-источник» на новый год уже были (не изменены): {sources}'),
+    (N'projects.rollover.message.sourceProjectsSkipped', N'kz', N'Жаңа жылға «дереккөз-жоба» жазбалары бұрыннан бар (өзгертілмеді): {sources}'),
+    (N'projects.rollover.message.bothSkipped',           N'ru', N'Привязки потоков не перенесены (правило «один поток — один объект»): {streams}; записи «проект-источник» на новый год уже были (не изменены): {sources}'),
+    (N'projects.rollover.message.bothSkipped',           N'kz', N'Ағын байланыстары көшірілмеді («бір ағын — бір объект» ережесі): {streams}; жаңа жылға «дереккөз-жоба» жазбалары бұрыннан бар (өзгертілмеді): {sources}'),
+    (N'projects.rollover.message.manualExists',          N'ru', N'Проект следующего года уже есть (создан вручную)'),
+    (N'projects.rollover.message.manualExists',          N'kz', N'Келесі жылдың жобасы бұрыннан бар (қолмен құрылған)'),
+    (N'projects.rollover.message.codeTaken',             N'ru', N'Код {code} уже занят: похоже, проект следующего года уже есть'),
+    (N'projects.rollover.message.codeTaken',             N'kz', N'{code} коды бос емес: келесі жылдың жобасы бұрыннан бар сияқты'),
+    (N'projects.rollover.message.codeInvalid',           N'ru', N'Код {code} не соответствует правилу кода проекта'),
+    (N'projects.rollover.message.codeInvalid',           N'kz', N'{code} коды жоба кодының ережесіне сәйкес емес')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

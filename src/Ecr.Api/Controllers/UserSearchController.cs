@@ -5,13 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ project-window (етап 6, §9 п.7): пошук користувачів для вибору отримувача. Право — <c>Security.ManageUsers</c>.</summary>
+/// <summary>✎ project-window (етап 6, §9 п.7): пошук користувачів для вибору отримувача. Право — <c>Security.ManageUsers</c> або <c>Project.Manage</c> (тоді без адрес пошти).</summary>
 [ApiController]
 [Route("api/v1/users/search")]
 [Authorize]
 public sealed class UserSearchController(SearchUsersHandler handler) : ControllerBase
 {
-    /// <summary>Користувачі, у логіні, імені чи адресі яких є текст; активні першими.</summary>
+    /// <summary>Користувачі, у логіні, імені чи (для <c>Security.ManageUsers</c>) адресі яких є текст; активні першими.</summary>
     /// <param name="q">Текст; порожньо — перші за іменем.</param>
     /// <param name="limit">Скільки рядків (1–50; 0 — 20).</param>
     /// <param name="ct">Скасування.</param>

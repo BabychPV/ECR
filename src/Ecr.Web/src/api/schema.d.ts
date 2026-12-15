@@ -22811,6 +22811,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/rollover/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Перелік отримувачів проєкту і хто отримає сповіщення зараз. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverRecipientsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Замінює перелік отримувачів проєкту (порожній — «як у системі»). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                    "application/json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                    "text/json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverRecipientsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/rollover/settings": {
         parameters: {
             query?: never;
@@ -30043,6 +30171,106 @@ export interface paths {
                         "application/json": components["schemas"]["ProjectRolloverSettingsView"];
                         "text/json": components["schemas"]["ProjectRolloverSettingsView"];
                         "text/plain": components["schemas"]["ProjectRolloverSettingsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/project-rollover/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Системні типові отримувачі (для проєктів без власного переліку). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverRecipientsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Замінює системні типові отримувачі. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                    "application/json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                    "text/json": components["schemas"]["SaveProjectRolloverRecipientsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/json": components["schemas"]["ProjectRolloverRecipientsView"];
+                        "text/plain": components["schemas"]["ProjectRolloverRecipientsView"];
                     };
                 };
                 /** @description Forbidden */
@@ -37353,6 +37581,71 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Користувачі, у логіні, імені чи (для `Security.ManageUsers`) адресі яких є текст; активні першими. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Текст; порожньо — перші за іменем. */
+                    q?: string;
+                    /** @description Скільки рядків (1–50; 0 — 20). */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserLookupView"][];
+                        "text/json": components["schemas"]["UserLookupView"][];
+                        "text/plain": components["schemas"]["UserLookupView"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -50490,6 +50783,22 @@ export interface components {
              */
             templates: number;
         };
+        /** @description Хто отримає сповіщення зараз. */
+        ProjectRolloverEffectiveRecipientView: {
+            /** @description Ім'я. */
+            displayName: string;
+            /** @description Отримає лист. */
+            email: boolean;
+            /** @description Чи задано адресу пошти (без неї лист не піде). */
+            hasEmail: boolean;
+            /** @description Отримає завдання. */
+            myTasks: boolean;
+            /**
+             * Format: int32
+             * @description Користувач.
+             */
+            userId: number;
+        };
         /** @description Сусідній рік проєкту. */
         ProjectRolloverNeighbour: {
             /** @description Код. */
@@ -50501,6 +50810,69 @@ export interface components {
             projectId: number;
             /** @description Стан. */
             status: components["schemas"]["ProjectStatus"];
+        };
+        /** @description Рядок нового переліку: рівно одне з UserId / RoleId, хоча б один канал. */
+        ProjectRolloverRecipientInput: {
+            /**
+             * @description Пошта.
+             * @default true
+             */
+            email: boolean;
+            /**
+             * @description «Мої завдання».
+             * @default true
+             */
+            myTasks: boolean;
+            /**
+             * Format: int32
+             * @description Роль.
+             */
+            roleId?: null | number;
+            /**
+             * Format: int32
+             * @description Користувач.
+             */
+            userId?: null | number;
+        };
+        /** @enum {unknown} */
+        ProjectRolloverRecipientSource: "Project" | "System" | "Owner" | "ManageRole" | null;
+        /** @description Рядок переліку отримувачів для екрана. */
+        ProjectRolloverRecipientView: {
+            /** @description Канал «пошта». */
+            email: boolean;
+            /** @description Для користувача — чи задано адресу пошти; для ролі — `null`. */
+            hasEmail: null | boolean;
+            /** @description Користувач / роль активні (неактивні сповіщень не отримують). */
+            isActive: boolean;
+            /** @description Канал «Мої завдання». */
+            myTasks: boolean;
+            /** @description Ім'я користувача або код ролі. */
+            name: string;
+            /**
+             * Format: int32
+             * @description Роль; `null` — рядок користувача.
+             */
+            roleId: null | number;
+            /**
+             * Format: int32
+             * @description Користувач; `null` — рядок ролі.
+             */
+            userId: null | number;
+        };
+        /** @description Отримувачі сповіщень переходу року. */
+        ProjectRolloverRecipientsView: {
+            /** @description Хто отримає сповіщення зараз (для системних типових — порожньо). */
+            effective: components["schemas"]["ProjectRolloverEffectiveRecipientView"][];
+            effectiveSource: null | components["schemas"]["ProjectRolloverRecipientSource"];
+            /** @description Чи налаштовано пошту: ні — листи чекають у черзі. */
+            mailConfigured: boolean;
+            /**
+             * Format: int32
+             * @description Проєкт; `null` — системні типові.
+             */
+            projectId: null | number;
+            /** @description Перелік (порожній у проєкту — «як у системі»). */
+            recipients: components["schemas"]["ProjectRolloverRecipientView"][];
         };
         /** @description Системні налаштування переходу року. */
         ProjectRolloverSettingsView: {
@@ -50557,8 +50929,17 @@ export interface components {
             effectiveRolloverLeadDays: number;
             /** @description Проєкт на один календарний рік (інакше наступник не створюється). */
             eligible: boolean;
-            /** @description Пояснення (що не перенесено, чому не створено). */
+            /**
+             * @description Пояснення (що не перенесено, чому не створено) — запасний англійський текст; мовою читача — за
+             *     MessageKey. Старі рядки (до 15.12) — збережений текст як є.
+             */
             message: null | string;
+            /** @description ✎ 15.12: ключ каталогу пояснення; `null` — пояснення немає або воно старе (лише текст). */
+            messageKey?: null | string;
+            /** @description Підстановки `{name}` для MessageKey. */
+            messageParams?: null | {
+                [key: string]: string;
+            };
             predecessor: null | components["schemas"]["ProjectRolloverNeighbour"];
             /**
              * Format: int32
@@ -54316,6 +54697,11 @@ export interface components {
              */
             reminderDays: number;
         };
+        /** @description Новий перелік отримувачів (порожній — «як у системі» / без системних типових). */
+        SaveProjectRolloverRecipientsRequest: {
+            /** @description Рядки. */
+            recipients: null | components["schemas"]["ProjectRolloverRecipientInput"][];
+        };
         /** @description Налаштування переходу року на проєкті; `null` — як у системі. */
         SaveProjectRolloverSettingsRequest: {
             /** @description Чи створювати чернетку наступного року саму. */
@@ -55589,6 +55975,12 @@ export interface components {
              * @description Порт.
              */
             port: number;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 6, §9 п.8): листів у черзі, що чекають відправки (`Pending`). Пошту не налаштовано —
+             *     вони чекають, доки її налаштують (нічого не губиться); сторінка сповіщень попереджає.
+             */
+            queuedMails?: number;
             /** @description Звідки береться транспорт зараз: `database`, `configuration` або `none`. */
             source: string;
             /**
@@ -59135,6 +59527,25 @@ export interface components {
         UserLockRequest: {
             /** @description Причина; обов'язкова, до 400 символів, іде в журнал безпеки. */
             reason: string;
+        };
+        /** @description Користувач у результатах пошуку. */
+        UserLookupView: {
+            /** @description Ім'я. */
+            displayName: string;
+            /**
+             * @description Адреса пошти; `null` — не задано АБО викликач без `Security.ManageUsers` (менеджерові проєкту адреси не
+             *     показуються).
+             */
+            email: null | string;
+            /**
+             * Format: int32
+             * @description Користувач.
+             */
+            id: number;
+            /** @description Активний. */
+            isActive: boolean;
+            /** @description Логін. */
+            userName: string;
         };
         /** @description Одне налаштування у відповіді API. */
         UserPreferenceDto: {

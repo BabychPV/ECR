@@ -723,6 +723,13 @@ public sealed partial class EndpointCoverageTests
 
         // Ключі із сервера.
         new("features/expressions/markers.ts", "diagnostic.messageKey", 1, null, [], "messageKey діагностики виразу."),
+        new("features/projects/rolloverApi.ts", "view.messageKey", 1, null,
+            [
+                "projects.rollover.message.streamBindingsSkipped", "projects.rollover.message.sourceProjectsSkipped",
+                "projects.rollover.message.bothSkipped", "projects.rollover.message.manualExists",
+                "projects.rollover.message.codeTaken", "projects.rollover.message.codeInvalid",
+            ],
+            "✎ 15.12: messageKey пояснення переходу року (ProjectRolloverMessage, сід PROJECTS-rollover-notify.sql); лише через hasText."),
         new("features/reportDatasets/diagnosticText.ts", "diagnostic.messageKey", 1, null, [],
             "messageKey зауваження перевірки звітного набору (rds.check.*, rds.coverage.*; сід RDS-report-dataset-checks.sql)."),
         new("features/registries/rc812/RegistryDataGrid.tsx", "problem.messageKey", 1, null, [],
