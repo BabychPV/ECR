@@ -82,7 +82,7 @@ const documentSheets: Record<string, unknown> = {
   '90': {
     documentId: 90,
     documentName: 'DOC-9',
-    sheets: [{ documentSheetId: 900, sheetCode: 'F2', sheetName: { en: 'Form 2' }, copyOrdinal: 2, periodKeys: [202605], rejectedPeriodKeys: [] }],
+    sheets: [{ documentSheetId: 900, sheetCode: 'F2', sheetName: {}, copyOrdinal: 2, periodKeys: [202605], rejectedPeriodKeys: [] }],
   },
 };
 
@@ -253,6 +253,9 @@ describe('ArchiveReadinessPanel', () => {
 
       const groups = await screen.findAllByTestId('archive-not-submitted-document');
       expect(within(groups[0] as HTMLElement).getByText('⟦projects.archiveReadiness.docRejected (count=1)⟧')).toBeTruthy();
+      // Аркуш без назви в каталозі — лише код копії, без висячого «·».
+      await user.click(within(groups[1] as HTMLElement).getByRole('button', { name: /DOC-9/ }));
+      expect(await within(groups[1] as HTMLElement).findByText('F2 #2')).toBeTruthy();
       expect(groups[1]?.querySelector('[data-archive-rejected]')).toBeNull();
 
       await user.click(within(groups[0] as HTMLElement).getByRole('button', { name: /DOC-1/ }));

@@ -28,6 +28,12 @@ function sheetLabel(sheet: Pick<ArchivePendingDocumentSheet, 'sheetCode' | 'copy
   return sheet.copyOrdinal > 1 ? `${sheet.sheetCode} #${String(sheet.copyOrdinal)}` : sheet.sheetCode;
 }
 
+/** «Код · назва»; аркуш без назви (у каталозі порожньо) — лише код, без висячого «·» (знімок e2e bc9eab07f). */
+function sheetTitle(sheet: ArchivePendingDocumentSheet): string {
+  const name = localized(sheet.sheetName).trim();
+  return name === '' ? sheetLabel(sheet) : `${sheetLabel(sheet)} · ${name}`;
+}
+
 function month(periodKey: number): string {
   return formatPeriodKey(periodKey) || String(periodKey);
 }
@@ -82,7 +88,7 @@ function DocumentSheets({
           data-rejected-months={sheet.rejectedPeriodKeys.join(',')}
         >
           <Stack gap="xs" style={{ minWidth: 0 }}>
-            <Text size="sm">{`${sheetLabel(sheet)} · ${localized(sheet.sheetName)}`}</Text>
+            <Text size="sm">{sheetTitle(sheet)}</Text>
             <Text size="xs" c="dimmed">
               {sheet.periodKeys.map((key) => monthText(key, sheet.rejectedPeriodKeys)).join(', ')}
             </Text>
