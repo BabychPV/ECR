@@ -18,6 +18,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// Дізнатися про вичерпаний запас треба на старті або за розкладом, а не
 /// вночі під час архівації.
 /// </remarks>
+[RunsDuringMaintenance] // P3: перевірка партицій — виняток з паузи вікна обслуговування.
 public sealed partial class PartitionCheckJob(
     EcrDbContext db, ISqlCapabilities capabilities, IClock clock, ILogger<PartitionCheckJob>? logger = null)
     : IBackgroundJob

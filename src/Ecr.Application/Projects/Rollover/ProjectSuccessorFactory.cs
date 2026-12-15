@@ -89,6 +89,10 @@ public sealed class ProjectSuccessorFactory(
     IAuditWriter audit,
     IClock clock,
     IAccessProfileInvalidator? profiles = null,
+
+    // ✎ project-window (етап 6): лист «чернетку створено» і перелік отримувачів наступника; `null` — тестові фабрики.
+    ProjectRolloverNotifier? notifier = null,
+    IProjectRolloverRecipientStore? recipients = null,
     IArchivedYearCheck? archivedYears = null)
 {
     /// <summary>Тип сутності в журналі структурних змін.</summary>
@@ -209,6 +213,11 @@ public sealed class ProjectSuccessorFactory(
 
         var copied = await rollovers.CopyBoundSettingsAsync(source, successor, ct).ConfigureAwait(false);
 
+        // ✎ Етап 6: власний перелік отримувачів переходу року переходить на наступника (наступний рік — ті самі люди).
+        var copiedRecipients = recipients is null
+            ? 0
+            : await recipients.CopyAsync(source.Id, successor.Id, ct).ConfigureAwait(false);
+
         var now = clock.UtcNow;
         var targetYear = (short)successor.PeriodStart.Year;
         var rollover = await rollovers.FindAsync(source.Id, ct).ConfigureAwait(false);
@@ -218,7 +227,17 @@ public sealed class ProjectSuccessorFactory(
             rollovers.Add(rollover);
         }
 
-        rollover.MarkCreated(successor.Id, actor.UserId, now, Message(copied));
+        // ✎ 15.12: пояснення — ключем каталогу (ProjectRolloverMessage), мовою читача на клієнті.
+        rollover.MarkCreated(successor.Id, actor.UserId, now, ProjectRolloverMessage.ForCopy(copied));
+
+        // ⛔ Етап 6 (§9 п.4): лист — у ЦІЙ транзакції (рядок черги без власного SaveChanges): відкат створення = листа
+        // немає. Лише для чернетки, створеної ЗАВДАННЯМ: людина, що створила її дією, про неї знає.
+        if (actor.UserId is null && notifier is not null)
+        {
+            await notifier
+                .DraftCreatedAsync(source.Id, source.Code, successor.Id, successor.Code, targetYear, ct)
+                .ConfigureAwait(false);
+        }
 
         await audit.WriteStructureChangeAsync(
             new StructureChangeRecord(
@@ -244,6 +263,7 @@ public sealed class ProjectSuccessorFactory(
                     copied.StreamBindingsSkipped,
                     copied.SourceProjects,
                     copied.SourceProjectsSkipped,
+                    recipients = copiedRecipients,
                 }),
                 ChangeReason: StoredMessage.Encode(
                     "audit.reason.projectRolledOver",
@@ -284,25 +304,5 @@ public sealed class ProjectSuccessorFactory(
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return new ProjectSuccessorResult(
             ProjectSuccessorOutcome.Created, successor.Code, successor.Id, copied, successor.Templates.Count);
-    }
-
-    /// <summary>Пояснення в рядку переходу: лише те, що НЕ перенесено (порожньо — перенесено все).</summary>
-    private static string? Message(ProjectRolloverCopy copied)
-    {
-        var parts = new List<string>();
-        if (copied.StreamBindingsSkipped > 0)
-        {
-            parts.Add(string.Create(
-                CultureInfo.InvariantCulture, $"Stream bindings not copied (one stream - one object rule): {copied.StreamBindingsSkipped}"));
-        }
-
-        if (copied.SourceProjectsSkipped > 0)
-        {
-            parts.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Source-project records for the new year already present (unchanged): {copied.SourceProjectsSkipped}"));
-        }
-
-        return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 }

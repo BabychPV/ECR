@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Button, Stack, Text } from '@mantine/core';
+import { Button, Skeleton, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -14,6 +14,13 @@ const ProjectRolloverDialog = lazy(async () => ({
 }));
 const ProjectRolloverDefaultsDialog = lazy(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDefaultsDialog,
+}));
+const ArchiveSettingsDialog = lazy(async () => ({
+  default: (await import('./archive/ArchiveSettingsDialog')).ArchiveSettingsDialog,
+}));
+/* ✎ 15.12: редактор отримувачів — теж окремим чанком (таблиця, пошук), розділ без нього лишається легким. */
+const RolloverRecipientsEditor = lazy(async () => ({
+  default: (await import('./rollover/RolloverRecipientsEditor')).RolloverRecipientsEditor,
 }));
 
 /** «Увімкнено/вимкнено» для рядка налаштувань. */
@@ -59,7 +66,10 @@ function RolloverValues({ view }: { readonly view: ProjectRolloverView }): JSX.E
  *
  * ⛔ `F-19`: налаштування проєкту читає й змінює лише `Project.Manage` з грантом Manage (`ProjectRolloverHandlers`);
  * системні — глобальне `Project.Manage` (`ProjectRolloverSettingsHandlers`). Без жодного — розділу немає.
- * ⚠ Отримувачі сповіщень переходу року — етап 6, тут їх немає.
+ * ✎ етап 6 (15.12): під налаштуваннями проєкту — отримувачі сповіщень переходу року (`RolloverRecipientsEditor` з
+ * `projectId`), за тим самим правом `Project.Manage` + грант Manage; для архівного проєкту — немає (як і дії зміни).
+ * ✎ етап 7, порція 2 (P1): поруч із системними типовими — «Архів…» (перемикачі автопозначки й нічного перенесення,
+ * `ArchiveSettingsDialog`), теж лише глобальному `Project.Manage`.
  */
 export function ProjectRolloverSection({
   project,
@@ -77,6 +87,8 @@ export function ProjectRolloverSection({
   const [projectOpened, setProjectOpened] = useState(false);
   const [defaultsAsked, setDefaultsAsked] = useState(false);
   const [defaultsOpened, setDefaultsOpened] = useState(false);
+  const [archiveAsked, setArchiveAsked] = useState(false);
+  const [archiveOpened, setArchiveOpened] = useState(false);
 
   const rollover = useQuery({
     queryKey: projectRolloverKey(project.id),
@@ -137,6 +149,14 @@ export function ProjectRolloverSection({
         </AsyncBoundary>
       )}
 
+      {canManage && !archived && (
+        <Suspense fallback={<Skeleton height={120} radius="sm" />}>
+          <div data-project-rollover-recipients="">
+            <RolloverRecipientsEditor projectId={project.id} />
+          </div>
+        </Suspense>
+      )}
+
       {canManageDefault && (
         <SettingsAction id="rollover-default" description={t('projects.rollover.defaults.actionDesc')}>
           {(describedBy) => (
@@ -157,6 +177,29 @@ export function ProjectRolloverSection({
       {defaultsAsked && (
         <Suspense fallback={null}>
           <ProjectRolloverDefaultsDialog opened={defaultsOpened} onClose={() => setDefaultsOpened(false)} />
+        </Suspense>
+      )}
+
+      {canManageDefault && (
+        <SettingsAction id="archive-settings" description={t('projects.archiveSettings.actionDesc')}>
+          {(describedBy) => (
+            <Button
+              variant="default"
+              aria-describedby={describedBy}
+              onClick={() => {
+                setArchiveAsked(true);
+                setArchiveOpened(true);
+              }}
+            >
+              {t('projects.archiveSettings.action')}
+            </Button>
+          )}
+        </SettingsAction>
+      )}
+
+      {archiveAsked && (
+        <Suspense fallback={null}>
+          <ArchiveSettingsDialog opened={archiveOpened} onClose={() => setArchiveOpened(false)} />
         </Suspense>
       )}
     </Stack>

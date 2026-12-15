@@ -171,7 +171,8 @@ describe('DOCUX L2: заголовок і комірка «потрібне зн
     const props = (columns.find((c) => c.prop === 'C1')?.columnProperties as (p: never) => Record<string, unknown>)(undefined as never);
 
     expect(String(props['title'])).toContain('columnRequiredSomeRows');
-    expect(props['aria-required']).toBe('true');
+    // ✎ fx-issues-counters-1215: не «обов'язкова вся колонка» для читалки — лише підказка «для частини рядків».
+    expect(props['aria-required']).toBeUndefined();
   });
 
   it('зірочка — окремий знак `ecr-header-required` (aria-hidden); з порожніми комірками — кнопка з кількістю, що веде до першої', () => {

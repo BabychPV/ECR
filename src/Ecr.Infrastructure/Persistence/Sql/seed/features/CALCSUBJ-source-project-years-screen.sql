@@ -87,7 +87,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'extcalc.srcYears.removeText', N'ru', N'Периоды {year} года расчёта {name} перестанут запускаться, если методика читает документы. Уже посчитанные числа останутся.'),
     (N'extcalc.srcYears.removeText', N'kz', N'Әдістеме құжаттарды оқитын болса, {name} есебінің {year} жылғы кезеңдері іске қосылмайтын болады. Есептелген сандар сақталады.'),
     (N'extcalc.srcYears.removeVerb', N'ru', N'Удалить запись'),
-    (N'extcalc.srcYears.removeVerb', N'kz', N'Жазбаны жою')
+    (N'extcalc.srcYears.removeVerb', N'kz', N'Жазбаны жою'),
+    (N'extcalc.srcYears.removeRefused', N'ru', N'После удаления записи расчёт за {year} год отклоняется с ошибкой ECR-CALC-4091 («нет проекта-источника на год»), пока не будет добавлена новая запись.'),
+    (N'extcalc.srcYears.removeRefused', N'kz', N'Жазба жойылғаннан кейін {year} жылғы есеп жаңа жазба қосылғанша ECR-CALC-4091 қатесімен («жылға дереккөз-жоба жоқ») қабылданбайды.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -137,7 +139,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'extcalc.srcYears.removed', N'en', N'The record of {year} is deleted', 1),
     (N'extcalc.srcYears.removeTitle', N'en', N'Delete the source project of {year} ({project})?', 1),
     (N'extcalc.srcYears.removeText', N'en', N'Periods of {year} of {name} will stop running if the methodology reads documents. Numbers already calculated stay.', 1),
-    (N'extcalc.srcYears.removeVerb', N'en', N'Delete record', 1)
+    (N'extcalc.srcYears.removeVerb', N'en', N'Delete record', 1),
+    (N'extcalc.srcYears.removeRefused', N'en', N'After the record is deleted, calculation for {year} is refused with error ECR-CALC-4091 ("no source project for the year") until a new record is added.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

@@ -16,6 +16,9 @@ import { readSeedEnCatalog } from '@/test/seedSql';
  *
  * ⛔ Мутації (локально): у `ProjectRolloverSection` показати дію проєкту без `canManage` — червоний «лише системні
  * типові»; у діалозі слати `leadDays` при «As in the system» — червоний «повернення до системи шле null».
+ *
+ * ✎ 15.12: отримувачі сповіщень (`RolloverRecipientsEditor`) — у розділі для проєкту (`…/projects/7/rollover/recipients`)
+ * і в діалозі системних типових (`…/settings/project-rollover/recipients`); без права проєкту / в архіві — немає.
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -62,7 +65,21 @@ const View: ProjectRolloverView = {
 
 const Defaults = { enabled: true, leadDays: 60, reminderDays: 14, minDays: 1, maxDays: 366 };
 
-function serve(view: ProjectRolloverView, options: { readonly refuse?: boolean } = {}): { sent: Sent[]; reads: string[] } {
+/** Перелік отримувачів: проєкту (власник) або системні (порожньо). */
+const Recipients = (projectId: number | null): unknown => ({
+  projectId,
+  recipients: [],
+  effectiveSource: projectId === null ? null : 'Owner',
+  effective: projectId === null ? [] : [{ userId: 5, displayName: 'Owner Person', email: true, myTasks: true, hasEmail: true }],
+  mailConfigured: true,
+});
+
+const recipientsReads = (reads: string[]): string[] => reads.filter((path) => path.endsWith('/recipients'));
+
+function serve(
+  view: ProjectRolloverView,
+  options: { readonly refuse?: boolean; readonly systemRecipients?: unknown } = {},
+): { sent: Sent[]; reads: string[] } {
   const sent: Sent[] = [];
   const reads: string[] = [];
   vi.stubGlobal(
@@ -86,6 +103,10 @@ function serve(view: ProjectRolloverView, options: { readonly refuse?: boolean }
         return json({ ...view, rolloverEnabled: body?.['enabled'] ?? null, rolloverLeadDays: body?.['leadDays'] ?? null });
       }
       if (path.endsWith('/projects/7/rollover')) return json(view);
+      if (path.endsWith('/projects/7/rollover/recipients')) return json(Recipients(7));
+      if (path.endsWith('/settings/project-rollover/recipients')) return json(options.systemRecipients ?? Recipients(null));
+      if (path.endsWith('/api/v1/me')) return json({ permissions: ['Project.Manage'] });
+      if (path.endsWith('/roles/approvers')) return json([]);
       if (path.endsWith('/settings/project-rollover')) return json(method === 'GET' ? Defaults : { ...Defaults, ...body });
       return json(null);
     }),
@@ -147,14 +168,32 @@ describe('розділ «Next-year project» налаштувань проєкт
     await screen.findByRole('button', { name: 'Year rollover system defaults…' });
     expect(screen.queryByRole('button', { name: 'Change year rollover…' })).toBeNull();
     expect(reads.filter((path) => path.endsWith('/rollover'))).toEqual([]);
+    // Отримувачів проєкту без права в проєкті немає (і не читаються).
+    expect(section()?.querySelector('[data-project-rollover-recipients]')).toBeNull();
+    expect(recipientsReads(reads)).toEqual([]);
   });
 
-  it('архівний проєкт — значення видно, дії зміни немає', async () => {
-    serve(View);
+  it('отримувачі проєкту: редактор у розділі читає перелік проєкту і показує, хто отримає зараз', async () => {
+    const { reads } = serve(View);
+    await show();
+
+    await waitFor(() =>
+      expect(section()?.querySelector('[data-project-rollover-recipients] [data-rollover-effective="Owner"]')?.textContent).toContain(
+        'Owner Person',
+      ),
+    );
+    expect(screen.getByRole('heading', { name: 'Year rollover notifications' })).toBeTruthy();
+    expect(recipientsReads(reads)).toEqual(['/api/v1/projects/7/rollover/recipients']);
+  });
+
+  it('архівний проєкт — значення видно, дії зміни і редактора отримувачів немає', async () => {
+    const { reads } = serve(View);
     await show({ project: { ...Project, status: 'Archived' } as ProjectSummary });
 
     await waitFor(() => expect(section()?.textContent).toContain('As in the system: 60 days'));
     expect(screen.queryByRole('button', { name: 'Change year rollover…' })).toBeNull();
+    expect(section()?.querySelector('[data-project-rollover-recipients]')).toBeNull();
+    expect(recipientsReads(reads)).toEqual([]);
   });
 
   it('дія: власне N і вимкнення на проєкті; без змін — Save вимкнена з причиною', async () => {
@@ -231,5 +270,48 @@ describe('розділ «Next-year project» налаштувань проєкт
     expect(sent[0]).toEqual({
       method: 'PUT', path: '/api/v1/settings/project-rollover', body: { enabled: false, leadDays: 60, reminderDays: 7 },
     });
+  });
+
+  it('системні типові: незбережена зміна отримувачів — закриття діалогу питає підтвердження', async () => {
+    serve(View, {
+      systemRecipients: {
+        projectId: null,
+        recipients: [{ userId: null, roleId: 3, name: 'ECOLOGIST', email: true, myTasks: true, isActive: true, hasEmail: null }],
+        effectiveSource: null,
+        effective: [],
+        mailConfigured: true,
+      },
+    });
+    await show({ canManage: false, canManageDefault: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Year rollover system defaults…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Year rollover: system defaults' });
+    const row = await waitFor(() => {
+      const found = dialog.querySelector<HTMLElement>('[data-rollover-recipient="r3"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(within(row).getByRole('button'));
+    await waitFor(() => expect(dialog.querySelector('[data-rollover-recipient="r3"]')).toBeNull());
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('dialog-discard')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Year rollover: system defaults' })).toBeTruthy();
+  });
+
+  it('системні типові: у діалозі — редактор системних отримувачів (без «хто отримає зараз»), окремо від Save діалогу', async () => {
+    const { reads } = serve(View);
+    await show({ canManage: false, canManageDefault: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Year rollover system defaults…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Year rollover: system defaults' });
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-rollover-defaults-recipients] [data-rollover-recipients="empty"]')?.textContent).toBe(
+        'No system defaults: the project owner is notified.',
+      ),
+    );
+    expect(dialog.querySelector('[data-rollover-effective]')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Save recipients' })).toBeTruthy();
+    expect(recipientsReads(reads)).toEqual(['/api/v1/settings/project-rollover/recipients']);
   });
 });
