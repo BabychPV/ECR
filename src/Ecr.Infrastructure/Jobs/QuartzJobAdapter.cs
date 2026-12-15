@@ -77,6 +77,15 @@ public sealed partial class QuartzJobAdapter(
         var progress = provider.GetService<IJobProgressStore>();
         var clock = provider.GetRequiredService<IClock>();
 
+        // ✎ P3 (вікно обслуговування, §10.3): на паузі задача не стартує — повторна перевірка через хвилину, спробу не
+        // зараховано, час паузи в стелю відкладень не йде. Перевірка ПЕРША: задача на паузі не займає ні місця FIFO
+        // документа, ні місця межі типу, ні лока розкладу.
+        if (await DeferForMaintenanceAsync(context, provider, job, jobId, typeName, clock).ConfigureAwait(false))
+        {
+            QuartzPayloadMerges.Reopen(jobId);
+            return;
+        }
+
         // ✎ M11 (W15z, JQ-FIFO у Quartz): раніше поставлений перерахунок того самого документа ще чекає чи виконується —
         // ця задача стає за ним (відкладення без відліку стелі, як очікування місця нижче), а не обганяє його, коли лок
         // документа звільнився в мить її триґера. Натискання людини не стоїть за системними (прохід «спершу ручні»).
@@ -574,22 +583,94 @@ public sealed partial class QuartzJobAdapter(
         }
     }
 
+    /// <summary>Ключ <c>JobDataMap</c> триґера повторної перевірки паузи вікна обслуговування (P3).</summary>
+    public const string MaintenancePausedKey = "ecr.maintenancePaused";
+
+    /// <summary>
+    /// ✎ P3: ворота паузи вікна обслуговування. <c>true</c> — задача не стартує (перепланована або вже чекає паузу
+    /// іншим триґером); <c>false</c> — паузи немає або задача з білого списку (<see cref="RunsDuringMaintenanceAttribute"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Триґер повторної перевірки — той самий <see cref="ScheduleDeferredAsync"/>: лічильник спроби ТОЙ САМИЙ, а момент
+    /// першого відкладення зсувається на затримку (<see cref="JobDeferral.ExcludePause"/>) — пауза не їсть стелю.
+    /// <para>
+    /// ⛔ Одна перевірка на задачу: розклад, що тікає частіше за хвилину, інакше щотику додавав би ще один ланцюг
+    /// перевірок, і після паузи задача виконалась би стільки разів, скільки тиків пропущено. Тик, для якого вже є
+    /// триґер паузи, просто пропускається — після паузи задача виконається один раз.
+    /// </para>
+    /// </remarks>
+    private async Task<bool> DeferForMaintenanceAsync(
+        IJobExecutionContext context, IServiceProvider provider, IBackgroundJob job, string jobId, string? typeName,
+        IClock clock)
+    {
+        if (provider.GetService<IMaintenanceWindow>() is not { } window
+            || await window.ReadAsync(context.CancellationToken).ConfigureAwait(false) is not { } status)
+        {
+            return false;
+        }
+
+        var now = clock.UtcNow;
+        if (!status.IsPausedAt(now))
+        {
+            return false;
+        }
+
+        if (MaintenancePause.IsExempt(job.GetType()))
+        {
+            LogRunsDuringMaintenance(logger, jobId, typeName ?? "—", status.Year);
+            return false;
+        }
+
+        var current = context.Trigger?.Key;
+        var waiting = await context.Scheduler.GetTriggersOfJob(context.JobDetail.Key, CancellationToken.None)
+            .ConfigureAwait(false);
+        if ((waiting ?? []).Any(t => !Equals(t.Key, current) && t.JobDataMap.ContainsKey(MaintenancePausedKey)))
+        {
+            LogMaintenanceTickSkipped(logger, jobId, typeName ?? "—", status.Year);
+            return true;
+        }
+
+        var delay = MaintenancePause.RecheckAfter(status, now);
+        await ScheduleDeferredAsync(
+                context, CorrelationOf(context), clock, delay,
+                JobDeferral.ExcludePause(DeferredSince(context), now, now + delay), maintenancePause: true)
+            .ConfigureAwait(false);
+
+        // Перша зустріч задачі з паузою — Information; повторні перевірки щохвилини — Debug (журнал не засипається).
+        if (context.Trigger?.JobDataMap?.ContainsKey(MaintenancePausedKey) == true)
+        {
+            LogMaintenanceRecheck(logger, jobId, typeName ?? "—", status.Year, delay);
+        }
+        else
+        {
+            LogMaintenancePaused(logger, jobId, typeName ?? "—", status.Year, status.ExpiresAtUtc, delay);
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Відкладення (<see cref="JobDeferredException"/>): одноразовий триґер того
     /// самого <c>JobKey</c> через <paramref name="delay"/> з ТИМ САМИМ
     /// <see cref="QuartzJobScheduler.RetryAttemptKey"/> — спроба не рахується.
     /// </summary>
     private static async Task ScheduleDeferredAsync(
-        IJobExecutionContext context, string correlationId, IClock clock, TimeSpan delay, DateTime? since)
+        IJobExecutionContext context, string correlationId, IClock clock, TimeSpan delay, DateTime? since,
+        bool maintenancePause = false)
     {
         var jobId = context.JobDetail.Key.Name;
 
         var builder = TriggerBuilder.Create()
             .ForJob(context.JobDetail.Key)
-            .WithIdentity($"{jobId}-deferred-{Guid.NewGuid():N}-trigger")
+            .WithIdentity($"{jobId}-{(maintenancePause ? "paused" : "deferred")}-{Guid.NewGuid():N}-trigger")
             .UsingJobData(
                 QuartzJobScheduler.RetryAttemptKey, CurrentAttempt(context).ToString(CultureInfo.InvariantCulture))
             .UsingJobData(QuartzJobScheduler.CorrelationKey, correlationId);
+
+        if (maintenancePause)
+        {
+            builder.UsingJobData(MaintenancePausedKey, "1");
+        }
 
         // Момент ПЕРШОГО відкладення - далі з триґера в триґер (стеля, борг O1). `null` - відліку немає (очікування
         // місця в межі типу його не починає, Z5-04): ключ не пишеться.
@@ -734,6 +815,18 @@ public sealed partial class QuartzJobAdapter(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} чекає: раніше поставлений перерахунок того самого документа {AheadJobId} ще не завершено; повтор через {Delay}.")]
     private static partial void LogDocumentFifoWait(ILogger logger, string jobId, string aheadJobId, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) не стартувала: пауза вікна обслуговування (перенесення року {Year}, стан діє до {ExpiresAtUtc:o}); повторна перевірка через {Delay}, спробу не зараховано, стелю відкладень не витрачено.")]
+    private static partial void LogMaintenancePaused(ILogger logger, string jobId, string typeName, int year, DateTime expiresAtUtc, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Задача {JobId} ({TypeName}) і далі на паузі вікна обслуговування (рік {Year}); повторна перевірка через {Delay}.")]
+    private static partial void LogMaintenanceRecheck(ILogger logger, string jobId, string typeName, int year, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Тик задачі {JobId} ({TypeName}) пропущено: вона вже чекає кінця паузи вікна обслуговування (рік {Year}) і виконається після неї один раз.")]
+    private static partial void LogMaintenanceTickSkipped(ILogger logger, string jobId, string typeName, int year);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) виконується попри паузу вікна обслуговування (рік {Year}): вона в білому списку.")]
+    private static partial void LogRunsDuringMaintenance(ILogger logger, string jobId, string typeName, int year);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Задача {TypeName} ({JobId}) не зареєстрована.")]
     private static partial void LogUnknownJob(ILogger logger, string typeName, string jobId);

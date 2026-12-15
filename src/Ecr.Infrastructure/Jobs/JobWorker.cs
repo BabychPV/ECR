@@ -184,6 +184,11 @@ public sealed partial class JobWorker(
 {
     private readonly ConcurrentDictionary<Guid, Task> running = new();
 
+    // ✎ P3: межі паузи вікна обслуговування, які бачив цей виконавець (MaintenancePausedAsync).
+    private readonly object pauseGate = new();
+    private DateTime? pausedSince;
+    private (DateTime From, DateTime Until)? lastPause;
+
     /// <summary>Причина для рядків попереднього процесу цієї машини й ролі.</summary>
     private const string PreviousInstanceReason = "Воркер перезапущено: задача не завершилася до зупинки процесу.";
 
@@ -411,6 +416,15 @@ public sealed partial class JobWorker(
     private async Task<ClaimedJob?> ClaimAsync(string owner, IReadOnlyCollection<string> lanes, bool exceptFanOut)
     {
         await using var scope = scopes.CreateAsyncScope();
+
+        // ✎ P3 (вікно обслуговування, §10.3): на паузі черга задач не видає — вони лишаються Queued без зміни спроби й
+        // оренди і стартують, щойно паузу знято (кеш стану ~5 с). Тип задачі до claim невідомий (claim — за лейнами), тому
+        // білий список (RunsDuringMaintenance) діє в Quartz: розклад — завжди там, і диригент перенесення теж.
+        if (await MaintenancePausedAsync(scope.ServiceProvider).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         var queue = scope.ServiceProvider.GetRequiredService<IJobQueue>();
 
         // ⚠ CancellationToken.None: скасований посеред UPDATE…OUTPUT claim міг би
@@ -419,6 +433,56 @@ public sealed partial class JobWorker(
                 ? queue.ClaimExceptFanOutAsync(lanes, owner, options.Lease, CancellationToken.None)
                 : queue.ClaimAsync(lanes, owner, options.Lease, CancellationToken.None))
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ P3: чи черга на паузі вікна обслуговування; переходи «пауза почалась / знята» — у журнал і в
+    /// <see cref="lastPause"/> (виключення часу паузи зі стелі відкладень, <see cref="ExcludeLastPause"/>).
+    /// </summary>
+    /// <param name="provider">Область claim.</param>
+    /// <remarks>Порт необов'язковий (як решта спостерігачів): без нього — паузи немає ніколи.</remarks>
+    private async Task<bool> MaintenancePausedAsync(IServiceProvider provider)
+    {
+        if (provider.GetService<IMaintenanceWindow>() is not { } window)
+        {
+            return false;
+        }
+
+        var status = await window.ReadAsync(CancellationToken.None).ConfigureAwait(false);
+        var now = provider.GetRequiredService<IClock>().UtcNow;
+        var paused = status is not null && status.IsPausedAt(now);
+
+        lock (pauseGate)
+        {
+            if (paused && pausedSince is null)
+            {
+                pausedSince = now;
+                LogQueuePaused(logger, status!.Year, status.ExpiresAtUtc);
+            }
+            else if (!paused && pausedSince is { } from)
+            {
+                pausedSince = null;
+                lastPause = (from, now);
+                LogQueueResumed(logger, now - from);
+            }
+        }
+
+        return paused;
+    }
+
+    /// <summary>✎ P3: момент першого відкладення без часу останньої паузи, яку бачив цей виконавець.</summary>
+    /// <param name="since">Момент з payload.</param>
+    /// <remarks>
+    /// ⚠ Межі паузи — те, що бачив ЦЕЙ процес (перезапуск посеред паузи їх губить, і тоді діє звичайна стеля): payload
+    /// задач, що чекають у черзі, під час паузи не переписується — це був би масовий UPDATE саме тоді, коли база зайнята
+    /// перенесенням.
+    /// </remarks>
+    private DateTime? ExcludeLastPause(DateTime? since)
+    {
+        lock (pauseGate)
+        {
+            return lastPause is { } pause ? JobDeferral.ExcludePause(since, pause.From, pause.Until) : since;
+        }
     }
 
     /// <summary>
@@ -775,7 +839,8 @@ public sealed partial class JobWorker(
         if (deferred is not null)
         {
             // ⛔ Стеля (борг O1): лок, що не звільняється, — не вічні повтори, а Failed.
-            var since = JobDeferral.SinceOf(job.PayloadJson);
+            // ✎ P3: час паузи вікна обслуговування в стелю не рахується (ризик 2 плану).
+            var since = ExcludeLastPause(JobDeferral.SinceOf(job.PayloadJson));
             if (JobDeferral.IsExhausted(since, clock.UtcNow, options.MaxDeferral))
             {
                 // Д-1 (огляд O1): комірки задачі злиття — у нову задачу цілі ДО Failed. Навпаки
@@ -1165,6 +1230,12 @@ public sealed partial class JobWorker(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Не вдалося захопити задачу з черги; наступна спроба за {Backoff}.")]
     private static partial void LogClaimFailed(ILogger logger, TimeSpan backoff, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Пауза вікна обслуговування (перенесення року {Year}, стан діє до {ExpiresAtUtc:o}): черга задач не видає; задачі лишаються Queued без зміни спроби.")]
+    private static partial void LogQueuePaused(ILogger logger, int year, DateTime expiresAtUtc);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Паузу вікна обслуговування знято (тривала {Duration}): черга знову видає задачі; час паузи в стелю відкладень не рахується.")]
+    private static partial void LogQueueResumed(ILogger logger, TimeSpan duration);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Прибирання черги (прострочені оренди) не вдалося.")]
     private static partial void LogExpireFailed(ILogger logger, Exception exception);

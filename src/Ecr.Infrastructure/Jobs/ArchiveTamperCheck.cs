@@ -9,7 +9,9 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// B70/B87: виявлення прямої правки архіву табличних даних (<c>arc.CellValue</c>, <c>arc.TableRow</c>,
-/// <c>arc.TableInstance</c>, <c>arc.CellPermitPart</c>, <c>arc.CellStyle</c>, <c>arc.CellFormulaOverride</c>) — звірка поточного відбитка кожного заархівованого періоду з еталоном, який записала
+/// <c>arc.TableInstance</c>, <c>arc.CellPermitPart</c>, <c>arc.CellStyle</c>, <c>arc.CellFormulaOverride</c>; P4 — знімок
+/// обчислених значень <c>arc.CalculationResult</c>, <c>arc.CalcSnapshotRun</c>, <c>arc.CalcSnapshotBinding</c>,
+/// <c>arc.CalcSnapshotPeriod</c>) — звірка поточного відбитка кожного заархівованого періоду з еталоном, який записала
 /// <c>arc.usp_ArchiveYear</c> у момент архівації.
 /// </summary>
 /// <remarks>
@@ -43,6 +45,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// частинами. Якщо старий еталон збігся, прохід ДОПОВНЮЄ його новими видами з поточного стану (ціна та сама, що в
 /// базового еталона вище) і каже про це в підсумку (<c>archiveReferencesExtended</c>); наступна правка нових видів —
 /// уже знахідка.
+/// </para>
+/// <para>
+/// P4 (project-window §10.4): знімок обчислених значень (види 7–10) — той самий прийом. Еталон до P4 цих полів не має і
+/// звіряється без них; збіглий доповнюється поточним станом (для років, заархівованих до P4, — нулями: знімок не
+/// дозаповнюється, рішення П6), і далі поява чи правка рядка знімка — знахідка.
 /// </para>
 /// <para>
 /// ⚠ Бюджет часу на прохід (<see cref="Budget"/>) і ротація початку за днем: рік прод-обсягу (~108 млн комірок)
@@ -295,6 +302,10 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
         var permitParts = Part(4);
         var styles = Part(5);
         var overrides = Part(6);
+        var results = Part(7);
+        var snapshotRuns = Part(8);
+        var bindings = Part(9);
+        var marker = Part(10);
 
         return new PeriodPrint(periodKey, cells.Total, cells.Digest, rows.Total, rows.Digest, instances.Total, instances.Digest)
         {
@@ -304,6 +315,14 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
             Sh = styles.Digest,
             O = overrides.Total,
             Oh = overrides.Digest,
+            Cr = results.Total,
+            Crh = results.Digest,
+            Sr = snapshotRuns.Total,
+            Srh = snapshotRuns.Digest,
+            Sb = bindings.Total,
+            Sbh = bindings.Digest,
+            Sm = marker.Total,
+            Smh = marker.Digest,
         };
     }
 
@@ -399,8 +418,36 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
     /// <summary>Сума хешів перевизначень.</summary>
     public string? Oh { get; init; }
 
-    /// <summary>Чи несе відбиток усі види B87 (інакше це еталон до B87, який варто доповнити).</summary>
-    public bool CoversAllKinds => Covers(Pp, Pph) && Covers(S, Sh) && Covers(O, Oh);
+    /// <summary>P4: кількість результатів знімка обчислених значень (<c>arc.CalculationResult</c>); <c>null</c> — еталон до P4.</summary>
+    public long? Cr { get; init; }
+
+    /// <summary>Сума хешів результатів знімка.</summary>
+    public string? Crh { get; init; }
+
+    /// <summary>P4: кількість прогонів знімка (<c>arc.CalcSnapshotRun</c>); <c>null</c> — еталон до P4.</summary>
+    public long? Sr { get; init; }
+
+    /// <summary>Сума хешів прогонів знімка.</summary>
+    public string? Srh { get; init; }
+
+    /// <summary>P4: кількість прив'язок знімка (<c>arc.CalcSnapshotBinding</c>); <c>null</c> — еталон до P4.</summary>
+    public long? Sb { get; init; }
+
+    /// <summary>Сума хешів прив'язок знімка.</summary>
+    public string? Sbh { get; init; }
+
+    /// <summary>P4: маркер знімка періоду (<c>arc.CalcSnapshotPeriod</c>, 0 або 1); <c>null</c> — еталон до P4.</summary>
+    public long? Sm { get; init; }
+
+    /// <summary>Сума хешів маркера.</summary>
+    public string? Smh { get; init; }
+
+    /// <summary>
+    /// Чи несе відбиток усі види B87 і P4 (інакше це еталон до B87/P4, який варто доповнити — той самий прийом).
+    /// </summary>
+    public bool CoversAllKinds
+        => Covers(Pp, Pph) && Covers(S, Sh) && Covers(O, Oh)
+           && Covers(Cr, Crh) && Covers(Sr, Srh) && Covers(Sb, Sbh) && Covers(Sm, Smh);
 
     /// <summary>
     /// Ті самі дані (період не порівнюється — його задає ключ пошуку). Викликається на ЕТАЛОНІ: вид B87, якого еталон не
@@ -415,7 +462,11 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
            && string.Equals(Ih, other.Ih, StringComparison.Ordinal)
            && SameKind(Pp, Pph, other.Pp, other.Pph)
            && SameKind(S, Sh, other.S, other.Sh)
-           && SameKind(O, Oh, other.O, other.Oh);
+           && SameKind(O, Oh, other.O, other.Oh)
+           && SameKind(Cr, Crh, other.Cr, other.Crh)
+           && SameKind(Sr, Srh, other.Sr, other.Srh)
+           && SameKind(Sb, Sbh, other.Sb, other.Sbh)
+           && SameKind(Sm, Smh, other.Sm, other.Smh);
 
     private static bool Covers(long? count, string? digest) => count is not null || digest is not null;
 

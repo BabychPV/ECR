@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTableStatus } from '@/features/documents/api';
 import { countByTable, issuesOfSheet } from '@/features/calculationIssues/calculationIssuesModel';
 import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { useCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
+import { calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
@@ -115,7 +117,16 @@ export function SheetWorkspace({
   // AN-69: позначки «рядки без правила» в дереві. Аркуш - оригінал або одна копія, тож копія береться з таблиць;
   // запит той самий, що в панелі сторінки (один ключ - один запит), помилка читання тут мовчки без позначок.
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
-  const issuesQuery = useCalculationIssues(documentId, periodKey, sheetCopyId);
+  const monthIssues = useCalculationIssues(documentId, periodKey, sheetCopyId);
+  // ✎ ux-b48-commit-requests: документ «рік» — коли Issues читає річний перелік (запит активний), бейджі дерева рахуються з НЬОГО: той самий
+  // перелік, що в панелі, і той самий момент (settle кладе його в кеш одразу), а не другий перелік, що відстає. Без запиту — як було.
+  const yearIssues = useQuery({
+    queryKey: calculationIssuesYearKey(documentId, periodKey, sheetCopyId),
+    queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId, true),
+    enabled: false,
+  });
+  const yearListRead = useQueryClient().getQueryCache().find({ queryKey: calculationIssuesYearKey(documentId, periodKey, sheetCopyId), exact: true })?.isActive() === true;
+  const issuesQuery = yearListRead && yearIssues.data !== undefined ? { ...monthIssues, data: yearIssues.data } : monthIssues;
   // ✎ integ-required-inputs-submit-gap AC-3: бейдж таблиці не рахує «Missing input» поданого/затвердженого місяця (рядок «року» несе
   // `monthNumber`; станів місяців читаємо лише коли такі рядки є — місячний документ нового запиту не робить).
   const yearRows = Array.isArray(issuesQuery.data?.items) && issuesQuery.data.items.some((issue) => issue.monthNumber != null);
