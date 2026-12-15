@@ -726,7 +726,8 @@
  * Висота шапки та сама: два рядки назви + рядок одиниці вміщаються в 45 px.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name {
-  max-height: 2.4em;
+  max-height: 2.2em;
+  line-height: 1.1;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -762,7 +763,7 @@
   display: -webkit-box;
   flex: 0 1 auto;
   min-width: 0;
-  max-height: 2.4em;
+  max-height: 2.2em;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -799,6 +800,7 @@
   font-family: var(--mantine-font-family-monospace);
   font-size: calc(11px * var(--ecr-fs, 1));
   font-weight: 400;
+  line-height: 1.1;
 }
 
 /* Кома між назвою й одиницею — лише для читалки («Назва, одиниця»). */
