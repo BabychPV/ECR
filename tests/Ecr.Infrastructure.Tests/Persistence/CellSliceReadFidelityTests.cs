@@ -91,7 +91,8 @@ public sealed class CellSliceReadFidelityTests(SqlServerFixture sql)
         Assert.Contains(expected, e => e.Contains("|N1000800000000.1234567890123456|", StringComparison.Ordinal));
         Assert.Contains(expected, e => e.EndsWith("|calc0|empty1", StringComparison.Ordinal));
         Assert.Contains(expected, e => e.Contains("|S'a  '|", StringComparison.Ordinal));
-        Assert.Contains(expected, e => e.Contains("|S''|", StringComparison.Ordinal));
+        // ✎ fx-issues-counters-1215: '' пишеться явною порожнечею (`CellValueData.Normalized`) — порожнього РЯДКА в базі немає.
+        Assert.DoesNotContain(expected, e => e.Contains("|S''|", StringComparison.Ordinal));
         Assert.Contains(expected, e => e.Contains($"|R{entryId}|", StringComparison.Ordinal));
 
         Assert.Equal(expected, Keys(await store.ReadSliceAsync(doc.TableInstanceId, ct)));
