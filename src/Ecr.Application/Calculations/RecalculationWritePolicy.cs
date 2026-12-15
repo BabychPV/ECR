@@ -73,7 +73,7 @@ public static class RecalculationWritePolicy
     /// <remarks>
     /// ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1): перерахунок дозволений у КОЖНОМУ
     /// місяці всередині вікна проєкту (<c>PeriodStart → PeriodEnd + зміщення</c>), зокрема закритому для вводу. Відмова —
-    /// лише поза вікном (після його кінця) і для архівного проєкту (<see cref="CheckProject"/>). Доти відмовляв стан
+    /// лише поза вікном (після його кінця) і для архівного проєкту (<see cref="CheckProject(ProjectStatus, bool, bool)"/>). Доти відмовляв стан
     /// <c>Closed</c> (ФВ-9.7, D-468: «шлях один — Reopen»); винятки, вигадані для перерахунку закритого місяця
     /// (<c>PermitsAfterEdit</c>, <c>ClosedYearAnchorRule</c> — якір січня B24), разом із цим прибрано.
     /// <para>
@@ -107,7 +107,7 @@ public static class RecalculationWritePolicy
     /// <remarks>
     /// ⚠ Вікно відкрите лише в АКТИВНОГО проєкту й лише до <c>EndsAtUtc</c>. Чернетка й архів вікна не мають — для них
     /// закритий період відмовляє, як і до рішення 12.12 (консервативно: у чернетці закритих періодів за побудовою немає —
-    /// <c>A7-25</c>, архів додатково відсікає <see cref="CheckProject"/>). До початку вікна відмови немає: там періоди
+    /// <c>A7-25</c>, архів додатково відсікає <see cref="CheckProject(ProjectStatus, bool, bool)"/>). До початку вікна відмови немає: там періоди
     /// <c>Scheduled</c> і вилучаються правилом D-575.
     /// </remarks>
     public static RecalculationWindowState WindowOf(ProjectStatus status, ProjectWindow window, DateTime nowUtc)
@@ -146,6 +146,22 @@ public static class RecalculationWritePolicy
         => status == ProjectStatus.Archived || isArchiving
             ? RecalculationWriteDenial.ProjectArchived
             : RecalculationWriteDenial.None;
+
+    /// <summary>
+    /// ✎ P6b (project-window §7a #5): те саме, що <see cref="CheckProject(ProjectStatus, bool)"/>, і ще — період ПЕРЕНЕСЕНО в
+    /// архів (останній завершений прогін <c>itg.ArchiveRun</c> проєкту, що покрив його, — <c>ToArchive</c>).
+    /// </summary>
+    /// <param name="status">Статус проєкту.</param>
+    /// <param name="isArchiving">Чи йде архівація.</param>
+    /// <param name="periodTransferred">Чи дані періоду лежать в <c>arc.*</c>.</param>
+    /// <remarks>
+    /// ⛔ Перенесений рік належить лише архівованим проєктам (<c>arc.usp_ArchiveYear</c>, THROW 50012), тож статусу проєкту
+    /// зазвичай досить. Але відколи резолв екземпляра знаходить архівні екземпляри (P6b), прогін, що якось пройшов би
+    /// перевірку статусу (повернення проєкту з архіву до повернення даних, ручна правка статусу), писав би ГАРЯЧІ
+    /// <c>calc.*</c>/<c>doc.*</c> за перенесений період, — тому відмова й за самим фактом перенесення.
+    /// </remarks>
+    public static RecalculationWriteDenial CheckProject(ProjectStatus status, bool isArchiving, bool periodTransferred)
+        => periodTransferred ? RecalculationWriteDenial.ProjectArchived : CheckProject(status, isArchiving);
 
     /// <summary>Пояснення відмови для людини; містить ключ періоду.</summary>
     /// <param name="denial">Причина відмови.</param>

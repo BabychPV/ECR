@@ -8091,3 +8091,16 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `reason = ProjectArchived` (доти — `404 ECR-DOC-0404 document`, бо екземпляр не знаходився). Форма відповідей не змінилася.
     Кеш маркерів знімка (30 с, на процес) скидає `IArchivedCalculationSnapshot.InvalidatePeriodMarkers()`; диригент
     перенесення/повернення (P7/P8) кличе його після зафіксованої транзакції; інші вузли — не пізніше ніж за 30 с.
+  - ✎ P6b-fix (§7a #5): записи БЕЗ правки людини за перенесений період. `RecalculationWritePolicy.CheckProject(status,
+    isArchiving, periodTransferred)` — перенесення (останній завершений `itg.ArchiveRun` проєкту, що покрив період, —
+    `ToArchive`) дає ту саму відмову `ProjectArchived` (нового значення переліку немає). `RecalculationJob`: гейт
+    `EnsureNotArchivedAsync` — ДО першого `INSERT calc.CalculationRun` (названий період створював прогін до гейта станів і
+    лишав `Failed`-рядок у гарячому `calc.*`); той самий запит, без нового звернення, у `RefusedPeriodsAsync` (розклад
+    проєкту/нічний — пропуск документа з журналом, B81) і `GuardCompletionAsync`; відмова `ECR-CALC-4221` не тимчасова —
+    `JobRetryPolicy` не повторює. `MaterializeCollectedDataJob` (синхронізація з джерела): перевірка тим самим запитом
+    стану періоду, піднятим до читання мапінгів, — журнал + покриття `SkippedPeriodClosed`, без винятку.
+    Решта шляхів: перерахунок після зміни прив'язки/методології, джерела, реєстру — постановка `RecalculationJob` (гейт
+    вище); прохід читача `FormulaRecalculationJob` — `WindowClosed` (вікно архівного проєкту завершене, періоди закриті);
+    скрипти методологій — усередині `RecalculationJob`; повторна перевірка — лише після успішного перерахунку;
+    перенесення документа — адмінський SQL (`tools/document-move`), не автоматичний шлях. Тести:
+    `RecalculationJobClosedPeriodTests.Перенесений_рік_…`, `MaterializeIntegrationActorTests.Синхронізація_перенесеного_…`.
