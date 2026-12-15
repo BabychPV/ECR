@@ -1,4 +1,4 @@
-import { NaeRegistryCode, NaeSourceLevel } from '../nae/nodeAttributes';
+import { NaeSourceLevel } from '../nae/nodeAttributes';
 import { localName } from './names';
 import type { RegistryBatchItem, RegistryRow } from '@/features/registries/rows/api';
 import type { PermitTypeColumn, PermitTypeTable } from '../api/types';
@@ -251,11 +251,13 @@ export function pickerKey(column: PermitColumn, source: PermitTypeColumn): strin
 
 /**
  * Рівень, яким звужується спільний перелік стовпця-посилання (`null` — без звуження). Типи дозволів рівня не задають,
- * тож правило клієнтське: стовпець на `NAE_TREE` пропонує лише вузли джерела (`SRC`), без регіонів, районів, майданчиків
+ * тож правило клієнтське: стовпець на дереві НАЕ (роль `nae.tree`, код — від сервера) пропонує лише вузли джерела (`SRC`), без регіонів, районів, майданчиків
  * (людина 05.11: «має бути тільки nae»). Сервер тримає власну перевірку.
  */
-export function pickerLevel(source: PermitTypeColumn): string | null {
-  return source.listScope === 'SharedRegistry' && source.listRegistryCode === NaeRegistryCode ? NaeSourceLevel : null;
+export function pickerLevel(source: PermitTypeColumn, naeRegistryCode: string | null): string | null {
+  return source.listScope === 'SharedRegistry' && naeRegistryCode !== null && source.listRegistryCode === naeRegistryCode
+    ? NaeSourceLevel
+    : null;
 }
 
 /** Варіанти вибору стовпця: підпис + id запису; підпис без id у реєстрі відкидається (його не записати). */

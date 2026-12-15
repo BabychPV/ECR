@@ -21,9 +21,6 @@ import type {
  * не ставиться: межу multipart генерує браузер (`api/client.ts`). Ім'я частини `file` — як у контролері.
  */
 
-/** Реєстр дерева НАЕ: цілі «створити під вузлом» у кроці розв'язання відсутніх НАЕ. */
-export const NaeRegistryCode = 'NAE_TREE';
-
 /** Поля області імпорту (`regionEntryId`/`areaEntryId` або `region`/`area`, AIR-ON-AIR): окремими полями форми. */
 export type AirScopeForm = Readonly<Record<string, string>>;
 
@@ -105,9 +102,12 @@ export function applyAirImport(
   });
 }
 
-/** Плоске дерево НАЕ (вузли за `parentEntryId`); лише чинні вузли. */
-export function getNaeTree(): Promise<NaeTree> {
-  return apiFetch<NaeTree>(`/api/v1/registries/${encodeURIComponent(NaeRegistryCode)}/tree`);
+/**
+ * Плоске дерево НАЕ (вузли за `parentEntryId`); лише чинні вузли.
+ * ✎ no-hardcode-templates PR9b: код довідника дерева — від сервера за роллю `nae.tree` (`useSystemRegistryCodes`).
+ */
+export function getNaeTree(registryCode: string): Promise<NaeTree> {
+  return apiFetch<NaeTree>(`/api/v1/registries/${encodeURIComponent(registryCode)}/tree`);
 }
 
 /** Regions and areas of the NAE tree (with group names): the File step picks from them instead of free text. Registry.View. */
