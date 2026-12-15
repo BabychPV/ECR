@@ -243,3 +243,27 @@ function Get-DeployVerifyKeys($Plan) {
     $k.Add('/api/v1/settings/project-window')
     , @($k | Select-Object -Unique)
 }
+
+# fx-sweep-count-human-edits (b74 15.12: "mass recalc 11" were all from tester edits on 3 documents). For any window the
+# red flag counts only recalculations nobody caused by hand: a document counts as "edited by a person" when any job of it
+# since the start has an author (CreatedByUserId) or a humanEdit seed; its follow-up system recalcs are counted apart.
+# No double quote in the text (Sql passes it to sqlcmd -Q): CHAR(34). One row: system recalcs | human-caused recalcs | documents edited by people. Read-only.
+function Get-DeploySweepRecalcSql([string]$SinceUtc) {
+    if ($SinceUtc -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$') { throw "sweep: since must be yyyy-MM-ddTHH:mm:ss, got '$SinceUtc'" }
+    @"
+SET NOCOUNT ON;
+WITH j AS (SELECT JobCode, CreatedByUserId, Payload, CASE WHEN ISJSON(Payload) = 1 THEN TRY_CONVERT(bigint, JSON_VALUE(Payload, '$.documentId')) END AS DocId
+           FROM itg.JobProgress WHERE CreatedAt >= '$SinceUtc'),
+     h AS (SELECT DISTINCT DocId FROM j WHERE DocId IS NOT NULL AND (CreatedByUserId IS NOT NULL OR Payload LIKE '%' + CHAR(34) + 'humanEdit' + CHAR(34) + ':true%'))
+SELECT CONCAT((SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND (DocId IS NULL OR DocId NOT IN (SELECT DocId FROM h))), '|',
+              (SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AND DocId IN (SELECT DocId FROM h)), '|',
+              (SELECT COUNT(*) FROM h));
+"@
+}
+
+function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int]$HumanRecalcs, [int]$HumanDocuments) {
+    $msg = "calcSubject runs $CalcSubjectRuns, system document recalcs $SystemRecalcs; $HumanRecalcs after user edits in $HumanDocuments document(s) (not counted)"
+    $red = $CalcSubjectRuns -gt 10 -or $SystemRecalcs -gt 10
+    if ($red) { $msg = "RED FLAG mass recalc - $msg - report to the coordinator (no rollback by itself)" }
+    [pscustomobject]@{ Red = $red; Message = $msg }
+}

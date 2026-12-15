@@ -284,7 +284,8 @@ public sealed class DeployLiveScriptTests
         Assert.Contains("RED FLAG", output, StringComparison.Ordinal);
         Assert.Contains("SUBJ True", output, StringComparison.Ordinal);
         Assert.Contains("EDGE False", output, StringComparison.Ordinal);
-        Assert.Contains("\"humanEdit\":true", output, StringComparison.Ordinal);
+        Assert.Contains("CHAR(34) + 'humanEdit' + CHAR(34) + ':true%'", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"", output.Split("SQL ")[1], StringComparison.Ordinal);
         Assert.Contains("CreatedByUserId IS NOT NULL", output, StringComparison.Ordinal);
         Assert.Contains("'2026-12-15T05:00:00'", output, StringComparison.Ordinal);
         Assert.DoesNotContain("B74 True", output, StringComparison.Ordinal);
