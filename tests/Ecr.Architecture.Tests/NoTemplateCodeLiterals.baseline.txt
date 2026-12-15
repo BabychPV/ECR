@@ -23,5 +23,3 @@ src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs|STREAM|7
 src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|T8_00|1
 src/Ecr.Web/src/features/documents/calculationIssuesPanelModel.ts|HSE400|1
 src/Ecr.Web/src/features/documents/findHse400Document.ts|HSE400|1
-src/Ecr.Web/src/features/permits/air/airApi.ts|NAE_TREE|1
-src/Ecr.Web/src/features/permits/nae/nodeAttributes.ts|NAE_TREE|1

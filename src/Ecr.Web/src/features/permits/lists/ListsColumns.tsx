@@ -9,7 +9,7 @@ import { kindLabel, previewText, UsedShown, usedMoreText, useText, valuesText, t
  * «Used by» - перші два стовпці-споживачі й «+N»; шеврон наприкінці рядка показує, що рядок відкривається.
  * ⚠ Без `num`: числова колонка тулить значення до правого краю широкої таблиці, і лічильник виглядав порожнім.
  */
-export function listColumns(): readonly DataTableColumn<ListRow>[] {
+export function listColumns(naeRegistryCode: string | null = null): readonly DataTableColumn<ListRow>[] {
   return [
     {
       key: 'name',
@@ -35,7 +35,7 @@ export function listColumns(): readonly DataTableColumn<ListRow>[] {
 
         return (
           <Box data-list-values="">
-            <Text size="sm">{valuesText(row)}</Text>
+            <Text size="sm">{valuesText(row, naeRegistryCode)}</Text>
             {preview !== '' && (
               <Text size="xs" c="dimmed" data-list-preview="">
                 {preview}
