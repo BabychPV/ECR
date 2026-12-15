@@ -97,6 +97,8 @@ export function ListsPage(): JSX.Element {
           onClearFilters={() => setParams({ q: null, kind: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(row) => {
+            // ✎ #1243 огляд: поки коди невідомі, спільний список ще може бути деревом НАЕ — нічого не відкриваємо.
+            if (systemCodes.isPending && row.kind === 'shared') return;
             if (naeRegistryCode !== null && row.registryCode === naeRegistryCode) void navigate(PermitsPaths.nae);
             else setParams({ panel: row.id });
           }}

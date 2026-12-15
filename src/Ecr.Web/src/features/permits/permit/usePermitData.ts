@@ -107,9 +107,9 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
   // ✎ no-hardcode-templates PR9b: дерево НАЕ — за роллю `nae.tree` (код дає сервер).
   const systemCodes = useSystemRegistryCodes();
   const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
-  // Поки коди йдуть, не читаємо: стовпець НАЕ інакше спершу прочитав би весь `/rows`, а потім ще `/entries?level=`.
-  // Сервер відмовив — читаємо без ролі (як звичайний реєстр), форма не зависає.
-  const ready = enabled && !systemCodes.isPending;
+  // Без кодів не читаємо: стовпець НАЕ інакше прочитав би весь `/rows` (регіони, райони, майданчики), а пропонувати
+  // можна лише вузли джерела (людина 05.11). Сервер відмовив — пікери показують помилку (`failed`), не повний перелік.
+  const ready = enabled && systemCodes.isSuccess;
   const targets = useMemo(() => {
     const found = new Map<string, { key: string; code: string; parent: number | undefined; level: string | null }>();
     for (const { column, source } of fields) {
@@ -142,8 +142,9 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
     ),
   });
 
-  const pending = enabled && (systemCodes.isPending || results.some((result) => result.isPending));
-  const failed = results.find((result) => result.isError)?.error ?? null;
+  // Без кодів запити вимкнені (стан «pending» назавжди) — це відмова (`failed`), а не очікування.
+  const pending = enabled && (systemCodes.isPending || (ready && results.some((result) => result.isPending)));
+  const failed = (enabled ? systemCodes.error : null) ?? results.find((result) => result.isError)?.error ?? null;
 
   const data = useMemo<PickerData>(() => {
     const shared: Record<string, string[]> = {};

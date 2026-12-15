@@ -91,6 +91,20 @@ function pickerFor(columns: ReturnType<typeof column>[], over: Partial<Permit> =
 }
 
 describe('пікер NAE: лише вузли джерела', () => {
+  /** ✎ #1243 огляд (MED): без кодів не читаємо весь `/rows` (регіони, райони…) — людина 05.11: «має бути тільки nae». */
+  it('коди системних довідників не прийшли: жодного читання реєстру, пікер каже про відмову', async () => {
+    const base = fetchApi.getMockImplementation()!;
+    fetchApi.mockImplementation((path: string, init?: RequestInit) =>
+      path === '/api/v1/registries/system-codes' ? Promise.reject(new Error('codes down')) : base(path, init),
+    );
+    const { hook } = pickerFor([nae]);
+    await waitFor(() => expect(hook.result.current.failed).not.toBeNull());
+
+    expect(hook.result.current.pending).toBe(false);
+    expect(getRows).not.toHaveBeenCalled();
+    expect(fetchApi.mock.calls.map(([path]) => String(path)).filter((path) => path.includes('/entries'))).toEqual([]);
+  });
+
   it('стовпець на NAE_TREE читає /entries?level=SRC (з asOf), а не /rows; підпис «номер NAE · назва»', async () => {
     const { fields, hook } = pickerFor([nae]);
     await waitFor(() => expect(hook.result.current.pending).toBe(false));

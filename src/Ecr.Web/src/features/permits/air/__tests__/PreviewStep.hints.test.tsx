@@ -24,15 +24,23 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
 }));
 vi.mock('@/features/permits/air/airApi', () => ({ getNaeTree: vi.fn() }));
 // ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`.
+// Код навмисно не «NAE_TREE»: хук, що вшив би константу, тут червоніє (огляд #1243).
+const codes = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+const okCodes = (): Record<string, unknown> => ({
+  data: new Map([['nae.tree', 'NAE_STRUCT_X']]), isSuccess: true, isPending: false, isError: false, error: null, refetch: () => undefined,
+});
 vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
-  useSystemRegistryCodes: () => ({ data: new Map([['nae.tree', 'NAE_TREE']]), isSuccess: true, isPending: false, error: null }),
+  useSystemRegistryCodes: () => codes.state,
 }));
 
 const getNaeTree = vi.mocked(airApi.getNaeTree);
 const text = (key: string): string => Catalog[key] ?? key;
 
-beforeEach(() => getNaeTree.mockResolvedValue(tree()));
+beforeEach(() => {
+  codes.state = okCodes();
+  getNaeTree.mockResolvedValue(tree());
+});
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -87,8 +95,21 @@ describe('PreviewStep — missing codes and an empty NAE tree', () => {
     render(mount(preview()));
     await waitFor(() => expect(getNaeTree).toHaveBeenCalled());
     // ✎ PR9b: код дерева — від сервера за роллю `nae.tree`, не порожній і не з коду клієнта.
-    expect(getNaeTree).toHaveBeenCalledWith('NAE_TREE');
+    expect(getNaeTree).toHaveBeenCalledWith('NAE_STRUCT_X');
     await screen.findByTestId('air-missing-group');
+    expect(screen.queryByTestId('air-no-nodes-hint')).toBeNull();
+  });
+
+  /** ✎ #1243 огляд (MED): коди не прийшли — помилка з повтором, а не вічно порожній вибір без пояснення. */
+  it('system registry codes failed: an error, no tree read, no «no nodes» hint', async () => {
+    const refetch = vi.fn();
+    codes.state = { data: undefined, isSuccess: false, isPending: false, isError: true, error: new Error('codes down'), refetch };
+    render(mount(preview()));
+
+    // Повтор у помилці перечитує саме коди.
+    (await screen.findByRole('button', { name: text('common.retry') })).click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(getNaeTree).not.toHaveBeenCalled();
     expect(screen.queryByTestId('air-no-nodes-hint')).toBeNull();
   });
 });
