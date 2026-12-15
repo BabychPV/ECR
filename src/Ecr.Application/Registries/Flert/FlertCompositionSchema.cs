@@ -2,9 +2,10 @@
 namespace Ecr.Application.Registries.Flert;
 
 /// <summary>
-/// Контракт дзеркала складу газу FLERT (<c>D-476</c>): колонки джерела
-/// (<c>FLERT.dbo.usp_GetAllStreamDataFlattened</c>), коди довідників і полів ECR
-/// (FEATURE-REGISTRY-TABLES §11.4) і зіставлення компонентів.
+/// Контракт дзеркала складу газу (<c>D-476</c>): типова форма результату запиту джерела складу (знімок «потік × кейс ×
+/// компоненти»), ролі довідників і коди полів ECR (FEATURE-REGISTRY-TABLES §11.4) і зіставлення компонентів.
+/// ✎ no-hardcode-sources AC-3: колонки нижче — лише ТИПОВА форма; інші імена колонок і нові колонки компонентів задає
+/// налаштування <see cref="FlertSourceColumns"/>, без коду.
 /// </summary>
 /// <remarks>
 /// ⚠ Код компонента = ім'я колонки FLERT (= суфікс <c>GCV_&lt;X&gt;</c> / <c>CST.MW_GCV_&lt;X&gt;</c> старих формул AF) —
@@ -21,8 +22,8 @@ public static class FlertCompositionSchema
 {
     /// <summary>
     /// Ключ запиту знімка в каналі налаштувань SQL-джерела (фізично <c>Secrets:Sql:&lt;код джерела&gt;:CompositionQuery</c>
-    /// або спільний <c>Secrets:Sql:CompositionQuery</c>). Типового тексту немає; еталонний —
-    /// <c>EXEC dbo.usp_GetAllStreamDataFlattened;</c>.
+    /// або спільний <c>Secrets:Sql:CompositionQuery</c>). Типового тексту немає: запит (зазвичай <c>EXEC &lt;схема&gt;.&lt;процедура&gt;;</c>)
+    /// задає майданчик.
     /// </summary>
     public const string QueryKey = "Sql:CompositionQuery";
 
@@ -45,18 +46,6 @@ public static class FlertCompositionSchema
 
     /// <summary>Ролі довідників, які пише лише сторінка «Склад газу» (<c>ExternalRegistryGuard</c>).</summary>
     public static IReadOnlyList<string> PageOwnedRoles { get; } = [StreamRole, CaseRole, CompositionRole];
-
-    /// <summary>⚠ Лише для <c>RegistryDeletionHandler.SystemCodes</c>, який замінює <c>DeletionPolicy</c> (PR6); далі — геть.</summary>
-    public const string StreamRegistry = "STREAM";
-
-    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
-    public const string CaseRegistry = "STREAM_CASE";
-
-    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
-    public const string CompositionRegistry = "GAS_COMPOSITION";
-
-    /// <summary>⚠ Як <see cref="StreamRegistry"/>.</summary>
-    public const string ComponentRegistry = "COMPONENT";
 
     /// <summary>Правило «Σ мол.% = 100 ± 0.5» на довіднику кейсів (<c>D-195</c>, <c>D-197</c>).</summary>
     public const string Sum100Rule = "SUM_100";
@@ -93,7 +82,7 @@ public static class FlertCompositionSchema
     /// <summary>STREAM_CASE: потік (посилання).</summary>
     public const string CaseStream = "STREAM";
 
-    /// <summary>STREAM_CASE: назва кейсу (<c>FlaringStreamType.StreamType</c>).</summary>
+    /// <summary>STREAM_CASE: назва кейсу (назва кейсу в джерелі).</summary>
     public const string CaseName = "CASE_NAME";
 
     /// <summary>STREAM_CASE: температура, °C.</summary>
@@ -111,10 +100,10 @@ public static class FlertCompositionSchema
     /// <summary>STREAM_CASE: <c>RuleParse</c> FLERT (довідково).</summary>
     public const string CaseRuleParse = "RULE_PARSE";
 
-    /// <summary>STREAM_CASE: Id <c>FlaringStreamType</c> FLERT.</summary>
+    /// <summary>STREAM_CASE: Id кейсу в джерелі.</summary>
     public const string CaseLegacyTypeId = "LEGACY_TYPE_ID";
 
-    /// <summary>STREAM_CASE: Id <c>FlaringStreamGasComposition</c> FLERT.</summary>
+    /// <summary>STREAM_CASE: Id версії складу в джерелі.</summary>
     public const string CaseLegacyCompositionId = "LEGACY_COMPOSITION_ID";
 
     /// <summary>
