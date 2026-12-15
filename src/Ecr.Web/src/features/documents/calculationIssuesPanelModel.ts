@@ -23,10 +23,14 @@ import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
  *   подання заблоковано.
  * - ✎ land-gas-silent-zero: `sourceEmptyMonth` — у HSE400 за місяць введено самі нулі (складу газу немає), а рядки
  *   пораховано на ньому (`SourceMonthEmpty`); подання не блокує, рядки — у `cells`.
+ * - ✎ fx-source-stream-ambiguous-text: `sourceAmbiguous` — місяць джерела без складу, а формула рядка обирає таблицю
+ *   джерела умовою, з якої потік однозначно не виводиться (`SourceStreamAmbiguous`): причина — у формулі/методології, не в
+ *   документі-джерелі; подання не блокує, рядки — у `cells`.
  */
 export type IssueCauseKind =
   | 'sourceProjectMissing'
   | 'sourceEmptyMonth'
+  | 'sourceAmbiguous'
   | 'sourceNotApproved'
   | 'sourceChanged'
   | 'sourceOther'
@@ -303,15 +307,16 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     sourceNotApproved: 0,
     sourceChanged: 1,
     sourceEmptyMonth: 2,
-    sourceOther: 3,
-    hse400: 4,
-    formula: 5,
-    blocked: 6,
-    stepError: 7,
-    missingInputs: 8,
-    rejected: 9,
-    unmatched: 10,
-    inactive: 11,
+    sourceAmbiguous: 3,
+    sourceOther: 4,
+    hse400: 5,
+    formula: 6,
+    blocked: 7,
+    stepError: 8,
+    missingInputs: 9,
+    rejected: 10,
+    unmatched: 11,
+    inactive: 12,
   };
 
   return [...sourceCauses(rows.sourceIssues ?? [], index), ...[...causes.values()].map(freeze)].sort(
@@ -325,6 +330,7 @@ export function sourceKindOf(kind: string): IssueCauseKind {
   if (kind === 'SourceMonthNotApproved') return 'sourceNotApproved';
   if (kind === 'SourceChangedAfterApproval') return 'sourceChanged';
   if (kind === 'SourceMonthEmpty') return 'sourceEmptyMonth';
+  if (kind === 'SourceStreamAmbiguous') return 'sourceAmbiguous';
 
   return 'sourceOther';
 }

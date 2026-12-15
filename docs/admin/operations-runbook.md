@@ -432,6 +432,10 @@ IF @@ROWCOUNT = 0
 | `Flert:Sync:ComponentColumns` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:CompositionQuery` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Flert:Sync:DataSourceCode` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Flert:Sync:Flaring:EorMarker` | ні | `EOR` | Значення на старті не перевіряється. |
+| `Flert:Sync:Flaring:PinValidFrom` | ні | `2022-01-01` | Значення на старті не перевіряється. |
+| `Flert:Sync:Flaring:SorMarker` | ні | `SOR` | Значення на старті не перевіряється. |
+| `Flert:Sync:Flaring:SorOnlyColumns` | ні | `CONT_ONSHORE` | Значення на старті не перевіряється. |
 | `Flert:Sync:MaxDeactivatePercent` | ні | `10` | Ціле число, не менше 0. |
 | `Health:RawDataPointWarnRows` | ні | `20000000` | Ціле число, не менше 0. |
 | `Health:WarmupOnStart` | ні | `true` | `true` або `false`. |

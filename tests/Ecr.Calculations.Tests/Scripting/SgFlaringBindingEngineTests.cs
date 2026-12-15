@@ -170,7 +170,7 @@ public sealed class SgFlaringBindingEngineTests
     [Trait("Requirement", "SGF-FLARING-REVIEW-H2")]
     public async Task Острів_D__розподіл_2024_зі_значень_AF_провізії__рядок_рахується()
     {
-        var coefs = Seed.Slots.Select(s => s.Coef2024).ToArray();
+        var coefs = Seed.Slots.Select(s => s.Coefs[0]).ToArray();
         Assert.NotEqual(1m, coefs.Sum());
 
         var stand = ContStand(coefs: coefs);

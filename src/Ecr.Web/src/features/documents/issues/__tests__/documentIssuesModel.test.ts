@@ -231,6 +231,33 @@ describe('buildDocumentIssues', () => {
     ]);
   });
 
+  /** ✎ fx-source-stream-ambiguous-text. Мутації: вид у `sourceKindOf` або перехід «спершу джерело» — червоне. */
+  it('неоднозначна умова таблиці — свій текст, попередження, перехід до рядка формули навіть з доступом до джерела', () => {
+    const source: SourceIssue = {
+      kind: 'SourceStreamAmbiguous',
+      monthNumber: 6,
+      sourcePeriodKey: Period,
+      sourceDocumentId: 42,
+      sourceDocumentKey: 'HSE400-2026',
+      sourceProjectCode: 'P1',
+      sourceApprovedAt: null,
+      approvedAt: null,
+      rows: [{ tableCode: 'T1', sheetCopyId: null, rowKey: 'R7' }],
+    };
+    const issues = buildDocumentIssues(sources({ calc: [{ periodKey: Period, rows: rows({ sourceIssues: [source] }) }] }));
+
+    expect(issues.items).toHaveLength(1);
+    expect(issues.items[0]).toMatchObject({
+      kind: 'source',
+      causeKind: 'sourceAmbiguous',
+      severity: 'warning',
+      targetLabel: 'goTo',
+      target: { type: 'cell', tableInstanceId: A.tableInstanceId, rowKey: 'R7', columnCode: null },
+    });
+    expect(issues.items[0]?.problem).toContain('inspector.issues.calc.sourceAmbiguous.problem');
+    expect(issues.items[0]?.why).toContain('inspector.issues.calc.sourceAmbiguous.why');
+  });
+
   /** ✎ integ-issues-source-this-sheet AC-1..AC-3: проблема джерела з відомими рядками — лише на аркушах цих рядків. */
   it('проблема джерела: «This sheet» лише на аркушах її рядків, без відомих аркушів — на всіх; «Whole document» без змін', () => {
     const source = (rowsOf: { tableCode: string; sheetCopyId: number | null; rowKey: string }[]): SourceIssue => ({
