@@ -160,6 +160,8 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
     /// <summary>Архівація так, як її виконує система (див. <c>RestoreYearTests.ArchiveAsync</c>).</summary>
     private async Task ArchiveAsync(int projectId)
     {
+        // ✎ project-window §10.6 п. 2: період за останньою межею бази процедура відхиляє (50017) — межі як на майданчику.
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Period, Period);
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});

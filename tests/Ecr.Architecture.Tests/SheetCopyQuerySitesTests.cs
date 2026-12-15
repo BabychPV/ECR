@@ -156,6 +156,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── звітність і зведення (RS7): копія — окремий аркуш складу зі СВОЇМ станом ──
         ["src/Ecr.Infrastructure/Persistence/CampaignSummaryStore.cs"] =
             "підсумки кампанії: стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL)",
+        ["src/Ecr.Infrastructure/Persistence/ArchiveReadinessStore.cs"] =
+            "готовність року (project-window §10.1): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий рядок з номером",
         ["src/Ecr.Infrastructure/Persistence/DocumentListSummaryStore.cs"] =
             "смуга переліку: копія — окремий аркуш складу зі своїм станом",
 

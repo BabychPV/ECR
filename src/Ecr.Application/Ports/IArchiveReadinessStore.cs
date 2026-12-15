@@ -1,0 +1,192 @@
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// ✎ project-window (етап 7, §10.1–10.2): факти готовності року до архіву й зняття аркушів з очікування
+/// (<c>doc.SheetPeriodWaiver</c>).
+/// </summary>
+/// <remarks>
+/// ⛔ «Очікуваний аркуш» — те саме правило, що в зведенні кампанії (<c>CampaignSummaryStore</c>): рядок складу
+/// (<c>IsIncluded</c>), аркуш є у версії періоду (<c>PeriodSheetScope</c>), стан — свій рядок <c>wf.ApprovalState</c>
+/// (копія — окремий аркуш); аркуш версії без подання й затвердження (<c>WorkflowMode = None</c>) — фінальний. Одне SQL-правило
+/// на обидва читання (<c>SheetExpectation</c>), тож зведення й готовність не розходяться.
+/// </remarks>
+public interface IArchiveReadinessStore
+{
+    /// <summary>
+    /// Факти готовності проєкту — ОДНИМ запитом: аркуші×періоди, що ще не погоджені (із позначкою «знято з очікування»),
+    /// діючі винятки «місяць відкрито для документа», перерахунки документів проєкту в черзі чи в роботі, синхронізації
+    /// потоків проєкту в черзі чи в роботі.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="utcNow">Момент (для винятків документів).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<ArchiveReadinessData> ReadAsync(int projectId, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// Стани аркушів одного документа проєкту за всі періоди проєкту — для перевірки «зняти можна лише не поданий».
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<SheetPeriodStatus>> DocumentSheetStatesAsync(int projectId, long documentId, CancellationToken ct);
+
+    /// <summary>Документ (і рядок складу) для зняття з очікування; <c>null</c> — документа немає.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="documentSheetId">Рядок складу; <c>null</c> — увесь документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<SheetWaiverTarget?> FindTargetAsync(long documentId, long? documentSheetId, CancellationToken ct);
+
+    /// <summary>Діючі зняття з очікування документів проєкту — з номером документа, аркушем і автором.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<SheetPeriodWaiverView>> ListActiveWaiversAsync(int projectId, CancellationToken ct);
+
+    /// <summary>Зняття з очікування (відстежуване); <c>null</c> — немає.</summary>
+    /// <param name="waiverId">Ідентифікатор.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<SheetPeriodWaiver?> FindWaiverAsync(int waiverId, CancellationToken ct);
+
+    /// <summary>Чи є вже діюче зняття на ту саму ціль (документ, рядок складу, період).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="documentSheetId">Рядок складу; <c>null</c> — увесь документ.</param>
+    /// <param name="periodKey">Період; <c>null</c> — увесь рік.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<bool> ActiveWaiverExistsAsync(long documentId, long? documentSheetId, int? periodKey, CancellationToken ct);
+
+    /// <summary>Додає зняття до одиниці роботи.</summary>
+    /// <param name="waiver">Зняття.</param>
+    public void Add(SheetPeriodWaiver waiver);
+
+    /// <summary>
+    /// Кандидати автоматичної позначки: активні проєкти (не «архівується»), рік яких закінчився до
+    /// <paramref name="periodEndBefore"/> — точне «вікно закрите» рахує завдання резолвером вікна.
+    /// </summary>
+    /// <param name="periodEndBefore">Межа: <c>PeriodEnd</c> раніше за цю дату.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> ListAutoArchiveCandidatesAsync(DateOnly periodEndBefore, CancellationToken ct);
+
+    /// <summary>Відкидає незбережені зміни контексту (між проєктами прогону завдання).</summary>
+    public void DiscardChanges();
+}
+
+/// <summary>Стан аркуша (рядка складу) документа за період — за правилом очікуваного.</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="DocumentName">Номер документа (<c>BusinessKey</c>).</param>
+/// <param name="DocumentSheetId">Рядок складу (копія — свій рядок).</param>
+/// <param name="SheetCode">Код аркуша версії періоду.</param>
+/// <param name="SheetName">Назва аркуша версії періоду (або власна назва копії).</param>
+/// <param name="CopyOrdinal">Номер копії аркуша; 1 — оригінал.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="Status">Стан: 0 — не подано (чернетка, без рядка стану), 1 — подано, 2 — погоджено, 3 — відхилено.</param>
+/// <param name="NoWorkflow">Версія без подання й затвердження: аркуш фінальний (<see cref="Status"/> = 2).</param>
+/// <param name="Waived">Знято з очікування (лише для не поданого: 0 чи 3).</param>
+public sealed record SheetPeriodStatus(
+    long DocumentId,
+    string DocumentName,
+    long DocumentSheetId,
+    string SheetCode,
+    LocalizedText SheetName,
+    short CopyOrdinal,
+    int PeriodKey,
+    int Status,
+    bool NoWorkflow,
+    bool Waived)
+{
+    /// <summary>Стан «не подано».</summary>
+    public const int NotSubmittedStatus = 0;
+
+    /// <summary>Стан «подано».</summary>
+    public const int SubmittedStatus = 1;
+
+    /// <summary>Стан «погоджено».</summary>
+    public const int ApprovedStatus = 2;
+
+    /// <summary>Стан «відхилено».</summary>
+    public const int RejectedStatus = 3;
+
+    /// <summary>Не подано: чернетка, без рядка стану або відхилено.</summary>
+    public bool IsNotSubmitted => Status is NotSubmittedStatus or RejectedStatus;
+
+    /// <summary>Подано й ще не погоджено.</summary>
+    public bool IsSubmittedNotApproved => Status == SubmittedStatus;
+}
+
+/// <summary>Факти готовності року, прочитані одним запитом.</summary>
+/// <param name="Sheets">Аркуші×періоди, що ще не погоджені (погоджені й фінальні — не повертаються).</param>
+/// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків «місяць відкрито для документа».</param>
+/// <param name="RecalculationsActive">Перерахунків документів проєкту в черзі чи в роботі.</param>
+/// <param name="StreamSyncsActive">Синхронізацій потоків проєкту в черзі чи в роботі.</param>
+public sealed record ArchiveReadinessData(
+    IReadOnlyList<SheetPeriodStatus> Sheets,
+    IReadOnlyList<int> DocumentReopenPeriodKeys,
+    int RecalculationsActive,
+    int StreamSyncsActive);
+
+/// <summary>Документ для зняття з очікування.</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="ProjectId">Проєкт документа.</param>
+/// <param name="BusinessKey">Номер документа.</param>
+/// <param name="SheetIncluded">
+/// Рядок складу належить документу й увімкнений; для зняття всього документа — <c>true</c>.
+/// </param>
+public sealed record SheetWaiverTarget(long DocumentId, int ProjectId, string BusinessKey, bool SheetIncluded);
+
+/// <summary>Діюче зняття з очікування — рядок переліку.</summary>
+/// <param name="Id">Ідентифікатор.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="DocumentName">Номер документа.</param>
+/// <param name="DocumentSheetId">Рядок складу; <c>null</c> — увесь документ.</param>
+/// <param name="SheetCode">Код аркуша; <c>null</c> — увесь документ.</param>
+/// <param name="PeriodKey">Період; <c>null</c> — увесь рік.</param>
+/// <param name="Reason">Причина.</param>
+/// <param name="CreatedByName">Хто зняв; <c>null</c> — невідомо.</param>
+/// <param name="CreatedAt">Коли (UTC).</param>
+public sealed record SheetPeriodWaiverView(
+    int Id,
+    long DocumentId,
+    string DocumentName,
+    long? DocumentSheetId,
+    string? SheetCode,
+    int? PeriodKey,
+    string Reason,
+    string? CreatedByName,
+    DateTime CreatedAt);
+
+/// <summary>
+/// ✎ project-window (етап 6/7, §10.1): точка розширення сповіщень про готовність року до архіву. Листи й «Мої завдання»
+/// додасть етап 6; до того реалізації немає (викликачі отримують <c>null</c> і нічого не надсилають).
+/// </summary>
+public interface IArchiveReadinessNotifier
+{
+    /// <summary>Вікно проєкту закрите, а рік не готовий до архіву: перелік аркушів (не подано / подано, не погоджено).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="projectCode">Код проєкту.</param>
+    /// <param name="readiness">Оцінка готовності.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task NotReadyAsync(int projectId, string projectCode, Projects.Archive.ArchiveReadiness readiness, CancellationToken ct);
+
+    /// <summary>Проєкт позначено заархівованим автоматично.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="projectCode">Код проєкту.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task ArchivedAsync(int projectId, string projectCode, CancellationToken ct);
+}
+
+/// <summary>
+/// ✎ project-window (етап 7, §10.6 п. 1): чи перенесено вже роки в архів (<c>itg.ArchiveRun</c>): проєкт на такий рік не
+/// створюється й не клонується.
+/// </summary>
+public interface IArchivedYearCheck
+{
+    /// <summary>
+    /// Періоди діапазону, що фізично лежать в архіві: останній завершений прогін, який покрив період (будь-якого проєкту —
+    /// партиція спільна), — <c>ToArchive</c>.
+    /// </summary>
+    /// <param name="fromPeriodKey">Перший період (РРРРММ).</param>
+    /// <param name="toPeriodKey">Останній період (РРРРММ).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> ArchivedPeriodKeysAsync(int fromPeriodKey, int toPeriodKey, CancellationToken ct);
+}

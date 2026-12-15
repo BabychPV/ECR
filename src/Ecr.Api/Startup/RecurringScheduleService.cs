@@ -440,6 +440,12 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.ProjectRolloverJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // ✎ project-window (етап 7, §10.1): автоматична позначка «заархівовано». Перемикач `Projects.Archive.AutoMark`
+        // (типово вимкнено: прогін лише читає налаштування). Дані не переносить.
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.ProjectAutoArchiveJob>(HourlyCron, null, CancellationToken.None)
+            .ConfigureAwait(false);
+
         var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
 
         // ⛔ Аудит live 12.11: cron не має пам'яті — ніч, коли застосунок не працював о 02:15, просто зникала

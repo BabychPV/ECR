@@ -139,6 +139,13 @@ function render(key: string, params: Record<string, string>): string | null {
     // ✎ project-window (етап 5): проєкт наступного року створено переходом року (`ProjectSuccessorFactory`).
     case 'audit.reason.projectRolledOver':
       return t('audit.reason.projectRolledOver', params);
+    // ✎ project-window (етап 7): позначка «заархівовано» (людиною / завданням) і повернення аркуша в очікування.
+    case 'audit.reason.projectArchived':
+      return t('audit.reason.projectArchived', params);
+    case 'audit.reason.projectAutoArchived':
+      return t('audit.reason.projectAutoArchived', params);
+    case 'audit.reason.sheetWaiverRevoked':
+      return t('audit.reason.sheetWaiverRevoked', params);
     case 'audit.reason.registryCsvImported':
       return t('audit.reason.registryCsvImported', params);
     case 'audit.reason.flaringRegistryProvisioned':

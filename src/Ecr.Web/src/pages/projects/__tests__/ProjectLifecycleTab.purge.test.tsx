@@ -102,6 +102,15 @@ function respond(
           calcSubjectStreamData: preview.streamData ?? null,
         });
       }
+      // ✎ project-window (етап 7): готовність року — нічого не блокує.
+      if (url.includes('/archive-readiness')) {
+        return json({
+          projectId: 7, projectStatus: 'Active', ready: true, manualBlockers: [], blockers: [], autoMarkEnabled: false,
+          windowEndsAtUtc: '2027-02-14T19:00:00Z', windowClosed: false, openPeriodKeys: [], documentReopenPeriodKeys: [],
+          notSubmittedTotal: 0, notSubmitted: [], submittedNotApprovedTotal: 0, submittedNotApproved: [],
+          waivedSheets: 0, recalculationsActive: 0, streamSyncsActive: 0, waivers: [], canWaive: true,
+        });
+      }
       if (url.includes('/documents/summary')) {
         return json({ draft: 2, partlySubmitted: 0, submitted: 0, approved: 0, rejected: 0, withIssues: 0, noApproval: 0 });
       }
