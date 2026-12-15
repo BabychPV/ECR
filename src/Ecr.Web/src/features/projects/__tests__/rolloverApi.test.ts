@@ -4,8 +4,11 @@ import {
   fetchProjectRollover,
   fetchProjectRolloverSettings,
   saveProjectRolloverDefaults,
+  rolloverMessageText,
   saveProjectRolloverSettings,
 } from '@/features/projects/rolloverApi';
+import { loadCatalog } from '@/shared/i18n';
+import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
  * ✎ project-window (етап 5): типізовані виклики переходу року (екранів ще немає). Кожен виклик — своя адреса, метод і
@@ -94,5 +97,43 @@ describe('rolloverApi', () => {
     expect(call.url).toMatch(/\/api\/v1\/settings\/project-rollover$/);
     expect(call.method).toBe('PUT');
     expect(call.body).toEqual({ enabled: false, leadDays: 45, reminderDays: 7 });
+  });
+});
+
+/**
+ * ✎ 15.12: пояснення переходу року мовою інтерфейсу за `messageKey` (справжній en-каталог сіда); старий рядок без ключа і
+ * ключ, якого немає в каталозі, — запасний `message`.
+ */
+describe('rolloverMessageText', () => {
+  async function catalog(): Promise<void> {
+    const strings: Record<string, string> = {};
+    for (const row of readSeedEnCatalog().matchAll(/\(N'([^']+)',\s*N'[a-z]{2}',\s*N'((?:[^']|'')*)'/g)) {
+      strings[row[1] ?? ''] = (row[2] ?? '').replace(/''/g, "'");
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ languageCode: 'en', revision: 1, strings }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })),
+    );
+    await loadCatalog('en', 'private');
+  }
+
+  it('ключ із параметрами — текст каталогу; без ключа чи з невідомим ключем — message', async () => {
+    await catalog();
+
+    expect(
+      rolloverMessageText({
+        message: 'fallback',
+        messageKey: 'projects.rollover.message.codeTaken',
+        messageParams: { code: 'LAND_2027' },
+      }),
+    ).toBe('Code LAND_2027 is already in use: the next-year project seems to exist');
+    expect(rolloverMessageText({ message: 'Old free text', messageKey: null, messageParams: null })).toBe('Old free text');
+    expect(
+      rolloverMessageText({ message: 'fallback', messageKey: 'projects.rollover.message.future', messageParams: null }),
+    ).toBe('fallback');
+    expect(rolloverMessageText({ message: null })).toBeNull();
   });
 });

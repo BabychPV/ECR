@@ -393,8 +393,14 @@ export function applyFreshSlices(
   seen: ReadonlyMap<number, number>,
 ): boolean {
   if (isTabHidden()) return false;
-  const scopes = [...new Set(periodKeys)].map((periodKey) => ({ periodKey, ids: tablesInScope(client, { documentId, periodKey }) }));
-  if (scopes.some((scope) => scope.ids === null)) return false;
+  const all = [...new Set(periodKeys)].map((periodKey) => ({ periodKey, ids: tablesInScope(client, { documentId, periodKey }) }));
+  // ✎ ux-b48-commit-requests: період, чий перелік таблиць сторінка не читала (місяць документа «рік», записаний перерахунком), не має
+  // змонтованих зрізів — відповідь `settle` його не мусить покривати; мають видимий зріз без переліку — перечитати, як доти.
+  const unknown = all.filter((scope) => scope.ids === null);
+  const mounted = (periodKey: number): boolean =>
+    client.getQueryCache().findAll({ predicate: (query) => sliceAddressOf(query.queryKey)?.periodKey === periodKey && query.isActive() }).length > 0;
+  if (unknown.some((scope) => mounted(scope.periodKey))) return false;
+  const scopes = all.filter((scope) => scope.ids !== null);
   const byTable = new Map(slices.map((slice) => [slice.tableInstanceId, slice]));
   const targets: { query: Query; slice: TableSliceDto }[] = [];
   for (const query of client.getQueryCache().findAll({ predicate: (candidate) => isSliceKey(candidate.queryKey) })) {

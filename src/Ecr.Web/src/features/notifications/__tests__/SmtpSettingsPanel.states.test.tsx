@@ -134,6 +134,27 @@ describe('SmtpSettingsPanel — стани', () => {
     expect(screen.queryByRole('button', { name: /smtp\.save/ })).toBeNull();
   });
 
+  it('✎ етап 6: пошту не налаштовано, а листи в черзі — попередження зі числом; налаштовано чи черга порожня — без нього', async () => {
+    mockServer({ reads: [() => json({ ...Empty, queuedMails: 3 })] });
+    show();
+
+    await screen.findByRole('textbox', { name: /smtp\.host/ });
+    const queued = document.querySelector('[data-smtp-queued]');
+    expect(queued?.getAttribute('data-smtp-queued')).toBe('3');
+    expect(queued?.textContent ?? '').toContain('smtp.queuedWaiting');
+  });
+
+  it.each([
+    { configured: false, queuedMails: 0 },
+    { configured: true, queuedMails: 5 },
+  ])('без попередження черги: %o', async (state) => {
+    mockServer({ reads: [() => json({ ...Empty, source: 'database', ...state })] });
+    show();
+
+    await screen.findByRole('textbox', { name: /smtp\.host/ });
+    expect(document.querySelector('[data-smtp-queued]')).toBeNull();
+  });
+
   it('відмова → «Повторити» перечитує, і лише тоді з\'являється форма', async () => {
     const calls = mockServer({ reads: [() => json(Refusal, 500), () => json(Empty)] });
     show();

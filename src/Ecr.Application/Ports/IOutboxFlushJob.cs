@@ -11,7 +11,8 @@ namespace Ecr.Application.Ports;
 /// (<see cref="OutboxFlushTarget.SheetMail"/>, <see cref="IBackgroundJobScheduler.EnqueueCoalescedAsync{TJob}"/>):
 /// сплеск подань дає одну задачу, що чекає, а не задачу на кожне подання.
 /// <para>
-/// ⚠ Задача шле ЛИШЕ листи аркуша (коди <c>sheet.submitted</c>/<c>sheet.returned</c>), а не всю чергу: повний
+/// ⚠ Задача шле ЛИШЕ адресні листи (аркуша: <c>sheet.submitted</c>/<c>sheet.returned</c>/<c>sheet.approved</c>; ✎ етап 6 —
+/// переходу року: <c>project.rollover.*</c>), а не всю чергу: повний
 /// прогін витрачав би спроби чужих подій при недоступній пошті (J1-01, той самий принцип, що негайний алерт
 /// <c>CollectionJob</c>). Повторювального тригера немає — лише разова постановка.
 /// </para>

@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/OutboxFlushJob.cs
 using Ecr.Application.Ports;
+using Ecr.Application.Projects.Rollover;
 using Ecr.Application.Workflow;
 using Ecr.Infrastructure.Integration;
 
@@ -16,9 +17,16 @@ namespace Ecr.Infrastructure.Jobs;
 [RunsDuringMaintenance] // P3: листи вікна обслуговування йдуть і на паузі.
 public sealed class OutboxFlushJob(OutboxDispatcher dispatcher) : IOutboxFlushJob
 {
-    /// <summary>Коди подій, які задача відправляє (лише листи аркуша, J1-01).</summary>
+    /// <summary>
+    /// Коди подій, які задача відправляє — лише адресні листи (J1-01): аркуша (подано / повернуто / ✎ етап 6:
+    /// затверджено — постановку задачі він уже робив, а код сюди не потрапив) і ✎ project-window етап 6 — переходу року.
+    /// </summary>
     public static readonly IReadOnlyList<string> EventCodes =
-        [SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode];
+    [
+        SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode,
+        SheetWorkflowNotifier.ApprovedEventCode,
+        .. ProjectRolloverNotifier.EventCodes,
+    ];
 
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)

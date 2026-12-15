@@ -184,4 +184,8 @@ public sealed class SmtpSettingsStore(EcrDbContext db) : ISmtpSettingsStore
         => db.SmtpSettings.FirstOrDefaultAsync(s => s.Id == SmtpSettings.SingletonId, ct);
 
     public void Add(SmtpSettings settings) => db.SmtpSettings.Add(settings);
+
+    /// <inheritdoc />
+    public Task<int> QueuedMailCountAsync(CancellationToken ct)
+        => db.NotificationOutbox.CountAsync(n => n.State == "Pending", ct);
 }
