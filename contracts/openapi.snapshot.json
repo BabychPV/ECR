@@ -18744,6 +18744,13 @@
       "MethodologyPackageMethodologyDto": {
         "description": "Методологія пакета.",
         "properties": {
+          "kind": {
+            "description": "✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із\nвласною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —\nзавжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.\nКод методології більше нічого не вирішує: природу знає лише маніфест.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "description": "Ім'я в AF — стає кодом методології.",
             "type": "string"
