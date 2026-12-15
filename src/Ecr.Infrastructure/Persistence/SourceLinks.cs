@@ -209,15 +209,22 @@ public static class SourceLinks
     public static async Task<List<int>> TableIdsAsync(EcrDbContext db, int sourceTemplateId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
+        return await TableIdsQuery(db, sourceTemplateId).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Запит <see cref="TableIdsAsync"/> (окремо — для сторожа форми SQL у тестах).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <returns>Запит Id таблиць джерела.</returns>
+    internal static IQueryable<int> TableIdsQuery(EcrDbContext db, int sourceTemplateId)
+    {
         var readable = ReadableTableIds(db);
-        return await (
-                from v in db.TemplateVersions.AsNoTracking()
-                where v.TemplateId == sourceTemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where readable.Contains(d.Id)
-                select d.Id)
-            .ToListAsync(ct).ConfigureAwait(false);
+        return from v in db.TemplateVersions.AsNoTracking()
+               where v.TemplateId == sourceTemplateId
+               join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+               where !s.IsDeleted
+               join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+               where readable.Contains(d.Id)
+               select d.Id;
     }
 }
