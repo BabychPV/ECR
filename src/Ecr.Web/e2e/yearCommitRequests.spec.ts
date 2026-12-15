@@ -221,7 +221,7 @@ test('yearCommitRequests: committing one cell of a year document sends <= 4 API 
     page.on('request', onRequest);
     await page.keyboard.type(value);
     await page.keyboard.press('Enter');
-    await expect(cellAt(page, 1, 0)).toHaveText(value, { timeout: 10_000 });
+    await expect(cellAt(page, 1, 0)).toHaveText(`${value}.00`, { timeout: 10_000 });
     await page.waitForTimeout(6_000);
     page.off('request', onRequest);
     return [...seen];
