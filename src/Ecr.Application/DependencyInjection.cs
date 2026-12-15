@@ -207,6 +207,9 @@ public static class DependencyInjection
         services.AddScoped<Projects.Archive.ProjectAutoArchiveRunner>();
         services.AddScoped<Ports.IArchiveReadinessNotifier, Projects.Archive.ArchiveReadinessMailNotifier>(); // порція 2 (P2): листи
         services.AddScoped<Projects.Archive.ProjectArchiveSettingsHandlers>(); // етап 7, порція 2 (P1): перемикачі архіву
+        services.AddScoped<Ports.IArchiveTransferNotifier, Projects.Archive.ArchiveReadinessMailNotifier>(); // P7a: листи перенесення
+        services.AddScoped<Projects.Archive.ArchiveTransferPlanning>(); // P7a: план нічного перенесення
+        services.AddScoped<Projects.Archive.ArchiveTransferPreviewHandler>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<Projects.PreviewStreamEnforcementHandler>();  // project-window (етап 4): суворі правила потоків на проєкті
         services.AddScoped<Projects.ChangeStreamEnforcementHandler>();

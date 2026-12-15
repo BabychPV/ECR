@@ -43,6 +43,7 @@ describe('jobKindLabel', () => {
     ['ProjectRolloverJob', 'projectRollover'],
     ['ProjectAutoArchiveJob', 'projectAutoArchive'],
     ['Ecr.Infrastructure.Jobs.ArchiveJob', 'archive'],
+    ['Ecr.Infrastructure.Jobs.ArchiveTransferJob', 'archiveTransfer'],
     ['PartitionCheckJob', 'partitionCheck'],
     ['Ecr.Infrastructure.Jobs.ConsistencyCheckJob', 'consistencyCheck'],
     ['RegistrySyncJob', 'registrySync'],

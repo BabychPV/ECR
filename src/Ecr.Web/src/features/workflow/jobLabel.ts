@@ -51,6 +51,8 @@ const KindKeys: Record<string, string> = {
   // класом, а не маркером-інтерфейсом (`typeof(TJob).FullName`), тож у переліку `/admin/jobs`
   // стояли `NotificationJob`, `PeriodStateJob`, `RowWindowRefetchJob` поряд з «Recalculation».
   ArchiveJob: 'jobs.kind.archive',
+  // ✎ project-window (етап 7, порція 2, P7a): нічний диригент перенесення року в архів.
+  ArchiveTransferJob: 'jobs.kind.archiveTransfer',
   // CL-25 (B-11): перевірка узгодженості теж повторювана й реєструється конкретним класом
   // `ConsistencyCheckJob` — без цього рядка в ru/kz лишалося англійське запасне «Consistency check».
   ConsistencyCheckJob: 'jobs.kind.consistencyCheck',

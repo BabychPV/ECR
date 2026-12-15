@@ -233,6 +233,7 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Projects.Rollover.ProjectRolloverRecipientHandlers::SaveDefaultsAsync",
                 "Ecr.Application.Projects.Archive.ProjectArchiveSettingsHandlers::GetAsync", // ✎ етап 7, P1: перемикачі архіву
                 "Ecr.Application.Projects.Archive.ProjectArchiveSettingsHandlers::SaveAsync",
+                "Ecr.Application.Projects.Archive.ArchiveTransferPreviewHandler::GetAsync", // ✎ P7a: план перенесення — усі роки
             ]),
         (
             "Project.Manage",

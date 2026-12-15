@@ -8096,6 +8096,12 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `QuartzJobAdapter` не стартує задачу (повторна перевірка щохвилини, спроба та сама, час паузи поза стелею
     `JobDeferral`), `JobWorker` не бере з черги; білий список — атрибут `[RunsDuringMaintenance]` (`ArchiveJob`,
     `OutboxFlushJob`, `PartitionCheckJob`, далі диригент P7). HTTP-контракт не змінюється.
+  - ✎ Порція 2, P7a (нічне перенесення, §10.3): порт `IArchiveTransferStore` (проєкти з періодами без відстеження, межі
+    `pf_ByPeriodKey`) і `IArchiveTransferNotifier` (листи `archive.transfer.{announced,done,deferred,failed}`, реалізація —
+    `ArchiveReadinessMailNotifier`); чистий `ArchiveTransferPlanner` + `ArchiveTransferPlanning`; попередній перегляд —
+    `ArchiveTransferPreviewHandler` (`Project.Manage`, без HTTP-маршруту); диригент `ArchiveTransferJob` (cron 03:45,
+    `[RunsDuringMaintenance]`, кроки в `itg.MaintenanceRun` з `JobCode = archive-transfer`). Перемикач
+    `Projects.Archive.Transfer.Enabled`: рядка немає — увімкнено. HTTP-контракт не змінюється; нових об'єктів БД немає.
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:
