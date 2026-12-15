@@ -333,7 +333,7 @@ div.ecr-month-legend-popup {
     flex: none;
     justify-content: flex-end;
     width: auto;
-    min-width: calc(25rem * var(--ecr-fs, 1));
+    min-width: calc(45rem * var(--ecr-fs, 1));
   }
 
   .ecr-doc-head div.ecr-doc-actions--fixed :is(button, a, .ecr-action-group) {
