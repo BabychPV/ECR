@@ -149,15 +149,18 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
   await ok(await request.post(`${documentUrl}/rows`, { data: { tableInstanceId: waterInstance, rowKey: null } }), 'рядок S2 #1');
   await ok(await request.post(`${documentUrl}/rows`, { data: { tableInstanceId: waterInstance, rowKey: null } }), 'рядок S2 #2');
   const slice = await ok<Slice>(await request.get(`${documentUrl}/tables/${String(waterInstance)}`), 'зріз S2');
-  const blankRow = slice.rows[1];
-  if (blankRow === undefined) throw new Error('у зрізі S2 немає двох рядків');
+  const [emptyRow, blankRow] = slice.rows;
+  if (emptyRow === undefined || blankRow === undefined) throw new Error('у зрізі S2 немає двох рядків');
   await ok(
     await request.patch(`${documentUrl}/cells`, {
       data: {
         tableInstanceId: slice.tableInstanceId,
         periodKey: slice.periodKey,
         origin: 'UserEdit',
-        rows: [{ rowKey: blankRow.rowKey, baseVersion: blankRow.rowVersion, cells: [{ columnCode: 'NAME', value: '   ' }, { columnCode: 'M01', value: 5 }] }],
+        rows: [
+          { rowKey: emptyRow.rowKey, baseVersion: emptyRow.rowVersion, cells: [{ columnCode: 'M01', value: 1 }] },
+          { rowKey: blankRow.rowKey, baseVersion: blankRow.rowVersion, cells: [{ columnCode: 'NAME', value: '   ' }, { columnCode: 'M01', value: 5 }] },
+        ],
       },
     }),
     'PATCH S2: опис із пробілів',
@@ -165,8 +168,18 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
 
   // Січень аркуша людини (S1) — подано.
   const equipment = structure.sheets.find((s) => s.code === 'S1')?.id ?? 0;
-  const submit = await request.post(`${documentUrl}/submit`, { data: { sheetDefId: equipment, periodKey: january, acknowledgeWarnings: true } });
-  expect(submit.status(), `подання S1 за січень: ${await submit.text()}`).toBe(204);
+  // Після PATCH іде тихий перерахунок: подання до його кінця — 422 ECR-SUB-4221; повтор до 90 с.
+  await expect
+    .poll(
+      async () => {
+        const submit = await request.post(`${documentUrl}/submit`, { data: { sheetDefId: equipment, periodKey: january, acknowledgeWarnings: true } });
+        const body = await submit.text();
+        if (submit.status() === 422 && body.includes('ECR-SUB-4221')) return 'recalculating';
+        return `${String(submit.status())} ${body.slice(0, 300)}`;
+      },
+      { message: 'подання S1 за січень', timeout: 90_000, intervals: [3_000] },
+    )
+    .toBe('204 ');
 
   return { documentId: document.documentId, january };
 }
@@ -205,41 +218,36 @@ async function validate(page: Page): Promise<number> {
 }
 
 test.describe('issuesCounters: один підрахунок Issues з названою областю (fx-issues-counters-1215)', () => {
-  test.describe.configure({ mode: 'serial', timeout: 360_000 });
+  test.describe.configure({ mode: 'serial', timeout: 420_000 });
 
   test('поданий місяць, на аркуші 0, у документі помилки: тост, «!» шапки й Issues узгоджені й пояснені', async ({ browser }, info) => {
     const context = await signedIn(browser);
     try {
       const arranged = await arrange(context.request);
       const page = await context.newPage();
+      const aside = page.locator('aside[data-inspector="issues"]');
+      const list = aside.locator('[data-inspector-issues-list]');
 
       for (const [width, height] of [[1366, 768], [1600, 900]] as const) {
         await page.setViewportSize({ width, height });
-        await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S1`);
 
+        // (1) Форма випадку людини: аркуш S1, січень ПОДАНО, на аркуші 0, у документі помилки (S2).
+        await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S1`);
         const documentErrors = await validate(page);
         expect(documentErrors, 'у документі є помилки (S2)').toBeGreaterThan(0);
         const toast = page.locator('[data-validation-toast]').first();
         await expect(toast).toHaveAttribute('data-validation-toast', 'document.validation.summaryErrors');
         await expect(toast).toContainText('«Equipment sheet»: 0 error(s)');
         await expect(toast).not.toContainText(/no errors/i);
-        await shot(page, info, `${String(width)}-toast`);
-
-        // «!» шапки — кнопка з тим самим числом і підказкою; веде в Issues.
-        const chip = page.getByTestId('sheet-fill-error-dot');
-        await expect(chip).toBeVisible({ timeout: 30_000 });
-        await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
-        await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
-        await chip.hover();
-        await expect(page.getByText(/This sheet: 0 error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
-        await shot(page, info, `${String(width)}-chip`);
-        await chip.click();
-        const aside = page.locator('aside[data-inspector="issues"]');
+        // Кнопка Issues — те саме джерело: у документі не менше пунктів, ніж помилок у тості, на аркуші 0.
+        const trigger = page.locator('[data-inspector-issues]');
+        await expect(trigger).toHaveAttribute('data-inspector-issues-sheet', '0');
+        expect(Number(await trigger.getAttribute('data-inspector-issues'))).toBeGreaterThanOrEqual(documentErrors);
         await expect(aside).toBeVisible({ timeout: 15_000 });
+        await shot(page, info, `${String(width)}-toast`);
 
         // «This sheet» поданого місяця: пояснено, чому порожньо, і скільки лишилось у документі.
         await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
-        const list = aside.locator('[data-inspector-issues-list]');
         await expect(list).toHaveAttribute('data-issues-scope', 'sheet');
         await expect(list.locator('[data-issues-sheet-locked]')).toBeVisible();
         await expect(list.locator('[data-issues-document-still]')).toContainText(`${String(documentErrors)} error(s)`);
@@ -248,23 +256,27 @@ test.describe('issuesCounters: один підрахунок Issues з назв�
         await expect(list).toHaveAttribute('data-issues-scope', 'document');
         await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
         await shot(page, info, `${String(width)}-issues-document`);
-      }
 
-      // AC-U: інший аркуш (не поданий, обов'язкова колонка) — «This sheet» показує свої пункти, без примітки про подання.
-      await page.setViewportSize({ width: 1366, height: 768 });
-      await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S2`);
-      const documentErrors = await validate(page);
-      const toast = page.locator('[data-validation-toast]').first();
-      await expect(toast).toContainText(new RegExp(`«Water sheet»: [1-9]\\d* error\\(s\\)`));
-      const chip = page.getByTestId('sheet-fill-error-dot');
-      await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
-      await chip.click();
-      const aside = page.locator('aside[data-inspector="issues"]');
-      await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
-      const list = aside.locator('[data-inspector-issues-list]');
-      await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
-      await expect(list.locator('[data-issues-sheet-locked]')).toHaveCount(0);
-      await shot(page, info, '1366-other-sheet');
+        // (2) AC-U: інший аркуш (місяць не поданий, обов'язкова колонка шаблону): «This sheet» — свої пункти, без примітки;
+        // «!» шапки — кнопка з тим самим числом, що тост, з підказкою про обидві області, і веде в Issues.
+        await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.january)}&sheet=S2`);
+        const otherErrors = await validate(page);
+        expect(otherErrors).toBe(documentErrors);
+        await expect(page.locator('[data-validation-toast]').first()).toContainText(/«Water sheet»: [1-9]\d* error\(s\)/);
+        const chip = page.getByTestId('sheet-fill-error-dot');
+        await expect(chip).toBeVisible({ timeout: 30_000 });
+        await expect(chip).toHaveAttribute('data-issue-errors', String(documentErrors));
+        await expect(chip).toHaveAccessibleName(new RegExp(`${String(documentErrors)} error\\(s\\) in document`));
+        await chip.hover();
+        await expect(page.getByText(/This sheet: [1-9]\d* error\(s\)/).first(), 'підказка «!» називає обидві області').toBeVisible({ timeout: 10_000 });
+        await shot(page, info, `${String(width)}-chip`);
+        await chip.click();
+        await expect(aside).toBeVisible({ timeout: 15_000 });
+        await aside.getByTestId('issues-scope').getByText(/^This sheet/).click();
+        await expect(list.locator('[data-issue-kind]').first()).toBeVisible({ timeout: 30_000 });
+        await expect(list.locator('[data-issues-sheet-locked]')).toHaveCount(0);
+        await shot(page, info, `${String(width)}-other-sheet`);
+      }
     } finally {
       await context.close();
     }
