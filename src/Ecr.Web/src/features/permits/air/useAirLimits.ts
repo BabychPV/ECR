@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { saveBatch, type RegistryBatchResult } from '@/features/registries/rows/api';
 import {
   analyseAirImport,
@@ -67,17 +68,42 @@ export function useImportProfile(code: string | undefined) {
   });
 }
 
-/** Дерево НАЕ для вибору вузла «створити під». Вантажиться, лише коли є що розв'язувати. */
-export function useNaeTree(enabled: boolean) {
-  return useQuery<NaeTree>({
+/** Стан дерева НАЕ для кроку «відсутні НАЕ» (те, що читає `PreviewStep`). */
+export interface NaeTreeState {
+  readonly data: NaeTree | undefined;
+  readonly isSuccess: boolean;
+  readonly isError: boolean;
+  readonly error: unknown;
+  readonly refetch: () => unknown;
+}
+
+/**
+ * Дерево НАЕ для вибору вузла «створити під». Вантажиться, лише коли є що розв'язувати.
+ * ✎ #1243 огляд: коди системних довідників не прийшли — помилка (з повтором), а не вічно порожній вибір; ролі `nae.tree`
+ * немає — дерево порожнє (підказка «створіть вузли»).
+ */
+export function useNaeTree(enabled: boolean): NaeTreeState {
+  const systemCodes = useSystemRegistryCodes();
+  const registryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
+
+  const tree = useQuery<NaeTree>({
     queryKey: airKeys.tree,
-    queryFn: getNaeTree,
-    enabled,
+    queryFn: () => getNaeTree(registryCode ?? ''),
+    enabled: enabled && registryCode !== null,
     structuralSharing: false,
     // The wizard sends the user to the NAE structure page in another tab to create nodes: coming back must re-read the tree even
     // within the default 30 s `staleTime` (`'always'`), or the hint would keep saying there are no nodes.
     refetchOnWindowFocus: 'always',
   });
+  if (!enabled) return tree;
+  if (systemCodes.isError) {
+    return { data: undefined, isSuccess: false, isError: true, error: systemCodes.error, refetch: () => systemCodes.refetch() };
+  }
+  if (systemCodes.isSuccess && registryCode === null) {
+    return { data: undefined, isSuccess: true, isError: false, error: null, refetch: () => systemCodes.refetch() };
+  }
+
+  return tree;
 }
 
 export interface AirImportCall {

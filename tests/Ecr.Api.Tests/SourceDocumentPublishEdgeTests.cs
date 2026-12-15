@@ -118,6 +118,11 @@ public sealed class SourceDocumentPublishEdgeTests(SqlServerFixture sql)
         var column = new ColumnDef(
             table.Id, EcrCode.Create("V"), Name("V"), 1, formula is null ? CellDataType.Decimal : CellDataType.Formula);
         db.ColumnDefs.Add(column);
+
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (SourceLinks.ReadableTableIds).
+        var month = new ColumnDef(table.Id, EcrCode.Create("M01"), Name("M01"), 2, CellDataType.Decimal);
+        month.SetMonth(true, 1);
+        db.ColumnDefs.Add(month);
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("Density20"), 1, Name("Density20"), RowKind.Item));
         await db.SaveChangesAsync();
 

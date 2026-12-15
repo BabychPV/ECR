@@ -4,7 +4,7 @@ namespace Ecr.Application.Registries.Nae;
 /// <summary>One-time load of the NAE tree from the PI AF element tree (NAE plan N2).</summary>
 /// <param name="DataSourceId">PI AF data source to read.</param>
 /// <param name="RootPath">
-/// AF element that holds the equipment tree; <c>null</c> — <see cref="NaeTreeSchema.DefaultAfRoot"/> (<c>ECR_01_Air Equipment</c>).
+/// AF element that holds the equipment tree; <c>null</c> — the configured <c>Nae:AfTree:DefaultRoot</c> (none — nothing is read).
 /// </param>
 /// <param name="RegistryCode">Target registry; <c>null</c> — <see cref="NaeTreeSchema.RegistryCode"/> (<c>NAE_TREE</c>).</param>
 /// <param name="DryRun"><c>true</c> — build the report only: nothing is created or changed (not even the registry).</param>

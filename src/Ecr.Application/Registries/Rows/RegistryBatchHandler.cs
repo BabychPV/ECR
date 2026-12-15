@@ -329,7 +329,7 @@ public sealed partial class RegistryBatchHandler(
             return;
         }
 
-        var nae = await registries.FindDefinitionAsync((naeTree ?? Nae.NaeTreeSettings.Default).RegistryCode, ct).ConfigureAwait(false);
+        var nae = await registries.FindDefinitionAsync(naeTree?.RegistryCode ?? Nae.NaeTreeSchema.RegistryCode, ct).ConfigureAwait(false);
         var naeFields = nae is null
             ? []
             : definition.Fields.Where(f => f.DataType == CellDataType.Lookup && f.RefRegistryDefId == nae.Id).ToList();

@@ -138,6 +138,11 @@ export interface DocumentIssues {
    * `null`/немає — актуальні або невідомо.
    */
   readonly calcState?: CalcFreshness;
+  /**
+   * ✎ fx-issues-counters-1215: ключі вкладок аркушів, чий місяць сторінки ПОДАНО чи ЗАТВЕРДЖЕНО: їхні порожні входи не
+   * рахуються (рішення людини 02.12), і порожній «This sheet» каже саме це. Немає — невідомо/немає.
+   */
+  readonly lockedSheets?: ReadonlySet<string>;
 }
 
 /** Свіжість проблем розрахунку в Issues. */
@@ -660,8 +665,14 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const source = cause.source;
     const sourceTarget: IssueTarget | null =
       source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
+    // ✎ fx-source-stream-ambiguous-text: неоднозначна умова — причина у формулі рядка, тож перехід спершу до рядка.
+    const sourceFirst = source !== undefined && cause.kind !== 'sourceAmbiguous';
     const target: IssueTarget | null =
-      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? (sourceTarget ?? firstCell) : firstCell;
+      cause.kind === 'hse400'
+        ? { type: 'hse400', periodKey: Math.min(...acc.months) }
+        : sourceFirst
+          ? (sourceTarget ?? firstCell)
+          : (firstCell ?? sourceTarget);
     const text = calcText(cause.kind, {
       months,
       subjects: namesOf([...acc.subjects]),
@@ -701,7 +712,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: acc.atLeast,
       entries,
       target,
-      targetLabel: cause.kind === 'hse400' || sourceTarget !== null ? 'openHse400' : 'goTo',
+      targetLabel: cause.kind === 'hse400' || target?.type === 'source' ? 'openHse400' : 'goTo',
       secondary: cause.kind === 'hse400' ? firstCell : null,
       details: [
         // ✎ docvalue-missing-message: відома причина (немає складу HSE400) — людський рядок, код лишається технічним.
@@ -981,6 +992,8 @@ function calcText(
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
     case 'sourceEmptyMonth':
       return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
+    case 'sourceAmbiguous':
+      return { problem: t('inspector.issues.calc.sourceAmbiguous.problem', { months: params.months }), why: t('inspector.issues.calc.sourceAmbiguous.why') };
     case 'sourceOther':
       return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
     case 'hse400':
@@ -1030,19 +1043,42 @@ export function issueOnSheet(item: Pick<IssueItem, 'sheetKey' | 'sheetKeys'>, ac
   return keys.length === 0 || (activeSheet !== null && keys.includes(activeSheet));
 }
 
-export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
-  let sheet = 0;
-  let document = 0;
-  let sheetErrors = 0;
-  let documentErrors = 0;
+/** Скільки помилок і попереджень в одній області. */
+export interface IssueCounts {
+  readonly errors: number;
+  readonly warnings: number;
+}
+
+/**
+ * ✎ fx-issues-counters-1215 (людина, live b74: тост «24 error(s)», кнопка «0 · 49», «This sheet (0)» і червона «!» без
+ * пояснення на одному екрані): ОДИН підрахунок для тосту перевірки, кнопки Issues, вкладок і «!» шапки — з явною областю
+ * (`sheet` — пункти активного аркуша за `issueOnSheet`, `document` — увесь документ) і рівнем. Кожен показ називає свою
+ * область, тож числа не суперечать одне одному.
+ */
+export interface IssueSummary {
+  readonly sheet: IssueCounts;
+  readonly document: IssueCounts;
+}
+
+export function issueSummary(issues: DocumentIssues, activeSheet: string | null): IssueSummary {
+  const sheet = { errors: 0, warnings: 0 };
+  const document = { errors: 0, warnings: 0 };
   for (const item of issues.items) {
-    document += item.count;
-    if (item.severity === 'error') documentErrors += item.count;
-    if (issueOnSheet(item, activeSheet)) {
-      sheet += item.count;
-      if (item.severity === 'error') sheetErrors += item.count;
-    }
+    const field = item.severity === 'error' ? 'errors' : 'warnings';
+    document[field] += item.count;
+    if (issueOnSheet(item, activeSheet)) sheet[field] += item.count;
   }
 
-  return { sheet, document, sheetErrors, documentErrors };
+  return { sheet, document };
+}
+
+export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
+  const { sheet, document } = issueSummary(issues, activeSheet);
+
+  return {
+    sheet: sheet.errors + sheet.warnings,
+    document: document.errors + document.warnings,
+    sheetErrors: sheet.errors,
+    documentErrors: document.errors,
+  };
 }

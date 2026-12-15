@@ -45,6 +45,20 @@ vi.mock('@/features/permits/air/airApi', () => ({
   getAirScopeCodes: vi.fn(),
   getAirScopeFields: vi.fn(),
 }));
+// ✎ PR9c: коди таблиць AIR — від сервера (`/air-limits/schema`).
+vi.mock('@/features/permits/air/airSchema', async (importOriginal) => {
+  const schema = { typeCode: 'AIR', sourcesTable: 'AIR_SOURCES', substancesTable: 'AIR_SOURCE_SUBSTANCES' };
+  return {
+    ...(await importOriginal<typeof import('@/features/permits/air/airSchema')>()),
+    getAirSchema: () => Promise.resolve(schema),
+    useAirSchema: () => ({ data: schema, isSuccess: true, isPending: false, error: null }),
+  };
+});
+// ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({ data: new Map([['nae.tree', 'NAE_TREE']]), isSuccess: true, isPending: false, error: null }),
+}));
 vi.mock('@/features/permits/api/typesApi', () => ({
   getPermitType: vi.fn(),
   openPermitTypeVersion: vi.fn(),

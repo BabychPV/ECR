@@ -310,11 +310,20 @@ div.ecr-month-legend-popup {
  * Ширина — під найширший набір дій за шкалою кнопок (`controls.css`, sm): місячний документ «Validate · More ·
  * Submit: September 2026 · ▾» ≈ 390 px (20rem обрізало «Validat» / «Submit: November 2», e2e 48277068105).
  */
-@media (min-width: 1181px) {
+/*
+ * ✎ fx-ux-b48-meds AC-6 (тестер b48, live b74, A++ на 1366): підказки подання («An earlier period is still not submitted…», «Next
+ * to submit: …») стоять ПОЗА потоком під блоком дій (`documentToolbar.css`, `.ecr-submit-hints`: інакше їхня ширина зсувала б
+ * «More»), а ряд дій впритул до ряду фактів (відступ 0) віддавав їм ряд фактів — підказки лягали на «Last calculation» / «Changes».
+ * Тепер між рядами постійна смуга під рядок підказки (2 px + рядок xs; шкала Mantine росте з розміром тексту): підказки є чи
+ * немає — ряд фактів і сітка не рухаються (місяці перемикаються без стрибка), а накладання немає за жодного розміру тексту.
+ */
+@media (min-width: 641px) {
   .ecr-doc-head div[data-testid='document-toolbar'] {
-    margin-bottom: 0;
+    margin-bottom: calc(2px + 1.6 * var(--mantine-font-size-xs, 0.75rem));
   }
+}
 
+@media (min-width: 1181px) {
   /*
    * ✎ рев'ю #1083: НЕ стала ширина з обрізанням, а не вужча за 25rem і росте за вмістом (погоджувач місячного документа:
    * «Return for edits: November 2026 · More · Approve: November 2026» ≈ 500 px). Правий край притиснутий, тож за звичайних

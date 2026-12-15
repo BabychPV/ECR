@@ -32,8 +32,19 @@ public sealed class RegistriesController(
     ImportRegistryEntriesHandler importEntries,
     IConfiguration configuration,
     GetRegistryTargetHandler getTarget,
-    RegistryWriteRetry retry) : ControllerBase
+    RegistryWriteRetry retry,
+    GetSystemRegistryCodesHandler systemCodes) : ControllerBase
 {
+    /// <summary>
+    /// ✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає
+    /// кодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpGet("system-codes")]
+    [ProducesResponseType<IReadOnlyList<SystemRegistryCodeDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<SystemRegistryCodeDto>>> SystemCodes(CancellationToken ct)
+        => Ok(await systemCodes.HandleAsync(ct).ConfigureAwait(false));
+
     /// <summary>
     /// Мінімальні відомості про довідник-ЦІЛЬ Lookup за Id - для показу поточної цілі колонки чи поля шапки, якої немає
     /// в переліку (<c>unlisted</c>). Право <c>Registry.View</c> або грант <c>Read</c> на цей довідник.

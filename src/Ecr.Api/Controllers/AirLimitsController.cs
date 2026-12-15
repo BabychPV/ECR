@@ -37,13 +37,21 @@ public sealed class AirLimitsController(
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at
-    /// (<c>LAND_AIR_SUBSTANCE</c> by default) must exist, otherwise <c>422 ECR-PRM-0422</c>.
+    /// (system role <c>air.substance</c>) must exist, otherwise <c>422 ECR-PRM-0422</c>.
     /// </remarks>
     [HttpPost("air-limits/provision")]
     [ProducesResponseType<AirLimitsProvisionReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AirLimitsProvisionReport>> Provision(CancellationToken ct)
         => Ok(await provision.HandleAsync(ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
+    /// reveal no permit data.
+    /// </summary>
+    [HttpGet("air-limits/schema")]
+    [ProducesResponseType<AirLimitsSchemaDto>(StatusCodes.Status200OK)]
+    public Task<ActionResult<AirLimitsSchemaDto>> Schema() => Task.FromResult<ActionResult<AirLimitsSchemaDto>>(Ok(AirLimitsSchemaDto.Current));
 
     /// <summary>
     /// Region codes and, per region, area codes used by the NAE tree (with the names of its group nodes) - what the import wizard

@@ -43,6 +43,22 @@ public sealed class PackageExportTests
     }
 
     [Fact]
+    public void Природа_Bespoke_пишеться_лише_методологіям_із_параметра()
+    {
+        var (model, report) = AnalyzeCommand.Run(AfXmlBuilder.ToStream(Sample().Build()));
+
+        var plain = MethodologyPackage.From(model, report, "Common");
+        Assert.All(plain.Methodologies, m => Assert.Null(m.Kind));
+        Assert.DoesNotContain("\"kind\"", plain.ToJson(), StringComparison.Ordinal);
+
+        var marked = MethodologyPackage.From(model, report, "Common", new HashSet<string>(["Flert"], StringComparer.Ordinal));
+        Assert.Equal("Bespoke", marked.Methodologies.Single(m => m.Name == "Flert").Kind);
+        Assert.Null(marked.Methodologies.Single(m => m.Name == "Common").Kind);
+        using var doc = JsonDocument.Parse(marked.ToJson());
+        Assert.Equal("Bespoke", doc.RootElement.GetProperty("methodologies")[1].GetProperty("kind").GetString());
+    }
+
+    [Fact]
     public void Пакет_детермінований_і_не_залежить_від_порядку_елементів()
     {
         var builder = Sample();

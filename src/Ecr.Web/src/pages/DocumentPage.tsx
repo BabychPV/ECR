@@ -5,7 +5,6 @@ import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import type { SavedCell } from '@/features/documents/issues/savedEdits';
 import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validateMonths';
-import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -481,11 +480,6 @@ function DocumentPageBody(): JSX.Element {
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
   const queryClient = useQueryClient();
-  // ✎ b26: пункти Issues поза правилами (розрахунок, обов'язкові, джерело) — публікує інспектор; тост «Validate» їх звіряє.
-  const issuesOutsideRulesRef = useRef<IssuesOutsideRules>({ errors: 0, warnings: 0 });
-  const onIssuesOutsideRules = useCallback((outside: IssuesOutsideRules): void => {
-    issuesOutsideRulesRef.current = outside;
-  }, []);
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -515,16 +509,8 @@ function DocumentPageBody(): JSX.Element {
       } else {
         setValidatedSeq((value) => value + 1);
       }
-
-      const errors = result.messages.filter((message) => message.severity === 'Error');
-      const warnings = result.messages.filter((message) => message.severity !== 'Error');
-
-      // ⚠ Тост лише повідомляє, що перевірка завершилась: сам перелік — на екрані, під заголовком (`ФВ-14.24`);
-      // узгоджений з Issues (b26 validate-vs-issues). ✎ b27 route-budget: код показу — лінивий чанк `showValidationToast`.
-      const outside = issuesOutsideRulesRef.current;
-      void import('@/features/documents/showValidationToast').then((module) => {
-        module.showValidationToast(errors.length, warnings.length, outside);
-      });
+      // ✎ fx-issues-counters-1215: тост показує інспектор за `validatedSeq` — з моделі Issues, у яку вже ліг цей результат
+      // (одне джерело з кнопкою, вкладками й «!» шапки); тут — лише сигнал.
     },
     onError: showApiError,
   });
@@ -855,6 +841,7 @@ function DocumentPageBody(): JSX.Element {
    * Копія на місяць — без змін.
    */
   const yearAnchor = yearLayout ? yearAnchorOf(projectPeriods, periodKey) : null;
+  const [yearLinkMonth, setYearLinkMonth] = useState<number | null>(null);
   // ✎ Огляд M4 (4): явний місяць в адресі (не умовчання) — у `focusMonth`, тим самим переходом адреси.
   // ✎ Огляд b11 #3 (п. 5): звичайне відкриття якоря (`?periodKey=січень` — реєстр, дашборд, вибір періоду) НЕ стрибає;
   // до колонки січня веде лише явний `focusMonth` (посилання з панелі F5-R, «Open HSE400»).
@@ -864,6 +851,8 @@ function DocumentPageBody(): JSX.Element {
       setPeriodKey(yearAnchor);
       return;
     }
+    // ✎ fx-doc-period-deeplink: перехід з місяця на якір — навмисний (одна копія на рік), але не мовчазний: повідомлення.
+    setYearLinkMonth(urlPeriod);
     setUrlParams({ periodKey: String(yearAnchor), focusMonth: String(urlPeriod % 100) });
   }, [yearAnchor, periodKey, setPeriodKey, urlPeriod, setUrlParams]);
 
@@ -1214,6 +1203,11 @@ function DocumentPageBody(): JSX.Element {
               <Suspense fallback={null}>
                 <YearLayoutChips periodKey={periodKey} />
               </Suspense>
+              {yearLinkMonth !== null && (
+                <Text size="xs" c="dimmed" data-year-link-notice="">
+                  {t('document.yearLink.notice', { month: formatPeriodKey(yearLinkMonth), year: Math.floor(yearLinkMonth / 100) })}
+                </Text>
+              )}
               {/* ✎ b14 doc-notices-compact: відкриті для документа місяці року — чип із діапазонами (замість банера-списку). */}
               {(summary.data?.reopenedPeriods?.length ?? 0) > 0 && (
                 <Suspense fallback={null}>
@@ -1494,7 +1488,6 @@ function DocumentPageBody(): JSX.Element {
           userId={session.data?.userId}
           onValidate={() => void validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true })}
           onRevalidate={revalidateSilently}
-          onIssuesOutsideRules={onIssuesOutsideRules}
           extraTriggers={
             <Suspense fallback={null}>
               <TableChatButton documentId={documentId} />

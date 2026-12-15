@@ -47,6 +47,12 @@ export function getCalcStatus(documentId: number, periodKey: number): Promise<Do
 export const AwaitRecalcAfterSaveMs = 20_000;
 
 /**
+ * ✎ fx-ux-b48-meds AC-1: задачі автоперерахунку, за якими стежить `settle` (див. `followAutoRun` у `useCellPatch`), — для них чип не
+ * опитує `calc-status`. Запис живе, поки йде стеження; при збої стеження знімається, і чип повертається до опитування.
+ */
+export const followedAutoRuns = new Set<string>();
+
+/**
  * ✎ integ-fx-grid-requests AC-1: вікно очікування задачі правки (`AwaitRecalcAfterSaveMs`) закривається, щойно побачено задачу
  * ПІСЛЯ цього збереження (далі — за задачами й застарілістю), а в документі, який ще жодного разу не рахувався
  * (`calculatedAt === null`: методологій немає чи прогону не було), не відкривається взагалі — раніше кожна правка
@@ -62,6 +68,9 @@ export function calcStatusPollMs(
   now: number,
   jobSeenFor: number | null = null,
 ): number | false {
+  // ✎ fx-ux-b48-meds AC-1: усі задачі, що йдуть, веде довгий запит `…/jobs/{id}/settle` (сервер чекає кінця й віддає стан) —
+  // опитування `calc-status` щосекунди для них дублювало б його (≈ 3-4 зайві запити на правку). Кінець задачі кладе стан у кеш.
+  if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
   if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusActivePollMs;
   const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;

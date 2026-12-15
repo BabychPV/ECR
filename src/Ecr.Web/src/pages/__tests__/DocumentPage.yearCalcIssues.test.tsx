@@ -278,6 +278,17 @@ describe('DocumentPage: проблеми розрахунку документа
   );
 
   it(
+    'рік: посилання на місяць — повідомлення, що відкрито рік і перейдено до цього місяця (не мовчазна підміна)',
+    async () => {
+      show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns');
+
+      await waitFor(() => expect(document.querySelector('[data-year-link-notice]') !== null).toBe(true), { timeout: 60_000 });
+      expect(document.querySelector('[data-year-link-notice]')?.textContent).toContain('document.yearLink.notice');
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
     'рік: звичайне відкриття якоря (?periodKey=січень, без focusMonth) — сітка НЕ стрибає (огляд b11 #3, п. 5)',
     async () => {
       navigation.requests.length = 0;

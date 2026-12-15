@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.mocked(showDone).mockClear();
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'air.region', code: 'LAND_REGION' }, { role: 'air.area', code: 'AIR_AREA' }, { role: 'nae.tree', code: 'NAE_TREE' }]);
     if (path === '/api/v1/nae-tree/roots') return Promise.resolve({ created: true, regionEntryId: 5, areaEntryId: null, registryCode: 'NAE_TREE', registryProvisioned: false });
     if (path === '/api/v1/nae-tree/seed-roots') {
       return seedError === null ? Promise.resolve({ created: seedCreated, registryCode: 'NAE_TREE', registryProvisioned: false, sourceRegistryCode: 'LAND_REGION' }) : Promise.reject(seedError);
@@ -226,6 +227,19 @@ describe('AddRegionModal', () => {
       nameKz: null,
     });
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith(5, expect.objectContaining({ regionEntryId: 5 })));
+  });
+
+  /** ✎ PR9a огляд (LOW): поки код довідника регіонів невідомий, «Додати» вимкнено — інакше `/registries//entries/N`. */
+  it('коди системних довідників ще не прийшли — кнопка вимкнена, нічого не шле', async () => {
+    const base = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) =>
+      path === '/api/v1/registries/system-codes' ? new Promise(() => undefined) : base(path, init),
+    );
+    renderWithQuery(<AddRegionModal opened onClose={vi.fn()} onAdded={vi.fn()} />);
+
+    const submit = await screen.findByText('permits.nae.manual.addRegionSubmit');
+    expect(submit.closest('button')?.disabled).toBe(true);
+    expect(calls('/api/v1/nae-tree/roots')).toHaveLength(0);
   });
 });
 

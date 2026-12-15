@@ -23,7 +23,7 @@ On the screen:
 
 The project name (for example, “LANDUI2026”) is a link to the project card.
 
-How the state of months changes by the calendar (the period policy): in the standard setup a month opens at once, a grace period starts after 15 days, and the month closes after 45 days. Period states are recalculated automatically every 10 minutes. Only someone with a special right can reopen a closed period. Whether these terms suit your regulations is decided by the customer.
+How the state of months changes by the calendar (the period policy): in the standard setup a month opens at once, a grace period starts after 15 days, and the month closes after 45 days. Period states are recalculated automatically every 10 minutes. Only someone with a special right can reopen a closed period. Whether these terms suit your regulations is decided by the customer. After the year ends, the project window decides how long the project still accepts edits (see A1.4).
 
 ## A1.2. Reporting campaign
 
@@ -44,9 +44,31 @@ On the main “Documents” screen the administrator has an extra “Recalculate
 
 Project-wide or bulk recalculation is available only to those who have the recalculation right. An executor recalculates only their own document (section 4.10).
 
+## A1.4. The project window
+
+The **project window** is the period from the start of the project year to its end plus a number of days. While the window is open, the project accepts late edits (as the rule of the template allows) and recalculates numbers. When the window ends, the project is closed for changes. Example: for a project of 2026 with an offset of 45 days the window lasts until February 14, 2027.
+
+The number of days is set on three levels, and the value is always taken live, without frozen copies:
+
+1. The system: the default number of days (“System default…” in the project settings; 45 days at first).
+2. The project: its own number of days or “As in the system”. A new project is created “As in the system”; a clone and a next-year project keep the setting of the source project.
+3. The template in the project: its own rule or “As in the project”. The window of a template is never wider than the window of the project.
+
+After the last day of the window, the same limit applies to everything at once:
+
+- Data entry. The months of the project stay closed: they do not reopen by themselves, and a month cannot be reopened by hand later than the last day of the window.
+- Recalculation. The “Recalculate” button and the automatic and nightly recalculation refuse the closed months: “The project window has ended…”. While the window is open, recalculation works even in a month already closed for input (section A8.5).
+- For projects with strict PI stream rules: running the calculation of a PI stream month and changing the “year → source project” record (section A8.5).
+
+To go on working, the administrator extends the window (section [A9](a09-kak-proekty-i-kampaniya.md), A9.10): the limit moves for all of the above at once. An archived project cannot be changed at all.
+
+<!-- project-window: етап 6/7 — додати після злиття -->
+
 ## Frequently asked questions
 
 - **Do the standard opening and closing terms suit us?** The customer decides this. The terms are set by the period policy.
 - **How do I reopen a closed period?** This needs a special (“dangerous”) right. By default no role has it; the administrator grants it by creating a new role.
+- **How long after the year ends can figures still be corrected?** As long as the project window is open: 45 days after the end of the year by default, or the number set for the project.
+- **Is the project for the next year created by itself?** Yes, by default: the system creates a draft before the year ends. The draft takes no data until the administrator activates it (section A8.5, “The next-year project”).
 
 Step by step: [A9. How to: projects and campaign](a09-kak-proekty-i-kampaniya.md)

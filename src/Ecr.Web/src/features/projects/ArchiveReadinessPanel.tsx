@@ -147,6 +147,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           {
             key: 'action',
             label: '',
+            sortable: false,
             render: (row: ArchivePendingSheet) => (
               <Button
                 size="xs"
@@ -181,6 +182,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           {
             key: 'revoke',
             label: '',
+            sortable: false,
             render: (row: SheetPeriodWaiverView) => (
               <Button
                 size="xs"

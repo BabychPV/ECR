@@ -29,7 +29,8 @@ import {
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
 import { gateOf } from './documentIssueGates';
-import { issueErrorsKey } from './issueErrorsKey';
+import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
+import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
 export interface DocumentIssuesArgs {
   readonly documentId: number;
@@ -133,15 +134,18 @@ export function useDocumentIssues({
     [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
   );
 
-  // ✎ integ-fx-grid-freshness AC-2 (тестер A-02): червона «!» шапки — з цієї ж моделі (`issueErrorsKey`), а не з сирого
-  // `errorCount` таблиць: після вставки 3×3 вона казала «є помилка», коли Issues — «No issues». Перевірки ще немає (`null`:
-  // не вантажилась чи не запускалась) — модель про помилки перевірки не знає: `null`, шапка лишається на сирому числі.
-  const errors = messages == null ? null : issues.items.reduce((sum, item) => sum + (item.severity === 'error' ? item.count : 0), 0);
-  useEffect(() => {
-    queryClient.setQueryData(issueErrorsKey(documentId, periodKey), errors);
-  }, [queryClient, documentId, periodKey, errors]);
+  // ✎ fx-issues-counters-1215: аркуші, чий місяць сторінки ПОДАНО чи ЗАТВЕРДЖЕНО (`lockedMonths`), — порожній «This sheet»
+  // пояснює, чому порожні входи не рахуються (людина бачила порожні «*» поруч із «Nothing to fix»).
+  const lockedSheets = useMemo(() => {
+    const keys = new Set<string>();
+    if (lockedMonths.size === 0) return keys;
+    for (const table of tables) {
+      if (lockedMonths.has(lockedMonthKey(table.tableDefId, periodKey))) keys.add(sheetTabKey(table.sheetCode, copyFieldsOf(table).sheetCopyId));
+    }
+    return keys;
+  }, [lockedMonths, tables, periodKey]);
 
-  return issues;
+  return useMemo(() => ({ ...issues, lockedSheets }), [issues, lockedSheets]);
 }
 
 /**

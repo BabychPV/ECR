@@ -97,15 +97,15 @@ Open “Projects” and select the name of a project. The page has four tabs.
 
 ![The “Periods” tab](img/admin/project-periods.webp)
 
-2. “Templates”: which templates are available in the project, the version, the number of documents and “Approval”. The buttons “Edit approval route…”, “Edit exception”, “Detach”, “Add template”. The mark “MAIN” is the main template of the project.
+2. “Templates”: which templates are available in the project, the version, the number of documents and “Approval”. The buttons “Edit approval route…”, “Edit exception”, “Detach”, “Add template”. The mark “MAIN” is the main template of the project. The “Rule” column shows the rule of the template in this project and the end of its window; “Change rule” changes it (see “Template rules in a project” below).
 
 ![The “Templates” tab](img/admin/project-templates.webp)
 
-3. “Lifecycle”: “Activate project…”, “Clone project…” (a new draft with the same templates, settings and route, for example for the next year), “Archive project…”, “Delete draft project…”, “Return to access by role…” (owner mode: people see only their own documents) and “Delete project with all data…” (irreversible, administrator only). Next to each button it says why it is not available.
+3. “Lifecycle”: “Activate project…”, “Clone project…” (a new draft for the next year with the same templates and their rules, period policy, time zone and window setting; the approval route, access and registries are not copied), “Archive project…”, “Delete draft project…”, “Return to access by role…” (owner mode: people see only their own documents) and “Delete project with all data…” (irreversible, administrator only). Next to each button it says why it is not available. Below the buttons there is the “Next-year project” block: the previous and the next year and the “Create next-year project” action (see “The next-year project” below).
 
 ![The “Lifecycle” tab](img/admin/project-lifecycle.webp)
 
-4. “General”: “Current period” (by default “automatic by date”), “Pin current period…”, “Manage period policies…” and the time zone of the site.
+4. “General”: “Current period” (by default “automatic by date”) and “Pin current period…”; “Project window” (“Change window…”, “Change owner…”, “System default…”); “PI stream rules”; “Next-year project” (“Change year rollover…”, “Year rollover system defaults…”); “Manage period policies…” and the time zone of the site.
 
 ![The “General” tab](img/admin/project-general.webp)
 
@@ -122,6 +122,76 @@ The “Edit exception” window is built the same way and sets a route for only 
 Rules: the same role may appear twice, but not twice in a row; there are no more steps than the set limit. If there are no steps, one-stage approval applies: one person with the “Approve” level is enough. The route can be set for all templates of the project or separately for one template (“Edit exception”). “Remove own route” brings back the inherited one.
 
 When you save, the system warns you: changing the route returns every submitted sheet that it covers to the first step of the new route. A list of sheets is shown (“Restart submitted sheets (N) from the first step?”) and the “Save and restart” button.
+
+### The project window
+
+The “General” tab, the “Project window” block, shows the project year, “Days after the year ends” (“As in the system: N days” or “Own: N days”), “Last day of the window” and the “Owner”.
+
+“Change window…” opens a dialog: choose “As in the system” or “Own number of days” and enter the “Reason”. The reason is required and is kept in the change log of the project. Before saving, the dialog shows “What will change”: the last day of the window before and after, the months whose state changes right away and the template windows that move. If a template has its own window wider than the new window of the project, saving is refused and such templates are listed: narrow them first. After saving, the states of the months follow the new window at once. An archived project is read-only. This needs the “Manage projects” permission and Manage-level access to the project.
+
+“Change owner…” sets the person responsible for the project. To choose another person you need the user management permission; without it you can assign yourself or clear the owner.
+
+“System default…” is shown to those who have the “Manage projects” permission in general. It sets the default number of days (0 to 3660) for all projects set to “As in the system” whose year has not ended yet. Projects whose year has already ended keep their window: the preview lists them, and their current number becomes their own. A reason is required. The same dialog has the switch “Reopen closed months automatically after the year ends” (on by default). On: after the year ends, closed months reopen for late edits until the window ends. Off: closed months stay closed, and input is possible only after a manual reopening (not later than the end of the window); a template rule can override the switch. Recalculation does not depend on the switch.
+
+### Template rules in a project
+
+On the “Templates” tab each template has a rule that belongs to the pair “project + template”. It decides until when and how the documents of the template accept edits:
+
+- “As in the project” — months close by the period policy of the project.
+- “Monthly” — months close by the period policy chosen in the rule (“Period policy”), not by the policy of the project.
+- “Whole window: year data” — year data of the template can be edited until the window of the template ends, whatever the state of the months; monthly data follows the policy of the project.
+- “Whole window: all data” — all data of the template can be edited until the window of the template ends.
+
+The rule also has “Template window” (“As in the project” or an own number of days from 0 to the project window; never wider than the project) and “Closed months after the year ends” (“As in the system”, “Reopen automatically”, “Keep closed”). The same editor opens from the template lane of the policy calendar (“Manage period policies…”). The rights are the same as for the window of the project; in an archived project the rules are read-only. The switch “Default rule in a project” on the template card sets which rule a project gets when the template is attached.
+
+### Recalculation within the window
+
+While the project window is open, recalculation works in any month of the project, including a month already closed for input: the “Recalculate” button, automatic recalculation after an edit or after data collection, the cascade of dependent documents and the nightly recalculation. Only calculated numbers change; entering data into a closed month is still impossible.
+
+- A draft sheet (not submitted, not approved) whose numbers changed in a month closed for input gets the mark “Recalculated after input closed” in the status row of the sheet. The mark disappears when the sheet is submitted; the fact stays in the change log.
+- Submitted sheets are recalculated with the mark “Recalculated after submission” for the approver. Approved sheets are never recalculated.
+- After the window ends, and in an archived project, a closed month is not recalculated: the system refuses with “The project window has ended…”. Extend the window of the project or reopen the month with a reason.
+- A draft project (not activated yet) has no window: a closed month in it is not recalculated.
+- The nightly recalculation covers every year of the project while its window is open.
+- The “what will be recalculated” dialog (on approval, return or edit of a source document) shows a closed month of a dependent document as one that will be recalculated while the window is open.
+
+<!-- project-window: етап 6/7 — додати після злиття -->
+
+### PI data under the project window
+
+The rules below apply to a project only after the administrator turns on strict PI stream rules for it: “General” tab, “PI stream rules”, “Turn on strict rules…”. The dialog first checks the stream links of the project and does not allow turning the rules on while violations are shown; a reason is required. Until then everything works as before.
+
+- One stream — one object: a stream cannot be linked to this project together with another project whose dates overlap or whose time zone differs. Reference streams are not checked.
+- The month of a stream row is taken from the local start time of the event: an event that began on December 31 at 23:30 belongs wholly to December.
+- While the window is open, synchronization writes, deletes and queues recalculation. When the window is closed, synchronization still reads the source but writes and deletes nothing in the months of this project; every discrepancy (a row changed, appeared or disappeared in the source) is recorded and counted in the stream state. After the window is extended, the next synchronization applies the postponed changes. An archived project is not reconciled at all.
+- Running the calculation of a month of a project with a closed window is refused (“…the window of that project is closed… An administrator can extend the project window”); automatic runs skip such a month without an error.
+- A month without a single owner project (or whose owner is still a draft) is “without a project”: its rows are stored but not recalculated, and they are hidden from reports and export. When the project is activated, the next synchronization queues the recalculation.
+- An approved month of a stream can be returned to work: “External calculations” → the calculation → the “Periods and rows” tab → “Return to work”. It needs the permission “Return an approved stream month to work” and a reason; it is possible only while the window of the owner project is open and the project is not archived.
+
+### The next-year project
+
+Before the year ends the system creates the project for the next year as a **draft**; the administrator can also create it by hand. Automatic creation is on by default and covers only projects for one calendar year.
+
+- When it is created automatically: the project is active, no project for the next year exists yet, and no more than 60 days remain until the end of the year (the number is set by the system or by the project, 1 to 366). If a project for that year already exists, nothing is created. A deleted draft is not created again; use the button.
+- By hand: the “Lifecycle” tab, the “Next-year project” block, “Create next-year project”. Check the “Code of the new project” (the year in the code is replaced with the next one, otherwise the suffix _YYYY is added) and click “Create draft”. The window “What was copied” lists the numbers; what could not be copied (for example, stream links that would break the rule “one stream — one object”) is listed under “Not copied”.
+- What is copied: the dates shifted by one year; the period policy, time zone, kind of period, document access mode, owner and window setting (own or “As in the system”); the templates in the same versions with their rules; the approval routes with their steps; the access to the project, both granted and denied; the stream links; the source project record for the new year. The new project is also added to the scope of every role that had the old one.
+- Roles keep their period bounds per project. A role scope “project 2026, periods 2026-01…2026-12” goes on working as before. The new project is added to the same scope with its own bounds shifted by a year (2027-01…2027-12). If the scope had no bounds, the new project is added without bounds. The bounds of each project are shown read-only in the access form of the user.
+- What is not copied: documents and data, periods, reopenings, the pinned current period.
+- Draft → activation. The draft takes no data. Open it and read the block “Before activation, check”: no templates, no approval routes, fewer stream links than the year before, no source project of documents for the year. These are warnings; activation is still allowed. When it is ready, activate it with “Activate project…” on the “Lifecycle” tab. After activation the synchronization of the streams linked to the project is queued at once.
+- Settings: the “General” tab, the “Next-year project” block. “Change year rollover…” turns automatic creation on or off for this project and sets the days before the end of the year (or “As in the system”). “Year rollover system defaults…” (the “Manage projects” permission in general) sets the same for all projects that follow the system, and the reminder, in days before January 1, for a draft that is still not activated.
+
+<!-- project-window: етап 6/7 — додати після злиття -->
+
+### Source project of documents by year
+
+The calculation of an external stream takes document values from the project of the year of the period. The records are kept on the screen “External calculations” → the calculation → the “Settings” tab → the block “Source project of documents by year”. The table “Year · Project” has the actions “Add year”, “Change project” and “Delete”.
+
+- Every action needs a **reason** (up to 400 characters); it is saved in the log together with your name.
+- The list offers projects of that year that are available to you and not archived. If several projects fit the year, choose the one whose documents should be used.
+- A year without a record is not calculated if the methodology reads documents: the run is refused as “source project not set”. A record for the next year is created together with the next-year draft.
+- A year that has approved months cannot be changed or deleted: first return these months to work (“Return to work”).
+- For projects with strict PI stream rules, adding, changing or deleting a record is refused while the window of the owner project of any month of that year is closed; extend the window first.
+- Viewing needs the right to view calculations; changing needs the same rights as setting up a stream.
 
 ## A8.6. A registry: entries, designer, impact
 

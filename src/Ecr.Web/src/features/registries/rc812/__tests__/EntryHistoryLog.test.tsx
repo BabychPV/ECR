@@ -98,6 +98,18 @@ async function openHistory(): Promise<HTMLElement> {
   return screen.findByTestId('entry-history');
 }
 
+// ✎ #1242 огляд: без кодів системних довідників редактор лише читає, а опис не питається — тут коди відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({
+    data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+    isSuccess: true,
+    isPending: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+}));
+
 describe('Журнал змін запису довідника (RT-15)', () => {
   it('журнал не вантажиться, поки вкладку не відкрили', async () => {
     // Чанк журналу — уже в кеші модулів: якби шторка монтувала його одразу, запит пішов би за мить.

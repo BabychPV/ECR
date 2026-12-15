@@ -268,7 +268,7 @@ export interface paths {
          * Makes sure the permit type `AIR_LIMITS` ("Air Limits Import") is published with its two tables and that the built-in
          *     import profile `ERA_TABLE_33` exists. Needs `Permit.EditType` and `Permit.PublishType`.
          * @description Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at
-         *     (`LAND_AIR_SUBSTANCE` by default) must exist, otherwise `422 ECR-PRM-0422`.
+         *     (system role `air.substance`) must exist, otherwise `422 ECR-PRM-0422`.
          */
         post: {
             parameters: {
@@ -303,6 +303,47 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/air-limits/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
+         *     reveal no permit data.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AirLimitsSchemaDto"];
+                        "text/json": components["schemas"]["AirLimitsSchemaDto"];
+                        "text/plain": components["schemas"]["AirLimitsSchemaDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18488,7 +18529,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Creates one region root per live entry of the `LAND_REGION` registry. Only for an EMPTY tree (otherwise
+         * Creates one region root per live entry of the region registry (system role `air.region`). Only for an EMPTY tree (otherwise
          *     `422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.
          */
         post: {
@@ -24679,6 +24720,47 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/system-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає
+         *     кодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemRegistryCodeDto"][];
+                        "text/json": components["schemas"]["SystemRegistryCodeDto"][];
+                        "text/plain": components["schemas"]["SystemRegistryCodeDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -38708,6 +38790,18 @@ export interface components {
              */
             version: number;
         };
+        /**
+         * @description ✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them
+         *     («Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).
+         */
+        AirLimitsSchemaDto: {
+            /** @description Table of sources (one row per NAE in the permit). */
+            sourcesTable: string;
+            /** @description Table of substances (one row per NAE and substance). */
+            substancesTable: string;
+            /** @description Permit type code. */
+            typeCode: string;
+        };
         /** @description One region. */
         AirRegionCodeDto: {
             /** @description Areas used in the region, by code (`-` style "no area" code included when NAE exist without one). */
@@ -38753,7 +38847,7 @@ export interface components {
             kind: string;
             /** @description Values to pick from (Registry / List), by code; empty for Text. */
             options: components["schemas"]["AirScopeEntryDto"][];
-            /** @description Registry the value comes from (Registry: `LAND_REGION`, `AIR_AREA`; List: the type's own list registry). */
+            /** @description Registry the value comes from (Registry: the registries of roles `air.region`, `air.area`; List: the type's own list registry). */
             registryCode: null | string;
             /** @description The registry exists; `false` — empty state, the import cannot use this column's values. */
             registryFound: boolean;
@@ -45914,7 +46008,7 @@ export interface components {
             dryRun: boolean;
             /** @description Target registry; `null` — string NaeTreeSchema.RegistryCode (`NAE_TREE`). */
             registryCode: null | string;
-            /** @description AF element that holds the equipment tree; `null` — string NaeTreeSchema.DefaultAfRoot (`ECR_01_Air Equipment`). */
+            /** @description AF element that holds the equipment tree; `null` — the configured `Nae:AfTree:DefaultRoot` (none — nothing is read). */
             rootPath: null | string;
         };
         /**
@@ -47427,6 +47521,13 @@ export interface components {
         };
         /** @description Методологія пакета. */
         MethodologyPackageMethodologyDto: {
+            /**
+             * @description ✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із
+             *     власною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —
+             *     завжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.
+             *     Код методології більше нічого не вирішує: природу знає лише маніфест.
+             */
+            kind?: null | string;
             /** @description Ім'я в AF — стає кодом методології. */
             name: string;
             /** @description Версії методології. */
@@ -47665,7 +47766,7 @@ export interface components {
         MethodologyScriptPackageSubstanceDto: {
             /** @description Код запису (наприклад `E333`). */
             entry: null | string;
-            /** @description Код довідника (наприклад `LAND_AIR_SUBSTANCE`). */
+            /** @description Код довідника (наприклад довідник речовин). */
             registry: null | string;
         };
         /** @description Тест золотого набору. */
@@ -48240,7 +48341,7 @@ export interface components {
             registryCode: string;
             /** @description The registry was created by this call. */
             registryProvisioned: boolean;
-            /** @description Registry the region list was read from (`LAND_REGION`). */
+            /** @description Registry the region list was read from (system role `air.region`). */
             sourceRegistryCode: string;
         };
         /** @description One finding of the Excel import of the NAE tree. */
@@ -50801,6 +50902,49 @@ export interface components {
              */
             periodKey: null | number;
         };
+        /** @description ✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату. */
+        ProjectRolloverCopySummary: {
+            /**
+             * Format: int32
+             * @description Доступів до проєкту (наданих і заборонених).
+             */
+            grants: number;
+            /**
+             * Format: int32
+             * @description Областей дії ролей, куди додано новий проєкт.
+             */
+            roleScopes: number;
+            /**
+             * Format: int32
+             * @description Маршрутів погодження проєкту.
+             */
+            routes: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело документів» на новий рік.
+             */
+            sourceProjects: number;
+            /**
+             * Format: int32
+             * @description Записів «проєкт-джерело», які вже були (не змінено).
+             */
+            sourceProjectsSkipped: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків.
+             */
+            streamBindings: number;
+            /**
+             * Format: int32
+             * @description Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).
+             */
+            streamBindingsSkipped: number;
+            /**
+             * Format: int32
+             * @description Приєднано шаблонів.
+             */
+            templates: number;
+        };
         /** @description Сусідній рік проєкту. */
         ProjectRolloverNeighbour: {
             /** @description Код. */
@@ -50851,6 +50995,7 @@ export interface components {
             activationWarnings: string[];
             /** @description Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає. */
             canCreate: boolean;
+            copied?: null | components["schemas"]["ProjectRolloverCopySummary"];
             /**
              * Format: date-time
              * @description Момент останнього рішення про створення (UTC).
@@ -56761,7 +56906,9 @@ export interface components {
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
              *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
-             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,
+             *             але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і
+             *             всі порожні потоки місяця; подання не блокує.
              */
             kind: string;
             /**
@@ -56769,7 +56916,7 @@ export interface components {
              * @description Місяць (1–12) документа-споживача, який читає місяць джерела.
              */
             monthNumber: number;
-            /** @description ✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
             rows?: null | components["schemas"]["SourceIssueRowDto"][];
             /**
              * Format: date-time
@@ -56797,7 +56944,7 @@ export interface components {
             sourcePeriodKey: number;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
-            /** @description ✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело. */
+            /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело. */
             streams?: null | string[];
         };
         /** @description ✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу. */
@@ -57249,6 +57396,13 @@ export interface components {
              * @description Подій покриття за тиждень, де дані за інтервал не перенесено.
              */
             gaps: number;
+        };
+        /** @description ✎ no-hardcode-templates PR9: код системного довідника за роллю (`GET /registries/system-codes`). */
+        SystemRegistryCodeDto: {
+            /** @description Код довідника з цією роллю; якщо його ще немає — код, з яким провізія його створить. */
+            code: string;
+            /** @description Системна роль (`gas.stream`, `nae.tree`, `air.region`…). */
+            role: string;
         };
         /** @description Кандидат у згадку: лише користувач, який бачить таблицю. */
         TableDiscussionMentionCandidateDto: {

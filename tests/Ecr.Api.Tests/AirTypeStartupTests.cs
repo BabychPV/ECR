@@ -54,7 +54,7 @@ public sealed class AirTypeStartupTests
             using (var app = new EcrApiFactory(database))
             {
                 using var admin = await SignedInAsync(app, database);
-                foreach (var code in new[] { AirLimitsSchema.DefaultSubstanceRegistry })
+                foreach (var code in new[] { AirTestSettings.SubstanceRegistry })
                 {
                     await ReadAsync(app, await admin.PostAsJsonAsync(
                         new Uri("/api/v1/registries", UriKind.Relative),
@@ -158,7 +158,7 @@ public sealed class AirTypeStartupTests
         try
         {
             // Live-like: the substance registry exists, NAE_TREE does not, AIR not provisioned.
-            _ = await AddFlatRegistryAsync(database, AirLimitsSchema.DefaultSubstanceRegistry);
+            _ = await AddFlatRegistryAsync(database, AirTestSettings.SubstanceRegistry);
 
             var first = await StartAndReadAirAsync(database);
             Assert.Contains(AirLimitsSchema.SourcesTable, Tables(first));

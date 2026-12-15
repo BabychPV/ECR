@@ -336,7 +336,7 @@ public sealed class NaeTreeManualHttpTests(SqlServerFixture sql)
 
     /// <summary>The Area list is chosen from (human 04.11); these tests type areas freely, so they point at a list that does not exist.</summary>
     private static Ecr.Application.Permits.AirLimits.AirLimitsSettings NoAreaList()
-        => Ecr.Application.Permits.AirLimits.AirLimitsSettings.Default with { AreaRegistryCode = "NOAREAS_" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant() };
+        => Ecr.TestKit.AirTestSettings.Air with { AreaRegistryCode = "NOAREAS_" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant() };
 
     private static string NewCode() => $"NAEM{Guid.NewGuid():N}"[..14].ToUpperInvariant();
 

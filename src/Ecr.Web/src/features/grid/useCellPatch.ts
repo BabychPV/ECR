@@ -16,7 +16,7 @@ import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
-import { calcStatusKey, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
@@ -247,7 +247,12 @@ async function settleJob(
   );
   // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
   if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
+  // ✎ fx-ux-b48-meds AC-1: автоперерахунок методологій, який поставила ця задача правки, слідкувач веде тим самим `…/settle` (довгий запит, а
+  // не `calc-status` щосекунди: ≈ 3-4 фонові запити на правку). Реєструється ДО запису стану в кеш — інтервал чипа вже бачить задачу веденою.
+  const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId);
+  for (const run of runs) followedAutoRuns.add(run.jobId);
   setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
+  for (const run of runs) followRecalculation(queryClient, run.jobId, documentId, periodKey, { settle: true });
   return { job: settled.job, fresh: freshOfSettle(settled, asked, periodKey) };
 }
 
@@ -371,6 +376,7 @@ export function followRecalculation(
       // Помилка опитування: слідкувач завершується, сітка (якщо змонтована) підхоплює стеження — див. `finally`.
     } finally {
       if (activeFollowers.get(key) === follower) activeFollowers.delete(key);
+      followedAutoRuns.delete(polledJob);
       // ⚠ AN-108 / P2-03: поки слідкувач жив, змонтована сітка свого таймера не тримала (`isFollowedJob`). Пішов,
       // не дочекавшись кінця, — один перезапит змусить спостерігача сітки перерахувати інтервал і стежити самому.
       if (!settled) {

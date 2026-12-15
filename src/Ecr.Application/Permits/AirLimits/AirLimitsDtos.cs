@@ -64,7 +64,7 @@ public sealed record SaveImportProfileRequest(Dictionary<string, string> NameL10
 /// <param name="ConfirmedOtherOwners">Permits (<c>ownerKey</c> = permit id) whose rows the human agreed to replace; apply only.</param>
 /// <param name="ExpectedFingerprint">Fingerprint the preview showed; apply refuses a different plan (<c>regPlanChanged</c>).</param>
 /// <param name="RegionEntryId">
-/// ✎ AIR-ON-AIR (human 02.11): entry of the registry the REGION scope column points at (Registry kind; default <c>LAND_REGION</c>);
+/// ✎ AIR-ON-AIR (human 02.11): entry of the registry the REGION scope column points at (Registry kind; by default the registry of role <c>air.region</c>);
 /// also the form field <c>regionEntryId</c>. 422 when it is not an entry of that registry.
 /// </param>
 /// <param name="AreaEntryId">Entry of the registry of the AREA scope column (default <c>AIR_AREA</c>); optional; form field <c>areaEntryId</c>.</param>
@@ -97,7 +97,7 @@ public sealed record AirScopeEntryDto(long? EntryId, string Code, string Name, s
 /// </summary>
 /// <param name="ColumnCode">Column code (<c>REGION</c>, <c>AREA</c>).</param>
 /// <param name="Kind"><c>Text</c>, <c>Registry</c> or <c>List</c>.</param>
-/// <param name="RegistryCode">Registry the value comes from (Registry: <c>LAND_REGION</c>, <c>AIR_AREA</c>; List: the type's own list registry).</param>
+/// <param name="RegistryCode">Registry the value comes from (Registry: the registries of roles <c>air.region</c>, <c>air.area</c>; List: the type's own list registry).</param>
 /// <param name="Required">A value is required (REGION) or optional (AREA).</param>
 /// <param name="RegistryFound">The registry exists; <c>false</c> — empty state, the import cannot use this column's values.</param>
 /// <param name="Options">Values to pick from (Registry / List), by code; empty for Text.</param>

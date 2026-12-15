@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -76,8 +77,34 @@ public sealed record SourceLink(
 public static class SourceLinks
 {
     /// <summary>
+    /// ✎ no-hardcode PR4: таблиці, які <c>DOCVALUE</c> взагалі може читати, — з даних шаблону, а не зі списку кодів потоків:
+    /// неприбрана таблиця з хоча б однією місячною колонкою (<c>IsMonthColumn</c> + <c>MonthNumber</c>) — читач документа
+    /// джерела бере значення лише з них. ✎ fx-source-tables-month-rule (огляд #1233 MED): розкладка сама джерелом не робить —
+    /// <see cref="TableLayoutKind.MonthsInColumns"/> = 0 є умовчанням (на live — більшість таблиць).
+    /// </summary>
+    /// <remarks>
+    /// ⚡ fx-source-links-perf-b75: запит іде від місячних колонок (один напівз'єднаний набір), а не «таблиці + корельований
+    /// <c>EXISTS</c> по колонках»: у формі <c>IN (SELECT … FROM cfg.TableDef WHERE EXISTS(…cfg.ColumnDef…))</c> план на копії
+    /// live (1473 таблиці, 150 тис. колонок) давав ~3,4 млн логічних читань і ~19 с на виклик; тепер ~5,6 тис. і десятки мс.
+    /// Сторож — <c>SourceLinksQueryShapeTests</c>.
+    /// </remarks>
+    /// <param name="db">Контекст.</param>
+    /// <returns>Запит Id таблиць (для <c>Contains</c> у запитах викликачів).</returns>
+    public static IQueryable<int> ReadableTableIds(EcrDbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return (from c in db.ColumnDefs.AsNoTracking()
+                where !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
+                join d in db.TableDefs.AsNoTracking() on c.TableDefId equals d.Id
+                where !d.IsDeleted
+                select d.Id)
+            .Distinct();
+    }
+
+    /// <summary>
     /// Усі джерела ОДНИМ запитом і без графа: шаблони ребер виду 6 і шаблони, які <c>DOCVALUE</c>
-    /// взагалі може читати (один документ на проєкт і таблиця-потік — те саме правило, що перевірка публікації, AC-20).
+    /// взагалі може читати (один документ на проєкт і таблиця з місячними колонками — <see cref="ReadableTableIds"/>; те саме
+    /// правило, що перевірка публікації, AC-20).
     /// </summary>
     /// <remarks>
     /// ⛔ Гарячі шляхи (хук правки, затвердження, проблеми, оцінка впливу) питають джерела раніше за будь-який вихід: граф тут
@@ -92,7 +119,7 @@ public static class SourceLinks
         EcrDbContext db, CancellationToken ct, IReadOnlyCollection<int>? directTemplateIds = null)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var streams = Hse400CompositionMapping.Streams.ToList();
+        var readable = ReadableTableIds(db);
         var known = directTemplateIds?.ToList() ?? [];
         var rows = await (
                 from t in db.Templates.AsNoTracking()
@@ -104,7 +131,7 @@ public static class SourceLinks
                               join s in db.SheetDefs on v.Id equals s.TemplateVersionId
                               where !s.IsDeleted
                               join d in db.TableDefs on s.Id equals d.SheetDefId
-                              where !d.IsDeleted && streams.Contains(d.Code)
+                              where readable.Contains(d.Id)
                               select d.Id).Any())
                 orderby t.Id
                 select new { t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents, t.SourceStateChangedAt })
@@ -181,8 +208,8 @@ public static class SourceLinks
     }
 
     /// <summary>
-    /// Таблиці джерела: таблиці шаблону-джерела (усі версії), чий код — потік складу HSE400 (те саме відображення, що в
-    /// читачі документа й завантажувачі складу).
+    /// Таблиці джерела: таблиці шаблону-джерела (усі версії), які <c>DOCVALUE</c> може читати (<see cref="ReadableTableIds"/>;
+    /// те саме правило, що в читачі документа й завантажувачі складу).
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="sourceTemplateId">Шаблон-джерело.</param>
@@ -190,18 +217,22 @@ public static class SourceLinks
     public static async Task<List<int>> TableIdsAsync(EcrDbContext db, int sourceTemplateId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var tables = await (
-                from v in db.TemplateVersions.AsNoTracking()
-                where v.TemplateId == sourceTemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where !d.IsDeleted
-                select new { d.Id, d.Code })
-            .ToListAsync(ct).ConfigureAwait(false);
+        return await TableIdsQuery(db, sourceTemplateId).ToListAsync(ct).ConfigureAwait(false);
+    }
 
-        return [.. tables
-            .Where(t => Hse400CompositionMapping.Streams.Any(s => string.Equals(s, t.Code, StringComparison.OrdinalIgnoreCase)))
-            .Select(t => t.Id)];
+    /// <summary>Запит <see cref="TableIdsAsync"/> (окремо — для сторожа форми SQL у тестах).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <returns>Запит Id таблиць джерела.</returns>
+    internal static IQueryable<int> TableIdsQuery(EcrDbContext db, int sourceTemplateId)
+    {
+        var readable = ReadableTableIds(db);
+        return from v in db.TemplateVersions.AsNoTracking()
+               where v.TemplateId == sourceTemplateId
+               join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+               where !s.IsDeleted
+               join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+               where readable.Contains(d.Id)
+               select d.Id;
     }
 }

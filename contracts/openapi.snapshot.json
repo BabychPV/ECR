@@ -798,6 +798,29 @@
         ],
         "type": "object"
       },
+      "AirLimitsSchemaDto": {
+        "description": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them\n(«Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).",
+        "properties": {
+          "sourcesTable": {
+            "description": "Table of sources (one row per NAE in the permit).",
+            "type": "string"
+          },
+          "substancesTable": {
+            "description": "Table of substances (one row per NAE and substance).",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "Permit type code.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "typeCode",
+          "sourcesTable",
+          "substancesTable"
+        ],
+        "type": "object"
+      },
       "AirRegionCodeDto": {
         "description": "One region.",
         "properties": {
@@ -905,7 +928,7 @@
             "type": "array"
           },
           "registryCode": {
-            "description": "Registry the value comes from (Registry: `LAND_REGION`, `AIR_AREA`; List: the type's own list registry).",
+            "description": "Registry the value comes from (Registry: the registries of roles `air.region`, `air.area`; List: the type's own list registry).",
             "type": [
               "null",
               "string"
@@ -15814,7 +15837,7 @@
             ]
           },
           "rootPath": {
-            "description": "AF element that holds the equipment tree; `null` — string NaeTreeSchema.DefaultAfRoot (`ECR_01_Air Equipment`).",
+            "description": "AF element that holds the equipment tree; `null` — the configured `Nae:AfTree:DefaultRoot` (none — nothing is read).",
             "type": [
               "null",
               "string"
@@ -18985,6 +19008,13 @@
       "MethodologyPackageMethodologyDto": {
         "description": "Методологія пакета.",
         "properties": {
+          "kind": {
+            "description": "✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із\nвласною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —\nзавжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.\nКод методології більше нічого не вирішує: природу знає лише маніфест.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "description": "Ім'я в AF — стає кодом методології.",
             "type": "string"
@@ -19536,7 +19566,7 @@
             ]
           },
           "registry": {
-            "description": "Код довідника (наприклад `LAND_AIR_SUBSTANCE`).",
+            "description": "Код довідника (наприклад довідник речовин).",
             "type": [
               "null",
               "string"
@@ -20704,7 +20734,7 @@
             "type": "boolean"
           },
           "sourceRegistryCode": {
-            "description": "Registry the region list was read from (`LAND_REGION`).",
+            "description": "Registry the region list was read from (system role `air.region`).",
             "type": "string"
           }
         },
@@ -26035,6 +26065,62 @@
         ],
         "type": "object"
       },
+      "ProjectRolloverCopySummary": {
+        "description": "✎ §8.5: що перенесла дія «Створити проєкт наступного року» — лічильники для екрана результату.",
+        "properties": {
+          "grants": {
+            "description": "Доступів до проєкту (наданих і заборонених).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "roleScopes": {
+            "description": "Областей дії ролей, куди додано новий проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "routes": {
+            "description": "Маршрутів погодження проєкту.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjects": {
+            "description": "Записів «проєкт-джерело документів» на новий рік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceProjectsSkipped": {
+            "description": "Записів «проєкт-джерело», які вже були (не змінено).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindings": {
+            "description": "Прив'язок потоків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamBindingsSkipped": {
+            "description": "Прив'язок потоків, НЕ перенесених (правило «один потік — один об'єкт»).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templates": {
+            "description": "Приєднано шаблонів.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templates",
+          "routes",
+          "grants",
+          "roleScopes",
+          "streamBindings",
+          "streamBindingsSkipped",
+          "sourceProjects",
+          "sourceProjectsSkipped"
+        ],
+        "type": "object"
+      },
       "ProjectRolloverNeighbour": {
         "description": "Сусідній рік проєкту.",
         "properties": {
@@ -26127,6 +26213,17 @@
           "canCreate": {
             "description": "Чернетку можна створити дією: проєкт підлягає переходу і наступника ще немає.",
             "type": "boolean"
+          },
+          "copied": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRolloverCopySummary",
+                "description": "Що перенесла дія «створити» — лише у відповіді на неї (`POST`); у читанні стану `null`. Скільки не перенесено\nпісля — у Message."
+              }
+            ]
           },
           "createdAt": {
             "description": "Момент останнього рішення про створення (UTC).",
@@ -38828,7 +38925,7 @@
             ]
           },
           "kind": {
-            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.",
+            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,\n        але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і\n        всі порожні потоки місяця; подання не блокує.",
             "type": "string"
           },
           "monthNumber": {
@@ -38837,7 +38934,7 @@
             "type": "integer"
           },
           "rows": {
-            "description": "✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
+            "description": "✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
             "items": {
               "$ref": "#/components/schemas/SourceIssueRowDto"
             },
@@ -38890,7 +38987,7 @@
             ]
           },
           "streams": {
-            "description": "✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело.",
+            "description": "✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело.",
             "items": {
               "type": "string"
             },
@@ -40015,6 +40112,24 @@
           "active",
           "failed",
           "gaps"
+        ],
+        "type": "object"
+      },
+      "SystemRegistryCodeDto": {
+        "description": "✎ no-hardcode-templates PR9: код системного довідника за роллю (`GET /registries/system-codes`).",
+        "properties": {
+          "code": {
+            "description": "Код довідника з цією роллю; якщо його ще немає — код, з яким провізія його створить.",
+            "type": "string"
+          },
+          "role": {
+            "description": "Системна роль (`gas.stream`, `nae.tree`, `air.region`…).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "code"
         ],
         "type": "object"
       },
@@ -46559,7 +46674,7 @@
     },
     "/api/v1/air-limits/provision": {
       "post": {
-        "description": "Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at\n(`LAND_AIR_SUBSTANCE` by default) must exist, otherwise `422 ECR-PRM-0422`.",
+        "description": "Idempotent: a published type is left as it is (it is never edited by this call). The substance registry the type points at\n(system role `air.substance`) must exist, otherwise `422 ECR-PRM-0422`.",
         "responses": {
           "200": {
             "content": {
@@ -46603,6 +46718,36 @@
           }
         },
         "summary": "Makes sure the permit type `AIR_LIMITS` (\"Air Limits Import\") is published with its two tables and that the built-in\nimport profile `ERA_TABLE_33` exists. Needs `Permit.EditType` and `Permit.PublishType`.",
+        "tags": [
+          "AirLimits"
+        ]
+      }
+    },
+    "/api/v1/air-limits/schema": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes\nreveal no permit data.",
         "tags": [
           "AirLimits"
         ]
@@ -72664,7 +72809,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Creates one region root per live entry of the `LAND_REGION` registry. Only for an EMPTY tree (otherwise\n`422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.",
+        "summary": "Creates one region root per live entry of the region registry (system role `air.region`). Only for an EMPTY tree (otherwise\n`422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.",
         "tags": [
           "NaeTree"
         ]
@@ -81287,6 +81432,45 @@
           }
         },
         "summary": "Перемикає master-джерело <b>набору</b> довідників. Право `Integration.Manage`.",
+        "tags": [
+          "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/system-codes": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemRegistryCodeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає\nкодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.",
         "tags": [
           "Registries"
         ]

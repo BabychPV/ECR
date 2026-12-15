@@ -1,10 +1,8 @@
 import type { JSX } from 'react';
 import { Select } from '@mantine/core';
 import { lookupLabel, useLookupOptions } from '@/features/registries/rc812/data';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
-
-/** Довідник «Air permit areas» (Offshore / Onshore): район вузла NAE вибирається з нього, а не вводиться (людина 04.11). */
-export const AreaRegistryCode = 'AIR_AREA';
 
 export interface AreaSelectProps {
   readonly label: string;
@@ -21,7 +19,10 @@ export interface AreaSelectProps {
  * вводили текстом), лишається видимим окремим варіантом, щоб форма не підмінила його мовчки.
  */
 export function AreaSelect({ label, value, onChange, description, error, ...rest }: AreaSelectProps): JSX.Element {
-  const areas = useLookupOptions(AreaRegistryCode, '', null);
+  // Довідник «Air permit areas» (Offshore / Onshore): район вузла NAE вибирається з нього, а не вводиться (людина 04.11).
+  // ✎ no-hardcode-templates PR9: за роллю `air.area` — код дає сервер.
+  const systemCodes = useSystemRegistryCodes();
+  const areas = useLookupOptions(systemRegistryCode(systemCodes.data, SystemRegistryRole.AirArea), '', null);
   const rows = areas.data?.items ?? [];
   const listed = rows.map((row) => ({ value: row.code, label: lookupLabel(row) }));
   const data = [

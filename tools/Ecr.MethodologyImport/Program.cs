@@ -22,7 +22,7 @@ if (args.Length < 2 || args[0] is not ("analyze" or "export" or "unresolved") ||
     Console.Error.WriteLine("""
         Використання:
           Ecr.MethodologyImport analyze <AF.xml> [--json] [--top N] [--library Common] [--out report.json]
-          Ecr.MethodologyImport export  <AF.xml> --out package.json [--library Common] [--allow-blockers]
+          Ecr.MethodologyImport export  <AF.xml> --out package.json [--library Common] [--allow-blockers] [--bespoke <код,код>]
           Ecr.MethodologyImport unresolved <AF.xml> [--out unresolved.md] [--library Common]
 
         Джерело — AF XML (перший аргумент) АБО дзеркала SQL старої системи (AF_Formulas, AF_Constants) замість файла:
@@ -38,6 +38,7 @@ if (args.Length < 2 || args[0] is not ("analyze" or "export" or "unresolved") ||
         (власна версія → бібліотека), цикли. Код виходу 2, якщо є блокери. Запису в БД немає.
         export  — пакет ecr-methodology-package v1 (JSON) без запису в БД. За наявності блокерів пакет НЕ
         пишеться (код 2); --allow-blockers пише його разом зі списком блокерів (імпортер має відмовити).
+        --bespoke — коди методологій із власною процедурою (через кому): пакет пише їм kind = Bespoke; решта — DataDriven.
         unresolved — нерезолвні посилання з категорією й рекомендацією по кожному (Markdown для методолога).
         Код виходу 2, якщо є блокери. Запису в БД немає.
         """);
@@ -57,6 +58,7 @@ var top = 20;
 var library = MethodologyAnalyzer.DefaultLibrary;
 string? outFile = null;
 string? rulesOutFile = null;
+var bespoke = new HashSet<string>(StringComparer.Ordinal);
 
 for (var i = sqlMode ? 3 : 2; i < args.Length; i++)
 {
@@ -77,6 +79,9 @@ for (var i = sqlMode ? 3 : 2; i < args.Length; i++)
             break;
         case "--library" when i + 1 < args.Length:
             library = args[++i];
+            break;
+        case "--bespoke" when i + 1 < args.Length:
+            bespoke.UnionWith(args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             break;
         case "--out" when i + 1 < args.Length:
             outFile = args[++i];
@@ -188,7 +193,7 @@ if (command == "export")
         }
     }
 
-    var package = MethodologyPackage.From(model, report, library);
+    var package = MethodologyPackage.From(model, report, library, bespoke);
     File.WriteAllText(outFile!, package.ToJson() + "\n", new UTF8Encoding(false));
     Console.Out.WriteLine(string.Create(
         CultureInfo.InvariantCulture,

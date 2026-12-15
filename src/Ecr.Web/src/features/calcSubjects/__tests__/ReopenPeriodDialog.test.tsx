@@ -115,6 +115,17 @@ describe('повернення погодженого місяця потоку 
     expect(screen.queryByTestId('flaring-reopen-209703')).toBeNull();
   });
 
+  it('значок стану погодженого місяця поруч із «Return to work» не стискається (було обрізано до «APP…»)', async () => {
+    serve();
+    await show(true);
+
+    // ⛔ Мутація: прибрати `width: max-content` зі значка стану в `CalcSubjectPanel` — червоне.
+    const badge = screen.getByTestId('flaring-status-209702');
+    expect(badge.textContent).toBe('Approved');
+    expect(badge.style.width).toBe('max-content');
+    expect(badge.style.flexShrink).toBe('0');
+  });
+
   it('без права кнопки немає', async () => {
     serve();
     await show(false);
