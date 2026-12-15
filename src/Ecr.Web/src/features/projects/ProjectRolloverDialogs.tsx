@@ -192,10 +192,15 @@ export function ProjectRolloverDefaultsDialog({
   const [lead, setLead] = useState<number | null>(null);
   const [reminder, setReminder] = useState<number | null>(null);
   const [filled, setFilled] = useState(false);
+  // ✎ 15.12: незбережена чернетка отримувачів теж «незбережене» діалогу (закриття питає підтвердження).
+  const [recipientsDirty, setRecipientsDirty] = useState(false);
 
   // Поля — зі збереженого при КОЖНОМУ відкритті (щойно воно прочитане); фонове перечитування набраного не стирає.
   useEffect(() => {
-    if (!opened) setFilled(false);
+    if (!opened) {
+      setFilled(false);
+      setRecipientsDirty(false);
+    }
   }, [opened]);
   useEffect(() => {
     if (!opened || filled || saved === undefined) return;
@@ -232,7 +237,7 @@ export function ProjectRolloverDefaultsDialog({
   else if (!changed) disabledReason = t('projects.rollover.settings.unchanged');
 
   return (
-    <FormModal opened={opened} onClose={onClose} title={t('projects.rollover.defaults.title')} dirty={changed} size="lg">
+    <FormModal opened={opened} onClose={onClose} title={t('projects.rollover.defaults.title')} dirty={changed || recipientsDirty} size="lg">
       <Stack gap="sm" data-project-rollover-defaults-dialog="">
         <Text size="sm" c="dimmed">
           {t('projects.rollover.defaults.hint')}
@@ -281,7 +286,7 @@ export function ProjectRolloverDefaultsDialog({
           <>
             <Divider />
             <div data-rollover-defaults-recipients="">
-              <RolloverRecipientsEditor />
+              <RolloverRecipientsEditor onDirtyChange={setRecipientsDirty} />
             </div>
           </>
         )}

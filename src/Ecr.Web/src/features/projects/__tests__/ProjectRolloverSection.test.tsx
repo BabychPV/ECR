@@ -76,7 +76,10 @@ const Recipients = (projectId: number | null): unknown => ({
 
 const recipientsReads = (reads: string[]): string[] => reads.filter((path) => path.endsWith('/recipients'));
 
-function serve(view: ProjectRolloverView, options: { readonly refuse?: boolean } = {}): { sent: Sent[]; reads: string[] } {
+function serve(
+  view: ProjectRolloverView,
+  options: { readonly refuse?: boolean; readonly systemRecipients?: unknown } = {},
+): { sent: Sent[]; reads: string[] } {
   const sent: Sent[] = [];
   const reads: string[] = [];
   vi.stubGlobal(
@@ -101,7 +104,7 @@ function serve(view: ProjectRolloverView, options: { readonly refuse?: boolean }
       }
       if (path.endsWith('/projects/7/rollover')) return json(view);
       if (path.endsWith('/projects/7/rollover/recipients')) return json(Recipients(7));
-      if (path.endsWith('/settings/project-rollover/recipients')) return json(Recipients(null));
+      if (path.endsWith('/settings/project-rollover/recipients')) return json(options.systemRecipients ?? Recipients(null));
       if (path.endsWith('/api/v1/me')) return json({ permissions: ['Project.Manage'] });
       if (path.endsWith('/roles/approvers')) return json([]);
       if (path.endsWith('/settings/project-rollover')) return json(method === 'GET' ? Defaults : { ...Defaults, ...body });
@@ -267,6 +270,33 @@ describe('розділ «Next-year project» налаштувань проєкт
     expect(sent[0]).toEqual({
       method: 'PUT', path: '/api/v1/settings/project-rollover', body: { enabled: false, leadDays: 60, reminderDays: 7 },
     });
+  });
+
+  it('системні типові: незбережена зміна отримувачів — закриття діалогу питає підтвердження', async () => {
+    serve(View, {
+      systemRecipients: {
+        projectId: null,
+        recipients: [{ userId: null, roleId: 3, name: 'ECOLOGIST', email: true, myTasks: true, isActive: true, hasEmail: null }],
+        effectiveSource: null,
+        effective: [],
+        mailConfigured: true,
+      },
+    });
+    await show({ canManage: false, canManageDefault: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Year rollover system defaults…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Year rollover: system defaults' });
+    const row = await waitFor(() => {
+      const found = dialog.querySelector<HTMLElement>('[data-rollover-recipient="r3"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(within(row).getByRole('button'));
+    await waitFor(() => expect(dialog.querySelector('[data-rollover-recipient="r3"]')).toBeNull());
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('dialog-discard')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Year rollover: system defaults' })).toBeTruthy();
   });
 
   it('системні типові: у діалозі — редактор системних отримувачів (без «хто отримає зараз»), окремо від Save діалогу', async () => {

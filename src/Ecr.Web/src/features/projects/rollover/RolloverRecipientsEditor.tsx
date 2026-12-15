@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from "react";
+import { useEffect, useId, useState, type JSX } from "react";
 import {
   Alert,
   Badge,
@@ -84,8 +84,11 @@ function sourceText(
  */
 export function RolloverRecipientsEditor({
   projectId,
+  onDirtyChange,
 }: {
   readonly projectId?: number | undefined;
+  /** ✎ 15.12: чи є незбережена чернетка — для `dirty` діалогу, у який вбудовано редактор. */
+  readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const session = useSession();
@@ -103,6 +106,10 @@ export function RolloverRecipientsEditor({
     queryFn: fetchApproverRoles,
   });
   const [draft, setDraft] = useState<DraftRow[] | null>(null);
+  const hasDraft = draft !== null;
+  useEffect(() => {
+    onDirtyChange?.(hasDraft);
+  }, [hasDraft, onDirtyChange]);
   const [search, setSearch] = useState("");
   const term = search.trim();
   const users = useQuery({
