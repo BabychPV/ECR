@@ -210,6 +210,9 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
     public async Task Після_збою_посеред_розархівації_зріз_читається_з_архіву_а_не_частково_з_гарячої_схеми()
     {
         const int period = 202805;
+
+        // ✎ project-window §10.6 п. 2: період за останньою межею бази процедура відхиляє (50017) — межі як на майданчику.
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
         var doc = await new TestDocumentBuilder(sql.ConnectionString)
             .BuildAsync(periodKey: period, columnCount: 3, rowCount: 5, ct: CancellationToken.None);
 

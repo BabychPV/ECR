@@ -1,0 +1,303 @@
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Projects.Archive;
+
+/// <summary>Залежності позначки архіву — спільні для кнопки й завдання.</summary>
+/// <param name="Periods">Сховище періодів (замок рядків, свіжі стани).</param>
+/// <param name="Uow">Одиниця роботи.</param>
+/// <param name="DocumentReopens">Винятки документів; <c>null</c> — тестові фабрики.</param>
+/// <param name="Readiness">Факти готовності; <c>null</c> — тестові фабрики (без перевірки аркушів).</param>
+/// <param name="Audit">Журнал; <c>null</c> — тестові фабрики (без запису).</param>
+/// <param name="WindowDefaults">Системне типове вікна; <c>null</c> — 45.</param>
+/// <param name="WindowResolver">Резолвер вікна; <c>null</c> — вбудований.</param>
+public sealed record ProjectArchivingPorts(
+    IPeriodStore Periods,
+    IUnitOfWork Uow,
+    IDocumentPeriodReopenStore? DocumentReopens,
+    IArchiveReadinessStore? Readiness,
+    IAuditWriter? Audit,
+    IProjectWindowDefaults? WindowDefaults,
+    IProjectWindowResolver? WindowResolver);
+
+/// <summary>Чим закінчилась спроба позначки.</summary>
+/// <param name="Archived">Проєкт позначено заархівованим.</param>
+/// <param name="Readiness">Оцінка готовності (під замком); <c>null</c> — сховища фактів немає.</param>
+public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Readiness);
+
+/// <summary>
+/// ✎ project-window (етап 7, §10.1): позначка «заархівовано» — ОДНЕ ядро для кнопки (<see cref="ArchiveProjectHandler"/>) і
+/// завдання (<see cref="ProjectAutoArchiveRunner"/>): та сама транзакція й те саме блокування рядків періодів.
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ B81 (F13 #877): перелік винятків документів і позначка — в ОДНІЙ транзакції під <c>UPDLOCK</c> рядків періодів
+/// проєкту (порядок — за <c>Id</c>). Відкриття винятку й повторне відкриття місяця беруть замок рядка свого періоду й під
+/// ним перечитують стан проєкту — дві дії серіалізуються.
+/// </para>
+/// <para>
+/// ⛔ Гонка з повторним відкриттям місяця (§10.7): агрегат проєкту прочитано ДО замка, а відстежувані сутності EF при
+/// повторному читанні не оновлюються — повторне відкриття, закомічене між читанням і замком, лишалося б невидимим, і
+/// проєкт заархівувався б із відкритим місяцем. Тому під замком стани періодів перечитуються без відстеження й звіряються
+/// зі збереженими на момент читання; розбіжність — відмова «проєкт змінився, повторіть» (кнопка) або пропуск до наступного
+/// прогону (завдання).
+/// </para>
+/// <para>
+/// ⛔ Дані не рухаються: позначка змінює лише стан проєкту (і переходи періодів, що вже мали статися). <c>arc.*</c> не
+/// читається й не пишеться — фізичне перенесення лишається окремою дією (§10.3).
+/// </para>
+/// </remarks>
+public static class ProjectArchiving
+{
+    /// <summary>Тип сутності в журналі структурних змін.</summary>
+    public const string AuditEntityType = "Project";
+
+    /// <summary>Операція в журналі.</summary>
+    public const string AuditOperation = "Archive";
+
+    /// <summary>Ключ причини в журналі: позначка людиною (конверт <see cref="StoredMessage"/>).</summary>
+    public const string ManualReasonKey = "audit.reason.projectArchived";
+
+    /// <summary>Ключ причини в журналі: позначка завданням (рік готовий).</summary>
+    public const string AutomaticReasonKey = "audit.reason.projectAutoArchived";
+
+    /// <summary>Скільки аркушів перелічується в тексті відмови.</summary>
+    public const int MaxListedSheets = 20;
+
+    /// <summary>Незакриті періоди проєкту на момент <paramref name="now"/> (переходи, що вже мали статися, фіксуються).</summary>
+    /// <param name="project">Проєкт із періодами.</param>
+    /// <param name="now">Момент.</param>
+    /// <param name="window">Вікно проєкту.</param>
+    public static List<int> AdvanceAndListOpen(Project project, DateTime now, ProjectWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        // ⛔ F-08: стан — на `now`, а не збережений годинною задачею (див. ArchiveProjectHandler).
+        var states = new Domain.Services.PeriodStateCalculator();
+        var yearGrace = window.PeriodGrace;
+        foreach (var period in project.Periods)
+        {
+            period.AdvanceTo(states.Effective(period, now, yearGrace), now);
+        }
+
+        // ⚠ D-204: у вікні року ЗАКРИТИЙ період року теж не закритий, поки діє автоповернення (системний Reopen).
+        return project.Periods
+            .Where(p => p.State is not PeriodState.Closed || (yearGrace is { } held && held.HoldsInGrace(p, now)))
+            .Select(p => p.PeriodKeyValue)
+            .Order()
+            .ToList();
+    }
+
+    /// <summary>Ставить позначку під замком.</summary>
+    /// <param name="ports">Залежності.</param>
+    /// <param name="project">Проєкт (агрегат, прочитаний до виклику; періоди ще НЕ зсунуті <see cref="AdvanceAndListOpen"/>).</param>
+    /// <param name="mode">Хто ставить позначку.</param>
+    /// <param name="actorUserId">Автор; 0 — система.</param>
+    /// <param name="correlationId">Кореляція.</param>
+    /// <param name="now">Момент.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="ConcurrencyConflictException">
+    /// Лише в режимі <see cref="ArchiveMode.Manual"/>: незакриті періоди, винятки документів, подані-непогоджені аркуші,
+    /// стани періодів змінились під час дії.
+    /// </exception>
+    public static async Task<ProjectArchivingResult> ArchiveAsync(
+        ProjectArchivingPorts ports,
+        Project project,
+        ArchiveMode mode,
+        int actorUserId,
+        string? correlationId,
+        DateTime now,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ports);
+        ArgumentNullException.ThrowIfNull(project);
+
+        var projectId = project.Id;
+
+        // Збережені стани на момент читання — до зсуву (звірка під замком нижче).
+        var stored = project.Periods.ToDictionary(p => p.PeriodKeyValue, p => p.State);
+
+        var window = await ports.WindowResolver
+            .ResolveAsync(ports.WindowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false);
+        var open = AdvanceAndListOpen(project, now, window);
+
+        if (open.Count > 0)
+        {
+            if (mode == ArchiveMode.Automatic)
+            {
+                return new ProjectArchivingResult(false, null);
+            }
+
+            // ⚠ Перелік незакритих — у подробицях: людині треба знати, які саме періоди закрити.
+            throw new ConcurrencyConflictException(
+                "ECR-PRD-0409",
+                $"Проєкт {projectId} має незакриті періоди: архівація неможлива.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-PRD-0409.openPeriods",
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                    ["periodKeys"] = open,
+                });
+        }
+
+        ProjectArchivingResult? result = null;
+        await ports.Uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            result = null;
+
+            // ⚠ Порядок замків — за Id: дві архівації одного проєкту не зустрічаються навхрест.
+            foreach (var period in project.Periods.OrderBy(p => p.Id))
+            {
+                _ = await ports.Periods.LockAsync(period.Id, innerCt).ConfigureAwait(false);
+            }
+
+            // ⛔ Гонка з повторним відкриттям місяця: свіжі стани під замком — ті самі, що прочитані.
+            var fresh = await ports.Periods.GetPeriodStatesAsync(projectId, null, innerCt).ConfigureAwait(false);
+            var changed = fresh
+                .Where(f => !stored.TryGetValue(f.PeriodKey, out var was) || was != f.State)
+                .Select(f => f.PeriodKey)
+                .Order()
+                .ToList();
+            if (changed.Count > 0)
+            {
+                if (mode == ArchiveMode.Automatic)
+                {
+                    result = new ProjectArchivingResult(false, null);
+                    return;
+                }
+
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Періоди проєкту {projectId} змінились під час архівації: повторіть.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRD-0409.archivePeriodsChanged",
+                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                        ["periodKeys"] = changed,
+                    });
+            }
+
+            ArchiveReadiness? readiness = null;
+            if (ports.Readiness is not null)
+            {
+                var data = await ports.Readiness.ReadAsync(projectId, now, innerCt).ConfigureAwait(false);
+                readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data));
+                if (mode == ArchiveMode.Automatic)
+                {
+                    if (!readiness.IsReady)
+                    {
+                        result = new ProjectArchivingResult(false, readiness);
+                        return;
+                    }
+                }
+                else if (readiness.SubmittedNotApproved.Count > 0)
+                {
+                    throw SubmittedNotApproved(projectId, readiness.SubmittedNotApproved);
+                }
+            }
+
+            if (ports.DocumentReopens is not null)
+            {
+                var reopens = await ports.DocumentReopens.ListActiveForProjectAsync(projectId, now, innerCt).ConfigureAwait(false);
+                if (reopens.Count > 0)
+                {
+                    if (mode == ArchiveMode.Automatic)
+                    {
+                        result = new ProjectArchivingResult(false, readiness);
+                        return;
+                    }
+
+                    throw DocumentReopensActive(projectId, reopens);
+                }
+            }
+
+            project.Archive(now);
+
+            if (ports.Audit is not null)
+            {
+                await ports.Audit.WriteStructureChangeAsync(
+                    new StructureChangeRecord(
+                        now,
+                        // ⚠ Нуль, як у зміні вікна: стан — властивість проєкту, не версії шаблону.
+                        TemplateVersionId: 0,
+                        EntityType: AuditEntityType,
+                        EntityId: projectId,
+                        ChangeClass: ChangeClass.Guarded,
+                        Operation: AuditOperation,
+                        OldJson: JsonSerializer.Serialize(new { status = nameof(ProjectStatus.Active) }),
+                        NewJson: JsonSerializer.Serialize(new
+                        {
+                            status = nameof(ProjectStatus.Archived),
+                            mode = mode.ToString(),
+                            waivedSheets = readiness?.WaivedSheets ?? 0,
+                            notSubmittedSheets = readiness?.NotSubmitted.Count ?? 0,
+                            windowEndsAtUtc = window.EndsAtUtc,
+                        }),
+                        ChangeReason: StoredMessage.Encode(
+                            mode == ArchiveMode.Automatic ? AutomaticReasonKey : ManualReasonKey,
+                            ("code", project.Code),
+                            ("waived", (readiness?.WaivedSheets ?? 0).ToString(CultureInfo.InvariantCulture))),
+                        ChangedByUserId: actorUserId,
+                        CorrelationId: correlationId),
+                    innerCt).ConfigureAwait(false);
+            }
+
+            await ports.Uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            result = new ProjectArchivingResult(true, readiness);
+        }, ct).ConfigureAwait(false);
+
+        return result!;
+    }
+
+    /// <summary>Відмова кнопки: є подані, але не погоджені аркуші — з переліком.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="sheets">Аркуші.</param>
+    public static ConcurrencyConflictException SubmittedNotApproved(int projectId, IReadOnlyList<SheetPeriodStatus> sheets)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        var listed = sheets.Take(MaxListedSheets).Select(Describe).ToList();
+        var more = sheets.Count - listed.Count;
+
+        return new ConcurrencyConflictException(
+            "ECR-PRD-0409",
+            $"Проєкт {projectId} має подані, але не погоджені аркуші ({sheets.Count}): архівація неможлива.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRD-0409.archiveSubmittedNotApproved",
+                ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                ["count"] = sheets.Count.ToString(CultureInfo.InvariantCulture),
+                ["sheets"] = more > 0 ? string.Join(", ", listed) + string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Join(", ", listed),
+                ["items"] = sheets.Take(MaxListedSheets)
+                    .Select(s => new { documentId = s.DocumentId, document = s.DocumentName, sheet = s.SheetCode, periodKey = s.PeriodKey })
+                    .ToList(),
+            });
+    }
+
+    private static ConcurrencyConflictException DocumentReopensActive(int projectId, IReadOnlyList<ProjectDocumentReopenItem> reopens)
+    {
+        var reopenedPeriods = reopens.Select(r => r.PeriodKey).Distinct().Order().ToList();
+        return new ConcurrencyConflictException(
+            "ECR-PRD-0409",
+            $"Проєкт {projectId} має діючі відкриття місяців для документів: архівація неможлива.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRD-0409.openDocumentReopens",
+                ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                ["periodKeys"] = reopenedPeriods,
+                ["periods"] = string.Join(", ", reopenedPeriods.Select(k => k.ToString(CultureInfo.InvariantCulture))),
+                ["documentCount"] = reopens.Select(r => r.DocumentId).Distinct().Count().ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
+    /// <summary>«Документ / аркуш (РРРРММ)» — рядок переліку у відмові.</summary>
+    private static string Describe(SheetPeriodStatus sheet)
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"{sheet.DocumentName} / {sheet.SheetCode}{(sheet.CopyOrdinal > 1 ? $" #{sheet.CopyOrdinal}" : string.Empty)} ({sheet.PeriodKey})");
+}

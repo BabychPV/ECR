@@ -297,7 +297,7 @@ public sealed class NaeScopeCodeHttpTests(SqlServerFixture sql)
             ExtraServices = s =>
             {
                 s.AddSingleton(new NaeTreeSettings(code, "NOREGIONS_" + code));
-                s.AddSingleton(new AirLimitsSettings(code, "NO_SUBSTANCES_" + code, AreaRegistryCode: "AREAS_" + code));
+                s.AddSingleton(new AirLimitsSettings(code, "NO_SUBSTANCES_" + code, AirTestSettings.RegionRegistry, AreaRegistryCode: "AREAS_" + code));
             },
         };
         serverErrors = () => app.ErrorsText;

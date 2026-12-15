@@ -183,6 +183,9 @@ public static class DependencyInjection
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
         services.AddScoped<IPeriodStore, PeriodStore>();
         services.AddScoped<IDocumentPeriodReopenStore, DocumentPeriodReopenStore>();
+        services.AddScoped<ArchiveReadinessStore>();  // project-window (етап 7)
+        services.AddScoped<IArchiveReadinessStore>(sp => sp.GetRequiredService<ArchiveReadinessStore>());
+        services.AddScoped<IArchivedYearCheck>(sp => sp.GetRequiredService<ArchiveReadinessStore>());
 
         // ✎ B75: блокування рядків документа.
         services.AddScoped<IRowLockStore, RowLockStore>();
@@ -241,6 +244,7 @@ public static class DependencyInjection
         services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
         services.AddScoped(sp => Jobs.SystemRegistryRoles.Nae(sp.GetRequiredService<EcrDbContext>(), configuration));
         services.AddScoped<ISystemRegistryCodeReader, Jobs.SystemRegistryCodeReader>(); // no-hardcode PR9
+        services.AddSingleton(Application.Registries.Nae.NaeAfPathRules.From(key => configuration[key]));
         services.AddScoped<IRegistryDraftStore, RegistryDraftStore>();
         services.AddScoped<IRegistryExternalKeyStore, RegistryExternalKeyStore>(); // FEATURE-REGISTRY-SYNC S2
         services.AddScoped<IUnitCatalog, UnitCatalog>();
@@ -694,6 +698,7 @@ public static class DependencyInjection
         services.AddScoped<IRowWindowFetchJob, Jobs.RowWindowFetchJob>();
         services.AddScoped<Jobs.RowWindowRefetchJob>();
         services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
+        services.AddScoped<Jobs.ProjectAutoArchiveJob>(); // project-window (етап 7): автопозначка архіву, типово вимкнена
         services.AddSingleton<Application.Ports.IRowWindowColumnIndex, Jobs.RowWindowColumnIndex>();
         services.AddScoped<Application.Ports.IRowWindowTrigger, Application.Integration.RowWindowTrigger>();
         // HSE301:A1 — кінець

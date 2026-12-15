@@ -92,7 +92,8 @@ public sealed class GetCampaignSummaryHandler(
                 allSheets ? progress : null,
                 p.SubmissionDeadlineUtc is { } deadline ? ToSite(deadline, zone) : null,
                 allSheets ? p.Sheets : null,
-                allSheets ? p.NotSubmittedSheets : null);
+                allSheets ? p.NotSubmittedSheets : null,
+                allSheets ? p.WaivedSheets : null);
         }).ToList();
 
         // ⛔ Підсумки — з агрегату по ВСІХ проєктах періоду, а не з `rows`:
@@ -118,7 +119,8 @@ public sealed class GetCampaignSummaryHandler(
             allSheets ? progressCounts.GetValueOrDefault(CampaignProgress.AtRisk) : null,
             allSheets ? progressCounts.GetValueOrDefault(CampaignProgress.InProgress) : null,
             allSheets ? page.Buckets.Sum(b => b.Sheets) : null,
-            allSheets ? page.Buckets.Sum(b => b.NotSubmittedSheets) : null);
+            allSheets ? page.Buckets.Sum(b => b.NotSubmittedSheets) : null,
+            allSheets ? page.Buckets.Sum(b => b.WaivedSheets) : null);
 
         return new CampaignSummaryResponse(key.Value, page.Total, rows, totals);
     }

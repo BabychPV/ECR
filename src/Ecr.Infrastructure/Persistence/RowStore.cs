@@ -992,6 +992,15 @@ public sealed class RowStore(
             return 0;
         }
 
+        // ✎ project-window (етап 7, §10.6 п. 3): документ АРХІВОВАНОГО проєкту (чи того, що архівується) лише читається —
+        // відкриття ще не відкритого документа не створює жодного запису: порожні екземпляри в гарячих партиціях
+        // архівованого року лягли б поверх перенесеного (чи того, що переноситься) і зламали б повторну архівацію.
+        // Перевірка — лише коли є що створювати: звичайне повторне відкриття зайвого звернення не платить.
+        if (await ProjectIsArchivedAsync(documentId, ct).ConfigureAwait(false))
+        {
+            return 0;
+        }
+
         var created = 0;
         Application.Permits.Bindings.PermitMaterialization? materialized = null;
 
@@ -1027,6 +1036,14 @@ public sealed class RowStore(
 
         return created;
     }
+
+    /// <summary>Проєкт документа архівований або архівується (✎ project-window, етап 7, §10.6 п. 3).</summary>
+    private Task<bool> ProjectIsArchivedAsync(long documentId, CancellationToken ct)
+        => (from d in db.Documents.AsNoTracking()
+            where d.Id == documentId
+            join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+            select p.Status == Domain.Enums.ProjectStatus.Archived || p.IsArchiving)
+            .FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// Екземпляр, який треба створити: таблиця і копія аркуша (<c>null</c> — оригінал, RS).

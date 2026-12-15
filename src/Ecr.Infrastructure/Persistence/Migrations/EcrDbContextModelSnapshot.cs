@@ -5266,6 +5266,64 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.SheetPeriodWaiver", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("DocumentSheetId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("PeriodKeyValue")
+                        .HasColumnType("int")
+                        .HasColumnName("PeriodKey");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("RevokedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId", "DocumentSheetId", "PeriodKeyValue")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SheetPeriodWaiver_Active")
+                        .HasFilter("[RevokedAt] IS NULL");
+
+                    b.ToTable("SheetPeriodWaiver", "doc", t =>
+                        {
+                            t.HasCheckConstraint("CK_SheetPeriodWaiver_Period", "PeriodKey IS NULL OR (PeriodKey / 100 BETWEEN 1900 AND 9999 AND PeriodKey % 100 BETWEEN 1 AND 99)");
+
+                            t.HasCheckConstraint("CK_SheetPeriodWaiver_Reason", "LEN(Reason) > 0");
+
+                            t.HasCheckConstraint("CK_SheetPeriodWaiver_Revoke", "(RevokedAt IS NULL AND RevokedByUserId IS NULL) OR (RevokedAt IS NOT NULL AND RevokedByUserId IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.TableDiscussionMention", b =>
                 {
                     b.Property<long>("MessageId")
@@ -9884,6 +9942,23 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_RowLock_Owner");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.SheetPeriodWaiver", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_SheetPeriodWaiver_CreatedBy");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_SheetPeriodWaiver_Document");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.TableDiscussionMention", b =>
