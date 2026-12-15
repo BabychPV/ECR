@@ -559,6 +559,81 @@ for (const role of ['approver', 'owner'] as const) {
 }
 
 /**
+ * ✎ fx-ux-b48-meds AC-6 (тестер b48, live b74: розмір тексту A++, 1366 px — «An earlier period is still not submitted…» і «Next to
+ * submit: …» лежали ПОВЕРХ «Last calculation» і «Changes: All changes saved»). Підказки подання винесені з потоку (щоб не зсувати
+ * «More»), тож їхнє місце — власна смуга між рядом дій і рядом фактів; `headOverlaps` їх не знав. Тут кожен елемент шапки — у
+ * своєму рядку: підказки не перетинають жодного факту/кнопки/смужки, не обрізані й лежать МІЖ рядами 1 і 2 (не на ряду фактів).
+ */
+async function hintBandProblems(page: Page): Promise<{ problems: string[]; hints: number }> {
+  return page.evaluate(() => {
+    const rect = (element: Element): DOMRect => element.getBoundingClientRect();
+    const hints = Array.from(document.querySelectorAll('.ecr-submit-hints > *')).filter((element) => rect(element).width > 0);
+    const others: [string, Element][] = [];
+    for (const [name, selector] of [
+      ['fact', '[data-testid="document-facts"] > *'],
+      ['month', '[data-testid="document-month-strip"]'],
+      ['action', '[data-testid="document-actions"] button'],
+      ['decision', '[data-testid="document-next-step"]'],
+      ['tools', '[data-testid="document-head-tools"]'],
+    ] as const) {
+      Array.from(document.querySelectorAll(selector)).forEach((element, index) => {
+        if (rect(element).width > 0) others.push([`${name}#${String(index)} «${(element.textContent ?? '').trim().slice(0, 28)}»`, element]);
+      });
+    }
+    const problems: string[] = [];
+    const row2 = document.querySelector('[data-testid="document-facts-row"]');
+    for (const hint of hints) {
+      const h = rect(hint);
+      const label = `«${(hint.textContent ?? '').trim().slice(0, 28)}»`;
+      for (const [name, element] of others) {
+        const o = rect(element);
+        const dx = Math.min(h.right, o.right) - Math.max(h.left, o.left);
+        const dy = Math.min(h.bottom, o.bottom) - Math.max(h.top, o.top);
+        if (dx > 1 && dy > 1) problems.push(`підказка ${label} перетинає ${name} (${dx.toFixed(0)}x${dy.toFixed(0)} px)`);
+      }
+      if (row2 !== null && h.bottom > rect(row2).top + 0.5) problems.push(`підказка ${label} лежить на ряду фактів (низ ${h.bottom.toFixed(1)} > верх ряду ${rect(row2).top.toFixed(1)})`);
+      if (h.left < -0.5 || h.right > document.documentElement.clientWidth + 0.5) problems.push(`підказка ${label} поза вікном`);
+      if ((hint as HTMLElement).scrollWidth > (hint as HTMLElement).clientWidth + 1) problems.push(`підказка ${label} обрізана`);
+    }
+    // Кожен факт — в одному рядку й не обрізаний (A++ не ховає «Last calculation» / «Changes» під краєм).
+    for (const [name, element] of others.filter(([key]) => key.startsWith('fact'))) {
+      const html = element as HTMLElement;
+      if (html.scrollWidth > html.clientWidth + 1) problems.push(`${name} обрізано (${String(html.scrollWidth)} > ${String(html.clientWidth)})`);
+    }
+
+    return { problems, hints: hints.length };
+  });
+}
+
+for (const role of ['approver', 'owner'] as const) {
+  test(`docHeadGeometry: ${role} at text size A++ and 1366 — submit hints sit between the action row and the facts row, nothing overlaps or is clipped (fx-ux-b48-meds AC-6)`, async ({ browser }) => {
+    const context =
+      role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
+    try {
+      const page = await context.newPage();
+      await page.setViewportSize({ width: 1366, height: 900 });
+      // Місячний документ: Jan і Feb подано, Mar..Dec - чернетки; дивлячись на пізніший місяць, власник бачить «An earlier period is
+      // still not submitted…» і «Next to submit: …» - саме ці підказки лягали на ряд фактів (live b74).
+      let withHints = 0;
+      for (const month of [3, 4, 6, 9, 12]) {
+        const key = arranged.year * 100 + month;
+        await openMonthly(page, arranged.monthlyDocumentId, key);
+        await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
+        await page.waitForTimeout(600);
+        const { problems, hints } = await hintBandProblems(page);
+        if (hints > 0) withHints += 1;
+        expect.soft(problems, `${role} A++ 1366, місяць ${String(key)}`).toEqual([]);
+        if (month === 12) await shots(page, `a-plus-plus-${role}-1366`);
+      }
+      // Не порожня перевірка: власнику хоч в одному місяці мали з'явитись підказки подання.
+      if (role === 'owner') expect(withHints, 'жодного місяця з підказками подання — перевірка нічого не міряла').toBeGreaterThan(0);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+/**
  * ✎ fx-dochead-b63 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач на поданому місяці: «знов помилка»): у ряду рішення
  * місце кнопок інспектора мало `min-width: min(22rem, 100%)` — відсоток не входить у власну ширину блоку, тож «Document
  * header» і «N on this sheet · Discussion · History» ламалися на ДВА рядки (згорнута шапка - окремим напівпорожнім рядком), а під
