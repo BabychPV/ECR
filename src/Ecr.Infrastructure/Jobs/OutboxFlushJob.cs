@@ -13,6 +13,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// рядків атомарне (Q-241), тож одночасний прогін зведення лист не задублює. Пошта не налаштована —
 /// <c>FlushAsync</c> нічого не робить, рядки чекають (як і в зведенні).
 /// </remarks>
+[RunsDuringMaintenance] // P3: листи вікна обслуговування йдуть і на паузі.
 public sealed class OutboxFlushJob(OutboxDispatcher dispatcher) : IOutboxFlushJob
 {
     /// <summary>Коди подій, які задача відправляє (лише листи аркуша, J1-01).</summary>

@@ -631,6 +631,7 @@ public static class DependencyInjection
         services.AddScoped<ISessionSettingsStore, Security.SessionSettingsStore>();
         services.AddSingleton<IIdleTimeoutPolicy, Security.IdleTimeoutPolicy>();
         services.AddSingleton<IProjectWindowDefaults, Caching.ProjectWindowDefaults>(); // project-window: Projects.WindowOffsetDays
+        services.AddSingleton<IMaintenanceWindow, Maintenance.MaintenanceWindowStore>(); // P3: пауза вікна обслуговування
 
         // BE-33. ⛔ Перелік хостів вебхука — лише з конфігурації процесу:
         // порожній перелік означає «жоден вебхук не приймається».

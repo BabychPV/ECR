@@ -84,6 +84,28 @@ public static class JobDeferral
     public static bool IsExhausted(DateTime? since, DateTime now, TimeSpan max)
         => since is { } first && now - first > max;
 
+    /// <summary>
+    /// ✎ P3 (вікно обслуговування, ризик 2 плану): момент першого відкладення без часу паузи
+    /// [<paramref name="pausedFrom"/>, <paramref name="pausedUntil"/>) — пауза в стелю НЕ рахується.
+    /// </summary>
+    /// <param name="since">Перше відкладення; <c>null</c> — відліку немає (лишається <c>null</c>).</param>
+    /// <param name="pausedFrom">Початок паузи.</param>
+    /// <param name="pausedUntil">Кінець паузи.</param>
+    /// <returns>Відлік до паузи — зсунутий на її тривалість; відлік, що почався під час паузи, — з її кінця.</returns>
+    /// <remarks>
+    /// ⛔ Без цього стеля 30 хв перетворила б паузу перенесення (до 30 хв очікування + саме перенесення) на масові
+    /// <c>Failed</c>: задача, що відкладалась за локом о 03:55, першим же відкладенням після паузи була б «вичерпаною».
+    /// </remarks>
+    public static DateTime? ExcludePause(DateTime? since, DateTime pausedFrom, DateTime pausedUntil)
+    {
+        if (since is not { } first || pausedUntil <= pausedFrom || first >= pausedUntil)
+        {
+            return since;
+        }
+
+        return first < pausedFrom ? first + (pausedUntil - pausedFrom) : pausedUntil;
+    }
+
     /// <summary>Конверт <see cref="ExhaustedKey"/> для <c>Message</c>.</summary>
     /// <param name="resource">Зайнятий ресурс (ім'я лока); <c>null</c> — невідомий.</param>
     /// <param name="waited">Скільки задача відкладалась.</param>
