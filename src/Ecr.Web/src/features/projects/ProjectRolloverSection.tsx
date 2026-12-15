@@ -15,6 +15,9 @@ const ProjectRolloverDialog = lazy(async () => ({
 const ProjectRolloverDefaultsDialog = lazy(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDefaultsDialog,
 }));
+const ArchiveSettingsDialog = lazy(async () => ({
+  default: (await import('./archive/ArchiveSettingsDialog')).ArchiveSettingsDialog,
+}));
 
 /** «Увімкнено/вимкнено» для рядка налаштувань. */
 const onOff = (enabled: boolean): string =>
@@ -60,6 +63,8 @@ function RolloverValues({ view }: { readonly view: ProjectRolloverView }): JSX.E
  * ⛔ `F-19`: налаштування проєкту читає й змінює лише `Project.Manage` з грантом Manage (`ProjectRolloverHandlers`);
  * системні — глобальне `Project.Manage` (`ProjectRolloverSettingsHandlers`). Без жодного — розділу немає.
  * ⚠ Отримувачі сповіщень переходу року — етап 6, тут їх немає.
+ * ✎ етап 7, порція 2 (P1): поруч із системними типовими — «Архів…» (перемикачі автопозначки й нічного перенесення,
+ * `ArchiveSettingsDialog`), теж лише глобальному `Project.Manage`.
  */
 export function ProjectRolloverSection({
   project,
@@ -77,6 +82,8 @@ export function ProjectRolloverSection({
   const [projectOpened, setProjectOpened] = useState(false);
   const [defaultsAsked, setDefaultsAsked] = useState(false);
   const [defaultsOpened, setDefaultsOpened] = useState(false);
+  const [archiveAsked, setArchiveAsked] = useState(false);
+  const [archiveOpened, setArchiveOpened] = useState(false);
 
   const rollover = useQuery({
     queryKey: projectRolloverKey(project.id),
@@ -157,6 +164,29 @@ export function ProjectRolloverSection({
       {defaultsAsked && (
         <Suspense fallback={null}>
           <ProjectRolloverDefaultsDialog opened={defaultsOpened} onClose={() => setDefaultsOpened(false)} />
+        </Suspense>
+      )}
+
+      {canManageDefault && (
+        <SettingsAction id="archive-settings" description={t('projects.archiveSettings.actionDesc')}>
+          {(describedBy) => (
+            <Button
+              variant="default"
+              aria-describedby={describedBy}
+              onClick={() => {
+                setArchiveAsked(true);
+                setArchiveOpened(true);
+              }}
+            >
+              {t('projects.archiveSettings.action')}
+            </Button>
+          )}
+        </SettingsAction>
+      )}
+
+      {archiveAsked && (
+        <Suspense fallback={null}>
+          <ArchiveSettingsDialog opened={archiveOpened} onClose={() => setArchiveOpened(false)} />
         </Suspense>
       )}
     </Stack>

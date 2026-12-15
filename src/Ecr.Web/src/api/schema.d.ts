@@ -30293,6 +30293,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/project-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Чинні системні налаштування архіву. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectArchiveSettingsView"];
+                        "text/json": components["schemas"]["ProjectArchiveSettingsView"];
+                        "text/plain": components["schemas"]["ProjectArchiveSettingsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Зберігає системні налаштування архіву; `null` — значення не змінювати. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveProjectArchiveSettingsRequest"];
+                    "application/json": components["schemas"]["SaveProjectArchiveSettingsRequest"];
+                    "text/json": components["schemas"]["SaveProjectArchiveSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectArchiveSettingsView"];
+                        "text/json": components["schemas"]["ProjectArchiveSettingsView"];
+                        "text/plain": components["schemas"]["ProjectArchiveSettingsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/project-rollover": {
         parameters: {
             query?: never;
@@ -50627,6 +50716,13 @@ export interface components {
             title?: null | string;
             type?: null | string;
         };
+        /** @description Системні налаштування архіву проєктів. */
+        ProjectArchiveSettingsView: {
+            /** @description Автоматична позначка «заархівовано» після закриття вікна (`Projects.Archive.AutoMark`). */
+            autoMark: boolean;
+            /** @description Нічне перенесення повністю готового року в архів (`Projects.Archive.Transfer.Enabled`). */
+            transferEnabled: boolean;
+        };
         /** @description Режим доступу до документів проєкту після зміни. */
         ProjectDocumentAccessModeDto: {
             /** @description Режим. */
@@ -54755,6 +54851,13 @@ export interface components {
             columns: null | {
                 [key: string]: string;
             };
+        };
+        /** @description Нові системні налаштування архіву; `null` — значення не змінювати. */
+        SaveProjectArchiveSettingsRequest: {
+            /** @description Автоматична позначка. */
+            autoMark: null | boolean;
+            /** @description Нічне перенесення. */
+            transferEnabled: null | boolean;
         };
         /** @description Нові системні налаштування переходу року. */
         SaveProjectRolloverDefaultsRequest: {

@@ -25548,6 +25548,24 @@
         },
         "type": "object"
       },
+      "ProjectArchiveSettingsView": {
+        "description": "Системні налаштування архіву проєктів.",
+        "properties": {
+          "autoMark": {
+            "description": "Автоматична позначка «заархівовано» після закриття вікна (`Projects.Archive.AutoMark`).",
+            "type": "boolean"
+          },
+          "transferEnabled": {
+            "description": "Нічне перенесення повністю готового року в архів (`Projects.Archive.Transfer.Enabled`).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "autoMark",
+          "transferEnabled"
+        ],
+        "type": "object"
+      },
       "ProjectDocumentAccessModeDto": {
         "description": "Режим доступу до документів проєкту після зміни.",
         "properties": {
@@ -34235,6 +34253,30 @@
         },
         "required": [
           "columns"
+        ],
+        "type": "object"
+      },
+      "SaveProjectArchiveSettingsRequest": {
+        "description": "Нові системні налаштування архіву; `null` — значення не змінювати.",
+        "properties": {
+          "autoMark": {
+            "description": "Автоматична позначка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "transferEnabled": {
+            "description": "Нічне перенесення.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "autoMark",
+          "transferEnabled"
         ],
         "type": "object"
       },
@@ -89011,6 +89053,125 @@
         ]
       }
     },
+    "/api/v1/settings/project-archive": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Чинні системні налаштування архіву.",
+        "tags": [
+          "ProjectArchiveSettings"
+        ]
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectArchiveSettingsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectArchiveSettingsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectArchiveSettingsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Зберігає системні налаштування архіву; `null` — значення не змінювати.",
+        "tags": [
+          "ProjectArchiveSettings"
+        ]
+      }
+    },
     "/api/v1/settings/project-rollover": {
       "get": {
         "responses": {
@@ -100729,6 +100890,9 @@
     },
     {
       "name": "ProjectArchiveReadiness"
+    },
+    {
+      "name": "ProjectArchiveSettings"
     },
     {
       "name": "ProjectDocumentReopens"

@@ -201,6 +201,7 @@ public static class DependencyInjection
         services.AddScoped<Projects.Rollover.ProjectRolloverRunner>();
         services.AddScoped<Projects.Archive.ArchiveReadinessHandlers>();  // project-window (етап 7): готовність року, «не подається»
         services.AddScoped<Projects.Archive.ProjectAutoArchiveRunner>();
+        services.AddScoped<Projects.Archive.ProjectArchiveSettingsHandlers>(); // етап 7, порція 2 (P1): перемикачі архіву
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<Projects.PreviewStreamEnforcementHandler>();  // project-window (етап 4): суворі правила потоків на проєкті
         services.AddScoped<Projects.ChangeStreamEnforcementHandler>();
