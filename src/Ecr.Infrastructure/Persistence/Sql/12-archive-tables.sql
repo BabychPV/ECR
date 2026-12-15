@@ -289,6 +289,56 @@ IF COL_LENGTH(N'arc.TableInstance', N'SheetCopyId') IS NULL
     ALTER TABLE arc.TableInstance ADD SheetCopyId bigint NULL;
 GO
 
+-- project-window етап 7, §10.4 / §15.2 (P4): ЗНІМОК ОБЧИСЛЕНИХ ЗНАЧЕНЬ заархівованого періоду. Обчислювані колонки звітів
+-- беруться з `calc.CalculationResult` × `cfg.CalculationBinding` наживо, а `calc.*`/`cfg.*` не переносяться — тож зміна
+-- прив'язки після архівації змінювала б архівні цифри. `arc.usp_ArchiveYear` (КРОК 1) копіює для кожного періоду діапазону:
+-- прогони `Current` → `arc.CalcSnapshotRun`, їхні результати → наявну `arc.CalculationResult` (рішення §15.2), прив'язки
+-- таблиць, що мають екземпляри в періоді, → `arc.CalcSnapshotBinding`; маркер `arc.CalcSnapshotPeriod` пише транзакція КРОКУ 2.
+--
+-- ⚠ Ключ усіх трьох — `PeriodKey`, а не рік: процедура архівує ДІАПАЗОН (рік, пів року DBA), і знімок, маркер, звірка й
+--    повернення (`usp_RestoreYear`) працюють тими самими межами, що й дані. Прив'язки — на кожен місяць окремо (сотні рядків
+--    × 12 — дрібниця поруч із результатами).
+-- ⛔ Період БЕЗ маркера читається наживо (`arc.v_Calc*Eff` нижче): роки, заархівовані до цієї версії, знімка не мають і НЕ
+--    дозаповнюються (рішення П6 — це була б зміна arc.*); їхні обчислювані колонки поводяться як сьогодні.
+-- ⚠ Лише рядки ДОКУМЕНТІВ проєктів: прогони й результати суб'єктів розрахунку (`ProjectId`/`DocumentId` NULL) лишаються
+--    живими й у поданнях нижче — їхні рядки потоків не переносяться (§10.4).
+IF OBJECT_ID(N'arc.CalcSnapshotPeriod', N'U') IS NULL
+CREATE TABLE arc.CalcSnapshotPeriod
+(
+    PeriodKey    int          NOT NULL,
+    ArchiveRunId bigint       NOT NULL,
+    TakenAt      datetime2(3) NOT NULL,
+    CONSTRAINT PK_arc_CalcSnapshotPeriod PRIMARY KEY CLUSTERED (PeriodKey)
+) ON [DATA_ARCHIVE];
+GO
+
+IF OBJECT_ID(N'arc.CalcSnapshotRun', N'U') IS NULL
+CREATE TABLE arc.CalcSnapshotRun
+(
+    PeriodKey  int          NOT NULL,
+    Id         bigint       NOT NULL,
+    ProjectId  int          NOT NULL,
+    DocumentId bigint       NULL,
+    Status     nvarchar(64) NOT NULL,
+    INDEX CCI_arc_CalcSnapshotRun CLUSTERED COLUMNSTORE
+) ON [DATA_ARCHIVE];
+GO
+
+IF OBJECT_ID(N'arc.CalcSnapshotBinding', N'U') IS NULL
+CREATE TABLE arc.CalcSnapshotBinding
+(
+    PeriodKey     int           NOT NULL,
+    Id            int           NOT NULL,
+    TableDefId    int           NOT NULL,
+    ColumnDefId   int           NOT NULL,
+    OutputCode    nvarchar(64)  NOT NULL,
+    MethodologyId int           NOT NULL,
+    IsActive      bit           NOT NULL,
+    MatchJson     nvarchar(max) NOT NULL,
+    INDEX CCI_arc_CalcSnapshotBinding CLUSTERED COLUMNSTORE
+) ON [DATA_ARCHIVE];
+GO
+
 -- D-247 / НФ-8.4b: архів аудиту — SWITCH партицій aud.* у дзеркала arc.Audit*.
 --
 -- ⛔ Чому НЕ існуючий arc.CellChange: він clustered columnstore на [DATA_ARCHIVE],
@@ -604,7 +654,48 @@ SELECT CAST(6 AS tinyint),
            DATALENGTH(o.Reason), N':', o.Reason, N'|',
            CONVERT(nvarchar(30), o.SetAt, 126), N'|',
            o.SetByUserId)), 1, 8) AS bigint)
-  FROM arc.CellFormulaOverride AS o;
+  FROM arc.CellFormulaOverride AS o
+-- P4 (project-window §10.4): знімок обчислених значень — результати (7), прогони (8), прив'язки (9) і маркер періоду (10).
+-- ⛔ Як і для B87: вирази 1–6 вище НЕ ЗМІНЮВАТИ, нові види лише ДОПИСУЮТЬСЯ; еталон без них (архів до P4) звіряється лише за
+--    тими видами, які має (`ArchiveTamperCheck`, `PeriodPrint.SameData`).
+UNION ALL
+SELECT CAST(7 AS tinyint),
+       cr.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           cr.Id, N'|', cr.CalculationRunId, N'|', cr.MethodologyVersionId, N'|',
+           ISNULL(CONVERT(nvarchar(20), cr.DocumentId), N'~'), N'|',
+           ISNULL(CONVERT(nvarchar(12), cr.CalcSubjectId), N'~'), N'|',
+           ISNULL(CONVERT(nvarchar(20), cr.TableInstanceId), N'~'), N'|',
+           CASE WHEN cr.SourceRowKey IS NULL THEN N'~'
+                ELSE CONCAT(DATALENGTH(cr.SourceRowKey), N':', cr.SourceRowKey) END, N'|',
+           ISNULL(CONVERT(nvarchar(12), cr.SubstanceEntryId), N'~'), N'|',
+           DATALENGTH(cr.OutputCode), N':', cr.OutputCode, N'|',
+           CONVERT(nvarchar(60), cr.Value), N'|', cr.UnitId, N'|', cr.Kind)), 1, 8) AS bigint)
+  FROM arc.CalculationResult AS cr
+UNION ALL
+SELECT CAST(8 AS tinyint),
+       sr.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           sr.Id, N'|', sr.ProjectId, N'|',
+           ISNULL(CONVERT(nvarchar(20), sr.DocumentId), N'~'), N'|',
+           DATALENGTH(sr.Status), N':', sr.Status)), 1, 8) AS bigint)
+  FROM arc.CalcSnapshotRun AS sr
+UNION ALL
+SELECT CAST(9 AS tinyint),
+       sb.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           sb.Id, N'|', sb.TableDefId, N'|', sb.ColumnDefId, N'|',
+           DATALENGTH(sb.OutputCode), N':', sb.OutputCode, N'|',
+           sb.MethodologyId, N'|', sb.IsActive, N'|',
+           DATALENGTH(sb.MatchJson), N':', sb.MatchJson)), 1, 8) AS bigint)
+  FROM arc.CalcSnapshotBinding AS sb
+UNION ALL
+SELECT CAST(10 AS tinyint),
+       sp.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           sp.PeriodKey, N'|', sp.ArchiveRunId, N'|',
+           CONVERT(nvarchar(30), sp.TakenAt, 126))), 1, 8) AS bigint)
+  FROM arc.CalcSnapshotPeriod AS sp;
 GO
 
 -- R-1 (audit 2026-11, D-498): the SSRS views (05-rpt-views.sql) read archived years from arc.* with the same per-row
@@ -621,4 +712,54 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.TableRow') AND name = N'IX_arc_TableRow_Instance')
     CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId) ON [DATA_ARCHIVE];
+GO
+
+-- P4 (project-window §10.4): «ЧИННІ ДЖЕРЕЛА» обчислених значень для архівних гілок подань (P5) і зрізу API (P6). Період із
+-- маркером `arc.CalcSnapshotPeriod` — знімок, зроблений `arc.usp_ArchiveYear`; без маркера — живі `calc.*`/`cfg.*`, як
+-- сьогодні (роки, заархівовані до P4, без дозаповнення — П6). Імена й типи колонок — як у джерел, тож заміна джерела в
+-- запиті не змінює форми результату; `IsSnapshot` каже, звідки рядок.
+-- ⚠ Прогони й результати суб'єктів розрахунку (`ProjectId`/`DocumentId` NULL) знімок не бере — вони живі завжди.
+-- ⛔ Лише читання (B69); служба читає через db_datareader — нового GRANT не треба.
+CREATE OR ALTER VIEW arc.v_CalcRunEff
+AS
+SELECT sr.PeriodKey, sr.Id, sr.ProjectId, sr.DocumentId, sr.Status, CAST(1 AS bit) AS IsSnapshot
+  FROM arc.CalcSnapshotRun AS sr
+ WHERE EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = sr.PeriodKey)
+UNION ALL
+SELECT r.PeriodKey, r.Id, r.ProjectId, r.DocumentId, r.Status, CAST(0 AS bit)
+  FROM calc.CalculationRun AS r
+ WHERE r.ProjectId IS NULL
+    OR NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = r.PeriodKey);
+GO
+
+CREATE OR ALTER VIEW arc.v_CalcResultEff
+AS
+SELECT cr.PeriodKey, cr.Id, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId, cr.CalcSubjectId,
+       cr.TableInstanceId, cr.SourceRowKey, cr.SubstanceEntryId, cr.OutputCode, cr.Value, cr.UnitId, cr.Kind,
+       CAST(1 AS bit) AS IsSnapshot
+  FROM arc.CalculationResult AS cr
+ WHERE EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
+UNION ALL
+SELECT cr.PeriodKey, cr.Id, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId, cr.CalcSubjectId,
+       cr.TableInstanceId, cr.SourceRowKey, cr.SubstanceEntryId, cr.OutputCode, cr.Value, cr.UnitId, cr.Kind,
+       CAST(0 AS bit)
+  FROM calc.CalculationResult AS cr
+ WHERE cr.DocumentId IS NULL
+    OR NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey);
+GO
+
+-- ⚠ Живі прив'язки не мають періоду — тут вони розгорнуті на кожен ключ `doc.Period` без маркера (періоди не переносяться,
+--    тож архівний місяць там є завжди). Споживач пише `b.PeriodKey = ti.PeriodKey` однаково для обох гілок.
+CREATE OR ALTER VIEW arc.v_CalcBindingEff
+AS
+SELECT sb.PeriodKey, sb.Id, sb.TableDefId, sb.ColumnDefId, sb.OutputCode, sb.MethodologyId, sb.IsActive, sb.MatchJson,
+       CAST(1 AS bit) AS IsSnapshot
+  FROM arc.CalcSnapshotBinding AS sb
+ WHERE EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = sb.PeriodKey)
+UNION ALL
+SELECT p.PeriodKey, b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MethodologyId, b.IsActive, b.MatchJson,
+       CAST(0 AS bit)
+  FROM cfg.CalculationBinding AS b
+ CROSS JOIN (SELECT DISTINCT dp.PeriodKey FROM doc.Period AS dp) AS p
+ WHERE NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = p.PeriodKey);
 GO

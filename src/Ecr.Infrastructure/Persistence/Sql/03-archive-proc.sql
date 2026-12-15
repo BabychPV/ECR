@@ -80,6 +80,10 @@ BEGIN
     DECLARE @periods int = @ToPeriodKey - @FromPeriodKey + 1;
     DECLARE @lastRow bigint, @lastCol int, @hiRow bigint, @hiCol int;
     DECLARE @lastId bigint, @hiId bigint;
+    -- P4 (project-window §10.4): знімок обчислених значень — кількості й сума результатів джерела й архіву.
+    DECLARE @snapTaken bit;
+    DECLARE @srcRuns bigint, @dstRuns bigint, @srcRes bigint, @dstRes bigint, @srcBind bigint, @dstBind bigint;
+    DECLARE @srcResSum decimal(38,16), @dstResSum decimal(38,16);
 
     -- Пакет менше одного рядка — нескінченний цикл копіювання; NULL — те саме.
     IF @BatchSize IS NULL OR @BatchSize < 1
@@ -385,6 +389,30 @@ BEGIN
         DELETE FROM arc.CellFormulaOverride WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
     END;
 
+    -- P4: знімок незавершеного попереднього прогону — лише в періодах БЕЗ маркера `arc.CalcSnapshotPeriod` (маркер пише
+    -- транзакція КРОКУ 2, тож без нього знімок — копія, яку повтор відтворить). ⛔ Знімок періоду З маркером — частина
+    -- архіву, і його не чіпає ніщо, крім `usp_RestoreYear`: такий період нижче знімка не переробляє.
+    IF EXISTS (SELECT 1 FROM arc.CalculationResult AS x
+                WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                  AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey))
+       OR EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS x
+                   WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                     AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey))
+       OR EXISTS (SELECT 1 FROM arc.CalcSnapshotBinding AS x
+                   WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                     AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey))
+    BEGIN
+        DELETE x FROM arc.CalculationResult AS x
+         WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+           AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey);
+        DELETE x FROM arc.CalcSnapshotRun AS x
+         WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+           AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey);
+        DELETE x FROM arc.CalcSnapshotBinding AS x
+         WHERE x.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+           AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = x.PeriodKey);
+    END;
+
     SET @k = @FromPeriodKey;
 
     WHILE @k <= @ToPeriodKey
@@ -505,13 +533,93 @@ BEGIN
         FROM doc.CellFormulaOverride
         WHERE PeriodKey = @k;
 
+        ----------------------------------------------------------------
+        -- P4 (project-window §10.4, §15.2): ЗНІМОК ОБЧИСЛЕНИХ ЗНАЧЕНЬ періоду. `calc.*`/`cfg.*` не переносяться, а
+        -- обчислювані колонки звітів беруть їх наживо — без знімка зміна прив'язки після архівації змінювала б архівні
+        -- цифри. Копія (джерело не чіпається): прогони `Current` документів проєктів → `arc.CalcSnapshotRun`; їхні
+        -- результати → `arc.CalculationResult` (пакетами, як комірки, L10-14); прив'язки таблиць, що мають екземпляри в
+        -- періоді, → `arc.CalcSnapshotBinding`. Звірка — та сама 50010 нижче.
+        -- ⚠ Період, що вже має маркер (знімок попереднього успішного прогону), не переробляється: знімок — частина архіву.
+        ----------------------------------------------------------------
+        SET @snapTaken = CASE WHEN EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod WHERE PeriodKey = @k) THEN 1 ELSE 0 END;
+        SELECT @srcRuns = 0, @dstRuns = 0, @srcRes = 0, @dstRes = 0, @srcBind = 0, @dstBind = 0,
+               @srcResSum = 0, @dstResSum = 0;
+
+        IF @snapTaken = 0
+        BEGIN
+            SELECT @srcRuns = COUNT_BIG(*)
+            FROM calc.CalculationRun
+            WHERE PeriodKey = @k AND Status = N'Current' AND ProjectId IS NOT NULL;
+
+            SELECT @srcRes = COUNT_BIG(*), @srcResSum = ISNULL(SUM(cr.Value), 0)
+            FROM calc.CalculationResult AS cr
+            JOIN calc.CalculationRun AS ru ON ru.Id = cr.CalculationRunId
+            WHERE cr.PeriodKey = @k AND cr.DocumentId IS NOT NULL
+              AND ru.PeriodKey = @k AND ru.Status = N'Current' AND ru.ProjectId IS NOT NULL;
+
+            SELECT @srcBind = COUNT_BIG(*)
+            FROM cfg.CalculationBinding AS b
+            WHERE b.TableDefId IN (SELECT ti.TableDefId FROM doc.TableInstance AS ti WHERE ti.PeriodKey = @k);
+
+            INSERT INTO arc.CalcSnapshotRun (PeriodKey, Id, ProjectId, DocumentId, Status)
+            SELECT @k, Id, ProjectId, DocumentId, Status
+            FROM calc.CalculationRun
+            WHERE PeriodKey = @k AND Status = N'Current' AND ProjectId IS NOT NULL;
+
+            -- Результати — keyset за Id (у межах періоду Id унікальний, PK_CalculationResult) і лише прогонів знімка.
+            SET @lastId = NULL;
+            WHILE 1 = 1
+            BEGIN
+                SET @hiId = NULL;
+                SELECT @hiId = MAX(b.Id)
+                FROM (SELECT TOP (@BatchSize) cr.Id
+                        FROM calc.CalculationResult AS cr
+                       WHERE cr.PeriodKey = @k AND cr.DocumentId IS NOT NULL
+                         AND (@lastId IS NULL OR cr.Id > @lastId)
+                         AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
+                                      WHERE s.PeriodKey = @k AND s.Id = cr.CalculationRunId)
+                       ORDER BY cr.Id) AS b
+                OPTION (RECOMPILE);
+
+                IF @hiId IS NULL BREAK;
+
+                INSERT INTO arc.CalculationResult WITH (TABLOCK)
+                    (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                     OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
+                SELECT cr.PeriodKey, cr.Id, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId, cr.SourceRowKey,
+                       cr.SubstanceEntryId, cr.OutputCode, cr.Value, cr.UnitId, cr.Kind, cr.TableInstanceId, cr.CalcSubjectId
+                FROM calc.CalculationResult AS cr
+                WHERE cr.PeriodKey = @k AND cr.DocumentId IS NOT NULL
+                  AND (@lastId IS NULL OR cr.Id > @lastId) AND cr.Id <= @hiId
+                  AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
+                               WHERE s.PeriodKey = @k AND s.Id = cr.CalculationRunId)
+                OPTION (RECOMPILE);
+
+                SET @lastId = @hiId;
+            END;
+
+            INSERT INTO arc.CalcSnapshotBinding
+                (PeriodKey, Id, TableDefId, ColumnDefId, OutputCode, MethodologyId, IsActive, MatchJson)
+            SELECT @k, b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MethodologyId, b.IsActive, b.MatchJson
+            FROM cfg.CalculationBinding AS b
+            WHERE b.TableDefId IN (SELECT ti.TableDefId FROM doc.TableInstance AS ti WHERE ti.PeriodKey = @k);
+
+            SELECT @dstRuns = COUNT_BIG(*) FROM arc.CalcSnapshotRun WHERE PeriodKey = @k;
+            SELECT @dstRes = COUNT_BIG(*), @dstResSum = ISNULL(SUM(Value), 0)
+            FROM arc.CalculationResult WHERE PeriodKey = @k;
+            SELECT @dstBind = COUNT_BIG(*) FROM arc.CalcSnapshotBinding WHERE PeriodKey = @k;
+        END;
+
         SELECT @dstCount = COUNT_BIG(*),
                @dstSum   = ISNULL(SUM(ValueNumeric), 0)
         FROM arc.CellValue WHERE PeriodKey = @k;
 
         -- ⛔ Розбіжність → СТОП. ДАНІ З ДЖЕРЕЛА НЕ ВИДАЛЯЮТЬСЯ — це головне
         --    правило процедури, і крок 2 не починається взагалі.
-        IF (@srcCount <> @dstCount OR @srcSum <> @dstSum)
+        -- ⚠ P4: знімок обчислених значень звіряється тут же — кількість прогонів, кількість і сума результатів,
+        --    кількість прив'язок; розбіжність не дає дійти до маркера (КРОК 2) і повтор починає знімок з нуля.
+        IF (@srcCount <> @dstCount OR @srcSum <> @dstSum
+            OR @srcRuns <> @dstRuns OR @srcRes <> @dstRes OR @srcResSum <> @dstResSum OR @srcBind <> @dstBind)
         BEGIN
             INSERT INTO aud.ConsistencyIssue (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
             VALUES (SYSUTCDATETIME(), 2, N'ARCHIVE_CHECKSUM', N'Period', @k,
@@ -690,6 +798,16 @@ BEGIN
             ADD CONSTRAINT FK_CellValue_Row FOREIGN KEY (PeriodKey, TableRowId)
             REFERENCES doc.TableRow (PeriodKey, Id);
 
+        -- P4: маркер знімка обчислених значень — у ТІЙ САМІЙ транзакції, що звільнення партицій: або дані перенесено
+        -- і `arc.v_Calc*Eff` читають знімок, або (відкат) нічого не сталося і період читається наживо. Лише місяці
+        -- діапазону (1–12) без маркера; період із маркером зберігає свій первинний знімок.
+        INSERT INTO arc.CalcSnapshotPeriod (PeriodKey, ArchiveRunId, TakenAt)
+        SELECT k.p, (SELECT MIN(RunId) FROM @Runs WHERE ProjectId = @ProjectId), SYSUTCDATETIME()
+        FROM (SELECT TOP (@periods) @FromPeriodKey - 1 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS p
+                FROM sys.all_objects) AS k
+        WHERE k.p % 100 BETWEEN 1 AND 12
+          AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = k.p);
+
     COMMIT;
 
     END TRY
@@ -758,7 +876,13 @@ BEGIN
                            --    звіряє його лише за c/r/i (`ArchiveTamperCheck`), а не вважає зміненим.
                            ISNULL(pp.n, 0) AS pp, ISNULL(CONVERT(varchar(40), pp.s), '0') AS pph,
                            ISNULL(st.n, 0) AS s, ISNULL(CONVERT(varchar(40), st.s), '0') AS sh,
-                           ISNULL(fo.n, 0) AS o, ISNULL(CONVERT(varchar(40), fo.s), '0') AS oh
+                           ISNULL(fo.n, 0) AS o, ISNULL(CONVERT(varchar(40), fo.s), '0') AS oh,
+                           -- P4: знімок обчислених значень — результати (cr), прогони (sr), прив'язки (sb), маркер (sm).
+                           -- ⚠ Той самий прийом, що B87: еталон без цих полів (архів до P4) звіряється без них.
+                           ISNULL(cr.n, 0) AS cr, ISNULL(CONVERT(varchar(40), cr.s), '0') AS crh,
+                           ISNULL(sr.n, 0) AS sr, ISNULL(CONVERT(varchar(40), sr.s), '0') AS srh,
+                           ISNULL(sb.n, 0) AS sb, ISNULL(CONVERT(varchar(40), sb.s), '0') AS sbh,
+                           ISNULL(sm.n, 0) AS sm, ISNULL(CONVERT(varchar(40), sm.s), '0') AS smh
                       FROM k
                       LEFT JOIN agg AS c ON c.PeriodKey = k.p AND c.Kind = 1
                       LEFT JOIN agg AS r ON r.PeriodKey = k.p AND r.Kind = 2
@@ -766,6 +890,10 @@ BEGIN
                       LEFT JOIN agg AS pp ON pp.PeriodKey = k.p AND pp.Kind = 4
                       LEFT JOIN agg AS st ON st.PeriodKey = k.p AND st.Kind = 5
                       LEFT JOIN agg AS fo ON fo.PeriodKey = k.p AND fo.Kind = 6
+                      LEFT JOIN agg AS cr ON cr.PeriodKey = k.p AND cr.Kind = 7
+                      LEFT JOIN agg AS sr ON sr.PeriodKey = k.p AND sr.Kind = 8
+                      LEFT JOIN agg AS sb ON sb.PeriodKey = k.p AND sb.Kind = 9
+                      LEFT JOIN agg AS sm ON sm.PeriodKey = k.p AND sm.Kind = 10
                      ORDER BY k.p
                      FOR JSON PATH) AS periods
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -1148,6 +1276,14 @@ BEGIN
         DELETE FROM arc.CellPermitPart WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.CellStyle      WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.CellFormulaOverride WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
+
+        -- P4 (project-window §10.4, рішення П1): знімок обчислених значень діапазону — лише ПІСЛЯ збігу всіх сум і в тій
+        -- самій транзакції, що прибирання `arc.CellValue`: дані в гарячій схемі читають живі `calc.*`/`cfg.*`, а повторна
+        -- архівація зніме знімок заново. Збій вище відкочує й це — знімок і маркер лишаються з архівом.
+        DELETE FROM arc.CalcSnapshotPeriod  WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
+        DELETE FROM arc.CalculationResult   WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
+        DELETE FROM arc.CalcSnapshotRun     WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
+        DELETE FROM arc.CalcSnapshotBinding WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
 
     COMMIT;
 
