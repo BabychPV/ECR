@@ -114,7 +114,10 @@ describe('коміт комірки: стеля 4 запити для будь-�
       // Сервер читає свіже ПІСЛЯ кінця задачі, коли вона щось записала чи це невідомо (`WrittenCount` ≠ 0) — і лише попросене.
       const fresh = () => ({
         slices: query.getAll('tables').map((id) => ({ slice: { tableInstanceId: Number(id), periodKey, rows: [] }, cellColumns: [], rows: [] })),
-        calculationIssues: query.get('issues') === 'true' ? { items: [], formulaErrors: [] } : null,
+        calculationIssues:
+          query.get('issues') === 'true'
+            ? { items: [{ monthNumber: periodKey % 100, rowKey: 'a' }, { monthNumber: 9, rowKey: 'b' }], formulaErrors: [] }
+            : null,
         tableStatus: query.get('tableStatus') === 'true' ? [] : null,
       });
       if (path.includes(`/jobs/${editJob}/settle`)) {
@@ -142,11 +145,14 @@ describe('коміт комірки: стеля 4 запити для будь-�
     const total = sent.length + FixedRequests;
     process.stdout.write(`[замір] ${scenario.name}: ${String(total)} запитів (PATCH + revalidate + ${sent.join(', ')})` + String.fromCharCode(10));
     expect(total, `запити коміту:\n${['PATCH cells', 'POST revalidate', ...sent].join('\n')}`).toBeLessThanOrEqual(Budget);
-    // Переліки, яких `settle` не віддав (місячний ключ дерева таблиць документа «рік»), перечитуються ОДИН раз після паузи в правках.
+    // Місячний перелік дерева таблиць документа «рік» = річний, відфільтрований за місяцем якоря, — з тієї ж відповіді `settle`: без запиту й
+    // без старого числа (бейдж дерева збігається з Issues одразу).
     if (scenario.yearKeys) {
       sent.length = 0;
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(sent.filter((line) => line === 'calculation-issues calculation-issues'), 'місячний перелік після паузи').toHaveLength(1);
+      expect(sent.filter((line) => line.startsWith('calculation-issues')), 'перечитування переліків після паузи').toEqual([]);
+      const month = client.getQueryData<{ items: { rowKey: string }[] }>(calculationIssuesKey(DocumentId, periodKey, null));
+      expect(month?.items.map((item) => item.rowKey)).toEqual(['a']);
     }
     stops.forEach((stop) => stop());
   }));

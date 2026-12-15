@@ -92,10 +92,26 @@ export function refreshCalcIssues(queryClient: QueryClient, documentId: number, 
   if (issues === null) {
     void queryClient.invalidateQueries({ predicate: others });
   } else {
-    // ✎ ux-b48-commit-requests: `settle` віддає ОДИН перелік; інші активні (документ «рік»: місячний ключ дерева таблиць поруч із річним
-    // Issues) стають застарілими без запиту й перечитуються ОДИН раз після паузи в правках — на коміт це 0 запитів, а не 1-2.
-    void queryClient.invalidateQueries({ predicate: others, refetchType: 'none' });
-    scheduleSecondaryIssuesRefetch(queryClient, documentId, others);
+    // ✎ ux-b48-commit-requests: `settle` віддає ОДИН перелік. Документ «рік» тримає поруч річний ключ (Issues) і місячний ключ ТОГО Ж
+    // періоду й копії (дерево таблиць): місячний = річний, відфільтрований за місяцем якоря, — його кладемо в кеш з тієї ж відповіді
+    // (жодного старого числа й жодного запиту). Решта активних переліків (інша копія тощо) стає застарілою й перечитується раз після
+    // паузи в правках.
+    const fromYear = issues[3] === 'calculation-issues-year' ? issues : null;
+    const derived = (key: QueryKey): boolean => fromYear !== null && key[3] === 'calculation-issues' && key[2] === fromYear[2] && key[4] === fromYear[4];
+    if (fromYear !== null) {
+      const data = queryClient.getQueryData<CalculationIssues>(fromYear);
+      const month = Number(fromYear[2]) % 100;
+      const ofMonth = (row: { readonly monthNumber?: number | null }): boolean => row.monthNumber == null || row.monthNumber === month;
+      for (const query of queryClient.getQueryCache().findAll({ predicate: (candidate) => isCalcIssuesKey(candidate.queryKey, documentId) && derived(candidate.queryKey) })) {
+        if (data === undefined) continue;
+        queryClient.setQueryData<CalculationIssues>(query.queryKey, (old) =>
+          old === undefined ? old : { ...old, items: data.items.filter(ofMonth), formulaErrors: data.formulaErrors?.filter(ofMonth) ?? null },
+        );
+      }
+    }
+    const rest = (query: { queryKey: QueryKey }): boolean => others(query) && !derived(query.queryKey);
+    void queryClient.invalidateQueries({ predicate: rest, refetchType: 'none' });
+    scheduleSecondaryIssuesRefetch(queryClient, documentId, rest);
   }
   const status = fresh.tableStatus != null ? tableStatusKey(documentId, fresh.tableStatus.periodKey) : null;
   if (status === null || fresh.tableStatus == null || !putFresh(queryClient, status, fresh.tableStatus.data)) {
