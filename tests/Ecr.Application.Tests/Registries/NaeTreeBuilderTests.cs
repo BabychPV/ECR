@@ -53,7 +53,7 @@ public sealed class NaeTreeBuilderTests
         => new($@"{Root}\{relative}", relative.Split('\\')[^1], en, ru, null, region, area);
 
     private static NaeTreePlan Build(params NaeAfElement[] elements)
-        => NaeAfTreeBuilder.Build(new NaeAfSnapshot(elements, true), Root);
+        => NaeAfTreeBuilder.Build(new NaeAfSnapshot(elements, true), Root, AirTestSettings.NaePath);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -161,7 +161,7 @@ public sealed class NaeTreeBuilderTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public void Build__truncated_listing_is_reported()
     {
-        var plan = NaeAfTreeBuilder.Build(new NaeAfSnapshot([E(@"Atyrau_Air\Onshore\S1\1085", "Atyrau", "Onshore")], false), Root);
+        var plan = NaeAfTreeBuilder.Build(new NaeAfSnapshot([E(@"Atyrau_Air\Onshore\S1\1085", "Atyrau", "Onshore")], false), Root, AirTestSettings.NaePath);
         Assert.Contains(plan.Issues, i => i.Code == "sourceIncomplete");
     }
 

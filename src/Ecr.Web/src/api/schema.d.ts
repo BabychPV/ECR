@@ -24076,6 +24076,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/archive-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Готовність року: що заважає кнопці «Archive» і автоматичній позначці, не подані й подані-непогоджені аркуші,
+         *     знятих з очікування, діючі зняття.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchiveReadinessView"];
+                        "text/json": components["schemas"]["ArchiveReadinessView"];
+                        "text/plain": components["schemas"]["ArchiveReadinessView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/document-reopens": {
         parameters: {
             query?: never;
@@ -24125,6 +24191,175 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sheet-waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * «Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.
+         * @description `409 ECR-PRD-0409`: `waiverSubmittedOrApproved` (серед охоплених є поданий чи погоджений),
+         *     `waiverExists`, `projectArchivedWaiver`; `422`: причина порожня чи задовга, період не з проєкту,
+         *     нічого знімати; `404` — документа (рядка складу) немає в проєкті або він невидимий.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CreateSheetWaiverRequest"];
+                    "application/json": components["schemas"]["CreateSheetWaiverRequest"];
+                    "text/json": components["schemas"]["CreateSheetWaiverRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SheetPeriodWaiverView"];
+                        "text/json": components["schemas"]["SheetPeriodWaiverView"];
+                        "text/plain": components["schemas"]["SheetPeriodWaiverView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sheet-waivers/{waiverId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Скасовує зняття з очікування: аркуш знову очікується (уже скасоване — `204` без змін). */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                    /** @description Зняття. */
+                    waiverId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -38971,6 +39206,101 @@ export interface components {
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
         };
+        /** @description Аркуш×період у переліку готовності. */
+        ArchivePendingSheet: {
+            /**
+             * Format: int16
+             * @description Номер копії; 1 — оригінал.
+             */
+            copyOrdinal: number;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Номер документа. */
+            documentName: string;
+            /**
+             * Format: int64
+             * @description Рядок складу (копія — свій).
+             */
+            documentSheetId: number;
+            /**
+             * Format: int32
+             * @description Період.
+             */
+            periodKey: number;
+            /** @description Код аркуша. */
+            sheetCode: string;
+            /** @description Назва аркуша мовами каталогу. */
+            sheetName: {
+                [key: string]: string;
+            };
+            /** @description `NotSubmitted`, `Rejected` або `Submitted`. */
+            status: string;
+        };
+        /** @description Готовність року проєкту до архіву (§10.1) і зняття аркушів з очікування (§10.2). */
+        ArchiveReadinessView: {
+            /** @description Автоматичну позначку ввімкнено (`Projects.Archive.AutoMark`). */
+            autoMarkEnabled: boolean;
+            /** @description Що заважає автоматичній позначці. */
+            blockers: string[];
+            /** @description Поточний користувач може знімати й повертати (проєкт не архівований). */
+            canWaive: boolean;
+            /** @description Місяці діючих винятків документів. */
+            documentReopenPeriodKeys: number[];
+            /** @description Що заважає кнопці «Archive» (порожньо — нічого з перевірок готовності). */
+            manualBlockers: string[];
+            /** @description Перші з них (не більше int ArchiveReadinessHandlers.MaxListed). */
+            notSubmitted: components["schemas"]["ArchivePendingSheet"][];
+            /**
+             * Format: int32
+             * @description Не поданих очікуваних аркушів×періодів усього.
+             */
+            notSubmittedTotal: number;
+            /** @description Незакриті періоди. */
+            openPeriodKeys: number[];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /** @description Стан проєкту. */
+            projectStatus: string;
+            /** @description Рік готовий до автоматичної позначки. */
+            ready: boolean;
+            /**
+             * Format: int32
+             * @description Перерахунків у черзі чи в роботі.
+             */
+            recalculationsActive: number;
+            /**
+             * Format: int32
+             * @description Синхронізацій потоків у черзі чи в роботі.
+             */
+            streamSyncsActive: number;
+            /** @description Перші з них. */
+            submittedNotApproved: components["schemas"]["ArchivePendingSheet"][];
+            /**
+             * Format: int32
+             * @description Поданих, але не погоджених усього.
+             */
+            submittedNotApprovedTotal: number;
+            /**
+             * Format: int32
+             * @description Знято з очікування аркушів×періодів.
+             */
+            waivedSheets: number;
+            /** @description Діючі зняття з очікування. */
+            waivers: components["schemas"]["SheetPeriodWaiverView"][];
+            /** @description Вікно закрите. */
+            windowClosed: boolean;
+            /**
+             * Format: date-time
+             * @description Кінець вікна проєкту.
+             */
+            windowEndsAtUtc: string;
+        };
         /** @description Запит архівації набору. */
         ArchiveReportDatasetRequest: {
             /** @description Причина — потрапляє в журнал публікацій. */
@@ -40236,6 +40566,11 @@ export interface components {
              * @description Усі аркуші подано або затверджено, і хоч один ще не затверджено.
              */
             submitted: null | number;
+            /**
+             * Format: int32
+             * @description Аркушів, знятих з очікування (§10.2); `null` — як у SheetsTotal.
+             */
+            waivedSheets?: null | number;
         };
         /** @description Огляд кампанії звітності за один період (`BE-22`). */
         CampaignSummaryResponse: {
@@ -40325,6 +40660,12 @@ export interface components {
              * @description Сума `Submitted`.
              */
             submitted: null | number;
+            /**
+             * Format: int32
+             * @description ✎ project-window (етап 7, §10.2): аркушів, знятих з очікування («не подається»): не входять у
+             *     NotSubmittedSheets і не роблять проєкт простроченим; `null` — як у SheetsTotal.
+             */
+            waivedSheets?: null | number;
         };
         /** @description ✎ C-1 (D-475): стан помилки формули комірки зрізу. */
         CellCalcErrorDto: {
@@ -42104,6 +42445,26 @@ export interface components {
              * @description Одиниця колонки-цілі.
              */
             targetUnitId: number;
+        };
+        /** @description Запит «не подається». */
+        CreateSheetWaiverRequest: {
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /**
+             * Format: int64
+             * @description Рядок складу; `null` — увесь документ.
+             */
+            documentSheetId: null | number;
+            /**
+             * Format: int32
+             * @description Період; `null` — усі періоди проєкту (весь рік).
+             */
+            periodKey: null | number;
+            /** @description Причина; обов'язкова, до 400 символів. */
+            reason: string;
         };
         /** @description Нова сутність збору — позиція каталогу джерела. */
         CreateSourceEntityRequest: {
@@ -45594,7 +45955,7 @@ export interface components {
             dryRun: boolean;
             /** @description Target registry; `null` — string NaeTreeSchema.RegistryCode (`NAE_TREE`). */
             registryCode: null | string;
-            /** @description AF element that holds the equipment tree; `null` — string NaeTreeSchema.DefaultAfRoot (`ECR_01_Air Equipment`). */
+            /** @description AF element that holds the equipment tree; `null` — the configured `Nae:AfTree:DefaultRoot` (none — nothing is read). */
             rootPath: null | string;
         };
         /**
@@ -55454,6 +55815,42 @@ export interface components {
             sheetGroup: string;
             /** @description Група-ціль; заповнена лише для `Excludes`. */
             targetGroup: null | string;
+        };
+        /** @description Діюче зняття з очікування — рядок переліку. */
+        SheetPeriodWaiverView: {
+            /**
+             * Format: date-time
+             * @description Коли (UTC).
+             */
+            createdAt: string;
+            /** @description Хто зняв; `null` — невідомо. */
+            createdByName: null | string;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Номер документа. */
+            documentName: string;
+            /**
+             * Format: int64
+             * @description Рядок складу; `null` — увесь документ.
+             */
+            documentSheetId: null | number;
+            /**
+             * Format: int32
+             * @description Ідентифікатор.
+             */
+            id: number;
+            /**
+             * Format: int32
+             * @description Період; `null` — увесь рік.
+             */
+            periodKey: null | number;
+            /** @description Причина. */
+            reason: string;
+            /** @description Код аркуша; `null` — увесь документ. */
+            sheetCode: null | string;
         };
         /** @description Аркуш × період — адреса операції робочого процесу. */
         SheetWorkflowRequest: {

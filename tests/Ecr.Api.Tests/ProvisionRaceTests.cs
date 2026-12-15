@@ -75,7 +75,7 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
             {
                 Assert.False(await db.PermitTypeDefs.AnyAsync(t => t.Code == AirLimitsSchema.TypeCode));
                 db.RegistryDefs.Add(new RegistryDef(
-                    EcrCode.Create(AirLimitsSchema.DefaultSubstanceRegistry), Text(AirLimitsSchema.DefaultSubstanceRegistry), isTemporal: false));
+                    EcrCode.Create(AirTestSettings.SubstanceRegistry), Text(AirTestSettings.SubstanceRegistry), isTemporal: false));
                 await db.SaveChangesAsync();
             }
 

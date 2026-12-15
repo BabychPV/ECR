@@ -148,6 +148,45 @@ BEGIN
     END;
 
     ------------------------------------------------------------------------
+    -- ЗАПОБІЖНИК 2а (✎ project-window, етап 7, §10.6 п. 2). Діапазон мусить
+    -- ТОЧНО збігатися з межами партицій: перша партиція починається рівно з
+    -- @FromPeriodKey, а за @ToPeriodKey є межа не пізніше наступного місяця.
+    --
+    -- ⛔ ЗАПОБІЖНИК 2 рахує лише КІЛЬКІСТЬ партицій. Одноперіодний діапазон
+    --    понад останню межу (чи з ключем, якого серед меж немає, як 202613)
+    --    дає @p12 - @p1 = 0 = @periods - 1 і проходить, а `TRUNCATE` тоді
+    --    звільнив би останню (сусідню) партицію разом із чужими періодами.
+    --    Перевірка — до журналу й до будь-якого запису: відмова нічого не
+    --    змінює.
+    ------------------------------------------------------------------------
+    DECLARE @nextAfterTo int =
+        CASE WHEN @ToPeriodKey % 100 >= 12 THEN (@ToPeriodKey / 100 + 1) * 100 + 1 ELSE @ToPeriodKey + 1 END;
+    DECLARE @upperBound int = (
+        SELECT MIN(CAST(rv.value AS int))
+        FROM sys.partition_range_values rv
+        JOIN sys.partition_functions pf ON pf.function_id = rv.function_id
+        WHERE pf.name = N'pf_ByPeriodKey' AND CAST(rv.value AS int) > @ToPeriodKey);
+
+    IF @FromPeriodKey % 100 NOT BETWEEN 1 AND 12
+       OR @ToPeriodKey % 100 NOT BETWEEN 1 AND 12
+       OR NOT EXISTS (
+           SELECT 1
+           FROM sys.partition_range_values rv
+           JOIN sys.partition_functions pf ON pf.function_id = rv.function_id
+           WHERE pf.name = N'pf_ByPeriodKey' AND CAST(rv.value AS int) = @FromPeriodKey)
+       OR @upperBound IS NULL
+       OR @upperBound > @nextAfterTo
+    BEGIN
+        DECLARE @exact nvarchar(400) =
+            N'Діапазон ' + CAST(@FromPeriodKey AS nvarchar(10)) + N'..' +
+            CAST(@ToPeriodKey AS nvarchar(10)) +
+            N' не збігається з межами партицій pf_ByPeriodKey (немає межі на початку або після кінця): ' +
+            N'TRUNCATE зачепив би сусідні періоди.';
+
+        THROW 50017, @exact, 1;
+    END;
+
+    ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН зачеплений проєкт, а не лише на @ProjectId.
     --
     -- ⛔ Попередня версія записувала один рядок `itg.ArchiveRun` — на

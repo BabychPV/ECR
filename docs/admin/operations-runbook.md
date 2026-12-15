@@ -467,6 +467,8 @@ IF @@ROWCOUNT = 0
 | `Logging:LogLevel:Default` | ні | `Information` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.AspNetCore` | ні | `Warning` | Значення на старті не перевіряється. |
 | `Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command` | ні | `Warning` | Значення на старті не перевіряється. |
+| `Nae:AfTree:DefaultRoot` | ні | *порожньо* | Значення на старті не перевіряється. |
+| `Nae:AfTree:SkipSegments` | ні | `AIR,{region},{region}_AIR,ONSHORE,OFFSHORE,ON,OFF,{area}` | Значення на старті не перевіряється. |
 | `Notifications:PublicBaseUrl` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Notifications:WebhookAllowedHostSuffixes` | ні | `.webhook.office.com;.logic.azure.com;.powerplatform.com` | Значення на старті не перевіряється. |
 | `PiSqlClient:CommandTimeoutSeconds` | ні | — | Ціле число, не менше 1. |
@@ -1353,6 +1355,12 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 передає 500 000 на Standard і 2 000 000 на Enterprise — `ArchiveBatchSize` на
 `/health/db`); звірка сум — по всьому періоду після копії.
 
+> ⚠ **Спершу межі партицій (✎ 2026-12-15, project-window етап 7, §10.6-2).** `usp_ArchiveYear` відмовляє
+> `THROW 50017` — без журналу й без змін, — якщо початок діапазону не є межею `pf_ByPeriodKey` або після кінця
+> немає межі не далі наступного місяця. Раніше в такому разі процедура могла спорожнити останню партицію. Перед
+> архівацією року переконайтесь, що прогін `EnsurePartitions` зелений, або виконайте
+> `EXEC arc.usp_EnsurePartitions @MonthsAhead = 6;` (п. 5, рядок «менше 2 партицій попереду»; межі з `refused` — п. 7.5).
+
 **Права.** `usp_ArchiveYear`, `usp_RestoreYear` і `usp_RestoreArchiveConstraints` —
 `WITH EXECUTE AS OWNER` (аудит L10-08): зняття й повернення ключів і
 `TRUNCATE … WITH (PARTITIONS)` ідуть від імені власника, викликачу потрібне лише
@@ -1363,6 +1371,7 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 |---|---|
 | 50012 | у діапазоні є періоди проєктів, які ще не архівовано (`Status <> 4`) |
 | 50013 | немає меж партицій для діапазону |
+| 50017 | діапазон не збігається з межами партицій `pf_ByPeriodKey` (немає межі рівно на початку або межі після кінця не пізніше наступного місяця; нічого не змінено). Додайте межі (`PartitionCheckJob`, розділ 7.5) і повторіть |
 | 50010 | не збіглася контрольна сума, перенесення скасовано |
 | 50014 | прогалина або зміна вмісту (контрольна сума) в діапазоні |
 | 50015 | `@BatchSize` не додатний (нічого не змінено) |

@@ -153,6 +153,13 @@ public sealed class ProjectRolloverRunner(
                         }
 
                         break;
+                    case ProjectSuccessorOutcome.YearArchived:
+                        if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, $"Year {targetYear} is already moved to the archive", ct).ConfigureAwait(false))
+                        {
+                            refused.Add(item);
+                        }
+
+                        break;
                     case ProjectSuccessorOutcome.CodeInvalid:
                         if (await RecordAsync(candidate.Id, targetYear, ProjectRolloverStatus.Failed, $"Code {result.Code} does not follow the project code rule", ct).ConfigureAwait(false))
                         {

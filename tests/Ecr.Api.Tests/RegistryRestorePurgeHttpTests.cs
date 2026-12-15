@@ -666,7 +666,7 @@ public sealed class RegistryRestorePurgeHttpTests(SqlServerFixture sql)
             ExtraServices = s =>
             {
                 s.AddSingleton<INaeAfReader>(new FakeAf(elements));
-                s.AddSingleton(AirLimitsSettings.Default with { AreaRegistryCode = "NOAREAS_" + code });
+                s.AddSingleton(AirTestSettings.Air with { AreaRegistryCode = "NOAREAS_" + code });
             },
         };
         serverErrors = () => app.ErrorsText;

@@ -54,6 +54,10 @@ public sealed record CampaignSummaryResponse(
 /// З них — ще не подано (чернетка, без стану чи відхилено); <c>null</c> за тих самих умов, що й
 /// <paramref name="SheetsTotal"/>.
 /// </param>
+/// <param name="WaivedSheets">
+/// ✎ project-window (етап 7, §10.2): аркушів, знятих з очікування («не подається»): не входять у
+/// <paramref name="NotSubmittedSheets"/> і не роблять проєкт простроченим; <c>null</c> — як у <paramref name="SheetsTotal"/>.
+/// </param>
 public sealed record CampaignTotals(
     int Projects,
     int Documents,
@@ -66,7 +70,8 @@ public sealed record CampaignTotals(
     int? AtRisk,
     int? InProgress,
     int? SheetsTotal = null,
-    int? NotSubmittedSheets = null);
+    int? NotSubmittedSheets = null,
+    int? WaivedSheets = null);
 
 /// <summary>
 /// Де проєкт у кампанії відносно строку подання — відповідь на «хто затримує».
@@ -115,6 +120,7 @@ public enum CampaignProgress
 /// пізніми (<c>D-70</c>). Останній день подання — доба ПЕРЕД цим моментом.
 /// <c>null</c> — межі періоду ще не пораховано.
 /// </param>
+/// <param name="WaivedSheets">Аркушів, знятих з очікування (§10.2); <c>null</c> — як у <paramref name="SheetsTotal"/>.</param>
 public sealed record CampaignProjectSummary(
     int ProjectId,
     string ProjectCode,
@@ -127,4 +133,5 @@ public sealed record CampaignProjectSummary(
     CampaignProgress? Progress,
     DateTimeOffset? SubmissionDeadline,
     int? SheetsTotal = null,
-    int? NotSubmittedSheets = null);
+    int? NotSubmittedSheets = null,
+    int? WaivedSheets = null);

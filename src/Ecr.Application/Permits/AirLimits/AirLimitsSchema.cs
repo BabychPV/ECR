@@ -4,20 +4,17 @@ using Ecr.Application.Registries.Nae;
 
 namespace Ecr.Application.Permits.AirLimits;
 
-/// <summary>Registry codes the air-limits permit points at (configurable; tests use their own).</summary>
+/// <summary>Registry codes the air-limits permit points at (found by system role, creation codes in configuration section
+/// <c>SystemRegistries</c>; ✎ no-hardcode-sources AC-5 — no customer registry code in code, tests use their own).</summary>
 /// <param name="NaeRegistryCode">NAE tree registry.</param>
 /// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with field <c>SUBSTANCE_CODE</c>).</param>
-/// <param name="RegionRegistryCode">✎ AIR-ON-AIR: default registry of the REGION scope column (Land bootstrap: <c>LAND_REGION</c>).</param>
+/// <param name="RegionRegistryCode">✎ AIR-ON-AIR: default registry of the REGION scope column (role <c>air.region</c>).</param>
 /// <param name="AreaRegistryCode">Default registry of the AREA scope column (created by provisioning: <c>AIR_AREA</c>).</param>
 public sealed record AirLimitsSettings(
     string NaeRegistryCode,
     string SubstanceRegistryCode,
-    string RegionRegistryCode = AirLimitsSchema.DefaultRegionRegistry,
-    string AreaRegistryCode = AirLimitsSchema.DefaultAreaRegistry)
-{
-    /// <summary>Production defaults.</summary>
-    public static AirLimitsSettings Default { get; } = new(NaeTreeSchema.RegistryCode, AirLimitsSchema.DefaultSubstanceRegistry);
-}
+    string RegionRegistryCode,
+    string AreaRegistryCode = AirLimitsSchema.DefaultAreaRegistry);
 
 /// <summary>How a specification is bound to the permit tables (<see cref="AirLimitsSchema.Bind"/>).</summary>
 /// <param name="Spec">Fields renamed to the column codes: what preview and apply read and store.</param>
@@ -48,9 +45,6 @@ public static class AirLimitsSchema
     /// <summary>✎ no-hardcode-templates PR8: system role of the substance registry.</summary>
     public const string SubstanceRole = "air.substance";
 
-    /// <summary>✎ AIR-ON-AIR: default Region registry (Land bootstrap; not created by us).</summary>
-    public const string DefaultRegionRegistry = "LAND_REGION";
-
     /// <summary>✎ AIR-ON-AIR: default Area registry (OFFSHORE / ONSHORE), created by provisioning when absent.</summary>
     public const string DefaultAreaRegistry = "AIR_AREA";
 
@@ -68,9 +62,6 @@ public static class AirLimitsSchema
 
     /// <summary>Table of substances (one row per NAE and substance).</summary>
     public const string SubstancesTable = "AIR_SOURCE_SUBSTANCES";
-
-    /// <summary>Default substance registry of the customer (Land air substances).</summary>
-    public const string DefaultSubstanceRegistry = "LAND_AIR_SUBSTANCE";
 
     /// <summary>Field of the substance registry that holds the numeric substance code.</summary>
     public const string SubstanceCodeField = "SUBSTANCE_CODE";
