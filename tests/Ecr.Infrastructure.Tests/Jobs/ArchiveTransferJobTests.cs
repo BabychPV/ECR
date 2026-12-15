@@ -74,6 +74,8 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
             Assert.Equal((MaintenanceWindowState.Paused, TargetYear), Assert.Single(run.Executor.SeenStates));
             Assert.Null(await StateAsync());
             run.Window.Received().Invalidate();
+            // Кеш маркерів знімка (P6) скинуто після перенесення року — зріз API одразу бачить рік архівним.
+            run.Snapshots.Received().InvalidatePeriodMarkers();
 
             Assert.Equal(
                 [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded")],
@@ -245,8 +247,9 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
                         $"UPDATE itg.JobProgress SET HeartbeatAt = '{clock.UtcNow:yyyy-MM-ddTHH:mm:ss}' WHERE JobId = N'{heartbeatJobId}';"));
                 }
             });
-        var job = new ArchiveTransferJob(db, capabilities, planning, window, notifier, clock, timing: timing, executor: executor);
-        return new Arranged(job, executor, window, mails, clock);
+        var snapshots = Substitute.For<IArchivedCalculationSnapshot>();
+        var job = new ArchiveTransferJob(db, capabilities, planning, window, notifier, clock, timing: timing, executor: executor, snapshots: snapshots);
+        return new Arranged(job, executor, window, mails, clock, snapshots);
     }
 
     /// <summary>Заархівований річний проєкт з однією клітинкою, закриті періоди.</summary>
@@ -319,7 +322,8 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
     private sealed record Mail(ArchiveTransferMail Kind, IReadOnlyList<int> Projects, IReadOnlyDictionary<string, string> Args);
 
     private sealed record Arranged(
-        ArchiveTransferJob Job, ProbeExecutor Executor, IMaintenanceWindow Window, List<Mail> Mails, TestClock Clock);
+        ArchiveTransferJob Job, ProbeExecutor Executor, IMaintenanceWindow Window, List<Mail> Mails, TestClock Clock,
+        IArchivedCalculationSnapshot Snapshots);
 
     /// <summary>Справжнє сховище, але бачить лише проєкти свого року.</summary>
     private sealed class OnlyYears(IArchiveTransferStore inner, int year) : IArchiveTransferStore
