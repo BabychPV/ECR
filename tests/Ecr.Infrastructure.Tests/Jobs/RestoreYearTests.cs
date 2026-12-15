@@ -463,6 +463,76 @@ public sealed class RestoreYearTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// P4 (project-window §10.4, рішення П1): знімок обчислених значень року видаляє лише УСПІШНЕ повернення — у тій самій
+    /// транзакції, що прибирання <c>arc.CellValue</c>, після звірки. Розбіжність звірки (50011) лишає знімок і маркер
+    /// побайтно тими самими; повтор після усунення причини прибирає знімок разом із даними.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: перенести видалення знімка в <c>usp_RestoreYear</c> перед звірку КРОКУ 2 (поза її транзакцію) — після
+    /// 50011 знімка немає, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window П1 (P4)")]
+    public async Task Розбіжність_звірки_розархівації_зберігає_знімок_обчислених_значень()
+    {
+        const int period = 203806;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
+        var doc = await DocumentAsync(period);
+        await CellAsync(doc, 0, 1, 12m);
+        await CalcSnapshotSeed.CreateAsync(sql, doc);
+        var entryId = await PermitEntryAsync();
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellPermitPart
+                (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            VALUES ({period}, {doc.DocumentId}, {doc.TableDefId}, NULL, N'R1', {doc.ColumnDefIds[1]}, 1, {entryId}, '2038-06-01', '2038-06-14', 5.5);
+            """);
+
+        await ArchiveAsync(doc.ProjectId, period, period);
+        var restored = false;
+        try
+        {
+            Assert.Equal(1, await CountAsync("arc.CalcSnapshotPeriod", period));
+            Assert.Equal(2, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM arc.CalculationResult WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}"));
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+
+            // Гарячий рядок із тим самим логічним ключем частини, але іншим значенням → 50011 у звірці КРОКУ 2.
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellPermitPart
+                    (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                VALUES ({period}, {doc.DocumentId}, {doc.TableDefId}, NULL, N'R1', {doc.ColumnDefIds[1]}, 1, {entryId}, '2038-06-01', '2038-06-14', 9.9);
+                """);
+            var error = await Assert.ThrowsAsync<SqlException>(() => RestoreAsync(doc.ProjectId, period, period));
+            Assert.Equal(50011, error.Number);
+
+            // ⛔ Архів року, разом зі знімком і маркером, — той самий (змінився лише журнал прогонів).
+            var after = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            Assert.DoesNotContain(ArchiveFingerprint.Diff(before, after), d => d.Table != ArchiveFingerprint.ArchiveRunTable);
+
+            await ExecuteAsync($"DELETE FROM doc.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}");
+            await RestoreAsync(doc.ProjectId, period, period);
+            restored = true;
+
+            foreach (var table in new[] { "arc.CalcSnapshotPeriod", "arc.CalculationResult", "arc.CalcSnapshotRun", "arc.CalcSnapshotBinding" })
+            {
+                Assert.Equal(0, await CountAsync(table, period));
+            }
+        }
+        finally
+        {
+            if (!restored)
+            {
+                await ExecuteAsync($"DELETE FROM doc.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}");
+                await RestoreAsync(doc.ProjectId, period, period);
+            }
+
+            await ExecuteAsync($"DELETE FROM doc.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}");
+        }
+    }
+
+    /// <summary>
     /// Прибирає частини цього документа з гарячої схеми: тест «Архівація_і_розархівація_переносять_частини…» у тому
     /// самому періоді рахує частини періоду ЦІЛКОМ, а процедури переносять партицію разом із чужими документами.
     /// </summary>
