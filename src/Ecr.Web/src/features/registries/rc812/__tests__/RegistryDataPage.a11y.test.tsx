@@ -16,6 +16,18 @@ import { mockServer } from './fixtures';
  *
  * ⚠ Мутаційний доказ (2026-09-30): `role="gridcel"` на комірках → `aria-roles` critical, обидві теми червоні.
  */
+// ✎ #1247: опис довідника питається лише з відомими кодами системних довідників — тут вони відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({
+    data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+    isSuccess: true,
+    isPending: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+}));
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

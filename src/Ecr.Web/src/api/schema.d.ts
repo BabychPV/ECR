@@ -309,6 +309,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/air-limits/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
+         *     reveal no permit data.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AirLimitsSchemaDto"];
+                        "text/json": components["schemas"]["AirLimitsSchemaDto"];
+                        "text/plain": components["schemas"]["AirLimitsSchemaDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/air-limits/scope-codes": {
         parameters: {
             query?: never;
@@ -38748,6 +38789,18 @@ export interface components {
              * @description Published version of the type.
              */
             version: number;
+        };
+        /**
+         * @description ✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them
+         *     («Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).
+         */
+        AirLimitsSchemaDto: {
+            /** @description Table of sources (one row per NAE in the permit). */
+            sourcesTable: string;
+            /** @description Table of substances (one row per NAE and substance). */
+            substancesTable: string;
+            /** @description Permit type code. */
+            typeCode: string;
         };
         /** @description One region. */
         AirRegionCodeDto: {

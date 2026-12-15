@@ -5830,6 +5830,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/preview` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/apply` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `GET` | `/api/v1/permits/{permitId}/air-limits` | `Registry.View` або грант `Read` на реєстр шапки | 8 |
+| `GET` | `/api/v1/air-limits/schema` | — (будь-який автентифікований; ✎ no-hardcode PR9c: коди типу AIR і двох його таблиць) | 8 |
 | `GET` | `/api/v1/air-limits/scope-codes` | `Registry.View` | 8 |
 | `GET` | `/api/v1/air-limits/scope-fields` | `Registry.View` | 8 |
 | `GET` | `/api/v1/permit-tables/{code}/import-mapping` | `Registry.View` або грант `Read` на таблицю | 8 |

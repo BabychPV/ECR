@@ -8,6 +8,18 @@ import { RegistryEntryEditor, isEntryNameRequired } from '@/features/registries/
 import { showApiError } from '@/shared/ui/notify';
 import { testTheme } from '@/test/render';
 
+// ✎ #1242 огляд: без кодів системних довідників редактор лише читає, а опис не питається — тут коди відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({
+    data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+    isSuccess: true,
+    isPending: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+}));
+
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showApiError: vi.fn(),
