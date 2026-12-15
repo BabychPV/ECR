@@ -15,6 +15,10 @@ test.describe.configure({ timeout: 300_000 });
 const cellAt = (page: Page, col: number, row: number) =>
   page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
 
+/** Англійська назва місяця ключа періоду `yyyymm` (UI стенда — en). */
+const monthName = (periodKey: number): string =>
+  new Date(Date.UTC(Math.trunc(periodKey / 100), (periodKey % 100) - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['DOCWF_SHOTS'];
   if (dir === undefined || dir.length === 0) return;
@@ -195,14 +199,27 @@ test('doc-workflow-ux: the primary Submit follows the viewed month, the earlier 
     } finally {
       await editor.close();
     }
-    await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey + 1)}`);
+    // ✎ fx-e2e-main-regress-1215: місяці — з відповіді сервера, а не зашиті «December/October»: ті були правдою лише до
+    // 15.12.2026 (ECR-Standard: жовтень закривається через 45 днів після кінця місяця — e2e 49428312991 отримав «November»).
+    // Відкривається НАЙПІЗНІШИЙ неподаний період; раніший неподаний (ціль сервера, D-441) — найраніший.
+    const reply = await page.request.get(
+      `/api/v1/documents/${String(arranged.documentId)}/submission-target?sheetDefId=${String(arranged.sheetDefId)}&periodKey=${String(arranged.periodKey)}`,
+    );
+    expect(reply.status(), `submission-target: ${await reply.text()}`).toBe(200);
+    const target = (await reply.json()) as { periods: { periodKey: number; submittable: boolean }[] };
+    const submittable = target.periods.filter((item) => item.submittable).map((item) => item.periodKey).sort((a, b) => a - b);
+    expect(submittable.length, `A-04 потребує двох неподаних відкритих періодів: ${JSON.stringify(target.periods)}`).toBeGreaterThanOrEqual(2);
+    const earliest = submittable[0] ?? 0;
+    const viewed = submittable[submittable.length - 1] ?? 0;
+    await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(viewed)}`);
     const submit = page.getByTestId('document-submit');
     await expect(submit).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1_500);
     await shot(page, process.env['DOCWF_BEFORE'] === '1' ? 'ac0-before-submit-month' : 'ac0-after-submit-month');
     if (process.env['DOCWF_BEFORE'] === '1') return;
-    await expect(submit).toContainText(/December/);
-    await expect(page.getByTestId('submit-earlier-period')).toContainText(/October/);
+    await expect(submit).toHaveAttribute('data-period-key', String(viewed));
+    await expect(submit).toContainText(monthName(viewed));
+    await expect(page.getByTestId('submit-earlier-period')).toContainText(monthName(earliest));
   } finally {
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);

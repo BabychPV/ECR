@@ -70,6 +70,34 @@ async function createSource(page: Page): Promise<void> {
     }),
     'колонка',
   );
+  // ✎ fx-e2e-main-regress-1215 (#1233, no-hardcode PR4): шаблон-джерело DOCVALUE визначають МІСЯЧНІ колонки таблиці (дані
+  // шаблону, SourceLinks.ReadableTableIds), а не код `FG_Internal` зі списку потоків — без них сервер джерела не перелічує.
+  for (let month = 1; month <= 12; month += 1) {
+    const code = `M${String(month).padStart(2, '0')}`;
+    await ok(
+      await page.request.put(`${base}/tables/${String(table.id)}/columns/${code}`, {
+        data: {
+          headerL10n: { en: code },
+          ordinal: month,
+          dataType: 'Decimal',
+          isRequired: false,
+          isReadOnly: false,
+          isHidden: false,
+          precision: 18,
+          scale: 2,
+          defaultValue: null,
+          displayFormat: null,
+          lookupFilter: null,
+          lookupRegistryDefId: null,
+          styleId: null,
+          unitId: null,
+          isMonthColumn: true,
+          monthNumber: month,
+        },
+      }),
+      `місячна колонка ${code}`,
+    );
+  }
   for (const [ordinal, code] of [Row, 'Methane'].entries()) {
     await ok(
       await page.request.put(`${base}/tables/${String(table.id)}/rows/${code}`, {
