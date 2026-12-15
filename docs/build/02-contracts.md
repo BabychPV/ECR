@@ -3412,6 +3412,18 @@ public interface IRegistryHierarchyStore
 }
 ```
 
+#### `ISystemRegistryCodeReader`
+
+✎ no-hardcode-templates PR9a: коди системних довідників за роллю (`cfg.RegistryDef.SystemRole`; без довідника з роллю —
+код із налаштувань `SystemRegistries`, під яким його створить провізія). Споживач — `GET /api/v1/registries/system-codes`.
+
+```csharp
+public interface ISystemRegistryCodeReader
+{
+    public Task<IReadOnlyList<SystemRegistryCodeDto>> ListAsync(CancellationToken ct);
+}
+```
+
 #### `INaeAfReader`
 
 Читання дерева обладнання AF для разового завантаження дерева НАЕ (NAE plan N2). Лише читання (D-44);
@@ -5793,6 +5805,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/registries/{code}/hierarchy` | `Registry.View` або грант `Read` на довідник | 8 |
 | `PUT` | `/api/v1/registries/{code}/hierarchy` | `Registry.EditDefinition` або грант `Write` на довідник | 8 |
 | `GET` | `/api/v1/registries/{code}/tree?asOf=&includeRetired=&q=` | `Registry.View` або грант `Read` на довідник | 8 |
+| `GET` | `/api/v1/registries/system-codes` | — (будь-який автентифікований; ✎ no-hardcode PR9a: роль системного довідника → код) | 8 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/move` | `Registry.EditData` або грант `Write` на довідник | 8 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/retire` | `Registry.EditData` або грант `Write` на довідник | 8 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/unretire` | `Registry.EditData` або грант `Write` на довідник | 8 |
