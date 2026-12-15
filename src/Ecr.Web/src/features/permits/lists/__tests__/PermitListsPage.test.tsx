@@ -137,6 +137,8 @@ function stub(over: Partial<Backend> = {}): Calls {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      // ✎ PR9b: дерево НАЕ — за роллю `nae.tree`, код дає сервер.
+      if (url === '/api/v1/registries/system-codes') return json([{ role: 'nae.tree', code: 'NAE_TREE' }]);
       calls.requests.push(url);
       const key = keyOf(url);
       if (key === undefined) {

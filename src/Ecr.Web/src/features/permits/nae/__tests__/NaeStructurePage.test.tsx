@@ -87,6 +87,7 @@ beforeEach(() => {
   referencesError = null;
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
     if (path.endsWith('/definition')) return Promise.resolve(definition);
     if (path.endsWith('/hierarchy')) return Promise.resolve({ registryCode: 'NAE_TREE', isHierarchical: true, maxDepth: 6, levels });
     if (path.includes('/tree')) return Promise.resolve(tree);
@@ -374,6 +375,7 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
     const user = userEvent.setup();
     const { EcrApiError } = await import('@/api/client');
     vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
       if (path.endsWith('/languages')) return Promise.resolve([{ code: 'en', nameNative: 'English', isDefault: true }]);
       if (init?.method === 'POST') {
         return Promise.reject(
@@ -430,6 +432,7 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
       { id: 3, code: 'AreaCode', nameL10n: { values: { en: 'Area code' } }, dataType: 'String', isRequired: false, levelCode: null, isReadOnly: false },
     ];
     vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
       if (path.endsWith('/languages')) return Promise.resolve([{ code: 'en', nameNative: 'English', isDefault: true }]);
       if (init?.method === 'POST') {
         return Promise.reject(

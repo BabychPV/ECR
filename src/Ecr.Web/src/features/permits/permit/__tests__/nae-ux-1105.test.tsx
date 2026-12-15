@@ -6,7 +6,11 @@ import { apiFetch } from '@/api/client';
 import * as rowsApi from '@/features/registries/rows/api';
 import { TestProviders } from '@/test/render';
 import type { Permit } from '../../api/types';
-import { NaeRegistryCode, NaeSourceLevel } from '../../nae/nodeAttributes';
+import { NaeSourceLevel } from '../../nae/nodeAttributes';
+
+/** ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`; навмисно не «NAE_TREE». */
+const NaeRegistryCode = 'NAE_STRUCT_X';
+const systemCodes = [{ role: 'nae.tree', code: NaeRegistryCode }];
 import { fieldsOf, labelOfId, pickerOptions, type PermitField } from '../model';
 import { RowFields } from '../RowFields';
 import { usePickerData } from '../usePermitData';
@@ -54,6 +58,7 @@ beforeEach(() => {
   treeFails = false;
   getRows.mockImplementation((code) => Promise.resolve(rowsFor(code) as never));
   fetchApi.mockImplementation((path: string) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve(systemCodes) as never;
     if (path.includes('/entries?')) return Promise.resolve(entries) as never;
     if (path.endsWith('/tree')) return treeFails ? Promise.reject(new Error('tree down')) : (Promise.resolve({ nodes: treeNodes }) as never);
     return Promise.resolve([]) as never;
@@ -111,7 +116,9 @@ describe('пікер NAE: лише вузли джерела', () => {
 
   it('вузол іншого рівня, що прослизнув у відповідь, відсікається', async () => {
     fetchApi.mockImplementation((path: string) =>
-      path.includes('/entries?')
+      path === '/api/v1/registries/system-codes'
+        ? (Promise.resolve(systemCodes) as never)
+        : path.includes('/entries?')
         ? (Promise.resolve([entry(1, 'T-1', 'Atyrau', 'REGION'), entry(2, 'T-2', 'Barge', 'SITE'), ...entries]) as never)
         : (Promise.resolve({ nodes: treeNodes }) as never),
     );

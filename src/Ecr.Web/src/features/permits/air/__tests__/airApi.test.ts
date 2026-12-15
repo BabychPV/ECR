@@ -37,7 +37,7 @@ describe('airApi: адреси й методи', () => {
     await getAirLimits(5);
     await listImportProfiles();
     await getImportProfile('ERA TABLE/33');
-    await getNaeTree();
+    await getNaeTree('NAE_TREE');
     await getAirScopeCodes();
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/v1/permits/5/air-limits',

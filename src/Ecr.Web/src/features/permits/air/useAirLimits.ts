@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { saveBatch, type RegistryBatchResult } from '@/features/registries/rows/api';
 import {
   analyseAirImport,
@@ -69,10 +70,13 @@ export function useImportProfile(code: string | undefined) {
 
 /** Дерево НАЕ для вибору вузла «створити під». Вантажиться, лише коли є що розв'язувати. */
 export function useNaeTree(enabled: boolean) {
+  const systemCodes = useSystemRegistryCodes();
+  const registryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
+
   return useQuery<NaeTree>({
     queryKey: airKeys.tree,
-    queryFn: getNaeTree,
-    enabled,
+    queryFn: () => getNaeTree(registryCode ?? ''),
+    enabled: enabled && registryCode !== null,
     structuralSharing: false,
     // The wizard sends the user to the NAE structure page in another tab to create nodes: coming back must re-read the tree even
     // within the default 30 s `staleTime` (`'always'`), or the hint would keep saying there are no nodes.

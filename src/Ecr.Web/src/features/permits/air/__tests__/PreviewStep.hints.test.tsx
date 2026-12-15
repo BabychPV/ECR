@@ -23,6 +23,11 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
     ),
 }));
 vi.mock('@/features/permits/air/airApi', () => ({ getNaeTree: vi.fn() }));
+// ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({ data: new Map([['nae.tree', 'NAE_TREE']]), isSuccess: true, isPending: false, error: null }),
+}));
 
 const getNaeTree = vi.mocked(airApi.getNaeTree);
 const text = (key: string): string => Catalog[key] ?? key;
@@ -81,6 +86,8 @@ describe('PreviewStep — missing codes and an empty NAE tree', () => {
   it('nodes exist: no hint', async () => {
     render(mount(preview()));
     await waitFor(() => expect(getNaeTree).toHaveBeenCalled());
+    // ✎ PR9b: код дерева — від сервера за роллю `nae.tree`, не порожній і не з коду клієнта.
+    expect(getNaeTree).toHaveBeenCalledWith('NAE_TREE');
     await screen.findByTestId('air-missing-group');
     expect(screen.queryByTestId('air-no-nodes-hint')).toBeNull();
   });
