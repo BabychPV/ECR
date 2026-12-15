@@ -92,6 +92,15 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
     for (const [code, body] of columns) {
       await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець ${sheet}.${code}`);
     }
+    // Обов'язкова колонка шаблону без правила не публікується (ECR-TMPL-4225): активне правило всієї таблиці накриває її.
+    if (required) {
+      await ok(
+        await request.put(`${base}/tables/${String(table.id)}/validation-rules/NAME_NOT_NEGATIVE_M01`, {
+          data: { columnDefId: null, expression: '[M01] >= 0', isActive: true, messageL10n: { en: 'January must not be negative' }, scope: 1, severity: 'Warning' },
+        }),
+        `правило ${sheet}`,
+      );
+    }
   }
   await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: issues counters' } }), 'публікація');
 
