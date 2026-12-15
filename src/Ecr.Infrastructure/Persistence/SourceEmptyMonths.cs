@@ -398,20 +398,19 @@ public sealed partial class SourceEmptyMonths(
         var scripts = await db.MethodologyVersions.AsNoTracking()
             .Where(v => versionIds.Contains(v.Id) && v.Engine == MethodologyEngine.Script && v.ScriptText != null
                         && EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(docValue))
-            .Select(v => new
-            {
-                v.Id,
-                v.ScriptText,
-                v.NumericMode,
-                v.Level,
-                Library = db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == MethodologyKind.Library),
-            })
+            .Select(v => new { v.Id, v.ScriptText, v.NumericMode, v.Level, v.MethodologyId })
             .ToListAsync(ct).ConfigureAwait(false);
+        var methodologyIds = scripts.Select(v => v.MethodologyId).Distinct().ToList();
+        var libraries = (await db.Methodologies.AsNoTracking()
+                .Where(m => methodologyIds.Contains(m.Id) && m.Kind == MethodologyKind.Library)
+                .Select(m => m.Id)
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToHashSet();
         foreach (var v in scripts)
         {
             byVersion[v.Id] = SourceTableMappings.Of(Ecr.Scripting.ScriptCompiler.Compile(
                     v.ScriptText!,
-                    new Ecr.Scripting.ScriptCompileOptions(v.NumericMode, v.Library, IsModuleLevel: v.Level == CalculationLevel.Module))
+                    new Ecr.Scripting.ScriptCompileOptions(v.NumericMode, libraries.Contains(v.MethodologyId), IsModuleLevel: v.Level == CalculationLevel.Module))
                 .Script?.SourceCalls ?? []);
         }
 
