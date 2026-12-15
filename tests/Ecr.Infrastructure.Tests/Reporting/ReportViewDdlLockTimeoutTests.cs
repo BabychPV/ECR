@@ -223,7 +223,7 @@ public sealed class ReportViewDdlLockTimeoutTests(SqlServerFixture sql)
 
         var view = await ScalarTextAsync(string.Create(CultureInfo.InvariantCulture, $"""
             SELECT TOP (1) o.name FROM sys.views AS o
-            WHERE SCHEMA_NAME(o.schema_id) = N'rpt' AND OBJECT_DEFINITION(o.object_id) LIKE N'%ti.TableDefId = {doc.TableDefId};%'
+            WHERE SCHEMA_NAME(o.schema_id) = N'rpt' AND OBJECT_DEFINITION(o.object_id) LIKE N'%ti.TableDefId = {doc.TableDefId}[^0-9]%'
               AND OBJECT_DEFINITION(o.object_id) LIKE N'%{TemplateMarker}%'
             """));
         return (doc, view, version.TemplateId);

@@ -120,6 +120,13 @@ public sealed partial class ReportViewWorkflowModeTests : IAsyncLifetime
         {
             var columns = await ColumnsAsync(view);
             Assert.True(columns.Count > 3, $"rpt.{view}: вʼюхи немає");
+            if (kind == "versioned")
+            {
+                // P5 (project-window §10.4): у _vN за ними - позначка архівної гілки, останньою.
+                Assert.Equal(("_IsArchived", "bit"), columns[^1]);
+                columns = columns.Take(columns.Count - 1).ToList();
+            }
+
             Assert.Equal(previous, columns[^3].Name);
             Assert.Equal(("_WorkflowMode", "tinyint"), columns[^2]);
             Assert.Equal(("_RecalculatedAfterSubmission", "tinyint"), columns[^1]);
