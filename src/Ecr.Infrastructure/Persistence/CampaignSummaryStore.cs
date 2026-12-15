@@ -228,23 +228,29 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// «подано» — статуси 1 (Submitted) і 2 (Approved), решта (немає рядка, 0, 3) — не подано.
     /// ✎ B144 (B75): аркуш версії без подання й затвердження (None, версія — ЗА ЦЕЙ період) не подається взагалі,
     /// тож «не поданим» не є — те саме правило й те саме приєднання <c>nv</c>, що в <see cref="ProjectStagesSql"/>.
+    /// ✎ fx-campaign-summary-perf: версія періоду — раз на (шаблон, період) проєкту в <c>@pssVerY</c>
+    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), правило аркуша стану — раз на рядок (<c>CROSS APPLY st</c>):
+    /// доти SQL Server вбудовував <c>doc.fn_TemplateVersionOf</c> у п'ять місць, і на копії live (10 документів, 12 періодів)
+    /// запит ішов ~64 с CPU. Правило й результат ті самі.
     /// </remarks>
     private const string NotSubmittedByPeriodTemplate = """
+        SET NOCOUNT ON;
+        /*ver*/
         SELECT p.PeriodKey AS PeriodKey,
                CAST(COUNT(s.SheetDefId) - COUNT(CASE WHEN nv.Id IS NOT NULL OR a.Status IN (1, 2) OR wv.Waived IS NOT NULL THEN 1 END) AS int) AS NotSubmitted
         FROM doc.Period p
         JOIN doc.Document d ON d.ProjectId = p.ProjectId
         LEFT JOIN cfg.TemplateVersion nv   -- B144: версія документа за період без подання й затвердження (None)
           ON nv.WorkflowMode = 1
-         AND nv.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, p.PeriodKey)
-                          ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, p.PeriodKey) END
+         AND nv.Id = /*version*/
         JOIN doc.DocumentSheet s ON s.DocumentId = d.Id AND s.IsIncluded = 1
-         AND /*pss*/ IS NOT NULL   -- B2 L1: аркуш є у версії ЦЬОГО періоду
+        CROSS APPLY (SELECT /*pss*/ AS SheetDefId) st
         LEFT JOIN wf.ApprovalState a
-          ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = p.PeriodKey
+          ON a.DocumentId = s.DocumentId AND a.SheetDefId = st.SheetDefId AND a.PeriodKey = p.PeriodKey
          AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))   -- RS: стан СВОГО рядка складу
         /*waiver*/   -- ✎ project-window §10.2: знятий з очікування — не «не подано»
         WHERE p.ProjectId = @projectId
+          AND st.SheetDefId IS NOT NULL   -- B2 L1: аркуш є у версії ЦЬОГО періоду
         GROUP BY p.PeriodKey
         """;
 
@@ -253,7 +259,9 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// період <c>p.PeriodKey</c>: склад періоду й стан під аркушем версії цього періоду.
     /// </summary>
     private static readonly string NotSubmittedByPeriodSql = NotSubmittedByPeriodTemplate
-        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
+        .Replace("/*ver*/", PeriodSheetScope.SqlProjectVersionTable("@projectId"), StringComparison.Ordinal)
+        .Replace("/*version*/", PeriodSheetScope.SqlYearVersion("d", "p.PeriodKey"), StringComparison.Ordinal)
+        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
         .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "p.PeriodKey"), StringComparison.Ordinal);
 
     /// <inheritdoc />
