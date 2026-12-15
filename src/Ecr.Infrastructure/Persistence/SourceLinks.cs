@@ -82,15 +82,23 @@ public static class SourceLinks
     /// джерела бере значення лише з них. ✎ fx-source-tables-month-rule (огляд #1233 MED): розкладка сама джерелом не робить —
     /// <see cref="TableLayoutKind.MonthsInColumns"/> = 0 є умовчанням (на live — більшість таблиць).
     /// </summary>
+    /// <remarks>
+    /// ⚡ fx-source-links-perf-b75: запит іде від місячних колонок (один напівз'єднаний набір), а не «таблиці + корельований
+    /// <c>EXISTS</c> по колонках»: у формі <c>IN (SELECT … FROM cfg.TableDef WHERE EXISTS(…cfg.ColumnDef…))</c> план на копії
+    /// live (1473 таблиці, 150 тис. колонок) давав ~3,4 млн логічних читань і ~19 с на виклик; тепер ~5,6 тис. і десятки мс.
+    /// Сторож — <c>SourceLinksQueryShapeTests</c>.
+    /// </remarks>
     /// <param name="db">Контекст.</param>
     /// <returns>Запит Id таблиць (для <c>Contains</c> у запитах викликачів).</returns>
     public static IQueryable<int> ReadableTableIds(EcrDbContext db)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return from d in db.TableDefs.AsNoTracking()
-               where !d.IsDeleted
-                     && db.ColumnDefs.Any(c => c.TableDefId == d.Id && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null)
-               select d.Id;
+        return (from c in db.ColumnDefs.AsNoTracking()
+                where !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
+                join d in db.TableDefs.AsNoTracking() on c.TableDefId equals d.Id
+                where !d.IsDeleted
+                select d.Id)
+            .Distinct();
     }
 
     /// <summary>
@@ -209,15 +217,22 @@ public static class SourceLinks
     public static async Task<List<int>> TableIdsAsync(EcrDbContext db, int sourceTemplateId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
+        return await TableIdsQuery(db, sourceTemplateId).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Запит <see cref="TableIdsAsync"/> (окремо — для сторожа форми SQL у тестах).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <returns>Запит Id таблиць джерела.</returns>
+    internal static IQueryable<int> TableIdsQuery(EcrDbContext db, int sourceTemplateId)
+    {
         var readable = ReadableTableIds(db);
-        return await (
-                from v in db.TemplateVersions.AsNoTracking()
-                where v.TemplateId == sourceTemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where readable.Contains(d.Id)
-                select d.Id)
-            .ToListAsync(ct).ConfigureAwait(false);
+        return from v in db.TemplateVersions.AsNoTracking()
+               where v.TemplateId == sourceTemplateId
+               join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+               where !s.IsDeleted
+               join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+               where readable.Contains(d.Id)
+               select d.Id;
     }
 }
