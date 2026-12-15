@@ -16,7 +16,8 @@ import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
-import { calcStatusKey, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import type { CalcActiveJob } from '@/features/documents/calcStatus/calcStatusModel';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
@@ -247,8 +248,53 @@ async function settleJob(
   );
   // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
   if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
+  // ✎ fx-ux-b48-meds AC-1: автоперерахунок методологій, який поставила ця задача правки, веде довгий `…/jobs/{id}/settle`, а не
+  // щосекундне опитування `calc-status` (≈ 3-4 фонові запити на кожну правку). Реєструється ДО запису стану в кеш, щоб інтервал
+  // опитування чипа (`calcStatusPollMs`) уже бачив задачу як ведену.
+  const autoRuns = autoRunsToFollow(settled.calcStatus, jobId);
+  for (const run of autoRuns) followedAutoRuns.add(run);
   setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
+  for (const run of autoRuns) void followAutoRun(queryClient, documentId, periodKey, run);
   return { job: settled.job, fresh: freshOfSettle(settled, asked, periodKey) };
+}
+
+/** Скільки сервер тримає `…/settle` задачі автоперерахунку за один запит (мс): відповідь зі станом (прогрес) — не рідше за цей інтервал. */
+export const AutoRunSettleWaitMs = 5_000;
+
+/** Скільки запитів `settle` на задачу автоперерахунку, перш ніж чип знову опитує сам (8 * 5 с = 40 с). */
+const AutoRunMaxRounds = 8;
+
+/** Свої задачі автоперерахунку (`auto`) у черзі чи в роботі, які ще ніхто не веде; задача самої правки (`editJobId`) — ні. */
+function autoRunsToFollow(status: { readonly activeJobs?: readonly CalcActiveJob[] } | null | undefined, editJobId: string): string[] {
+  const jobs = Array.isArray(status?.activeJobs) ? status.activeJobs : [];
+  return jobs
+    .filter((job) => job.own && job.kind === 'auto' && job.jobId !== editJobId && !followedAutoRuns.has(job.jobId))
+    .map((job) => job.jobId);
+}
+
+/**
+ * ✎ fx-ux-b48-meds AC-1: один довгий запит замість опитування. Сервер чекає кінця задачі (черга + прогін) до `AutoRunSettleWaitMs` і
+ * віддає стан розрахунку, прочитаний ПІСЛЯ неї; кінець кладе «актуально» в кеш чипа, а `useDocumentIssues` ловить зміну й
+ * перечитує переліки. Збій (404, мережа, довга черга) знімає стеження й будить чип — він знову опитує сам.
+ */
+async function followAutoRun(queryClient: QueryClient, documentId: number, periodKey: number, jobId: string): Promise<void> {
+  let finished = false;
+  try {
+    for (let round = 0; round < AutoRunMaxRounds && !finished; round += 1) {
+      const askedAt = Date.now();
+      const answer = await apiFetch<JobSettleResponse>(
+        `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(AutoRunSettleWaitMs)}`,
+      );
+      finished = answer.job.state !== 'Queued' && answer.job.state !== 'Running';
+      if (finished) followedAutoRuns.delete(jobId);
+      setCalcStatusIfNotNewer(queryClient, documentId, periodKey, answer.calcStatus, askedAt);
+    }
+  } catch {
+    // Стеження не вдалося — нижче чип повертається до власного опитування.
+  } finally {
+    followedAutoRuns.delete(jobId);
+    if (!finished) void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
+  }
 }
 
 /**
