@@ -61,4 +61,6 @@
 .ecr-doc-headrow:not(:has([data-expanded='true'], [data-inspector-triggers], [data-testid='document-header-toggle'])) {
   height: 0;
   margin-top: calc(-1 * var(--stack-gap, var(--mantine-spacing-md)));
+  /* ✎ fx-live-b64-meds AC-3: від шапки до картки аркуша було 18 px (проміжок Stack 16 + рамка) - тут до ≤ 12. */
+  margin-bottom: -8px;
 }

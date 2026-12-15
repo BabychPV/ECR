@@ -695,6 +695,51 @@ test('docHeadGeometry: grid card — toolbar buttons → "Select a cell…" hint
   }
 });
 
+/**
+ * ✎ fx-live-b64-meds AC-3 (тестер b64): ~40 px порожньо між підказкою «Select a cell…» і заголовками колонок, 18 px від шапки
+ * документа до картки аркуша. Тут на 1366, 1600, 1885: підказка → сітка ≤ 12 px, шапка → картка ≤ 12 px.
+ */
+test('docHeadGeometry: hint → grid ≤ 12 px and document header → sheet card ≤ 12 px at 1366, 1600, 1885 (fx-live-b64-meds AC-3)', async ({ browser }) => {
+  const context = await signedIn(browser, Admin.userName, Admin.password);
+  try {
+    const page = await context.newPage();
+    for (const width of [1366, 1600, 1885]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openDocument(page, arranged);
+      await expect(page.locator('[data-formula-bar]').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(600);
+      const gaps = await page.evaluate(() => {
+        const hint = document.querySelector('[data-formula-bar]');
+        const grid = hint?.closest('.ecr-doc-work')?.querySelector('revo-grid') ?? document.querySelector('revo-grid');
+        const head = document.querySelector('[data-testid="document-head"]');
+        const card = document.querySelector('.ecr-doc-split');
+        const gap = (above: Element | null | undefined, below: Element | null | undefined): number =>
+          above == null || below == null ? Number.NaN : below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+
+        // Між підказкою й сіткою може стояти рядок «no rows yet · Add row» (порожня динамічна таблиця) - це зміст, а не порожнеча:
+        // міряємо проміжки «підказка → перший елемент» і «останній елемент → сітка».
+        const row = hint?.parentElement ?? null;
+        const between: Element[] = [];
+        for (let node = row?.nextElementSibling ?? null; node !== null && !node.contains(grid ?? null); node = node.nextElementSibling) between.push(node);
+
+        return {
+          hintToGrid: Math.max(gap(row, between[0] ?? grid), gap(between[between.length - 1] ?? row, grid)),
+          headToCard: gap(head, card),
+        };
+      });
+      console.log(`[docHead] b64 AC-3 ${String(width)}: hint→grid ${gaps.hintToGrid.toFixed(1)} px; header→card ${gaps.headToCard.toFixed(1)} px`);
+      await shots(page, `hint-grid-gap-${String(width)}`);
+      expect.soft(gaps.hintToGrid, `${String(width)} px: від підказки до сітки`).toBeLessThanOrEqual(12);
+      expect.soft(gaps.hintToGrid, `${String(width)} px: сітка під підказкою`).toBeGreaterThanOrEqual(0);
+      expect.soft(gaps.headToCard, `${String(width)} px: від шапки до картки`).toBeLessThanOrEqual(12);
+      expect.soft(gaps.headToCard, `${String(width)} px: картка під шапкою`).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('docHeadGeometry: approver — the approve / return / reopen actions work from the new header (AC-2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {

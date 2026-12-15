@@ -3710,6 +3710,8 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
           де око шукає «що в комірці, на якій я стою». Під сіткою його
           закривав би закріплений рядок підсумків. */}
+      {/* ✎ fx-live-b64-meds AC-3: підказка й рядок стану — в ОДНОМУ ряду (стан праворуч), без окремої смуги 28 px між підказкою й заголовками колонок. */}
+      <div className="ecr-grid-hintrow">
       {data !== undefined && (
         <GridFormulaBar
           tableInstanceId={tableInstanceId}
@@ -3816,6 +3818,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         )}
 
       </Group>
+      </div>
 
       {/* ✎ integ-sheet-open-table AC-4: таблиця без жодного рядка каже це словами (а не порожнім полем) і дає «Add row». */}
       {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
