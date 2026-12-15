@@ -52,10 +52,12 @@ function activeIssuesKey(queryClient: QueryClient, documentId: number, periodKey
         (query.queryKey[3] === 'calculation-issues' || query.queryKey[3] === 'calculation-issues-year'),
     })
     .map((query) => query.queryKey);
-  const first = keys[0];
+  // ✎ ux-b48-commit-requests: документ «рік» тримає поруч місячний ключ (дерево таблиць) і річний (Issues) ТОГО Ж періоду й копії —
+  // просимо річний (повний перелік року); місячний лишається поза відповіддю (`refreshCalcIssues` перечитає його після паузи в правках).
+  const first = keys.find((key) => key[3] === 'calculation-issues-year') ?? keys[0];
   if (first === undefined) return null;
-  const sameAsFirst = (key: QueryKey): boolean => key.length === first.length && key.every((part, index) => part === first[index]);
-  if (!keys.every(sameAsFirst) || first[2] !== periodKey) return null;
+  const sameScope = (key: QueryKey): boolean => key[2] === first[2] && key[4] === first[4];
+  if (!keys.every(sameScope) || first[2] !== periodKey) return null;
   const copy = first[4];
 
   return copy === null || typeof copy === 'number' ? first : null;
