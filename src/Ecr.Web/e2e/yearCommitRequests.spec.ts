@@ -194,7 +194,7 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
 
 
 const cellAt = (page: Page, col: number, row: number) =>
-  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
+  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`).first();
 
 test('yearCommitRequests: committing one cell of a year document sends <= 4 API requests and Issues counters agree at once', async ({ browser }) => {
   const context = await browser.newContext();
