@@ -39,10 +39,6 @@ public static class Hse400CompositionMapping
     /// <summary>Префікс ключа розрахункового рядка (<c>F_&lt;X&gt;</c> — формула <c>HSE400_&lt;таблиця&gt;_&lt;X&gt;</c>).</summary>
     public const string CalculatedPrefix = "F_";
 
-    /// <summary>Шість таблиць аркуша GasComposition; код таблиці = префікс потоку.</summary>
-    public static IReadOnlyList<string> Streams { get; } =
-        ["FG_Makat", "FG_HMB", "LPG_HMB", "FG_Export", "FG_Internal", "LPG_Internal"];
-
     /// <summary>Чи це ключ розрахункового рядка.</summary>
     /// <param name="rowKey">Ключ рядка.</param>
     /// <returns><c>true</c> — рядок <c>F_&lt;X&gt;</c>.</returns>

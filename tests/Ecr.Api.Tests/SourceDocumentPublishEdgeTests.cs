@@ -112,12 +112,17 @@ public sealed class SourceDocumentPublishEdgeTests(SqlServerFixture sql)
         var sheet = new SheetDef(version.Id, EcrCode.Create("S1"), Name("Sheet"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("FG_Internal"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("FG_Internal"), Name("T"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var column = new ColumnDef(
             table.Id, EcrCode.Create("V"), Name("V"), 1, formula is null ? CellDataType.Decimal : CellDataType.Formula);
         db.ColumnDefs.Add(column);
+
+        // ✎ fx-source-tables-month-rule: таблицю джерела робить місячна колонка (SourceLinks.ReadableTableIds).
+        var month = new ColumnDef(table.Id, EcrCode.Create("M01"), Name("M01"), 2, CellDataType.Decimal);
+        month.SetMonth(true, 1);
+        db.ColumnDefs.Add(month);
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("Density20"), 1, Name("Density20"), RowKind.Item));
         await db.SaveChangesAsync();
 
