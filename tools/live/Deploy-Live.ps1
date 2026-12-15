@@ -494,11 +494,12 @@ function Step-Sweep {
     $s = $since.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss')
     Sql "SELECT JobCode, State, COUNT(*) FROM itg.JobProgress WHERE CreatedAt >= '$s' AND (JobCode LIKE '%CalcSubject%' OR JobCode LIKE '%Compos%' OR JobCode LIKE '%Recalc%') GROUP BY JobCode, State ORDER BY 1,2" | ForEach-Object { Log "sweep: job $_" }
     $q = [int](Sql "SELECT COUNT(*) FROM itg.JobProgress WHERE CreatedAt >= '$s' AND JobCode LIKE '%CalcSubjectRunJob%'" | Select-Object -First 1)
-    $r = [int](Sql "SELECT COUNT(*) FROM itg.JobProgress WHERE CreatedAt >= '$s' AND JobCode LIKE '%RecalculationJob%'" | Select-Object -First 1)
+    # fx-sweep-count-human-edits: recalcs after edits by people (tester drafts) are counted apart and do not raise the flag.
+    $r, $rh, $hd = @((Sql (Get-DeploySweepRecalcSql $s) | Select-Object -First 1) -split '\|' | ForEach-Object { [int]$_ })
     $sg = Sql "SELECT COUNT(DISTINCT CONCAT(i.CalcSubjectId,'/',i.PeriodKey)), COUNT(*) FROM calc.CalculationIssue i JOIN calc.CalcSubject s ON s.Id=i.CalcSubjectId WHERE i.Kind=N'SourceChangedAfterApproval' AND s.Code LIKE N'%[_]SG' AND i.DetectedAt >= '$s'" | Select-Object -First 1
     $act = Sql "SELECT CONCAT('queued=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Queued'),' running=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Running'),' failed since start=',(SELECT COUNT(*) FROM itg.JobProgress WHERE State='Failed' AND CreatedAt >= '$s'))" | Select-Object -First 1
-    Log "sweep: calcSubject runs $q, document recalcs $r, SG changed-after-approval (periods|issues) $sg, queue $act"
-    if ($q -gt 10 -or $r -gt 10) { Log "sweep: RED FLAG mass recalc ($q calcSubject runs, $r document recalcs) - report to the coordinator (no rollback by itself)" }
+    $verdict = Get-DeploySweepVerdict -CalcSubjectRuns $q -SystemRecalcs $r -HumanRecalcs $rh -HumanDocuments $hd
+    Log "sweep: $($verdict.Message); SG changed-after-approval (periods|issues) $sg, queue $act"
 }
 # re-review R1: whether the temporary account is active is asked from the database, not from an in-process flag,
 # so a resumed run (-From Verify/Post/LiveSha/Sweep) that fails also disables it

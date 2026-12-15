@@ -24311,6 +24311,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/archive-readiness/not-submitted/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Аркуші одного документа з не поданими місяцями (і відхиленими з них) — для відкритої групи панелі готовності.
+         *     Документ без не поданого — порожній перелік.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                    /** @description Документ. */
+                    documentId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchivePendingDocumentSheets"];
+                        "text/json": components["schemas"]["ArchivePendingDocumentSheets"];
+                        "text/plain": components["schemas"]["ArchivePendingDocumentSheets"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/document-reopens": {
         parameters: {
             query?: never;
@@ -39641,6 +39709,66 @@ export interface components {
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
         };
+        /**
+         * @description ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — рядок із лічильником. Групи містять
+         *     КОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 рядків. Аркуші групи
+         *     приходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на
+         *     200 документів × 60 аркушів × 12 місяців навіть зі словником назв).
+         */
+        ArchivePendingDocument: {
+            /**
+             * Format: int32
+             * @description Не поданих аркушів×місяців документа.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Номер документа. */
+            documentName: string;
+            /**
+             * Format: int32
+             * @description З них відхилених.
+             */
+            rejectedCount: number;
+        };
+        /** @description Аркуш групи документа: не подані місяці. */
+        ArchivePendingDocumentSheet: {
+            /**
+             * Format: int16
+             * @description Номер копії; 1 — оригінал.
+             */
+            copyOrdinal: number;
+            /**
+             * Format: int64
+             * @description Рядок складу (копія — свій).
+             */
+            documentSheetId: number;
+            /** @description Не подані періоди (чернетка або відхилено), за зростанням. */
+            periodKeys: number[];
+            /** @description З них відхилені (стан `Rejected`), за зростанням; решта — чернетка. */
+            rejectedPeriodKeys: number[];
+            /** @description Код аркуша. */
+            sheetCode: string;
+            /** @description Назва аркуша мовами каталогу. */
+            sheetName: {
+                [key: string]: string;
+            };
+        };
+        /** @description Аркуші одного документа, не подані за місяцями (відповідь на відкриття групи). */
+        ArchivePendingDocumentSheets: {
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Номер документа (порожньо — у документа нічого не подати). */
+            documentName: string;
+            /** @description Аркуші (рядки складу) з місяцями. */
+            sheets: components["schemas"]["ArchivePendingDocumentSheet"][];
+        };
         /** @description Аркуш×період у переліку готовності. */
         ArchivePendingSheet: {
             /**
@@ -39688,6 +39816,8 @@ export interface components {
             manualBlockers: string[];
             /** @description Перші з них (не більше int ArchiveReadinessHandlers.MaxListed). */
             notSubmitted: components["schemas"]["ArchivePendingSheet"][];
+            /** @description Усі документи з не поданим — рядок із лічильником (без межі); аркуші — запитом групи. */
+            notSubmittedDocuments: components["schemas"]["ArchivePendingDocument"][];
             /**
              * Format: int32
              * @description Не поданих очікуваних аркушів×періодів усього.
