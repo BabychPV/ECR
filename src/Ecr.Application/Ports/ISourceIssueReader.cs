@@ -40,6 +40,7 @@ public sealed record SourceIssueRow(
 /// <param name="SourceProjectCode">Код проєкту джерела.</param>
 /// <param name="SourceDocumentKey">Бізнес-ключ джерела.</param>
 /// <param name="Rows">Зачеплені рядки споживача (непорожньо).</param>
+/// <param name="Kind">✎ no-hardcode PR5: <see cref="ISourceIssueReader.SourceMonthEmpty"/> чи <see cref="ISourceIssueReader.SourceStreamAmbiguous"/>.</param>
 public sealed record SourceEmptyMonthRow(
     int PeriodKey,
     int MonthNumber,
@@ -47,7 +48,8 @@ public sealed record SourceEmptyMonthRow(
     long SourceDocumentId,
     string SourceProjectCode,
     string SourceDocumentKey,
-    IReadOnlyList<SourceEmptyMonthConsumerRow> Rows);
+    IReadOnlyList<SourceEmptyMonthConsumerRow> Rows,
+    string Kind = ISourceIssueReader.SourceMonthEmpty);
 
 /// <summary>✎ land-gas-silent-zero: рядок споживача, порахований на порожньому складі.</summary>
 /// <param name="TableDefId">Таблиця (видимість).</param>
@@ -93,6 +95,13 @@ public interface ISourceIssueReader
     /// (<c>SubmissionSourceGate</c>) і каскад цього виду не бачили.
     /// </summary>
     public const string SourceMonthEmpty = "SourceMonthEmpty";
+
+    /// <summary>
+    /// ✎ no-hardcode PR5 (координатор 15.12): місяць джерела без складу, а рядок споживача читає таблицю джерела умовою, з
+    /// якої потік за текстом рядка однозначно не виводиться (<c>Ecr.Expressions.Binding.SourceTableMappings</c>): названо
+    /// рядок і всі порожні потоки місяця замість здогаду. Як і <see cref="SourceMonthEmpty"/>, подання не блокує.
+    /// </summary>
+    public const string SourceStreamAmbiguous = "SourceStreamAmbiguous";
 
     /// <summary>✎ land-gas-silent-zero: місяці джерела без складу з рядками споживача (<see cref="SourceMonthEmpty"/>).</summary>
     /// <param name="documentId">Документ-споживач.</param>

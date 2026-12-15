@@ -913,6 +913,7 @@ internal static class ImpactWorld
             TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, stream.Id).ConfigureAwait(false);
 
         var instanceId = await new BulkCellLoader(sql.ConnectionString, 1000)
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);

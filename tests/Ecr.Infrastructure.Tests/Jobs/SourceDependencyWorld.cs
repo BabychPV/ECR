@@ -144,14 +144,16 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
                 select d.Id)
             .ToListAsync();
 
-        // ✎ no-hardcode PR4: таблицю, яку читає DOCVALUE, робить розкладка «місяці в колонках» (SourceLinks.ReadableTableIds),
-        // а не код зі списку потоків.
+        // ✎ fx-source-tables-month-rule: таблицю, яку читає DOCVALUE, робить місячна колонка (SourceLinks.ReadableTableIds), а не
+        // код зі списку потоків і не розкладка.
         var readable = SourceLinks.ReadableTableIds(db);
         if (tables.Count > 0 && !await readable.AnyAsync(id => tables.Contains(id)))
         {
-            var first = tables[0];
-            await db.TableDefs.Where(d => d.Id == first)
-                .ExecuteUpdateAsync(x => x.SetProperty(y => y.LayoutKind, TableLayoutKind.MonthsInColumns));
+            var month = new ColumnDef(
+                tables[0], EcrCode.Create("SRC_M01"), new LocalizedText(new Dictionary<string, string> { ["en"] = "M01" }), 90, CellDataType.Decimal);
+            month.SetMonth(true, 1);
+            db.ColumnDefs.Add(month);
+            await db.SaveChangesAsync();
         }
     }
 

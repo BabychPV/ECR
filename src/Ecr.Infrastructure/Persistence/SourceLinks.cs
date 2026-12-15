@@ -78,9 +78,9 @@ public static class SourceLinks
 {
     /// <summary>
     /// ✎ no-hardcode PR4: таблиці, які <c>DOCVALUE</c> взагалі може читати, — з даних шаблону, а не зі списку кодів потоків:
-    /// неприбрана таблиця з розкладкою «місяці в колонках» (<see cref="TableLayoutKind.MonthsInColumns"/>) або з хоча б однією
-    /// місячною колонкою (<c>IsMonthColumn</c> + <c>MonthNumber</c>). Читач документа джерела бере значення лише з місячних
-    /// колонок; збирач шаблону-джерела ставить таблицям складу саме цю розкладку й місячні колонки.
+    /// неприбрана таблиця з хоча б однією місячною колонкою (<c>IsMonthColumn</c> + <c>MonthNumber</c>) — читач документа
+    /// джерела бере значення лише з них. ✎ fx-source-tables-month-rule (огляд #1233 MED): розкладка сама джерелом не робить —
+    /// <see cref="TableLayoutKind.MonthsInColumns"/> = 0 є умовчанням (на live — більшість таблиць).
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <returns>Запит Id таблиць (для <c>Contains</c> у запитах викликачів).</returns>
@@ -89,8 +89,7 @@ public static class SourceLinks
         ArgumentNullException.ThrowIfNull(db);
         return from d in db.TableDefs.AsNoTracking()
                where !d.IsDeleted
-                     && (d.LayoutKind == TableLayoutKind.MonthsInColumns
-                         || db.ColumnDefs.Any(c => c.TableDefId == d.Id && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null))
+                     && db.ColumnDefs.Any(c => c.TableDefId == d.Id && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null)
                select d.Id;
     }
 
