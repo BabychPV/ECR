@@ -199,9 +199,25 @@ internal static partial class PeriodSheetScope
             throw new ArgumentException($"Вираз періоду «{periodColumn}» — не колонка.", nameof(periodColumn));
         }
 
-        return SqlStateSheetDefIdForVersion(
-            sheetAlias,
-            $"(SELECT pss_v.v FROM @pssVerY pss_v WHERE pss_v.p = {documentAlias}.ProjectId AND pss_v.t = ISNULL({documentAlias}.TemplateId, -1) AND pss_v.k = {periodColumn})");
+        return SqlStateSheetDefIdForVersion(sheetAlias, SqlYearVersion(documentAlias, periodColumn));
+    }
+
+    /// <summary>
+    /// ✎ fx-archive-readiness-perf: версія періоду <paramref name="periodColumn"/> документа <paramref name="documentAlias"/>
+    /// з <c>@pssVerY</c> — той самий результат, що <c>doc.fn_TemplateVersionOf</c>/<c>doc.fn_VersionOf</c> у
+    /// <see cref="SqlStateSheetDefId"/>, без виклику функцій на кожен рядок.
+    /// </summary>
+    /// <param name="documentAlias">Псевдонім <c>doc.Document</c>.</param>
+    /// <param name="periodColumn">Колонка періоду, напр. <c>p.PeriodKey</c>.</param>
+    public static string SqlYearVersion(string documentAlias, string periodColumn)
+    {
+        RequireIdentifier(documentAlias, nameof(documentAlias));
+        if (string.IsNullOrEmpty(periodColumn) || !PeriodExpressionPattern().IsMatch(periodColumn) || periodColumn.StartsWith('@'))
+        {
+            throw new ArgumentException($"Вираз періоду «{periodColumn}» — не колонка.", nameof(periodColumn));
+        }
+
+        return $"(SELECT pss_v.v FROM @pssVerY pss_v WHERE pss_v.p = {documentAlias}.ProjectId AND pss_v.t = ISNULL({documentAlias}.TemplateId, -1) AND pss_v.k = {periodColumn})";
     }
 
     /// <summary>
@@ -240,14 +256,32 @@ internal static partial class PeriodSheetScope
             }
         }
 
-        return "DECLARE @pssVerY TABLE (p int NOT NULL, t int NOT NULL, k int NOT NULL, v int NULL, PRIMARY KEY (p, t, k));\n"
-               + "INSERT INTO @pssVerY (p, t, k, v)\n"
-               + "SELECT k.ProjectId, ISNULL(k.TemplateId, -1), pp.PeriodKey,\n"
-               + "       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, pp.PeriodKey) "
-               + "ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, pp.PeriodKey) END\n"
-               + "FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document) k\n"
-               + $"JOIN doc.Period pp ON pp.ProjectId = k.ProjectId AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable};\n";
+        return YearVersionTable("", $" AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable}");
     }
+
+    /// <summary>
+    /// ✎ fx-archive-readiness-perf: <c>@pssVerY</c> для ВСІХ періодів (<c>doc.Period</c>) одного проєкту — для запитів
+    /// «аркуші × періоди проєкту» (готовність року до архіву). Без фігурних дужок.
+    /// </summary>
+    /// <param name="projectVariable">Параметр проєкту, напр. <c>@projectId</c>.</param>
+    public static string SqlProjectVersionTable(string projectVariable)
+    {
+        if (string.IsNullOrEmpty(projectVariable) || !projectVariable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(projectVariable))
+        {
+            throw new ArgumentException($"«{projectVariable}» — не змінна.", nameof(projectVariable));
+        }
+
+        return YearVersionTable($" WHERE ProjectId = {projectVariable}", "");
+    }
+
+    private static string YearVersionTable(string documentFilter, string periodFilter)
+        => "DECLARE @pssVerY TABLE (p int NOT NULL, t int NOT NULL, k int NOT NULL, v int NULL, PRIMARY KEY (p, t, k));\n"
+           + "INSERT INTO @pssVerY (p, t, k, v)\n"
+           + "SELECT k.ProjectId, ISNULL(k.TemplateId, -1), pp.PeriodKey,\n"
+           + "       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, pp.PeriodKey) "
+           + "ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, pp.PeriodKey) END\n"
+           + $"FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document{documentFilter}) k\n"
+           + $"JOIN doc.Period pp ON pp.ProjectId = k.ProjectId{periodFilter};\n";
 
     private static string SqlStateSheetDefIdForVersion(string sheetAlias, string version)
     {

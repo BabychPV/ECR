@@ -25,8 +25,14 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
     /// <remarks>
     /// ⚠ <c>PeriodKey</c> — у предикаті приєднання партиційованої <c>wf.ApprovalState</c> (урок <c>WR-05</c>). Назва аркуша —
     /// власна назва копії, інакше назва аркуша версії періоду.
+    /// ✎ fx-archive-readiness-perf: версія періоду — раз на (шаблон, період) проєкту в <c>@pssVerY</c>
+    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), а правило аркуша стану — раз на рядок (<c>CROSS APPLY st</c>):
+    /// доти SQL Server вбудовував <c>doc.fn_TemplateVersionOf</c> у сім місць запиту, і на копії live (10 документів,
+    /// 12 періодів) запит ішов ~82 с CPU. Правило й результат ті самі.
     /// </remarks>
     private const string SheetsTemplate = """
+        SET NOCOUNT ON;
+        /*ver*/
         SELECT d.Id AS DocumentId, d.BusinessKey AS DocumentName, s.Id AS DocumentSheetId,
                sd.Code AS SheetCode, COALESCE(s.NameOverrideL10n, sd.NameL10n) AS SheetNameJson,
                s.CopyOrdinal AS CopyOrdinal, p.PeriodKey AS PeriodKey,
@@ -37,20 +43,21 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
         JOIN doc.Document d ON d.ProjectId = p.ProjectId
         LEFT JOIN cfg.TemplateVersion nv
           ON nv.WorkflowMode = 1
-         AND nv.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, p.PeriodKey)
-                          ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, p.PeriodKey) END
+         AND nv.Id = /*version*/
         JOIN doc.DocumentSheet s ON s.DocumentId = d.Id AND s.IsIncluded = 1
-         AND /*pss*/ IS NOT NULL
-        JOIN cfg.SheetDef sd ON sd.Id = /*pss*/
+        CROSS APPLY (SELECT /*pss*/ AS SheetDefId) st
+        JOIN cfg.SheetDef sd ON sd.Id = st.SheetDefId
         LEFT JOIN wf.ApprovalState a
-          ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = p.PeriodKey
+          ON a.DocumentId = s.DocumentId AND a.SheetDefId = st.SheetDefId AND a.PeriodKey = p.PeriodKey
          AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
         /*waiver*/
         WHERE p.ProjectId = @projectId /*filter*/
         """;
 
     private static readonly string SheetsSql = SheetsTemplate
-        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
+        .Replace("/*ver*/", PeriodSheetScope.SqlProjectVersionTable("@projectId"), StringComparison.Ordinal)
+        .Replace("/*version*/", PeriodSheetScope.SqlYearVersion("d", "p.PeriodKey"), StringComparison.Ordinal)
+        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
         .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "p.PeriodKey"), StringComparison.Ordinal);
 
     /// <summary>Не погоджені аркуші (погоджені й фінальні не потрібні готовності).</summary>
