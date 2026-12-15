@@ -26,8 +26,13 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// ⚠ Рядок журналу пишеться лише коли є що сказати: тихий прогін щогодини привчив би зведення не читати. Стан
 /// <c>Degraded</c> — те, що потребує дії людини (нагадування, «проєкт уже є», відмова, дані PI без проєкту, брак
-/// партицій); він потрапляє у зведення адміністраторам наявним шляхом (<see cref="NotificationJob"/>). Адресні
-/// сповіщення отримувачам переходу року — етап 6.
+/// партицій); він потрапляє у зведення адміністраторам наявним шляхом (<see cref="NotificationJob"/>).
+/// </para>
+/// <para>
+/// ✎ Етап 6: адресні листи отримувачам переходу року (<see cref="ProjectRolloverNotifier"/>) — «створено» в транзакції
+/// фабрики, «нагадування» в транзакції <c>RemindedAt</c>, «дані PI без активного проєкту» — тут, тим самим
+/// <c>SaveChanges</c>, що й рядок журналу (саме він і є фактом «повідомлено»). Після прогону, якщо щось поставлено,
+/// — разове «відправити зараз» (<see cref="IOutboxFlushJob"/>, злиттям).
 /// </para>
 /// <para>
 /// «Дані PI без активного проєкту» повідомляється, коли кількість рядків ЗРОСЛА проти останнього повідомленого значення
@@ -35,7 +40,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// </remarks>
 public sealed partial class ProjectRolloverJob(
-    EcrDbContext db, ProjectRolloverRunner runner, IClock clock, ILogger<ProjectRolloverJob>? logger = null)
+    EcrDbContext db,
+    ProjectRolloverRunner runner,
+    IClock clock,
+    ILogger<ProjectRolloverJob>? logger = null,
+    ProjectRolloverNotifier? notifier = null,
+    IBackgroundJobScheduler? jobs = null)
     : IBackgroundJob
 {
     private static readonly JsonSerializerOptions DetailsOptions = new(JsonSerializerDefaults.Web)
@@ -79,7 +89,36 @@ public sealed partial class ProjectRolloverJob(
                     DetailsOptions),
                 now);
             db.MaintenanceRuns.Add(run);
+
+            // ⛔ Етап 6: лист «дані PI без активного проєкту» — тим самим SaveChanges, що й рядок журналу, з якого
+            // наступний прогін читає «вже повідомлене число»: або обидва, або жодного (повтору листа немає).
+            if (notifier is not null)
+            {
+                foreach (var item in unowned)
+                {
+                    await notifier.UnownedDataAsync(item.ProjectId, item.Code, item.TargetYear, item.Rows, ct)
+                        .ConfigureAwait(false);
+                }
+            }
+
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        // Листи переходу року поставлено (створено / нагадування / дані без проєкту) — відправити зараз, а не за годину.
+        // Збій постановки листа не губить: його забере щогодинне зведення.
+        if (jobs is not null && notifier is not null && summary.Created.Count + summary.Reminders.Count + unowned.Count > 0)
+        {
+            try
+            {
+                await jobs.EnqueueCoalescedAsync<IOutboxFlushJob>(OutboxFlushTarget.SheetMail, payload: null, ct)
+                    .ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Лист уже в черзі: постановка задачі — прискорення, а не умова прогону.
+            catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                LogFlushNotQueued(log, ex);
+            }
         }
 
         foreach (var error in summary.Errors)
@@ -131,6 +170,9 @@ public sealed partial class ProjectRolloverJob(
 
     private static string Shorten(string message)
         => message.Length <= MaintenanceRunFailure.MaxErrorLength ? message : message[..MaintenanceRunFailure.MaxErrorLength];
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: «відправити зараз» не поставлено; листи відправить щогодинне зведення.")]
+    private static partial void LogFlushNotQueued(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "ProjectRolloverJob: проєкт {ProjectCode} ({ProjectId}) — збій переходу року.")]
     private static partial void LogProjectFailed(ILogger logger, string projectCode, int projectId, Exception exception);

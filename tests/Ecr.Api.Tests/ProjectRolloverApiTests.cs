@@ -366,8 +366,21 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
             $"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {crossingId} AND ProjectId = {successorId}"));
         Assert.Equal(1L, await ScalarAsync(
             $"SELECT COUNT(*) FROM calc.CalcSubjectProject WHERE CalcSubjectId = {s.SubjectId} AND ProjectId = {successorId}"));
+        // ✎ 15.12: пояснення — ключем каталогу з параметром; відповідь несе ключ, параметри і запасний англійський текст.
         Assert.Equal(1L, await ScalarAsync(
-            $"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId} AND Message LIKE N'%one stream - one object rule): 1%'"));
+            $"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId} AND Message LIKE N'%projects.rollover.message.streamBindingsSkipped%'"));
+        var client = await SignInAsync(app, s.UserName);
+        var view = await JsonAsync(app, await client.GetAsync(Url($"{s.ProjectId}/rollover")));
+        Assert.Equal("projects.rollover.message.streamBindingsSkipped", view.GetProperty("messageKey").GetString());
+        Assert.Equal("1", view.GetProperty("messageParams").GetProperty("streams").GetString());
+        Assert.Equal("Stream bindings not copied (one stream - one object rule): 1", view.GetProperty("message").GetString());
+
+        // Історичний рядок (готовий текст до 15.12) читається як є, без ключа.
+        await ExecuteAsync(
+            $"UPDATE doc.ProjectRollover SET Message = N'Old free text' WHERE PredecessorProjectId = {s.ProjectId}");
+        var old = await JsonAsync(app, await client.GetAsync(Url($"{s.ProjectId}/rollover")));
+        Assert.Equal("Old free text", old.GetProperty("message").GetString());
+        Assert.Equal(JsonValueKind.Null, old.GetProperty("messageKey").ValueKind);
     }
 
     /// <summary>

@@ -107,7 +107,7 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         await RunAsync(provider);
         await RunAsync(provider);
         Assert.Equal(1L, await ScalarAsync(
-            $"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId} AND Status = {(byte)ProjectRolloverStatus.ManualExists} AND SuccessorProjectId IS NULL AND Message LIKE N'%{s.NextCode}%'"));
+            $"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId} AND Status = {(byte)ProjectRolloverStatus.ManualExists} AND SuccessorProjectId IS NULL AND Message LIKE N'%projects.rollover.message.codeTaken%' AND Message LIKE N'%{s.NextCode}%'"));
         Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
         Assert.Equal(1L, await RunsAsync(s.ProjectId, "manualExists"));
 
@@ -215,6 +215,8 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
+        // ✎ етап 6: листи переходу року беруть адресу посилання з конфігурації (Notifications:PublicBaseUrl).
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddEcrInfrastructure(configuration);
         services.AddEcrCalculations();
         services.AddEcrApplication();

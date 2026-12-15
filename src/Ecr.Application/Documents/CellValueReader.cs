@@ -163,7 +163,9 @@ public static class CellValueReader
                 ValueUnitId = Identifier(value, column, ExpectedType.UnitIdentifier),
             },
 
-            _ => new CellValueData { ValueString = Text(value) },
+            // ✎ fx-issues-counters-1215: текст із самих пробілів — це «стерти», як і в сітці (`isFilledValue`), а не значення
+            // `''`, яке сервер рахував би заповненим.
+            _ => Text(value) is var text && string.IsNullOrWhiteSpace(text) ? null : new CellValueData { ValueString = text },
         };
     }
 

@@ -44,6 +44,11 @@ export interface IssuesPanelProps {
   readonly onValidate?: (() => void) | undefined;
   readonly checkedPeriod: string;
   readonly checkedAt: Date | null;
+  /**
+   * ✎ fx-issues-counters-1215: місяць активного аркуша ПОДАНО чи ЗАТВЕРДЖЕНО — порожні входи не рахуються (рішення людини
+   * 02.12), і порожній «This sheet» каже це, а не голе «Nothing to fix» поруч із порожніми «*».
+   */
+  readonly lockedSheet?: boolean | undefined;
   /** Технічні деталі розрахунку (право `Calculation.View`): `documentId` для кроків; немає — лише рядки деталей. */
   readonly technical?:
     | {
@@ -113,6 +118,7 @@ export const IssuesPanel = memo(function IssuesPanel({
   onValidate,
   checkedPeriod,
   checkedAt,
+  lockedSheet = false,
   technical,
 }: IssuesPanelProps): JSX.Element {
   // Умовчання — цей аркуш; на ньому чисто, а в документі є — увесь документ (людина не бачить «0» поруч із проблемами).
@@ -170,6 +176,9 @@ export const IssuesPanel = memo(function IssuesPanel({
           sheetName={activeSheetName}
           checkedPeriod={checkedPeriod}
           checkedAt={checkedAt}
+          lockedSheet={lockedSheet}
+          elsewhere={scope === 'sheet' ? totals : null}
+          onShowDocument={() => setChosen('document')}
         />
       ) : (
         <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} />
@@ -184,12 +193,19 @@ function EmptyIssues({
   sheetName,
   checkedPeriod,
   checkedAt,
+  lockedSheet,
+  elsewhere,
+  onShowDocument,
 }: {
   scope: IssuesScope;
   checked: boolean;
   sheetName: string;
   checkedPeriod: string;
   checkedAt: Date | null;
+  lockedSheet: boolean;
+  /** Лічильники документа, коли показано аркуш (`null` — показано документ). */
+  elsewhere: IssueTotals | null;
+  onShowDocument: () => void;
 }): JSX.Element {
   // ✎ UAT 08.11 (d4): порожній перелік каже, ЩО перевірено і КОЛИ.
   const hint = checked
@@ -206,6 +222,21 @@ function EmptyIssues({
     <div className="ecr-insp-empty" data-issues-empty={scope}>
       <b>{scope === 'sheet' ? t('inspector.issues.noneOnSheet', { sheet: sheetName }) : t('inspector.noIssuesTitle')}</b>
       <span>{hint}</span>
+      {/* ✎ fx-issues-counters-1215: чому порожні «*» аркуша тут не пункти — місяць подано (рішення людини 02.12). */}
+      {scope === 'sheet' && lockedSheet && (
+        <span className="ecr-issues-note" data-issues-sheet-locked="">
+          {t('inspector.issues.sheetLocked')}
+        </span>
+      )}
+      {/* ✎ fx-issues-counters-1215: «0» аркуша поруч із проблемами деінде — названо, скільки їх у документі, і як до них дійти. */}
+      {elsewhere !== null && elsewhere.document > 0 && (
+        <span data-issues-document-still="">
+          {t('inspector.issues.documentStill', { errors: elsewhere.documentErrors, warnings: elsewhere.document - elsewhere.documentErrors })}{' '}
+          <Button size="xs" variant="subtle" onClick={onShowDocument} data-issues-show-document="">
+            {t('inspector.issues.showDocument')}
+          </Button>
+        </span>
+      )}
     </div>
   );
 }

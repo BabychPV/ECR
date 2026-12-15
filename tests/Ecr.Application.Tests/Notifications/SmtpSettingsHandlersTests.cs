@@ -63,7 +63,7 @@ public sealed class SmtpSettingsHandlersTests
         Assert.DoesNotContain(Password, serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("password\":\"", serialized, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(
-            ["Host", "Port", "EncryptionMode", "FromAddress", "FromName", "AuthMode", "UserName", "HasPassword", "IsEnabled", "Source", "Configured", "UpdatedAt"],
+            ["Host", "Port", "EncryptionMode", "FromAddress", "FromName", "AuthMode", "UserName", "HasPassword", "IsEnabled", "Source", "Configured", "UpdatedAt", "QueuedMails"],
             typeof(SmtpSettingsView).GetProperties().Select(p => p.Name));
 
         var read = await Get().HandleAsync(CancellationToken.None);
