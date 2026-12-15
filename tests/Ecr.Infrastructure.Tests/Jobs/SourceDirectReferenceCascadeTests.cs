@@ -156,7 +156,8 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
             // Шаблон-джерело, як його бачить DOCVALUE: один документ на проєкт і таблиця-потік.
             await db.Templates.Where(x => x.Id == source.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
             await db.TableDefs.Where(x => x.Id == source.TableDefId)
-                .ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal").SetProperty(y => y.LayoutKind, TableLayoutKind.MonthsInColumns));
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+            await DependencyGraphTestKit.MakeSourceTableAsync(db, source.TableDefId);
 
             // Документ-джерело — у проєкті першого споживача (той самий проєкт).
             await db.Documents.Where(d => d.Id == source.DocumentId)

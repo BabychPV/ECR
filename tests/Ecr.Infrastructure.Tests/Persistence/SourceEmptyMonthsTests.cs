@@ -566,10 +566,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
 
         // Джерело: рядки вводу й березнева колонка.
-        var sourceMonth = new ColumnDef(streamTable.Id, EcrCode.Create("M03"), Text("M03"), 1, CellDataType.Decimal);
-        sourceMonth.SetMonth(true, 3);
-        db.ColumnDefs.Add(sourceMonth);
-        await db.SaveChangesAsync();
+        var sourceMonth = await db.ColumnDefs.SingleAsync(c => c.TableDefId == streamTable.Id && c.MonthNumber == 3);
         var sourceInstance = await db.TableInstances.Where(i => i.TableDefId == streamTable.Id).Select(i => i.Id).SingleAsync();
         await AddCellsAsync(sourceInstance, streamTable.Id, March, "H2S", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.H2S }));
         await AddCellsAsync(sourceInstance, streamTable.Id, March, "Methane", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.Methane }));
