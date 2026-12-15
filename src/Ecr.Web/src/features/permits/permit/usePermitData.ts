@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { apiFetch } from '@/api/client';
 import type { RegistryEntryDto } from '@/api/types';
 import { getRegistryRows } from '@/features/registries/rows/api';
@@ -103,6 +104,12 @@ export function usePermitRows(registryCode: string, permitId: number, fields: re
  * дозволу» — рядки сестринської таблиці. Читається лише коли форма відкрита (`enabled`).
  */
 export function usePickerData(permit: Permit, fields: readonly PermitField[], enabled: boolean) {
+  // ✎ no-hardcode-templates PR9b: дерево НАЕ — за роллю `nae.tree` (код дає сервер).
+  const systemCodes = useSystemRegistryCodes();
+  const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
+  // Без кодів не читаємо: стовпець НАЕ інакше прочитав би весь `/rows` (регіони, райони, майданчики), а пропонувати
+  // можна лише вузли джерела (людина 05.11). Сервер відмовив — пікери показують помилку (`failed`), не повний перелік.
+  const ready = enabled && systemCodes.isSuccess;
   const targets = useMemo(() => {
     const found = new Map<string, { key: string; code: string; parent: number | undefined; level: string | null }>();
     for (const { column, source } of fields) {
@@ -112,11 +119,11 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
         const table = permit.tables.find((candidate) => candidate.code === key.slice('permit:'.length));
         if (table !== undefined) found.set(key, { key, code: table.registryCode, parent: permit.id, level: null });
       } else {
-        found.set(key, { key, code: key, parent: undefined, level: pickerLevel(source) });
+        found.set(key, { key, code: key, parent: undefined, level: pickerLevel(source, naeRegistryCode) });
       }
     }
     return [...found.values()];
-  }, [fields, permit]);
+  }, [fields, naeRegistryCode, permit]);
 
   const results = useQueries({
     queries: targets.map((target) =>
@@ -124,19 +131,20 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
         ? {
             queryKey: permitKeys.list(target.code, String(target.parent ?? 'shared')),
             queryFn: (): Promise<PickRow[]> => readAll(target.code, target.parent, pickerReads),
-            enabled,
+            enabled: ready,
           }
         : {
             // Окремий ключ: `/entries?level=` не ділить кеш із повним `/rows` того самого реєстру.
             queryKey: permitKeys.levelList(target.code, target.level),
             queryFn: (): Promise<PickRow[]> => readEntriesOfLevel(target.code, target.level ?? '', pickerReads),
-            enabled,
+            enabled: ready,
           },
     ),
   });
 
-  const pending = enabled && results.some((result) => result.isPending);
-  const failed = results.find((result) => result.isError)?.error ?? null;
+  // Без кодів запити вимкнені (стан «pending» назавжди) — це відмова (`failed`), а не очікування.
+  const pending = enabled && (systemCodes.isPending || (ready && results.some((result) => result.isPending)));
+  const failed = (enabled ? systemCodes.error : null) ?? results.find((result) => result.isError)?.error ?? null;
 
   const data = useMemo<PickerData>(() => {
     const shared: Record<string, string[]> = {};

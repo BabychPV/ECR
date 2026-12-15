@@ -65,7 +65,7 @@ public sealed class NaeTreeController(
     }
 
     /// <summary>
-    /// Creates one region root per live entry of the <c>LAND_REGION</c> registry. Only for an EMPTY tree (otherwise
+    /// Creates one region root per live entry of the region registry (system role <c>air.region</c>). Only for an EMPTY tree (otherwise
     /// <c>422 naeTreeNotEmpty</c>); an explicit action, never automatic. Same permissions as <c>POST nae-tree/roots</c>.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>

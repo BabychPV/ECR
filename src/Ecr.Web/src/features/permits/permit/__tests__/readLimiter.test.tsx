@@ -15,6 +15,11 @@ import { column, page, permit, registryRow } from './permitFixtures';
  * - `createLimiter`: `active < max` → `active < max + 100` валить обидва тести ліміту;
  * - `usePermitData`: `readAll(…, pickerReads)` → `readAll(…)` (без пулу) валить «десять реєстрів…» піком 10.
  */
+// ✎ #1243: пікери читають лише з відомими кодами системних довідників (без них — відмова, а не повний `/rows`).
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({ data: new Map([['nae.tree', 'NAE_STRUCT_X']]), isSuccess: true, isPending: false, error: null }),
+}));
 vi.mock('@/features/registries/rows/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/registries/rows/api')>()),
   getRegistryRows: vi.fn(),

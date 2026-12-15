@@ -39,6 +39,11 @@ vi.mock('@/features/permits/air/airApi', () => ({
   getAirScopeCodes: vi.fn(),
   getAirScopeFields: vi.fn(),
 }));
+// ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({ data: new Map([['nae.tree', 'NAE_TREE']]), isSuccess: true, isPending: false, error: null }),
+}));
 vi.mock('@/features/permits/api/typesApi', () => ({
   getPermitType: vi.fn(),
   openPermitTypeVersion: vi.fn(),

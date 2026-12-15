@@ -1,7 +1,7 @@
 import { useMemo, type JSX } from 'react';
 import { Box, Stack, Text } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
-import { NaeRegistryCode } from '../air/airApi';
+import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
 import { DataTable } from '@/shared/ui/DataTable';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
@@ -41,7 +41,10 @@ export function ListsPage(): JSX.Element {
     [data.rows, query, kind],
   );
   const stats = useMemo(() => listsStats(all), [all]);
-  const columns = useMemo(() => listColumns(), []);
+  // ✎ no-hardcode-templates PR9b: дерево НАЕ — за роллю `nae.tree` (код дає сервер).
+  const systemCodes = useSystemRegistryCodes();
+  const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
+  const columns = useMemo(() => listColumns(naeRegistryCode), [naeRegistryCode]);
   const opened: ListRow | undefined = all.find((row) => row.id === panel);
   const hasLists = all.length > 0;
   // Права решає сервер на кожен список; підказка «лише читання» правдива, тільки коли правити нічого.
@@ -94,7 +97,9 @@ export function ListsPage(): JSX.Element {
           onClearFilters={() => setParams({ q: null, kind: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(row) => {
-            if (row.registryCode === NaeRegistryCode) void navigate(PermitsPaths.nae);
+            // ✎ #1243 огляд: поки коди невідомі, спільний список ще може бути деревом НАЕ — нічого не відкриваємо.
+            if (systemCodes.isPending && row.kind === 'shared') return;
+            if (naeRegistryCode !== null && row.registryCode === naeRegistryCode) void navigate(PermitsPaths.nae);
             else setParams({ panel: row.id });
           }}
           // PUI-1: у клітинках немає посилання на шторку - рядок мусить відкриватися клавіатурою (Tab -> Enter/Space).

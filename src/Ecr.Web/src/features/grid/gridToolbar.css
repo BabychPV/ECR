@@ -15,6 +15,24 @@
   margin-inline-start: auto;
 }
 
+/* ✎ fx-live-b64-meds AC-3: підказка «Select a cell…» і рядок стану в одному ряду - між підказкою й сіткою лише один проміжок. */
+.ecr-grid-hintrow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.ecr-grid-hintrow > [data-formula-bar] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ecr-grid-hintrow > .ecr-grid-statusline {
+  flex: none;
+  align-items: center;
+}
+
 .ecr-grid-statusline {
   /* Висота кнопки статусу («N required cells empty») = шкала контролів: інакше поява кнопки штовхає сітку (6 px). */
   min-height: var(--ecr-ctl-height, 28px);

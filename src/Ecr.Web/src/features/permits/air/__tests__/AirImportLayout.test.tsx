@@ -33,6 +33,15 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
       params !== undefined && name in params ? String(params[name]) : match,
     ),
 }));
+// ✎ PR9c: коди таблиць AIR — від сервера (`/air-limits/schema`).
+vi.mock('@/features/permits/air/airSchema', async (importOriginal) => {
+  const schema = { typeCode: 'AIR', sourcesTable: 'AIR_SOURCES', substancesTable: 'AIR_SOURCE_SUBSTANCES' };
+  return {
+    ...(await importOriginal<typeof import('@/features/permits/air/airSchema')>()),
+    getAirSchema: () => Promise.resolve(schema),
+    useAirSchema: () => ({ data: schema, isSuccess: true, isPending: false, error: null }),
+  };
+});
 vi.mock('@/features/permits/api/typesApi', () => ({
   getPermitType: vi.fn(),
   openPermitTypeVersion: vi.fn(),

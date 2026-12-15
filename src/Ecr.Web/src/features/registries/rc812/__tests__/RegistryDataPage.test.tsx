@@ -50,6 +50,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// ✎ #1242 огляд: без кодів системних довідників редактор лише читає, а опис не питається — тут коди відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({
+    data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+    isSuccess: true,
+    isPending: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+}));
+
 describe('Дані довідника: табличний редактор', () => {
   it('Lookup показує назву цілі, а не її id (ФВ-8.8)', async () => {
     showDataPage();

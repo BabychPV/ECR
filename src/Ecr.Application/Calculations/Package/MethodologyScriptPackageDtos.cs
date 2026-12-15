@@ -77,7 +77,7 @@ public sealed record MethodologyScriptPackageVersionDto(
 }
 
 /// <summary>Речовина складу версії: запис довідника речовин за кодом, не за Id.</summary>
-/// <param name="Registry">Код довідника (наприклад <c>LAND_AIR_SUBSTANCE</c>).</param>
+/// <param name="Registry">Код довідника (наприклад довідник речовин).</param>
 /// <param name="Entry">Код запису (наприклад <c>E333</c>).</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record MethodologyScriptPackageSubstanceDto(string? Registry, string? Entry);

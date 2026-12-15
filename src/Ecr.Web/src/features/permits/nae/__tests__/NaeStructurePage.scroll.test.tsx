@@ -54,6 +54,7 @@ const tree = {
 beforeEach(() => {
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string) => {
+    if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
     if (path.endsWith('/definition')) return Promise.resolve({ id: 9, code: 'NAE_TREE', codeMode: 'Auto', fields: [] }) as never;
     if (path.endsWith('/hierarchy')) return Promise.resolve({ registryCode: 'NAE_TREE', isHierarchical: true, maxDepth: 6, levels }) as never;
     if (path.includes('/tree')) return Promise.resolve(tree) as never;

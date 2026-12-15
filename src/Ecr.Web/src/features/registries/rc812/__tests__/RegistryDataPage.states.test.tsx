@@ -86,6 +86,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// ✎ #1242 огляд: без кодів системних довідників редактор лише читає, а опис не питається — тут коди відомі.
+vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
+  useSystemRegistryCodes: () => ({
+    data: new Map([['gas.stream', 'STREAM'], ['gas.case', 'STREAM_CASE'], ['gas.composition', 'GAS_COMPOSITION']]),
+    isSuccess: true,
+    isPending: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+}));
+
 describe('RegistryDataPage — стани', () => {
   it('500 записів: помилка з кодом, а не «записів немає»', async () => {
     serve({ rows: () => problem(500, 'ECR-SYS-0500') });

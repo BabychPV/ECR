@@ -82,6 +82,8 @@ describe('Lists: завантаження', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
+        // ✎ PR9b: коди системних довідників (дерево НАЕ за роллю) — не читання визначень, у лічильник не йдуть.
+        if (String(input) === '/api/v1/registries/system-codes') return json([{ role: 'nae.tree', code: 'NAE_TREE' }]);
         requests.push(String(input));
 
         return json(lists());

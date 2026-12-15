@@ -42,7 +42,10 @@ vi.mock('@/shared/session/useSession', async (importOriginal) => ({
 }));
 
 beforeEach(() => {
-  vi.mocked(apiFetch).mockResolvedValue([] as never);
+  // ✎ PR9c: коди таблиць AIR — від сервера; навмисно не «AIR_SOURCES»: вшитий у клієнт код тут червоніє.
+  vi.mocked(apiFetch).mockImplementation((path: string) =>
+    Promise.resolve((path === '/api/v1/air-limits/schema' ? { typeCode: 'AIR', sourcesTable: 'SRC_X', substancesTable: 'SUBST_X' } : []) as never),
+  );
   vi.mocked(typesApi.getPermitType).mockResolvedValue(permitType());
   vi.mocked(airApi.getAirLimits).mockResolvedValue(card());
 });
@@ -55,8 +58,8 @@ type PermitTables = Parameters<typeof permit>[0] extends infer P ? (P extends { 
 
 /** The AIR type's two import tables plus its own EMISSION_LIMITS, as the server lists them on the permit. */
 const AirTables = [
-  { code: 'AIR_SOURCES', nameL10n: { en: 'Sources (NAE)' }, registryCode: 'PRM_AIR_AIR_SOURCES', rowCount: 373, total: null, totalColumnCode: null },
-  { code: 'AIR_SOURCE_SUBSTANCES', nameL10n: { en: 'Substances of sources' }, registryCode: 'PRM_AIR_AIR_SOURCE_SUBSTANCES', rowCount: 2624, total: null, totalColumnCode: null },
+  { code: 'SRC_X', nameL10n: { en: 'Sources (NAE)' }, registryCode: 'PRM_AIR_AIR_SOURCES', rowCount: 373, total: null, totalColumnCode: null },
+  { code: 'SUBST_X', nameL10n: { en: 'Substances of sources' }, registryCode: 'PRM_AIR_AIR_SOURCE_SUBSTANCES', rowCount: 2624, total: null, totalColumnCode: null },
   { code: 'EMISSION_LIMITS', nameL10n: { en: 'Emission limits' }, registryCode: 'PRM_AIR_EMISSION_LIMITS', rowCount: 0, total: null, totalColumnCode: null },
 ] as unknown as PermitTables;
 
@@ -99,11 +102,12 @@ describe('екран дозволу AIR: вкладка «Sources & parameters»
   });
 
   it('P1 07.11: у дозволу AIR немає вкладок «Sources (NAE)» і «Substances of sources» (їх показує «Sources & parameters»); власна таблиця типу лишається', async () => {
-    await open('/admin/permits/5?tab=AIR_SOURCES', 'AIR', undefined, AirTables);
+    await open('/admin/permits/5?tab=SRC_X', 'AIR', undefined, AirTables);
 
+    // Спершу коди прийшли (власна таблиця типу з'явилась) — лише тоді відсутність вкладок AIR щось доводить.
+    expect(await screen.findByRole('tab', { name: /Emission limits/ })).not.toBeNull();
     expect(screen.queryByRole('tab', { name: /Sources \(NAE\)/ })).toBeNull();
     expect(screen.queryByRole('tab', { name: /Substances of sources/ })).toBeNull();
-    expect(screen.getByRole('tab', { name: /Emission limits/ })).not.toBeNull();
     // Адреса прихованої вкладки падає на Overview, а не відкриває сиру таблицю.
     expect(screen.getByRole('tab', { name: Catalog['permits.page.tabs.overview'] ?? '' }).getAttribute('aria-selected')).toBe('true');
   });
