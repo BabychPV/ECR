@@ -249,9 +249,9 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
           if (rect.height === 0 || rect.width === 0) continue;
           const hiddenTop = nameBox.top - rect.top;
           const hiddenBottom = rect.bottom - nameBox.bottom;
-          // Рядок (не лічильник — той перевірений вище), чия частина лежить за межею блоку, — зрізаний рядок.
+          // Рядок (не лічильник — той перевірений вище), чия частина лежить за межею блоку, — зрізаний рядок. Поле 1-2 px - це вільний вихід гліфа за межу рядка (line-height 1.1), не обрізка.
           const visible = rect.height - Math.max(0, hiddenTop) - Math.max(0, hiddenBottom);
-          if (rect.height >= (Number.isFinite(lineHeight) ? lineHeight * 0.5 : 6) && visible > 1 && visible < rect.height - eps) {
+          if (rect.height >= (Number.isFinite(lineHeight) ? lineHeight * 0.5 : 6) && visible > 1 && visible < rect.height - 2.5) {
             problems.push(`рядок назви зрізаний: видно ${visible.toFixed(1)} з ${rect.height.toFixed(1)} px`);
             break;
           }
