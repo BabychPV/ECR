@@ -1806,6 +1806,81 @@
         ],
         "type": "object"
       },
+      "ArchivePendingDocument": {
+        "description": "✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — аркуші з переліком місяців. Групи\nмістять КОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 груп.",
+        "properties": {
+          "count": {
+            "description": "Не поданих аркушів×місяців документа.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentName": {
+            "description": "Номер документа.",
+            "type": "string"
+          },
+          "sheets": {
+            "description": "Аркуші (рядки складу) з місяцями.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingDocumentSheet"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "documentId",
+          "documentName",
+          "count",
+          "sheets"
+        ],
+        "type": "object"
+      },
+      "ArchivePendingDocumentSheet": {
+        "description": "Аркуш групи документа: не подані місяці.",
+        "properties": {
+          "copyOrdinal": {
+            "description": "Номер копії; 1 — оригінал.",
+            "format": "int16",
+            "type": "integer"
+          },
+          "documentSheetId": {
+            "description": "Рядок складу (копія — свій).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKeys": {
+            "description": "Не подані періоди, за зростанням.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "sheetCode": {
+            "description": "Код аркуша.",
+            "type": "string"
+          },
+          "sheetName": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва аркуша мовами каталогу.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "documentSheetId",
+          "sheetCode",
+          "sheetName",
+          "copyOrdinal",
+          "periodKeys"
+        ],
+        "type": "object"
+      },
       "ArchivePendingSheet": {
         "description": "Аркуш×період у переліку готовності.",
         "properties": {
@@ -1901,6 +1976,13 @@
             },
             "type": "array"
           },
+          "notSubmittedDocuments": {
+            "description": "Усі не подані, згруповані за документом (без межі).",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingDocument"
+            },
+            "type": "array"
+          },
           "notSubmittedTotal": {
             "description": "Не поданих очікуваних аркушів×періодів усього.",
             "format": "int32",
@@ -1984,6 +2066,7 @@
           "documentReopenPeriodKeys",
           "notSubmittedTotal",
           "notSubmitted",
+          "notSubmittedDocuments",
           "submittedNotApprovedTotal",
           "submittedNotApproved",
           "waivedSheets",

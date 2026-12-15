@@ -39552,6 +39552,47 @@ export interface components {
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
         };
+        /**
+         * @description ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — аркуші з переліком місяців. Групи
+         *     містять КОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 груп.
+         */
+        ArchivePendingDocument: {
+            /**
+             * Format: int32
+             * @description Не поданих аркушів×місяців документа.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Номер документа. */
+            documentName: string;
+            /** @description Аркуші (рядки складу) з місяцями. */
+            sheets: components["schemas"]["ArchivePendingDocumentSheet"][];
+        };
+        /** @description Аркуш групи документа: не подані місяці. */
+        ArchivePendingDocumentSheet: {
+            /**
+             * Format: int16
+             * @description Номер копії; 1 — оригінал.
+             */
+            copyOrdinal: number;
+            /**
+             * Format: int64
+             * @description Рядок складу (копія — свій).
+             */
+            documentSheetId: number;
+            /** @description Не подані періоди, за зростанням. */
+            periodKeys: number[];
+            /** @description Код аркуша. */
+            sheetCode: string;
+            /** @description Назва аркуша мовами каталогу. */
+            sheetName: {
+                [key: string]: string;
+            };
+        };
         /** @description Аркуш×період у переліку готовності. */
         ArchivePendingSheet: {
             /**
@@ -39599,6 +39640,8 @@ export interface components {
             manualBlockers: string[];
             /** @description Перші з них (не більше int ArchiveReadinessHandlers.MaxListed). */
             notSubmitted: components["schemas"]["ArchivePendingSheet"][];
+            /** @description Усі не подані, згруповані за документом (без межі). */
+            notSubmittedDocuments: components["schemas"]["ArchivePendingDocument"][];
             /**
              * Format: int32
              * @description Не поданих очікуваних аркушів×періодів усього.

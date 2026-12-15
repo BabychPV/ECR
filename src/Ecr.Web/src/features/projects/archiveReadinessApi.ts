@@ -11,6 +11,8 @@ type Schemas = components['schemas'];
  */
 export type ArchiveReadinessView = Schemas['ArchiveReadinessView'];
 export type ArchivePendingSheet = Schemas['ArchivePendingSheet'];
+export type ArchivePendingDocument = Schemas['ArchivePendingDocument'];
+export type ArchivePendingDocumentSheet = Schemas['ArchivePendingDocumentSheet'];
 export type SheetPeriodWaiverView = Schemas['SheetPeriodWaiverView'];
 export type CreateSheetWaiverRequest = Schemas['CreateSheetWaiverRequest'];
 

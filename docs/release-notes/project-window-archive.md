@@ -61,3 +61,4 @@
 
 - Таблиця `doc.SheetPeriodWaiver` (порожня після оновлення). Down прибирає лише її.
 - Тексти: `Sql/seed/features/PROJECTS-archive-readiness.sql` (en/ru/kz). Нових прав і процедур немає.
+- ✎ fx-lifecycle-not-submitted-grouped (тестер b75): `GET /projects/{id}/archive-readiness` додає `notSubmittedDocuments` — не подане, згруповане за документом (усі документи, без межі 200; аркуші з переліком місяців); `notSubmitted` (перші 200) лишився. Вкладка Lifecycle показує групу на документ (згорнуту), пошук від 8 документів, у «не подається» — вибір місяця. Тексти: `Sql/seed/features/PROJECTS-archive-readiness-grouped.sql` (en/ru/kz). Міграції, нових об'єктів БД і GRANT немає.
