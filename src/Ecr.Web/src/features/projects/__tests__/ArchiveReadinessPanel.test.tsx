@@ -151,6 +151,18 @@ describe('ArchiveReadinessPanel', () => {
   );
 
   it(
+    'колонки дій без назви не мають кнопки сортування (axe button-name, fg5 e2e)',
+    async () => {
+      respond();
+      show();
+
+      await screen.findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' });
+      expect(document.querySelector('button[data-sort-key="action"]')).toBeNull();
+      expect(document.querySelector('button[data-sort-key="revoke"]')).toBeNull();
+    },
+    Slow,
+  );
+  it(
     'знятий аркуш можна знову чекати: DELETE свого зняття',
     async () => {
       const state = respond();

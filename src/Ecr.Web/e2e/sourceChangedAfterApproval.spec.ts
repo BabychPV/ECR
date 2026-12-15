@@ -145,8 +145,13 @@ test.describe('Джерело змінено після затвердження
 
     // ✎ Огляд b11 (F): `scrollToCoordinate({ y })` RevoGrid — пікселі; рядок R40 за межами вікна сітки має стати видимим.
     // ✎ b57-c: панель під пунктом «джерело змінено» не має рядка stepError — шукаємо його в усіх панелях жовтня.
-    await issues.locator(octoberPanel).locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').first().click();
-    await expect(page.locator('.ecr-cell-nav-target'), 'сітка не прокрутилась до рядка R40').toBeInViewport({ timeout: 30_000 });
+    // ✎ fx-e2e-main-regress-1215b: на навантаженому стенді (повний e2e, shard 6) перше «Show rows» могло прийти, поки сітка
+    // ще домальовувалась, — комірка R40 вже має мітку, але прокрутку скинув перемальований вигляд (на ab45dd35e ця ж перевірка
+    // падала на першій спробі й проходила на повторі). Повторюємо саму дію «Show rows» і перевірку, а не лише очікування.
+    await expect(async () => {
+      await issues.locator(octoberPanel).locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').first().click();
+      await expect(page.locator('.ecr-cell-nav-target'), 'сітка не прокрутилась до рядка R40').toBeInViewport({ timeout: 8_000 });
+    }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 4_000] });
     // ✎ Рішення людини 24.11: позначки «RevoGrid» (посилання attribution) під сіткою немає.
     await expect(page.locator('revo-grid a[href*="rv-grid.com"]')).toHaveCount(0);
 
