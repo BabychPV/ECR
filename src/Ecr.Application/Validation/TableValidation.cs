@@ -263,7 +263,8 @@ internal static class TableValidation
         }
 
         var filled = cells
-            .Where(c => !c.Value.IsEmpty)
+            // ✎ fx-issues-counters-1215: `IsEmptyOrBlank` — текст із пробілів теж «не заповнено» (те саме правило, що в сітці).
+            .Where(c => !c.Value.IsEmptyOrBlank())
             .Select(c => (c.Address.TableRowId, c.Address.ColumnDefId))
             .ToHashSet();
 

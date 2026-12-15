@@ -186,7 +186,7 @@ public sealed class RequiredInputsScanner(
             }
 
             row[cell.Address.ColumnDefId] = cell.Value;
-            if (!cell.Value.IsEmpty && !cell.Value.IsCalculated)
+            if (!cell.Value.IsEmptyOrBlank() && !cell.Value.IsCalculated)
             {
                 started.Add(rowId);
             }
@@ -224,7 +224,7 @@ public sealed class RequiredInputsScanner(
 
             var row = byRow.GetValueOrDefault(rowId);
             string? ValueOf(int columnId)
-                => row is not null && row.TryGetValue(columnId, out var value) && !value.IsEmpty
+                => row is not null && row.TryGetValue(columnId, out var value) && !value.IsEmptyOrBlank()
                     ? MethodologyRequiredInputs.Text(value)
                     : null;
 
@@ -244,7 +244,7 @@ public sealed class RequiredInputsScanner(
                 && started.Contains(rowId)
                 && RowStatusRequirement.IsMissing(
                     statusRule, table, rowKey, dataColumns,
-                    c => row is not null && row.TryGetValue(c, out var v) && !v.IsEmpty && !v.IsCalculated,
+                    c => row is not null && row.TryGetValue(c, out var v) && !v.IsEmptyOrBlank() && !v.IsCalculated,
                     ValueOf(statusRule.StatusColumnDefId),
                     row is not null && row.ContainsKey(statusRule.StatusColumnDefId)))
             {

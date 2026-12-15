@@ -46,7 +46,7 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
             "AffectedCount", "DetectedAt", "CalculationRunId"] },
         { "v_CalculationRowStatus", ["ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "Year", "Month", "SheetCode",
             "TableCode", "SheetCopyId", "SheetCopyOrdinal", "TableInstanceId", "RowKey", "RowId", "CalculationStatus", "CountedBy",
-            "NotCountedBy", "CalculationRunId"] },
+            "NotCountedBy", "CalculationRunId", "IsArchived"] },
 
         // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no document) — rpt.v_CalculationIssue cannot show them.
         { "v_CalcSubjectIssue", ["IssueId", "ProjectId", "ProjectCode", "CalcSubjectId", "SubjectCode", "SubjectName", "PeriodKey",

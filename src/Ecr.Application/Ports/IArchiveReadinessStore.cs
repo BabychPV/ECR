@@ -156,9 +156,13 @@ public sealed record SheetPeriodWaiverView(
     DateTime CreatedAt);
 
 /// <summary>
-/// ✎ project-window (етап 6/7, §10.1): точка розширення сповіщень про готовність року до архіву. Листи й «Мої завдання»
-/// додасть етап 6; до того реалізації немає (викликачі отримують <c>null</c> і нічого не надсилають).
+/// ✎ project-window (етап 6/7, §10.1): сповіщення про готовність року до архіву. Реалізація — листи
+/// (<see cref="Projects.Archive.ArchiveReadinessMailNotifier"/>, порція 2, P2); «Мої завдання» — наступна порція етапу 6.
 /// </summary>
+/// <remarks>
+/// ⛔ Викликається лише всередині транзакції позначки (<see cref="Projects.Archive.ProjectArchivingPorts.Notifier"/>), без
+/// власного коміту: лист і позначка комітяться разом.
+/// </remarks>
 public interface IArchiveReadinessNotifier
 {
     /// <summary>Вікно проєкту закрите, а рік не готовий до архіву: перелік аркушів (не подано / подано, не погоджено).</summary>

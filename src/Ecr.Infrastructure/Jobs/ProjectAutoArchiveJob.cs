@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// ⚠ Рядок журналу — лише коли щось позначено або збій: «не готовий» повторювався б щогодини (сповіщення про нього —
-/// точка розширення <see cref="IArchiveReadinessNotifier"/>, етап 6). Дані не рухаються — <c>arc.*</c> не чіпається.
+/// <see cref="IArchiveReadinessNotifier"/> у транзакції позначки, з приборканням повторів; ✎ порція 2, P2). Дані не
+/// рухаються — <c>arc.*</c> не чіпається.
 /// </para>
 /// </remarks>
 public sealed partial class ProjectAutoArchiveJob(

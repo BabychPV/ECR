@@ -87,6 +87,12 @@ function respond(mode: 'Auto' | 'Pinned', grant: 'Manage' | 'Read' = 'Manage'): 
         });
       }
 
+      // ✎ 15.12: редактор отримувачів переходу року в розділі «Next-year project» (до гілки переліку проєктів).
+      if (url.endsWith('/api/v1/projects/7/rollover/recipients')) {
+        return json({ projectId: 7, recipients: [], effectiveSource: 'Owner', effective: [], mailConfigured: true });
+      }
+      if (url.endsWith('/api/v1/roles/approvers')) return json([]);
+
       if (url.includes('/api/v1/projects')) {
         return json({
           items: [{ id: 7, code: 'PRJ-7', status: 'Active', periodKind: 'Monthly', periodCount: 3, currentPeriodId: 3, timeZoneId: 'Asia/Aqtau' }],

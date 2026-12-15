@@ -13,6 +13,14 @@ public interface ISmtpSettingsStore
     /// <summary>Додає перший рядок налаштувань.</summary>
     /// <param name="settings">Налаштування.</param>
     public void Add(SmtpSettings settings);
+
+    /// <summary>
+    /// ✎ project-window (етап 6, §9 п.8): скільки листів чекає в черзі (<c>itg.NotificationOutbox</c>, <c>Pending</c>) —
+    /// без налаштованої пошти вони лишаються там, і сторінка сповіщень про це попереджає.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>За замовчуванням — 0 (тестові сховища без черги).</remarks>
+    public Task<int> QueuedMailCountAsync(CancellationToken ct) => Task.FromResult(0);
 }
 
 /// <summary>Шифрує пароль SMTP перед записом у базу. Розшифровує лише транспорт.</summary>

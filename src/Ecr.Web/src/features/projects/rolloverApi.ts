@@ -1,5 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { hasText, t } from '@/shared/i18n';
 
 type Schemas = components['schemas'];
 
@@ -19,6 +20,19 @@ export type ProjectRolloverCopySummary = Schemas['ProjectRolloverCopySummary'];
  * інвалідують його самі після активації, створення наступника й зміни налаштувань.
  */
 export const projectRolloverKey = (projectId: number): readonly ['project-rollover', number] => ['project-rollover', projectId];
+
+/**
+ * ✎ 15.12: пояснення рядка переходу (що не перенесено, чому не створено) мовою інтерфейсу — за `messageKey` з
+ * параметрами; старий рядок без ключа (записаний до 15.12) або ключ, якого ще немає в каталозі, — запасний `message`.
+ */
+export function rolloverMessageText(
+  view: Pick<ProjectRolloverView, 'message' | 'messageKey' | 'messageParams'>,
+): string | null {
+  if (view.messageKey === null || view.messageKey === undefined || view.messageKey === '' || !hasText(view.messageKey)) {
+    return view.message ?? null;
+  }
+  return t(view.messageKey, view.messageParams ?? undefined);
+}
 
 /** Ключ системних налаштувань переходу року. */
 export const projectRolloverDefaultsKey = ['project-rollover-defaults'] as const;

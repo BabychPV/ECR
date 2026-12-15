@@ -37,7 +37,13 @@ function respond(tables: TableStatus[]): void {
 
 function show(modelErrors?: number | null): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  if (modelErrors !== undefined) client.setQueryData(issueErrorsKey(7, 202601), modelErrors);
+  // ✎ fx-issues-counters-1215: модель кладе підсумок з областями (`IssueSummary`), а не голе число.
+  if (modelErrors !== undefined) {
+    client.setQueryData(
+      issueErrorsKey(7, 202601),
+      modelErrors === null ? null : { document: { errors: modelErrors, warnings: 0 }, sheet: { errors: 0, warnings: 0 } },
+    );
+  }
 
   render(
     <MantineProvider theme={testTheme}>

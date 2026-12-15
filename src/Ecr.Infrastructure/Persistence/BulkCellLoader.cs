@@ -141,7 +141,8 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
         public object GetValue(int i)
         {
             var record = Current;
-            var value = record.Value;
+            // ✎ fx-issues-counters-1215: текст із самих пробілів пишеться як явна порожнеча (`CellValueData.Normalized`).
+            var value = record.Value.Normalized();
 
             return i switch
             {

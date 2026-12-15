@@ -318,6 +318,63 @@ public sealed class ArchiveReadinessTests
         await _notifier.Received(1).ArchivedAsync(project.Id, project.Code, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ✎ порція 2 (P2, ризик №6): листи — ВСЕРЕДИНІ транзакції позначки, перед її <c>SaveChanges</c>; «не готовий» —
+    /// після відкидання зсунутих станів періодів і з власним <c>SaveChanges</c> (інакше лист губився б у <c>DiscardChanges</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "project-window §10.1, порція 2 P2")]
+    public async Task Листи_автопозначки_в_транзакції_позначки_перед_збереженням()
+    {
+        var project = ArrangeClosed();
+        _clock.UtcNow.Returns(June2027);
+        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns("1");
+        _store.ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([project.Id]);
+        var inTransaction = false;
+        var log = new List<string>();
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                inTransaction = true;
+                try
+                {
+                    await call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1));
+                }
+                finally
+                {
+                    inTransaction = false;
+                }
+            });
+        _uow.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            log.Add($"save:{inTransaction}");
+            return 1;
+        });
+        _store.When(s => s.DiscardChanges()).Do(_ => log.Add($"discard:{inTransaction}"));
+        _notifier.NotReadyAsync(project.Id, project.Code, Arg.Any<ArchiveReadiness>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                log.Add($"notReady:{inTransaction}");
+                return Task.CompletedTask;
+            });
+        _notifier.ArchivedAsync(project.Id, project.Code, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                log.Add($"archived:{inTransaction}:{project.Status}");
+                return Task.CompletedTask;
+            });
+
+        _store.ReadAsync(project.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Data([Sheet(0)]));
+        await Runner().RunAsync(CancellationToken.None);
+        Assert.Equal(["discard:True", "notReady:True", "save:True", "discard:False"], log);
+
+        log.Clear();
+        _store.ReadAsync(project.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Data([Sheet(0, waived: true)]));
+        await Runner().RunAsync(CancellationToken.None);
+        Assert.Equal(["archived:True:Archived", "save:True", "discard:False"], log);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Автопозначка_не_чіпає_проєкт_з_відкритим_вікном()

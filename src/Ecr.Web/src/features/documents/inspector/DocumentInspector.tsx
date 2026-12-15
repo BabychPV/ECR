@@ -41,9 +41,10 @@ import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
-import { issuesOutsideRules, type IssuesOutsideRules } from '../validationToast';
+import { issueErrorsKey } from '../issues/issueErrorsKey';
+import { useQueryClient } from '@tanstack/react-query';
 import { auditValueText } from '@/features/audit/auditValue';
-import { issueOnSheet, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
+import { issueOnSheet, issueSummary, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useIssueRecalcAction } from '../issues/issueRecalcAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
@@ -162,11 +163,7 @@ export interface DocumentInspectorProps {
   readonly onValidate?: (() => void) | undefined;
   /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
   readonly onRevalidate?: ((cells: readonly SavedCell[]) => Promise<void>) | undefined;
-  /**
-   * ✎ b26: лічильник пунктів Issues, яких немає у відповіді перевірки (розрахунок, обов'язкові, джерело), — для тосту
-   * «Validate», щоб він не суперечив бейджу.
-   */
-  readonly onIssuesOutsideRules?: ((outside: IssuesOutsideRules) => void) | undefined;
+
   /** Технічні деталі розрахунку (право `Calculation.View`). */
   readonly canViewCalculation?: boolean;
   readonly userId?: number | undefined;
@@ -194,7 +191,6 @@ export function DocumentInspector({
   onOpenSource,
   onValidate,
   onRevalidate,
-  onIssuesOutsideRules,
   canViewCalculation = false,
   userId,
 }: DocumentInspectorProps): JSX.Element {
@@ -229,11 +225,16 @@ export function DocumentInspector({
     revalidate: revalidateAfterRecalc,
   });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
+  // ✎ fx-issues-counters-1215: ОДИН підсумок з явною областю для кнопки, вкладок, тосту «Validate» і «!» шапки.
+  const summary = useMemo(() => issueSummary(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
-  const outsideRules = useMemo(() => issuesOutsideRules(issues), [issues]);
+  // ✎ integ-fx-grid-freshness AC-2: «!» шапки — з цієї ж моделі (`issueErrorsKey`), а не з сирого `errorCount` таблиць.
+  // Перевірки ще немає (`messages` — `null`) — модель про помилки перевірки не знає: `null`, шапка лишається на сирому числі.
+  const queryClient = useQueryClient();
+  const published = messages == null ? null : summary;
   useEffect(() => {
-    onIssuesOutsideRules?.(outsideRules);
-  }, [outsideRules, onIssuesOutsideRules]);
+    queryClient.setQueryData(issueErrorsKey(documentId, periodKey), published);
+  }, [queryClient, documentId, periodKey, published]);
 
   // Закриті місяці ЦЬОГО періоду (публікують сітки) — довідка під переліком, не проблема.
   const allAttention = useTableAttention();
@@ -289,11 +290,15 @@ export function DocumentInspector({
   }, [opened]);
 
   // Свіжа перевірка (ручна «Validate») з проблемами відкриває Issues (макет `runValidate`); тиха — ні.
+  // ✎ fx-issues-counters-1215: тост «Validate» — тут, з тієї самої моделі вже з результатом цієї перевірки (сторінка збільшує
+  // `validatedSeq` після того, як результат ліг у `messages`), а не зі знімка до неї. Лінивий чанк (бюджет маршруту D-132).
   const lastSeq = useRef(validatedSeq);
+  const sheetName = sheet?.name ?? '';
   useEffect(() => {
     if (validatedSeq === lastSeq.current) return;
     lastSeq.current = validatedSeq;
     if (totals.document > 0 && tab !== 'issues') open('issues', false);
+    void import('../showValidationToast').then((module) => module.showValidationToast(summary, sheetName));
   }, [validatedSeq, totals.document]);
 
   // ✎ UAT 08.11: «!» біля підпису рядка відкриває Issues і ставить фокус на пункт цього рядка.
@@ -544,6 +549,7 @@ export function DocumentInspector({
                 onValidate={onValidate === undefined ? undefined : onCheckNow}
                 checkedPeriod={periodLabel}
                 checkedAt={checkedAt}
+                lockedSheet={activeSheetKey !== null && (issues.lockedSheets?.has(activeSheetKey) ?? false)}
                 technical={technical}
               />
               <LockedSection locked={locked} tables={tables} documentId={documentId} onSelect={onSelectFinding} />

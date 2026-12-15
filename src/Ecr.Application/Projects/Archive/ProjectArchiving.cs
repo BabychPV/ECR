@@ -16,6 +16,10 @@ namespace Ecr.Application.Projects.Archive;
 /// <param name="Audit">Журнал; <c>null</c> — тестові фабрики (без запису).</param>
 /// <param name="WindowDefaults">Системне типове вікна; <c>null</c> — 45.</param>
 /// <param name="WindowResolver">Резолвер вікна; <c>null</c> — вбудований.</param>
+/// <param name="Notifier">
+/// ✎ етап 7, порція 2 (P2): листи автопозначки — «не готовий» і «заархівовано»; викликаються ВСЕРЕДИНІ транзакції позначки.
+/// <c>null</c> — без листів (кнопка, тестові фабрики).
+/// </param>
 public sealed record ProjectArchivingPorts(
     IPeriodStore Periods,
     IUnitOfWork Uow,
@@ -23,7 +27,8 @@ public sealed record ProjectArchivingPorts(
     IArchiveReadinessStore? Readiness,
     IAuditWriter? Audit,
     IProjectWindowDefaults? WindowDefaults,
-    IProjectWindowResolver? WindowResolver);
+    IProjectWindowResolver? WindowResolver,
+    IArchiveReadinessNotifier? Notifier = null);
 
 /// <summary>Чим закінчилась спроба позначки.</summary>
 /// <param name="Archived">Проєкт позначено заархівованим.</param>
@@ -46,6 +51,11 @@ public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Rea
 /// проєкт заархівувався б із відкритим місяцем. Тому під замком стани періодів перечитуються без відстеження й звіряються
 /// зі збереженими на момент читання; розбіжність — відмова «проєкт змінився, повторіть» (кнопка) або пропуск до наступного
 /// прогону (завдання).
+/// </para>
+/// <para>
+/// ⛔ Листи автопозначки (<see cref="ProjectArchivingPorts.Notifier"/>, ризик №6 плану порції 2) — у ТІЙ САМІЙ транзакції:
+/// «заархівовано» — тим самим <c>SaveChanges</c>, що й позначка; «не готовий» — власним <c>SaveChanges</c> після відкидання
+/// зсунутих у пам'яті станів періодів (їх фіксує задача станів). Збій листа відкочує позначку, збій позначки — лист.
 /// </para>
 /// <para>
 /// ⛔ Дані не рухаються: позначка змінює лише стан проєкту (і переходи періодів, що вже мали статися). <c>arc.*</c> не
@@ -192,6 +202,15 @@ public static class ProjectArchiving
                 {
                     if (!readiness.IsReady)
                     {
+                        if (ports.Notifier is not null)
+                        {
+                            // ⚠ Зсунуті в пам'яті стани періодів не зберігаються — лише лист і відбиток його причин.
+                            var code = project.Code;
+                            ports.Readiness.DiscardChanges();
+                            await ports.Notifier.NotReadyAsync(projectId, code, readiness, innerCt).ConfigureAwait(false);
+                            await ports.Uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                        }
+
                         result = new ProjectArchivingResult(false, readiness);
                         return;
                     }
@@ -218,6 +237,11 @@ public static class ProjectArchiving
             }
 
             project.Archive(now);
+
+            if (mode == ArchiveMode.Automatic && ports.Notifier is not null)
+            {
+                await ports.Notifier.ArchivedAsync(projectId, project.Code, innerCt).ConfigureAwait(false);
+            }
 
             if (ports.Audit is not null)
             {

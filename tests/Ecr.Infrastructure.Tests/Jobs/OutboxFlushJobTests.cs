@@ -7,18 +7,24 @@ using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
-/// <summary>✎ D-451: разове «відправити зараз» шле лише листи аркуша, а не всю чергу.</summary>
+/// <summary>✎ D-451: разове «відправити зараз» шле лише адресні листи (аркуша; ✎ етап 6 — переходу року), а не всю чергу.</summary>
 public sealed class OutboxFlushJobTests
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "D-451")]
-    public void Відправляє_лише_коди_листів_аркуша()
+    public void Відправляє_лише_коди_адресних_листів()
     {
         // ⛔ Мутація: `FlushAsync(null)` (уся черга) — при недоступній пошті кожне подання витрачало б спробу чужих
         // подій (J1-01), і зведення збоїв ставали б `Failed` за хвилини. Тут — рівно два коди листів аркуша.
+        // ✎ project-window етап 6: + «затверджено» (лист ставив задачу, а задача його не слала) і три листи переходу року.
+        // ✎ етап 7, порція 2 (P2): + два листи архіву.
         Assert.Equal(
-            [SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode],
+            [
+                SheetWorkflowNotifier.SubmittedEventCode, SheetWorkflowNotifier.ReturnedEventCode,
+                SheetWorkflowNotifier.ApprovedEventCode, "project.rollover.created", "project.rollover.reminder",
+                "project.rollover.unowned", "project.archive.notReady", "project.archive.archived",
+            ],
             OutboxFlushJob.EventCodes);
         Assert.True(typeof(IOutboxFlushJob).IsAssignableFrom(typeof(OutboxFlushJob)));
     }

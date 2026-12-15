@@ -166,9 +166,8 @@ public sealed class ContainerTests(SqlServerFixture sql)
         //
         // ⚠ Порожній: порти черги MI-02 (IJobQueue, IJobLeaseContext) реалізовано
         // й зареєстровано в F1c.
-        // ✎ project-window етап 7: точка розширення сповіщень про готовність року до архіву — реалізація з листами
-        // й «Моїми завданнями» прийде наступною порцією етапу 6/7; до того ProjectAutoArchiveRunner отримує null.
-        string[] deferred = ["IArchiveReadinessNotifier"];
+        // ✎ project-window етап 7, порція 2 (P2): IArchiveReadinessNotifier реалізовано листами (ArchiveReadinessMailNotifier).
+        string[] deferred = [];
 
         // ⚠ Збірки підвантажуються ЯВНО. `AppDomain.GetAssemblies()` бачить
         // лише те, що вже завантажив CLR, а завантажує він ліниво — на першу

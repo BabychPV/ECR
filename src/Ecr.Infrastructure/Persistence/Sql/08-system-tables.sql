@@ -108,3 +108,56 @@ BEGIN
     );
 END
 GO
+
+-- ✎ project-window (етап 6, §9 п.1): отримувачі сповіщень переходу року. Поза моделлю EF (план: етап 6 без
+-- міграції); читає й пише порт `IProjectRolloverRecipientStore` (ProjectRolloverRecipientStore) сирим SQL у транзакції
+-- викликача. Прав окремо не треба: звичайна таблиця, її покривають `db_datareader`/`db_datawriter` служби.
+--   ProjectId NULL — системні типові (діють на проєкти без власного переліку).
+--   Рівно одне з UserId / RoleId. Канали: Email (пошта), MyTasks («Мої завдання»).
+-- ⚠ FK лише на проєкт (видалення проєкту прибирає його перелік). На користувача й роль FK НЕМАЄ навмисно: FK без дії
+-- зламав би видалення ролі, а каскад — ризик «кількох шляхів каскаду»; рядок зниклої ролі/користувача читання
+-- пропускає, а наступне збереження переліку прибирає.
+-- Унікальність (ProjectId, UserId, RoleId): NULL в унікальному індексі SQL Server рівні між собою, тож дубль
+-- системного рядка теж відхиляється.
+IF OBJECT_ID(N'sys_ecr.ProjectRolloverRecipient', N'U') IS NULL
+BEGIN
+    CREATE TABLE sys_ecr.ProjectRolloverRecipient
+    (
+        Id         int  IDENTITY(1, 1) NOT NULL,
+        ProjectId  int  NULL,
+        UserId     int  NULL,
+        RoleId     int  NULL,
+        Email      bit  NOT NULL CONSTRAINT DF_ProjectRolloverRecipient_Email   DEFAULT (1),
+        MyTasks    bit  NOT NULL CONSTRAINT DF_ProjectRolloverRecipient_MyTasks DEFAULT (1),
+        CONSTRAINT PK_ProjectRolloverRecipient PRIMARY KEY (Id),
+        CONSTRAINT FK_ProjectRolloverRecipient_Project FOREIGN KEY (ProjectId)
+            REFERENCES doc.Project (Id) ON DELETE CASCADE,
+        CONSTRAINT CK_ProjectRolloverRecipient_Target CHECK
+            ((UserId IS NOT NULL AND RoleId IS NULL) OR (UserId IS NULL AND RoleId IS NOT NULL))
+    );
+
+    CREATE UNIQUE INDEX UQ_ProjectRolloverRecipient
+        ON sys_ecr.ProjectRolloverRecipient (ProjectId, UserId, RoleId);
+END
+GO
+
+-- ✎ project-window (етап 7, порція 2, P2): останній лист про архів на проєкт і вид — приборкання повторів листа «рік не
+-- готовий» (новий лист — лише коли змінився відбиток причин або минуло 7 днів). Поза моделлю EF (без міграції); читає й
+-- пише порт `IArchiveNoticeStore` (ArchiveNoticeStore) сирим SQL у транзакції позначки архіву, разом із рядком черги
+-- листа. Прав окремо не треба: звичайна таблиця, її покривають `db_datareader`/`db_datawriter` служби.
+--   Kind: 1 — «рік не готовий» (наступні види додають P7/P8). BlockersHash — SHA-256 переліку причин.
+-- ⚠ FK на проєкт із каскадом: видалення проєкту прибирає його рядки. `arc.*` таблиця не стосується.
+IF OBJECT_ID(N'sys_ecr.ArchiveNotice', N'U') IS NULL
+BEGIN
+    CREATE TABLE sys_ecr.ArchiveNotice
+    (
+        ProjectId    int           NOT NULL,
+        Kind         tinyint       NOT NULL,
+        BlockersHash binary(32)    NOT NULL,
+        SentAt       datetime2(3)  NOT NULL,
+        CONSTRAINT PK_ArchiveNotice PRIMARY KEY (ProjectId, Kind),
+        CONSTRAINT FK_ArchiveNotice_Project FOREIGN KEY (ProjectId)
+            REFERENCES doc.Project (Id) ON DELETE CASCADE
+    );
+END
+GO

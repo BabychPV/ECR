@@ -55,6 +55,8 @@ public sealed partial class ReportViewGeneratorTests(SqlServerFixture sql)
                 ("_SheetCopyOrdinal", "smallint"), ("_SheetDisplayName", "nvarchar"),
                 // B138: режим погодження версії і позначка «перераховано після подання» — останніми колонками.
                 ("_WorkflowMode", "tinyint"), ("_RecalculatedAfterSubmission", "tinyint"),
+                // P5 (project-window §10.4): позначка архівної гілки — остання.
+                ("_IsArchived", "bit"),
             ],
             await ColumnsAsync(view));
 
