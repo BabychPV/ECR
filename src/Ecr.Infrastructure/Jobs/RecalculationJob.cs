@@ -474,6 +474,13 @@ public sealed partial class RecalculationJob(
         // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
         using var jobCache = CalculationJobCache.Begin();
 
+        // ✎ P6b (project-window §7a #5): архівований проєкт / перенесений в архів період — відмова ДО першого запису прогону
+        // (названий період нижче створює `calc.CalculationRun` одразу); гейт стану періодів нижче цей запит не повторює.
+        if (request.DocumentId > 0)
+        {
+            await EnsureNotArchivedAsync(request, ct).ConfigureAwait(false);
+        }
+
         try
         {
             // ⛔ Створення й ПЕРШЕ збереження — ВСЕРЕДИНІ `try`, а не до нього.
@@ -3198,14 +3205,26 @@ public sealed partial class RecalculationJob(
 
 
         // ⛔ B69: архівація могла початися, поки прогін рахував, — перемикання в архівованому проєкті не відбувається.
+        // ✎ P6b: і сам факт перенесення періоду в архів — у тому самому запиті (без нового звернення).
         var project = await db.Projects
             .AsNoTracking()
             .Where(p => p.Id == projectId)
-            .Select(p => new { p.Status, p.IsArchiving })
+            .Select(p => new
+            {
+                p.Status,
+                p.IsArchiving,
+                LastArchiveDirection = db.ArchiveRuns
+                    .Where(r => r.ProjectId == p.Id && r.Status == "Completed" && r.FromPeriodKey <= period && r.ToPeriodKey >= period)
+                    .OrderByDescending(r => r.StartedAt)
+                    .Select(r => r.Direction)
+                    .FirstOrDefault(),
+            })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         if (project is not null
-            && RecalculationWritePolicy.CheckProject(project.Status, project.IsArchiving) is var projectDenial
+            && RecalculationWritePolicy.CheckProject(
+                project.Status, project.IsArchiving, project.LastArchiveDirection == Domain.Entities.Integration.ArchiveRun.ToArchive)
+                is var projectDenial
             && projectDenial != RecalculationWriteDenial.None)
         {
             throw RecalculationWritePolicy.Reject(
@@ -3399,6 +3418,57 @@ public sealed partial class RecalculationJob(
                 ["sheetDefId"] = sheetDefId,
             });
 
+    /// <summary>Документ (скоуп), для якого <see cref="EnsureNotArchivedAsync"/> уже пройшла в цьому виконанні.</summary>
+    private (long DocumentId, int From, int To)? _archiveChecked;
+
+    /// <summary>
+    /// ⛔ B69 + ✎ P6b (project-window §7a #5): відмова <see cref="RecalculationWriteDenial.ProjectArchived"/>, якщо проєкт
+    /// документа архівований/архівується АБО хоч один період скоупу ПЕРЕНЕСЕНО в архів (останній завершений
+    /// <c>itg.ArchiveRun</c> проєкту, що його покрив, — <c>ToArchive</c>; той самий критерій, що
+    /// <c>ArchiveAwareCellReader.IsArchivedAsync</c>). Один запит; повтор для того самого документа й скоупу — без запиту.
+    /// </summary>
+    /// <remarks>
+    /// Відколи резолв екземпляра знаходить архівні екземпляри (P6b), прогін за перенесений рік уже не падає з 404 —
+    /// тож відмова мусить стояти ДО першого запису (<c>INSERT calc.CalculationRun</c> названого періоду), інакше в
+    /// гарячому <c>calc.*</c> перенесеного періоду лишився б хоча б <c>Failed</c>-прогін. Код помилки не тимчасовий —
+    /// <c>JobRetryPolicy</c> не повторює (без циклу падінь).
+    /// </remarks>
+    private async Task EnsureNotArchivedAsync(RecalculationRequest request, CancellationToken ct)
+    {
+        var scopeFrom = request.PeriodKey ?? request.FromKey;
+        var scopeTo = request.PeriodKey ?? request.ToKey;
+        if (_archiveChecked == (request.DocumentId, scopeFrom, scopeTo))
+        {
+            return;
+        }
+
+        var archived = await db.Documents
+            .AsNoTracking()
+            .Where(d => d.Id == request.DocumentId)
+            .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (d, p) => new
+            {
+                p.Status,
+                p.IsArchiving,
+                LastArchiveDirection = db.ArchiveRuns
+                    .Where(r => r.ProjectId == p.Id && r.Status == "Completed" && r.FromPeriodKey <= scopeTo && r.ToPeriodKey >= scopeFrom)
+                    .OrderByDescending(r => r.StartedAt)
+                    .Select(r => r.Direction)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (archived is not null
+            && RecalculationWritePolicy.CheckProject(
+                archived.Status, archived.IsArchiving, archived.LastArchiveDirection == Domain.Entities.Integration.ArchiveRun.ToArchive)
+                is var projectDenial
+            && projectDenial != RecalculationWriteDenial.None)
+        {
+            throw RecalculationWritePolicy.Reject(projectDenial, request.PeriodKey ?? 0, request.DocumentId);
+        }
+
+        _archiveChecked = (request.DocumentId, scopeFrom, scopeTo);
+    }
+
     /// <summary>
     /// Періоди документа, у які цей прогін писати НЕ МАЄ ПРАВА (ФВ-9.7, ФВ-9.17).
     /// </summary>
@@ -3455,18 +3525,7 @@ public sealed partial class RecalculationJob(
         // ⛔ B69: архівований (чи той, що архівується) проєкт — відмова цілим прогоном, і роком, і названим періодом. Нижче
         // виняток «місяць відкрито для документа» піднімає закритий місяць до Grace; виняток, що пережив архівацію,
         // інакше пускав прогін писати в архівований проєкт.
-        var archived = await db.Documents
-            .AsNoTracking()
-            .Where(d => d.Id == request.DocumentId)
-            .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (d, p) => new { p.Status, p.IsArchiving })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (archived is not null
-            && RecalculationWritePolicy.CheckProject(archived.Status, archived.IsArchiving) is var projectDenial
-            && projectDenial != RecalculationWriteDenial.None)
-        {
-            throw RecalculationWritePolicy.Reject(projectDenial, request.PeriodKey ?? 0, request.DocumentId);
-        }
+        await EnsureNotArchivedAsync(request, ct).ConfigureAwait(false);
 
         // ⛔ X6-01: ефективний стан (F-08) — те саме правило, що й у `GuardCompletionAsync`
         // і в рішенні про запис; інакше прогін, допущений тут за збереженим `Grace`, падав би

@@ -1850,6 +1850,14 @@ public sealed class AccessDecisionService(
                     if (!rows.TryGetValue((request.TableInstanceId, address.TableRowId), out var row)
                         || !columnsById.TryGetValue(address.ColumnDefId, out var column))
                     {
+                        // ✎ P6b (§7a #5): рік перенесено — рядків у гарячій схемі немає, а екземпляр знайдено в архіві.
+                        // Відповідь — та сама перша причина, що дав би `EditRules.CanEdit` (проєкт архівовано), а не
+                        // «рішення не отримано» (NoGrant).
+                        if (slice.Shared.ProjectStatus == ProjectStatus.Archived && !profile.IsSimulation)
+                        {
+                            decisions[address] = EditDecision.Deny(EditDenyReason.ProjectArchived);
+                        }
+
                         continue;
                     }
 
@@ -2521,6 +2529,9 @@ public sealed class AccessDecisionService(
         IReadOnlyList<EditAssignmentFact> Facts,
         DateTime UtcNow);
 
+    /// <summary>Екземпляр таблиці для рішень зрізу: гарячий (<c>doc.TableInstance</c>) або перенесений (<c>arc.TableInstance</c>).</summary>
+    internal sealed record SliceInstance(long Id, long DocumentId, int TableDefId, int PeriodKeyValue, long? SheetCopyId);
+
     /// <summary>
     /// Збирає все, що спільне для зрізів, ОДИН раз на групу «документ × період».
     /// </summary>
@@ -2553,10 +2564,27 @@ public sealed class AccessDecisionService(
         var instances = await RowStore.FindTableInstancesAsync(
                 db,
                 ids,
-                q => q.Select(t => new { t.Id, t.DocumentId, t.TableDefId, t.PeriodKeyValue, t.SheetCopyId }),
+                q => q.Select(t => new SliceInstance(t.Id, t.DocumentId, t.TableDefId, t.PeriodKeyValue, t.SheetCopyId)),
                 i => i.Id,
                 ct)
             .ConfigureAwait(false);
+
+        // ✎ P6b (project-window §7a #5): рік перенесено — екземпляр лише в arc.TableInstance. Рішення (видимість таблиці,
+        // правка, стиль) будуються так само; запис далі відмовляє ProjectArchived (EditRules). Запит — лише на відсутні.
+        if (instances.Count < ids.Count)
+        {
+            var missingJson = System.Text.Json.JsonSerializer.Serialize(ids.Except(instances.Select(i => i.Id)));
+            instances.AddRange(await db.Database
+                .SqlQuery<SliceInstance>($"""
+                    SELECT t.Id, t.DocumentId, t.TableDefId, MIN(t.PeriodKey) AS PeriodKeyValue, t.SheetCopyId
+                    FROM arc.TableInstance t
+                    -- межа вибірки — відсутні ідентифікатори (`where` малими: так його бачить сторож правила 6)
+                    where t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON({missingJson}) AS j)
+                    GROUP BY t.Id, t.DocumentId, t.TableDefId, t.SheetCopyId
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false));
+        }
 
         // ⛔ Відсутній екземпляр — та сама відмова, що й у поштучного шляху,
         // а не мовчазний пропуск: словник без запису викликач міг би прочитати

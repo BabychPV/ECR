@@ -45,7 +45,10 @@ public sealed class ExcelExporter(
 
     // RS: назви груп і копії аркушів документа — один аркуш книги на оригінал і на кожну копію («<Назва> N»).
     // Необов'язковий лише заради тестів, що конструюють експортер вручну; без нього копії не називаються.
-    IDocumentSheetCopyStore? sheetCopies = null) : IExcelExporter
+    IDocumentSheetCopyStore? sheetCopies = null,
+
+    // ✎ P6b (§10.4): період із маркером знімка архіву — колонка `Calculated` зі ЗНІМКА, а не з живих прив'язок.
+    Ecr.Application.Ports.IArchivedCalculationSnapshot? archivedCalculations = null) : IExcelExporter
 {
     /// <summary>Рядок, з якого починається перший блок аркуша.</summary>
     private const int FirstRow = 1;
@@ -183,7 +186,7 @@ public sealed class ExcelExporter(
         // вручну; у контейнері розв'язуються завжди.
         if (methodologies is not null && results is not null)
         {
-            slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results)
+            slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results, snapshot: archivedCalculations)
                 .ApplyAsync(documentId, options.PeriodKey, snapshot, instances, rowIdsBatch, slicesBatch, ct)
                 .ConfigureAwait(false);
         }
