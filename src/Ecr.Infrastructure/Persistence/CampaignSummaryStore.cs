@@ -34,23 +34,29 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// <c>NotSubmittedSheets</c> не входить; старий стан (перенос версії) не враховується. Версія — за правилом
     /// <c>SheetEditGate</c>: без шаблону — <c>doc.fn_VersionOf</c>, із шаблоном — <c>doc.fn_TemplateVersionOf</c>.
     /// Приєднання <c>nv</c> — у тому самому запиті (щонайбільше один рядок на документ: <c>Id</c> — ключ).
+    ///
+    /// ✎ project-window (етап 7, §10.2): не поданий аркуш, знятий з очікування («не подається»,
+    /// <see cref="SheetWaiverSql"/>), — не чернетка й не відхилений, а <c>WaivedSheets</c>; документ, усі аркуші якого
+    /// погоджено або знято, рахується затвердженим (проєкт — «готово», а не «прострочено»).
     /// </remarks>
     private const string ProjectStagesTemplate = """
         SELECT x.ProjectId,
                COUNT(*) AS Documents,
                COALESCE(SUM(CASE WHEN x.Rejected = 0 AND (x.Draft > 0 OR x.Sheets = 0) THEN 1 ELSE 0 END), 0) AS Draft,
                COALESCE(SUM(CASE WHEN x.Rejected = 0 AND x.Draft = 0 AND x.Submitted > 0 THEN 1 ELSE 0 END), 0) AS Submitted,
-               COALESCE(SUM(CASE WHEN x.Sheets > 0 AND x.Approved = x.Sheets THEN 1 ELSE 0 END), 0) AS Approved,
+               COALESCE(SUM(CASE WHEN x.Sheets > 0 AND x.Approved + x.Waived = x.Sheets THEN 1 ELSE 0 END), 0) AS Approved,
                COALESCE(SUM(CASE WHEN x.Rejected > 0 THEN 1 ELSE 0 END), 0) AS Rejected,
                COALESCE(SUM(x.Sheets), 0) AS Sheets,
-               COALESCE(SUM(x.Draft + x.Rejected), 0) AS NotSubmittedSheets
+               COALESCE(SUM(x.Draft + x.Rejected), 0) AS NotSubmittedSheets,
+               COALESCE(SUM(x.Waived), 0) AS WaivedSheets
         FROM (
             SELECT d.Id, d.ProjectId,
                    COUNT(s.SheetDefId) AS Sheets,
-                   COALESCE(SUM(CASE WHEN s.SheetDefId IS NOT NULL AND nv.Id IS NULL AND COALESCE(a.Status, 0) = 0 THEN 1 ELSE 0 END), 0) AS Draft,
+                   COALESCE(SUM(CASE WHEN s.SheetDefId IS NOT NULL AND nv.Id IS NULL AND COALESCE(a.Status, 0) = 0 AND wv.Waived IS NULL THEN 1 ELSE 0 END), 0) AS Draft,
                    COALESCE(SUM(CASE WHEN nv.Id IS NULL AND a.Status = 1 THEN 1 ELSE 0 END), 0) AS Submitted,
                    COALESCE(SUM(CASE WHEN s.SheetDefId IS NOT NULL AND (nv.Id IS NOT NULL OR a.Status = 2) THEN 1 ELSE 0 END), 0) AS Approved,
-                   COALESCE(SUM(CASE WHEN nv.Id IS NULL AND a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected
+                   COALESCE(SUM(CASE WHEN nv.Id IS NULL AND a.Status = 3 AND wv.Waived IS NULL THEN 1 ELSE 0 END), 0) AS Rejected,
+                   COALESCE(SUM(CASE WHEN s.SheetDefId IS NOT NULL AND nv.Id IS NULL AND COALESCE(a.Status, 0) IN (0, 3) AND wv.Waived IS NOT NULL THEN 1 ELSE 0 END), 0) AS Waived
             FROM doc.Document d
             LEFT JOIN cfg.TemplateVersion nv   -- B144: версія документа за період без подання й затвердження (None) — аркуші фінальні
               ON nv.WorkflowMode = 1
@@ -62,6 +68,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
             LEFT JOIN wf.ApprovalState a
               ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = @periodKey
              AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))   -- RS: стан СВОГО рядка складу (копія — окремий аркуш)
+            /*waiver*/   -- ✎ project-window §10.2: «не подається» — не чернетка й не відхилено, а окремий лічильник
             WHERE d.ProjectId IN (/*projects*/)
             GROUP BY d.Id, d.ProjectId
         ) x
@@ -73,8 +80,9 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// <c>@periodKey</c> (аркуш, якого немає у версії періоду, не рахується), стан рядка — під аркушем версії ПЕРІОДУ: після
     /// переносу «з місяця» стани старих періодів лежать на аркушах старої версії, а рядок складу вже на чинній.
     /// </summary>
-    private static readonly string ProjectStagesSql = ProjectStagesTemplate.Replace(
-        "/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey"), StringComparison.Ordinal);
+    private static readonly string ProjectStagesSql = ProjectStagesTemplate
+        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey"), StringComparison.Ordinal)
+        .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "@periodKey"), StringComparison.Ordinal);
 
     /// <summary>
     /// Підсумки по ВСІХ проєктах періоду, згруповані за строком, поясом і готовністю.
@@ -93,13 +101,15 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                COUNT(*) AS Projects,
                SUM(b.Documents) AS Documents, SUM(b.Draft) AS Draft, SUM(b.Submitted) AS Submitted,
                SUM(b.Approved) AS Approved, SUM(b.Rejected) AS Rejected,
-               SUM(b.Sheets) AS Sheets, SUM(b.NotSubmittedSheets) AS NotSubmittedSheets
+               SUM(b.Sheets) AS Sheets, SUM(b.NotSubmittedSheets) AS NotSubmittedSheets,
+               SUM(b.WaivedSheets) AS WaivedSheets
         FROM (
             SELECT pe.ComputedGraceAt AS DeadlineUtc, pr.TimeZoneId,
                    COALESCE(st.Documents, 0) AS Documents, COALESCE(st.Draft, 0) AS Draft,
                    COALESCE(st.Submitted, 0) AS Submitted, COALESCE(st.Approved, 0) AS Approved,
                    COALESCE(st.Rejected, 0) AS Rejected,
                    COALESCE(st.Sheets, 0) AS Sheets, COALESCE(st.NotSubmittedSheets, 0) AS NotSubmittedSheets,
+                   COALESCE(st.WaivedSheets, 0) AS WaivedSheets,
                    CAST(CASE WHEN st.Documents > 0 AND st.Approved = st.Documents THEN 1 ELSE 0 END AS bit) AS AllApproved
             FROM doc.Period pe
             JOIN doc.Project pr ON pr.Id = pe.ProjectId
@@ -179,7 +189,8 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                 Deadline(p.Deadline),
                 p.TimeZoneId,
                 stage?.Sheets ?? 0,
-                stage?.NotSubmittedSheets ?? 0);
+                stage?.NotSubmittedSheets ?? 0,
+                stage?.WaivedSheets ?? 0);
         });
 
         return new CampaignProjectPage(total, rows, buckets);
@@ -220,7 +231,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// </remarks>
     private const string NotSubmittedByPeriodTemplate = """
         SELECT p.PeriodKey AS PeriodKey,
-               CAST(COUNT(s.SheetDefId) - COUNT(CASE WHEN nv.Id IS NOT NULL OR a.Status IN (1, 2) THEN 1 END) AS int) AS NotSubmitted
+               CAST(COUNT(s.SheetDefId) - COUNT(CASE WHEN nv.Id IS NOT NULL OR a.Status IN (1, 2) OR wv.Waived IS NOT NULL THEN 1 END) AS int) AS NotSubmitted
         FROM doc.Period p
         JOIN doc.Document d ON d.ProjectId = p.ProjectId
         LEFT JOIN cfg.TemplateVersion nv   -- B144: версія документа за період без подання й затвердження (None)
@@ -232,6 +243,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
         LEFT JOIN wf.ApprovalState a
           ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = p.PeriodKey
          AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))   -- RS: стан СВОГО рядка складу
+        /*waiver*/   -- ✎ project-window §10.2: знятий з очікування — не «не подано»
         WHERE p.ProjectId = @projectId
         GROUP BY p.PeriodKey
         """;
@@ -240,8 +252,9 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// <see cref="NotSubmittedByPeriodTemplate"/> з правилом <see cref="PeriodSheetScope"/> (✎ B2 L1, знахідка 14) на кожен
     /// період <c>p.PeriodKey</c>: склад періоду й стан під аркушем версії цього періоду.
     /// </summary>
-    private static readonly string NotSubmittedByPeriodSql = NotSubmittedByPeriodTemplate.Replace(
-        "/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
+    private static readonly string NotSubmittedByPeriodSql = NotSubmittedByPeriodTemplate
+        .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
+        .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "p.PeriodKey"), StringComparison.Ordinal);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, int>> NotSubmittedSheetsByPeriodAsync(int projectId, CancellationToken ct)
@@ -267,15 +280,17 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
 
         return rows.ConvertAll(r => new CampaignBucket(
             Deadline(r.DeadlineUtc), r.TimeZoneId, r.AllApproved, r.Projects,
-            r.Documents, r.Draft, r.Submitted, r.Approved, r.Rejected, r.Sheets, r.NotSubmittedSheets));
+            r.Documents, r.Draft, r.Submitted, r.Approved, r.Rejected, r.Sheets, r.NotSubmittedSheets, r.WaivedSheets));
     }
 
     /// <summary>Рядок агрегату етапів; імена колонок — імена властивостей.</summary>
     public sealed record StageRow(
-        int ProjectId, int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets);
+        int ProjectId, int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets,
+        int WaivedSheets);
 
     /// <summary>Рядок підсумкового агрегату; імена колонок — імена властивостей.</summary>
     public sealed record BucketRow(
         DateTime DeadlineUtc, string TimeZoneId, bool AllApproved, int Projects,
-        int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets);
+        int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets,
+        int WaivedSheets);
 }

@@ -30,7 +30,8 @@ public sealed class CloneProjectHandler(
     IClock clock,
     Security.IAccessDecisionService access,
     IUserStore users,
-    ITemplateVersionStore? templateStore = null)
+    ITemplateVersionStore? templateStore = null,
+    IArchivedYearCheck? archivedYears = null)
 {
     /// <summary>Створює проєкт-копію з новим кодом.</summary>
     /// <param name="sourceProjectId">Проєкт-джерело.</param>
@@ -122,6 +123,11 @@ public sealed class CloneProjectHandler(
 
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();
+
+        // ✎ project-window (етап 7, §10.6 п. 1): рік клону, уже перенесений в архів, — відмова.
+        await Archive.ArchivedYearGuard.EnsureNotArchivedAsync(
+                archivedYears, source.PeriodStart.AddYears(1), source.PeriodEnd.AddYears(1), ct)
+            .ConfigureAwait(false);
 
         // ⛔ Q-244 (той самий клас дефекту, що Q-243): два `SaveChangesAsync`
         // із записом аудиту МІЖ ними комітилися ОКРЕМО одне від одного —

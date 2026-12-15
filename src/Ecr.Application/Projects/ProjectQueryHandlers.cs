@@ -525,7 +525,10 @@ public sealed class CreateProjectHandler(
     IRepository<Domain.Entities.Configuration.TemplateVersion, int>? templateVersions = null,
 
     // ✎ B74 P3 (D-576): шаблон кожної додаткової версії (архівований шаблон не приєднується). `null` — без перевірки.
-    ITemplateVersionStore? templateStore = null)
+    ITemplateVersionStore? templateStore = null,
+
+    // ✎ project-window (етап 7, §10.6 п. 1): рік, уже перенесений в архів, — відмова. `null` — без перевірки.
+    IArchivedYearCheck? archivedYears = null)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -737,6 +740,11 @@ public sealed class CreateProjectHandler(
 
         // ⚠ Помилки введення (код, назва) — до транзакції, а не всередині неї.
         _ = Build();
+
+        // ✎ project-window (етап 7, §10.6 п. 1): рік, перенесений в архів, — не для нового проєкту.
+        await Archive.ArchivedYearGuard.EnsureNotArchivedAsync(
+                archivedYears, new DateOnly(reportingYear, 1, 1), new DateOnly(reportingYear, 12, 31), ct)
+            .ConfigureAwait(false);
 
         // ⛔ Виявлено ПІСЛЯ `Q-179`: якщо є право створити проєкт — є право
         // ним володіти. До цього творець не отримував ЖОДНОГО гранта на
@@ -1232,7 +1240,10 @@ public sealed class ArchiveProjectHandler(
     IDocumentPeriodReopenStore? documentReopens = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // ✎ project-window (етап 7): факти готовності (подані-непогоджені) і журнал; `null` — тестові фабрики.
+    IArchiveReadinessStore? readiness = null,
+    IAuditWriter? audit = null)
 {
     /// <summary>Право на архівацію.</summary>
     public const string Permission = "Project.Manage";
@@ -1285,106 +1296,23 @@ public sealed class ArchiveProjectHandler(
                 });
         }
 
-        // ⛔ F-08: стан — на `clock.UtcNow`, а не збережений годинною задачею.
-        // Перевідкритий період, чий `ReopenedUntil` минув, ще до години
-        // блокував архівацію «незакритим періодом». Переходи, що вже мали
-        // статися, фіксуються тут же — інакше в архівному проєкті (його
-        // `PeriodStateJob` не обробляє) період назавжди лишився б `Grace`.
-        var now = clock.UtcNow;
-        var states = new Domain.Services.PeriodStateCalculator();
-
-        // ⚠ ФВ-1.8: те саме річне вікно, що в задачі станів і в рішенні про
-        // запис: у вікні грудень ще `Grace`, і архівація його не закриває повз вікно.
-        var yearGrace = (await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-            .ConfigureAwait(false)).PeriodGrace;
-
-        foreach (var period in project.Periods)
-        {
-            period.AdvanceTo(states.Effective(period, now, yearGrace), now);
-        }
-
-        // ⚠ Перелік незакритих повертається В ПОДРОБИЦЯХ, а не ховається за
-        // текстом: людині треба знати, які саме періоди закрити, а не що
-        // «щось відкрите».
-        //
-        // ⚠ D-204: у вікні року ЗАКРИТИЙ період року теж не закритий — задача
-        // станів відкриє його системним Reopen найближчим прогоном. Без цієї
-        // умови архівація між опівніччю 31.12 і тим прогоном позначила б рік
-        // заархівованим, і `PeriodStateJob` (лише активні проєкти) його вже не
-        // відкрив би.
-        var open = project.Periods
-            .Where(p => p.State is not (Domain.Enums.PeriodState.Closed) || (yearGrace is { } held && held.HoldsInGrace(p, now)))
-            .Select(p => p.PeriodKeyValue)
-            .Order()
-            .ToList();
-
-        if (open.Count > 0)
-        {
-            throw new ConcurrencyConflictException(
-                "ECR-PRD-0409",
-                $"Проєкт {projectId} має незакриті періоди: архівація неможлива.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-PRD-0409.openPeriods",
-                    ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["periodKeys"] = open,
-                });
-        }
-
-        // ⛔ B69 (G1): діючий виняток «місяць відкрито для документа» переживав архівацію — період лишався Closed, тож
-        // перевірка вище його не бачила, а виняток далі піднімав місяць до Grace для перерахунку й Recall в АРХІВОВАНОМУ
-        // проєкті. Відмова, а не тихе закриття винятків: їх відкрили свідомо (з причиною) під виправлення даних, і
-        // архівація посеред виправлення — рішення людини, яка спершу закриває винятки чи чекає їхнього строку.
-        //
-        // ⛔ B81 (G3, F13 #877): перелік винятків і позначка Archived — в ОДНІЙ транзакції під UPDLOCK рядків періодів
-        // проєкту. Відкриття винятку (`OpenDocumentPeriodReopenHandler`) бере той самий замок рядка свого періоду і вже
-        // під ним перечитує стан проєкту, тож дві дії серіалізуються: або виняток закомічено до переліку (і архівація
-        // відмовляє), або Archived закомічено до перечитування (і відмовляє відкриття). Без замка перелік, знятий до
-        // коміту паралельного відкриття, пропускав виняток, і той переживав архівацію.
-        await uow.ExecuteInTransactionAsync(async innerCt =>
-        {
-            // ⚠ Порядок замків — за Id: дві архівації одного проєкту не зустрічаються навхрест.
-            foreach (var period in project.Periods.OrderBy(p => p.Id))
-            {
-                _ = await periods.LockAsync(period.Id, innerCt).ConfigureAwait(false);
-            }
-
-            await RefuseActiveDocumentReopensAsync(projectId, now, innerCt).ConfigureAwait(false);
-
-            project.Archive(now);
-
-            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
-        }, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>B69 (G1): діючі винятки документів проєкту — відмова з переліком місяців.</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="now">Момент.</param>
-    /// <param name="ct">Скасування.</param>
-    private async Task RefuseActiveDocumentReopensAsync(int projectId, DateTime now, CancellationToken ct)
-    {
-        if (documentReopens is not null)
-        {
-            var reopens = await documentReopens.ListActiveForProjectAsync(projectId, now, ct).ConfigureAwait(false);
-            if (reopens.Count > 0)
-            {
-                var reopenedPeriods = reopens.Select(r => r.PeriodKey).Distinct().Order().ToList();
-                throw new ConcurrencyConflictException(
-                    "ECR-PRD-0409",
-                    $"Проєкт {projectId} має діючі відкриття місяців для документів: архівація неможлива.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = "err.ECR-PRD-0409.openDocumentReopens",
-                        ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["periodKeys"] = reopenedPeriods,
-                        ["periods"] = string.Join(
-                            ", ",
-                            reopenedPeriods.Select(k => k.ToString(System.Globalization.CultureInfo.InvariantCulture))),
-                        ["documentCount"] = reopens.Select(r => r.DocumentId).Distinct().Count()
-                            .ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    });
-            }
-        }
+        // ⛔ F-08: стан — на `clock.UtcNow`, а не збережений годинною задачею. Перевідкритий період, чий `ReopenedUntil`
+        // минув, ще до години блокував архівацію «незакритим періодом». Переходи, що вже мали статися, фіксуються тут же.
+        // ⚠ ФВ-1.8 / D-204: те саме річне вікно, що в задачі станів і в рішенні про запис.
+        // ⛔ B69 (G1) / B81 (G3): винятки документів і позначка — в ОДНІЙ транзакції під UPDLOCK рядків періодів.
+        // ✎ project-window (етап 7, §10.1): тепер ще й відмова за поданих-непогоджених аркушів (зі списком), звірка
+        // станів періодів під замком (гонка з повторним відкриттям) і запис у журнал (§10.6 п. 5). Ядро спільне з
+        // автоматичною позначкою — `ProjectArchiving`.
+        await Archive.ProjectArchiving.ArchiveAsync(
+                new Archive.ProjectArchivingPorts(
+                    periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver),
+                project,
+                Archive.ArchiveMode.Manual,
+                profile.UserId,
+                currentUser.CorrelationId,
+                clock.UtcNow,
+                ct)
+            .ConfigureAwait(false);
     }
 }
 

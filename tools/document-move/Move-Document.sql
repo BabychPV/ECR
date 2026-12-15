@@ -197,7 +197,7 @@ INSERT @MvKnownDoc VALUES
  (N'doc.CellPermitPart'),(N'doc.DocumentHeaderValue'),(N'doc.DocumentIndexValue'),(N'doc.DocumentPeriodReopen'),(N'doc.DocumentSheet'),
  (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
  (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
- (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),
+ (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),(N'doc.SheetPeriodWaiver'),
  (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),
  (N'itg.JobProgress'),(N'itg.JobRunHistory'),
  (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ValidationResult');

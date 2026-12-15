@@ -203,6 +203,8 @@ public static class DependencyInjection
         services.AddScoped<Projects.Rollover.ProjectRolloverNotifier>();
         services.AddScoped<Projects.Rollover.ProjectRolloverRecipientHandlers>();
         services.AddScoped<Security.SearchUsersHandler>();
+        services.AddScoped<Projects.Archive.ArchiveReadinessHandlers>();  // project-window (етап 7): готовність року, «не подається»
+        services.AddScoped<Projects.Archive.ProjectAutoArchiveRunner>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<Projects.PreviewStreamEnforcementHandler>();  // project-window (етап 4): суворі правила потоків на проєкті
         services.AddScoped<Projects.ChangeStreamEnforcementHandler>();

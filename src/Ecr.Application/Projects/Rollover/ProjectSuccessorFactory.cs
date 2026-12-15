@@ -43,6 +43,12 @@ public enum ProjectSuccessorOutcome
 
     /// <summary>Код наступника не відповідає правилу коду (задовгий тощо).</summary>
     CodeInvalid = 6,
+
+    /// <summary>
+    /// ✎ project-window (етап 7, §10.6 п. 1): рік наступника вже перенесено в архів (<c>itg.ArchiveRun</c>) — проєкт на нього
+    /// не створюється.
+    /// </summary>
+    YearArchived = 7,
 }
 
 /// <summary>Результат фабрики.</summary>
@@ -86,7 +92,8 @@ public sealed class ProjectSuccessorFactory(
 
     // ✎ project-window (етап 6): лист «чернетку створено» і перелік отримувачів наступника; `null` — тестові фабрики.
     ProjectRolloverNotifier? notifier = null,
-    IProjectRolloverRecipientStore? recipients = null)
+    IProjectRolloverRecipientStore? recipients = null,
+    IArchivedYearCheck? archivedYears = null)
 {
     /// <summary>Тип сутності в журналі структурних змін.</summary>
     public const string AuditEntityType = "Project";
@@ -156,6 +163,20 @@ public sealed class ProjectSuccessorFactory(
         if (await rollovers.CodeExistsAsync(ecrCode.Value, ct).ConfigureAwait(false))
         {
             return new ProjectSuccessorResult(ProjectSuccessorOutcome.CodeTaken, ecrCode.Value);
+        }
+
+        // ✎ project-window (етап 7, §10.6 п. 1): рік наступника, уже перенесений в архів, — не для нового проєкту.
+        if (archivedYears is not null)
+        {
+            var start = source.PeriodStart.AddYears(1);
+            var end = source.PeriodEnd.AddYears(1);
+            var archived = await archivedYears
+                .ArchivedPeriodKeysAsync((start.Year * 100) + start.Month, (end.Year * 100) + end.Month, ct)
+                .ConfigureAwait(false);
+            if (archived.Count > 0)
+            {
+                return new ProjectSuccessorResult(ProjectSuccessorOutcome.YearArchived, ecrCode.Value);
+            }
         }
 
         var successor = new Project(

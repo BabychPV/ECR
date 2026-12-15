@@ -285,6 +285,16 @@ public sealed class ProjectRolloverHandlers(
                         ["messageKey"] = "err.ECR-PRD-0409.rolloverCodeTaken",
                         ["code"] = result.Code,
                     });
+            case ProjectSuccessorOutcome.YearArchived:
+                // ✎ project-window (етап 7, §10.6 п. 1): та сама відмова, що у створенні й клонуванні.
+                throw new BusinessRuleException(
+                    ErrorCodes.ProjectActivationInvalid,
+                    $"Рік наступника проєкту {projectId} уже перенесено в архів.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRJ-0422.yearArchived",
+                        ["projectId"] = id,
+                    });
             default:
                 throw new BusinessRuleException(
                     ErrorCodes.RequestInvalid,

@@ -7,6 +7,8 @@ import type { CloneProjectRequest, PeriodCalendarDto, ProjectIdResponse } from '
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
+import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
+import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
@@ -117,6 +119,15 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(projectId)}/periods`),
   });
   const year = calendarYears(calendar.data).at(-1) ?? null;
+  // ✎ project-window (етап 7, §10.1): подані, але не погоджені аркуші блокують кнопку — причина видима заздалегідь, а не
+  // лише відмовою сервера. Запит — лише для активного проєкту; 403 (не бачить усіх документів) — без причини, як доти.
+  const activeProject = projects.data?.items.find((item) => item.id === projectId)?.status === 'Active';
+  const readiness = useQuery({
+    queryKey: archiveReadinessKey(projectId),
+    queryFn: () => fetchArchiveReadiness(projectId),
+    enabled: activeProject,
+    retry: false,
+  });
   const summary = useDocumentListSummary(null, undefined, projectId, year);
   const documents = summary.data === undefined ? null : documentTotal(summary.data);
 
@@ -137,6 +148,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     // ⚠ Сторінка документа бере статус проєкту з `['document', id, …]` (PSS-19a), а staleTime глобальний (30 с):
     // без цього після архівації документ ще до 30 с без банера, з увімкненими діями.
     await queryClient.invalidateQueries({ queryKey: ['document'] });
+    await queryClient.invalidateQueries({ queryKey: archiveReadinessKey(projectId) });
   };
 
   const activate = useMutation({
@@ -202,7 +214,14 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const purges = can(session.data, 'Project.DeleteWithData');
   const activateWhy = noRight ?? activateReason(project.status);
   const block = archiveBlock(project, calendar.data);
-  const archiveWhy = noRight ?? (block === null ? null : archiveReason(block, project.periodKind));
+  const submittedNotApproved = readiness.data?.submittedNotApprovedTotal ?? 0;
+  const archiveWhy =
+    noRight ??
+    (block === null
+      ? submittedNotApproved > 0
+        ? t('projects.lifecycle.archive.submittedNotApproved', { count: submittedNotApproved })
+        : null
+      : archiveReason(block, project.periodKind));
   // c1/c2: лише чернетка без документів; кількість невідома — заборона з причиною «перевіряємо», а не дозвіл.
   const deleteWhy =
     noRight ??
@@ -319,6 +338,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           {t('projects.lifecycle.documents', { count: documents })}
         </Text>
       )}
+      {/* ✎ project-window (етап 7, §10.1–10.2): готовність року і «не подається» — для активного проєкту й керівника. */}
+      {manages && project.status === 'Active' && <ArchiveReadinessPanel projectId={projectId} />}
 
       {/* ✎ project-window (етап 5, §8.5): попередній / наступний рік, дія «створити проєкт наступного року». */}
       <NextYearPanel projectId={projectId} projectStatus={project.status} canManage={manages} />
@@ -407,7 +428,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           <Button variant="default" onClick={() => setArchiving(false)}>
             {t('common.cancel')}
           </Button>
-          <Button color="statusError" loading={archivingBusy} disabled={block !== null} onClick={() => archive.mutate()}>
+          <Button color="statusError" loading={archivingBusy} disabled={archiveWhy !== null} onClick={() => archive.mutate()}>
             {t('periods.archive')}
           </Button>
         </Group>

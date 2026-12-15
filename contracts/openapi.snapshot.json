@@ -1783,6 +1783,194 @@
         ],
         "type": "object"
       },
+      "ArchivePendingSheet": {
+        "description": "Аркуш×період у переліку готовності.",
+        "properties": {
+          "copyOrdinal": {
+            "description": "Номер копії; 1 — оригінал.",
+            "format": "int16",
+            "type": "integer"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentName": {
+            "description": "Номер документа.",
+            "type": "string"
+          },
+          "documentSheetId": {
+            "description": "Рядок складу (копія — свій).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Період.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCode": {
+            "description": "Код аркуша.",
+            "type": "string"
+          },
+          "sheetName": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва аркуша мовами каталогу.",
+            "type": "object"
+          },
+          "status": {
+            "description": "`NotSubmitted`, `Rejected` або `Submitted`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentId",
+          "documentName",
+          "documentSheetId",
+          "sheetCode",
+          "sheetName",
+          "copyOrdinal",
+          "periodKey",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ArchiveReadinessView": {
+        "description": "Готовність року проєкту до архіву (§10.1) і зняття аркушів з очікування (§10.2).",
+        "properties": {
+          "autoMarkEnabled": {
+            "description": "Автоматичну позначку ввімкнено (`Projects.Archive.AutoMark`).",
+            "type": "boolean"
+          },
+          "blockers": {
+            "description": "Що заважає автоматичній позначці.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "canWaive": {
+            "description": "Поточний користувач може знімати й повертати (проєкт не архівований).",
+            "type": "boolean"
+          },
+          "documentReopenPeriodKeys": {
+            "description": "Місяці діючих винятків документів.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "manualBlockers": {
+            "description": "Що заважає кнопці «Archive» (порожньо — нічого з перевірок готовності).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notSubmitted": {
+            "description": "Перші з них (не більше int ArchiveReadinessHandlers.MaxListed).",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingSheet"
+            },
+            "type": "array"
+          },
+          "notSubmittedTotal": {
+            "description": "Не поданих очікуваних аркушів×періодів усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "openPeriodKeys": {
+            "description": "Незакриті періоди.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectStatus": {
+            "description": "Стан проєкту.",
+            "type": "string"
+          },
+          "ready": {
+            "description": "Рік готовий до автоматичної позначки.",
+            "type": "boolean"
+          },
+          "recalculationsActive": {
+            "description": "Перерахунків у черзі чи в роботі.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamSyncsActive": {
+            "description": "Синхронізацій потоків у черзі чи в роботі.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "submittedNotApproved": {
+            "description": "Перші з них.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingSheet"
+            },
+            "type": "array"
+          },
+          "submittedNotApprovedTotal": {
+            "description": "Поданих, але не погоджених усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "waivedSheets": {
+            "description": "Знято з очікування аркушів×періодів.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "waivers": {
+            "description": "Діючі зняття з очікування.",
+            "items": {
+              "$ref": "#/components/schemas/SheetPeriodWaiverView"
+            },
+            "type": "array"
+          },
+          "windowClosed": {
+            "description": "Вікно закрите.",
+            "type": "boolean"
+          },
+          "windowEndsAtUtc": {
+            "description": "Кінець вікна проєкту.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectStatus",
+          "ready",
+          "manualBlockers",
+          "blockers",
+          "autoMarkEnabled",
+          "windowEndsAtUtc",
+          "windowClosed",
+          "openPeriodKeys",
+          "documentReopenPeriodKeys",
+          "notSubmittedTotal",
+          "notSubmitted",
+          "submittedNotApprovedTotal",
+          "submittedNotApproved",
+          "waivedSheets",
+          "recalculationsActive",
+          "streamSyncsActive",
+          "waivers",
+          "canWaive"
+        ],
+        "type": "object"
+      },
       "ArchiveReportDatasetRequest": {
         "description": "Запит архівації набору.",
         "properties": {
@@ -4416,6 +4604,14 @@
               "null",
               "integer"
             ]
+          },
+          "waivedSheets": {
+            "description": "Аркушів, знятих з очікування (§10.2); `null` — як у SheetsTotal.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -4552,6 +4748,14 @@
           },
           "submitted": {
             "description": "Сума `Submitted`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "waivedSheets": {
+            "description": "✎ project-window (етап 7, §10.2): аркушів, знятих з очікування («не подається»): не входять у\nNotSubmittedSheets і не роблять проєкт простроченим; `null` — як у SheetsTotal.",
             "format": "int32",
             "type": [
               "null",
@@ -8519,6 +8723,43 @@
           "refetchWithinDays",
           "maxGapSeconds",
           "sources"
+        ],
+        "type": "object"
+      },
+      "CreateSheetWaiverRequest": {
+        "description": "Запит «не подається».",
+        "properties": {
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentSheetId": {
+            "description": "Рядок складу; `null` — увесь документ.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "periodKey": {
+            "description": "Період; `null` — усі періоди проєкту (весь рік).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reason": {
+            "description": "Причина; обов'язкова, до 400 символів.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentId",
+          "documentSheetId",
+          "periodKey",
+          "reason"
         ],
         "type": "object"
       },
@@ -36695,6 +36936,76 @@
           "sheetGroup",
           "ruleKind",
           "targetGroup"
+        ],
+        "type": "object"
+      },
+      "SheetPeriodWaiverView": {
+        "description": "Діюче зняття з очікування — рядок переліку.",
+        "properties": {
+          "createdAt": {
+            "description": "Коли (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdByName": {
+            "description": "Хто зняв; `null` — невідомо.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentName": {
+            "description": "Номер документа.",
+            "type": "string"
+          },
+          "documentSheetId": {
+            "description": "Рядок складу; `null` — увесь документ.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "id": {
+            "description": "Ідентифікатор.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Період; `null` — увесь рік.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reason": {
+            "description": "Причина.",
+            "type": "string"
+          },
+          "sheetCode": {
+            "description": "Код аркуша; `null` — увесь документ.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "documentId",
+          "documentName",
+          "documentSheetId",
+          "sheetCode",
+          "periodKey",
+          "reason",
+          "createdByName",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -80756,6 +81067,89 @@
         ]
       }
     },
+    "/api/v1/projects/{projectId}/archive-readiness": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveReadinessView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveReadinessView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveReadinessView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Готовність року: що заважає кнопці «Archive» і автоматичній позначці, не подані й подані-непогоджені аркуші,\nзнятих з очікування, діючі зняття.",
+        "tags": [
+          "ProjectArchiveReadiness"
+        ]
+      }
+    },
     "/api/v1/projects/{projectId}/document-reopens": {
       "get": {
         "description": "`404` — проєкт невидимий або відсутній. Документи, яких викликач не бачить, у відповідь не потрапляють.",
@@ -80816,6 +81210,248 @@
         "summary": "Діючі винятки видимих документів проєкту (за місяцем і номером документа) і чи може викликач закрити їх.",
         "tags": [
           "ProjectDocumentReopens"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/sheet-waivers": {
+      "post": {
+        "description": "`409 ECR-PRD-0409`: `waiverSubmittedOrApproved` (серед охоплених є поданий чи погоджений),\n`waiverExists`, `projectArchivedWaiver`; `422`: причина порожня чи задовга, період не з проєкту,\nнічого знімати; `404` — документа (рядка складу) немає в проєкті або він невидимий.",
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSheetWaiverRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSheetWaiverRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSheetWaiverRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetPeriodWaiverView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetPeriodWaiverView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetPeriodWaiverView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "«Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.",
+        "tags": [
+          "ProjectArchiveReadiness"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/sheet-waivers/{waiverId}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Зняття.",
+            "in": "path",
+            "name": "waiverId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Скасовує зняття з очікування: аркуш знову очікується (уже скасоване — `204` без змін).",
+        "tags": [
+          "ProjectArchiveReadiness"
         ]
       }
     },
@@ -100679,6 +101315,9 @@
     },
     {
       "name": "Preferences"
+    },
+    {
+      "name": "ProjectArchiveReadiness"
     },
     {
       "name": "ProjectDocumentReopens"

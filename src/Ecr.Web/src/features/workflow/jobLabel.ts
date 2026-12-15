@@ -64,6 +64,7 @@ const KindKeys: Record<string, string> = {
   PeriodStateJob: 'jobs.kind.periodState',
   // ✎ project-window (етап 5b): щогодинне завдання переходу року.
   ProjectRolloverJob: 'jobs.kind.projectRollover',
+  ProjectAutoArchiveJob: 'jobs.kind.projectAutoArchive',
   RegistrySyncJob: 'jobs.kind.registrySync',
   ReportRetentionJob: 'jobs.kind.reportRetention',
   RowWindowRefetchJob: 'jobs.kind.rowWindowRefetch',
