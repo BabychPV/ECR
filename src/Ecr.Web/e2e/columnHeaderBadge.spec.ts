@@ -65,6 +65,8 @@ interface Arranged {
 async function arrange(request: APIRequestContext): Promise<Arranged> {
   const stamp = String(Date.now());
   const year = new Date().getUTCFullYear() - 1;
+  const units = await ok<{ id: number; code: string }[]>(await request.get('/api/v1/units'), 'одиниці');
+  const unitId = (units.find((unit) => unit.code === 't') ?? units[0])?.id ?? null;
   const template = await ok<{ templateId: number }>(
     await request.post('/api/v1/templates', { data: { code: `E2ETch${stamp}`, nameL10n: { en: `E2E col header badge ${stamp}` } } }),
     'шаблон',
@@ -86,7 +88,7 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
     'таблиця',
   );
   const columns: [string, Record<string, unknown>][] = [
-    ...Required.map((r, i): [string, Record<string, unknown>] => [r.code, column(i, r.header, 'String', { isRequired: true })]),
+    ...Required.map((r, i): [string, Record<string, unknown>] => [r.code, column(i, r.header, 'String', { isRequired: true, ...(i === 0 ? { unitId } : {}) })]),
     ['NAME', column(3, 'Name', 'String')],
     ...Array.from({ length: 12 }, (_, i): [string, Record<string, unknown>] => [
       `M${String(i + 1).padStart(2, '0')}`,
@@ -96,6 +98,13 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
   for (const [code, body] of columns) {
     await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code}`, { data: body }), `стовпець ${code}`);
   }
+  // Обов'язкова колонка шаблону без правила не публікується (ECR-TMPL-4225): активне правило всієї таблиці накриває її.
+  await ok(
+    await request.put(`${base}/tables/${String(table.id)}/validation-rules/TCH_M01_NOT_NEGATIVE`, {
+      data: { columnDefId: null, expression: '[M01] >= 0', isActive: true, messageL10n: { en: 'January must not be negative' }, scope: 1, severity: 'Warning' },
+    }),
+    'правило таблиці',
+  );
   await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: column header badge' } }), 'публікація шаблону');
   const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'структура');
 
@@ -255,6 +264,34 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
   });
 }
 
+/**
+ * Усі комірки шапки (групові, назви колонок, одиниці, закріплені): жоден підпис не виходить за свою комірку по вертикалі
+ * і не обрізаний по висоті власним `overflow` (горизонтальна трикрапка — штатна, тут її не рахуємо).
+ */
+async function measureAllHeaders(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const eps = 0.75;
+    const problems: string[] = [];
+    for (const cell of Array.from(document.querySelectorAll<HTMLElement>('revo-grid revogr-header .rgHeaderCell'))) {
+      const cellBox = cell.getBoundingClientRect();
+      if (cellBox.width === 0 || cellBox.height === 0) continue;
+      const who = (cell.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      for (const part of Array.from(cell.querySelectorAll<HTMLElement>('.ecr-header-name, .ecr-header-unit, .ecr-hg-label, .ecr-header-required, .ecr-header-month-status'))) {
+        const r = part.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.top < cellBox.top - eps || r.bottom > cellBox.bottom + eps) {
+          problems.push(`«${who}» ${part.className}: поза коміркою по вертикалі ${r.top.toFixed(1)}–${r.bottom.toFixed(1)} проти ${cellBox.top.toFixed(1)}–${cellBox.bottom.toFixed(1)}`);
+        }
+        if (part.matches('.ecr-header-unit, .ecr-hg-label') && part.scrollHeight > part.clientHeight + 1) {
+          problems.push(`«${who}» ${part.className}: текст обрізаний по висоті ${String(part.scrollHeight)} > ${String(part.clientHeight)}`);
+        }
+      }
+    }
+
+    return problems;
+  });
+}
+
 async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark', documentId: number, anchor: number): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   await preference(page, 'theme', theme);
@@ -270,6 +307,8 @@ async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark'
   await header.scrollIntoViewIfNeeded();
   const geometry = await measure(page);
   await shot(page, `col-header-badge-${String(width)}-${theme}`);
+  const everything = await measureAllHeaders(page);
+  expect(everything, `підписи шапки обрізані @${String(width)} ${theme}:\n${everything.join('\n')}`).toEqual([]);
   const bad = geometry.filter((g) => g.problems.length > 0).map((g) => `«${g.text}» (${g.code}) @${String(width)} ${theme}: ${g.problems.join('; ')}`);
   expect(bad, `лічильник у шапці обрізаний:\n${bad.join('\n')}`).toEqual([]);
   // Висота шапки не росте від довгої назви з лічильником: усі комірки шапки однієї висоти.
@@ -287,6 +326,21 @@ test('column header badge (any width, theme, 1–3 digits) is fully visible and 
       for (const theme of ['light', 'dark'] as const) {
         await openAndMeasure(page, width, theme, arranged.documentId, arranged.anchor);
       }
+    }
+    // Закріплені колонки (меню «View»): та сама перевірка на останньому стані сторінки (1600, dark) і на 1366.
+    for (const width of [1366, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      const select = page.locator('[data-frozen-columns] select');
+      if (!(await select.isVisible())) await page.locator('[data-grid-view-menu]').first().click();
+      await expect(select).toBeVisible({ timeout: 10_000 });
+      const options = await select.locator('option').evaluateAll((nodes) => nodes.map((n) => (n as HTMLOptionElement).value));
+      const pinned = options.find((value) => value !== 'default' && value !== 'none' && value !== '0') ?? options[options.length - 1] ?? '';
+      await select.selectOption(pinned);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(800);
+      const frozen = [...(await measureAllHeaders(page)), ...(await measure(page)).flatMap((g) => g.problems.map((p) => `«${g.text}» ${p}`))];
+      await shot(page, `col-header-badge-frozen-${String(width)}`);
+      expect(frozen, `закріплені колонки @${String(width)}:\n${frozen.join('\n')}`).toEqual([]);
     }
   } finally {
     await preference(page, 'theme', 'light');
