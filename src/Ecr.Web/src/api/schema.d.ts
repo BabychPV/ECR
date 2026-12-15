@@ -13866,6 +13866,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/maintenance/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Чинне вікно обслуговування; `window = null` — вікна немає.
+         * @description Без права: будь-який користувач, що увійшов, має знати, що збереження може стати на паузу; відповідь не несе
+         *     нічого таємного (стан, рік, межі часу). Читається з кешем вузла ~5 с (IMaintenanceWindow);
+         *     прострочений стан = вікна немає. `Cache-Control: no-store`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MaintenanceWindowView"];
+                        "text/json": components["schemas"]["MaintenanceWindowView"];
+                        "text/plain": components["schemas"]["MaintenanceWindowView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -47126,6 +47169,35 @@ export interface components {
              * @description Скільки значень без придатного відповідника (разом зі значеннями без запису).
              */
             unmappedValues: number;
+        };
+        /** @description Вікно обслуговування для банера. */
+        MaintenanceWindowNotice: {
+            /**
+             * Format: date-time
+             * @description Після цього моменту стан не діє (UTC).
+             */
+            expiresAtUtc: string;
+            /**
+             * Format: date-time
+             * @description Початок паузи (UTC).
+             */
+            startsAtUtc: string;
+            /** @description `Announced` — оголошено (старт о StartsAtUtc); `Paused` — перенесення йде, задачі стоять. */
+            state: components["schemas"]["MaintenanceWindowState"];
+            /**
+             * Format: int32
+             * @description Рік, що переноситься в архів.
+             */
+            year: number;
+        };
+        /**
+         * @description Стан вікна обслуговування.
+         * @enum {unknown}
+         */
+        MaintenanceWindowState: "Announced" | "Paused";
+        /** @description ✎ project-window етап 7, порція 2 (P7b): чинне вікно обслуговування нічного перенесення для банера всім користувачам. */
+        MaintenanceWindowView: {
+            window: null | components["schemas"]["MaintenanceWindowNotice"];
         };
         /** @description A field matched to a column. */
         MappedColumn: {

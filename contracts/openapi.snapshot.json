@@ -17275,6 +17275,64 @@
         ],
         "type": "object"
       },
+      "MaintenanceWindowNotice": {
+        "description": "Вікно обслуговування для банера.",
+        "properties": {
+          "expiresAtUtc": {
+            "description": "Після цього моменту стан не діє (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "startsAtUtc": {
+            "description": "Початок паузи (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MaintenanceWindowState",
+            "description": "`Announced` — оголошено (старт о StartsAtUtc); `Paused` — перенесення йде, задачі стоять."
+          },
+          "year": {
+            "description": "Рік, що переноситься в архів.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "year",
+          "startsAtUtc",
+          "expiresAtUtc"
+        ],
+        "type": "object"
+      },
+      "MaintenanceWindowState": {
+        "description": "Стан вікна обслуговування.",
+        "enum": [
+          "Announced",
+          "Paused"
+        ]
+      },
+      "MaintenanceWindowView": {
+        "description": "✎ project-window етап 7, порція 2 (P7b): чинне вікно обслуговування нічного перенесення для банера всім користувачам.",
+        "properties": {
+          "window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaintenanceWindowNotice",
+                "description": "Стан; `null` — вікна немає (рядка немає, не читається або прострочено)."
+              }
+            ]
+          }
+        },
+        "required": [
+          "window"
+        ],
+        "type": "object"
+      },
       "MappedColumn": {
         "description": "A field matched to a column.",
         "properties": {
@@ -66352,6 +66410,37 @@
         ]
       }
     },
+    "/api/v1/maintenance/window": {
+      "get": {
+        "description": "Без права: будь-який користувач, що увійшов, має знати, що збереження може стати на паузу; відповідь не несе\nнічого таємного (стан, рік, межі часу). Читається з кешем вузла ~5 с (IMaintenanceWindow);\nпрострочений стан = вікна немає. `Cache-Control: no-store`.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindowView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindowView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindowView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Чинне вікно обслуговування; `window = null` — вікна немає.",
+        "tags": [
+          "MaintenanceWindow"
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "description": "Клієнт має знати права наперед, щоб не показувати кнопки, які все одно\nдадуть 403.",
@@ -101508,6 +101597,9 @@
     },
     {
       "name": "Languages"
+    },
+    {
+      "name": "MaintenanceWindow"
     },
     {
       "name": "MeApprovalQueue"
