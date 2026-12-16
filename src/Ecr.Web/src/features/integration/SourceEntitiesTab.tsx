@@ -1,5 +1,6 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Badge, Button, Group, Loader, Select, Stack, Table, Text } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Loader, Select, Stack, Table, Text } from '@mantine/core';
+import { Link } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -7,7 +8,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { useSession } from '@/shared/session/useSession';
+import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { RegistrySyncPolicy } from '@/features/sources/registrySyncPolicyApi';
 import { canEditRegistrySyncPolicy, RegistrySyncPolicyModal } from '@/features/sources/RegistrySyncPolicyModal';
@@ -15,9 +16,10 @@ import { catalogKindHint, catalogKindLabel } from '@/features/mapping/piafCatalo
 import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
-import { KeyAttributeModal, KeyedKinds } from './KeyAttributeModal';
+import { KeyAttributeModal } from './KeyAttributeModal';
 import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
-import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
+import { sourceEntityLabel } from './sourceEntityKind';
+import { entityRowView, externalCalcHref, ownEntities, showUnboundNote } from './connectionPageModel';
 import type { DataSource } from './dataSourceApi';
 import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntityApi';
 import { useStreamsBySourceEntity } from './ConnectionCards';
@@ -26,6 +28,9 @@ import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWiz
 
 /** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
 const Unbound = '';
+
+/** Службові колонки таблиці сутностей не переносяться: на 1366 «by PI ID» і кнопка «Change» ламались у два рядки. */
+const NoWrap = { whiteSpace: 'nowrap' } as const;
 
 /**
  * Чинна політика синку сутності (`D-212`) — з рядка `GET /api/v1/sources`:
@@ -82,8 +87,9 @@ export function SourceEntitiesTab({
     queryFn: () => apiFetch<RegistryDefDto[]>('/api/v1/registries'),
   });
 
-  // fx-source-entity-active-toggle: розрахунок, що читає сутність, — у підтвердженні вимкнення (лише коли можна змінювати).
-  const streams = useStreamsBySourceEntity(!readOnly);
+  // fx-source-entity-active-toggle: розрахунок, що читає сутність, — у підтвердженні вимкнення; ux-sources-panel: і в колонці
+  // «Feeds» (посилання на картку розрахунку) — тож читається й у перегляді, якщо є право бачити розрахунки.
+  const streams = useStreamsBySourceEntity(!readOnly || can(session.data, 'Calculation.View'));
 
   const bind = useMutation({
     // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
@@ -116,15 +122,24 @@ export function SourceEntitiesTab({
 
   if (entities.isPending) return <Loader size="sm" />;
 
-  const own = entities.data.filter((entity) => entity.dataSourceId === source.id);
+  const own = ownEntities(entities.data, source.id);
   const editing = own.find((entity) => entity.id === policyFor);
   const keying = own.find((entity) => entity.id === keyFor);
 
+  const rows = own.map((entity) => ({ entity, view: entityRowView(entity, streams) }));
+  const mayOpenCalc = can(session.data, 'Calculation.View');
+
   return (
     <Stack gap="sm" data-entities-tab={source.code}>
-      <Group justify="space-between">
-        <Text size="xs" c="dimmed">
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        {/* ux-sources-panel: пояснення «не прив'язана» — ОДИН раз тут, а не п'ятьма рядками в кожному рядку таблиці. */}
+        <Text size="xs" c="dimmed" maw={760}>
           {t('sources.registryHint')}
+          {showUnboundNote(rows.map((row) => row.view)) && (
+            <Text span size="xs" c="dimmed" data-entities-unbound-note="">
+              {` ${t('piflow.registryNotBoundNote')}`}
+            </Text>
+          )}
         </Text>
         {!readOnly && (
           <Group gap="xs" wrap="nowrap">
@@ -160,86 +175,112 @@ export function SourceEntitiesTab({
           {t('sources.scheduleNoEntities')}
         </Text>
       ) : (
-        <Table data-entities="">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>
-                <Group gap="xs" wrap="nowrap">
-                  {t('piflow.colWhat')}
-                  <InfoMark name={t('piflow.colWhat')} hint={t('piflow.colWhatHint')} />
-                </Group>
-              </Table.Th>
-              <Table.Th>
-                <Group gap="xs" wrap="nowrap">
-                  {t('piflow.colRegistry')}
-                  <InfoMark name={t('piflow.colRegistry')} hint={t('piflow.colRegistryHint')} />
-                </Group>
-              </Table.Th>
-              <Table.Th>
-                <Group gap="xs" wrap="nowrap">
-                  {t('piflow.colState')}
-                  <InfoMark name={t('piflow.colState')} hint={t('piflow.colStateHint')} />
-                </Group>
-              </Table.Th>
-              <Table.Th>
-                <Group gap="xs" wrap="nowrap">
-                  {t('piflow.colMissing')}
-                  <InfoMark name={t('piflow.colMissing')} hint={t('piflow.colMissingHint')} />
-                </Group>
-              </Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {own.map((entity) => {
-              const label = sourceEntityLabel(entity);
-              const kind = sourceEntityKind(entity);
-
-              return (
+        // ux-sources-panel: сторінка на всю ширину — один рядок на сутність; прокрутка лише як запасний вихід на вузькому екрані.
+        <Table.ScrollContainer minWidth={960} type="native">
+          <Table verticalSpacing={6} data-entities="">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>
+                  <Group gap="xs" wrap="nowrap">
+                    {t('piflow.colWhat')}
+                    <InfoMark name={t('piflow.colWhat')} hint={t('piflow.colWhatHint')} />
+                  </Group>
+                </Table.Th>
+                <Table.Th>{t('piflow.keyAttribute')}</Table.Th>
+                <Table.Th>
+                  <Group gap="xs" wrap="nowrap">
+                    {t('piflow.colRegistry')}
+                    <InfoMark
+                      name={t('piflow.colRegistry')}
+                      hint={`${t('piflow.colRegistryHint')} ${t('piflow.registryNotBoundNote')}`}
+                    />
+                  </Group>
+                </Table.Th>
+                <Table.Th>
+                  <Group gap="xs" wrap="nowrap">
+                    {t('sources.panel.colFeeds')}
+                    <InfoMark name={t('sources.panel.colFeeds')} hint={t('sources.panel.colFeedsHint')} />
+                  </Group>
+                </Table.Th>
+                <Table.Th>
+                  <Group gap="xs" wrap="nowrap">
+                    {t('piflow.colState')}
+                    <InfoMark name={t('piflow.colState')} hint={t('piflow.colStateHint')} />
+                  </Group>
+                </Table.Th>
+                <Table.Th>
+                  <Group gap="xs" wrap="nowrap">
+                    {t('piflow.colMissing')}
+                    <InfoMark
+                      name={t('piflow.colMissing')}
+                      hint={`${t('piflow.colMissingHint')} (${t('piflow.missingPolicyUnbound')})`}
+                    />
+                  </Group>
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map(({ entity, view }) => (
                 <Table.Tr
-                  key={entity.id}
-                  data-entity-row={entity.code}
-                  data-entity-active={entity.isActive ? 'true' : 'false'}
+                  key={view.id}
+                  data-entity-row={view.code}
+                  data-entity-active={view.isActive ? 'true' : 'false'}
                   // Зчитувач екрана не бачить сірого як «вимкнено» — у назві рядка слово (як у картці з'єднання).
-                  aria-label={entity.isActive ? undefined : `${label} — ${t('sources.inactive')}`}
+                  aria-label={view.isActive ? undefined : `${view.label} — ${t('sources.inactive')}`}
                 >
                   <Table.Td>
-                    {/* Вид — над назвою: у вузькій колонці шухляди бейдж поруч із назвою стискався до «E…». */}
-                    <Stack gap="xs" align="flex-start">
-                      {kind !== null && (
-                        <Hint label={catalogKindHint(kind)} focusable>
-                          <Badge size="xs" variant="light" color="gray" data-entity-kind={kind}>
-                            {catalogKindLabel(kind)}
+                    {/* Один рядок: вид · назва (сторінка сутності: PI → атрибути → куди пишемо → методологія) · код. */}
+                    <Group gap="xs" wrap="nowrap" miw={0}>
+                      {view.kind !== null && (
+                        <Hint label={catalogKindHint(view.kind)} focusable>
+                          <Badge size="xs" variant="light" color="gray" tt="none" style={{ flexShrink: 0 }} data-entity-kind={view.kind}>
+                            {catalogKindLabel(view.kind)}
                           </Badge>
                         </Hint>
                       )}
-                      <Group gap="xs" wrap="nowrap">
-                        <Text size="sm" {...(entity.isActive ? {} : { c: 'dimmed' as const })}>
-                          {label}
+                      <Anchor
+                        component={Link}
+                        to={`?entity=${String(view.id)}`}
+                        size="sm"
+                        truncate="end"
+                        maw={240}
+                        title={view.path ?? view.label}
+                        {...(view.isActive ? {} : { c: 'dimmed' as const })}
+                        data-entity-open={view.code}
+                      >
+                        {view.label}
+                      </Anchor>
+                      {view.label !== view.code && (
+                        <Text size="xs" c="dimmed" ff="monospace" truncate="end" maw={160} title={view.code}>
+                          {view.code}
                         </Text>
-                        {!entity.isActive && <InactiveEntityChip code={entity.code} />}
-                      </Group>
-                    </Stack>
-                    {entity.entityPath !== null && (
-                      <Text size="xs" c="dimmed" ff="monospace">
-                        {entity.entityPath}
-                      </Text>
-                    )}
+                      )}
+                      {!view.isActive && <InactiveEntityChip code={view.code} />}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td style={NoWrap}>
                     {/* PI-FLOW-C2 (AC-8): атрибут ключа вʼюхи й шаблонів — видно і можна змінити після заведення. */}
-                    {kind !== null && KeyedKinds.has(kind) && (
-                      <Group gap="xs" wrap="nowrap" data-entity-key={entity.code}>
+                    {view.keyed ? (
+                      <Group gap="xs" wrap="nowrap" data-entity-key={view.code}>
                         <Text size="xs" c="dimmed">
-                          {t('piflow.keyAttribute')}: {entity.keyAttribute ?? t('piflow.keyAttributeByPiId')}
+                          {view.keyAttribute ?? t('piflow.keyAttributeByPiId')}
                         </Text>
                         {!readOnly && (
-                          <Button size="xs" variant="subtle" onClick={() => setKeyFor(entity.id)} data-entity-key-edit={entity.code}>
+                          <Button size="xs" variant="subtle" onClick={() => setKeyFor(view.id)} data-entity-key-edit={view.code}>
                             {t('piflow.keyAttributeEdit')}
                           </Button>
                         )}
                       </Group>
+                    ) : (
+                      <Text size="xs" c="dimmed">
+                        —
+                      </Text>
                     )}
                   </Table.Td>
                   <Table.Td>
                     <Select
+                      size="xs"
+                      miw={180}
                       aria-label={t('sources.registry')}
                       data={options}
                       value={entity.registryDefId == null ? Unbound : String(entity.registryDefId)}
@@ -251,16 +292,33 @@ export function SourceEntitiesTab({
                           registryDefId: value === null || value === Unbound ? null : Number(value),
                         })
                       }
-                      data-entity-registry={entity.code}
+                      data-entity-registry={view.code}
                     />
-                    {entity.registryDefId == null && (
-                      <Text size="xs" c="dimmed" data-entity-registry-note={entity.code}>
-                        {t('piflow.registryNotBoundNote')}
+                  </Table.Td>
+                  <Table.Td style={NoWrap} data-entity-feeds={view.feeds?.code ?? ''}>
+                    {view.feeds === null ? (
+                      <Text size="xs" c="dimmed">
+                        —
                       </Text>
+                    ) : (
+                      <Group gap="xs" wrap="nowrap">
+                        {mayOpenCalc ? (
+                          <Anchor component={Link} to={externalCalcHref(view.feeds)} size="sm" data-entity-feeds-open={view.feeds.code}>
+                            {`→ ${view.feeds.code}`}
+                          </Anchor>
+                        ) : (
+                          <Text size="sm">{`→ ${view.feeds.code}`}</Text>
+                        )}
+                        {view.feeds.methodology !== null && (
+                          <Text size="xs" c="dimmed" truncate="end" maw={120} title={t('sources.cards.methodology', { code: view.feeds.methodology })}>
+                            {`· ${view.feeds.methodology}`}
+                          </Text>
+                        )}
+                      </Group>
                     )}
                   </Table.Td>
-                  <Table.Td>
-                    <Stack gap="xs" align="flex-start">
+                  <Table.Td style={NoWrap}>
+                    <Group gap="xs" wrap="nowrap">
                       {entity.lastRun === null ? (
                         <Text size="xs" c="dimmed">
                           {t('piflow.stateNever')}
@@ -268,35 +326,27 @@ export function SourceEntitiesTab({
                       ) : (
                         <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
                       )}
-                      {!readOnly && (
-                        <SourceEntityActiveToggle entity={entity} calcLabel={streams.get(entity.id)?.code ?? null} />
-                      )}
-                    </Stack>
+                      {!readOnly && <SourceEntityActiveToggle entity={entity} calcLabel={view.feeds?.code ?? null} />}
+                    </Group>
                   </Table.Td>
                   <Table.Td>
                     {/* Політика — лише для прив'язаної сутності й лише з правом на дані довідника. */}
-                    {!readOnly &&
-                      entity.registryDefId != null &&
-                      canEditRegistrySyncPolicy(session.data, entity.registryDefId) && (
-                        <Button
-                          variant="default"
-                          onClick={() => setPolicyFor(entity.id)}
-                          data-entity-sync-policy={entity.code}
-                        >
-                          {t('piflow.missingPolicyButton')}
-                        </Button>
-                      )}
-                    {entity.registryDefId == null && (
-                      <Text size="xs" c="dimmed">
-                        {t('piflow.missingPolicyUnbound')}
+                    {!readOnly && entity.registryDefId != null && canEditRegistrySyncPolicy(session.data, entity.registryDefId) ? (
+                      <Button size="xs" variant="default" onClick={() => setPolicyFor(view.id)} data-entity-sync-policy={view.code}>
+                        {t('piflow.missingPolicyButton')}
+                      </Button>
+                    ) : (
+                      // Причина «спершу прив'яжіть довідник» — у підказці заголовка й тут для зчитувача, не текстом у кожному рядку.
+                      <Text size="xs" c="dimmed" title={view.bound ? undefined : t('piflow.missingPolicyUnbound')} data-entity-missing-unbound={view.bound ? undefined : view.code}>
+                        —
                       </Text>
                     )}
                   </Table.Td>
                 </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
 
       <AddSourceEntityModal
