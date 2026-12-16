@@ -1,5 +1,6 @@
-import { useId, type JSX } from 'react';
-import { Alert, Badge, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
+import { type JSX } from 'react';
+import { Badge, Button, VisuallyHidden } from '@mantine/core';
+import { requestChatFocus, requestChatOpen } from '@/features/tableChat/chatStore';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { isEventOfSheet, useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
@@ -21,8 +22,8 @@ interface DocumentSheetBannerProps {
   /** Ця людина може затвердити чи відхилити поданий аркуш. */
   readonly canDecide: boolean;
   /**
-   * ✎ UAT-recalc-ux: поданий аркуш перераховано ПІСЛЯ подання (GET /documents/{id} → sheets[].recalculatedAfterSubmission):
-   * погоджувач має знати, що числа зрушили. Зникає з повторним поданням або затвердженням.
+   * ✎ UAT-recalc-ux: поданий аркуш перераховано ПІСЛЯ подання. ✎ doc-head-a2: позначку малює шапка рядком «CHECK ·
+   * Recalculated after submit · Compare with submitted» (`DocumentActionBar`); тут проп лише приймається.
    */
   readonly recalculatedAfterSubmission?: boolean;
   /**
@@ -99,7 +100,6 @@ function SheetBannerBody({
   state,
   lock,
   canDecide,
-  recalculatedAfterSubmission = false,
   periodAction = null,
   yearLayout = false,
   monthTarget,
@@ -140,8 +140,6 @@ function SheetBannerBody({
             sheetCopyId={sheetCopyId}
             state={monthTarget.state}
             canDecide={monthTarget.canDecide}
-            // Позначка «перераховано після подання» — про якір (картка документа), тож лише коли банер про якір.
-            recalculatedAfterSubmission={recalculatedAfterSubmission && monthTarget.periodKey === periodKey}
             month
           />
         )}
@@ -173,7 +171,6 @@ function SheetBannerBody({
       sheetCopyId={sheetCopyId}
       state={lock === 'sheetSubmitted' ? 'Submitted' : lock === 'sheetApproved' ? 'Approved' : 'Rejected'}
       canDecide={canDecide}
-      recalculatedAfterSubmission={recalculatedAfterSubmission}
       month={false}
     />
   );
@@ -190,7 +187,6 @@ function SheetStateBanner({
   sheetCopyId,
   state,
   canDecide,
-  recalculatedAfterSubmission = false,
   month,
 }: {
   readonly documentId: number;
@@ -199,7 +195,6 @@ function SheetStateBanner({
   readonly sheetCopyId: number | null;
   readonly state: 'Submitted' | 'Approved' | 'Rejected';
   readonly canDecide: boolean;
-  readonly recalculatedAfterSubmission?: boolean;
   readonly month: boolean;
 }): JSX.Element {
   const history = useWorkflowHistory(documentId, periodKey, true, sheetCopyId);
@@ -211,30 +206,26 @@ function SheetStateBanner({
   const who = event === null ? null : { name: event.byDisplayName, date: formatDate(event.at) };
   const lock = state === 'Submitted' ? 'sheetSubmitted' : state === 'Approved' ? 'sheetApproved' : undefined;
 
-  // ✎ DOCUX L8 (Q7): поданий / затверджений — ЧИП «Submitted 24 Nov by Ivan P.» з поясненням у спливаючому вікні (і для
-  // читалки — прихованим текстом), а не банер на 2–3 рядки: це постійний стан, дії тут немає (вона — у кнопках).
+  // ✎ doc-head-a2 (макет A″): стан місяця вже каже чип шапки (`MonthHead`), тож тут — лише «хто · коли» («D. Akhmetova ·
+  // 15 Dec»), без пояснення-речення (воно повторювало кнопки). Журналу немає — нічого не вигадуємо (лише прихований стан).
   if (state === 'Submitted' || state === 'Approved') {
     const title =
       state === 'Submitted'
         ? (who === null ? t('document.banner.submitted') : t('document.banner.submittedBy', who)) + monthSuffix
         : (who === null ? t('document.banner.approved') : t('document.banner.approvedBy', who)) + monthSuffix;
-    const detail =
-      state === 'Submitted'
-        ? [
-            month ? t('document.banner.monthSubmitted', { period }) : t('grid.submittedReadOnlyHint'),
-            canDecide ? t('document.banner.submittedDecide') : t('document.banner.submittedWait'),
-          ]
-        : [month ? t('document.banner.monthApproved', { period }) : t('document.lock.sheetApproved')];
 
     return (
-      <SheetStateChip
-        state={state}
+      <span
+        className="ecr-head-sig"
+        data-testid="document-sheet-banner"
+        data-document-lock={lock}
+        data-banner-period={month ? periodKey : undefined}
+        data-sheet-state-chip={state}
+        data-can-decide={canDecide || undefined}
         title={title}
-        detail={detail}
-        lock={lock}
-        bannerPeriod={month ? periodKey : undefined}
-        recalculatedAfterSubmission={state === 'Submitted' && recalculatedAfterSubmission}
-      />
+      >
+        {who === null ? <VisuallyHidden>{title}</VisuallyHidden> : t('document.head.whoWhen', who)}
+      </span>
     );
   }
 
@@ -242,47 +233,49 @@ function SheetStateBanner({
   const reason = event?.reason ?? '';
 
   return (
-    <Alert
-      color="statusError"
-      variant="light"
-      role="status"
-      data-testid="document-sheet-banner"
-      data-banner-period={month ? periodKey : undefined}
+    <ReturnCallout
       title={(who === null ? t('document.banner.rejected') : t('document.banner.rejectedBy', who)) + monthSuffix}
-    >
-      <ReasonAndNext reason={reason} next={t('document.banner.rejectedNext')} />
-    </Alert>
+      reason={reason}
+      next={t('document.banner.rejectedNext')}
+      data={{ 'data-banner-period': month ? String(periodKey) : undefined }}
+    />
   );
 }
 
 /**
- * ✎ fx-doc-workflow-ux AC-5 (A-23): причина — окремий рядок («Причина: «…»»), а наступний крок — під ним: інакше причина
- * зливалася з «Correct the figures…» в один абзац.
+ * ✎ doc-head-a2 (макет A″, вада 5): повернення — ОДИН рядок «<хто/коли>: «причина»» + «Reply», що відкриває Discussion
+ * (там і відповідь, і історія). Причини немає — наступний крок словами. Довгий текст — з трикрапкою, повний — у `title`.
  */
-function ReasonAndNext({
+function ReturnCallout({
+  title,
   reason,
   next,
-  clamp = false,
+  data,
 }: {
+  readonly title: string;
   readonly reason: string;
   readonly next: string;
-  /** ✎ doc-header-1366-3: по одному рядку з трикрапкою (банер сталої висоти), повний текст - у `title`. */
-  readonly clamp?: boolean;
+  readonly data: Record<string, string | undefined>;
 }): JSX.Element {
-  const reasonText = `${t('document.banner.reasonLabel')}: «${reason}»`;
-  const clampProps = (full: string): { 'data-clamp-line'?: string; title?: string } => (clamp ? { 'data-clamp-line': '', title: full } : {});
-
+  const text = reason.length > 0 ? `«${reason}»` : next;
   return (
-    <Stack gap="xs">
-      {reason.length > 0 && (
-        <Text size="sm" fw={600} data-testid="document-banner-reason" {...clampProps(reasonText)}>
-          {reasonText}
-        </Text>
-      )}
-      <Text size="sm" {...clampProps(next)}>
-        {next}
-      </Text>
-    </Stack>
+    <div className="ecr-head-callout" role="status" data-testid="document-sheet-banner" {...data}>
+      <span className="ecr-head-callout-text" title={`${title}: ${text}`}>
+        <b>{`${title}:`}</b>{' '}
+        <span data-testid={reason.length > 0 ? 'document-banner-reason' : undefined}>{text}</span>
+      </span>
+      <Button
+        size="compact-xs"
+        variant="default"
+        data-testid="document-head-reply"
+        onClick={() => {
+          requestChatFocus();
+          requestChatOpen();
+        }}
+      >
+        {t('document.head.reply')}
+      </Button>
+    </div>
   );
 }
 
@@ -308,98 +301,12 @@ function ReturnedBanner({
   if (latest === null || latest.action !== 'Reopen' || latest.toState !== 'Draft') return null;
 
   return (
-    <Alert
-      color="statusError"
-      variant="light"
-      role="status"
-      data-testid="document-sheet-banner"
-      data-banner-kind="returned"
+    <ReturnCallout
       title={t('document.banner.returnedBy', { date: formatDate(latest.at), name: latest.byDisplayName })}
-    >
-      <ReasonAndNext reason={latest.reason ?? ''} next={t('document.banner.returnedNext')} clamp />
-    </Alert>
-  );
-}
-
-/**
- * ✎ DOCUX L8: чип стану аркуша в рядку стану — заголовок «хто й коли», ⓘ відкриває пояснення й наступний крок; позначка
- * «перераховано після подання» — окремим чипом поруч (для погоджувача). Тон — `badgeLook` (`StatusBadge`), колір лише
- * разом зі словом.
- */
-function SheetStateChip({
-  state,
-  title,
-  detail,
-  lock,
-  bannerPeriod,
-  recalculatedAfterSubmission,
-}: {
-  readonly state: 'Submitted' | 'Approved';
-  readonly title: string;
-  /** Речення посібника й наступний крок — окремими реченнями (людина й тест знаходять кожне ціле). */
-  readonly detail: readonly string[];
-  readonly lock: string | undefined;
-  readonly bannerPeriod: number | undefined;
-  readonly recalculatedAfterSubmission: boolean;
-}): JSX.Element {
-  const look = badgeLook(state === 'Submitted' ? 'warning' : 'info');
-  const warn = badgeLook('warning');
-  // ✎ DOCUX (RC b18, keyboardPath): пояснення — ОПИС кнопки (`aria-describedby`), а не частина її назви: інакше назва чипа
-  // («… approve or reject») збігалася з дією «Approve», і клавіатурний шлях потрапляв у чип замість кнопки.
-  const detailId = useId();
-
-  return (
-    <Group gap="xs" wrap="nowrap" data-testid="document-sheet-banner" data-document-lock={lock} data-banner-period={bannerPeriod} data-sheet-state-chip={state}>
-      <Popover position="bottom-start" withArrow shadow="md" width={360}>
-        <Popover.Target>
-          <Badge
-            component="button"
-            type="button"
-            size="sm"
-            variant="transparent"
-            radius="xs"
-            c={look.text}
-            bg={look.bg}
-            styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: 'pointer' } }}
-            aria-describedby={detailId}
-          >
-            {`${title} ⓘ`}
-          </Badge>
-        </Popover.Target>
-        <Popover.Dropdown>
-          <Stack gap="xs">
-            <Text size="sm" fw={600}>
-              {title}
-            </Text>
-            {detail.map((part) => (
-              <Text key={part} size="sm">
-                {part}
-              </Text>
-            ))}
-          </Stack>
-        </Popover.Dropdown>
-      </Popover>
-      <VisuallyHidden id={detailId}>
-        {detail.map((part) => (
-          <span key={part}> {part}</span>
-        ))}
-      </VisuallyHidden>
-      {recalculatedAfterSubmission && (
-        <Badge
-          size="sm"
-          variant="transparent"
-          radius="xs"
-          c={warn.text}
-          bg={warn.bg}
-          styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 700 } }}
-          title={t('sheet.recalculatedAfterSubmissionHint')}
-          data-recalculated-after-submission=""
-        >
-          {t('sheet.recalculatedAfterSubmission')}
-          <VisuallyHidden>{`: ${t('sheet.recalculatedAfterSubmissionHint')}`}</VisuallyHidden>
-        </Badge>
-      )}
-    </Group>
+      reason={latest.reason ?? ''}
+      next={t('document.banner.returnedNext')}
+      data={{ 'data-banner-kind': 'returned' }}
+    />
   );
 }
 

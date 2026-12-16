@@ -35,6 +35,7 @@ export function DocumentToolbar({
   primary,
   pending = false,
   fixedActions = false,
+  tools,
 }: {
   /** Стан документа й аркуша ліворуч (чип, прогрес, збереження). */
   readonly status?: ReactNode;
@@ -54,6 +55,11 @@ export function DocumentToolbar({
    * сам блок при перемиканні місяців не рухається.
    */
   readonly fixedActions?: boolean;
+  /**
+   * ✎ doc-head-a2 (макет A″): інструменти поруч із діями — «Issues · Discussion · History» (місце інспектора); стоять перед
+   * блоком дій і НЕ замінюються скелетом, поки дії вантажаться.
+   */
+  readonly tools?: ReactNode;
 }): JSX.Element {
   const items = more.filter((item): item is JSX.Element => item !== null);
 
@@ -69,8 +75,20 @@ export function DocumentToolbar({
         {status}
       </Group>
 
+      {tools !== undefined && (
+        <Group gap="xs" wrap="nowrap" ml="auto" className="ecr-doc-tools" data-testid="document-head-tools">
+          {tools}
+        </Group>
+      )}
+
       {/* ⚠ Контейнер дій — той самий вузол і в скелеті, і в остаточній формі: замінюється лише вміст. */}
-      <Group gap="xs" wrap="nowrap" data-testid="document-actions" ml="auto" className={fixedActions ? 'ecr-doc-actions ecr-doc-actions--fixed' : 'ecr-doc-actions'}>
+      <Group
+        gap="xs"
+        wrap="nowrap"
+        data-testid="document-actions"
+        {...(tools === undefined ? { ml: 'auto' } : {})}
+        className={fixedActions ? 'ecr-doc-actions ecr-doc-actions--fixed' : 'ecr-doc-actions'}
+      >
         {pending ? <ActionsPlaceholder /> : <ActionsContent items={items} primary={primary}>{children}</ActionsContent>}
       </Group>
     </Group>

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useChatOpenRequests } from '@/features/tableChat/chatStore';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentSheetBanner } from '@/features/documents/DocumentSheetBanner';
@@ -68,18 +69,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+let openRequests = 0;
+function OpenRequests(): null {
+  openRequests = useChatOpenRequests();
+  return null;
+}
+/** Скільки разів просили відкрити Discussion (лічильник стора). */
+function chatOpenRequestCount(): number {
+  render(<OpenRequests />);
+  return openRequests;
+}
+
 describe('DocumentSheetBanner', () => {
-  it('✎ UAT-recalc-ux: поданий аркуш, перерахований після подання, — позначка для погоджувача; без факту — немає', async () => {
-    stubHistory(History);
-    show('Submitted', 'sheetSubmitted', true, null, true);
-
-    await screen.findByText(/document\.banner\.submittedBy/);
-    const banner = screen.getByTestId('document-sheet-banner');
-    expect(banner.querySelector('[data-recalculated-after-submission]')?.textContent).toContain(
-      '⟦sheet.recalculatedAfterSubmission⟧',
-    );
-  });
-
   it('✎ recalc-window: чернетка, перерахована після закриття вводу, — позначка в рядку стану (і поруч із банером закритого періоду)', () => {
     stubHistory([]);
     show('Draft', 'periodClosed', false, null, false, 'all', true);
@@ -98,23 +99,18 @@ describe('DocumentSheetBanner', () => {
     expect(document.querySelector('[data-recalculated-after-input-closed]')).toBeNull();
   });
 
-  it('✎ UAT-recalc-ux: без перерахунку після подання позначки немає', async () => {
-    stubHistory(History);
-    show('Submitted', 'sheetSubmitted', true);
-
-    await screen.findByText(/document\.banner\.submittedBy/);
-    expect(screen.getByTestId('document-sheet-banner').querySelector('[data-recalculated-after-submission]')).toBeNull();
-  });
-
   it('поданий аркуш для погоджувача: хто й коли з журналу ЦЬОГО аркуша, і крок «вирішіть»', async () => {
     stubHistory(History);
     show('Submitted', 'sheetSubmitted', true);
 
-    const banner = await screen.findByText(/document\.banner\.submittedBy/);
+    // ✎ doc-head-a2 (макет A″): «хто · коли» коротко; повний заголовок — у `title`; речення-пояснення немає (його кажуть кнопки).
+    const banner = await screen.findByText(/document\.head\.whoWhen/);
     // ⛔ Мутаційний доказ: без фільтра за `sheetCode` тут було б «Other Person».
     expect(banner.textContent).toContain('name=D. Akhmetova');
-    expect(screen.getByTestId('document-sheet-banner').textContent).toContain('⟦document.banner.submittedDecide⟧');
-    expect(screen.getByTestId('document-sheet-banner').getAttribute('data-document-lock')).toBe('sheetSubmitted');
+    expect(banner.getAttribute('title')).toContain('document.banner.submittedBy');
+    expect(banner.textContent).not.toContain('submittedDecide');
+    expect(banner.getAttribute('data-can-decide')).toBe('true');
+    expect(banner.getAttribute('data-document-lock')).toBe('sheetSubmitted');
   });
 
   it('RS: банер копії бере подію САМЕ копії і питає журнал з sheetCopyId; оригінал — без параметра', async () => {
@@ -126,7 +122,7 @@ describe('DocumentSheetBanner', () => {
     stubHistory(copyHistory);
     show('Submitted', 'sheetSubmitted', true, 77);
 
-    const banner = await screen.findByText(/document\.banner\.submittedBy/);
+    const banner = await screen.findByText(/document\.head\.whoWhen/);
     // ⛔ Мутаційний доказ: без звірки `sheetCopyId` тут було б «Original Author».
     expect(banner.textContent).toContain('name=Copy Author');
     expect(requestedUrls.some((url) => url.includes('/workflow/history?') && url.includes('sheetCopyId=77'))).toBe(true);
@@ -139,26 +135,29 @@ describe('DocumentSheetBanner', () => {
     ]);
     show('Submitted', 'sheetSubmitted', true);
 
-    const banner = await screen.findByText(/document\.banner\.submittedBy/);
+    const banner = await screen.findByText(/document\.head\.whoWhen/);
     expect(banner.textContent).toContain('name=Original Author');
     expect(requestedUrls.filter((url) => url.includes('sheetCopyId'))).toEqual([]);
   });
 
-  it('автор подання чекає — інший крок', async () => {
+  it('автор подання: той самий «хто · коли», без права рішення (роль каже рядок ролі шапки)', async () => {
     stubHistory(History);
     show('Submitted', 'sheetSubmitted', false);
 
-    await screen.findByText(/document\.banner\.submittedBy/);
-    expect(screen.getByTestId('document-sheet-banner').textContent).toContain('⟦document.banner.submittedWait⟧');
+    const banner = await screen.findByText(/document\.head\.whoWhen/);
+    expect(banner.getAttribute('data-can-decide')).toBeNull();
+    expect(banner.textContent).not.toContain('submittedWait');
   });
 
   it('журнал не прочитано — заголовок без вигаданого імені', async () => {
     stubHistory('fail');
     show('Submitted', 'sheetSubmitted', true);
 
-    // ✎ DOCUX L8: заголовок — підпис чипа («… ⓘ»), пояснення — прихованим текстом у ньому ж.
-    expect(await screen.findByText(/^⟦document\.banner\.submitted⟧ ⓘ/)).toBeDefined();
-    expect(screen.queryByText(/submittedBy/)).toBeNull();
+    // ✎ doc-head-a2: імені й дати немає — лише прихований стан для читалки.
+    const banner = await screen.findByTestId('document-sheet-banner');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(banner.textContent).toBe('⟦document.banner.submitted⟧');
+    expect(banner.textContent).not.toContain('whoWhen');
   });
 
   it('відхилений аркуш: причина й що робити далі', async () => {
@@ -179,7 +178,8 @@ describe('DocumentSheetBanner', () => {
     expect(banner.getAttribute('data-banner-kind')).toBe('returned');
     // Причина — окремим рядком, а не злитою з кроком «що далі» (AC-5, A-23).
     expect(screen.getByTestId('document-banner-reason').textContent).toContain('«Fix kinds»');
-    expect(banner.textContent).toContain('⟦document.banner.returnedNext⟧');
+    // ✎ doc-head-a2 (вада 3): «Reply» відкриває Discussion.
+    expect(within(banner).getByTestId('document-head-reply').textContent).toBe('⟦document.head.reply⟧');
     cleanup();
 
     // Пізніша подія (нове подання) — банера немає.
@@ -212,17 +212,15 @@ describe('DocumentSheetBanner', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('DOCUX L8 (Q7): поданий аркуш — ЧИП «Submitted … by …» (не Alert), пояснення й крок — у ⓘ і для читалки', async () => {
+  it('doc-head-a2: поданий аркуш — компактний «хто · коли» (не Alert, не кнопка-ⓘ); частина `chips`', async () => {
     stubHistory(History);
     show('Submitted', 'sheetSubmitted', false, null, false, 'chips');
 
-    const chip = await screen.findByText(/document\.banner\.submittedBy/);
-    expect(chip.closest('button')).not.toBeNull();
+    const chip = await screen.findByText(/document\.head\.whoWhen/);
+    expect(chip.closest('button')).toBeNull();
     const banner = screen.getByTestId('document-sheet-banner');
     expect(banner.getAttribute('data-sheet-state-chip')).toBe('Submitted');
-    expect(banner.querySelector('.mantine-Alert-root')).toBeNull();
     expect(document.querySelector('.mantine-Alert-root')).toBeNull();
-    expect(banner.textContent).toContain('⟦document.banner.submittedWait⟧');
   });
 
   it('DOCUX L8: частини — чип лише в `chips`, «Rejected» з причиною — лише в `alerts`', async () => {
@@ -236,18 +234,16 @@ describe('DocumentSheetBanner', () => {
     cleanup();
 
     show('Rejected', null, false, null, false, 'alerts');
-    expect((await screen.findByTestId('document-sheet-banner')).closest('.mantine-Alert-root')).not.toBeNull();
+    expect((await screen.findByTestId('document-sheet-banner')).className).toContain('ecr-head-callout');
   });
 
-  it('RC b18 (keyboardPath): назва кнопки-чипа — лише заголовок; пояснення й крок — її опис (aria-describedby), не назва', async () => {
+  it('doc-head-a2 (вада 3): повернення — рядок із причиною і «Reply», що відкриває Discussion', async () => {
     stubHistory(History);
-    show('Submitted', 'sheetSubmitted', true, null, false, 'chips');
-
-    const chip = (await screen.findByText(/document\.banner\.submittedBy/)).closest('button') as HTMLElement;
-    expect(chip.textContent).not.toContain('submittedDecide');
-    const described = document.getElementById(chip.getAttribute('aria-describedby') ?? '');
-    expect(described?.textContent).toContain('⟦document.banner.submittedDecide⟧');
-    expect(screen.queryByRole('button', { name: /submittedDecide/ })).toBeNull();
+    show('Rejected', null);
+    await screen.findByTestId('document-banner-reason');
+    const before = chatOpenRequestCount();
+    fireEvent.click(screen.getByTestId('document-head-reply'));
+    expect(chatOpenRequestCount()).toBe(before + 1);
   });
 });
 

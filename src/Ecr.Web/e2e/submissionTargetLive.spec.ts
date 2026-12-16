@@ -104,11 +104,8 @@ test.describe('submissionTarget: «Подати: <період>» на реал�
       } else {
         await expect(page.getByTestId('submit-earlier-period')).toHaveCount(0);
       }
-      if (submittable.some((key) => key > expected)) {
-        await expect(page.getByTestId('submit-next-period'), 'немає попередження «наступний — …»').toBeVisible();
-      } else {
-        await expect(page.getByTestId('submit-next-period')).toHaveCount(0);
-      }
+      // ✎ doc-head-a2 (вада 8): «Next to submit: …» біля кнопки прибрано — шум; інші місяці — у «More».
+      await expect(page.getByTestId('submit-next-period')).toHaveCount(0);
 
       // ── 3. Клік шле САМЕ період кнопки (перехоплено: базова лінія стенда не змінюється) ────────────────
       const sent: { body: { sheetDefId?: number; periodKey?: number } | null } = { body: null };

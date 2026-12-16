@@ -64,3 +64,35 @@
   /* ✎ fx-live-b64-meds AC-3: від шапки до картки аркуша було 18 px (проміжок Stack 16 + рамка) - тут до ≤ 12. */
   margin-bottom: -8px;
 }
+
+/*
+ * ✎ doc-head-a2 (макет A″, рядок 1; стан 33 «вузьке вікно»): назва документа (один рядок із трикрапкою, повна — у `title`)
+ * і праворуч смуга місяців + «Year YYYY». ≥ 1280 px — в одному рядку; вужче — смуга переходить окремим рядком під назву.
+ */
+.ecr-doc-page-head > .mantine-Group-root {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.ecr-doc-page-head > .mantine-Group-root > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ecr-doc-page-head > .mantine-Group-root > :last-child {
+  flex: none;
+}
+
+@media (max-width: 1279.98px) {
+  .ecr-doc-page-head > .mantine-Group-root {
+    flex-wrap: wrap;
+  }
+
+  .ecr-doc-page-head > .mantine-Group-root > :last-child {
+    flex-basis: 100%;
+  }
+
+  .ecr-doc-page-head-right {
+    flex-wrap: wrap;
+  }
+}

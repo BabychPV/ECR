@@ -193,35 +193,33 @@ afterEach(() => {
 });
 
 describe('DocumentPage: чий стан у чипі «Sheet:» (AC-2, b14)', () => {
+  // ✎ doc-head-a2 (макет A″): у документі «рік» стан кожного місяця — у смузі місяців (назва + знак + aria-label), стан місяця
+  // шапки — чипом; підсумок заповнення стану аркуша не повторює («Partly submitted · Year 2026» — це й казала смуга).
   it(
-    'AC-2a: документ «рік»: січ–сер подано, вересень перевідкрито й у чернетці — «Partly submitted · Year 2026», а не голе «Draft» якоря',
+    'AC-2a: документ «рік»: стани місяців — у смузі; підсумок заповнення без стану аркуша',
     async () => {
       mockFetch({
         templateLayout: 'YearWithMonthColumns',
         periodState: (key) => (key < September ? 'Closed' : key === September ? 'Open' : 'Scheduled'),
-        // Жовтень–грудень ще не відкрито: їхній `Draft` у рік не входить.
         monthStatus: (key) => (key < September ? 'Submitted' : 'Draft'),
         sheetState: 'Draft',
       });
       show(`/documents/1?periodKey=${String(Anchor)}`);
 
+      const strip = await screen.findByTestId('document-month-strip', {}, { timeout: FindTimeout });
       await waitFor(
-        async () => {
-          const progress = screen.getByTestId('document-progress');
-          expect(progress.textContent).toContain('status.sheet.PartlySubmitted');
-          expect(progress.textContent).not.toContain('status.sheet.Draft');
-        },
+        () => expect(strip.querySelector(`[data-action-month="${String(Anchor)}"]`)?.getAttribute('data-strip-cell')).toBe('submitted'),
         { timeout: FindTimeout },
       );
-      const text = (await scope()).textContent ?? '';
-      expect(text).toMatch(/calcResults\.yearChip/);
-      expect(text).toContain(String(Year));
+      expect(strip.querySelector(`[data-action-month="${String(September)}"]`)?.getAttribute('data-strip-cell')).toBe('open');
+      expect(screen.getByTestId('document-progress').textContent).not.toMatch(/status\.sheet\./);
+      expect(screen.queryByTestId('document-sheet-state-scope')).toBeNull();
     },
     SlowEnvTimeout,
   );
 
   it(
-    'AC-2b: документ «рік» без місячних колонок — стан якоря з назвою його місяця',
+    'AC-2b: документ «рік» без місячних колонок — стан якоря чипом шапки з назвою його місяця',
     async () => {
       mockFetch({
         templateLayout: 'YearWithMonthColumns',
@@ -231,9 +229,9 @@ describe('DocumentPage: чий стан у чипі «Sheet:» (AC-2, b14)', () 
       });
       show(`/documents/1?periodKey=${String(Anchor)}`);
 
-      const text = (await scope()).textContent ?? '';
-      expect(text).toMatch(/January 2026|periods\.monthOf/);
-      expect(screen.getByTestId('document-progress').textContent).toContain('status.sheet.Draft');
+      const chip = await screen.findByTestId('document-head-status', {}, { timeout: FindTimeout });
+      expect(chip.getAttribute('data-status')).toBe('Draft');
+      expect(screen.getByTestId('document-head-month').textContent).toBe('January 2026');
     },
     SlowEnvTimeout,
   );

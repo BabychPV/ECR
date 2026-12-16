@@ -12,8 +12,8 @@ import { headClipped } from './headFit';
  * подано, березень — повернуто, квітень–грудень — чернетка. Дві ролі:
  *  - погоджувач (`e2e-admin`: `Document.ApproveAny`, `Document.Reopen`, подає теж);
  *  - власник (новий користувач, грант `Submit` на проєкт, без права погодження).
- * На 1366×768 і 1600×900 перемикання всіх 12 місяців смужкою: блок дій (x, y, ширина, висота), рядок «Next step» і верх сітки
- * зсуваються ≤ 1 px; кнопки міняються лише ВСЕРЕДИНІ блоку. Висота шапки (верх рядка дій → верх сітки) — у виводі (AC-4).
+ * На 1366×768 і 1600×900 перемикання всіх 12 місяців смужкою: блок дій (x, y, ширина, висота), ряд 2 (`document-toolbar`) і верх сітки
+ * зсуваються ≤ 1 px (✎ doc-head-a2: макет A″ — «Next step»/факти/легенди більше немає); кнопки міняються лише ВСЕРЕДИНІ блоку. Висота шапки (верх рядка дій → верх сітки) — у виводі (AC-4).
  * Знімки (1366/1600 × light/dark) — у `DOCWF_SHOTS` або `test-results/doc-head-shots` (артефакт workflow).
  *
  * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard).
@@ -305,7 +305,7 @@ async function clippedActions(page: Page): Promise<string[]> {
     const viewport = document.documentElement.clientWidth;
     const blocks: [string, Element | null][] = [
       ['actions', document.querySelector('[data-testid="document-actions"]')],
-      ['inspector', document.querySelector('[data-testid="document-next-row"] .ecr-head-tools-inspector')],
+      ['inspector', document.querySelector('[data-testid="document-head-tools"] .ecr-head-tools-inspector')],
     ];
     for (const [name, block] of blocks) {
       if (block === null) continue;
@@ -339,11 +339,12 @@ async function headOverlaps(page: Page): Promise<string[]> {
     const add = (name: string, selector: string, root: ParentNode = document): void => {
       Array.from(root.querySelectorAll(selector)).forEach((element, index) => parts.push([index === 0 ? name : `${name}#${String(index)}`, element]));
     };
-    add('decision line', '[data-testid="document-next-step"]');
-    add('legend', '[data-testid="document-month-legend"]');
+    // ✎ doc-head-a2: ряд 1 (заголовок + смужка місяців) і ряд 2 (стан, інструменти, дії) — рядка рішення/фактів/легенди більше немає.
+    add('title', '[data-testid="document-page-head"] h1');
     add('Document header toggle', '[data-testid="document-header-toggle"]');
     add('month strip', '[data-testid="document-month-strip"]');
-    add('facts', '[data-testid="document-facts"]');
+    add('status', '[data-testid="document-status"]');
+    add('tools', '[data-testid="document-head-tools"]');
     add('actions', '[data-testid="document-actions"]');
     const triggers = document.querySelector('[data-inspector-triggers]');
     if (triggers !== null) Array.from(triggers.querySelectorAll('button')).forEach((button, i) => parts.push([`inspector button ${String(i)} «${(button.textContent ?? '').trim().slice(0, 24)}»`, button]));
@@ -364,10 +365,10 @@ async function headOverlaps(page: Page): Promise<string[]> {
         if (dx > 1 && dy > 1) problems.push(`«${a.name}» перетинає «${b.name}» (${dx.toFixed(0)}×${dy.toFixed(0)} px)`);
       }
     }
-    // Кожна частина лишається всередині свого ряду (смужка місяців не виходить за ряд «facts», кнопки — за ряд «Next step»).
+    // Кожна частина лишається всередині свого ряду (смужка й заголовок — ряд 1, стан/інструменти/дії — ряд 2).
     for (const [rowSelector, partSelectors] of [
-      ['[data-testid="document-facts-row"]', ['[data-testid="document-month-strip"]', '[data-testid="document-facts"]']],
-      ['[data-testid="document-next-row"]', ['[data-testid="document-head-tools"]', '[data-testid="document-month-legend"]', '[data-testid="document-next-step"]']],
+      ['[data-testid="document-page-head"]', ['[data-testid="document-month-strip"]', '[data-testid="document-page-head"] h1']],
+      ['[data-testid="document-toolbar"]', ['[data-testid="document-status"]', '[data-testid="document-head-tools"]', '[data-testid="document-actions"]']],
     ] as const) {
       const row = document.querySelector(rowSelector);
       if (row === null) continue;
@@ -385,19 +386,15 @@ async function headOverlaps(page: Page): Promise<string[]> {
     const aside = document.querySelector('aside.ecr-insp');
     // Від 1181 px інспектор СТИСКАЄ робочу область (inspector.css); нижче - шар поверх неї, тож межа - вікно.
     const limit = aside === null || document.documentElement.clientWidth <= 1180 ? document.documentElement.clientWidth : aside.getBoundingClientRect().left;
-    for (const selector of ['[data-testid="document-month-strip"]', '[data-testid="document-head-tools"]', '[data-testid="document-next-step"]']) {
+    for (const selector of ['[data-testid="document-month-strip"]', '[data-testid="document-head-tools"]', '[data-testid="document-status"]', '[data-testid="document-actions"]']) {
       const part = document.querySelector(selector);
       if (part === null) continue;
       const p = part.getBoundingClientRect();
       if (p.width > 0 && p.right > limit + 1) problems.push(`${selector} виходить за видиму область (${p.right.toFixed(0)} > ${limit.toFixed(0)})`);
     }
-    const step = document.querySelector('[data-testid="document-next-step"]');
-    const link = document.querySelector('[data-testid="document-next-step-issues"]');
-    if (step !== null && link !== null) {
-      const s = step.getBoundingClientRect();
-      const l = link.getBoundingClientRect();
-      if (l.right > s.right + 0.5 || l.left < s.left - 0.5) problems.push('«Open issues» виходить за рядок рішення (обрізано)');
-    }
+    // ✎ doc-head-a2: заголовок — один рядок із title (обрізання «…» дозволене, але не перенос на два рядки).
+    const heading = document.querySelector<HTMLElement>('[data-testid="document-page-head"] h1');
+    if (heading !== null && heading.getAttribute('title') === null) problems.push('заголовок без атрибута title');
     return problems;
   });
 }
@@ -453,7 +450,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 for (const role of ['approver', 'owner'] as const) {
-  test(`docHeadGeometry: ${role} — 12 months at 1366 and 1600: actions block, Next step and grid top move ≤ 1 px (AC-0)`, async ({ browser }) => {
+  test(`docHeadGeometry: ${role} — 12 months at 1366 and 1600: actions block, row 2 and grid top move ≤ 1 px (AC-0)`, async ({ browser }) => {
     const context =
       role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
     try {
@@ -472,7 +469,7 @@ for (const role of ['approver', 'owner'] as const) {
         const strip = page.getByTestId('document-month-strip');
         await expect(strip, 'смужка місяців').toBeVisible({ timeout: 30_000 });
 
-        const samples: { month: number; actions: Box; next: Box; grid: number; buttons: string }[] = [];
+        const samples: { month: number; actions: Box; row2: Box; grid: number; buttons: string }[] = [];
         for (let m = 1; m <= 12; m += 1) {
           const key = String(arranged.year * 100 + m);
           const button = strip.locator(`[data-action-month="${key}"]`);
@@ -481,20 +478,20 @@ for (const role of ['approver', 'owner'] as const) {
           await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key);
           await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 30_000 });
           await page.waitForTimeout(400);
-          // Кнопки інспектора — у ряду «Next step»; жодна дія не обрізана (кожна кнопка, рев'ю #1083).
-          await expect(page.locator('[data-testid="document-next-row"] [data-inspector-triggers]')).toBeVisible();
+          // ✎ doc-head-a2: кнопки інспектора — в інструментах ряду 2; жодна дія не обрізана (кожна кнопка, рев'ю #1083).
+          await expect(page.locator('[data-testid="document-head-tools"] [data-inspector-triggers]')).toBeVisible();
           expect(await clippedActions(page), `${role} ${String(size.width)} місяць ${key}`).toEqual([]);
           samples.push({
             month: m,
             actions: await boxOf(page, 'document-actions'),
-            next: await boxOf(page, 'document-next-step'),
+            row2: await boxOf(page, 'document-toolbar'),
             grid: await gridTop(page),
-            buttons: (await page.getByTestId('document-actions').locator('button, [data-testid="document-idle-note"]').allInnerTexts()).join(' · '),
+            buttons: (await page.getByTestId('document-actions').locator('button, a').allInnerTexts()).join(' · '),
           });
         }
         for (const s of samples) {
           console.log(
-            `[docHead] ${role} ${String(size.width)} m${String(s.month)}: actions ${s.actions.x.toFixed(1)},${s.actions.y.toFixed(1)} ${s.actions.width.toFixed(1)}×${s.actions.height.toFixed(1)}; next y ${s.next.y.toFixed(1)} h ${s.next.height.toFixed(1)}; grid ${s.grid.toFixed(1)}; [${s.buttons}]`,
+            `[docHead] ${role} ${String(size.width)} m${String(s.month)}: actions ${s.actions.x.toFixed(1)},${s.actions.y.toFixed(1)} ${s.actions.width.toFixed(1)}×${s.actions.height.toFixed(1)}; row2 y ${s.row2.y.toFixed(1)} h ${s.row2.height.toFixed(1)}; grid ${s.grid.toFixed(1)}; [${s.buttons}]`,
           );
         }
 
@@ -503,8 +500,8 @@ for (const role of ['approver', 'owner'] as const) {
         expect(spread(samples.map((s) => s.actions.y)), `${where}: блок дій зсувається по y`).toBeLessThanOrEqual(1);
         expect(spread(samples.map((s) => s.actions.width)), `${where}: ширина блоку дій змінюється`).toBeLessThanOrEqual(1);
         expect(spread(samples.map((s) => s.actions.height)), `${where}: висота блоку дій змінюється`).toBeLessThanOrEqual(1);
-        expect(spread(samples.map((s) => s.next.y)), `${where}: рядок «Next step» зсувається`).toBeLessThanOrEqual(1);
-        expect(spread(samples.map((s) => s.next.height)), `${where}: висота рядка «Next step» змінюється`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.row2.y)), `${where}: ряд 2 шапки зсувається`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.row2.height)), `${where}: висота ряду 2 шапки змінюється`).toBeLessThanOrEqual(1);
         expect(spread(samples.map((s) => s.grid)), `${where}: верх сітки зсувається`).toBeLessThanOrEqual(1);
         // Сторінка без горизонтальної прокрутки (UX-чекліст, 1366 і 1600).
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${where}: горизонтальна прокрутка`).toBeLessThanOrEqual(0);
@@ -560,74 +557,60 @@ for (const role of ['approver', 'owner'] as const) {
 }
 
 /**
- * ✎ fx-ux-b48-meds AC-6 (тестер b48, live b74: розмір тексту A++, 1366 px — «An earlier period is still not submitted…» і «Next to
- * submit: …» лежали ПОВЕРХ «Last calculation» і «Changes: All changes saved»). Підказки подання винесені з потоку (щоб не зсувати
- * «More»), тож їхнє місце — власна смуга між рядом дій і рядом фактів; `headOverlaps` їх не знав. Тут кожен елемент шапки — у
- * своєму рядку: підказки не перетинають жодного факту/кнопки/смужки, не обрізані й лежать МІЖ рядами 1 і 2 (не на ряду фактів).
+ * ✎ fx-ux-b48-meds AC-6 + ✎ doc-head-a2 (тестер b48, live b74: розмір тексту A++, 1366 px — підказки подання лягали на «Last
+ * calculation» і «Changes»). У макеті A″ підказок подання й ряду фактів немає: ряд 2 (стан, інструменти, дії) — один блок, а
+ * умовні рядки (`document-head-rows`) стоять під ним. Тут за A++ кожна частина шапки лишається в своєму місці: ряди умовних
+ * повідомлень не перетинають ряд 2, жодна частина не обрізана й не виходить за вікно.
  */
 async function hintBandProblems(page: Page): Promise<{ problems: string[]; hints: number }> {
   return page.evaluate(() => {
     const rect = (element: Element): DOMRect => element.getBoundingClientRect();
-    const hints = Array.from(document.querySelectorAll('.ecr-submit-hints > *')).filter((element) => rect(element).width > 0);
-    const others: [string, Element][] = [];
-    for (const [name, selector] of [
-      ['fact', '[data-testid="document-facts"] > *'],
-      ['month', '[data-testid="document-month-strip"]'],
-      ['action', '[data-testid="document-actions"] button'],
-      ['decision', '[data-testid="document-next-step"]'],
-      ['tools', '[data-testid="document-head-tools"]'],
-    ] as const) {
-      Array.from(document.querySelectorAll(selector)).forEach((element, index) => {
-        if (rect(element).width > 0) others.push([`${name}#${String(index)} «${(element.textContent ?? '').trim().slice(0, 28)}»`, element]);
-      });
-    }
     const problems: string[] = [];
-    const row2 = document.querySelector('[data-testid="document-facts-row"]');
-    for (const hint of hints) {
-      const h = rect(hint);
-      const label = `«${(hint.textContent ?? '').trim().slice(0, 28)}»`;
-      for (const [name, element] of others) {
-        const o = rect(element);
-        const dx = Math.min(h.right, o.right) - Math.max(h.left, o.left);
-        const dy = Math.min(h.bottom, o.bottom) - Math.max(h.top, o.top);
-        if (dx > 1 && dy > 1) problems.push(`підказка ${label} перетинає ${name} (${dx.toFixed(0)}x${dy.toFixed(0)} px)`);
+    const row2 = document.querySelector('[data-testid="document-toolbar"]');
+    const rows = Array.from(document.querySelectorAll('[data-testid="document-head-rows"] > *')).filter((element) => rect(element).width > 0);
+    for (const row of rows) {
+      const label = `«${(row.textContent ?? '').trim().slice(0, 28)}»`;
+      const r = rect(row);
+      if (row2 !== null) {
+        const o = rect(row2);
+        const dx = Math.min(r.right, o.right) - Math.max(r.left, o.left);
+        const dy = Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top);
+        if (dx > 1 && dy > 1) problems.push(`рядок ${label} перетинає ряд 2 (${dx.toFixed(0)}x${dy.toFixed(0)} px)`);
+        if (r.top < o.bottom - 0.5) problems.push(`рядок ${label} вище низу ряду 2 (${r.top.toFixed(1)} < ${o.bottom.toFixed(1)})`);
       }
-      if (row2 !== null && h.bottom > rect(row2).top + 0.5) problems.push(`підказка ${label} лежить на ряду фактів (низ ${h.bottom.toFixed(1)} > верх ряду ${rect(row2).top.toFixed(1)})`);
-      if (h.left < -0.5 || h.right > document.documentElement.clientWidth + 0.5) problems.push(`підказка ${label} поза вікном`);
-      if ((hint as HTMLElement).scrollWidth > (hint as HTMLElement).clientWidth + 1) problems.push(`підказка ${label} обрізана`);
+      if (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5) problems.push(`рядок ${label} поза вікном`);
+      if ((row as HTMLElement).scrollWidth > (row as HTMLElement).clientWidth + 1) problems.push(`рядок ${label} обрізаний`);
     }
-    // Кожен факт — в одному рядку й не обрізаний (A++ не ховає «Last calculation» / «Changes» під краєм).
-    for (const [name, element] of others.filter(([key]) => key.startsWith('fact'))) {
-      const html = element as HTMLElement;
-      if (html.scrollWidth > html.clientWidth + 1) problems.push(`${name} обрізано (${String(html.scrollWidth)} > ${String(html.clientWidth)})`);
+    // Кожен чип стану й кожна кнопка дій — не обрізані (A++ не ховає текст під краєм).
+    for (const selector of ['[data-testid="document-status"] > *', '[data-testid="document-actions"] button']) {
+      Array.from(document.querySelectorAll<HTMLElement>(selector))
+        .filter((element) => rect(element).width > 0)
+        .forEach((element) => {
+          if (element.scrollWidth > element.clientWidth + 1) problems.push(`${selector} «${(element.textContent ?? '').trim().slice(0, 28)}» обрізано (${String(element.scrollWidth)} > ${String(element.clientWidth)})`);
+        });
     }
 
-    return { problems, hints: hints.length };
+    return { problems, hints: rows.length };
   });
 }
 
 for (const role of ['approver', 'owner'] as const) {
-  test(`docHeadGeometry: ${role} at text size A++ and 1366 — submit hints sit between the action row and the facts row, nothing overlaps or is clipped (fx-ux-b48-meds AC-6)`, async ({ browser }) => {
+  test(`docHeadGeometry: ${role} at text size A++ and 1366 — conditional rows sit under row 2, nothing overlaps or is clipped (fx-ux-b48-meds AC-6, doc-head-a2)`, async ({ browser }) => {
     const context =
       role === 'approver' ? await signedIn(browser, Admin.userName, Admin.password) : await signedIn(browser, arranged.ownerUserName, OwnerPassword);
     try {
       const page = await context.newPage();
       await page.setViewportSize({ width: 1366, height: 900 });
-      // Місячний документ: Jan і Feb подано, Mar..Dec - чернетки; дивлячись на пізніший місяць, власник бачить «An earlier period is
-      // still not submitted…» і «Next to submit: …» - саме ці підказки лягали на ряд фактів (live b74).
-      let withHints = 0;
       for (const month of [3, 4, 6, 9, 12]) {
         const key = arranged.year * 100 + month;
         await openMonthly(page, arranged.monthlyDocumentId, key);
         await page.evaluate(() => document.documentElement.setAttribute('data-ecr-text-size', 'xlarge'));
         await page.waitForTimeout(600);
-        const { problems, hints } = await hintBandProblems(page);
-        if (hints > 0) withHints += 1;
+        const { problems } = await hintBandProblems(page);
         expect.soft(problems, `${role} A++ 1366, місяць ${String(key)}`).toEqual([]);
+        expect.soft(await headOverlaps(page), `${role} A++ 1366, місяць ${String(key)}: частини шапки`).toEqual([]);
         if (month === 12) await shots(page, `a-plus-plus-${role}-1366`);
       }
-      // Не порожня перевірка: власнику хоч в одному місяці мали з'явитись підказки подання.
-      if (role === 'owner') expect(withHints, 'жодного місяця з підказками подання — перевірка нічого не міряла').toBeGreaterThan(0);
     } finally {
       await context.close();
     }
@@ -635,15 +618,13 @@ for (const role of ['approver', 'owner'] as const) {
 }
 
 /**
- * ✎ fx-dochead-b63 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач на поданому місяці: «знов помилка»): у ряду рішення
- * місце кнопок інспектора мало `min-width: min(22rem, 100%)` — відсоток не входить у власну ширину блоку, тож «Document
- * header» і «N on this sheet · Discussion · History» ламалися на ДВА рядки (згорнута шапка - окремим напівпорожнім рядком), а під
- * шапкою до картки сітки лишалась порожня смуга (проміжок `Stack` + `pt` панелі аркуша). Тут на 1366, 1600 і 1885:
- * рішення, легенда і «Document header» не перетинаються; «Document header», кнопки інспектора й легенда стоять в ОДНОМУ рядку з
- * рішенням; від низу шапки до верху картки сітки ≤ 16 px.
+ * ✎ fx-dochead-b63 + ✎ doc-head-a2 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач на поданому місяці: «знов помилка»): ряд 2
+ * (`document-toolbar`: стан · інструменти · дії) — один блок; «Document header» — окремий ряд під ним (`document-head-header-row`),
+ * від лівого краю. Тут на 1366, 1600 і 1885: стан, кнопки інспектора й дії не перетинаються й лежать усередині ряду 2; на ≥ 1366
+ * вони в одному рядку; від низу шапки до верху картки сітки ≤ 16 px.
  */
-async function decisionRowProblems(page: Page): Promise<{ problems: string[]; gap: number }> {
-  return page.evaluate(() => {
+async function decisionRowProblems(page: Page, wide: boolean): Promise<{ problems: string[]; gap: number }> {
+  return page.evaluate((isWide) => {
     const problems: string[] = [];
     const box = (selector: string): DOMRect | null => {
       const element = document.querySelector(selector);
@@ -652,22 +633,21 @@ async function decisionRowProblems(page: Page): Promise<{ problems: string[]; ga
 
       return rect.width > 0 && rect.height > 0 ? rect : null;
     };
-    const decision = box('[data-testid="document-next-step"]');
-    if (decision === null) return { problems: ['рядка рішення немає'], gap: Number.NaN };
+    const row2 = box('[data-testid="document-toolbar"]');
+    if (row2 === null) return { problems: ['ряду 2 шапки немає'], gap: Number.NaN };
     const parts: [string, DOMRect | null][] = [
-      ['decision text', box('[data-testid="document-next-step"] .ecr-next-step-text')],
+      ['status', box('[data-testid="document-status"]')],
+      ['inspector buttons', box('[data-testid="document-head-tools"] [data-inspector-triggers]')],
+      ['actions', box('[data-testid="document-actions"]')],
       ['Document header toggle', box('[data-testid="document-header-toggle"]')],
-      ['inspector buttons', box('[data-testid="document-next-row"] [data-inspector-triggers]')],
     ];
-    if (parts[1]?.[1] === null) problems.push('згорнутої «Document header» немає');
-    if (parts[2]?.[1] === null) problems.push('кнопок інспектора немає в ряду рішення');
-    // ✎ fx-dochead-legend-popup: легенди в рядку немає; «Document header» — ОКРЕМИЙ рядок під рядом рішення, від лівого краю.
-    if (document.querySelector('[data-testid="document-next-row"] [data-testid="document-month-legend"]') !== null) problems.push('постійна легенда статусів лишилась у ряду рішення');
-    const row = box('[data-testid="document-next-row"]');
-    const headerToggle = parts[1]?.[1] ?? null;
-    if (row !== null && headerToggle !== null) {
-      if (headerToggle.top < row.bottom - 1) problems.push('«Document header» не під рядом рішення');
-      if (Math.abs(headerToggle.left - decision.left) > 4) problems.push(`«Document header» не від лівого краю (${headerToggle.left.toFixed(0)} проти ${decision.left.toFixed(0)})`);
+    if (parts[1]?.[1] === null) problems.push('кнопок інспектора немає в ряду 2');
+    if (parts[3]?.[1] === null) problems.push('згорнутої «Document header» немає');
+    // «Document header» — ОКРЕМИЙ ряд під рядом 2, від лівого краю.
+    const headerToggle = parts[3]?.[1] ?? null;
+    if (headerToggle !== null) {
+      if (headerToggle.top < row2.bottom - 1) problems.push('«Document header» не під рядом 2');
+      if (Math.abs(headerToggle.left - row2.left) > 4) problems.push(`«Document header» не від лівого краю (${headerToggle.left.toFixed(0)} проти ${row2.left.toFixed(0)})`);
     }
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) problems.push('горизонтальний скрол сторінки');
     const shown = parts.filter((entry): entry is [string, DOMRect] => entry[1] !== null);
@@ -680,12 +660,13 @@ async function decisionRowProblems(page: Page): Promise<{ problems: string[]; ga
         if (dx > 0.5 && dy > 0.5) problems.push(`«${an}» перетинає «${bn}» (${dx.toFixed(0)}×${dy.toFixed(0)} px)`);
       }
     }
-    // Один рядок: середина кожної частини — у висоті рядка рішення (не окремий напівпорожній рядок під/над ним).
+    // Частини ряду 2 — усередині нього; на ширині ≥ 1366 — в одному рядку (середина кожної у висоті ряду 2).
     for (const [name, rect] of shown) {
       if (name === 'Document header toggle') continue;
+      if (rect.left < row2.left - 1 || rect.right > row2.right + 1) problems.push(`«${name}» виходить за ряд 2 по горизонталі`);
       const middle = (rect.top + rect.bottom) / 2;
-      if (middle < decision.top - 1 || middle > decision.bottom + 1) {
-        problems.push(`«${name}» не в рядку рішення (середина ${middle.toFixed(0)}, рядок ${decision.top.toFixed(0)}–${decision.bottom.toFixed(0)})`);
+      if (isWide && (middle < row2.top - 1 || middle > row2.bottom + 1)) {
+        problems.push(`«${name}» не в ряду 2 (середина ${middle.toFixed(0)}, ряд ${row2.top.toFixed(0)}–${row2.bottom.toFixed(0)})`);
       }
     }
     // Від 1600: слово «Document header» видно цілком (не «▸ Doc» / «Document head…» - e2e 48782647920, 48787997937). Ширина
@@ -695,20 +676,22 @@ async function decisionRowProblems(page: Page): Promise<{ problems: string[]; ga
       const range = document.createRange();
       range.selectNodeContents(title);
       const text = range.getBoundingClientRect().width;
-      const shown = title.getBoundingClientRect().width;
-      if (shown === 0 || text > shown + 0.25 || title.scrollWidth > title.clientWidth) {
-        problems.push(`«Document header» обрізано (текст ${text.toFixed(1)} > ${shown.toFixed(1)} px)`);
+      const visible = title.getBoundingClientRect().width;
+      if (visible === 0 || text > visible + 0.25 || title.scrollWidth > title.clientWidth) {
+        problems.push(`«Document header» обрізано (текст ${text.toFixed(1)} > ${visible.toFixed(1)} px)`);
       }
     }
     const head = box('[data-testid="document-head"]');
+    const headerRow = box('[data-testid="document-head-header-row"]');
     const card = box('.ecr-doc-split');
-    const gap = head === null || card === null ? Number.NaN : card.top - head.bottom;
+    const headBottom = Math.max(head?.bottom ?? Number.NaN, headerRow?.bottom ?? Number.NaN);
+    const gap = card === null || Number.isNaN(headBottom) ? Number.NaN : card.top - headBottom;
 
     return { problems, gap };
-  });
+  }, wide);
 }
 
-test('docHeadGeometry: approver on a Submitted month — decision row and inspector buttons without overlap, Document header on its own row below, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63)', async ({ browser }) => {
+test('docHeadGeometry: approver on a Submitted month — row 2 (status, inspector buttons, Approve/Reject) without overlap, Document header on its own row below, grid ≤ 16 px under the header at 1366, 1600, 1885 (fx-dochead-b63, doc-head-a2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
     const page = await context.newPage();
@@ -716,12 +699,14 @@ test('docHeadGeometry: approver on a Submitted month — decision row and inspec
       await page.setViewportSize({ width, height: 900 });
       await openDocument(page, arranged);
       await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(arranged.year * 100 + 2)}"]`).click();
-      await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision', { timeout: 30_000 });
+      // ✎ doc-head-a2: рішення — кнопки Approve + Reject (а не data-next-kind).
+      await expect(page.getByTestId('document-approve')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('document-reject')).toBeVisible();
       await expect(page.getByTestId('document-header-toggle')).toBeVisible();
       await page.waitForTimeout(600);
-      const { problems, gap } = await decisionRowProblems(page);
+      const { problems, gap } = await decisionRowProblems(page, width >= 1366);
       console.log(`[docHead] b63 approver ${String(width)}: header→grid ${gap.toFixed(1)} px; ${problems.join('; ') || 'ok'}`);
-      // ✎ fx-dochead-legend-popup: після кліку мишею на місяць легенда-popup закрита (не схожа на постійну легенду), навіть поки вказівник над місяцем.
+      // Легенди-popup більше немає взагалі: ні після кліку, ні поки вказівник над місяцем.
       await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
       await page.mouse.move(5, 5);
       await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
@@ -827,7 +812,9 @@ test('docHeadGeometry: approver — the approve / return / reopen actions work f
 
     // Лютий поданий: «Your decision», Approve + «Return for edits».
     await strip.locator(`[data-action-month="${month(2)}"]`).click();
-    await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'decision');
+    // ✎ doc-head-a2: рішення погоджувача — кнопки Approve + Reject (data-next-kind немає).
+    await expect(page.getByTestId('document-approve')).toBeVisible();
+    await expect(page.getByTestId('document-reject')).toBeVisible();
     await expect(page.getByTestId('document-reject')).toHaveText('Return for edits');
     await page.getByTestId('document-approve').click();
     const approveDialog = page.getByRole('dialog');
@@ -856,13 +843,15 @@ test('docHeadGeometry: owner — submit from the new header; Submitted month wai
     const april = String(arranged.year * 100 + 4);
 
     await strip.locator(`[data-action-month="${april}"]`).click();
-    await expect(page.getByTestId('document-next-step')).toHaveAttribute('data-next-kind', 'next');
+    // ✎ doc-head-a2: власник на чернетці — кнопка подання (data-next-kind немає).
+    await expect(page.getByTestId('document-submit')).toBeVisible();
     const submit = page.getByTestId('document-submit');
     await expect(submit).toHaveAttribute('data-period-key', april, { timeout: 30_000 });
     await submit.click();
     await page.getByRole('dialog').getByRole('button', { name: /^Submit$/ }).click();
     await expect(strip.locator(`[data-action-month="${april}"]`)).toHaveAttribute('data-month-status', 'Submitted', { timeout: 30_000 });
-    await expect(page.getByTestId('document-idle-note')).toHaveAttribute('data-idle-note', 'waitingApprover', { timeout: 30_000 });
+    await expect(page.getByTestId('document-head-role')).toHaveAttribute('data-role-line', 'viewSubmitted', { timeout: 30_000 });
+    await expect(page.getByTestId('document-submit')).toHaveCount(0);
     await expect(page.getByTestId('document-approve')).toHaveCount(0);
   } finally {
     await context.close();
@@ -882,7 +871,7 @@ test('docHeadGeometry: monthly document — month and status in the header, no m
       await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', periodKey, { timeout: 30_000 });
       await expect(page.getByTestId('document-month-strip')).toHaveCount(0);
-      await expect(page.getByTestId('document-next-step')).toBeVisible();
+      await expect(page.getByTestId('document-toolbar')).toBeVisible();
       await page.waitForTimeout(1_000);
       expect(await clippedActions(page), `місячний стенда ${String(size.width)}`).toEqual([]);
       await shots(page, `monthly-${String(size.width)}`);
@@ -1006,7 +995,7 @@ for (const language of ['ru', 'kz'] as const) {
 }
 
 
-test('docHeadGeometry: month legend is a popup on each month (hover, focus, Esc), highlights its status, stays inside the viewport at 1024, 1366, 1600, 1885 (fx-dochead-legend-popup)', async ({ browser }) => {
+test('docHeadGeometry: no month legend or popup; each month button title equals its aria-label and names the state, inside the viewport at 1024, 1366, 1600, 1885 (doc-head-a2)', async ({ browser }) => {
   const context = await signedIn(browser, Admin.userName, Admin.password);
   try {
     const page = await context.newPage();
@@ -1014,21 +1003,29 @@ test('docHeadGeometry: month legend is a popup on each month (hover, focus, Esc)
       await page.setViewportSize({ width, height: 900 });
       await openDocument(page, arranged);
       const strip = page.getByTestId('document-month-strip');
+      // ✎ doc-head-a2: ні постійної легенди, ні popup — стан місяця лише в title/aria-label кнопки.
       await expect(page.getByTestId('document-month-legend')).toHaveCount(0);
-      const december = strip.locator('[data-action-month]').last();
-      await december.hover();
-      const popup = page.getByRole('tooltip');
-      await expect(popup).toBeVisible();
-      await expect(popup.locator('[data-legend-state]')).toHaveCount(4);
-      await expect(popup.locator('[data-active="true"]')).toHaveCount(1);
-      const box = await popup.boundingBox();
-      expect(box !== null && box.x >= 0 && box.x + box.width <= width, `popup у вікні ${String(width)}`).toBe(true);
+      await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
+      const buttons = strip.locator('[data-action-month]');
+      await expect(buttons).toHaveCount(12);
+      for (let i = 0; i < 12; i += 1) {
+        const button = buttons.nth(i);
+        const title = await button.getAttribute('title');
+        const label = await button.getAttribute('aria-label');
+        expect(title, `${String(width)} px, місяць ${String(i + 1)}: title`).not.toBeNull();
+        expect(title, `${String(width)} px, місяць ${String(i + 1)}: title = aria-label`).toBe(label);
+        // «May 2026 — <state>»: після тире стоїть слово стану.
+        expect(title, `${String(width)} px, місяць ${String(i + 1)}: title без слова стану`).toMatch(/ — \S+/);
+        const box = await button.boundingBox();
+        expect(box !== null && box.x >= 0 && box.x + box.width <= width, `місяць ${String(i + 1)} у вікні ${String(width)}`).toBe(true);
+      }
+      await buttons.last().hover();
       await page.keyboard.press('Escape');
-      await expect(popup).toHaveCount(0);
       await page.mouse.move(5, 5);
-      await strip.locator('[data-action-month]').first().focus();
-      await expect(page.getByRole('tooltip')).toBeVisible();
-      await shots(page, `legend-popup-${String(width)}`);
+      await buttons.first().focus();
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await expect(page.getByTestId('document-month-legend-popup')).toHaveCount(0);
+      await shots(page, `no-legend-${String(width)}`);
     }
   } finally {
     await context.close();

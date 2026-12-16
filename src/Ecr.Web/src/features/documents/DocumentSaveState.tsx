@@ -7,6 +7,15 @@ import { formatTime } from '@/shared/format/datetime';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 
+const SilentStyle = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /** Що відомо про документ для рядка стану збереження. */
 interface DocumentSaveStateProps {
   /** Аркуш не редагується (стан, період, архів): «Read-only» замість «Saved». */
@@ -16,6 +25,11 @@ interface DocumentSaveStateProps {
    * (`features/grid/rowAttention.ts`). Не задано — рядок стану лише про збереження, як доти.
    */
   readonly periodKey?: number | undefined;
+  /**
+   * ✎ doc-head-a2 (макет A″, вада «нормальне кричить»): шапка документа показує стан збереження лише коли є що сказати —
+   * незбережені чи утримані правки, рядки, що потребують уваги; «All changes saved» і «Read-only» — нічого.
+   */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -40,7 +54,7 @@ interface DocumentSaveStateProps {
  * ⚠ `role="status"` + `aria-live="polite"`: читалка скаже зміну в паузі, не
  * перебиваючи введення.
  */
-export function DocumentSaveState({ readOnly, periodKey }: DocumentSaveStateProps): JSX.Element | null {
+export function DocumentSaveState({ readOnly, periodKey, quiet = false }: DocumentSaveStateProps): JSX.Element | null {
   const count = usePendingCount();
   // ✎ UAT 08.11 (d6): «All changes saved» правдиве (незбережених правок немає), але стояло поруч із червоним
   // рядком без жодного слова — і читалося як суперечність. Рядок стану тепер каже і про рядки, що потребують уваги.
@@ -71,6 +85,9 @@ export function DocumentSaveState({ readOnly, periodKey }: DocumentSaveStateProp
     state = 'saved';
   }
 
+  // ⚠ Порожній `role="status"` лишається на місці (читалка чує появу «2 unsaved»), але без тексту й без місця.
+  const silent = quiet && (state === 'saved' || state === 'readOnly') && attentionRows === 0;
+
   return (
     <Group
       gap="xs"
@@ -80,11 +97,21 @@ export function DocumentSaveState({ readOnly, periodKey }: DocumentSaveStateProp
       data-testid="document-save-state"
       data-save-state={state}
       data-row-attention={attentionRows}
+      data-silent={silent || undefined}
+      // Тихий — поза потоком і без місця (як `VisuallyHidden`), але живий регіон лишається в дереві доступності.
+      style={silent ? SilentStyle : undefined}
     >
-      <Text size="xs" c={held ? 'statusError' : 'dimmed'} fw={held ? 500 : undefined} style={{ whiteSpace: 'nowrap' }}>
-        {text}
-        {held && ` · ${t('document.saveState.notSaved')}`}
-      </Text>
+      {!silent && (
+        <Text
+          size="xs"
+          c={held ? 'statusError' : state === 'unsaved' && quiet ? 'statusWarning' : 'dimmed'}
+          fw={held ? 500 : undefined}
+          style={{ whiteSpace: 'nowrap' }}
+        >
+          {text}
+          {held && ` · ${t('document.saveState.notSaved')}`}
+        </Text>
+      )}
       {attentionRows > 0 && (
         <Text size="xs" c="statusWarning" fw={500} style={{ whiteSpace: 'nowrap' }} data-save-attention="">
           {`· ${formatCount(attentionRows, 'grid.rowAttention.count')}`}

@@ -642,6 +642,11 @@ ull — раніших немає. */
          * кнопка недоступна, `run` нічого не робить. `null` — перешкоди немає. Помилки формул сюди не входять.
          */
         readonly blockedReason: string | null;
+        /**
+         * ✎ doc-head-a2 (макет A″, вада 2): КОРОТКА причина поруч із кнопкою («Wait: recalculating 3 of 12») — та сама
+         * перешкода, що `blockedReason`, словами для рядка дій; `null` — перешкоди немає.
+         */
+        readonly waitText: string | null;
       })
     | null;
   /**
@@ -670,6 +675,8 @@ ull — раніших немає. */
          * що ворота затвердження на будь-якому кроці); кнопка недоступна, `ask` нічого не робить. «Reject» — доступна.
          */
         readonly blockedReason: string | null;
+        /** ✎ doc-head-a2: коротка причина для рядка дій (див. `submit.waitText`). */
+        readonly waitText: string | null;
       })
     | null;
   readonly reject: { readonly ask: () => void; readonly periodKey: number | null } | null;
@@ -692,6 +699,11 @@ ull — раніших немає. */
   readonly monthBanner: { readonly periodKey: number; readonly state: DecisionKind; readonly canDecide: boolean } | null;
   /** ✎ submitted-months AC-2: стан КОЖНОГО місяця річного аркуша (`submission-target.monthColumns`); порожньо — не «рік» чи ще невідомо. */
   readonly monthStates: readonly { readonly periodKey: number; readonly status: string }[];
+  /**
+   * ✎ doc-head-a2 (макет A″, вада 4): останнє УСПІШНЕ затвердження з цієї вкладки — місяць (річна розкладка; інакше період
+   * сторінки) і лічильник (кожне нове — нове значення); шапка відкриває наступний місяць, що чекає, і каже підсумок.
+   */
+  readonly lastApproved: { readonly periodKey: number; readonly seq: number } | null;
   readonly dialogs: JSX.Element;
 }
 
@@ -774,6 +786,8 @@ export function useSheetActions({
   const [impactAsk, setImpactAsk] = useState<ImpactAsk | null>(null);
   // Іде запит впливу: діалог дії лишається зайнятим, щоб подвійний клік не пустив дію двічі.
   const [impactChecking, setImpactChecking] = useState(false);
+  // ✎ doc-head-a2 (вада 4): останнє успішне затвердження — шапка відкриває наступний місяць, що чекає.
+  const [lastApproved, setLastApproved] = useState<{ readonly periodKey: number; readonly seq: number } | null>(null);
 
   const ask = (action: 'approve' | 'reject' | 'reopen' | 'recall', targetPeriod: number): void => {
     // ✎ D-6: адреса — ЦІЛЬОВИЙ місяць рішення, знятий у мить кліку (N3-01); поза річною розкладкою це `periodKey` сторінки.
@@ -903,6 +917,7 @@ export function useSheetActions({
       setAsking(null);
       setImpactAsk(null);
       showDone(verdict.approved ? t('workflow.approved') : t('workflow.rejected'));
+      if (verdict.approved) setLastApproved((before) => ({ periodKey: verdict.periodKey, seq: (before?.seq ?? 0) + 1 }));
     },
     // ✎ B80 N5: відмова через вплив на залежні (сервер вимагає підтвердження чи забороняє) — діалог впливу за відмовою.
     onError: (error, verdict) => {
@@ -1558,6 +1573,19 @@ export function useSheetActions({
   const ownRecalcPending =
     recalcRunning ||
     (Array.isArray(calcStatus.data?.activeJobs) && calcStatus.data.activeJobs.some((job) => job.kind !== 'cascade'));
+  // ✎ doc-head-a2 (вада 2): коротко поруч із кнопкою — «Wait: recalculating 3 of 12» з кроку задачі (`calc-status`), у черзі —
+  // позиція; кроку ще немає — «Wait: recalculating». Та сама перешкода, що й `ownRecalcPending` (відмова сервера `ownRecalculationPending`).
+  const ownJob = Array.isArray(calcStatus.data?.activeJobs)
+    ? (calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade' && job.state === 'Running') ??
+      calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade'))
+    : undefined;
+  const recalcWaitText = !ownRecalcPending
+    ? null
+    : ownJob !== undefined && ownJob.state === 'Queued' && ownJob.queuePosition != null
+      ? t('document.head.waitQueued', { position: ownJob.queuePosition })
+      : ownJob?.stepDone != null && ownJob.stepTotal != null
+        ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
+        : t('document.head.waitRecalculatingNoStep');
   const submitBlockedReason =
     submitPeriod === null
       ? null
@@ -1975,6 +2003,7 @@ export function useSheetActions({
           // ⛔ Лише підтверджена ціль (`confirmedPeriod`): поки дані підставні, клік нічого не шле.
           // UAT-p3 №1: клік лише відкриває підтвердження з назвою місяця; подає — «Submit» у діалозі.
           blockedReason: submitBlockedReason,
+          waitText: submitBlockedReason === null ? null : unapprovedSource !== null ? submitBlockedReason : recalcWaitText,
           run: () => {
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
             // ✎ DOCUX L9 (Q6): порожні обов'язкові комірки — запиту немає, фокус на першу, пояснення в рядку повідомлень.
@@ -1993,6 +2022,7 @@ export function useSheetActions({
         ? {
             loading: decideLoading || settled.settling,
             blockedReason: approveBlockedReason,
+            waitText: approveBlockedReason === null ? null : approveSource !== null ? approveBlockedReason : recalcWaitText,
             ask: () => {
               if (approveBlockedReason === null) askFresh('approve', decideMonthKey ?? periodKey);
             },
@@ -2023,6 +2053,7 @@ export function useSheetActions({
     stale: statusStale,
     monthBanner,
     monthStates: months,
+    lastApproved,
     dialogs,
   };
 }
