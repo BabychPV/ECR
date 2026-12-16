@@ -300,13 +300,145 @@ public sealed class ReclassifySourceEntitiesHandlerTests
         Assert.Equal(SourceEntityKind.Element, _attrOfTemplate.Kind);
     }
 
+    /// <summary>
+    /// fx-reclassify-detect-views (рішення людини 16.12): рядок <c>Element</c> PI SQL Client, чий код — вʼюха кореня каталогу
+    /// (той самий корінь, що показує майстер «+ Add PI data»), стає <see cref="SourceEntityKind.TemplateView"/> з причиною
+    /// <c>view</c>, без власника і без способу читання (його задає крок колонок майстра); зворотний хід повертає в Element.
+    /// Мутація (збирається): у <c>Decide</c> гілку вʼюхи замінити на <c>staysElement</c> → червоне.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Вʼюха_кореня_каталогу_стає_TemplateView_і_зворотний_хід_повертає_елемент()
+    {
+        var daily = Entity(31, AirId, "DailyReport_V");
+        var auto = Entity(32, AirId, "EventsAuto_V");
+        _air.AddRange([daily, auto]);
+        _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+            new SourceEntityDescriptor("0001", "0001", @"\\AF\ECR_01_Air\0001", null, null),
+            new SourceEntityDescriptor("DailyReport_V", "DailyReport_V", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("EventsAuto_V", "EventsAuto_V", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+        ]);
+
+        var dry = await Handler().HandleAsync(AirId, apply: false, CancellationToken.None);
+        Assert.Equal((SourceEntityKind.TemplateView, "view"), (Item(dry, 31).ToKind, Item(dry, 31).Reason));
+        Assert.Equal(SourceEntityKind.Element, daily.Kind);
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        foreach (var view in new[] { daily, auto })
+        {
+            Assert.Equal(SourceEntityKind.TemplateView, view.Kind);
+            Assert.Null(view.OwnerEntityId);
+            Assert.Null(view.ReadMethod);
+            Assert.Equal("view", Item(report, view.Id).Reason);
+        }
+
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonStaysElement), (Item(report, 11).ToKind, Item(report, 11).Reason));
+        Assert.Contains(_changes, c => c.EntityId == 31);
+
+        _sources.ListEntityIdsLastChangedByOperationAsync(AirId, ReclassifySourceEntitiesHandler.AuditOperation, Arg.Any<CancellationToken>())
+            .Returns([31, 32]);
+        await Handler().HandleAsync(AirId, apply: true, revert: true, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.Element, SourceEntityKind.Element), (daily.Kind, auto.Kind));
+    }
+
+    /// <summary>
+    /// AC-U: те саме правило на іншому з'єднанні й інших кодах (без суфікса <c>_V</c>): вʼюха — TemplateView; ім'я, що є і
+    /// вʼюхою, і елементом (запит атрибутів за іменем щось повернув) або і шаблоном, — <c>conflict</c>; запит за іменем упав —
+    /// <c>catalogUnavailable</c>; не вʼюха — <c>staysElement</c>.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task AC_U_інше_зʼєднання_вʼюха_за_каталогом_без_правила_імені()
+    {
+        const int otherId = 9;
+        Source(otherId, "PI_OTHER", ExternalTransport.PiSqlClient);
+        var summary = Entity(41, otherId, "Emissions Summary");
+        var plain = Entity(42, otherId, "Unit42");
+        var twin = Entity(43, otherId, "Boiler");
+        var templ = Entity(44, otherId, "Stack");
+        var down = Entity(45, otherId, "Flow Totals");
+        var suffixOnly = Entity(46, otherId, "Looks_V");
+        _sources.ListSourceEntitiesForReclassifyAsync(otherId, Arg.Any<CancellationToken>()).Returns([summary, plain, twin, templ, down, suffixOnly]);
+        _sources.ListEventMappedSourceEntityIdsAsync(otherId, Arg.Any<CancellationToken>()).Returns([]);
+        _catalog.BrowseAsync(otherId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("Stack", "Stack", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+            new SourceEntityDescriptor("Emissions Summary", "Emissions Summary", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("Boiler", "Boiler", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("Stack", "Stack", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("Flow Totals", "Flow Totals", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+        ]);
+        _catalog.AttributesAsync(otherId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
+        _catalog.AttributesAsync(otherId, "Boiler", Arg.Any<CancellationToken>())
+            .Returns([new SourceEntityDescriptor("Temp", "Temp", null, null, null)]);
+        _catalog.AttributesAsync(otherId, "Flow Totals", Arg.Any<CancellationToken>()).Throws(new TimeoutException("RTQP"));
+
+        var report = await Handler().HandleAsync(otherId, apply: true, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.TemplateView, "view"), (Item(report, 41).ToKind, Item(report, 41).Reason));
+        Assert.Equal(SourceEntityKind.TemplateView, summary.Kind);
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonStaysElement), (Item(report, 42).ToKind, Item(report, 42).Reason));
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonConflict), (Item(report, 43).ToKind, Item(report, 43).Reason));
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonConflict), (Item(report, 44).ToKind, Item(report, 44).Reason));
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable), (Item(report, 45).ToKind, Item(report, 45).Reason));
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonStaysElement), (Item(report, 46).ToKind, Item(report, 46).Reason));
+        Assert.Equal([41], _changes.Select(c => c.EntityId));
+    }
+
+    /// <summary>Каталог не прочитався — рядок без <c>|</c> на PI SQL Client лишається елементом з причиною <c>catalogUnavailable</c>.</summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Каталог_недоступний_рядок_без_риски_лишається_з_catalogUnavailable()
+    {
+        _catalog.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("PI мовчить"));
+
+        var report = await Handler().HandleAsync(AirId, apply: true, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable), (Item(report, 11).ToKind, Item(report, 11).Reason));
+        Assert.Equal(SourceEntityKind.Element, _element.Kind);
+    }
+
+    /// <summary>
+    /// Корінь обрізано (понад стелю рівня) і вʼюхи в ньому немає — пошук на боці джерела за кодом (той самий, що в майстрі)
+    /// знаходить її точним збігом імені.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Обрізаний_корінь_вʼюху_знаходить_пошук_за_кодом()
+    {
+        var searchable = Substitute.For<ISearchableSourceCatalogReader>();
+        var late = Entity(51, AirId, "ZZ_Late");
+        _air.Add(late);
+        searchable.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+            new SourceEntityDescriptor(SourceCatalogKinds.TruncatedCode, "1000", null, null, null, Kind: SourceCatalogKinds.Truncated),
+        ]);
+        searchable.BrowseAsync(AirId, Arg.Is<string?>(p => p == null), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
+        searchable.BrowseAsync(AirId, Arg.Is<string?>(p => p == null), Arg.Is<string?>("ZZ_Late"), Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("ZZ_Late_Old", "ZZ_Late_Old", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("ZZ_Late", "ZZ_Late", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+        ]);
+        searchable.AttributesAsync(AirId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var report = await Handler(searchable).HandleAsync(AirId, apply: false, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.TemplateView, "view"), (Item(report, 51).ToKind, Item(report, 51).Reason));
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonStaysElement, Item(report, 11).Reason);
+    }
+
     private static SourceEntityReclassifyItem Item(SourceEntityReclassifyReport report, int id)
         => Assert.Single(report.Items, i => i.Id == id);
 
-    private ReclassifySourceEntitiesHandler Handler()
+    private ReclassifySourceEntitiesHandler Handler(ISourceCatalogReader? catalog = null)
         => new(
             _sources, _dataSources, _access, _user, _uow, _audit,
-            new TestClock(new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc)), _catalog,
+            new TestClock(new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc)), catalog ?? _catalog,
             new SourceCatalogPolicy(TimeSpan.FromSeconds(30)));
 
     private void Source(int id, string code, ExternalTransport transport)
