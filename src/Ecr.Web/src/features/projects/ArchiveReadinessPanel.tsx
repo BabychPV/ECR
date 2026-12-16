@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
+import { sheetCodeLabel, sheetDisplayName } from './sheetDisplay';
 import { NotSubmittedByDocument, type WaiveTarget } from './NotSubmittedByDocument';
 import {
   archiveReadinessKey,
@@ -51,11 +51,6 @@ export function blockerText(
     default:
       return blocker;
   }
-}
-
-/** Код аркуша з номером копії («F1 #2»). */
-function sheetLabel(sheet: Pick<ArchivePendingSheet, 'sheetCode' | 'copyOrdinal'>): string {
-  return sheet.copyOrdinal > 1 ? `${sheet.sheetCode} #${String(sheet.copyOrdinal)}` : sheet.sheetCode;
 }
 
 /** Стан аркуша тим самим словом, що й бейдж (`status.sheet.*`); не подано без рядка стану — чернетка. */
@@ -142,7 +137,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     {
       key: 'sheet',
       label: t('projects.archiveReadiness.column.sheet'),
-      render: (row) => [sheetLabel(row), localized(row.sheetName).trim()].filter((part) => part !== '').join(' · '),
+      render: (row) => <span title={sheetCodeLabel(row)}>{sheetDisplayName(row)}</span>,
     },
     { key: 'period', label: t('projects.archiveReadiness.column.period'), render: (row) => period(row.periodKey) },
     { key: 'status', label: t('projects.archiveReadiness.column.status'), render: (row) => sheetStatus(row.status) },
@@ -197,11 +192,11 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           {
             value: 'sheetMonth',
             label: t('projects.archiveReadiness.scope.sheetMonth', {
-              sheet: sheetLabel(waiving),
+              sheet: sheetDisplayName(waiving),
               period: period(waiving.periodKey),
             }),
           },
-          { value: 'sheetYear', label: t('projects.archiveReadiness.scope.sheetYear', { sheet: sheetLabel(waiving) }) },
+          { value: 'sheetYear', label: t('projects.archiveReadiness.scope.sheetYear', { sheet: sheetDisplayName(waiving) }) },
           {
             value: 'documentMonth',
             label: t('projects.archiveReadiness.scope.documentMonth', { period: period(waiving.periodKey) }),
