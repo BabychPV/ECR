@@ -15,8 +15,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "sec",
                 table: "User",
                 type: "bit",
-                nullable: false,
-                defaultValue: false);
+                nullable: true);
         }
 
         /// <inheritdoc />

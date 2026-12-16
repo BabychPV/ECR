@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261216181310_AD01UserEmailFromDirectory")]
+    [Migration("20261216204134_AD01UserEmailFromDirectory")]
     partial class AD01UserEmailFromDirectory
     {
         /// <inheritdoc />
@@ -7880,10 +7880,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(320)
                         .HasColumnType("nvarchar(320)");
 
-                    b.Property<bool>("EmailFromDirectory")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(false);
+                    b.Property<bool?>("EmailFromDirectory")
+                        .HasColumnType("bit");
 
                     b.Property<int>("FailedAttempts")
                         .ValueGeneratedOnAdd()

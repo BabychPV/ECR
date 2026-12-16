@@ -499,11 +499,13 @@ public sealed partial class LoginHandler(
     /// <remarks>
     /// ⛔ Вхід від каталогу не залежить: адаптер обмежений 2 с і кешує результат, а будь-який збій тут — рядок журналу,
     /// не відмова. Без цього кроку на копії live не було жодної адреси, і листи подання/повернення не йшли нікому.
-    /// Зберігається тим самим <c>SaveChanges</c>, що й момент входу.
+    /// ✎ огляд #1289: запис — умовним <c>UPDATE</c> сховища (<see cref="IUserStore.TryApplyDirectoryEmailAsync"/>), а не
+    /// через сутність і спільний <c>SaveChanges</c>: адресу, яку адмін вписав, поки йшов запит до AD, не перезаписує.
+    /// У журналі — лише Id користувача й тип збою (без імені, адреси, SID і тексту винятку).
     /// </remarks>
     private async Task SyncDirectoryEmailAsync(User user, string sid, CancellationToken ct)
     {
-        if (directory is null || (!string.IsNullOrWhiteSpace(user.Email) && !user.EmailFromDirectory))
+        if (directory is null || !user.AcceptsDirectoryEmail)
         {
             return;
         }
@@ -518,29 +520,30 @@ public sealed partial class LoginHandler(
 #pragma warning restore CA1031
         {
             var error = ex.GetType().Name;
-            LogDirectoryEmailFailed(logger, user.UserName, error);
+            LogDirectoryEmailFailed(logger, user.Id, error);
 
             return;
         }
 
-        if (found.Outcome == DirectoryEmailOutcome.Found && user.ApplyDirectoryEmail(found.Email))
+        if (found.Outcome == DirectoryEmailOutcome.Found
+            && User.NormalizeDirectoryEmail(found.Email) is { } email
+            && await users.TryApplyDirectoryEmailAsync(user.Id, email, ct).ConfigureAwait(false))
         {
-            var masked = SetUserEmailHandler.MaskEmail(user.Email) ?? "—";
-            LogDirectoryEmailApplied(logger, user.UserName, masked);
+            LogDirectoryEmailApplied(logger, user.Id);
         }
     }
 
     /// <summary>Пошту користувача заповнено з AD.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Windows-вхід {UserName}: пошту взято з AD ({Email}).")]
-    private static partial void LogDirectoryEmailApplied(ILogger logger, string userName, string email);
+        Message = "Windows-вхід користувача #{UserId}: пошту взято з AD.")]
+    private static partial void LogDirectoryEmailApplied(ILogger logger, int userId);
 
     /// <summary>Пошук у каталозі впав — вхід іде далі.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Windows-вхід {UserName}: пошту з AD не отримано ({Error}); вхід триває без змін.")]
-    private static partial void LogDirectoryEmailFailed(ILogger logger, string userName, string error);
+        Message = "Windows-вхід користувача #{UserId}: пошту з AD не отримано ({Error}); вхід триває без змін.")]
+    private static partial void LogDirectoryEmailFailed(ILogger logger, int userId, string error);
 
     /// <summary>
     /// Відбирає SID груп із призначеннями і пише <c>Warning</c>, коли жоден

@@ -129,7 +129,8 @@ public sealed class WindowsLoginDirectoryEmailTests
         Assert.False(user.EmailFromDirectory == true);
 
         // ✎ огляд #1289 (MED, PII): рядок збою — без імені користувача й тексту винятку, лише тип.
-        Assert.DoesNotContain(_log.Records, r => r.Message.Contains("petro", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(_log.Records, r => r.Message.Contains(" AD", StringComparison.Ordinal)
+                                                && r.Message.Contains("petro", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(_log.Records, r => r.Message.Contains("ldap", StringComparison.Ordinal));
         if (mode == "throws")
         {

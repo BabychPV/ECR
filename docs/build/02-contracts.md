@@ -2667,9 +2667,10 @@ public interface IConsistencyIssueReader
 
 Пошта користувача з Active Directory (integ-ad-email, 16.12): атрибут `mail` за SID при Windows-вході.
 Реалізація — `Ecr.Api/Auth/ActiveDirectoryEmailLookup` (LDAP до домену машини під службою, без
-облікових даних; межа 2 с; кеш на SID 8 год; вимикач `Auth:Windows:SyncEmailFromDirectory`). Ніколи не
-кидає: поза доменом / тайм-аут / збій → `Unavailable`, і вхід іде без змін. Записує пошту `User.ApplyDirectoryEmail`
-— лише порожню або раніше взяту з AD, ручну адміна не чіпає.
+облікових даних; межа 2 с; кеш на SID: знайдена — 8 год, «немає»/«недоступно» — 5 хв; вимикач `Auth:Windows:SyncEmailFromDirectory`). Ніколи не
+кидає: поза доменом / тайм-аут / збій → `Unavailable`, і вхід іде без змін. Записує пошту умовним UPDATE
+`IUserStore.TryApplyDirectoryEmailAsync` за правилом `User.AcceptsDirectoryEmail` — лише порожню (не стерту адміном) або
+раніше взяту з AD; ручну адміна не чіпає, навіть збережену під час запиту до AD.
 
 ```csharp
 public enum DirectoryEmailOutcome { Found, NotFound, Disabled, Unavailable }

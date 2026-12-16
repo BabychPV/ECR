@@ -1258,6 +1258,23 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     }
 
     /// <inheritdoc />
+    public async Task<bool> TryApplyDirectoryEmailAsync(int userId, string email, CancellationToken ct)
+    {
+        // Умова — те саме правило, що User.AcceptsDirectoryEmail, але на рядку в БД у момент запису (огляд #1289):
+        // правка адміністратора, що встигла між читанням і відповіддю AD, лишається. Порівняння — за колацією бази
+        // (без регістру), як і OrdinalIgnoreCase у сутності.
+        var changed = await db.Users
+            .Where(u => u.Id == userId
+                        && (u.EmailFromDirectory == true
+                            || ((u.Email == null || u.Email.Trim() == "") && u.EmailFromDirectory == null))
+                        && (u.Email == null || u.Email != email))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(u => u.Email, email).SetProperty(u => u.EmailFromDirectory, true), ct)
+            .ConfigureAwait(false);
+
+        return changed == 1;
+    }
+    /// <inheritdoc />
     public async Task<bool> TryRegisterSuccessfulLoginAsync(int userId, DateTime utcNow, CancellationToken ct)
     {
         await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);

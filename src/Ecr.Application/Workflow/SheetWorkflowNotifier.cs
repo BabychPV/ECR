@@ -252,6 +252,8 @@ public sealed partial class SheetWorkflowNotifier(
         // вони кандидати; рішення нижче те саме. Legacy — порожньо.
         candidates.UnionWith(await store.OwnerModeApproversAsync(documentId, ct).ConfigureAwait(false) ?? []);
         candidates.Remove(submitterId);
+        var total = candidates.Count;
+        var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
         var recipients = new List<int>();
         foreach (var userId in Capped(SubmittedEventCode, candidates, documentId))
@@ -276,6 +278,8 @@ public sealed partial class SheetWorkflowNotifier(
 
         informed.Remove(submitterId);
         informed.ExceptWith(recipients);
+        var informedTotal = informed.Count;
+        withoutEmail += await KeepMailboxesAsync(informed, ct).ConfigureAwait(false);
         foreach (var userId in Capped(SubmittedEventCode, informed, documentId))
         {
             var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -287,7 +291,7 @@ public sealed partial class SheetWorkflowNotifier(
 
         await EnqueueAsync(
             SubmittedEventCode, SubmittedSubjectKey, SubmittedBodyKey, documentId, sheetDefId, periodKey, facts, at,
-            reason: null, candidates.Union(informed).Count(), recipients, ct).ConfigureAwait(false);
+            reason: null, total + informedTotal, withoutEmail, recipients, ct).ConfigureAwait(false);
     }
 
     private async Task ReturnedCoreAsync(
@@ -323,6 +327,8 @@ public sealed partial class SheetWorkflowNotifier(
             .ParticipantsAsync(documentId, facts.SheetCode, periodKey, [GrantLevel.Write, GrantLevel.Submit], ct)
             .ConfigureAwait(false));
         candidates.Remove(returnerId);
+        var total = candidates.Count;
+        var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
         var recipients = new List<int>();
         foreach (var userId in Capped(ReturnedEventCode, candidates, documentId))
@@ -336,7 +342,7 @@ public sealed partial class SheetWorkflowNotifier(
 
         await EnqueueAsync(
             ReturnedEventCode, ReturnedSubjectKey, ReturnedBodyKey, documentId, sheetDefId, periodKey, facts, at, reason,
-            candidates.Count, recipients, ct).ConfigureAwait(false);
+            total, withoutEmail, recipients, ct).ConfigureAwait(false);
     }
 
     private async Task ApprovedCoreAsync(
@@ -359,6 +365,8 @@ public sealed partial class SheetWorkflowNotifier(
         var candidates = new HashSet<int>(
             await store.CurrentSupervisorsAsync(documentId, ct).ConfigureAwait(false) ?? []);
         candidates.Remove(approverId);
+        var total = candidates.Count;
+        var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
         var recipients = new List<int>();
         foreach (var userId in Capped(ApprovedEventCode, candidates, documentId))
@@ -372,7 +380,25 @@ public sealed partial class SheetWorkflowNotifier(
 
         await EnqueueAsync(
             ApprovedEventCode, ApprovedSubjectKey, ApprovedBodyKey, documentId, sheetDefId, periodKey, facts, at,
-            reason: null, candidates.Count, recipients, ct).ConfigureAwait(false);
+            reason: null, total, withoutEmail, recipients, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1289: лишає в переліку лише тих, у кого є адреса, і повертає, скількох прибрано. Кандидати без пошти не
+    /// займають місць у межі <see cref="MaxCandidates"/> і не коштують перевірки права — їх лише названо числом у журналі.
+    /// </summary>
+    private async Task<int> KeepMailboxesAsync(HashSet<int> candidates, CancellationToken ct)
+    {
+        if (candidates.Count == 0)
+        {
+            return 0;
+        }
+
+        var before = candidates.Count;
+        var withEmail = (await store.MailboxesAsync(candidates, ct).ConfigureAwait(false)).Select(m => m.UserId);
+        candidates.IntersectWith(withEmail);
+
+        return before - candidates.Count;
     }
 
     /// <summary>Чи є ввімкнене правило «подія → увімкнений канал пошти», що пропускає <c>Info</c>.</summary>
@@ -421,20 +447,30 @@ public sealed partial class SheetWorkflowNotifier(
     /// </summary>
     private async Task EnqueueAsync(
         string eventCode, string subjectKey, string bodyKey, long documentId, int sheetDefId, PeriodKey periodKey,
-        SheetMailFacts facts, DateTime at, string? reason, int candidates, List<int> recipients, CancellationToken ct)
+        SheetMailFacts facts, DateTime at, string? reason, int candidates, int withoutEmail, List<int> recipients,
+        CancellationToken ct)
     {
         if (recipients.Count == 0)
         {
+            if (candidates > 0 && withoutEmail == candidates)
+            {
+                LogNoMailbox(
+                    Logger, eventCode, SkipReason.NoEmail, documentId, sheetDefId, periodKey.Value, candidates, 0,
+                    withoutEmail);
+                return;
+            }
+
             Skipped(
                 eventCode, candidates == 0 ? SkipReason.NoCandidates : SkipReason.NobodySeesSheet, documentId,
-                sheetDefId, periodKey, candidates);
+                sheetDefId, periodKey, candidates, 0, withoutEmail);
             return;
         }
 
         // ✎ b50: одна людина через кілька ролей — один лист (за Id); дві облікові записи з однією адресою — теж один.
+        // Адресу перевіряємо ще раз: її могли стерти між відбором кандидатів і цим кроком.
         var visible = recipients.Distinct().ToList();
         var found = await store.MailboxesAsync(visible, ct).ConfigureAwait(false);
-        var withoutEmail = visible.Count - found.Select(m => m.UserId).Distinct().Count();
+        withoutEmail += visible.Count - found.Select(m => m.UserId).Distinct().Count();
         var mailboxes = found.DistinctBy(m => m.Email, StringComparer.OrdinalIgnoreCase).ToList();
         if (mailboxes.Count == 0)
         {

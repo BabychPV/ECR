@@ -21,7 +21,7 @@ namespace Ecr.Api.Auth;
 /// <para>
 /// ⛔ Ніколи не кидає і не триває довше за <see cref="Timeout"/>: машина поза доменом (WORKGROUP), недоступний контролер,
 /// тайм-аут — <see cref="DirectoryEmailOutcome.Unavailable"/> і ОДИН рядок Information на користувача за час кешу, вхід
-/// іде далі. Облікових даних AD не зберігає й не приймає. Результат (і невдачу теж) кешує на <see cref="CacheFor"/> за SID:
+/// іде далі. Облікових даних AD не зберігає й не приймає. Знайдену адресу кешує на <see cref="CacheFor"/>, невдачу — на <see cref="MissCacheFor"/> за SID:
 /// повторний вхід у межах сесії каталог не питає і не чекає тайм-аут удруге.
 /// </para>
 /// </remarks>
@@ -33,8 +33,14 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
     /// <summary>Межа одного пошуку.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    /// <summary>Скільки тримається результат пошуку для одного SID.</summary>
+    /// <summary>Скільки тримається ЗНАЙДЕНА адреса для одного SID.</summary>
     public static readonly TimeSpan CacheFor = TimeSpan.FromHours(8);
+
+    /// <summary>
+    /// ✎ огляд #1289: «немає адреси» чи «каталог недоступний» — лише 5 хв: заповнений в AD <c>mail</c> чи доступний знову
+    /// домен підхоплюються наступним входом, а не через робочий день.
+    /// </summary>
+    public static readonly TimeSpan MissCacheFor = TimeSpan.FromMinutes(5);
 
     private readonly IConfiguration _configuration;
     private readonly IMemoryCache _cache;
@@ -94,7 +100,7 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
         }
 
         var result = await LookupAsync(sid, ct).ConfigureAwait(false);
-        _cache.Set(key, result, CacheFor);
+        _cache.Set(key, result, result.Outcome == DirectoryEmailOutcome.Found ? CacheFor : MissCacheFor);
         return result;
     }
 
@@ -103,7 +109,7 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
         var domain = _domain();
         if (string.IsNullOrWhiteSpace(domain))
         {
-            LogUnavailable(_logger, sid, "машина не в домені");
+            LogUnavailable(_logger, "машина не в домені");
             return new DirectoryEmailResult(DirectoryEmailOutcome.Unavailable);
         }
 
@@ -120,23 +126,24 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             var reason = "тайм-аут " + Timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " с";
-            LogUnavailable(_logger, sid, reason);
+            LogUnavailable(_logger, reason);
             return new DirectoryEmailResult(DirectoryEmailOutcome.Unavailable);
         }
 #pragma warning disable CA1031 // Пошта з AD — не умова входу: будь-який збій LDAP = «недоступно».
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            var reason = ex.GetType().Name + ": " + ex.Message;
-            LogUnavailable(_logger, sid, reason);
+            // ✎ огляд #1289 (PII): лише тип — текст винятку LDAP містить імена серверів і облікових записів.
+            var reason = ex.GetType().Name;
+            LogUnavailable(_logger, reason);
             return new DirectoryEmailResult(DirectoryEmailOutcome.Unavailable);
         }
     }
 
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Пошта з AD для {Sid} недоступна ({Reason}); вхід триває без змін. Вимкнути спробу — " + SyncKey + "=false.")]
-    private static partial void LogUnavailable(ILogger logger, string sid, string reason);
+        Message = "Пошта з AD недоступна ({Reason}); вхід триває без змін. Вимкнути спробу — " + SyncKey + "=false.")]
+    private static partial void LogUnavailable(ILogger logger, string reason);
 
     /// <summary>DNS-домен машини; порожньо — WORKGROUP або не Windows.</summary>
     private static string? MachineDomain()

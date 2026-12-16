@@ -177,6 +177,8 @@ public sealed class SheetWorkflowNotifierSilentExitTests
                 return Submit;
             case "submitted-nobody-sees":
                 _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>([20, 21]);
+                _store.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                    .Returns<IReadOnlyList<SheetMailbox>>([new SheetMailbox(20, "a@x.kz", "en"), new SheetMailbox(21, "b@x.kz", "en")]);
                 _access.CanApproveAsync(Arg.Any<AccessProfile>(), DocumentId, SheetId, Period, Arg.Any<CancellationToken>())
                     .Returns(EditDecision.Deny(EditDenyReason.NoGrant, "ні"));
                 return Submit;

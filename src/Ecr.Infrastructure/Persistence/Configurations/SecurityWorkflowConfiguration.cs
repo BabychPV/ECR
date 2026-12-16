@@ -32,7 +32,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.Email).HasMaxLength(User.EmailMaxLength);
 
         // ✎ integ-ad-email (16.12): адреса прийшла з AD (оновлюється синхронізацією) чи введена вручну (не чіпається).
-        builder.Property(x => x.EmailFromDirectory).HasDefaultValue(false);
+        builder.Property(x => x.EmailFromDirectory);
         builder.Property(x => x.Provider).HasConversion<byte>();
         builder.Property(x => x.WindowsSid).HasMaxLength(200);
         builder.Property(x => x.PasswordHash).HasMaxLength(400);

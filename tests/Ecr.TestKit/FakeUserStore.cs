@@ -731,6 +731,10 @@ public sealed class FakeUserStore : IUserStore
     }
 
     /// <inheritdoc />
+    public Task<bool> TryApplyDirectoryEmailAsync(int userId, string email, CancellationToken ct)
+        => Task.FromResult(_users.Find(u => u.Id == userId)?.ApplyDirectoryEmail(email) == true);
+
+    /// <inheritdoc />
     public Task<bool> TryRegisterSuccessfulLoginAsync(int userId, DateTime utcNow, CancellationToken ct)
     {
         var user = _users.Find(u => u.Id == userId);
