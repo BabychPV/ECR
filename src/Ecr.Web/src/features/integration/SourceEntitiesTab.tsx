@@ -29,6 +29,9 @@ import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWiz
 /** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
 const Unbound = '';
 
+/** Службові колонки таблиці сутностей не переносяться: на 1366 «by PI ID» і кнопка «Change» ламались у два рядки. */
+const NoWrap = { whiteSpace: 'nowrap' } as const;
+
 /**
  * Чинна політика синку сутності (`D-212`) — з рядка `GET /api/v1/sources`:
  * `SourceEntityStatus` несе всі чотири поля обов'язковими, тож форма завжди
@@ -241,7 +244,7 @@ export function SourceEntitiesTab({
                         size="sm"
                         truncate="end"
                         maw={240}
-                        title={view.path ?? undefined}
+                        title={view.path ?? view.label}
                         {...(view.isActive ? {} : { c: 'dimmed' as const })}
                         data-entity-open={view.code}
                       >
@@ -255,7 +258,7 @@ export function SourceEntitiesTab({
                       {!view.isActive && <InactiveEntityChip code={view.code} />}
                     </Group>
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td style={NoWrap}>
                     {/* PI-FLOW-C2 (AC-8): атрибут ключа вʼюхи й шаблонів — видно і можна змінити після заведення. */}
                     {view.keyed ? (
                       <Group gap="xs" wrap="nowrap" data-entity-key={view.code}>
@@ -277,7 +280,7 @@ export function SourceEntitiesTab({
                   <Table.Td>
                     <Select
                       size="xs"
-                      miw={200}
+                      miw={180}
                       aria-label={t('sources.registry')}
                       data={options}
                       value={entity.registryDefId == null ? Unbound : String(entity.registryDefId)}
@@ -292,7 +295,7 @@ export function SourceEntitiesTab({
                       data-entity-registry={view.code}
                     />
                   </Table.Td>
-                  <Table.Td data-entity-feeds={view.feeds?.code ?? ''}>
+                  <Table.Td style={NoWrap} data-entity-feeds={view.feeds?.code ?? ''}>
                     {view.feeds === null ? (
                       <Text size="xs" c="dimmed">
                         —
@@ -307,14 +310,14 @@ export function SourceEntitiesTab({
                           <Text size="sm">{`→ ${view.feeds.code}`}</Text>
                         )}
                         {view.feeds.methodology !== null && (
-                          <Text size="xs" c="dimmed" title={t('sources.cards.methodology', { code: view.feeds.methodology })}>
+                          <Text size="xs" c="dimmed" truncate="end" maw={120} title={t('sources.cards.methodology', { code: view.feeds.methodology })}>
                             {`· ${view.feeds.methodology}`}
                           </Text>
                         )}
                       </Group>
                     )}
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td style={NoWrap}>
                     <Group gap="xs" wrap="nowrap">
                       {entity.lastRun === null ? (
                         <Text size="xs" c="dimmed">
