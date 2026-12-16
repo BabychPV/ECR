@@ -31,7 +31,6 @@ import { useDocumentPeriodReopen } from '@/features/documents/periodReopen/useDo
 import { DocumentProgress } from '@/features/documents/DocumentProgress';
 import { yearStateOfPeriods } from '@/features/documents/documentSheets';
 import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAttentionStore';
-import { warmRevoGridChunks } from '@/features/grid/revoGridWarmup';
 import type { HeldEdit } from '@/features/grid/pendingStore';
 import { isEditable } from '@/features/workflow/sheetEditability';
 import { submissionTargetKey, type SubmissionTarget } from '@/features/workflow/submissionTargetKey';
@@ -282,9 +281,6 @@ function useSheetTablesModule(): GridModuleState & { readonly reload: () => void
 
   useEffect(() => {
     let alive = true;
-
-    // ✎ debts-1216 (#2): код самої сітки (Stencil) — разом із чанком робочого місця, а не після зрізу даних.
-    warmRevoGridChunks();
 
     // ⚠ Компонент лежить у ПОЛІ об'єкта стану, а не в стані напряму: `useState`
     // трактує функцію як апдейтер, і компонент (він теж функція) інакше був би
