@@ -9,7 +9,7 @@ import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
-import { cancelUnarchive, fetchUnarchiveState, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
+import { cancelUnarchive, fetchUnarchiveState, MaxRestoreAttempts, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
@@ -288,7 +288,10 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
       {pending !== null && (
         <Group gap="xs" mb="sm" data-unarchive-pending={pending.year}>
           <Badge color="statusInfo" variant="light">
-            {t('projects.unarchive.pending')}
+            {/* ✎ restore-retry: після технічного збою сервер лишає запит у черзі — наступна ніч уже повторна спроба. */}
+            {pending.attempts > 0
+              ? t('projects.unarchiveRetry.pending', { attempt: pending.attempts + 1, max: MaxRestoreAttempts })
+              : t('projects.unarchive.pending')}
           </Badge>
           <Text size="sm" c="dimmed">
             {t('projects.unarchive.pendingHint', { year: pending.year })}

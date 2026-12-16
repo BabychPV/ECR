@@ -1786,13 +1786,24 @@ ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNC
 перенесення не забирає: у «Archive settings…» він показаний окремим рядком «очікує повернення з архіву», у журналі служби —
 причина `RestorePending`.
 
+✎ 2026-12-16 (restore-retry): **автоматичний повтор після технічного збою.** Якщо повернення впало (крок `restoreFailed`:
+процедура чи завершальна транзакція — блокування, тайм-аут, обрив зв'язку), запит НЕ закривається: лишається `Pending`,
+`Attempts` + 1, у `Error` — остання помилка; наступної ночі диригент пробує знову. Решта ТІЄЇ ночі (інші повернення й
+перенесення), як і раніше, не робиться. Тому, хто просив, і власнику проєкту — лист «не вдалося, буде повтор наступної
+ночі (спроба N з 3)»; позначка на вкладці Lifecycle — «Return scheduled for tonight (retry N of 3)». Усього спроб — 3
+(`ArchiveRestoreRetry.MaxAttempts`): третій збій закриває запит `Failed` остаточно, лист «повернення не вдалося» з кількістю
+спроб. ⛔ Не повторюються: відмова запобіжника `restoreRefused` (50015 — дані чи контрольна сума, потрібна людина) і
+скасований запит. Запит, що чекає повтору, скасовується так само («Cancel return»); новий запит, поки він чекає, — 409.
+
 **Журнал.** `itg.MaintenanceRun` з `JobCode = 'archive-transfer'`, кроки: `plan`, `restoreSkipped` (запит скасовано), `restored`, `unarchived`,
 `restoreRefused` (запобіжник процедури відмовив до запису), `restoreFailed` (процедура чи завершальна транзакція впала;
-запит закрито `Failed`, лист «повернення не вдалося», проєкт лишається в архіві), далі кроки перенесення.
+✎ restore-retry: у `DetailsJson` — `attempt` (номер спроби) і `retryNextNight`; поки спроб менше 3 — запит лишається
+`Pending` на повтор, лист «буде повтор»; третій збій — запит закрито `Failed`, лист «повернення не вдалося», проєкт лишається
+в архіві), далі кроки перенесення.
 
 ```sql
 -- Чекаючі й останні запити повернення
-SELECT TOP (50) Id, Year, ProjectId, RequestedBy, Status, CreatedAt, DoneAt, Error
+SELECT TOP (50) Id, Year, ProjectId, RequestedBy, Status, Attempts, CreatedAt, DoneAt, Error
   FROM itg.ArchiveTransferRequest WHERE Direction = N'Restore' ORDER BY Id DESC;
 -- Кроки диригента за останню ніч
 SELECT TOP (50) * FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' ORDER BY StartedAt DESC;
@@ -1808,7 +1819,11 @@ SELECT TOP (50) * FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' OR
   цієї версії не знає `Cancelled` — там `N'Refused'`).
 - **`restoreFailed` / `restoreRefused`.** Розберіть номер помилки (50011 — не збіглась кількість рядків, п. 7.1), за
   потреби доведіть повернення ручним викликом `usp_RestoreYear` у вікні обслуговування, після чого користувач просить
-  повернення ще раз (рік уже гарячий — проєкт повернеться одразу).
+  повернення ще раз (рік уже гарячий — проєкт повернеться одразу). ✎ restore-retry: після `restoreFailed` із
+  `retryNextNight = true` нічого робити не треба — запит повториться сам; втручання потрібне після третього збою
+  (`Failed`, `Attempts = 3`) чи `restoreRefused`. Дати запиту ще одну серію спроб без нового натискання (причина збою
+  усунена): `UPDATE itg.ArchiveTransferRequest SET Status = N'Pending', Attempts = 0, DoneAt = NULL WHERE Id = <Id> AND
+  Status = N'Failed';` — лише якщо в проєкта немає іншого `Pending` запиту (унікальний індекс відмовить).
 
 ## 8. Оновлення версії
 

@@ -1,7 +1,8 @@
 -- PROJECTS:unarchive ── ✎ project-window (етап 7, порція 2, P8a, §10.5): повернення проєкту з архіву в роботу ──
 -- Право `Project.Unarchive` (рядок каталогу — у 00-prelude.sql, секція PROJECTS:unarchive; тут лише назви), тексти відмов
 -- обробника й листи результату. ⚠ kz — робочий переклад, на звірку термінологу. {windowEnds} — останній день вікна (дата
--- майданчика), {error} — номер помилки бази («SQL 50011»), без тексту.
+-- майданчика), {error} — номер помилки бази («SQL 50011»), без тексту. ✎ restore-retry: {attempts} у «не вдалося» — скільки
+-- нічних спроб зроблено (зміну тексту наявних баз несе PROJECTS-restore-retry.sql, #UiChanged).
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -14,7 +15,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'notifications.archiveTransfer.unarchived.subject', N'en', N'ECR: project {projects} is back from the archive', 1),
     (N'notifications.archiveTransfer.unarchived.body', N'en', N'Project {projects} (year {year}) has been returned from the archive to work. Reason: {reason}. The project window now lasts until {windowEnds}. If the year had already been moved to the archive storage, its data are back in the working storage for all projects of that year; the other projects stay archived.', 1),
     (N'notifications.archiveTransfer.restoreFailed.subject', N'en', N'ECR: return of project {projects} from the archive failed', 1),
-    (N'notifications.archiveTransfer.restoreFailed.body', N'en', N'Project {projects} (year {year}) could not be returned from the archive ({error}). The project stays archived; an administrator should check the maintenance log, after which the return can be requested again.', 1)
+    (N'notifications.archiveTransfer.restoreFailed.body', N'en', N'Project {projects} (year {year}) could not be returned from the archive ({error}; attempts made: {attempts}). The project stays archived; an administrator should check the maintenance log, after which the return can be requested again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -39,8 +40,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'notifications.archiveTransfer.unarchived.body', N'kz', N'{projects} жобасы ({year} жыл) мұрағаттан жұмысқа қайтарылды. Себебі: {reason}. Жоба терезесі енді {windowEnds} дейін созылады. Егер жыл мұрағат қоймасына көшірілген болса, оның деректері сол жылдың барлық жобалары үшін қайтадан жұмыс қоймасында; қалған жобалар мұрағатта қалады.'),
     (N'notifications.archiveTransfer.restoreFailed.subject', N'ru', N'ECR: вернуть проект {projects} из архива не удалось'),
     (N'notifications.archiveTransfer.restoreFailed.subject', N'kz', N'ECR: {projects} жобасын мұрағаттан қайтару сәтсіз аяқталды'),
-    (N'notifications.archiveTransfer.restoreFailed.body', N'ru', N'Проект {projects} (год {year}) не удалось вернуть из архива ({error}). Проект остаётся в архиве; администратору следует проверить журнал обслуживания, после чего возврат можно запросить снова.'),
-    (N'notifications.archiveTransfer.restoreFailed.body', N'kz', N'{projects} жобасын ({year} жыл) мұрағаттан қайтару мүмкін болмады ({error}). Жоба мұрағатта қалады; әкімші қызмет көрсету журналын тексеруі керек, содан кейін қайтаруды қайта сұрауға болады.')
+    (N'notifications.archiveTransfer.restoreFailed.body', N'ru', N'Проект {projects} (год {year}) не удалось вернуть из архива ({error}; сделано попыток: {attempts}). Проект остаётся в архиве; администратору следует проверить журнал обслуживания, после чего возврат можно запросить снова.'),
+    (N'notifications.archiveTransfer.restoreFailed.body', N'kz', N'{projects} жобасын ({year} жыл) мұрағаттан қайтару мүмкін болмады ({error}; жасалған әрекеттер: {attempts}). Жоба мұрағатта қалады; әкімші қызмет көрсету журналын тексеруі керек, содан кейін қайтаруды қайта сұрауға болады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

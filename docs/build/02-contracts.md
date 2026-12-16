@@ -8286,6 +8286,28 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `notifications.projectArchived.body`) — у джерелах MERGE і рядками `#UiChanged` у
   `Sql/seed/features/PROJECTS-archive-submitted-only.sql`.
 
+## ✎ 2026-12-16 Автоматичний повтор нічного повернення з архіву (restore-retry, рішення власника 16.12)
+
+- `GET /api/v1/projects/{id}/unarchive` → `UnarchiveStateView.pending` (`UnarchivePendingView`) отримує нове обов'язкове
+  поле `attempts: int` — невдалих (технічний збій) нічних спроб досі; `0` — ще не пробували. ⚠ DTO змінено — знімок
+  OpenAPI перегенерувати (`schema.d.ts` правлено руками під той самий вигляд). Споживач — позначка вкладки Lifecycle:
+  `attempts > 0` — «Return scheduled for tonight (retry N of 3)» (`projects.unarchiveRetry.pending`, `{attempt}` =
+  `attempts + 1`, `{max}` = 3), інакше — як було.
+- `itg.ArchiveTransferRequest` (сирий SQL, `08-system-tables.sql`, без міграції EF): новий стовпець
+  `Attempts int NOT NULL DEFAULT 0` (ідемпотентний `ALTER … ADD` для наявних баз); наявний `Error` — тепер ОСТАННЯ помилка
+  (лишається й після `Done`/`Cancelled`).
+- Диригент `ArchiveTransferJob`: технічний збій повернення (`Failed`), поки спроб менше за `ArchiveRestoreRetry.MaxAttempts`
+  (3), лишає запит `Pending` (`Attempts` + 1, `Error`) — повтор наступної ночі; решта тієї ночі однаково не робиться. Лист
+  `archive.transfer.restoreRetrying` (підстановки `year`, `projects`, `error`, `attempt` — номер наступної спроби,
+  `maxAttempts`, `attempts`) — тому, хто просив, і власнику проєкту (без нього — ролям з керуванням). Третій збій —
+  `Failed` остаточно, лист `archive.transfer.restoreFailed` (нова підстановка `{attempts}` у тексті). ⛔ Відмова запобіжника
+  (`Refused`, 50015) і `Cancelled` не повторюються. Крок журналу `restoreFailed` — нові поля `attempt`, `retryNextNight`.
+- `DELETE …/unarchive` скасовує й запит, що чекає повтору; `POST` поки він `Pending` — 409 `unarchivePending`, як і раніше.
+- Порт `IArchiveRestoreQueue`: новий `RetryAsync(id, errorCode)`; `ArchiveRestoreRequest.Attempts`; `CompleteAsync` зі
+  станом `Failed` додає спробу. Новий код події — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).
+  Тексти — `seed/features/PROJECTS-restore-retry.sql` (новий лист і позначка; зміна тексту `restoreFailed.body` наявних баз
+  — рядками `#UiChanged`).
+
 ## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
 
 - `GET /api/v1/me/project-tasks`: новий вид `SourceProjectNoSuccessor` (поле `kind` — рядок, форма DTO і знімок

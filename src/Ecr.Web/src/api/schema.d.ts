@@ -60282,6 +60282,12 @@ export interface components {
         /** @description ✎ P8b: поставлене нічне повернення року проєкту з архіву. */
         UnarchivePendingView: {
             /**
+             * Format: int32
+             * @description ✎ restore-retry: невдалих нічних спроб досі (0 — ще не пробували); більше 0 — наступна ніч — повторна спроба
+             *     `Attempts + 1` з ArchiveRestoreRetry.MaxAttempts.
+             */
+            attempts: number;
+            /**
              * Format: int64
              * @description Запит черги.
              */

@@ -28,6 +28,7 @@ public sealed class OutboxFlushJobTests
                 "archive.transfer.unarchived", "archive.transfer.restoreFailed", // ✎ P8a: повернення з архіву
                 "archive.transfer.restoreAnnounced", "archive.transfer.restoreDeferred", // ✎ restore-tails: ніч повернення
                 "archive.transfer.unarchivedWindowExtended", // ✎ restore-tails: вікно продовжено (П9)
+                "archive.transfer.restoreRetrying", // ✎ restore-retry: збій, буде повтор наступної ночі
             ],
             OutboxFlushJob.EventCodes);
         Assert.True(typeof(IOutboxFlushJob).IsAssignableFrom(typeof(OutboxFlushJob)));

@@ -50,6 +50,12 @@ public enum ArchiveTransferMail
     /// (П9): запитане вікно на ту ніч уже закінчувалось би раніше.
     /// </summary>
     UnarchivedWindowExtended = 9,
+
+    /// <summary>
+    /// ✎ restore-retry: нічне повернення впало технічно, але спроби ще є — запит лишається в черзі, наступна ніч пробує знову
+    /// (спроба <c>{attempt}</c> з <c>{maxAttempts}</c>); тому, хто просив, і власнику проєкту.
+    /// </summary>
+    RestoreRetrying = 10,
 }
 
 /// <summary>
@@ -68,7 +74,7 @@ public interface IArchiveTransferNotifier
 
     /// <summary>
     /// ✎ restore-tails: лист про нічне повернення з архіву (<see cref="ArchiveTransferMail.RestoreAnnounced"/>,
-    /// <see cref="ArchiveTransferMail.RestoreDeferred"/>) — тому, хто попросив, і власнику проєкту (без нього — ролям з
+    /// <see cref="ArchiveTransferMail.RestoreDeferred"/>, ✎ restore-retry — <see cref="ArchiveTransferMail.RestoreRetrying"/>) — тому, хто попросив, і власнику проєкту (без нього — ролям з
     /// керуванням), без повторів. Черга без власного <c>SaveChanges</c>.
     /// </summary>
     /// <param name="kind">Вид листа.</param>

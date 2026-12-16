@@ -52,6 +52,12 @@ public sealed record ArchiveTransferTiming(
 /// бачить його рік як <c>NotArchived</c>, доки вікно не закриється знову.
 /// </para>
 /// <para>
+/// ✎ restore-retry: технічний збій повернення (<c>Failed</c>) повторюється автоматично — запит лишається <c>Pending</c> зі
+/// спробою + 1 і листом <see cref="ArchiveTransferMail.RestoreRetrying"/>, доки спроб менше за
+/// <see cref="ArchiveRestoreRetry.MaxAttempts"/>; решта ТІЄЇ ночі однаково не робиться. Відмова запобіжника (50015) і
+/// скасування не повторюються.
+/// </para>
+/// <para>
 /// ✎ restore-tails: ніч із поверненнями оголошується й відкладається листами і тоді, коли переносити нічого
 /// (<see cref="ArchiveTransferMail.RestoreAnnounced"/>, <see cref="ArchiveTransferMail.RestoreDeferred"/> — тому, хто просив, і
 /// власнику). Вікно повернутого проєкту перевіряється ще раз на момент повернення (<see cref="UnarchiveWindowRecheck"/>, П9).
@@ -338,7 +344,9 @@ public sealed partial class ArchiveTransferJob(
     /// <summary>
     /// ✎ P8a (§10.5, рішення власника П1): <c>arc.usp_RestoreYear</c> на рік запиту, тоді — тією самою транзакцією, що й
     /// кнопка, — проєкт у роботу, вікно, журнал, лист, запит <c>Done</c>. Відмова запобіжника — <c>Refused</c>, збій —
-    /// <c>Failed</c>; обидва — рядок журналу й лист, не виняток (Quartz не повторює задачу по колу).
+    /// <c>Failed</c>; обидва — рядок журналу й лист, не виняток (Quartz не повторює задачу по колу). ✎ restore-retry: збій,
+    /// поки є спроби, лишає запит <c>Pending</c> на наступну ніч (<see cref="ProjectUnarchiving.FailRestoreAsync"/>); у
+    /// <c>DetailsJson</c> кроку — <c>attempt</c> і <c>retryNextNight</c>.
     /// </summary>
     private async Task<bool> RestoreYearAsync(ArchiveRestoreRequest request, CancellationToken ct)
     {
@@ -377,7 +385,16 @@ public sealed partial class ArchiveTransferJob(
             };
             if (run?.Status != "Completed")
             {
-                await StepAsync("restoreFailed", MaintenanceRunFailure.FailedStatus, details, ct).ConfigureAwait(false);
+                await StepAsync(
+                        "restoreFailed", MaintenanceRunFailure.FailedStatus,
+                        new
+                        {
+                            details.requestId, details.year, details.project, details.from, details.to, details.runId, details.runStatus,
+                            details.rowsMoved, details.durationSeconds, attempt = request.Attempts + 1,
+                            retryNextNight = ArchiveRestoreRetry.WillRetry(ArchiveRestoreStatus.Failed, request.Attempts),
+                        },
+                        ct)
+                    .ConfigureAwait(false);
                 LogRestoreFailed(log, request.Year, request.ProjectId, null);
                 await FailRestoreAsync(request, ArchiveRestoreStatus.Failed, run?.Status ?? "no run", code).ConfigureAwait(false);
                 return false;
@@ -409,7 +426,12 @@ public sealed partial class ArchiveTransferJob(
             var number = ex is SqlException sql ? sql.Number : (int?)null;
             await StepAsync(
                     "restoreFailed", MaintenanceRunFailure.FailedStatus,
-                    new { requestId = request.Id, year = request.Year, errorNumber = number, error = ex.GetType().Name },
+                    new
+                    {
+                        requestId = request.Id, year = request.Year, errorNumber = number, error = ex.GetType().Name,
+                        attempt = request.Attempts + 1,
+                        retryNextNight = ArchiveRestoreRetry.WillRetry(ArchiveRestoreStatus.Failed, request.Attempts),
+                    },
                     CancellationToken.None)
                 .ConfigureAwait(false);
             await FailRestoreAsync(request, ArchiveRestoreStatus.Failed, number is { } n ? Sql(n) : ex.GetType().Name, code)
@@ -427,11 +449,11 @@ public sealed partial class ArchiveTransferJob(
         try
         {
             db.ChangeTracker.Clear();
-            await unarchiving!.FailRestoreAsync(request, status, error, code, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            _ = await unarchiving!.FailRestoreAsync(request, status, error, code, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Крок уже в журналі обслуговування; запит лишиться Pending — наступна ніч спробує знову.
+            // Крок уже в журналі обслуговування; запит лишиться Pending (без нової спроби в лічильнику) — наступна ніч спробує знову.
             db.ChangeTracker.Clear();
             LogRestoreCloseFailed(log, request.Id, ex);
         }
