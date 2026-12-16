@@ -20,7 +20,7 @@ namespace Ecr.Application.Projects.Archive;
 /// <param name="SheetName">Назва аркуша мовами каталогу.</param>
 /// <param name="CopyOrdinal">Номер копії; 1 — оригінал.</param>
 /// <param name="PeriodKey">Період.</param>
-/// <param name="Status"><c>NotSubmitted</c>, <c>Rejected</c> або <c>Submitted</c>.</param>
+/// <param name="Status"><c>Draft</c> (повернуто в чернетку), <c>Rejected</c> або <c>Submitted</c>.</param>
 public sealed record ArchivePendingSheet(
     long DocumentId,
     string DocumentName,
@@ -32,14 +32,14 @@ public sealed record ArchivePendingSheet(
     string Status);
 
 /// <summary>
-/// ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — рядок із лічильником. Групи містять
+/// ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): повернуте на доопрацювання одного документа — рядок із лічильником. Групи містять
 /// КОЖЕН документ (без межі <see cref="ArchiveReadinessHandlers.MaxListed"/>): на 200 документів — 200 рядків. Аркуші групи
 /// приходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на
 /// 200 документів × 60 аркушів × 12 місяців навіть зі словником назв).
 /// </summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="DocumentName">Номер документа.</param>
-/// <param name="Count">Не поданих аркушів×місяців документа.</param>
+/// <param name="Count">Повернутих на доопрацювання аркушів×місяців документа.</param>
 /// <param name="RejectedCount">З них відхилених.</param>
 public sealed record ArchivePendingDocument(
     long DocumentId,
@@ -47,21 +47,21 @@ public sealed record ArchivePendingDocument(
     int Count,
     int RejectedCount);
 
-/// <summary>Аркуші одного документа, не подані за місяцями (відповідь на відкриття групи).</summary>
+/// <summary>Аркуші одного документа, повернуті на доопрацювання, за місяцями (відповідь на відкриття групи).</summary>
 /// <param name="DocumentId">Документ.</param>
-/// <param name="DocumentName">Номер документа (порожньо — у документа нічого не подати).</param>
+/// <param name="DocumentName">Номер документа (порожньо — у документа немає повернутого).</param>
 /// <param name="Sheets">Аркуші (рядки складу) з місяцями.</param>
 public sealed record ArchivePendingDocumentSheets(
     long DocumentId,
     string DocumentName,
     IReadOnlyList<ArchivePendingDocumentSheet> Sheets);
 
-/// <summary>Аркуш групи документа: не подані місяці.</summary>
+/// <summary>Аркуш групи документа: повернуті на доопрацювання місяці.</summary>
 /// <param name="DocumentSheetId">Рядок складу (копія — свій).</param>
 /// <param name="SheetCode">Код аркуша.</param>
 /// <param name="SheetName">Назва аркуша мовами каталогу.</param>
 /// <param name="CopyOrdinal">Номер копії; 1 — оригінал.</param>
-/// <param name="PeriodKeys">Не подані періоди (чернетка або відхилено), за зростанням.</param>
+/// <param name="PeriodKeys">Повернуті періоди (знову чернетка або відхилено), за зростанням.</param>
 /// <param name="RejectedPeriodKeys">З них відхилені (стан <c>Rejected</c>), за зростанням; решта — чернетка.</param>
 public sealed record ArchivePendingDocumentSheet(
     long DocumentSheetId,
@@ -82,9 +82,9 @@ public sealed record ArchivePendingDocumentSheet(
 /// <param name="WindowClosed">Вікно закрите.</param>
 /// <param name="OpenPeriodKeys">Незакриті періоди.</param>
 /// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків документів.</param>
-/// <param name="NotSubmittedTotal">Не поданих очікуваних аркушів×періодів усього.</param>
-/// <param name="NotSubmitted">Перші з них (не більше <see cref="ArchiveReadinessHandlers.MaxListed"/>).</param>
-/// <param name="NotSubmittedDocuments">Усі документи з не поданим — рядок із лічильником (без межі); аркуші — запитом групи.</param>
+/// <param name="ReturnedTotal">Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).</param>
+/// <param name="Returned">Перші з них (не більше <see cref="ArchiveReadinessHandlers.MaxListed"/>).</param>
+/// <param name="ReturnedDocuments">Усі документи з повернутим — рядок із лічильником (без межі); аркуші — запитом групи.</param>
 /// <param name="SubmittedNotApprovedTotal">Поданих, але не погоджених усього.</param>
 /// <param name="SubmittedNotApproved">Перші з них.</param>
 /// <param name="WaivedSheets">Знято з очікування аркушів×періодів.</param>
@@ -103,9 +103,9 @@ public sealed record ArchiveReadinessView(
     bool WindowClosed,
     IReadOnlyList<int> OpenPeriodKeys,
     IReadOnlyList<int> DocumentReopenPeriodKeys,
-    int NotSubmittedTotal,
-    IReadOnlyList<ArchivePendingSheet> NotSubmitted,
-    IReadOnlyList<ArchivePendingDocument> NotSubmittedDocuments,
+    int ReturnedTotal,
+    IReadOnlyList<ArchivePendingSheet> Returned,
+    IReadOnlyList<ArchivePendingDocument> ReturnedDocuments,
     int SubmittedNotApprovedTotal,
     IReadOnlyList<ArchivePendingSheet> SubmittedNotApproved,
     int WaivedSheets,
@@ -153,8 +153,8 @@ public sealed class ArchiveReadinessHandlers(
     public const int MaxListed = 200;
 
     /// <summary>
-    /// ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): аркуші одного документа з не поданими місяцями — той самий розрахунок
-    /// готовності, що й <see cref="GetAsync"/>, лише документ. Документ без не поданого — порожній перелік.
+    /// ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): аркуші одного документа з повернутими місяцями — той самий розрахунок
+    /// готовності, що й <see cref="GetAsync"/>, лише документ. Документ без повернутого — порожній перелік.
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="documentId">Документ.</param>
@@ -163,7 +163,7 @@ public sealed class ArchiveReadinessHandlers(
     {
         _ = await RequireAsync(projectId, ct).ConfigureAwait(false);
         var (_, readiness) = await EvaluateAsync(projectId, ct).ConfigureAwait(false);
-        return SheetsOf(documentId, readiness.NotSubmitted);
+        return SheetsOf(documentId, readiness.Returned);
     }
 
     private async Task<(Project Project, ArchiveReadiness Readiness)> EvaluateAsync(int projectId, CancellationToken ct)
@@ -204,9 +204,9 @@ public sealed class ArchiveReadinessHandlers(
             readiness.WindowClosed,
             readiness.OpenPeriodKeys,
             readiness.DocumentReopenPeriodKeys,
-            readiness.NotSubmitted.Count,
-            [.. readiness.NotSubmitted.Take(MaxListed).Select(ToView)],
-            SummarizeByDocument(readiness.NotSubmitted),
+            readiness.Returned.Count,
+            [.. readiness.Returned.Take(MaxListed).Select(ToView)],
+            SummarizeByDocument(readiness.Returned),
             readiness.SubmittedNotApproved.Count,
             [.. readiness.SubmittedNotApproved.Take(MaxListed).Select(ToView)],
             readiness.WaivedSheets,
@@ -346,7 +346,7 @@ public sealed class ArchiveReadinessHandlers(
                         document = target.BusinessKey,
                         documentSheetId = waiver.DocumentSheetId,
                         periodKey = waiver.PeriodKeyValue,
-                        sheets = covered.Count(s => s.IsNotSubmitted),
+                        sheets = covered.Count(s => s.IsDraftOrRejected),
                     }),
                     ChangeReason: waiver.Reason,
                     ChangedByUserId: profile.UserId,
@@ -468,9 +468,9 @@ public sealed class ArchiveReadinessHandlers(
     }
 
     /// <summary>
-    /// ✎ fx-lifecycle-not-submitted-grouped: рядок на кожен документ із не поданим (номер, потім Id) — лічильник і відхилені.
+    /// ✎ fx-lifecycle-not-submitted-grouped: рядок на кожен документ із повернутим (номер, потім Id) — лічильник і відхилені.
     /// </summary>
-    /// <param name="sheets">Не подані аркуші×періоди.</param>
+    /// <param name="sheets">Повернуті аркуші×періоди.</param>
     public static IReadOnlyList<ArchivePendingDocument> SummarizeByDocument(IEnumerable<SheetPeriodStatus> sheets)
     {
         ArgumentNullException.ThrowIfNull(sheets);
@@ -486,10 +486,10 @@ public sealed class ArchiveReadinessHandlers(
     }
 
     /// <summary>
-    /// Аркуші одного документа (код, копія, рядок складу) з не поданими місяцями за зростанням і відхиленими з них.
+    /// Аркуші одного документа (код, копія, рядок складу) з повернутими місяцями за зростанням і відхиленими з них.
     /// </summary>
     /// <param name="documentId">Документ.</param>
-    /// <param name="sheets">Не подані аркуші×періоди (усього проєкту — береться лише документ).</param>
+    /// <param name="sheets">Повернуті аркуші×періоди (усього проєкту — береться лише документ).</param>
     public static ArchivePendingDocumentSheets SheetsOf(long documentId, IEnumerable<SheetPeriodStatus> sheets)
     {
         ArgumentNullException.ThrowIfNull(sheets);
@@ -525,6 +525,6 @@ public sealed class ArchiveReadinessHandlers(
             {
                 SheetPeriodStatus.SubmittedStatus => "Submitted",
                 SheetPeriodStatus.RejectedStatus => "Rejected",
-                _ => "NotSubmitted",
+                _ => "Draft",
             });
 }

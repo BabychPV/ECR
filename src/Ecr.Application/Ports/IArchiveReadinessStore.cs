@@ -101,8 +101,8 @@ public sealed record SheetPeriodStatus(
     bool Waived,
     bool EverSubmitted = false)
 {
-    /// <summary>Стан «не подано».</summary>
-    public const int NotSubmittedStatus = 0;
+    /// <summary>Стан «чернетка» (не подано; так само — без рядка стану).</summary>
+    public const int DraftStatus = 0;
 
     /// <summary>Стан «подано».</summary>
     public const int SubmittedStatus = 1;
@@ -113,8 +113,8 @@ public sealed record SheetPeriodStatus(
     /// <summary>Стан «відхилено».</summary>
     public const int RejectedStatus = 3;
 
-    /// <summary>Не подано: чернетка, без рядка стану або відхилено.</summary>
-    public bool IsNotSubmitted => Status is NotSubmittedStatus or RejectedStatus;
+    /// <summary>Нині не подано: чернетка, без рядка стану або відхилено (подавали чи ні — <see cref="WasSubmitted"/>).</summary>
+    public bool IsDraftOrRejected => Status is DraftStatus or RejectedStatus;
 
     /// <summary>
     /// Аркуш колись подавали: позначка сховища або стан, у який без подання не потрапити (подано, погоджено, відхилено).
@@ -124,7 +124,7 @@ public sealed record SheetPeriodStatus(
     /// <summary>
     /// Повернуто на доопрацювання: подавали, а нині чернетка (повернення в роботу, відкликання) чи відхилено.
     /// </summary>
-    public bool IsReturned => IsNotSubmitted && WasSubmitted;
+    public bool IsReturned => IsDraftOrRejected && WasSubmitted;
 
     /// <summary>Подано й ще не погоджено.</summary>
     public bool IsSubmittedNotApproved => Status == SubmittedStatus;
@@ -185,7 +185,7 @@ public sealed record SheetPeriodWaiverView(
 /// </remarks>
 public interface IArchiveReadinessNotifier
 {
-    /// <summary>Вікно проєкту закрите, а рік не готовий до архіву: перелік аркушів (не подано / подано, не погоджено).</summary>
+    /// <summary>Вікно проєкту закрите, а рік не готовий до архіву: перелік аркушів (повернуто на доопрацювання / подано, не погоджено).</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="projectCode">Код проєкту.</param>
     /// <param name="readiness">Оцінка готовності.</param>

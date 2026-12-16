@@ -15,10 +15,10 @@ public enum ArchiveBlocker
     DocumentReopens = 3,
 
     /// <summary>
-    /// Є аркуші, повернуті на доопрацювання (подавали, нині чернетка чи відхилено) і не зняті з очікування. ✎ 16.12: назва
-    /// історична — аркуш, якого ніколи не подавали, не блокує.
+    /// Є аркуші, повернуті на доопрацювання (подавали, нині чернетка чи відхилено) і не зняті з очікування. Аркуш, якого
+    /// ніколи не подавали, не блокує (рішення власника 16.12).
     /// </summary>
-    NotSubmitted = 4,
+    Returned = 4,
 
     /// <summary>Є подані, але не погоджені аркуші.</summary>
     SubmittedNotApproved = 5,
@@ -58,7 +58,7 @@ public sealed record ArchiveReadinessFacts(
 /// <param name="WindowClosed">Вікно закрите.</param>
 /// <param name="OpenPeriodKeys">Незакриті періоди.</param>
 /// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків документів.</param>
-/// <param name="NotSubmitted">Повернуті на доопрацювання аркуші (без знятих з очікування й без ніколи не поданих).</param>
+/// <param name="Returned">Повернуті на доопрацювання аркуші (без знятих з очікування й без ніколи не поданих).</param>
 /// <param name="SubmittedNotApproved">Подані, але не погоджені аркуші.</param>
 /// <param name="WaivedSheets">Скільки аркушів×періодів знято з очікування.</param>
 /// <param name="RecalculationsActive">Перерахунків у черзі чи в роботі.</param>
@@ -68,7 +68,7 @@ public sealed record ArchiveReadiness(
     bool WindowClosed,
     IReadOnlyList<int> OpenPeriodKeys,
     IReadOnlyList<int> DocumentReopenPeriodKeys,
-    IReadOnlyList<SheetPeriodStatus> NotSubmitted,
+    IReadOnlyList<SheetPeriodStatus> Returned,
     IReadOnlyList<SheetPeriodStatus> SubmittedNotApproved,
     int WaivedSheets,
     int RecalculationsActive,
@@ -94,9 +94,9 @@ public sealed record ArchiveReadiness(
             result.Add(ArchiveBlocker.DocumentReopens);
         }
 
-        if (mode == ArchiveMode.Automatic && NotSubmitted.Count > 0)
+        if (mode == ArchiveMode.Automatic && Returned.Count > 0)
         {
-            result.Add(ArchiveBlocker.NotSubmitted);
+            result.Add(ArchiveBlocker.Returned);
         }
 
         if (SubmittedNotApproved.Count > 0)
@@ -138,7 +138,7 @@ public sealed record ArchiveReadiness(
 /// ⛔ Рішення власника 16.12: готовність = усі ПОДАНІ аркуші погоджені. Чернетка, яку ніколи не подавали
 /// (<see cref="SheetPeriodStatus.WasSubmitted"/> хибне), архів не тримає й у переліках не з'являється. Блокують лише подані
 /// й не погоджені (<see cref="ArchiveReadiness.SubmittedNotApproved"/>) і повернуті на доопрацювання — відхилені чи знову
-/// в чернетці після подання (<see cref="ArchiveReadiness.NotSubmitted"/>, знімаються з очікування, як і раніше).
+/// в чернетці після подання (<see cref="ArchiveReadiness.Returned"/>, знімаються з очікування, як і раніше).
 /// </para>
 /// </remarks>
 public static class ArchiveReadinessRule
@@ -150,7 +150,7 @@ public static class ArchiveReadinessRule
         ArgumentNullException.ThrowIfNull(facts);
 
         var sheets = facts.Data.Sheets;
-        var notSubmitted = sheets
+        var returned = sheets
             .Where(s => !s.NoWorkflow && s.IsReturned && !s.Waived)
             .OrderBy(s => s.PeriodKey).ThenBy(s => s.DocumentName, StringComparer.Ordinal).ThenBy(s => s.DocumentSheetId)
             .ToList();
@@ -158,14 +158,14 @@ public static class ArchiveReadinessRule
             .Where(s => !s.NoWorkflow && s.IsSubmittedNotApproved)
             .OrderBy(s => s.PeriodKey).ThenBy(s => s.DocumentName, StringComparer.Ordinal).ThenBy(s => s.DocumentSheetId)
             .ToList();
-        var waived = sheets.Count(s => !s.NoWorkflow && s.IsNotSubmitted && s.Waived);
+        var waived = sheets.Count(s => !s.NoWorkflow && s.IsDraftOrRejected && s.Waived);
 
         return new ArchiveReadiness(
             facts.WindowEndsAtUtc,
             facts.UtcNow >= facts.WindowEndsAtUtc,
             [.. facts.OpenPeriodKeys.Distinct().Order()],
             [.. facts.Data.DocumentReopenPeriodKeys.Distinct().Order()],
-            notSubmitted,
+            returned,
             submitted,
             waived,
             facts.Data.RecalculationsActive,

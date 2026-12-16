@@ -80,7 +80,7 @@ public sealed class ArchiveReadinessTests
     [Trait("Decision", "project-window §10.1")]
     public void Вікно_закрите_і_все_погоджене_чи_зняте_рік_готовий()
     {
-        var readiness = Evaluate(Data([Sheet(SheetPeriodStatus.NotSubmittedStatus, waived: true), Sheet(3, waived: true, sheetId: 101)]));
+        var readiness = Evaluate(Data([Sheet(SheetPeriodStatus.DraftStatus, waived: true), Sheet(3, waived: true, sheetId: 101)]));
 
         Assert.True(readiness.IsReady);
         Assert.Empty(readiness.Blockers(ArchiveMode.Automatic));
@@ -128,7 +128,7 @@ public sealed class ArchiveReadinessTests
 
         Assert.Equal(ready, readiness.IsReady);
         Assert.Equal(kind is "submitted" or "waived-submitted", readiness.SubmittedNotApproved.Count == 1);
-        Assert.Equal(kind is "draft" or "rejected" or "rejected-without-flag", readiness.NotSubmitted.Count == 1);
+        Assert.Equal(kind is "draft" or "rejected" or "rejected-without-flag", readiness.Returned.Count == 1);
     }
 
     /// <summary>
@@ -138,7 +138,7 @@ public sealed class ArchiveReadinessTests
     /// </summary>
     /// <remarks>
     /// Мутації (написано, локально не прогнано — ПК зайнятий): у <c>Evaluate</c> замінити <c>s.IsReturned</c> на
-    /// <c>s.IsNotSubmitted</c> → червоніє перший рядок; <c>WasSubmitted</c> без <c>EverSubmitted</c> → червоніє другий.
+    /// <c>s.IsDraftOrRejected</c> → червоніє перший рядок; <c>WasSubmitted</c> без <c>EverSubmitted</c> → червоніє другий.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -147,12 +147,12 @@ public sealed class ArchiveReadinessTests
     {
         var never = Evaluate(Data([Sheet(0, everSubmitted: false), Sheet(0, everSubmitted: false, documentId: 2)]));
         Assert.True(never.IsReady);
-        Assert.Empty(never.NotSubmitted);
+        Assert.Empty(never.Returned);
         Assert.Empty(never.Blockers(ArchiveMode.Manual));
 
         var returned = Evaluate(Data([Sheet(0, everSubmitted: true), Sheet(0, everSubmitted: false, documentId: 2)]));
-        Assert.Equal([ArchiveBlocker.NotSubmitted], returned.Blockers(ArchiveMode.Automatic));
-        Assert.Equal([1L], returned.NotSubmitted.Select(s => s.DocumentId));
+        Assert.Equal([ArchiveBlocker.Returned], returned.Blockers(ArchiveMode.Automatic));
+        Assert.Equal([1L], returned.Returned.Select(s => s.DocumentId));
         Assert.True(Evaluate(Data([Sheet(0, waived: true)])).IsReady);
 
         Assert.True(Evaluate(Data([Sheet(3, waived: true)])).IsReady);
@@ -178,7 +178,7 @@ public sealed class ArchiveReadinessTests
         Assert.Equal([ArchiveBlocker.DocumentReopens], Evaluate(Data(reopens: [202603])).Blockers(ArchiveMode.Automatic));
         Assert.Equal([ArchiveBlocker.DocumentReopens], Evaluate(Data(reopens: [202603])).Blockers(ArchiveMode.Manual));
 
-        Assert.Equal([ArchiveBlocker.NotSubmitted], Evaluate(Data([Sheet(0)])).Blockers(ArchiveMode.Automatic));
+        Assert.Equal([ArchiveBlocker.Returned], Evaluate(Data([Sheet(0)])).Blockers(ArchiveMode.Automatic));
         Assert.Empty(Evaluate(Data([Sheet(0)])).Blockers(ArchiveMode.Manual));
 
         Assert.Equal([ArchiveBlocker.SubmittedNotApproved], Evaluate(Data([Sheet(1)])).Blockers(ArchiveMode.Automatic));
@@ -200,8 +200,8 @@ public sealed class ArchiveReadinessTests
                 reopens: [202605, 202603, 202605]),
             open: [202612, 202611, 202612]);
 
-        Assert.Equal([202601, 202602, 202602], readiness.NotSubmitted.Select(s => s.PeriodKey));
-        Assert.Equal(["DOC-1", "DOC-1", "DOC-2"], readiness.NotSubmitted.Select(s => s.DocumentName));
+        Assert.Equal([202601, 202602, 202602], readiness.Returned.Select(s => s.PeriodKey));
+        Assert.Equal(["DOC-1", "DOC-1", "DOC-2"], readiness.Returned.Select(s => s.DocumentName));
         Assert.Equal([202603, 202605], readiness.DocumentReopenPeriodKeys);
         Assert.Equal([202611, 202612], readiness.OpenPeriodKeys);
     }
@@ -359,7 +359,7 @@ public sealed class ArchiveReadinessTests
         var first = await Runner().RunAsync(CancellationToken.None);
 
         Assert.Empty(first.Archived);
-        Assert.Equal([ArchiveBlocker.NotSubmitted], Assert.Single(first.NotReady).Blockers);
+        Assert.Equal([ArchiveBlocker.Returned], Assert.Single(first.NotReady).Blockers);
         Assert.Equal(ProjectStatus.Active, project.Status);
         await _notifier.Received(1).NotReadyAsync(project.Id, project.Code, Arg.Any<ArchiveReadiness>(), Arg.Any<CancellationToken>());
 

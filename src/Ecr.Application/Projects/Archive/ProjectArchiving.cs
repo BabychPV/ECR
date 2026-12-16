@@ -260,7 +260,7 @@ public static class ProjectArchiving
                             status = nameof(ProjectStatus.Archived),
                             mode = mode.ToString(),
                             waivedSheets = readiness?.WaivedSheets ?? 0,
-                            notSubmittedSheets = readiness?.NotSubmitted.Count ?? 0,
+                            returnedSheets = readiness?.Returned.Count ?? 0,
                             windowEndsAtUtc = window.EndsAtUtc,
                         }),
                         ChangeReason: StoredMessage.Encode(

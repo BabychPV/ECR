@@ -28,7 +28,10 @@ public static class ProjectTaskKind
 /// <param name="ProjectId">Проєкт.</param>
 /// <param name="ProjectCode">Код проєкту.</param>
 /// <param name="Year">Рік проєкту (для чернетки — рік, який вона відкриє).</param>
-/// <param name="NotSubmitted"><see cref="ProjectTaskKind.ArchiveSheets"/>: не подані аркуші×місяці (без знятих з очікування); інакше 0.</param>
+/// <param name="Returned">
+/// <see cref="ProjectTaskKind.ArchiveSheets"/>: повернуті на доопрацювання аркуші×місяці (подавали, нині чернетка чи відхилено; без
+/// знятих з очікування); інакше 0.
+/// </param>
 /// <param name="SubmittedNotApproved"><see cref="ProjectTaskKind.ArchiveSheets"/>: подані, але не погоджені; інакше 0.</param>
 /// <param name="Streams"><see cref="ProjectTaskKind.AssignYearSource"/>: потоків без джерела на рік; інакше 0.</param>
 /// <param name="CalcSubjectId">Єдиний такий потік (посилання одразу на нього); <c>null</c> — кілька або інший вид.</param>
@@ -38,7 +41,7 @@ public sealed record ProjectTaskItemDto(
     int ProjectId,
     string ProjectCode,
     int Year,
-    int NotSubmitted,
+    int Returned,
     int SubmittedNotApproved,
     int Streams,
     int? CalcSubjectId,

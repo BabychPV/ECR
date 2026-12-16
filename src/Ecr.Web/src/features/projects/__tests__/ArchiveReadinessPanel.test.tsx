@@ -24,7 +24,7 @@ const pending: ArchivePendingSheet = {
   sheetName: { en: 'Form 1' },
   copyOrdinal: 1,
   periodKey: 202603,
-  status: 'NotSubmitted',
+  status: 'Draft',
 };
 
 /** ✎ fx-pending-sheet-dangling-dot: подані-непогоджені рядки, якщо тест їх задає (інакше перелік порожній). */
@@ -39,17 +39,17 @@ function view(): unknown {
     projectStatus: 'Active',
     ready: false,
     manualBlockers: [],
-    blockers: ['WindowOpen', 'NotSubmitted'],
+    blockers: ['WindowOpen', 'Returned'],
     autoMarkEnabled: false,
     windowEndsAtUtc: '2027-02-14T19:00:00Z',
     windowClosed: false,
     openPeriodKeys: [],
     documentReopenPeriodKeys: [],
-    notSubmittedTotal: 3,
-    notSubmitted: [pending],
+    returnedTotal: 3,
+    returned: [pending],
     // ✎ fx-lifecycle-not-submitted-grouped: групи — усі документи, навіть ті, чиїх рядків немає в обрізаному переліку (DOC-9).
     // ✎ огляд #1257: у відповіді панелі — лише рядок на документ; аркуші — запитом відкритої групи (documentSheets нижче).
-    notSubmittedDocuments: [
+    returnedDocuments: [
       { documentId: 70, documentName: 'DOC-1', count: 3, rejectedCount: 1 },
       { documentId: 90, documentName: 'DOC-9', count: 1, rejectedCount: 0 },
     ],
@@ -108,7 +108,7 @@ function respond(): { calls: { method: string; url: string; body: unknown }[]; g
         return method === 'DELETE' ? new Response(null, { status: 204 }) : json({ id: 6 }, 201);
       }
       state.gets.push(url);
-      const group = /\/archive-readiness\/not-submitted\/(\d+)$/.exec(url);
+      const group = /\/archive-readiness\/returned\/(\d+)$/.exec(url);
       return json(group === null ? view() : documentSheets[group[1] ?? '']);
     }),
   );
@@ -147,8 +147,8 @@ describe('waiverRequest', () => {
 
 describe('blockerText', () => {
   it('кількість — у тексті перешкоди', () => {
-    expect(blockerText('NotSubmitted', { notSubmittedTotal: 4, submittedNotApprovedTotal: 0 })).toBe(
-      '⟦projects.archiveReadiness.blocker.NotSubmitted (count=4)⟧',
+    expect(blockerText('Returned', { returnedTotal: 4, submittedNotApprovedTotal: 0 })).toBe(
+      '⟦projects.archiveReadiness.blocker.Returned (count=4)⟧',
     );
   });
 });
@@ -206,18 +206,18 @@ describe('ArchiveReadinessPanel', () => {
       const user = userEvent.setup();
       show();
 
-      const groups = await screen.findAllByTestId('archive-not-submitted-document');
+      const groups = await screen.findAllByTestId('archive-returned-document');
       expect(groups.map((g) => g.getAttribute('data-document-id'))).toEqual(['70', '90']);
       // Документ — рядок-група з лічильником, а не плоскі рядки «аркуш×місяць».
       expect(within(groups[1] as HTMLElement).getByText(/DOC-9/)).toBeTruthy();
       expect(within(groups[1] as HTMLElement).getByText('⟦projects.archiveReadiness.docCount (count=1)⟧')).toBeTruthy();
       expect(document.querySelectorAll('[data-waive-sheet]')).toHaveLength(0);
       // Аркуші не приходять, доки групу не відкрито (огляд #1257: 200 документів — жодного запиту аркушів).
-      expect(state.gets.filter((u) => u.includes('/not-submitted/'))).toEqual([]);
+      expect(state.gets.filter((u) => u.includes('/returned/'))).toEqual([]);
 
       await user.click(within(groups[0] as HTMLElement).getByRole('button', { name: /DOC-1/ }));
-      const sheet = (await within(groups[0] as HTMLElement).findAllByTestId('archive-not-submitted-sheet'))[0] as HTMLElement;
-      expect(state.gets.filter((u) => u.includes('/not-submitted/'))).toEqual(['/api/v1/projects/7/archive-readiness/not-submitted/70']);
+      const sheet = (await within(groups[0] as HTMLElement).findAllByTestId('archive-returned-sheet'))[0] as HTMLElement;
+      expect(state.gets.filter((u) => u.includes('/returned/'))).toEqual(['/api/v1/projects/7/archive-readiness/returned/70']);
       expect(sheet.getAttribute('data-months')).toBe('202603,202604');
       await user.click(await within(sheet).findByRole('button', { name: '⟦projects.archiveReadiness.waive⟧' }));
       const dialog = await screen.findByRole('dialog');
@@ -261,7 +261,7 @@ describe('ArchiveReadinessPanel', () => {
       const user = userEvent.setup();
       show();
 
-      const groups = await screen.findAllByTestId('archive-not-submitted-document');
+      const groups = await screen.findAllByTestId('archive-returned-document');
       expect(within(groups[0] as HTMLElement).getByText('⟦projects.archiveReadiness.docRejected (count=1)⟧')).toBeTruthy();
       // Аркуш без назви в каталозі — лише код копії, без висячого «·».
       await user.click(within(groups[1] as HTMLElement).getByRole('button', { name: /DOC-9/ }));
@@ -269,7 +269,7 @@ describe('ArchiveReadinessPanel', () => {
       expect(groups[1]?.querySelector('[data-archive-rejected]')).toBeNull();
 
       await user.click(within(groups[0] as HTMLElement).getByRole('button', { name: /DOC-1/ }));
-      const sheets = await within(groups[0] as HTMLElement).findAllByTestId('archive-not-submitted-sheet');
+      const sheets = await within(groups[0] as HTMLElement).findAllByTestId('archive-returned-sheet');
       const f3 = sheets[1] as HTMLElement;
       expect(f3.getAttribute('data-rejected-months')).toBe('202606');
       expect(within(f3).getByText(/⟦status\.sheet\.Rejected⟧/)).toBeTruthy();

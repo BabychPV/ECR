@@ -108,7 +108,7 @@ function describe(item: ProjectTaskItem, year: string): { title: string; details
       return {
         title: t('myTasks.projectTasks.archive', { year }),
         details: t('myTasks.projectTasks.archiveCounts', {
-          notSubmitted: String(item.notSubmitted),
+          returned: String(item.returned),
           submitted: String(item.submittedNotApproved),
         }),
         action: t('myTasks.projectTasks.openReadiness'),

@@ -107,7 +107,7 @@ function respond(
         return json({
           projectId: 7, projectStatus: 'Active', ready: true, manualBlockers: [], blockers: [], autoMarkEnabled: false,
           windowEndsAtUtc: '2027-02-14T19:00:00Z', windowClosed: false, openPeriodKeys: [], documentReopenPeriodKeys: [],
-          notSubmittedTotal: 0, notSubmitted: [], notSubmittedDocuments: [], submittedNotApprovedTotal: 0, submittedNotApproved: [],
+          returnedTotal: 0, returned: [], returnedDocuments: [], submittedNotApprovedTotal: 0, submittedNotApproved: [],
           waivedSheets: 0, recalculationsActive: 0, streamSyncsActive: 0, waivers: [], canWaive: true,
         });
       }

@@ -361,8 +361,8 @@ describe('лічильник: завдання проєктів (project-window,
             new Response(
               JSON.stringify({
                 items: [
-                  { kind: 'ActivateProject', projectId: 21, projectCode: 'AIR-2027', year: 2027, notSubmitted: 0, submittedNotApproved: 0, streams: 0, calcSubjectId: null, calcSubjectCode: null },
-                  { kind: 'AssignYearSource', projectId: 40, projectCode: 'AIR-2027', year: 2027, notSubmitted: 0, submittedNotApproved: 0, streams: 2, calcSubjectId: null, calcSubjectCode: null },
+                  { kind: 'ActivateProject', projectId: 21, projectCode: 'AIR-2027', year: 2027, returned: 0, submittedNotApproved: 0, streams: 0, calcSubjectId: null, calcSubjectCode: null },
+                  { kind: 'AssignYearSource', projectId: 40, projectCode: 'AIR-2027', year: 2027, returned: 0, submittedNotApproved: 0, streams: 2, calcSubjectId: null, calcSubjectCode: null },
                 ],
                 nextCursor: null,
               }),

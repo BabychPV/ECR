@@ -1,5 +1,5 @@
 -- PROJECTS:my-tasks ── ✎ project-window (етап 6, §9 п.5): «Мої завдання» — блок «Завдання проєктів» (активувати чернетку наступного року, аркуші для архівації, джерело на рік) ──
--- ⚠ kz — робочий переклад, на звірку термінологу. {year} — рік проєкту; {notSubmitted}/{submitted}/{count} — числа; {stream} — код потоку.
+-- ⚠ kz — робочий переклад, на звірку термінологу. {year} — рік проєкту; {returned}/{submitted}/{count} — числа; {stream} — код потоку.
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -10,7 +10,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'myTasks.projectTasks.activateHint', N'en', N'The next-year draft is waiting for activation. Until then the data of {year} has no active project.', 1),
     (N'myTasks.projectTasks.openLifecycle', N'en', N'Open lifecycle', 1),
     (N'myTasks.projectTasks.archive', N'en', N'Resubmit or approve sheets to archive {year}', 1),
-    (N'myTasks.projectTasks.archiveCounts', N'en', N'Returned for rework: {notSubmitted} · Submitted, not approved: {submitted}', 1),
+    (N'myTasks.projectTasks.archiveCounts', N'en', N'Returned for rework: {returned} · Submitted, not approved: {submitted}', 1),
     (N'myTasks.projectTasks.openReadiness', N'en', N'Open archive readiness', 1),
     (N'myTasks.projectTasks.source', N'en', N'Assign a document source project for {year}', 1),
     (N'myTasks.projectTasks.sourceStreams', N'en', N'Streams without a source project: {count}', 1),
@@ -37,8 +37,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'myTasks.projectTasks.openLifecycle', N'kz', N'Өмірлік циклді ашу'),
     (N'myTasks.projectTasks.archive', N'ru', N'Повторно подать или согласовать листы для архивации {year} года'),
     (N'myTasks.projectTasks.archive', N'kz', N'{year} жылды мұрағаттау үшін парақтарды қайта тапсыру немесе келісу'),
-    (N'myTasks.projectTasks.archiveCounts', N'ru', N'Возвращено на доработку: {notSubmitted} · Подано, не согласовано: {submitted}'),
-    (N'myTasks.projectTasks.archiveCounts', N'kz', N'Пысықтауға қайтарылған: {notSubmitted} · Тапсырылған, келісілмеген: {submitted}'),
+    (N'myTasks.projectTasks.archiveCounts', N'ru', N'Возвращено на доработку: {returned} · Подано, не согласовано: {submitted}'),
+    (N'myTasks.projectTasks.archiveCounts', N'kz', N'Пысықтауға қайтарылған: {returned} · Тапсырылған, келісілмеген: {submitted}'),
     (N'myTasks.projectTasks.openReadiness', N'ru', N'Открыть готовность к архивации'),
     (N'myTasks.projectTasks.openReadiness', N'kz', N'Мұрағаттауға дайындықты ашу'),
     (N'myTasks.projectTasks.source', N'ru', N'Назначить проект-источник документов на {year} год'),

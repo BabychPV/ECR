@@ -186,24 +186,24 @@ test.describe('Projects 08.11', () => {
     await expect(archive).toBeDisabled();
     await expect(page.locator('[data-lifecycle-reason="archive"]')).toContainText('All months must be locked; open:');
     await expect(page.locator('[data-lifecycle-reason="activate"]')).toHaveText('Already active.');
-    // ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): не подане — рядок на документ; аркуші приходять запитом відкритої групи.
-    const groups = page.getByTestId('archive-not-submitted-document');
+    // ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): повернуте на доопрацювання — рядок на документ; аркуші приходять запитом відкритої групи.
+    const groups = page.getByTestId('archive-returned-document');
     await expect(page.locator('[data-archive-readiness]')).not.toHaveAttribute('data-archive-readiness', 'loading', { timeout: 60_000 });
     if ((await groups.count()) > 0) {
       const first = groups.first();
       // Єдиний документ відкритий одразу (запит уже пішов); інакше — відкриваємо й чекаємо саме запит групи.
       if ((await groups.count()) > 1) {
-        const sheetsRequest = page.waitForResponse((r) => /\/archive-readiness\/not-submitted\/\d+$/.test(r.url()) && r.ok(), { timeout: 60_000 });
+        const sheetsRequest = page.waitForResponse((r) => /\/archive-readiness\/returned\/\d+$/.test(r.url()) && r.ok(), { timeout: 60_000 });
         await first.getByRole('button').first().click();
         await sheetsRequest;
       }
-      await expect(first.getByTestId('archive-not-submitted-sheet').first()).toBeVisible({ timeout: 30_000 });
-      await expect(first.getByTestId('archive-not-submitted-sheet').first()).toHaveAttribute('data-months', /^\d{6}(,\d{6})*$/);
+      await expect(first.getByTestId('archive-returned-sheet').first()).toBeVisible({ timeout: 30_000 });
+      await expect(first.getByTestId('archive-returned-sheet').first()).toHaveAttribute('data-months', /^\d{6}(,\d{6})*$/);
     }
     for (const width of [1366, 1600]) {
       await page.setViewportSize({ width, height: 900 });
       await page.locator('[data-archive-readiness]').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `test-results/lifecycle-shots/lifecycle-not-submitted-${String(width)}.png`, fullPage: true });
+      await page.screenshot({ path: `test-results/lifecycle-shots/lifecycle-returned-${String(width)}.png`, fullPage: true });
     }
     // c4: кожна кнопка — повна назва й рядок опису, нічого не обрізано.
     for (const name of ['Activate project…', 'Clone project…', 'Archive project…', 'Delete draft project…']) {

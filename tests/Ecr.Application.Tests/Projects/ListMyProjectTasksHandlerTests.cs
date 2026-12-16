@@ -138,14 +138,14 @@ public sealed class ListMyProjectTasksHandlerTests
         Manager(ClosedId);
         _readiness.ReadAsync(ClosedId, Now, Arg.Any<CancellationToken>()).Returns(new ArchiveReadinessData(
             [
-                Sheet(1, 202601, SheetPeriodStatus.NotSubmittedStatus),
+                Sheet(1, 202601, SheetPeriodStatus.DraftStatus),
                 Sheet(2, 202602, SheetPeriodStatus.RejectedStatus),
                 Sheet(3, 202603, SheetPeriodStatus.SubmittedStatus),
-                Sheet(4, 202604, SheetPeriodStatus.NotSubmittedStatus) with { Waived = true },
-                Sheet(5, 202605, SheetPeriodStatus.NotSubmittedStatus) with { NoWorkflow = true },
+                Sheet(4, 202604, SheetPeriodStatus.DraftStatus) with { Waived = true },
+                Sheet(5, 202605, SheetPeriodStatus.DraftStatus) with { NoWorkflow = true },
 
                 // ✎ 16.12: ніколи не поданий не рахується (рішення власника — блокують лише подані колись).
-                Sheet(6, 202606, SheetPeriodStatus.NotSubmittedStatus) with { EverSubmitted = false },
+                Sheet(6, 202606, SheetPeriodStatus.DraftStatus) with { EverSubmitted = false },
             ],
             [], 0, 0));
 
@@ -154,7 +154,7 @@ public sealed class ListMyProjectTasksHandlerTests
         Assert.Equal(ProjectTaskKind.ArchiveSheets, item.Kind);
         Assert.Equal(ClosedId, item.ProjectId);
         Assert.Equal(2026, item.Year);
-        Assert.Equal(2, item.NotSubmitted);
+        Assert.Equal(2, item.Returned);
         Assert.Equal(1, item.SubmittedNotApproved);
         _readiness.Received().DiscardChanges();
     }
@@ -166,7 +166,7 @@ public sealed class ListMyProjectTasksHandlerTests
         Projects(Closed());
         Manager(ClosedId);
         _readiness.ReadAsync(ClosedId, Now, Arg.Any<CancellationToken>()).Returns(new ArchiveReadinessData(
-            [Sheet(4, 202604, SheetPeriodStatus.NotSubmittedStatus) with { Waived = true }], [], 1, 0));
+            [Sheet(4, 202604, SheetPeriodStatus.DraftStatus) with { Waived = true }], [], 1, 0));
 
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }

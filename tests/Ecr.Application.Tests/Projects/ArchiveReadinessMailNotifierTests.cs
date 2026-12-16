@@ -39,19 +39,19 @@ public sealed class ArchiveReadinessMailNotifierTests
         .Add("en", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Project {code} not ready")
         .Add("en", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Reasons: {reasons}. Sheets ({count}):{sheets}Open {link}")
         .Add("en", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} / {sheet} ({period}): {status} - {link}")
-        .Add("en", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "not submitted")
+        .Add("en", ArchiveReadinessMailNotifier.StatusReturnedKey, "returned for rework")
         .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
         .Add("en", ArchiveReadinessMailNotifier.MoreSheetsKey, "... and {count} more")
-        .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.NotSubmitted), "not submitted sheets")
+        .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.Returned), "returned sheets")
         .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved), "unapproved sheets")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedBodyKey, "Archived {code}: {link}")
         .Add("ru", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Проект {code} не готов")
         .Add("ru", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Причины: {reasons}.{sheets}")
         .Add("ru", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} {sheet} {period}: {status}")
-        .Add("ru", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "не подан")
+        .Add("ru", ArchiveReadinessMailNotifier.StatusReturnedKey, "возвращён")
         .Add("ru", ArchiveReadinessMailNotifier.StatusSubmittedKey, "подан, не согласован")
-        .Add("ru", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.NotSubmitted), "неподанные листы")
+        .Add("ru", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.Returned), "возвращённые листы")
         .Add("ru", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved), "несогласованные листы");
 
     public ArchiveReadinessMailNotifierTests()
@@ -97,9 +97,9 @@ public sealed class ArchiveReadinessMailNotifierTests
         var mail = Assert.Single(_queued);
         Assert.Equal((ArchiveReadinessMailNotifier.NotReadyEventCode, "Project P-2026 not ready", "u5@example.test"), (mail.Code, mail.Subject, mail.To));
         Assert.Equal(
-            "Reasons: not submitted sheets; unapproved sheets. Sheets (2):\n"
+            "Reasons: returned sheets; unapproved sheets. Sheets (2):\n"
             + "- DOC-2 / F1 #2 (202602): submitted, not approved - /documents/2?periodKey=202602\n"
-            + "- DOC-1 / F1 (202601): not submitted - /documents/1?periodKey=202601\n"
+            + "- DOC-1 / F1 (202601): returned for rework - /documents/1?periodKey=202601\n"
             + "Open /projects/70/lifecycle",
             mail.Body);
 
@@ -171,6 +171,23 @@ public sealed class ArchiveReadinessMailNotifierTests
             ArchiveReadinessMailNotifier.BlockersHash(Readiness([Sheet(0)], recalcs: 1)));
     }
 
+    /// <summary>
+    /// Перейменування 16.12 (<c>NotSubmitted</c> → <see cref="ArchiveBlocker.Returned"/>) не змінює відбитків, збережених у
+    /// <c>sys_ecr.ArchiveNotice</c>: причина входить давнім словом, інакше кожен проєкт із повернутими аркушами отримав би
+    /// позачерговий лист. Мутація: <c>"B:" + b</c> без підміни — червоний.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public void Відбиток_повернутих_той_самий_що_до_перейменування()
+    {
+        var readiness = Readiness([Sheet(0)]);
+
+        Assert.Equal([ArchiveBlocker.Returned], readiness.Blockers(ArchiveMode.Automatic));
+        Assert.Equal(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("B:NotSubmitted\nN:1|100|202601")),
+            ArchiveReadinessMailNotifier.BlockersHash(readiness));
+    }
+
     [Fact]
     [Trait("Requirement", "project-window")]
     public async Task Без_активного_власника_ролі_з_керуванням_кожному_своєю_мовою_перелік_переходу_року_не_читається()
@@ -185,7 +202,7 @@ public sealed class ArchiveReadinessMailNotifierTests
 
         Assert.Equal(2, _queued.Count);
         Assert.Contains(_queued, m => m is { To: "u5@example.test", Subject: "Project P not ready" });
-        Assert.Contains(_queued, m => m.To == "u8@example.test" && m.Subject == "Проект P не готов" && m.Body.Contains("не подан", StringComparison.Ordinal));
+        Assert.Contains(_queued, m => m.To == "u8@example.test" && m.Subject == "Проект P не готов" && m.Body.Contains("возвращён", StringComparison.Ordinal));
         await _projects.DidNotReceiveWithAnyArgs().ListAsync(default, default);
     }
 

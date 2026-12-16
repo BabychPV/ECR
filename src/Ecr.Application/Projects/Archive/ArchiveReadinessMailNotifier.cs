@@ -10,7 +10,7 @@ namespace Ecr.Application.Projects.Archive;
 
 /// <summary>
 /// ✎ project-window (етап 7, порція 2, P2): листи про готовність року до архіву — реалізація
-/// <see cref="IArchiveReadinessNotifier"/>: «рік не готовий» (перелік аркушів «не подано / подано, не погоджено» з
+/// <see cref="IArchiveReadinessNotifier"/>: «рік не готовий» (перелік аркушів «повернуто на доопрацювання / подано, не погоджено» з
 /// посиланнями) і «проєкт заархівовано автоматично».
 /// </summary>
 /// <remarks>
@@ -82,8 +82,8 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <summary>Рядок переліку аркушів: <c>{document} {sheet} {period} {status} {link}</c>.</summary>
     public const string SheetLineKey = "notifications.projectArchiveNotReady.sheetLine";
 
-    /// <summary>Стан аркуша «не подано».</summary>
-    public const string StatusNotSubmittedKey = "notifications.projectArchiveNotReady.statusNotSubmitted";
+    /// <summary>Стан аркуша «повернуто на доопрацювання».</summary>
+    public const string StatusReturnedKey = "notifications.projectArchiveNotReady.statusReturned";
 
     /// <summary>Стан аркуша «подано, не погоджено».</summary>
     public const string StatusSubmittedKey = "notifications.projectArchiveNotReady.statusSubmitted";
@@ -100,6 +100,9 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <inheritdoc cref="ArchivedSubjectKey"/>
     public const string ArchivedBodyKey = "notifications.projectArchived.body";
 
+    /// <summary>Слово причини <see cref="ArchiveBlocker.Returned"/> у відбитку (<see cref="BlockersHash"/>) — давнє, незмінне.</summary>
+    public const string ReturnedHashToken = "NotSubmitted";
+
     /// <summary>Повтор листа з тими самими причинами (П8: раз на 7 днів).</summary>
     public static readonly TimeSpan RepeatAfter = TimeSpan.FromDays(7);
 
@@ -113,8 +116,13 @@ public sealed class ArchiveReadinessMailNotifier(
 
     /// <summary>
     /// Відбиток переліку причин (SHA-256): види причин, незакриті місяці, місяці винятків документів і КОЖЕН аркуш×період
-    /// «не подано» / «подано, не погоджено». Лічильники перерахунків і синхронізацій входять лише фактом (вони
+    /// «повернуто на доопрацювання» / «подано, не погоджено». Лічильники перерахунків і синхронізацій входять лише фактом (вони
     /// змінюються щохвилини — лист щогодини через них не потрібен). Порядок не важить.
+    /// <para>
+    /// ⚠ Відбиток лежить у <c>sys_ecr.ArchiveNotice</c>: причина <see cref="ArchiveBlocker.Returned"/> входить давнім словом
+    /// <see cref="ReturnedHashToken"/> (до перейменування 16.12 — <c>NotSubmitted</c>), щоб збережені відбитки не змінились
+    /// і лист не пішов позачергово лише через нову назву.
+    /// </para>
     /// </summary>
     /// <param name="readiness">Оцінка готовності.</param>
     public static byte[] BlockersHash(ArchiveReadiness readiness)
@@ -123,10 +131,11 @@ public sealed class ArchiveReadinessMailNotifier(
         static string Sheet(string tag, SheetPeriodStatus s)
             => string.Create(CultureInfo.InvariantCulture, $"{tag}:{s.DocumentId}|{s.DocumentSheetId}|{s.PeriodKey}");
 
-        var lines = readiness.Blockers(ArchiveMode.Automatic).Select(b => "B:" + b)
+        var lines = readiness.Blockers(ArchiveMode.Automatic)
+            .Select(b => "B:" + (b == ArchiveBlocker.Returned ? ReturnedHashToken : b.ToString()))
             .Concat(readiness.OpenPeriodKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"O:{k}")))
             .Concat(readiness.DocumentReopenPeriodKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"R:{k}")))
-            .Concat(readiness.NotSubmitted.Select(s => Sheet("N", s)))
+            .Concat(readiness.Returned.Select(s => Sheet("N", s)))
             .Concat(readiness.SubmittedNotApproved.Select(s => Sheet("S", s)))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
@@ -146,7 +155,7 @@ public sealed class ArchiveReadinessMailNotifier(
         }
 
         // ⚠ Подані-непогоджені — першими: їх закриває погоджувач однією дією.
-        var sheets = readiness.SubmittedNotApproved.Concat(readiness.NotSubmitted).ToList();
+        var sheets = readiness.SubmittedNotApproved.Concat(readiness.Returned).ToList();
         var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
         var blockers = readiness.Blockers(ArchiveMode.Automatic);
 
@@ -161,7 +170,7 @@ public sealed class ArchiveReadinessMailNotifier(
                     .Replace("{period}", s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
                     .Replace(
                         "{status}",
-                        Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusNotSubmittedKey),
+                        Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
                         StringComparison.Ordinal)
                     .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
                 var more = sheets.Count - listed.Count;
