@@ -3,13 +3,12 @@ import { Accordion, Button, Group, Stack, Text, TextInput, Title } from '@mantin
 import { useQuery } from '@tanstack/react-query';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
 import { statusKey } from '@/shared/ui/StatusBadge';
+import { sheetCodeLabel, sheetDisplayName } from './sheetDisplay';
 import {
   archiveDocumentSheetsKey,
   fetchArchiveDocumentSheets,
   type ArchivePendingDocument,
-  type ArchivePendingDocumentSheet,
   type ArchivePendingSheet,
 } from './archiveReadinessApi';
 
@@ -22,16 +21,6 @@ export interface WaiveTarget {
   readonly sheetMonths: readonly number[];
   readonly documentMonths: readonly number[];
   readonly rejectedMonths: readonly number[];
-}
-
-function sheetLabel(sheet: Pick<ArchivePendingDocumentSheet, 'sheetCode' | 'copyOrdinal'>): string {
-  return sheet.copyOrdinal > 1 ? `${sheet.sheetCode} #${String(sheet.copyOrdinal)}` : sheet.sheetCode;
-}
-
-/** «Код · назва»; аркуш без назви (у каталозі порожньо) — лише код, без висячого «·» (знімок e2e bc9eab07f). */
-function sheetTitle(sheet: ArchivePendingDocumentSheet): string {
-  const name = localized(sheet.sheetName).trim();
-  return name === '' ? sheetLabel(sheet) : `${sheetLabel(sheet)} · ${name}`;
 }
 
 function month(periodKey: number): string {
@@ -88,7 +77,9 @@ function DocumentSheets({
           data-rejected-months={sheet.rejectedPeriodKeys.join(',')}
         >
           <Stack gap="xs" style={{ minWidth: 0 }}>
-            <Text size="sm">{sheetTitle(sheet)}</Text>
+            <Text size="sm" title={sheetCodeLabel(sheet)}>
+                {sheetDisplayName(sheet)}
+              </Text>
             <Text size="xs" c="dimmed">
               {sheet.periodKeys.map((key) => monthText(key, sheet.rejectedPeriodKeys)).join(', ')}
             </Text>

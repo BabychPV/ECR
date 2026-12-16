@@ -163,7 +163,7 @@ describe('ArchiveReadinessPanel', () => {
       // ⛔ Без причини дія недоступна (сервер теж відмовив би 422).
       expect(confirm.hasAttribute('disabled')).toBe(true);
 
-      await user.click(within(dialog).getByRole('radio', { name: '⟦projects.archiveReadiness.scope.sheetYear (sheet=F1)⟧' }));
+      await user.click(within(dialog).getByRole('radio', { name: '⟦projects.archiveReadiness.scope.sheetYear (sheet=Form 1)⟧' }));
       await user.type(within(dialog).getByRole('textbox'), 'Unit idle all year');
       await user.click(confirm);
 
