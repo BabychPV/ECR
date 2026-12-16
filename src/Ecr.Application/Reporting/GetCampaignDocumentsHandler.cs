@@ -403,7 +403,7 @@ public sealed class GetCampaignDocumentsHandler(
             f.TemplateNameL10n,
             f.ProjectId,
             d.Project.Fact.ProjectCode,
-            allSheets ? d.State : null,
+            allSheets ? d.State.ToString() : null,
             allSheets ? f.Draft : null,
             allSheets ? f.Submitted : null,
             allSheets ? f.Rejected : null,

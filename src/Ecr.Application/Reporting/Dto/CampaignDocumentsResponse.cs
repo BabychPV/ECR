@@ -121,7 +121,11 @@ public sealed record CampaignProjectRow(
 /// <param name="TemplateNameL10n">Назва шаблону.</param>
 /// <param name="ProjectId">Проєкт.</param>
 /// <param name="ProjectCode">Код проєкту.</param>
-/// <param name="State">Найгірший стан аркушів (<c>Rejected &gt; Draft &gt; Submitted &gt; Approved</c>); <c>null</c> — R-1.</param>
+/// <param name="State">
+/// Найгірший стан аркушів (<c>Rejected &gt; Draft &gt; Submitted &gt; Approved</c>) — ім'я <see cref="DocumentStatus"/> рядком (ті самі
+/// слова, що бейдж стану аркуша); рядок, а не перелік, щоб <c>null</c> (R-1) не робив спільну схему <c>DocumentStatus</c>
+/// допускаючою <c>null</c> для всіх інших відповідей. <c>null</c> — R-1.
+/// </param>
 /// <param name="Draft">Аркушів у чернетці; <c>null</c> — R-1.</param>
 /// <param name="Submitted">Поданих; <c>null</c> — R-1.</param>
 /// <param name="Rejected">Відхилених; <c>null</c> — R-1.</param>
@@ -148,7 +152,7 @@ public sealed record CampaignDocumentRow(
     LocalizedText? TemplateNameL10n,
     int ProjectId,
     string ProjectCode,
-    DocumentStatus? State,
+    string? State,
     int? Draft,
     int? Submitted,
     int? Rejected,
