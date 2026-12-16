@@ -858,6 +858,45 @@ public sealed partial class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
+    /// ✎ debts-1216-pi (live 16.12, потік 16: два сеанси PIFD на одне джерело): синк скасовано ЗЗОВНІ, поки читання джерела живе
+    /// (драйвер не чує SQLCancel), — наступний синк того ж джерела не відкриває новий запит поверх живого, а чекає його до межі
+    /// і зупиняється без запиту.
+    /// </summary>
+    /// <remarks>Мутація: не памʼятати покинуте при зовнішньому скасуванні — другий синк читає лютий поверх живого (2 виклики, MaxConcurrent 2).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Зовнішнє_скасування_синку_не_дає_наступному_запиту_накластися_на_живе_читання()
+    {
+        var february = new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0));
+        var fromFebruary = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
+        var (handler, _, source, _) = Create(links: [fromFebruary], options: new CalcSubjectSyncOptions(TimeSpan.FromMinutes(5), TimeSpan.Zero)
+        {
+            AbandonLimit = TimeSpan.FromMilliseconds(200),
+        });
+        var release = new TaskCompletionSource();
+        var reading = new TaskCompletionSource();
+        source.BeforeRead = (_, interval, _) =>
+        {
+            reading.TrySetResult();
+            return interval == february ? release.Task : Task.CompletedTask; // скасування не чує
+        };
+        using var cancel = new CancellationTokenSource();
+
+        var first = handler.SyncAsync(SubjectId, null, cancel.Token);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Single(source.Calls);
+        Assert.Equal(1, source.MaxConcurrent);
+        Assert.Contains("нового запиту не відкрито", error.Message, StringComparison.Ordinal);
+
+        release.SetResult();
+    }
+
+    /// <summary>
     /// ✎ огляд #1171 L1 (регрес LOW огляду fb14c5c18): задовгий ID джерела порівнюється з нашим у тій самій (обрізаній) формі —
     /// подія «наша», місяць іде дельтою зі знаком, а не повним читанням без знаку щосинку.
     /// </summary>

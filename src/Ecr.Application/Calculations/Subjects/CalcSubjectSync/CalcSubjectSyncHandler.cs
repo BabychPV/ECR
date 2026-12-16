@@ -926,6 +926,17 @@ public sealed partial class CalcSubjectSyncHandler(
                     $"Потік {subject.Code}: шматок {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с."),
                 new Dictionary<string, object?> { ["code"] = subject.Code });
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && !read.IsCompleted)
+        {
+            // ✎ debts-1216-pi: синк скасовано ззовні (скасування задачі, зупинка хоста) — `read.WaitAsync` кидає одразу, а читання
+            // (драйвер PI SQL не чує SQLCancel) живе далі. Черга й лок джерела звільняються разом із цим методом, тож джерело
+            // памʼятає читання: наступний синк того ж джерела не відкриє новий запит поверх живого (EnsureSourceIdleAsync).
+            _ = read.ContinueWith(
+                static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            Gate.Remember(subject.DataSourceId, read);
+            throw;
+        }
     }
 
     /// <summary>Ключ деталей: тайм-аут, після якого скасоване читання не завершилось (не ділиться, не повторюється).</summary>
