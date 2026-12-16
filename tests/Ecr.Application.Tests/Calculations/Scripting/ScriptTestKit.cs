@@ -90,6 +90,23 @@ internal static class ScriptTestKit
             .Returns(Task.FromResult<IReadOnlyList<ColumnResultBinding>>([]));
         store.GetMethodologyDependenciesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<int>>>(new Dictionary<int, IReadOnlyList<int>>()));
+        store.FindCalcSubjectsByCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CalcStreamSource>>([]));
+        return store;
+    }
+
+    /// <summary>✎ fx-script-check-external-streams: сховище з живими таблицями й суб'єктами зовнішнього розрахунку.</summary>
+    public static IMethodologyStore Store(IReadOnlyList<CalcStreamSource> subjects, params LiveTable[] tables)
+    {
+        var store = Store(tables);
+        store.FindCalcSubjectsByCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var code = call.ArgAt<string>(0);
+                IReadOnlyList<CalcStreamSource> found =
+                    [.. subjects.Where(s => string.Equals(s.Code, code, StringComparison.OrdinalIgnoreCase))];
+                return Task.FromResult(found);
+            });
         return store;
     }
 

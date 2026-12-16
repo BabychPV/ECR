@@ -253,6 +253,16 @@ public interface IMethodologyStore
         string tableCode, string? templateCode, CancellationToken ct);
 
     /// <summary>
+    /// ✎ fx-script-check-external-streams: суб'єкти зовнішнього розрахунку (<c>calc.CalcSubject</c>) з цим кодом — з
+    /// методологією, ознакою потоку й правилами методології. Скрипт методології, яку суб'єкт рахує, пише
+    /// <c>rows from &lt;код суб'єкта&gt;</c>: це не таблиця шаблону.
+    /// </summary>
+    /// <param name="code">Код суб'єкта.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Суб'єкти з кодом; порожньо — такого немає.</returns>
+    public Task<IReadOnlyList<CalcStreamSource>> FindCalcSubjectsByCodeAsync(string code, CancellationToken ct);
+
+    /// <summary>
     /// Залежності методологій від методологій-джерел (<c>calc.MethodologyDependency</c>): «хто → від кого».
     /// </summary>
     /// <param name="fromMethodologyIds">Методології, чиї ребра потрібні.</param>
@@ -716,6 +726,21 @@ public sealed record LiveTable(
     string TableCode,
     IReadOnlyList<LiveColumn> Columns,
     IReadOnlyList<string> MonthAliases);
+
+/// <summary>✎ fx-script-check-external-streams: суб'єкт зовнішнього розрахунку як джерело рядків скрипта.</summary>
+/// <param name="SubjectId">Суб'єкт.</param>
+/// <param name="Code">Код суб'єкта.</param>
+/// <param name="MethodologyId">Методологія суб'єкта; <c>null</c> — довідковий потік або методологія лише в правилах.</param>
+/// <param name="IsStream">Потік (має сутність джерела): лише його прогін читає правила методології.</param>
+/// <param name="Rules">Правила методології за порядком.</param>
+public sealed record CalcStreamSource(
+    int SubjectId, string Code, int? MethodologyId, bool IsStream, IReadOnlyList<CalcSubjectRuleInfo> Rules)
+{
+    /// <summary>Чи прогін суб'єкта дає рядки методології (правило прогону — <c>RuleMatcher.CanRun</c>).</summary>
+    /// <param name="methodologyId">Методологія.</param>
+    public bool Runs(int methodologyId)
+        => Calculations.Subjects.CalcSubjectSync.RuleMatcher.CanRun(Rules, MethodologyId, IsStream, methodologyId);
+}
 
 /// <summary>Кандидат на код речовини скрипта: запис довідника речовин (✎ c11-10).</summary>
 /// <param name="Code">Код речовини, як у скрипті («333»).</param>
