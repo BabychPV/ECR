@@ -850,7 +850,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(s => s.Code == code)
             .OrderBy(s => s.Id)
-            .Select(s => new { s.Id, s.Code, s.MethodologyId, IsStream = s.SourceEntityId != null })
+            .Select(s => new { s.Id, s.Code, s.MethodologyId, IsStream = s.SourceEntityId != null, s.IsActive })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (subjects.Count == 0)
@@ -871,7 +871,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         [
             .. subjects.Select(s => new CalcStreamSource(
                 s.Id, s.Code, s.MethodologyId, s.IsStream,
-                [.. rules.Where(r => r.CalcSubjectId == s.Id).Select(r => r.Rule)])),
+                [.. rules.Where(r => r.CalcSubjectId == s.Id).Select(r => r.Rule)]) { IsActive = s.IsActive }),
         ];
     }
 

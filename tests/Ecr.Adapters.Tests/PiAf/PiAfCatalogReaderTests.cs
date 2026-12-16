@@ -184,6 +184,30 @@ public sealed class PiAfCatalogReaderTests
         Assert.Equal("ECR-INT-0503", error.ErrorCode);
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1274 LOW): «чи перелічує вʼюхи» — від адаптера з'єднання; адаптер без поняття вʼюх — так
+    /// (у його каталозі «вʼюхи немає» — правда).
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListsViewsAsync_питає_адаптер_що_знає_вʼюхи(bool listed)
+    {
+        var plain = new World();
+        Assert.True(await plain.Reader.ListsViewsAsync(DataSourceId, CancellationToken.None));
+
+        var store = Substitute.For<ICollectionStore>();
+        store.FindDataSourceAsync(DataSourceId, Arg.Any<CancellationToken>()).Returns(new DataSource(
+            EcrCode.Create("PISQL"), new LocalizedText(new Dictionary<string, string> { ["uk"] = "PI SQL" }),
+            ExternalTransport.PiSqlClient, "Server=pi", "PiSql.Primary"));
+        var adapter = Substitute.For<IExternalDataSource, IViewListingCatalogSource>();
+        adapter.Transport.Returns(ExternalTransport.PiSqlClient);
+        ((IViewListingCatalogSource)adapter).ListsViewsAsync(DataSourceId, Arg.Any<CancellationToken>()).Returns(listed);
+
+        Assert.Equal(listed, await new PiAfCatalogReader([adapter], store).ListsViewsAsync(DataSourceId, CancellationToken.None));
+    }
+
     private static SourceEntityDescriptor Descriptor(string code, string? path, string dataType = "Double") =>
         new(code, DisplayName: code, EntityPath: path, SourceUnitSymbol: null, DataType: dataType);
 

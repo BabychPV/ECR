@@ -926,6 +926,17 @@ public sealed partial class CalcSubjectSyncHandler(
                     $"Потік {subject.Code}: шматок {chunk.FromUtc:yyyy-MM-dd HH:mm}Z..{chunk.ToUtc:yyyy-MM-dd HH:mm}Z не прочитано за {settings.ChunkTimeout.TotalSeconds:0} с."),
                 new Dictionary<string, object?> { ["code"] = subject.Code });
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && !read.IsCompleted)
+        {
+            // ✎ debts-1216-pi: синк скасовано ззовні (скасування задачі, зупинка хоста) — `read.WaitAsync` кидає одразу, а читання
+            // (драйвер PI SQL не чує SQLCancel) живе далі. Черга й лок джерела звільняються разом із цим методом, тож джерело
+            // памʼятає читання: наступний синк того ж джерела не відкриє новий запит поверх живого (EnsureSourceIdleAsync).
+            _ = read.ContinueWith(
+                static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            Gate.Remember(subject.DataSourceId, read);
+            throw;
+        }
     }
 
     /// <summary>Ключ деталей: тайм-аут, після якого скасоване читання не завершилось (не ділиться, не повторюється).</summary>
@@ -1078,10 +1089,14 @@ public sealed partial class CalcSubjectSyncHandler(
         return enqueued;
     }
 
-    /// <summary>✎ calc-pi-2b (AC-L): довідковий потік — методології немає ні в потоку, ні в правилах рядка.</summary>
+    /// <summary>
+    /// ✎ calc-pi-2b (AC-L): довідковий потік — методології немає ні в потоку, ні в правилах рядка. ✎ debts-1216 (огляд #1284
+    /// MED): той самий предикат, що й прогін (<see cref="RuleMatcher.IsReference"/>) — правила без методології теж довідкові.
+    /// </summary>
     private async Task<bool> IsReferenceAsync(CalcSubjectInfo subject, CancellationToken ct)
         => subject.MethodologyId is null
-           && (rules is null || (await rules.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false)).Count == 0);
+           && (rules is null || RuleMatcher.IsReference(
+               await rules.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false), subject.MethodologyId, isStream: true));
 
     /// <summary>ID подій з результату запиту потоку — за колонкою ID потоку (без регістру); немає колонки — відмова.</summary>
     private static HashSet<string> EventIds(ExternalTable table, string column, string code)

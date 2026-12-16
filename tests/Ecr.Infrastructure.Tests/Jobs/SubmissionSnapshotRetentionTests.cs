@@ -37,9 +37,17 @@ public sealed class SubmissionSnapshotRetentionTests(SqlServerFixture sql)
     private static SnapshotRetentionOptions DryRun(int retain = 5)
         => new(Enabled: true, DeleteEnabled: false, retain, 50, TimeSpan.Zero, 200);
 
-    private static SubmissionSnapshotRetentionJob Job(EcrDbContext db, IConfiguration? configuration = null)
+    // ✎ debts-1216: журнал у тестах — вільний (0 %), щоб лічильники не залежали від журналу спільної тестової бази;
+    // зупинку на журналі перевіряє окремий тест із власними підмінами.
+    private static SubmissionSnapshotRetentionJob Job(
+        EcrDbContext db,
+        IConfiguration? configuration = null,
+        Func<CancellationToken, Task<double?>>? logUsedPercent = null,
+        Func<CancellationToken, Task<string?>>? logReuseWait = null)
         => new(db, new TestClock(T0.AddDays(30)), configuration ?? new ConfigurationBuilder().Build(),
-            NullLogger<SubmissionSnapshotRetentionJob>.Instance);
+            NullLogger<SubmissionSnapshotRetentionJob>.Instance,
+            logUsedPercent ?? (_ => Task.FromResult<double?>(0)),
+            logReuseWait ?? (_ => Task.FromResult<string?>("NOTHING")));
 
     private static SubmissionSnapshot Snapshot(TestDocument d, int minute, string? payload = null, int? sheetDefId = null)
         => new(
@@ -454,6 +462,54 @@ public sealed class SubmissionSnapshotRetentionTests(SqlServerFixture sql)
 
         Assert.True(outcome.Deleted >= 255);
         Assert.Equal(SubmissionSnapshotRetentionJob.MaxListedSnapshots, outcome.DeletedSnapshots.Count);
+    }
+
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1272 — та сама сліпа пляма, що в прибиранні прогонів): журнал понад поріг — видалення
+    /// зупиняється ДО пакета з причиною (LOG_BACKUP → logBackupRequired одразу; інше → logFull; не прочитано → logUnknown),
+    /// а задача закривається Degraded із stopReason у подробицях — її бачить картка snapshotpurge.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(95d, "LOG_BACKUP", "logBackupRequired")]
+    [InlineData(95d, "ACTIVE_TRANSACTION", "logFull")]
+    [InlineData(null, "NOTHING", "logUnknown")]
+    public async Task Журнал_понад_поріг_зупиняє_видалення_з_причиною_і_Degraded(double? used, string wait, string reason)
+    {
+        var chain = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await chain.BuildAsync();
+        await AddAsync(chain, [.. Enumerable.Range(0, 8).Select(m => Snapshot(doc, m))]);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [SnapshotRetentionOptions.DeleteEnabledKey] = "true",
+                [SnapshotRetentionOptions.RetainSnapshotsKey] = "3",
+            })
+            .Build();
+
+        await using (var db = chain.CreateContext())
+        {
+            // Рекавері-модель тестової бази — не SIMPLE? Тоді журнал перевіряється; SIMPLE — його звільняють контрольні точки.
+            var recovery = await db.Database.SqlQueryRaw<string>(
+                    "SELECT recovery_model_desc AS [Value] FROM sys.databases WHERE database_id = DB_ID()")
+                .SingleAsync(CancellationToken.None);
+            Assert.NotEqual("SIMPLE", recovery);
+
+            await Job(db, configuration, _ => Task.FromResult(used), _ => Task.FromResult<string?>(wait))
+                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        Assert.Equal(8, (await IdsAsync(chain, doc)).Count);
+
+        await using var verify = chain.CreateContext();
+        var run = await verify.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == SubmissionSnapshotRetentionJob.Code)
+            .OrderByDescending(r => r.Id)
+            .FirstAsync(CancellationToken.None);
+        Assert.Equal("Degraded", run.Status);
+        Assert.Contains("\"mode\":\"delete\"", run.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains($"\"stopReason\":\"{reason}\"", run.DetailsJson, StringComparison.Ordinal);
     }
 
     private static ApprovalEvent Event(TestDocument d, ApprovalAction action, int minute)

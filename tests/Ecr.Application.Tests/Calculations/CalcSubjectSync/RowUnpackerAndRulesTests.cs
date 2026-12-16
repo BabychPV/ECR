@@ -135,6 +135,40 @@ public sealed class RowUnpackerAndRulesTests
         Assert.False(RuleMatcher.CanRun(rules, 99, isStream: false, 11));
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1273): прогін (RunMethodologyFor по рядку) і перевірка скрипта (CanRun / RunMethodologies) — одне
+    /// правило: множина методологій, які прогін справді дає рядкам, дорівнює образу, яким перевірка розв'язує `rows from`.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(true, 99)]
+    [InlineData(true, null)]
+    [InlineData(false, 99)]
+    [InlineData(false, null)]
+    public void Прогін_і_перевірка_скрипта_дають_ту_саму_множину_методологій(bool isStream, int? subjectMethodology)
+    {
+        var rules = new[]
+        {
+            new CalcSubjectRuleInfo(1, "Form", CalcSubjectRuleOp.StartsWith, "F-30", 11),
+            new CalcSubjectRuleInfo(2, "Kind", CalcSubjectRuleOp.Equals, "K", null),
+            new CalcSubjectRuleInfo(3, "Other", CalcSubjectRuleOp.Any, null, 33),
+        };
+        var rows = new[] { Values(("Form", "F-301")), Values(("Kind", "k")), Values() };
+        foreach (var ruleSet in new[] { rules, [] })
+        {
+            var produced = rows
+                .Select(r => RuleMatcher.RunMethodologyFor(ruleSet, r, subjectMethodology, isStream))
+                .OfType<int>()
+                .ToHashSet();
+
+            Assert.Equal(produced.Order(), RuleMatcher.RunMethodologies(ruleSet, subjectMethodology, isStream).Order());
+            foreach (var candidate in new[] { 11, 33, 99, 7 })
+            {
+                Assert.Equal(produced.Contains(candidate), RuleMatcher.CanRun(ruleSet, subjectMethodology, isStream, candidate));
+            }
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Рівність_числа_інваріантно_і_фільтр_усі_правила_разом()

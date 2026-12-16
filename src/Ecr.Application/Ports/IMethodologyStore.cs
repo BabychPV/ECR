@@ -736,6 +736,9 @@ public sealed record LiveTable(
 public sealed record CalcStreamSource(
     int SubjectId, string Code, int? MethodologyId, bool IsStream, IReadOnlyList<CalcSubjectRuleInfo> Rules)
 {
+    /// <summary>✎ debts-1216: суб'єкт увімкнено. Вимкнений не рахується (прогін відмовляє), тож рядків скрипту не дає.</summary>
+    public bool IsActive { get; init; } = true;
+
     /// <summary>Чи прогін суб'єкта дає рядки методології (правило прогону — <c>RuleMatcher.CanRun</c>).</summary>
     /// <param name="methodologyId">Методологія.</param>
     public bool Runs(int methodologyId)

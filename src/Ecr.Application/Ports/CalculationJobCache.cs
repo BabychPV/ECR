@@ -126,6 +126,31 @@ public sealed class CalculationJobCache : IDisposable
     }
 
     /// <summary>
+    /// ✎ debts-1216 (огляд #1284 LOW): те саме, але кожен, хто чекає, чекає зі СВОЇМ токеном. Спільне завантаження запускає
+    /// гілка, що прийшла першою, її завантажувачем (її токен і scope); якщо ту гілку скасовано (або її scope закрито) —
+    /// завантаження падає скасуванням, і решта гілок не падає слідом, а повторює завантаження своїм завантажувачем.
+    /// </summary>
+    /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
+    /// <param name="key">Ключ.</param>
+    /// <param name="factory">Завантажувач цієї гілки.</param>
+    /// <param name="ct">Токен цієї гілки: скасовує лише її очікування.</param>
+    public async Task<T> GetOrAddAsync<T>(string key, Func<Task<T>> factory, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await GetOrAddAsync(key, factory).WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && attempt < 2
+                                       && ex is OperationCanceledException or ObjectDisposedException)
+            {
+                // Чуже скасування спільного завантаження: запис уже прибрано — наступна спроба завантажить своїм.
+            }
+        }
+    }
+
+    /// <summary>
     /// ✎ P2-fix: знімок довідників на бізнес-дату будується в пам'яті з ДЖЕРЕЛА задачі (одне читання БД на набір довідників
     /// і момент), а не окремим читанням на кожну дату/прогін. <c>LoadAsync(ids, date, asOf)</c> ≡
     /// <c>LoadSourceAsync(ids, asOf).Build(date)</c> (<see cref="IRegistrySnapshotLoader"/>).

@@ -37,6 +37,15 @@ namespace Ecr.Application.Sources;
 /// (<c>Element</c>, код) уже зайнята — рядок лишається, причина <see cref="ReasonConflict"/>. Так само пробний прогін,
 /// доки не <c>apply</c>.
 /// </para>
+/// <para>
+/// ✎ debts-1216 (огляд #1274): (1) перегляд і запис — один шлях і одна функція рішення (<c>Decide</c>); каталог читається
+/// під однією межею очікування, і відповідь, отримана вже після межі (зокрема порожня від читача, що проковтнув
+/// скасування), не використовується — рядок лишається з <see cref="ReasonCatalogUnavailable"/>. Запис може дати «не знаємо»
+/// там, де перегляд дав відповідь, але ніколи — іншу класифікацію. (2) Імена порівнюються без урахування регістру
+/// (<see cref="StringComparer.OrdinalIgnoreCase"/>), як у PI і в метаданих ODBC каталогу. (3) Драйвер не перелічує вʼюх
+/// (<see cref="IViewListingSourceCatalogReader"/>) — рядок без <c>|</c>, не знайдений вʼюхою, отримує
+/// <see cref="ReasonCatalogUnavailable"/>, а не <see cref="ReasonStaysElement"/>.
+/// </para>
 /// </remarks>
 public sealed class ReclassifySourceEntitiesHandler(
     ICollectionStore sources,
@@ -81,6 +90,15 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// а не елемент і не шаблон → <see cref="SourceEntityKind.TemplateView"/> (fx-reclassify-detect-views, рішення людини 16.12).
     /// </summary>
     public const string ReasonView = "view";
+
+    /// <summary>✎ debts-1216: імена джерела PI нечутливі до регістру — одне правило для всіх порівнянь кодів тут.</summary>
+    private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+
+    /// <summary>Пара (вид, код) — код за правилом <see cref="Names"/>.</summary>
+    private static readonly IEqualityComparer<(SourceEntityKind Kind, string Code)> KindCode =
+        EqualityComparer<(SourceEntityKind Kind, string Code)>.Create(
+            (a, b) => a.Kind == b.Kind && Names.Equals(a.Code, b.Code),
+            x => HashCode.Combine(x.Kind, Names.GetHashCode(x.Code)));
 
     /// <summary>Будує звіт і, якщо <paramref name="apply"/>, записує перекласифікацію.</summary>
     /// <param name="dataSourceId">З'єднання.</param>
@@ -129,15 +147,15 @@ public sealed class ReclassifySourceEntitiesHandler(
 
         // ✎ fx-reclassify-detect-views: каталог потрібен і рядкам без `|` — чи не вʼюха це кореня (рішення людини 16.12).
         var catalogCandidates = candidates.Where(e => !eventMapped.Contains(e.Id)).ToList();
-        var owners = catalogCandidates.Select(e => OwnerCode(e.Code)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var plainCodes = catalogCandidates.Where(e => OwnerCode(e.Code) is null).Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        var owners = catalogCandidates.Select(e => OwnerCode(e.Code)).OfType<string>().ToHashSet(Names);
+        var plainCodes = catalogCandidates.Where(e => OwnerCode(e.Code) is null).Select(e => e.Code).ToHashSet(Names);
         var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient && catalogCandidates.Count > 0;
         var facts = needsCatalog
             ? await CatalogAsync(dataSource.Id, owners, plainCodes, ct).ConfigureAwait(false)
             : null;
 
         // Зайняті пари (вид, код) — з усіх рядків з'єднання, далі поповнюються цілями цього ж прогону.
-        var taken = all.Select(e => (e.Kind, e.Code)).ToHashSet();
+        var taken = all.Select(e => (e.Kind, e.Code)).ToHashSet(KindCode);
 
         var plan = new List<(SourceEntity Entity, SourceEntityKind To, string Reason)>();
         foreach (var entity in candidates)
@@ -149,12 +167,12 @@ public sealed class ReclassifySourceEntitiesHandler(
         // Елементи, що лишаються елементами, — можливі власники атрибутів; шаблони — наявні рядки шаблонів.
         var elementOwners = plan
             .Where(p => p.To == SourceEntityKind.Element)
-            .GroupBy(p => p.Entity.Code, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Entity.Id, StringComparer.Ordinal);
+            .GroupBy(p => p.Entity.Code, Names)
+            .ToDictionary(g => g.Key, g => g.First().Entity.Id, Names);
         var templateOwners = all
             .Where(e => e.Kind == SourceEntityKind.ElementTemplate)
-            .GroupBy(e => e.Code, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+            .GroupBy(e => e.Code, Names)
+            .ToDictionary(g => g.Key, g => g.First().Id, Names);
 
         var items = new List<SourceEntityReclassifyItem>(plan.Count);
         var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
@@ -203,7 +221,7 @@ public sealed class ReclassifySourceEntitiesHandler(
         var takenElements = all
             .Where(e => e.Kind == SourceEntityKind.Element)
             .Select(e => e.Code)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(Names);
 
         var items = new List<SourceEntityReclassifyItem>();
         var changes = new List<(SourceEntity Entity, SourceEntityKind To, int? Owner)>();
@@ -327,7 +345,9 @@ public sealed class ReclassifySourceEntitiesHandler(
         try
         {
             var root = await catalog.BrowseAsync(dataSourceId, null, bounded.Token).ConfigureAwait(false);
-            if (root.Count == 0)
+
+            // ✎ debts-1216: відповідь після межі — «не знаємо», хоч би що в ній було (читач міг проковтнути скасування).
+            if (root.Count == 0 || bounded.IsCancellationRequested)
             {
                 return null;
             }
@@ -335,12 +355,12 @@ public sealed class ReclassifySourceEntitiesHandler(
             var templates = root
                 .Where(i => string.Equals(i.Kind, SourceCatalogKinds.ElementTemplate, StringComparison.Ordinal))
                 .Select(i => i.Code)
-                .ToHashSet(StringComparer.Ordinal);
+                .ToHashSet(Names);
             var ambiguous = root
                 .Where(i => (i.Kind is null || string.Equals(i.Kind, SourceCatalogKinds.Element, StringComparison.Ordinal))
                             && templates.Contains(i.Code))
                 .Select(i => i.Code)
-                .ToHashSet(StringComparer.Ordinal);
+                .ToHashSet(Names);
 
             // ✎ fx-low-followups-1312 (огляд #1092 LOW): корінь PI SQL Client елементів не містить — елемент з іменем шаблону
             // шукається наявним запитом «атрибути елемента за іменем»; знайшовся (чи не вдалося спитати) — не вгадуємо.
@@ -348,7 +368,8 @@ public sealed class ReclassifySourceEntitiesHandler(
             {
                 try
                 {
-                    if ((await catalog.AttributesAsync(dataSourceId, owner, bounded.Token).ConfigureAwait(false)).Count > 0)
+                    if ((await catalog.AttributesAsync(dataSourceId, owner, bounded.Token).ConfigureAwait(false)).Count > 0
+                        || bounded.IsCancellationRequested)
                     {
                         ambiguous.Add(owner);
                     }
@@ -361,7 +382,8 @@ public sealed class ReclassifySourceEntitiesHandler(
                 }
             }
 
-            var views = await ViewsAsync(dataSourceId, root, templates, plainCodes, bounded.Token, ct).ConfigureAwait(false);
+            var viewsListed = await ListsViewsAsync(dataSourceId, bounded.Token, ct).ConfigureAwait(false);
+            var views = await ViewsAsync(dataSourceId, root, templates, plainCodes, viewsListed, bounded.Token, ct).ConfigureAwait(false);
 
             return new CatalogFacts(templates, ambiguous, views);
         }
@@ -386,20 +408,21 @@ public sealed class ReclassifySourceEntitiesHandler(
         IReadOnlyList<SourceEntityDescriptor> root,
         HashSet<string> templates,
         HashSet<string> plainCodes,
+        bool viewsListed,
         CancellationToken bounded,
         CancellationToken ct)
     {
         var rootViews = root
             .Where(i => string.Equals(i.Kind, SourceCatalogKinds.TemplateView, StringComparison.Ordinal))
             .Select(i => i.Code)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(Names);
         var rootElements = root
             .Where(i => i.Kind is null || string.Equals(i.Kind, SourceCatalogKinds.Element, StringComparison.Ordinal))
             .Select(i => i.Code)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(Names);
         var truncated = root.Any(i => string.Equals(i.Kind, SourceCatalogKinds.Truncated, StringComparison.Ordinal));
 
-        var verdicts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var verdicts = new Dictionary<string, string>(Names);
         foreach (var code in plainCodes.Order(StringComparer.Ordinal))
         {
             try
@@ -409,18 +432,27 @@ public sealed class ReclassifySourceEntitiesHandler(
                 {
                     isView = (await searchable.BrowseAsync(dataSourceId, null, code, bounded).ConfigureAwait(false))
                         .Any(i => string.Equals(i.Kind, SourceCatalogKinds.TemplateView, StringComparison.Ordinal)
-                                  && string.Equals(i.Code, code, StringComparison.Ordinal));
+                                  && Names.Equals(i.Code, code));
                 }
 
                 if (!isView)
                 {
+                    // ✎ debts-1216: драйвер вʼюх не перелічує (чи пошук відповів після межі) — «не знаємо», а не «не вʼюха».
+                    if (!viewsListed || bounded.IsCancellationRequested)
+                    {
+                        verdicts[code] = ReasonCatalogUnavailable;
+                    }
+
                     continue;
                 }
 
-                verdicts[code] = templates.Contains(code) || rootElements.Contains(code)
-                                 || (await catalog.AttributesAsync(dataSourceId, code, bounded).ConfigureAwait(false)).Count > 0
+                var verdict = templates.Contains(code) || rootElements.Contains(code)
+                              || (await catalog.AttributesAsync(dataSourceId, code, bounded).ConfigureAwait(false)).Count > 0
                     ? ReasonConflict
                     : ReasonView;
+
+                // ✎ debts-1216: відповідь після межі не рішення — інакше запис міг би дати іншу класифікацію, ніж перегляд.
+                verdicts[code] = bounded.IsCancellationRequested ? ReasonCatalogUnavailable : verdict;
             }
 #pragma warning disable CA1031 // Відмова чужої системи — «не знаємо»: рядок лишається елементом із причиною каталогу.
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -431,6 +463,29 @@ public sealed class ReclassifySourceEntitiesHandler(
         }
 
         return verdicts;
+    }
+
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1274 LOW): чи каталог перелічує вʼюхи кореня. Читач без цієї здатності — так (як і раніше);
+    /// відмова чи відповідь після межі — ні («не знаємо»).
+    /// </summary>
+    private async Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken bounded, CancellationToken ct)
+    {
+        if (catalog is not IViewListingSourceCatalogReader probe)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await probe.ListsViewsAsync(dataSourceId, bounded).ConfigureAwait(false) && !bounded.IsCancellationRequested;
+        }
+#pragma warning disable CA1031 // Відмова чужої системи — «вʼюхи невідомі», а не збій команди.
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
     }
 }
 

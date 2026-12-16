@@ -530,4 +530,51 @@ public sealed class ScriptEnvironmentCheckerTests
             methodologyId: 61);
         Assert.Empty(mixed.Diagnostics);
     }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    [InlineData(false, false)] // лише вимкнений — діагностика
+    [InlineData(true, true)] // є увімкнений із тим самим кодом — розв'язується
+    public async Task Вимкнений_суб_єкт_не_розв_язує_rows_from(bool withActive, bool resolves)
+    {
+        // ✎ debts-1216 (огляд #1273): вимкнений суб'єкт прогін не рахує (відмова «вимкнено») — рядків скрипту він не дасть.
+        IReadOnlyList<CalcStreamSource> subjects = withActive
+            ? [Subject("EXT_FLOW_OFF", methodologyId: 41) with { IsActive = false }, Subject("EXT_FLOW_OFF", methodologyId: 41)]
+            : [Subject("EXT_FLOW_OFF", methodologyId: 41) with { IsActive = false }];
+        var store = ScriptTestKit.Store(subjects);
+
+        var environment = await CheckAsync(
+            "rows from EXT_FLOW_OFF;\nvar x = row.Total;\noutput O : t = x;", ScriptTestKit.Checker(store), methodologyId: 41);
+
+        if (resolves)
+        {
+            Assert.Empty(environment.Diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(environment.Diagnostics);
+        Assert.Equal(ScriptDiagnosticCodes.UnknownTable, diagnostic.Code);
+        Assert.Contains("inactive", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    public async Task Окреме_речення_з_таблицею_шаблону_поруч_із_потоком_дає_unknownColumn()
+    {
+        // ✎ debts-1216 (огляд #1273): потік в ІНШОМУ реченні не знімає перевірку полів для речення з таблицею шаблону —
+        // документний прогін читає рядки цієї таблиці, і поля, якого в ній немає, там не буде.
+        var template = ScriptTestKit.Table("SHARED_T", [ScriptTestKit.Column(1, "Hours")], tableId: 7);
+        var store = ScriptTestKit.Store([Subject("EXT_FLOW_M", methodologyId: 61)], template);
+
+        var environment = await CheckAsync(
+            "rows from SHARED_T;\nrows from EXT_FLOW_M;\nvar x = row.Hours + row.Missing;\noutput O : t = x;",
+            ScriptTestKit.Checker(store),
+            methodologyId: 61);
+
+        var diagnostic = Assert.Single(environment.Diagnostics);
+        Assert.Equal(ScriptDiagnosticCodes.UnknownColumn, diagnostic.Code);
+        Assert.DoesNotContain("EXT_FLOW_M", diagnostic.Message, StringComparison.Ordinal);
+    }
 }

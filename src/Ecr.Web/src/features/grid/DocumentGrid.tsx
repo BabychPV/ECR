@@ -7,7 +7,8 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import { fetchTableSlice, fetchTableSliceHead } from './sliceFetch';
+import { fetchTableSlice, fetchTableSliceHead, headCoversSlice } from './sliceFetch';
+import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
@@ -545,10 +546,15 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком) — паралельно
   // зі зрізом, лише поки його ще немає в кеші. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
   // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
+  // ✎ debts-1216-perf: таблиця, що вміщається в перший екран (стан таблиць уже прочитано деревом), — перший екран і є зрізом
+  // цілком: два однакові запити паралельно лише ділили сервер (Land: 2 × 387 КБ на відкритті). Тоді — лише зріз.
+  const statusClient = useQueryClient();
+  const headIsWhole =
+    sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
   const head = useQuery({
     queryKey: ['table-slice-head', tableInstanceId, periodKey],
     queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
-    enabled: allowsDynamicRows && !hidden && slice.data === undefined,
+    enabled: allowsDynamicRows && !hidden && slice.data === undefined && !headIsWhole,
     structuralSharing: false,
     staleTime: Infinity,
     gcTime: 0,
@@ -1252,15 +1258,18 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // довідників (ID → код) один раз для будь-якої кількості `Lookup`-колонок,
   // потім по одному запиту записів НА ДОВІДНИК (не на колонку — кілька
   // колонок можуть ділити той самий довідник, `gridColumns` вище).
+  // ✎ debts-1216 (#2): колонки — зі зрізу цілком, а до нього з першого екрана (ті самі колонки): записи довідників
+  // питаються паралельно зі зрізом, а не після нього.
+  const lookupSourceColumns = data?.columns ?? head.data?.slice.columns;
   const lookupRegistryDefIds = useMemo(
     () => [
       ...new Set(
-        (data?.columns ?? [])
+        (lookupSourceColumns ?? [])
           .filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null)
           .map((column) => column.lookupRegistryDefId as number),
       ),
     ],
-    [data],
+    [lookupSourceColumns],
   );
 
   // ✎ Permits: колонка Lookup може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників
@@ -1342,7 +1351,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
 
       // HSE401: усі Lookup-колонки довідника мають один фільтр `level=X` - звужуємо перелік на сервері (`?level=`);
       // інакше перелік спільний, а кожна колонка звужує його сама (`entriesOfLevel`).
-      const level = sharedLookupLevel(data?.columns ?? [], id);
+      const level = sharedLookupLevel(lookupSourceColumns ?? [], id);
 
       // ⛔ Темпоральний довідник без дати не питається взагалі: запит без
       // `asOf` сервер відхиляє (`422`), а будь-яка «здогадана» дата показала б

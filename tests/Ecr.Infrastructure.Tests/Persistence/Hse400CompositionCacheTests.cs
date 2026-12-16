@@ -288,6 +288,65 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         Assert.DoesNotContain(hidden.Rows, r => r.Indicator is "Density20" or RowKeyValue);
     }
 
+    /// <summary>
+    /// ✎ debts-1216-perf: у межах однієї задачі перерахунку опис шаблону (таблиці, місячні колонки, рядки, формули) читається
+    /// РАЗ — річний HSE400 читав його на кожну прив'язку × місяць. Дані (комірки, версії рядків) — як і раніше, на кожне читання.
+    /// </summary>
+    /// <remarks>Мутація: <c>PerJobAsync</c> завжди <c>load()</c> — друге читання в задачі знову читає опис (червоне).</remarks>
+    [Fact]
+    public async Task У_задачі_перерахунку_опис_шаблону_читається_раз_а_дані_щоразу()
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.31m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin())
+        {
+            var firstCounter = new CellQueryCounter();
+            var first = await ReadAsync(s, cache, firstCounter);
+            Assert.Contains(first.Rows, r => r.Value == 0.31m);
+            Assert.True(firstCounter.StructureReads >= 3, $"Перше читання задачі читає опис: {firstCounter.StructureReads}.");
+
+            // Правка ДАНИХ усередині задачі (задача сама пише джерела) — видна наступному читанню.
+            await WriteAsync(s, 0.32m);
+
+            var secondCounter = new CellQueryCounter();
+            var second = await ReadAsync(s, cache, secondCounter);
+            Assert.Equal(0, secondCounter.StructureReads);
+            Assert.True(secondCounter.CellValueReads > 0, "Після правки комірки склад мусить читатися наново.");
+            Assert.Contains(second.Rows, r => r.Value == 0.32m);
+            Assert.DoesNotContain(second.Rows, r => r.Value == 0.31m);
+        }
+
+        // Поза задачею — як доти: опис читається на кожне читання.
+        var outside = new CellQueryCounter();
+        await ReadAsync(s, cache, outside);
+        Assert.True(outside.StructureReads >= 3, $"Поза задачею опис читається щоразу: {outside.StructureReads}.");
+    }
+
+    /// <summary>✎ debts-1216-perf: наступна задача не бачить опису попередньої — правка шаблону між задачами видна.</summary>
+    [Fact]
+    public async Task Нова_задача_бачить_правку_шаблону_між_задачами()
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.4m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin())
+        {
+            var before = await ReadAsync(s, cache, counter: null);
+            Assert.Contains(before.Rows, r => r.Value == 0.4m && r.Stream == Stream);
+        }
+
+        await ExecAsync($"UPDATE cfg.TableDef SET Code = 'FG_Makat' WHERE Id = {s.TableDefId}");
+
+        using (CalculationJobCache.Begin())
+        {
+            var after = await ReadAsync(s, cache, counter: null);
+            Assert.Contains(after.Rows, r => r.Value == 0.4m && r.Stream == "FG_Makat");
+        }
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record Scene(
@@ -385,7 +444,12 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     /// <summary>Лічить команди EF, що читають <c>doc.CellValue</c>.</summary>
     private sealed class CellQueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
+        private static readonly string[] StructureTables = ["[cfg].[TemplateVersion]", "[cfg].[ColumnDef]", "[cfg].[RowDef]", "[FormulaDef]"];
+
         public int CellValueReads { get; private set; }
+
+        /// <summary>Читання опису шаблону: таблиці, місячні колонки, рядки, формули.</summary>
+        public int StructureReads { get; private set; }
 
         public override System.Threading.Tasks.ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>>
             ReaderExecutingAsync(
@@ -397,6 +461,11 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             if (command.CommandText.Contains("[doc].[CellValue]", StringComparison.Ordinal))
             {
                 CellValueReads++;
+            }
+
+            if (StructureTables.Any(t => command.CommandText.Contains(t, StringComparison.Ordinal)))
+            {
+                StructureReads++;
             }
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
