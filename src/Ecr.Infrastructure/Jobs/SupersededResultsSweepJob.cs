@@ -38,7 +38,8 @@ public sealed partial class SupersededResultsSweepJob(
     IClock clock,
     IConfiguration configuration,
     ILogger<SupersededResultsSweepJob> logger,
-    Func<CancellationToken, Task<double?>>? logUsedPercent = null)
+    Func<CancellationToken, Task<double?>>? logUsedPercent = null,
+    Func<CancellationToken, Task<string?>>? logReuseWait = null)
     : IBackgroundJob
 {
     /// <summary>Код задачі в журналі обслуговування.</summary>
@@ -84,7 +85,9 @@ public sealed partial class SupersededResultsSweepJob(
                 outcome = new SupersededSweepOutcome(SupersededSweepOutcome.DisabledMode);
             }
 
-            run.Complete(outcome.Aborted ? "Degraded" : "Succeeded", outcome.ToJson(), clock.UtcNow);
+            // ✎ fx-purge-logfull-degraded: зупинка на журналі — теж Degraded. Live 11–16.12 шість ночей писав
+            // «Succeeded» з 0 видалень, і цього не бачила жодна картка /health (тепер — картка calcpurge).
+            run.Complete(outcome.Aborted || outcome.LogBlocked ? "Degraded" : "Succeeded", outcome.ToJson(), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
         }
@@ -551,9 +554,19 @@ public sealed partial class SupersededResultsSweepJob(
                 return true;
             }
 
+            // ✎ fx-purge-logfull-degraded: журнал тримає копія журналу (FULL/BULK_LOGGED без BACKUP LOG) — паузи його не
+            // звільнять; стоп одразу з причиною, яку адміністратор може виправити (копії журналу або SIMPLE).
+            if (pause == 0
+                && string.Equals(await ReadLogReuseWaitAsync(ct).ConfigureAwait(false), "LOG_BACKUP", StringComparison.OrdinalIgnoreCase))
+            {
+                budget.StopReason = SupersededSweepOutcome.LogBackupRequired;
+                LogLogBackupRequired(logger, used, options.LogPauseThresholdPercent);
+                return false;
+            }
+
             if (pause >= options.MaxLogPauses)
             {
-                budget.StopReason = "logFull";
+                budget.StopReason = SupersededSweepOutcome.LogFull;
                 LogLogFull(logger, used, options.LogPauseThresholdPercent);
                 return false;
             }
@@ -584,6 +597,31 @@ public sealed partial class SupersededResultsSweepJob(
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
             return value is null or DBNull ? null : Convert.ToDouble(value, CultureInfo.InvariantCulture);
+        }
+        catch (DbException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Що тримає журнал поточної бази (<c>sys.databases.log_reuse_wait_desc</c>); <c>null</c> — не прочитано (тоді діє
+    /// звичайна пауза й <c>logFull</c>). Рядок своєї бази в <c>sys.databases</c> видно користувачу бази без VIEW SERVER STATE.
+    /// </summary>
+    private async Task<string?> ReadLogReuseWaitAsync(CancellationToken ct)
+    {
+        if (logReuseWait is not null)
+        {
+            return await logReuseWait(ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT log_reuse_wait_desc FROM sys.databases WHERE database_id = DB_ID();";
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            return value as string;
         }
         catch (DbException)
         {
@@ -711,6 +749,11 @@ public sealed partial class SupersededResultsSweepJob(
     private static partial void LogLogFull(ILogger logger, double used, int threshold);
 
     [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Прибирання рядків неактуальних прогонів зупинено (logBackupRequired): журнал {Used:F0} % (поріг {Threshold} %), а звільнити його може лише резервна копія журналу (log_reuse_wait_desc = LOG_BACKUP). Потрібні копії журналу або модель SIMPLE (runbook §8).")]
+    private static partial void LogLogBackupRequired(ILogger logger, double used, int threshold);
+
+    [LoggerMessage(
         Level = LogLevel.Information,
         Message = "Прибирання рядків неактуальних прогонів: перебудовано індекси {Periods} партицій і оновлено статистику.")]
     private static partial void LogRebuilt(ILogger logger, int periods);
@@ -756,7 +799,7 @@ public sealed record SupersededSweepOutcome(string Mode)
     /// <summary><c>true</c> - у режимі видалення кандидатів не лишилося (інакше стеля/журнал; наступний прохід продовжить).</summary>
     public bool Complete { get; init; }
 
-    /// <summary>Чому видалення зупинилось раніше (<c>logFull</c>, <c>logUnknown</c>, <c>maxBatches</c>, <c>windowEnd</c>), якщо так.</summary>
+    /// <summary>Чому видалення зупинилось раніше (<c>logFull</c>, <c>logBackupRequired</c>, <c>logUnknown</c>, <c>maxBatches</c>, <c>windowEnd</c>), якщо так.</summary>
     public string? StopReason { get; init; }
 
     /// <summary>Recovery model бази на момент проходу.</summary>
@@ -782,6 +825,21 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Причина зупинки: заповненість журналу не прочитано (fail closed).</summary>
     public const string LogUnknown = "logUnknown";
+
+    /// <summary>Причина зупинки: журнал понад поріг і не звільнився за паузи (його тримає не копія журналу).</summary>
+    public const string LogFull = "logFull";
+
+    /// <summary>
+    /// Причина зупинки: журнал понад поріг, а звільнити його може лише резервна копія журналу
+    /// (<c>log_reuse_wait_desc = LOG_BACKUP</c>, модель FULL/BULK_LOGGED) — паузи марні, прохід зупиняється одразу.
+    /// </summary>
+    public const string LogBackupRequired = "logBackupRequired";
+
+    /// <summary>
+    /// <c>true</c> — прохід зупинив журнал транзакцій (<see cref="LogFull"/>, <see cref="LogBackupRequired"/>,
+    /// <see cref="LogUnknown"/>): задача закривається <c>Degraded</c>, а не <c>Succeeded</c>.
+    /// </summary>
+    public bool LogBlocked => StopReason is LogFull or LogBackupRequired or LogUnknown;
 
     /// <summary>Видалення відкладено: зараз поза нічним вікном.</summary>
     public const string OutsideWindow = "outsideWindow";
