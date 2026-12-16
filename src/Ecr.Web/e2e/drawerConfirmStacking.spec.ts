@@ -56,7 +56,9 @@ test.describe('drawerConfirmStacking: a confirm opened from a side panel stacks 
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`/admin/jobs?panel=${JobId}`);
 
-      const panel = page.locator(`[data-panel="${JobId}"]`);
+      // Корінь `[data-panel]` шторки Mantine без розміру (Playwright вважає його hidden) — дивимось на сам діалог шторки,
+      // як editAssignments.spec.ts.
+      const panel = page.locator(`[data-panel="${JobId}"] [role="dialog"]`);
       await expect(panel).toBeVisible();
       await panel.getByRole('button', { name: /^Cancel job$/ }).click();
 
