@@ -175,6 +175,25 @@ public sealed record CampaignDocumentRow(
 /// <param name="NamesTruncated">Імен більше за стелю — список обрізано.</param>
 public sealed record CampaignNextStep(CampaignActor Actor, IReadOnlyList<string> Names, bool NamesTruncated);
 
+/// <summary>
+/// Де документ відносно строку подання.
+/// Правило — <see cref="CampaignProgressRule"/>.
+/// </summary>
+public enum CampaignProgress
+{
+    /// <summary>Не готово, до строку більше ніж <c>Campaign:AtRiskDays</c> днів (або строку ще не пораховано).</summary>
+    InProgress = 0,
+
+    /// <summary>Не готово, і до останнього дня подання лишилося не більше <c>Campaign:AtRiskDays</c> днів.</summary>
+    AtRisk = 1,
+
+    /// <summary>Не готово, а строк подання вже минув.</summary>
+    Overdue = 2,
+
+    /// <summary>Усі документи затверджено (✎ P-1124-3: умову «є поточний зріз звітності» прибрано разом зі зрізами).</summary>
+    Done = 3,
+}
+
 /// <summary>Хто має діяти по документу.</summary>
 public enum CampaignActor
 {

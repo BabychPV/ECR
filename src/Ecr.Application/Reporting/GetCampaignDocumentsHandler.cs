@@ -49,7 +49,7 @@ public sealed class GetCampaignDocumentsHandler(
     IProjectWindowResolver windows,
     IProjectWindowDefaults windowDefaults)
 {
-    /// <summary>Право огляду кампанії по всіх проєктах (те саме, що в <see cref="GetCampaignSummaryHandler"/>).</summary>
+    /// <summary>Право огляду кампанії по всіх проєктах (рішення людини <c>Q15-07</c>).</summary>
     public const string Permission = "Report.ViewCampaign";
 
     /// <summary>Типовий розмір сторінки.</summary>
