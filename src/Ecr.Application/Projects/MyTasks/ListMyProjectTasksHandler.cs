@@ -22,14 +22,23 @@ namespace Ecr.Application.Projects.MyTasks;
 /// (1) <see cref="ProjectTaskKind.ActivateProject"/> — чернетка з попередником (проєкт наступного року) і отримувач
 /// сповіщень переходу року попередника з каналом «Мої завдання» (<see cref="ProjectRolloverRecipientResolver.ResolveAsync"/>:
 /// перелік проєкту → системні типові → власник → носії ролей із <c>Project.Manage</c>; лише <c>MyTasks = 1</c>), який
-/// знає проєкт-чернетку за роллю (<see cref="ProjectVisibility.IsKnownByRole"/>) і не має заборони на нього. Той самий
-/// адресат, що й у листів «чернетку створено» / «нагадування», — канал «Мої завдання» замість пошти.
-/// (2) <see cref="ProjectTaskKind.ArchiveSheets"/> — тим, хто керує проєктом (<c>Project.Manage</c> у проєкті й грант
-/// <c>Manage</c>) і бачить усі його документи: рівно ті, кому відкрита панель готовності року (посилання веде туди), і
-/// ті самі люди, що отримують лист «рік не готовий». Подавачам і погоджувачам окремих рядків не додаємо: відхилені
+/// може АКТИВУВАТИ чернетку на вкладці, куди веде посилання (<see cref="ActsOnLifecycle"/>). Той самий адресат, що й у
+/// листів «чернетку створено» / «нагадування», — канал «Мої завдання» замість пошти; отримувач без права дії завдання не
+/// бачить (завдання, яке не можна виконати, — шум).
+/// (2) <see cref="ProjectTaskKind.ArchiveSheets"/> — тим, хто діє на вкладці «Lifecycle» (<see cref="ActsOnLifecycle"/>) і
+/// бачить усі документи проєкту: рівно ті, кому відкрита панель готовності року (посилання веде туди). Подавачам і погоджувачам окремих рядків не додаємо: відхилені
 /// аркуші вже в їхньому «Повернуто на доопрацювання», подані — у «До погодження» погоджувача; а «хто мав би подати»
 /// чернетку, якої ніхто не подавав, системі невідомо.
-/// (3) <see cref="ProjectTaskKind.AssignYearSource"/> — тим, хто керує проєктом прив'язки потоку.
+/// (3) <see cref="ProjectTaskKind.AssignYearSource"/> — тим, хто може ПРИЗНАЧИТИ джерело на екрані потоку
+/// (<see cref="AssignsYearSource"/>): <c>Calculation.View</c> (сторінка «Зовнішні розрахунки») і обидва права запису року
+/// (<c>Integration.Manage</c> і <c>Calculation.ManageSourceBinding</c> — як <c>CalcSubjectService</c> і <c>canWrite</c>
+/// сторінки), плюс видимий проєкт прив'язки (запис року приймає лише видимий проєкт). <c>Project.Manage</c> тут не
+/// потрібне: джерело призначає адміністратор потоків, а не керівник проєкту.
+/// </para>
+/// <para>
+/// ⛔ Правило лейну: завдання показується, лише якщо сторінку посилання користувач відкриє без 403. Права сторінки — як у
+/// клієнтській охороні маршруту (<c>can</c> читає глобальні права профілю, <c>me.permissions</c>), тому вони перевіряються
+/// через <see cref="PermissionCheck.IsGranted"/>, а не в проєкті (літерали — для сторожа ФВ-6.14).
 /// </para>
 /// <para>
 /// ⚠ Правила — чинні, нових немає: архів — <see cref="ArchiveReadinessRule"/> над <see cref="IArchiveReadinessStore.ReadAsync"/>
@@ -73,6 +82,18 @@ public sealed class ListMyProjectTasksHandler(
 
     /// <summary>Право керування проєктом.</summary>
     public const string ManagePermission = "Project.Manage";
+
+    /// <summary>Право маршруту вкладок проєкту (<c>/projects/:id/*</c>, охорона маршруту клієнта).</summary>
+    public const string ProjectRoutePermission = "Period.Configure";
+
+    /// <summary>Право читання, яке вимагають перелік проєктів і календар вкладки (<c>GET /projects</c>, <c>…/periods</c>).</summary>
+    public const string DocumentViewPermission = "Document.View";
+
+    /// <summary>Право сторінки «Зовнішні розрахунки».</summary>
+    public const string CalculationViewPermission = "Calculation.View";
+
+    /// <summary>Права запису проєкту-джерела на рік (обидва).</summary>
+    public static readonly IReadOnlyList<string> SourceYearWritePermissions = ["Integration.Manage", "Calculation.ManageSourceBinding"];
 
     private static readonly ProjectTasksDto Empty = new([], null);
 
@@ -128,6 +149,39 @@ public sealed class ListMyProjectTasksHandler(
                && profile.LevelFor(ResourceKind.Project, projectId) >= GrantLevel.Manage;
     }
 
+    /// <summary>
+    /// Чи відкриє користувач вкладку «Lifecycle» проєкту й чи діють на ній кнопки керування (Activate, панель готовності):
+    /// охорона маршруту (<see cref="ProjectRoutePermission"/>, глобально), проєкт у переліку й календар
+    /// (<see cref="DocumentViewPermission"/> у проєкті), кнопки — <c>Project.Manage</c> глобально (як <c>can</c> вкладки) і
+    /// керування проєктом (<see cref="Manages"/>, як сервер активації).
+    /// </summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="projectId">Проєкт.</param>
+    public static bool ActsOnLifecycle(AccessProfile profile, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return PermissionCheck.IsGranted(profile, "Period.Configure")
+               && PermissionCheck.IsGranted(profile, "Project.Manage")
+               && PermissionCheck.IsGrantedIn(profile, DocumentViewPermission, projectId)
+               && Manages(profile, projectId);
+    }
+
+    /// <summary>
+    /// Чи може користувач призначити проєкт-джерело на рік потоку проєкту: сторінка (<see cref="CalculationViewPermission"/>),
+    /// обидва права запису (<see cref="SourceYearWritePermissions"/>) і видимий проєкт без заборони.
+    /// </summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="projectId">Проєкт прив'язки (його ставлять джерелом року).</param>
+    public static bool AssignsYearSource(AccessProfile profile, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return PermissionCheck.IsGranted(profile, "Calculation.View")
+               && PermissionCheck.IsGranted(profile, "Integration.Manage")
+               && PermissionCheck.IsGranted(profile, "Calculation.ManageSourceBinding")
+               && ProjectVisibility.IsVisible(profile, projectId)
+               && !profile.DeniesProject(projectId);
+    }
+
     private async Task AddActivationsAsync(
         List<ProjectTaskItemDto> items, IReadOnlyList<MyTaskProject> projects, AccessProfile profile, int userId,
         CancellationToken ct)
@@ -135,8 +189,7 @@ public sealed class ListMyProjectTasksHandler(
         var drafts = projects
             .Where(p => p.Status == ProjectStatus.Draft
                         && p.PredecessorProjectId is not null
-                        && ProjectVisibility.IsKnownByRole(profile, p.Id)
-                        && !profile.DeniesProject(p.Id))
+                        && ActsOnLifecycle(profile, p.Id))
             .Take(MaxRecipientChecks);
         foreach (var draft in drafts)
         {
@@ -162,7 +215,7 @@ public sealed class ListMyProjectTasksHandler(
         foreach (var project in projects.Where(p => p.Status == ProjectStatus.Active && p.PeriodEnd < yearEnded))
         {
             // ⛔ Як у панелі готовності: керування проєктом і видимість УСІХ його документів.
-            if (!Manages(profile, project.Id) || !profile.SeesDocumentsOf(project.Id))
+            if (!ActsOnLifecycle(profile, project.Id) || !profile.SeesDocumentsOf(project.Id))
             {
                 continue;
             }
@@ -206,7 +259,7 @@ public sealed class ListMyProjectTasksHandler(
     {
         // Лише проєкти на один календарний рік: запис джерела — на рік.
         var managed = projects
-            .Where(p => p.PeriodStart.Year == p.PeriodEnd.Year && Manages(profile, p.Id))
+            .Where(p => p.PeriodStart.Year == p.PeriodEnd.Year && AssignsYearSource(profile, p.Id))
             .ToDictionary(p => p.Id);
         if (managed.Count == 0)
         {

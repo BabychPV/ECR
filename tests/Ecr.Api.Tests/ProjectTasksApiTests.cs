@@ -26,6 +26,12 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     private const string Password = "Api-Project-Tasks-2026!";
     private const string Route = "/api/v1/me/project-tasks";
 
+    /// <summary>Вкладка «Lifecycle» і її кнопки: маршрут, керування (Document.View — завжди).</summary>
+    private static readonly string[] LifecycleRights = ["Project.Manage", "Period.Configure"];
+
+    /// <summary>Сторінка «Зовнішні розрахунки» і запис проєкту-джерела на рік.</summary>
+    private static readonly string[] SourceRights = ["Calculation.View", "Integration.Manage", "Calculation.ManageSourceBinding"];
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "project-window")]
@@ -58,8 +64,11 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     {
         var predecessor = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
         var draft = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
-        var owner = await NewUserAsync(draft.ProjectId, GrantLevel.Manage).ConfigureAwait(true);
-        var stranger = await NewUserAsync(predecessor.ProjectId, GrantLevel.Manage).ConfigureAwait(true);
+        var owner = await NewUserAsync(draft.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
+        var stranger = await NewUserAsync(predecessor.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
+
+        // ⛔ Власник попередника теж, але без права маршруту вкладок проєкту (Period.Configure): посилання дало б 403.
+        var noRoute = await NewUserAsync(draft.ProjectId, GrantLevel.Manage, ["Project.Manage"]).ConfigureAwait(true);
 
         // Власник попередника — запасний отримувач переходу року (переліку немає) з каналом «Мої завдання».
         await ExecuteAsync(predecessor.ProjectId, draft.ProjectId, owner.Id, """
@@ -70,6 +79,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         using var ownerClient = await SignedInAsync(app, owner.UserName).ConfigureAwait(true);
         using var strangerClient = await SignedInAsync(app, stranger.UserName).ConfigureAwait(true);
+        using var noRouteClient = await SignedInAsync(app, noRoute.UserName).ConfigureAwait(true);
 
         var item = Assert.Single(
             await ItemsAsync(app, ownerClient).ConfigureAwait(true), i => i.GetProperty("kind").GetString() == "ActivateProject");
@@ -83,6 +93,13 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         Assert.DoesNotContain(
             await ItemsAsync(app, strangerClient).ConfigureAwait(true), i => i.GetProperty("kind").GetString() == "ActivateProject");
 
+        // Власником попередника стає користувач без права маршруту — завдання для нього немає.
+        await ExecuteAsync(predecessor.ProjectId, draft.ProjectId, noRoute.Id, "UPDATE doc.Project SET OwnerUserId = @owner WHERE Id = @predecessor;")
+            .ConfigureAwait(true);
+        Assert.Empty(await ItemsAsync(app, noRouteClient).ConfigureAwait(true));
+        await ExecuteAsync(predecessor.ProjectId, draft.ProjectId, owner.Id, "UPDATE doc.Project SET OwnerUserId = @owner WHERE Id = @predecessor;")
+            .ConfigureAwait(true);
+
         await ExecuteAsync(predecessor.ProjectId, draft.ProjectId, owner.Id, "UPDATE doc.Project SET Status = 1 WHERE Id = @draft;")
             .ConfigureAwait(true);
         Assert.DoesNotContain(
@@ -95,8 +112,10 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     public async Task Джерело_на_рік_керівнику_і_зникає_після_запису_року()
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
-        var manager = await NewUserAsync(doc.ProjectId, GrantLevel.Manage).ConfigureAwait(true);
-        var reader = await NewUserAsync(doc.ProjectId, GrantLevel.Read).ConfigureAwait(true);
+        var manager = await NewUserAsync(doc.ProjectId, GrantLevel.Read, SourceRights).ConfigureAwait(true);
+
+        // ⛔ Керівник проєкту з усіма правами вкладок, але без прав запису року: призначити джерело не зможе.
+        var reader = await NewUserAsync(doc.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
         int subjectId;
@@ -133,7 +152,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         Assert.Equal(subjectId, item.GetProperty("calcSubjectId").GetInt32());
         Assert.Equal("MT_" + tag, item.GetProperty("calcSubjectCode").GetString());
 
-        // ⛔ Не керує проєктом — завдання немає.
+        // ⛔ Без прав запису року — завдання немає.
         Assert.Empty(await ItemsAsync(app, readerClient).ConfigureAwait(true));
 
         await using (var db = Context())
@@ -188,7 +207,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         return client;
     }
 
-    private async Task<(int Id, string UserName)> NewUserAsync(int projectId, GrantLevel level)
+    private async Task<(int Id, string UserName)> NewUserAsync(int projectId, GrantLevel level, string[]? permissions = null)
     {
         await using var db = Context();
         var userName = $"mt_{Guid.NewGuid():N}"[..20];
@@ -200,7 +219,11 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
-        db.RolePermissions.Add(new RolePermission(role.Id, "Project.Manage"));
+        foreach (var permission in permissions ?? [])
+        {
+            db.RolePermissions.Add(new RolePermission(role.Id, permission));
+        }
+
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, projectId, level));
         await db.SaveChangesAsync().ConfigureAwait(false);

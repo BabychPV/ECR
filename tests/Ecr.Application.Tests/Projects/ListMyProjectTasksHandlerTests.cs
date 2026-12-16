@@ -21,7 +21,9 @@ namespace Ecr.Application.Tests.Projects;
 /// <remarks>
 /// Мутаційні докази (локально, не в коміті, 16.12): прибрати <c>u.MyTasks</c> → червоніє «лише з поштою»; панель готовності
 /// без <c>Manages</c>/<c>SeesDocumentsOf</c> → червоніють обидва «не керівнику»; ігнорувати кінець вікна → червоніє «вікно ще
-/// відкрите»; джерело без <c>Manages</c> → червоніє «не керівнику сховище не питається».
+/// відкрите». Правило цілі посилання: прибрати <c>Period.Configure</c> з <c>ActsOnLifecycle</c> → червоніють активація й
+/// архівація «без права вкладки» (Period.Configure); прибрати права запису року з <c>AssignsYearSource</c> → червоніють
+/// «джерело без права…» (Integration.Manage, Calculation.ManageSourceBinding).
 /// </remarks>
 public sealed class ListMyProjectTasksHandlerTests
 {
@@ -61,7 +63,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Активація_чернетки_показана_отримувачу_з_каналом_Мої_завдання()
     {
         Projects(Draft());
-        Profile(b => b.Grant(ResourceKind.Project, DraftId, GrantLevel.Read));
+        Manager(DraftId);
 
         var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
 
@@ -79,7 +81,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Активація_зникає_коли_проєкт_активовано()
     {
         Projects(Draft() with { Status = ProjectStatus.Active, PeriodEnd = new DateOnly(2027, 12, 31) });
-        Profile(b => b.Grant(ResourceKind.Project, DraftId, GrantLevel.Manage).Permission(ListMyProjectTasksHandler.ManagePermission));
+        Manager(DraftId);
 
         Assert.DoesNotContain(
             (await Handler().HandleAsync(null, null, default)).Items, i => i.Kind == ProjectTaskKind.ActivateProject);
@@ -101,7 +103,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Активація_не_показана_отримувачу_лише_з_поштою_і_не_отримувачу()
     {
         Projects(Draft());
-        Profile(b => b.Grant(ResourceKind.Project, DraftId, GrantLevel.Manage));
+        Manager(DraftId);
 
         // Перелік проєкту: я — лише пошта, інший — «Мої завдання»; власник-запасний не потрібен.
         _recipients.ListAsync(PredecessorId, Arg.Any<CancellationToken>()).Returns(
@@ -116,7 +118,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Активація_заборонений_проєкт_не_показаний()
     {
         Projects(Draft());
-        Profile(b => b.Grant(ResourceKind.Project, DraftId, GrantLevel.Manage).Deny(ResourceKind.Project, DraftId));
+        Profile(b => Lifecycle(b, DraftId).Deny(ResourceKind.Project, DraftId));
 
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
@@ -182,7 +184,9 @@ public sealed class ListMyProjectTasksHandlerTests
         Projects(Closed());
         Profile(b =>
         {
-            b.Grant(ResourceKind.Project, ClosedId, level);
+            b.Grant(ResourceKind.Project, ClosedId, level)
+                .Permission(ListMyProjectTasksHandler.ProjectRoutePermission)
+                .Permission(ListMyProjectTasksHandler.DocumentViewPermission);
             if (withPermission)
             {
                 b.Permission(ListMyProjectTasksHandler.ManagePermission);
@@ -200,7 +204,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Джерело_на_рік_керівнику_з_єдиним_потоком()
     {
         Projects(Stream());
-        Manager(StreamProjectId);
+        SourceAdmin(StreamProjectId);
         _store.ListMissingYearSourcesAsync(
                 Arg.Is<IReadOnlyDictionary<int, short>>(d => d.Count == 1 && d[StreamProjectId] == 2027),
                 ListMyProjectTasksHandler.MaxSourceRows, Arg.Any<CancellationToken>())
@@ -219,7 +223,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Джерело_кілька_потоків_без_посилання_на_один()
     {
         Projects(Stream());
-        Manager(StreamProjectId);
+        SourceAdmin(StreamProjectId);
         _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns([new MyTaskMissingSource(StreamProjectId, 501, "FLR-1"), new MyTaskMissingSource(StreamProjectId, 502, "FLR-2")]);
 
@@ -234,20 +238,79 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Джерело_зникає_коли_запис_року_є()
     {
         Projects(Stream());
-        Manager(StreamProjectId);
+        SourceAdmin(StreamProjectId);
 
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
 
     [Fact]
     [Trait("Requirement", "project-window")]
-    public async Task Джерело_не_керівнику_сховище_не_питається()
+    public async Task Джерело_керівнику_проєкту_без_прав_потоків_не_показане_сховище_не_питається()
     {
+        // ⛔ Керівник проєкту з усіма правами вкладок, але без прав запису року — призначити джерело не зможе.
         Projects(Stream());
-        Profile(b => b.Grant(ResourceKind.Project, StreamProjectId, GrantLevel.Write).Permission(ListMyProjectTasksHandler.ManagePermission));
+        Manager(StreamProjectId);
 
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
         await _store.DidNotReceiveWithAnyArgs().ListMissingYearSourcesAsync(default!, default, default);
+    }
+
+    // ── Ціль посилання відкривається (правило: без 403 на сторінці завдання) ──
+
+    [Theory]
+    [Trait("Requirement", "project-window")]
+    [InlineData("Period.Configure")]
+    [InlineData("Document.View")]
+    [InlineData("Project.Manage")]
+    public async Task Активація_без_права_вкладки_Lifecycle_не_показана(string missing)
+    {
+        Projects(Draft());
+        Profile(b => Lifecycle(b, DraftId, missing));
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+        await _recipients.DidNotReceiveWithAnyArgs().ListAsync(default, default);
+    }
+
+    [Theory]
+    [Trait("Requirement", "project-window")]
+    [InlineData("Period.Configure")]
+    [InlineData("Document.View")]
+    public async Task Архівація_без_права_вкладки_Lifecycle_не_показана(string missing)
+    {
+        Projects(Closed());
+        Profile(b => Lifecycle(b, ClosedId, missing));
+        _readiness.ReadAsync(ClosedId, Now, Arg.Any<CancellationToken>()).Returns(new ArchiveReadinessData(
+            [Sheet(1, 202601, SheetPeriodStatus.SubmittedStatus)], [], 0, 0));
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+        await _readiness.DidNotReceiveWithAnyArgs().ReadAsync(default, default, default);
+    }
+
+    [Theory]
+    [Trait("Requirement", "project-window")]
+    [InlineData("Calculation.View")]
+    [InlineData("Integration.Manage")]
+    [InlineData("Calculation.ManageSourceBinding")]
+    public async Task Джерело_без_права_сторінки_чи_запису_року_не_показане(string missing)
+    {
+        Projects(Stream());
+        Profile(b => SourceAdmin(b, StreamProjectId, missing));
+        _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new MyTaskMissingSource(StreamProjectId, 501, "FLR-1")]);
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Джерело_заборонений_проєкт_не_показаний()
+    {
+        Projects(Stream());
+        Profile(b => SourceAdmin(b, StreamProjectId).Deny(ResourceKind.Project, StreamProjectId));
+        _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new MyTaskMissingSource(StreamProjectId, 501, "FLR-1")]);
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
 
     // ── Загальне ──
@@ -269,11 +332,7 @@ public sealed class ListMyProjectTasksHandlerTests
     public async Task Сторінки_за_курсором_вид_за_видом()
     {
         Projects(Draft(), Closed(), Stream());
-        Profile(b => b
-            .Permission(ListMyProjectTasksHandler.ManagePermission)
-            .Grant(ResourceKind.Project, DraftId, GrantLevel.Manage)
-            .Grant(ResourceKind.Project, ClosedId, GrantLevel.Manage)
-            .Grant(ResourceKind.Project, StreamProjectId, GrantLevel.Manage));
+        Profile(b => SourceAdmin(Lifecycle(Lifecycle(b, DraftId), ClosedId), StreamProjectId));
         _readiness.ReadAsync(ClosedId, Now, Arg.Any<CancellationToken>()).Returns(new ArchiveReadinessData(
             [Sheet(1, 202601, SheetPeriodStatus.SubmittedStatus)], [], 0, 0));
         _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -308,8 +367,35 @@ public sealed class ListMyProjectTasksHandlerTests
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(builder.Build());
     }
 
-    private void Manager(int projectId)
-        => Profile(b => b.Grant(ResourceKind.Project, projectId, GrantLevel.Manage).Permission(ListMyProjectTasksHandler.ManagePermission));
+    /// <summary>Керівник проєкту з правами вкладки «Lifecycle» (маршрут, перелік і календар, кнопки).</summary>
+    private void Manager(int projectId) => Profile(b => Lifecycle(b, projectId));
+
+    /// <summary>Адміністратор потоків: сторінка «Зовнішні розрахунки», обидва права запису року, видимий проєкт.</summary>
+    private void SourceAdmin(int projectId) => Profile(b => SourceAdmin(b, projectId));
+
+    private static AccessBuilder Lifecycle(AccessBuilder b, int projectId, string? skip = null)
+    {
+        b.Grant(ResourceKind.Project, projectId, GrantLevel.Manage);
+        return Grant(b, skip, ListMyProjectTasksHandler.ManagePermission, ListMyProjectTasksHandler.ProjectRoutePermission,
+            ListMyProjectTasksHandler.DocumentViewPermission);
+    }
+
+    private static AccessBuilder SourceAdmin(AccessBuilder b, int projectId, string? skip = null)
+    {
+        b.Grant(ResourceKind.Project, projectId, GrantLevel.Read);
+        return Grant(b, skip, [ListMyProjectTasksHandler.CalculationViewPermission,
+            .. ListMyProjectTasksHandler.SourceYearWritePermissions]);
+    }
+
+    private static AccessBuilder Grant(AccessBuilder b, string? skip, params string[] permissions)
+    {
+        foreach (var permission in permissions.Where(p => p != skip))
+        {
+            b.Permission(permission);
+        }
+
+        return b;
+    }
 
     private void Projects(params MyTaskProject[] projects)
         => _store.ListProjectsAsync(ListMyProjectTasksHandler.MaxProjects, Arg.Any<CancellationToken>()).Returns(projects);
