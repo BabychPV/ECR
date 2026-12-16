@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Api.Health;
@@ -29,7 +29,7 @@ public sealed class HealthTests(SqlServerFixture sql)
     /// — завалити тест. Інакше підсистема тихо випадає зі спостереження, а
     /// звіт лишається зеленим.
     /// </remarks>
-    private static readonly string[] ExpectedChecks = ["db", "jobs", "reportdatasets", "reportviews", "sources", "transport", "tzdata", "worker"];
+    private static readonly string[] ExpectedChecks = ["calcpurge", "db", "jobs", "reportdatasets", "reportviews", "sources", "transport", "tzdata", "worker"];
 
     private const string Password = "Api-Health-Probe-2026!";
 

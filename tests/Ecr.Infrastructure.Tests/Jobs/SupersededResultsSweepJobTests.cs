@@ -537,6 +537,80 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         }
     }
 
+    /// <summary>
+    /// fx-purge-logfull-degraded (live 11–16.12: шість ночей <c>Succeeded</c> з 0 видалень): журнал понад поріг, а
+    /// звільнити його може лише копія журналу (<c>log_reuse_wait_desc = LOG_BACKUP</c>) — паузи марні. Прохід
+    /// зупиняється ОДРАЗУ (без 20 × 30 с пауз) з причиною <c>logBackupRequired</c>, нічого не видаляє.
+    /// Мутація: прибрати гілку LOG_BACKUP у <c>WaitForLogAsync</c> — прохід чекає паузу й дає <c>logFull</c>, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Журнал_що_чекає_копії_журналу_зупиняє_прохід_одразу_з_причиною_logBackupRequired()
+    {
+        var data = await ArrangeAsync(202708);
+        await SetRecoveryAsync("FULL");
+        try
+        {
+            var options = PurgeKit.On() with { LogPauseSeconds = 30, MaxLogPauses = 20 };
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            var outcome = await RunAsync(options, logUsed: _ => Task.FromResult<double?>(97), logReuseWait: "LOG_BACKUP");
+
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"прохід чекав {watch.Elapsed}");
+            Assert.False(outcome.Complete);
+            Assert.Equal(SupersededSweepOutcome.LogBackupRequired, outcome.StopReason);
+            Assert.Equal(0, outcome.Batches);
+            Assert.True(outcome.LogBlocked);
+            await using var db = data.Stand.Builder.CreateContext();
+            Assert.Equal((3, 2, 2), await PurgeKit.CountsAsync(db, data.Superseded));
+        }
+        finally
+        {
+            await SetRecoveryAsync("SIMPLE");
+        }
+    }
+
+    /// <summary>
+    /// fx-purge-logfull-degraded: прохід, який мав що видаляти, але зупинився на журналі, — не <c>Succeeded</c>, а
+    /// <c>Degraded</c> (і з причиною <c>logBackupRequired</c>, і з загальною <c>logFull</c>, коли журнал тримає інше).
+    /// Мутація: повернути «Degraded лише для aborted» у <c>ExecuteAsync</c> — тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Зупинка_на_журналі_закриває_прохід_як_Degraded()
+    {
+        var data = await ArrangeAsync(202709);
+        await SetRecoveryAsync("FULL");
+        try
+        {
+            var backup = await ExecuteAtNightAsync(data.Stand, 40, [], used: 97, reuseWait: "LOG_BACKUP");
+            Assert.Equal("Degraded", backup.Status);
+            Assert.Contains("\"stopReason\":\"logBackupRequired\"", backup.Details, StringComparison.Ordinal);
+
+            var full = await ExecuteAtNightAsync(
+                data.Stand,
+                41,
+                new()
+                {
+                    [SupersededPurgeOptions.LogPauseSecondsKey] = "0",
+                    [SupersededPurgeOptions.MaxLogPausesKey] = "1",
+                },
+                used: 97,
+                reuseWait: "ACTIVE_TRANSACTION");
+            Assert.Equal("Degraded", full.Status);
+            Assert.Contains("\"stopReason\":\"logFull\"", full.Details, StringComparison.Ordinal);
+
+            await using var db = data.Stand.Builder.CreateContext();
+            Assert.Equal((3, 2, 2), await PurgeKit.CountsAsync(db, data.Superseded));
+        }
+        finally
+        {
+            await SetRecoveryAsync("SIMPLE");
+        }
+    }
+
     /// <summary>Місцевий час сервера → UTC (нічне вікно рахується в місцевому часі).</summary>
     private static DateTime LocalToUtc(DateTime local)
         => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeZoneInfo.Local);
@@ -685,15 +759,42 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     }
 
     private async Task<SupersededSweepOutcome> RunAsync(
-        SupersededPurgeOptions options, Func<CancellationToken, Task<double?>>? logUsed = null, DateTime? now = null)
+        SupersededPurgeOptions options, Func<CancellationToken, Task<double?>>? logUsed = null, DateTime? now = null,
+        string? logReuseWait = "NOTHING")
     {
         await using var db = new Ecr.Infrastructure.Persistence.EcrDbContext(
             new DbContextOptionsBuilder<Ecr.Infrastructure.Persistence.EcrDbContext>()
                 .UseSqlServer(database.ConnectionString).Options);
         var job = new SupersededResultsSweepJob(
             db, new TestClock(now ?? SweepNow), new ConfigurationBuilder().Build(),
-            NullLogger<SupersededResultsSweepJob>.Instance, logUsed);
+            NullLogger<SupersededResultsSweepJob>.Instance, logUsed, _ => Task.FromResult(logReuseWait));
         return await job.RunAsync(options, progress: null, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Нічний запуск задачі (02:00 місцевого) з підставленою заповненістю журналу і причиною, що його тримає;
+    /// повертає статус і подробиці запису <c>MaintenanceRun</c>.
+    /// </summary>
+    private async Task<(string Status, string Details)> ExecuteAtNightAsync(
+        PurgeStand stand, int night, Dictionary<string, string?> settings, double used, string? reuseWait)
+    {
+        await using (var db = stand.Builder.CreateContext())
+        {
+            var job = new SupersededResultsSweepJob(
+                db, new TestClock(LocalToUtc(T0.Date.AddDays(night).AddHours(2))),
+                new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+                NullLogger<SupersededResultsSweepJob>.Instance,
+                _ => Task.FromResult<double?>(used),
+                _ => Task.FromResult(reuseWait));
+            await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        await using var verify = stand.Builder.CreateContext();
+        var run = await verify.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == SupersededResultsSweepJob.Code)
+            .OrderByDescending(r => r.Id)
+            .FirstAsync();
+        return (run.Status, run.DetailsJson!);
     }
 
     /// <summary>Завершення перерахунку як у задачі: перемикання актуальності + швидкий шлях прибирання після коміту.</summary>
