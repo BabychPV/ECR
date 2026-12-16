@@ -21,7 +21,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// <para>
 /// ⛔ Власні далекі роки 2070–2079 (інші зайняті): <see cref="RestoreYear"/> — повернення; <see cref="OtherYear"/> — чужий рік
-/// із даними архіву на час повернення; <see cref="FailYear"/>/<see cref="RefuseYear"/> — збій і відмова. Межі — лише для
+/// із даними архіву на час повернення; <see cref="FailYear"/>/<see cref="RefuseYear"/> — збій і відмова;
+/// <see cref="ReArchiveYear"/>/<see cref="ReArchiveOtherYear"/> — повторна архівація після повернення. Межі — лише для
 /// річних проєктів (SPLIT порожніх партицій). Планувальник і черга бачать лише свої проєкти. Перенесене повертається в
 /// <c>finally</c>, рядки черги прибираються.
 /// </para>
@@ -31,6 +32,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>CompleteRestoreAsync</c> не викликається — червоний «Повернення…» (проєкт лишився <c>Archived</c>).
 /// ✎ archive-tails: без повторного читання запиту в <c>RestoreYearAsync</c> — червоний «Скасований_після_читання…»
 /// (процедура викликана, проєкт <c>Active</c>).
+/// ✎ P8 (16.12): <c>usp_RestoreYear</c> без видалення знімка (<c>arc.CalcSnapshot*</c>, <c>arc.CalculationResult</c>) —
+/// червоний «Повторна_архівація…» (знімок лишився після повернення); <c>usp_ArchiveYear</c> зі <c>@snapTaken = 1</c>
+/// (знімок не копіюється) — той самий тест червоний уже після першого перенесення.
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
@@ -44,6 +48,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int RefuseYear = 2073;
     private const int CancelledYear = 2074;
     private const int CancelRaceYear = 2075;
+    private const int ReArchiveYear = 2076;
+    private const int ReArchiveOtherYear = 2077;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -245,6 +251,85 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ P8 (§4 плану, «повторна архівація відновлює знімок»): рік перенесено справжнім диригентом (зі знімком обчислених
+    /// значень), повернуто нічним запитом, проєкт знову заархівовано — і наступне перенесення знімає знімок ЗАНОВО: ті самі
+    /// рядки <c>arc.CalcSnapshotRun</c>/<c>arc.CalculationResult</c>/<c>arc.CalcSnapshotBinding</c> і <c>arc.CellValue</c>,
+    /// що після першого перенесення, без дублів; маркер <c>arc.CalcSnapshotPeriod</c> один і від нового прогону. Інші роки
+    /// архіву — побайтно ті самі, пауза знята.
+    /// </summary>
+    [Fact]
+    public async Task Повторна_архівація_після_повернення_знімає_знімок_заново_без_дублів()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveOtherYear), Key(ReArchiveOtherYear));
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveYear), Key(ReArchiveYear));
+        var other = await ReadyProjectAsync(ReArchiveOtherYear, 77.5m);
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(ReArchiveOtherYear)}, @ToPeriodKey = {Key(ReArchiveOtherYear)};");
+        var target = await ReadyProjectAsync(ReArchiveYear, 76.25m);
+        _ = await CalcSnapshotSeed.CreateAsync(sql, target);
+        var hot = await HotJsonAsync(ReArchiveYear);
+        long? requestId = null;
+        try
+        {
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            Assert.Contains(before.Buckets, b => b.Table == "arc.CellValue" && b.PeriodKey == Key(ReArchiveOtherYear) && b.Count > 0);
+
+            // 1. Перенесення справжнім диригентом: дані й знімок у архіві.
+            var fromId = await LastStepIdAsync();
+            var first = Arrange(ReArchiveYear, []);
+            await first.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            Assert.Contains(("transferred", "Succeeded"), await StepsAsync(fromId));
+            Assert.Null(await StateAsync());
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellValue WHERE PeriodKey = {Key(ReArchiveYear)}"));
+            var cells = await ArchivedCellsJsonAsync(ReArchiveYear);
+            var snapshot = await SnapshotJsonAsync(ReArchiveYear);
+            var counts = await SnapshotCountsAsync(ReArchiveYear);
+            // Знімок: прогін Current (1), лише його результати (2, сума 3.75), обидві прив'язки таблиці (2), маркер (1).
+            Assert.Equal((1, 2, 3.75m, 2, 1), counts);
+            var firstMarker = await ScalarAsync<long>($"SELECT ArchiveRunId FROM arc.CalcSnapshotPeriod WHERE PeriodKey = {Key(ReArchiveYear)}");
+
+            // 2. Повернення нічним запитом: архів року порожній (знімок теж), гарячі дані як до перенесення.
+            requestId = await EnqueueAsync(target.ProjectId, ReArchiveYear, Offset);
+            fromId = await LastStepIdAsync();
+            var restore = Arrange(ReArchiveYear, [requestId.Value]);
+            await restore.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            Assert.Contains(("restored", "Succeeded"), await StepsAsync(fromId));
+            Assert.Null(await StateAsync());
+            Assert.Equal((int)ProjectStatus.Active, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {target.ProjectId}"));
+            Assert.Equal((0, 0, 0m, 0, 0), await SnapshotCountsAsync(ReArchiveYear));
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CellValue WHERE PeriodKey = {Key(ReArchiveYear)}"));
+            Assert.Equal(hot, await HotJsonAsync(ReArchiveYear));
+
+            // 3. Проєкт знову заархівовано — наступна ніч переносить рік ще раз.
+            await ExecuteAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Archived}, ClosedAt = SYSUTCDATETIME() WHERE Id = {target.ProjectId};");
+            fromId = await LastStepIdAsync();
+            var again = Arrange(ReArchiveYear, []);
+            await again.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded")],
+                await StepsAsync(fromId));
+            Assert.Null(await StateAsync());
+
+            // Знімок знято заново (маркер від нового прогону), не задвоєно: рядки ті самі, що після першого перенесення.
+            Assert.Equal(counts, await SnapshotCountsAsync(ReArchiveYear));
+            Assert.Equal(snapshot, await SnapshotJsonAsync(ReArchiveYear));
+            Assert.Equal(cells, await ArchivedCellsJsonAsync(ReArchiveYear));
+            Assert.NotEqual(firstMarker, await ScalarAsync<long>($"SELECT ArchiveRunId FROM arc.CalcSnapshotPeriod WHERE PeriodKey = {Key(ReArchiveYear)}"));
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellValue WHERE PeriodKey = {Key(ReArchiveYear)}"));
+
+            // Інші роки архіву — побайтно ті самі, що до першого перенесення.
+            ArchiveFingerprint.AssertUnchanged(
+                before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None), exceptYear: ReArchiveYear);
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+            await RestoreAsync(target.ProjectId, ReArchiveYear);
+            await RestoreAsync(other.ProjectId, ReArchiveOtherYear);
+        }
+    }
+
     // ── Збирання ─────────────────────────────────────────────────────────────
 
     private static int Key(int year) => (year * 100) + 1;
@@ -323,6 +408,31 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
                 WHERE PeriodKey = {Key(year)} ORDER BY TableRowId, ColumnDefId FOR JSON PATH, INCLUDE_NULL_VALUES) AS c
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER
             """);
+
+    /// <summary>Рядки <c>arc.CellValue</c> року — упорядкований JSON для звірки «рядок у рядок».</summary>
+    private Task<string> ArchivedCellsJsonAsync(int year)
+        => ScalarAsync<string>($"""
+            SELECT * FROM arc.CellValue WHERE PeriodKey = {Key(year)}
+             ORDER BY TableRowId, ColumnDefId FOR JSON PATH, INCLUDE_NULL_VALUES
+            """);
+
+    /// <summary>Знімок обчислених значень року (прогони, результати, прив'язки) — упорядкований JSON.</summary>
+    private Task<string> SnapshotJsonAsync(int year)
+        => ScalarAsync<string>($"""
+            SELECT
+              (SELECT * FROM arc.CalcSnapshotRun WHERE PeriodKey = {Key(year)} ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS r,
+              (SELECT * FROM arc.CalculationResult WHERE PeriodKey = {Key(year)} ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS c,
+              (SELECT * FROM arc.CalcSnapshotBinding WHERE PeriodKey = {Key(year)} ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES) AS b
+            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER
+            """);
+
+    /// <summary>Прогони, результати (кількість і сума), прив'язки й маркери знімка року.</summary>
+    private async Task<(int Runs, int Results, decimal Sum, int Bindings, int Markers)> SnapshotCountsAsync(int year)
+        => (await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CalcSnapshotRun WHERE PeriodKey = {Key(year)}"),
+            await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CalculationResult WHERE PeriodKey = {Key(year)}"),
+            await ScalarAsync<decimal>($"SELECT ISNULL(SUM(Value), 0) FROM arc.CalculationResult WHERE PeriodKey = {Key(year)}"),
+            await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CalcSnapshotBinding WHERE PeriodKey = {Key(year)}"),
+            await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CalcSnapshotPeriod WHERE PeriodKey = {Key(year)}"));
 
     private async Task<long> EnqueueAsync(int projectId, int year, int offset)
     {
