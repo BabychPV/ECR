@@ -100,7 +100,7 @@ describe('buildDocumentIssues', () => {
     expect(item).toMatchObject({ kind: 'calc', sheetKey: 'B', count: 56, targetLabel: 'openHse400', severity: 'error' });
     expect(item?.problem).toContain('inspector.issues.calc.hse400.problem');
     expect(item?.why).not.toBeNull();
-    expect(item?.target).toEqual({ type: 'hse400', periodKey: Period });
+    expect(item?.target).toEqual({ type: 'sourceDocument', periodKey: Period, templateCode: 'SRC_COMPOSITION' });
     // ✎ docvalue-missing-message (2): людський рядок причини, код помилки — другим (технічним) рядком.
     expect(item?.details[0]).toContain('grid.calcError.cause.notAvailable');
     expect(item?.details[1]).toContain('inspector.issues.errorCode (code=#N/A)');

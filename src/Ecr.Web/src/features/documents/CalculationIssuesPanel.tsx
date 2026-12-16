@@ -32,7 +32,7 @@ interface CalculationIssuesPanelProps {
    * «Відкрити HSE400»: перехід до документа HSE400 року; `false` — документа не знайдено (панель каже про це).
    * Без обробника кнопки немає.
    */
-  readonly onOpenHse400?: (() => Promise<boolean>) | undefined;
+  readonly onOpenSourceDocument?: ((templateCode: string | null) => Promise<boolean>) | undefined;
   /**
    * ✎ B80 N4: «Відкрити HSE400» причини джерела — перехід до місяця документа-джерела (`/documents/{id}?periodKey=…`).
    * Лише коли читач може відкрити джерело (`sourceDocumentId` ≠ `null`); без обробника кнопки немає.
@@ -94,7 +94,7 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.source.ambiguous.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceOther':
       return t('document.calcIssues.source.other.title', { months: namesOf(cause.subjects, 4) });
-    case 'hse400':
+    case 'sourceDocument':
       return cause.subjects.length > 0
         ? t('document.calcIssues.hse400.title', { count: String(cause.subjects.length) })
         : t('document.calcIssues.hse400.titleAny');
@@ -162,7 +162,7 @@ export function CalculationIssuesPanel({
   rows,
   tables,
   onOpenCell,
-  onOpenHse400,
+  onOpenSourceDocument,
   onOpenSource,
   narrow = false,
 }: CalculationIssuesPanelProps): JSX.Element | null {
@@ -187,11 +187,12 @@ export function CalculationIssuesPanel({
     if (target !== null) onOpenCell(target.tableInstanceId, target.rowKey, target.columnCode);
   };
 
-  const openHse400 = async (): Promise<void> => {
-    if (onOpenHse400 === undefined) return;
+  // ✎ no-hardcode PR11 (огляд L #1286): документ шаблону-джерела, який назвав сервер для цієї причини.
+  const openHse400 = async (templateCode: string | null): Promise<void> => {
+    if (onOpenSourceDocument === undefined) return;
     setHse400State('pending');
     try {
-      setHse400State((await onOpenHse400()) ? 'idle' : 'notFound');
+      setHse400State((await onOpenSourceDocument(templateCode)) ? 'idle' : 'notFound');
     } catch {
       setHse400State('failed');
     }
@@ -293,26 +294,26 @@ export function CalculationIssuesPanel({
                     {t('document.calcIssues.source.changed.hint')}
                   </Text>
                 )}
-                {cause.kind === 'hse400' && hse400State === 'notFound' && (
+                {cause.kind === 'sourceDocument' && hse400State === 'notFound' && (
                   <Text size="xs" data-testid="document-calc-issue-hse400-missing">
                     {t('document.calcIssues.hse400NotFound', { year: String(Math.trunc(periodKey / 100)) })}
                   </Text>
                 )}
-                {cause.kind === 'hse400' && hse400State === 'failed' && (
+                {cause.kind === 'sourceDocument' && hse400State === 'failed' && (
                   <Text size="xs" fw={600} role="alert" data-testid="document-calc-issue-hse400-failed">
                     {t('document.calcIssues.hse400OpenFailed')}
                   </Text>
                 )}
               </div>
               <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-                {cause.kind === 'hse400' && onOpenHse400 !== undefined && (
+                {cause.kind === 'sourceDocument' && onOpenSourceDocument !== undefined && (
                   <Button
                     size="xs"
                     variant="light"
                     data-testid="document-calc-issue-open-hse400"
                     loading={hse400State === 'pending'}
                     aria-label={`${title} · ${t('document.calcIssues.openHse400')}`}
-                    onClick={() => void openHse400()}
+                    onClick={() => void openHse400(cause.sourceTemplateCode ?? null)}
                   >
                     {t('document.calcIssues.openHse400')}
                   </Button>

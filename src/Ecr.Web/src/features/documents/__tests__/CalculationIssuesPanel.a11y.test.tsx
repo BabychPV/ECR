@@ -46,7 +46,7 @@ describe('CalculationIssuesPanel — доступність', { timeout: 120_000
             }}
             tables={[table(1, '3.00 Stationary equipment'), table(2, '9.03 Unit 430')]}
             onOpenCell={() => {}}
-            onOpenHse400={() => Promise.resolve(true)}
+            onOpenSourceDocument={() => Promise.resolve(true)}
           />
         </Shell>,
       );

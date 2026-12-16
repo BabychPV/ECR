@@ -45,7 +45,7 @@ function rowsOf(over: Partial<UnmatchedRows>): UnmatchedRows {
   return { issues: [], hints: [], finishedAt: '2026-11-13T11:41:00Z', formulaErrors: [], ...over };
 }
 
-function show(rows: UnmatchedRows, onOpenHse400?: () => Promise<boolean>) {
+function show(rows: UnmatchedRows, onOpenSourceDocument?: () => Promise<boolean>) {
   const onOpenCell = vi.fn();
   render(
     <MantineProvider theme={testTheme}>
@@ -55,7 +55,7 @@ function show(rows: UnmatchedRows, onOpenHse400?: () => Promise<boolean>) {
         rows={rows}
         tables={[table(1, '3.00 Stationary equipment')]}
         onOpenCell={onOpenCell}
-        onOpenHse400={onOpenHse400}
+        onOpenSourceDocument={onOpenSourceDocument}
       />
     </MantineProvider>,
   );
@@ -86,7 +86,7 @@ describe('CalculationIssuesPanel (B78)', () => {
 
     const causes = screen.getAllByTestId('document-calc-issue');
     expect(causes).toHaveLength(1);
-    expect(causes[0]!.getAttribute('data-kind')).toBe('hse400');
+    expect(causes[0]!.getAttribute('data-kind')).toBe('sourceDocument');
     // 4 власні помилки + 2 не оновлені залежні.
     expect(screen.getByTestId('document-calc-issue-count').textContent).toContain('count=6');
     expect(screen.getByTestId('document-calc-issue-title').textContent).toContain('document.calcIssues.hse400.title (count=2)');
@@ -249,7 +249,7 @@ describe('CalculationIssuesPanel (B78)', () => {
     );
 
     expect(screen.getAllByTestId('document-calc-issue').map((c) => c.getAttribute('data-kind'))).toEqual([
-      'hse400',
+      'sourceDocument',
       'formula',
       'unmatched',
     ]);

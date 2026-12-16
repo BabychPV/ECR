@@ -54,7 +54,7 @@ export interface IssuesPanelProps {
     | {
         readonly documentId: number;
         readonly userId: number | undefined;
-        readonly onOpenHse400?: ((periodKey: number) => Promise<boolean>) | undefined;
+        readonly onOpenSourceDocument?: ((periodKey: number, templateCode: string | null) => Promise<boolean>) | undefined;
         readonly onOpenSource?: ((documentId: number, periodKey: number) => void) | undefined;
         readonly tables: readonly DocumentTableDto[];
         readonly onOpenCell: (tableInstanceId: number, rowKey: string, columnCode: string | null) => void;
@@ -523,7 +523,11 @@ function IssueRow({
                     rows={month.rows}
                     tables={technical.tables}
                     onOpenCell={technical.onOpenCell}
-                    onOpenHse400={technical.onOpenHse400 === undefined ? undefined : () => technical.onOpenHse400!(month.periodKey)}
+                    onOpenSourceDocument={
+                      technical.onOpenSourceDocument === undefined
+                        ? undefined
+                        : (templateCode) => technical.onOpenSourceDocument!(month.periodKey, templateCode)
+                    }
                     onOpenSource={technical.onOpenSource}
                   />
                 ))}

@@ -762,15 +762,16 @@ function DocumentPageBody(): JSX.Element {
   // ✎ B78 F13 P3-2: «Відкрити HSE400» — документ року в проєкті з шаблоном HSE400 (спершу цей проєкт); немає — `false`
   // (панель так і каже), відмова API — виняток (панель показує помилку). За `import()` — бюджет маршруту D-132.
   // ✎ W15z M4: `target` — місяць панелі (документ «рік» має панель на кожен місяць); без нього — період сторінки.
-  const openHse400 = useCallback(async (target: number = periodKey): Promise<boolean> => {
-    const { findHse400Document } = await import('@/features/documents/findHse400Document');
-    const found = await findHse400Document(projectId, Math.trunc(target / 100), documentId, target);
+  // ✎ no-hardcode PR11 (огляд L #1286): `templateCode` — шаблон-джерело причини, який назвав сервер (`null` — будь-яке джерело).
+  const openSourceDocument = useCallback(async (target: number, templateCode: string | null): Promise<boolean> => {
+    const { findSourceDocument } = await import('@/features/documents/findSourceDocument');
+    const found = await findSourceDocument(projectId, Math.trunc(target / 100), documentId, target, templateCode);
     if (found === null) return false;
     // ✎ Огляд b11 (G): місяць — явно (`focusMonth`): річний документ веде до колонки й тоді, коли місяць — якір.
     void navigate(`/documents/${String(found)}?periodKey=${String(target)}&focusMonth=${String(target % 100)}`);
 
     return true;
-  }, [documentId, navigate, periodKey, projectId]);
+  }, [documentId, navigate, projectId]);
   // ✎ B80 N4: «Відкрити HSE400» причини джерела — місяць документа-джерела, який назвав сервер.
   const openSource = useCallback(
     (sourceId: number, sourcePeriod: number) =>
@@ -1482,7 +1483,7 @@ function DocumentPageBody(): JSX.Element {
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
           onRevealCell={revealFromIssues}
-          onOpenHse400={openHse400}
+          onOpenSourceDocument={openSourceDocument}
           onOpenSource={openSource}
           canViewCalculation={can(session.data, 'Calculation.View')}
           userId={session.data?.userId}

@@ -10,7 +10,8 @@ import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
  * ✎ B78 (людина 13.11: «не юзер френдлі, багато тексту»): ПРИЧИНА проблеми розрахунку — один рядок панелі замість
  * переліку комірок.
  *
- * - `hse400` — немає складу газу з HSE400 (формула читає довідник/документ HSE400): дія «Відкрити HSE400»;
+ * - `sourceDocument` — формула читає документ шаблону-джерела (сервер назвав `sourceTemplateCode`), а значення немає: дія
+ *   «Відкрити HSE400» веде до документа САМЕ цього шаблону (✎ no-hardcode PR11, огляд L #1286);
  * - `formula` — інша власна помилка формули, згрупована за кодом і довідником формули (або колонкою);
  * - `blocked` — «не оновлено» через помилку, корінь якої в переліку не показано (інший період, закрите джерело);
  * - `unmatched` / `rejected` / `missingInputs` — рядки, не взяті в розрахунок (колишній банер «Some rows…»);
@@ -34,7 +35,7 @@ export type IssueCauseKind =
   | 'sourceNotApproved'
   | 'sourceChanged'
   | 'sourceOther'
-  | 'hse400'
+  | 'sourceDocument'
   | 'formula'
   | 'blocked'
   | 'unmatched'
@@ -109,6 +110,11 @@ export interface IssueCause {
   readonly source?: IssueSource;
   /** ✎ D-584: комірки/рядки причини (без повторів, у порядку появи); `source*` — порожньо, крім `sourceEmptyMonth`. */
   readonly cells?: readonly IssueCauseCell[];
+  /**
+   * ✎ no-hardcode PR11 (огляд L #1286): `sourceDocument` — код шаблону-джерела, який назвав сервер (`sourceTemplateCode`
+   * помилки); «Відкрити джерело» шукає документ САМЕ цього шаблону. Інші причини — `null`/немає.
+   */
+  readonly sourceTemplateCode?: string | null;
 }
 
 /**
@@ -179,6 +185,7 @@ interface Building {
   tables: Set<string>;
   target: IssueTarget | null;
   cells: Map<string, IssueCauseCell>;
+  sourceTemplateCode: string | null;
 }
 
 function addCell(cause: Building, cell: IssueCauseCell): void {
@@ -199,6 +206,7 @@ function freeze(cause: Building): IssueCause {
     tables: [...cause.tables],
     target: cause.target,
     cells: [...cause.cells.values()],
+    ...(cause.sourceTemplateCode === null ? {} : { sourceTemplateCode: cause.sourceTemplateCode }),
   };
 }
 
@@ -227,6 +235,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
         tables: new Set(),
         target: null,
         cells: new Map(),
+        sourceTemplateCode: null,
       };
       causes.set(key, cause);
     }
@@ -242,7 +251,10 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
       cause.count += Math.max(1, error.dependentCount);
       cause.dependent += Math.max(1, error.dependentCount) - 1;
     } else if (readsSourceDocument(error)) {
-      cause = causeOf('hse400', 'hse400', 'cells', error.errorCode);
+      // ✎ огляд L #1286: причина на кожен шаблон-джерело (код — з сервера), а не одна «hse400» на всі.
+      const sourceTemplateCode = error.sourceTemplateCode ?? '';
+      cause = causeOf(`sourceDocument:${sourceTemplateCode}`, 'sourceDocument', 'cells', error.errorCode);
+      cause.sourceTemplateCode = sourceTemplateCode;
       cause.count += 1 + error.dependentCount;
       cause.dependent += error.dependentCount;
     } else {
@@ -305,7 +317,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     }
   }
 
-  // ✎ B80 N4: причини джерела — ПЕРШИМИ: вони пояснюють причину `hse400` (складу газу немає, бо місяць не затверджено).
+  // ✎ B80 N4: причини джерела — ПЕРШИМИ: вони пояснюють причину `sourceDocument` (складу газу немає, бо місяць не затверджено).
   const order: Record<IssueCauseKind, number> = {
     sourceProjectMissing: -1,
     sourceNotApproved: 0,
@@ -313,7 +325,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     sourceEmptyMonth: 2,
     sourceAmbiguous: 3,
     sourceOther: 4,
-    hse400: 5,
+    sourceDocument: 5,
     formula: 6,
     blocked: 7,
     stepError: 8,

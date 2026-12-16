@@ -120,7 +120,18 @@ describe('calculationIssuesPanelModel: причини джерела (B80 N4)', 
   it('причини джерела — ПЕРШИМИ, перед причиною HSE400, яку вони пояснюють', () => {
     const causes = buildIssueCauses(rows([source({ kind: 'SourceChangedAfterApproval' })], [hse400Error()]), []);
 
-    expect(causes.map((cause) => cause.kind)).toEqual(['sourceChanged', 'hse400']);
+    expect(causes.map((cause) => cause.kind)).toEqual(['sourceChanged', 'sourceDocument']);
+  });
+
+  // ✎ no-hardcode PR11 (огляд L #1286): причина на кожен шаблон-джерело — з кодом, який назвав сервер (для «Відкрити»).
+  it('два шаблони-джерела — дві причини sourceDocument, кожна зі своїм кодом шаблону', () => {
+    const flares = { ...hse400Error(), rowKey: 'R2', rowNumber: 2, sourceTemplateCode: 'SRC_FLARES' };
+    const causes = buildIssueCauses(rows(undefined, [hse400Error(), flares]), []);
+
+    expect(causes.map((cause) => [cause.kind, cause.sourceTemplateCode])).toEqual([
+      ['sourceDocument', 'SRC_COMPOSITION'],
+      ['sourceDocument', 'SRC_FLARES'],
+    ]);
   });
 
   it('приховане джерело (усі поля джерела null) — без посилання, назви й дати джерела', () => {

@@ -24,7 +24,7 @@ const PageSize = 500;
  * ✎ B93 (c): який документ року відкрити, коли їх кілька, — явне правило, а не порядок переліку:
  * 1) не сам поточний документ; 2) спершу документ, що має період панелі (`periodStates` містить `periodKey` — перехід
  * відкриває саме цей період); 3) далі найменший Id (найстаріший документ року). Проєкт поточного документа перевіряється
- * першим ще до цього правила (див. `findHse400Document`), рік — фільтр сервера `year`.
+ * першим ще до цього правила (див. `findSourceDocument`), рік — фільтр сервера `year`.
  */
 function pickDocument(
   items: readonly Pick<DocumentSummary, 'id' | 'periodStates'>[],
@@ -65,19 +65,24 @@ async function documentsOf(templateCode: string, year: number): Promise<Document
  *
  * ✎ no-hardcode-templates PR9d: шаблон — не константа клієнта, а шаблони-джерела документа з сервера
  * (`GET /documents/{id}/source-templates`, ребра `DOCVALUE`); кілька — за порядком сервера, перший із документом.
+ * ✎ PR11 (огляд L #1286): причина розрахунку знає СВІЙ шаблон-джерело (`sourceTemplateCode` помилки) — тоді шукається
+ * лише документ цього шаблону, без запиту переліку джерел і без підміни іншим джерелом.
  *
  * @param periodKey Період панелі — перевага документу з цим періодом (`pickDocument`); `null` — без переваги.
+ * @param templateCode Шаблон-джерело причини (з сервера); `null` — усі джерела документа за порядком сервера.
  * @returns Id документа; `null` — такого документа немає (або він читачеві невидимий, або джерел немає). Відмова API —
  * виняток.
  */
-export async function findHse400Document(
+export async function findSourceDocument(
   currentProjectId: number | null,
   year: number,
   currentDocumentId: number,
   periodKey: number | null = null,
+  templateCode: string | null = null,
 ): Promise<number | null> {
-  for (const templateCode of await sourceTemplatesOf(currentDocumentId)) {
-    const documents = await documentsOf(templateCode, year);
+  const templates = templateCode !== null && templateCode !== '' ? [templateCode] : await sourceTemplatesOf(currentDocumentId);
+  for (const sourceTemplate of templates) {
+    const documents = await documentsOf(sourceTemplate, year);
 
     if (currentProjectId !== null) {
       const own = pickDocument(
