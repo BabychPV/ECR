@@ -46,6 +46,19 @@ Describe 'HeavyNightly library' {
         $f = @(Get-NightlyFlags -Rows @([pscustomobject]@{ Metric = 'open_doc'; Seconds = 1.2; Status = 'OK' }) -Limits $lim)
         $f[0] | Should -Be 'НІЧ: open_doc 1.2 > 0'
     }
+    It 'picks the stream to sync from data: the largest active stream with a source, not a fixed id' {
+        $s = @(
+            [pscustomobject]@{ Id = 16; Code = 'A'; IsActive = 1; DataSourceId = 2; Rows = 500 },
+            [pscustomobject]@{ Id = 20; Code = 'B'; IsActive = 1; DataSourceId = 2; Rows = 9000 },
+            [pscustomobject]@{ Id = 21; Code = 'C'; IsActive = 0; DataSourceId = 2; Rows = 99999 },
+            [pscustomobject]@{ Id = 22; Code = 'D'; IsActive = 1; DataSourceId = $null; Rows = 50000 },
+            [pscustomobject]@{ Id = 19; Code = 'E'; IsActive = 1; DataSourceId = 2; Rows = 9000 }
+        )
+        (Select-NightlyStream -Streams $s).Id | Should -Be 19
+        (Select-NightlyStream -Streams $s -Code 'A').Id | Should -Be 16
+        (Get-Rejection { Select-NightlyStream -Streams $s -Code 'C' }) -match 'no active stream' | Should -Be $true
+        (Get-Rejection { Select-NightlyStream -Streams @() }) -match 'no active stream' | Should -Be $true
+    }
     It 'round-trips the tsv and picks the previous night, not the same day' {
         $dir = Join-Path ([IO.Path]::GetTempPath()) ('hn-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory $dir | Out-Null
