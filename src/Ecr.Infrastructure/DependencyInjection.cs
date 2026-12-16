@@ -187,6 +187,7 @@ public static class DependencyInjection
         services.AddScoped<IArchiveReadinessStore>(sp => sp.GetRequiredService<ArchiveReadinessStore>());
         services.AddScoped<IArchivedYearCheck>(sp => sp.GetRequiredService<ArchiveReadinessStore>());
         services.AddScoped<IArchiveTransferStore, ArchiveTransferStore>(); // P7a: факти нічного перенесення
+        services.AddScoped<IArchiveRestoreQueue, ArchiveRestoreQueue>(); // P8a: черга повернень з архіву
 
         // ✎ B75: блокування рядків документа.
         services.AddScoped<IRowLockStore, RowLockStore>();

@@ -46,6 +46,12 @@ public sealed record ArchiveTransferTiming(
 /// поки суми не зійшлися), решта років цієї ночі не переноситься.
 /// </para>
 /// <para>
+/// ✎ P8a (§10.5): під тією ж паузою, ПЕРЕД перенесенням, — повернення років з архіву за чергою <c>itg.ArchiveTransferRequest</c>
+/// (<c>arc.usp_RestoreYear</c> на увесь рік, тоді <see cref="ProjectUnarchiving.CompleteRestoreAsync"/>). Рік повернення тієї ж
+/// ночі не переноситься; повернутий проєкт <c>Active</c> з вікном ≥ сьогодні + 7 днів, тож і наступні ночі планувальник
+/// бачить його рік як <c>NotArchived</c>, доки вікно не закриється знову.
+/// </para>
+/// <para>
 /// ⚠ Тексти помилок бази — лише в журнал служби; у <c>DetailsJson</c> і листи — номер помилки (V-03 / L2-13).
 /// </para>
 /// </remarks>
@@ -60,6 +66,10 @@ public sealed partial class ArchiveTransferJob(
     ILogger<ArchiveTransferJob>? logger = null,
     ArchiveTransferTiming? timing = null,
     ArchiveYearExecutor? executor = null,
+    // ✎ P8a: черга повернень з архіву і ядро повернення в роботу; без них (старі тести) — лише перенесення.
+    IArchiveRestoreQueue? restores = null,
+    ProjectUnarchiving? unarchiving = null,
+    ArchiveRestoreExecutor? restoreExecutor = null,
     IArchivedCalculationSnapshot? snapshots = null) : IBackgroundJob
 {
     /// <summary>Стан рядка журналу: відкладено до наступної ночі.</summary>
@@ -98,32 +108,43 @@ public sealed partial class ArchiveTransferJob(
 
         var started = clock.UtcNow;
         var plan = await planning.PlanAsync(started, ct).ConfigureAwait(false);
+        IReadOnlyList<ArchiveRestoreRequest> pending = restores is null || unarchiving is null
+            ? []
+            : await restores.ListPendingAsync(ct).ConfigureAwait(false);
         db.ChangeTracker.Clear();
         LogPlan(plan);
-        if (plan.Years.Count == 0)
+        if (plan.Years.Count == 0 && pending.Count == 0)
         {
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
-        await StepAsync("plan", "Succeeded", new { enabled = plan.Enabled, years = plan.Years.Select(Describe) }, ct)
+        await StepAsync(
+                "plan", "Succeeded",
+                new { enabled = plan.Enabled, years = plan.Years.Select(Describe), restores = pending.Select(DescribeRestore) }, ct)
             .ConfigureAwait(false);
-        var candidates = plan.Candidates;
-        if (candidates.Count == 0)
+
+        // ⛔ P8a: рік, який цієї ночі повертають з архіву, не переноситься тієї ж ночі (повернення — першим, під тією ж паузою).
+        var restoring = pending.Select(r => r.Year).ToHashSet();
+        var candidates = plan.Candidates.Where(c => !restoring.Contains(c.Year)).ToList();
+        if (candidates.Count == 0 && pending.Count == 0)
         {
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
+        var firstYear = pending.Count > 0 ? pending[0].Year : candidates[0].Year;
         var startsAt = started + steps.AnnounceLead;
         var expiresAt = startsAt + MaintenanceWindowSettings.DefaultLifetime;
         try
         {
-            await WriteStateAsync(new MaintenanceWindowStatus(MaintenanceWindowState.Announced, candidates[0].Year, startsAt, expiresAt), ct)
+            await WriteStateAsync(new MaintenanceWindowStatus(MaintenanceWindowState.Announced, firstYear, startsAt, expiresAt), ct)
                 .ConfigureAwait(false);
-            await StepAsync("announced", "Succeeded", new { years = candidates.Select(c => c.Year), startsAtUtc = startsAt }, ct)
+            await StepAsync(
+                    "announced", "Succeeded",
+                    new { years = candidates.Select(c => c.Year), restores = pending.Select(r => r.Id), startsAtUtc = startsAt }, ct)
                 .ConfigureAwait(false);
-            LogAnnounced(log, string.Join(", ", candidates.Select(c => c.Year)), startsAt);
+            LogAnnounced(log, string.Join(", ", candidates.Select(c => c.Year).Concat(pending.Select(r => r.Year))), startsAt);
             foreach (var year in candidates)
             {
                 await MailAsync(ArchiveTransferMail.Announced, year, new() { ["startsAt"] = Utc(startsAt) }, ct).ConfigureAwait(false);
@@ -135,15 +156,19 @@ public sealed partial class ArchiveTransferJob(
                 await steps.Delay(wait, ct).ConfigureAwait(false);
             }
 
-            await WriteStateAsync(new MaintenanceWindowStatus(MaintenanceWindowState.Paused, candidates[0].Year, clock.UtcNow, expiresAt), ct)
+            await WriteStateAsync(new MaintenanceWindowStatus(MaintenanceWindowState.Paused, firstYear, clock.UtcNow, expiresAt), ct)
                 .ConfigureAwait(false);
-            await StepAsync("paused", "Succeeded", new { years = candidates.Select(c => c.Year) }, ct).ConfigureAwait(false);
-            LogPaused(log, candidates[0].Year);
+            await StepAsync("paused", "Succeeded", new { years = candidates.Select(c => c.Year), restores = pending.Select(r => r.Id) }, ct)
+                .ConfigureAwait(false);
+            LogPaused(log, firstYear);
 
             var running = await DrainAsync(clock.UtcNow + steps.DrainTimeout, ct).ConfigureAwait(false);
             if (running.Count > 0)
             {
-                await StepAsync("deferred", DeferredStatus, new { years = candidates.Select(c => c.Year), running }, ct)
+                // ⚠ Запити повернення лишаються Pending — наступна ніч.
+                await StepAsync(
+                        "deferred", DeferredStatus,
+                        new { years = candidates.Select(c => c.Year), restores = pending.Select(r => r.Id), running }, ct)
                     .ConfigureAwait(false);
                 LogDeferred(log, string.Join(", ", running));
                 foreach (var year in candidates)
@@ -155,7 +180,11 @@ public sealed partial class ArchiveTransferJob(
                 return;
             }
 
-            await TransferAsync(candidates, ct).ConfigureAwait(false);
+            // ⛔ P8a: повернення — ПЕРШИМ; збій повернення (не відмова запобіжника) зупиняє решту ночі, як збій перенесення.
+            if (await RestoreAllAsync(pending, ct).ConfigureAwait(false) && candidates.Count > 0)
+            {
+                await TransferAsync(candidates, ct).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -271,6 +300,114 @@ public sealed partial class ArchiveTransferJob(
         snapshots?.InvalidatePeriodMarkers();
         LogSnapshotCacheHook(log, year);
     }
+
+    /// <summary>✎ P8a: під паузою — повернення з архіву за чергою; <c>false</c> — збій, після якого решту ночі не робимо.</summary>
+    private async Task<bool> RestoreAllAsync(IReadOnlyList<ArchiveRestoreRequest> pending, CancellationToken ct)
+    {
+        foreach (var request in pending)
+        {
+            if (!await RestoreYearAsync(request, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// ✎ P8a (§10.5, рішення власника П1): <c>arc.usp_RestoreYear</c> на рік запиту, тоді — тією самою транзакцією, що й
+    /// кнопка, — проєкт у роботу, вікно, журнал, лист, запит <c>Done</c>. Відмова запобіжника — <c>Refused</c>, збій —
+    /// <c>Failed</c>; обидва — рядок журналу й лист, не виняток (Quartz не повторює задачу по колу).
+    /// </summary>
+    private async Task<bool> RestoreYearAsync(ArchiveRestoreRequest request, CancellationToken ct)
+    {
+        var started = clock.UtcNow;
+        var (from, to) = ProjectUnarchiving.RangeOf(request.Year);
+        var code = await db.Projects.AsNoTracking().Where(p => p.Id == request.ProjectId).Select(p => p.Code)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? request.ProjectId.ToString(CultureInfo.InvariantCulture);
+        await WriteStateAsync(
+                new MaintenanceWindowStatus(
+                    MaintenanceWindowState.Paused, request.Year, started, started + MaintenanceWindowSettings.DefaultLifetime),
+                ct)
+            .ConfigureAwait(false);
+        try
+        {
+            var run = await (restoreExecutor ?? new ArchiveRestoreExecutor(db, capabilities))
+                .ExecuteAsync(request.ProjectId, from, to, ct)
+                .ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            var duration = clock.UtcNow - started;
+            var details = new
+            {
+                requestId = request.Id, year = request.Year, project = request.ProjectId, from, to,
+                runId = run?.RunId, runStatus = run?.Status, rowsMoved = run?.RowsMoved ?? 0,
+                durationSeconds = (long)duration.TotalSeconds,
+            };
+            if (run?.Status != "Completed")
+            {
+                await StepAsync("restoreFailed", MaintenanceRunFailure.FailedStatus, details, ct).ConfigureAwait(false);
+                LogRestoreFailed(log, request.Year, request.ProjectId, null);
+                await FailRestoreAsync(request, ArchiveRestoreStatus.Failed, run?.Status ?? "no run", code).ConfigureAwait(false);
+                return false;
+            }
+
+            await StepAsync("restored", "Succeeded", details, ct).ConfigureAwait(false);
+            LogRestored(log, request.Year, request.ProjectId, run.RowsMoved, duration);
+
+            // ⚠ Дані вже гарячі (процедура закомітила); збій завершальної транзакції лишає проєкт Archived — запит Failed, а
+            // повторне натискання піде коротким шляхом (рік уже не в архіві).
+            var unarchived = await unarchiving!.CompleteRestoreAsync(request, clock.UtcNow, ct).ConfigureAwait(false);
+            await StepAsync("unarchived", "Succeeded", new { requestId = request.Id, project = request.ProjectId, unarchived }, ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (SqlException ex) when (ArchiveRestoreExecutor.GuardErrorNumbers.Contains(ex.Number))
+        {
+            LogRestoreRefused(log, request.Year, ex.Number, ex);
+            db.ChangeTracker.Clear();
+            await StepAsync("restoreRefused", RefusedStatus, new { requestId = request.Id, year = request.Year, errorNumber = ex.Number }, CancellationToken.None)
+                .ConfigureAwait(false);
+            await FailRestoreAsync(request, ArchiveRestoreStatus.Refused, Sql(ex.Number), code).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogRestoreFailed(log, request.Year, request.ProjectId, ex);
+            db.ChangeTracker.Clear();
+            var number = ex is SqlException sql ? sql.Number : (int?)null;
+            await StepAsync(
+                    "restoreFailed", MaintenanceRunFailure.FailedStatus,
+                    new { requestId = request.Id, year = request.Year, errorNumber = number, error = ex.GetType().Name },
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+            await FailRestoreAsync(request, ArchiveRestoreStatus.Failed, number is { } n ? Sql(n) : ex.GetType().Name, code)
+                .ConfigureAwait(false);
+            return false;
+        }
+        finally
+        {
+            InvalidateSnapshotPeriodsCache(request.Year);
+        }
+    }
+
+    private async Task FailRestoreAsync(ArchiveRestoreRequest request, string status, string error, string code)
+    {
+        try
+        {
+            db.ChangeTracker.Clear();
+            await unarchiving!.FailRestoreAsync(request, status, error, code, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Крок уже в журналі обслуговування; запит лишиться Pending — наступна ніч спробує знову.
+            db.ChangeTracker.Clear();
+            LogRestoreCloseFailed(log, request.Id, ex);
+        }
+    }
+
+    private static object DescribeRestore(ArchiveRestoreRequest request)
+        => new { id = request.Id, year = request.Year, project = request.ProjectId, requestedBy = request.RequestedBy };
 
     /// <summary>Чекає, доки не лишиться запущених задач поза білим списком; повертає ті, що не завершились до межі.</summary>
     private async Task<IReadOnlyList<string>> DrainAsync(DateTime deadline, CancellationToken ct)
@@ -444,4 +581,16 @@ public sealed partial class ArchiveTransferJob(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Перенесення в архів: рік {Year} змінив місце — точка скидання кешу періодів знімка (P6).")]
     private static partial void LogSnapshotCacheHook(ILogger logger, int year);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Повернення з архіву: рік {Year} повернуто (проєкт {ProjectId}), рядків {RowsMoved}, тривалість {Duration}.")]
+    private static partial void LogRestored(ILogger logger, int year, int projectId, long rowsMoved, TimeSpan duration);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: рік {Year} — запобіжник процедури відмовив (SQL {Number}); архів не змінено.")]
+    private static partial void LogRestoreRefused(ILogger logger, int year, int number, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: рік {Year} (проєкт {ProjectId}) — збій; решта ночі не виконується.")]
+    private static partial void LogRestoreFailed(ILogger logger, int year, int projectId, Exception? exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: запит {RequestId} не закрито після збою; він лишається в черзі.")]
+    private static partial void LogRestoreCloseFailed(ILogger logger, long requestId, Exception exception);
 }

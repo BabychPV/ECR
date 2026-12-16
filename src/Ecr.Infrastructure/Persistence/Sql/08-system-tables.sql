@@ -161,3 +161,39 @@ BEGIN
     );
 END
 GO
+
+-- ✎ project-window (етап 7, порція 2, P8a, §10.5): черга повернень року з архіву. Рядок пише обробник «Повернути в роботу»
+-- (`UnarchiveProjectHandler`), коли рік проєкту вже перенесено в `arc.*`; нічний диригент (`ArchiveTransferJob`) під паузою
+-- фонових задач виконує `arc.usp_RestoreYear`, тоді в одній транзакції — проєкт `Active`, вікно, журнал, лист і `Status`.
+-- Поза моделлю EF (без міграції); читає й пише порт `IArchiveRestoreQueue` (ArchiveRestoreQueue) сирим SQL. Прав окремо
+-- не треба: звичайна таблиця (`db_datareader`/`db_datawriter`). `arc.*` таблиця не стосується.
+--   Direction: `Restore` (інших напрямів черга поки не має). Status: Pending | Done | Failed | Refused.
+--   Error — лише номер помилки бази («SQL 50011») чи тип винятку, без тексту (V-03 / L2-13).
+-- ⚠ Один `Pending` на проєкт (фільтрований унікальний індекс): повторне натискання не ставить другого повернення.
+-- ⚠ FK на проєкт із каскадом: видалення проєкту прибирає його запити.
+IF OBJECT_ID(N'itg.ArchiveTransferRequest', N'U') IS NULL
+BEGIN
+    CREATE TABLE itg.ArchiveTransferRequest
+    (
+        Id               bigint         IDENTITY(1, 1) NOT NULL,
+        Year             int            NOT NULL,
+        Direction        nvarchar(16)   NOT NULL,
+        ProjectId        int            NOT NULL,
+        RequestedBy      int            NOT NULL,
+        Reason           nvarchar(400)  NOT NULL,
+        WindowOffsetDays int            NULL,
+        Status           nvarchar(16)   NOT NULL CONSTRAINT DF_ArchiveTransferRequest_Status DEFAULT (N'Pending'),
+        CreatedAt        datetime2(3)   NOT NULL,
+        DoneAt           datetime2(3)   NULL,
+        Error            nvarchar(400)  NULL,
+        CONSTRAINT PK_ArchiveTransferRequest PRIMARY KEY (Id),
+        CONSTRAINT FK_ArchiveTransferRequest_Project FOREIGN KEY (ProjectId)
+            REFERENCES doc.Project (Id) ON DELETE CASCADE,
+        CONSTRAINT CK_ArchiveTransferRequest_Direction CHECK (Direction IN (N'Restore')),
+        CONSTRAINT CK_ArchiveTransferRequest_Status CHECK (Status IN (N'Pending', N'Done', N'Failed', N'Refused'))
+    );
+
+    CREATE UNIQUE INDEX UQ_ArchiveTransferRequest_Pending
+        ON itg.ArchiveTransferRequest (ProjectId) WHERE Status = N'Pending';
+END
+GO

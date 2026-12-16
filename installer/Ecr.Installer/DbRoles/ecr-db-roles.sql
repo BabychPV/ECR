@@ -29,6 +29,7 @@ INSERT @want (kind, cls, name, perm, state) VALUES
     (N''PROCEDURE'', N''OBJECT'', N''arc.usp_ArchiveYear'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''arc.usp_EnsureAuditPartitions'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''arc.usp_ArchiveAudit'', N''EXECUTE'', ''G''),
+    (N''PROCEDURE'', N''OBJECT'', N''arc.usp_RestoreYear'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_GenerateTemplateViews'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_GenerateStableViews'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_GenerateDatasetViews'', N''EXECUTE'', ''G''),

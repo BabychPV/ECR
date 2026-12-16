@@ -24645,6 +24645,152 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Чи поставлено нічне повернення року проєкту з архіву (`pending` — `null`: ні). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnarchiveStateView"];
+                        "text/json": components["schemas"]["UnarchiveStateView"];
+                        "text/plain": components["schemas"]["UnarchiveStateView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Повертає проєкт у роботу: рік не переносився — одразу (`state = Active`); перенесено — нічне повернення року
+         *     (`state = PendingRestore`, `restoreRequestId`). Нове вікно — щонайменше до сьогодні + 7 днів (П9).
+         * @description ⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.
+         *     `409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,
+         *     `unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,
+         *     `unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["UnarchiveProjectRequest"];
+                    "application/json": components["schemas"]["UnarchiveProjectRequest"];
+                    "text/json": components["schemas"]["UnarchiveProjectRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/plain": components["schemas"]["UnarchiveProjectResult"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/bootstrap": {
         parameters: {
             query?: never;
@@ -59858,6 +60004,70 @@ export interface components {
          * @enum {unknown}
          */
         UiStringScope: "Public" | "Private";
+        /** @description ✎ P8b: поставлене нічне повернення року проєкту з архіву. */
+        UnarchivePendingView: {
+            /**
+             * Format: int64
+             * @description Запит черги.
+             */
+            requestId: number;
+            /**
+             * Format: date-time
+             * @description Коли попросили (UTC).
+             */
+            requestedAtUtc: string;
+            /**
+             * Format: int32
+             * @description Нове власне зміщення вікна; `null` — «як у системі».
+             */
+            windowOffsetDays: null | number;
+            /**
+             * Format: int32
+             * @description Рік, який повернеться (партиція спільна — для всіх проєктів року).
+             */
+            year: number;
+        };
+        /** @description Запит повернення проєкту з архіву. */
+        UnarchiveProjectRequest: {
+            /** @description Причина; обов'язкова, ≤ int ProjectUnarchiving.MaxReasonLength. */
+            reason: null | string;
+            /**
+             * Format: int32
+             * @description Нове власне зміщення вікна; `null` — «як у системі».
+             */
+            windowOffsetDays: null | number;
+        };
+        /** @description Чим закінчився запит повернення. */
+        UnarchiveProjectResult: {
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: int64
+             * @description Запит нічного повернення року; `null` — рік не переносився, проєкт уже в роботі.
+             */
+            restoreRequestId: null | number;
+            /** @description string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState. */
+            state: string;
+            /** @description Нове вікно (після нічного повернення — те саме). */
+            window: components["schemas"]["ProjectWindowView"];
+            /**
+             * Format: int32
+             * @description Рік проєкту.
+             */
+            year: number;
+        };
+        /** @description ✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle. */
+        UnarchiveStateView: {
+            pending: null | components["schemas"]["UnarchivePendingView"];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */

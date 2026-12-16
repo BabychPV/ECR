@@ -1,0 +1,409 @@
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
+
+namespace Ecr.Application.Projects.Archive;
+
+/// <summary>Запит повернення проєкту з архіву.</summary>
+/// <param name="Reason">Причина; обов'язкова, ≤ <see cref="ProjectUnarchiving.MaxReasonLength"/>.</param>
+/// <param name="WindowOffsetDays">Нове власне зміщення вікна; <c>null</c> — «як у системі».</param>
+public sealed record UnarchiveProjectRequest(string? Reason, int? WindowOffsetDays);
+
+/// <summary>Чим закінчився запит повернення.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="State"><see cref="UnarchiveProjectHandler.ActiveState"/> або <see cref="UnarchiveProjectHandler.PendingRestoreState"/>.</param>
+/// <param name="Year">Рік проєкту.</param>
+/// <param name="RestoreRequestId">Запит нічного повернення року; <c>null</c> — рік не переносився, проєкт уже в роботі.</param>
+/// <param name="Window">Нове вікно (після нічного повернення — те саме).</param>
+public sealed record UnarchiveProjectResult(int ProjectId, string State, int Year, long? RestoreRequestId, ProjectWindowView Window);
+
+/// <summary>✎ P8b: поставлене нічне повернення року проєкту з архіву.</summary>
+/// <param name="RequestId">Запит черги.</param>
+/// <param name="Year">Рік, який повернеться (партиція спільна — для всіх проєктів року).</param>
+/// <param name="WindowOffsetDays">Нове власне зміщення вікна; <c>null</c> — «як у системі».</param>
+/// <param name="RequestedAtUtc">Коли попросили (UTC).</param>
+public sealed record UnarchivePendingView(long RequestId, int Year, int? WindowOffsetDays, DateTime RequestedAtUtc);
+
+/// <summary>✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="Pending">Чекаючий запит; <c>null</c> — нічого не поставлено.</param>
+public sealed record UnarchiveStateView(int ProjectId, UnarchivePendingView? Pending);
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P8a, §10.5): ядро повернення проєкту з архіву — спільне для обробника (рік не
+/// переносився: одразу) і нічного диригента (рік повернуто <c>arc.usp_RestoreYear</c>: завершення запиту черги).
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ Одна транзакція: позначка <c>Archived → Active</c>, нове вікно (<see cref="Project.ChangeWindowOffset"/> + рядок
+/// <c>doc.ProjectWindowChange</c>), журнал структурних змін (<c>Project</c> / <c>Unarchive</c>, причина людини) і лист
+/// власнику (черга без власного <c>SaveChanges</c>) — або нічого.
+/// </para>
+/// <para>
+/// ⛔ Повторної позначки «заархівовано» тієї ж ночі не буде: обробник вимагає нового вікна до сьогодні + 7 днів (П9), а
+/// автопозначка й планувальник перенесення беруть лише проєкти з закритим вікном / позначені — повернутий проєкт
+/// <c>Active</c> з відкритим вікном блокує свій рік (<c>NotArchived</c>), доки вікно знову не закриється.
+/// </para>
+/// <para>⚠ <c>arc.*</c> тут не читається й не пишеться: дані року повертає лише процедура під паузою (диригент).</para>
+/// </remarks>
+public sealed class ProjectUnarchiving(
+    IPeriodStore periods,
+    IProjectWindowStore windows,
+    IArchiveRestoreQueue queue,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IArchiveTransferNotifier notifier,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
+{
+    /// <summary>Тип сутності в журналі структурних змін.</summary>
+    public const string AuditEntityType = "Project";
+
+    /// <summary>Операція: проєкт повернуто в роботу.</summary>
+    public const string AuditOperation = "Unarchive";
+
+    /// <summary>Операція: поставлено нічне повернення року з архіву.</summary>
+    public const string RequestAuditOperation = "UnarchiveRequested";
+
+    /// <summary>Межа причини (як у зміни вікна).</summary>
+    public const int MaxReasonLength = ProjectWindowChange.MaxReasonLength;
+
+    /// <summary>Мінімальне продовження вікна від сьогодні (рішення власника П9).</summary>
+    public static readonly TimeSpan MinWindowAhead = TimeSpan.FromDays(7);
+
+    /// <summary>Рік проєкту — найменший рік його періодів (проєкт річний); без періодів — рік початку.</summary>
+    /// <param name="project">Проєкт.</param>
+    public static int YearOf(Project project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return project.Periods.Count > 0 ? project.Periods.Min(p => p.PeriodKeyValue) / 100 : project.PeriodStart.Year;
+    }
+
+    /// <summary>
+    /// Діапазон повернення — увесь рік (<c>РРРР01..РРРР12</c>): партиція спільна, а місячні сусіди річного проєкту лежать у
+    /// тих самих ключах. Порожні ключі процедура просто проходить.
+    /// </summary>
+    /// <param name="year">Рік.</param>
+    public static (int From, int To) RangeOf(int year) => ((year * 100) + 1, (year * 100) + 12);
+
+    /// <summary>
+    /// Повертає проєкт у роботу ВСЕРЕДИНІ транзакції викликача (без <c>SaveChanges</c>): позначка, вікно, журнал, лист.
+    /// </summary>
+    /// <param name="project">Відстежуваний проєкт.</param>
+    /// <param name="offsetDays">Нове власне зміщення.</param>
+    /// <param name="reason">Причина людини.</param>
+    /// <param name="actorUserId">Хто попросив.</param>
+    /// <param name="correlationId">Кореляція.</param>
+    /// <param name="restored">Рік повернуто з <c>arc.*</c> цієї ночі (для журналу).</param>
+    /// <param name="now">Момент.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Нове вікно.</returns>
+    public async Task<ProjectWindowView> ApplyAsync(
+        Project project, int? offsetDays, string reason, int actorUserId, string? correlationId, bool restored, DateTime now,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var oldOffset = project.WindowOffsetDays;
+        project.Unarchive(now);
+        project.ChangeWindowOffset(offsetDays);
+        windows.AddChange(new ProjectWindowChange(project.Id, oldOffset, offsetDays, reason, actorUserId, now));
+
+        var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct).ConfigureAwait(false);
+        var view = ProjectWindowView.Of(window, offsetDays);
+        var year = YearOf(project);
+        await audit.WriteStructureChangeAsync(
+            new StructureChangeRecord(
+                now,
+                TemplateVersionId: 0,
+                EntityType: AuditEntityType,
+                EntityId: project.Id,
+                ChangeClass: ChangeClass.Guarded,
+                Operation: AuditOperation,
+                OldJson: JsonSerializer.Serialize(new { status = nameof(ProjectStatus.Archived), windowOffsetDays = oldOffset }),
+                NewJson: JsonSerializer.Serialize(new
+                {
+                    status = nameof(ProjectStatus.Active),
+                    windowOffsetDays = offsetDays,
+                    windowEndsAtUtc = view.WindowEndsAtUtc,
+                    year,
+                    restoredFromArchive = restored,
+                }),
+                ChangeReason: reason,
+                ChangedByUserId: actorUserId,
+                CorrelationId: correlationId),
+            ct).ConfigureAwait(false);
+
+        await notifier.TransferAsync(
+            ArchiveTransferMail.Unarchived,
+            [project.Id],
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["projects"] = project.Code,
+                ["year"] = year.ToString(CultureInfo.InvariantCulture),
+                ["reason"] = reason,
+                ["windowEnds"] = view.WindowLastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            },
+            ct).ConfigureAwait(false);
+        return view;
+    }
+
+    /// <summary>
+    /// Нічний диригент: рік запиту вже повернуто процедурою — проєкт у роботу, запит <see cref="ArchiveRestoreStatus.Done"/>,
+    /// одна транзакція. Проєкт, що вже не в архіві (повернули іншим шляхом), лише закриває запит.
+    /// </summary>
+    /// <param name="request">Запит.</param>
+    /// <param name="now">Момент.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — проєкт повернуто цим викликом.</returns>
+    public async Task<bool> CompleteRestoreAsync(ArchiveRestoreRequest request, DateTime now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var unarchived = false;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            unarchived = false;
+            var project = await periods.FindProjectAsync(request.ProjectId, innerCt).ConfigureAwait(false)
+                          ?? throw ProjectVisibility.NotFound(request.ProjectId);
+            if (project.Status == ProjectStatus.Archived)
+            {
+                _ = await ApplyAsync(
+                        project, request.WindowOffsetDays, request.Reason, request.RequestedBy, null, restored: true, now, innerCt)
+                    .ConfigureAwait(false);
+                unarchived = true;
+            }
+
+            _ = await queue.CompleteAsync(request.Id, ArchiveRestoreStatus.Done, now, null, innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        return unarchived;
+    }
+
+    /// <summary>Нічний диригент: повернення не вдалося — запит закрито станом, лист тим, хто чекав. Проєкт лишається в архіві.</summary>
+    /// <param name="request">Запит.</param>
+    /// <param name="status"><see cref="ArchiveRestoreStatus.Failed"/> чи <see cref="ArchiveRestoreStatus.Refused"/>.</param>
+    /// <param name="error">Номер помилки чи тип винятку.</param>
+    /// <param name="projectCode">Код проєкту для листа.</param>
+    /// <param name="now">Момент.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task FailRestoreAsync(
+        ArchiveRestoreRequest request, string status, string error, string projectCode, DateTime now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            _ = await queue.CompleteAsync(request.Id, status, now, error, innerCt).ConfigureAwait(false);
+            await notifier.TransferAsync(
+                ArchiveTransferMail.RestoreFailed,
+                [request.ProjectId],
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["projects"] = projectCode,
+                    ["year"] = request.Year.ToString(CultureInfo.InvariantCulture),
+                    ["error"] = error,
+                },
+                innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P8a, §10.5): «Повернути в роботу» заархівований проєкт. Право <c>Project.Unarchive</c>
+/// (глобальне) плюс <c>Project.Manage</c> і грант <c>Manage</c> у проєкті; у режимі власника — лише хто бачить усі документи.
+/// Причина обов'язкова; нове вікно — щонайменше до сьогодні + 7 днів (П9). HTTP-маршрут і клієнт — P8b.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Рік не переносився (<see cref="IArchivedYearCheck"/>: жодного періоду року в архіві) — одразу <c>Active</c>
+/// (<see cref="ProjectUnarchiving.ApplyAsync"/>). Перенесено (хоч один період) — рядок черги
+/// <c>itg.ArchiveTransferRequest</c> і журнал «поставлено»; наступної ночі диригент під паузою виконує
+/// <c>arc.usp_RestoreYear</c> і завершує тією самою транзакцією, що й тут (<see cref="ProjectUnarchiving.CompleteRestoreAsync"/>).
+/// </para>
+/// <para>
+/// ⚠ Партиція спільна: повернення року робить гарячими дані ВСІХ проєктів року; інші проєкти лишаються <c>Archived</c>
+/// (правки заборонені позначкою), повторна архівація — звичайним шляхом.
+/// </para>
+/// </remarks>
+public sealed class UnarchiveProjectHandler(
+    ProjectUnarchiving core,
+    IPeriodStore periods,
+    IProjectTemplateStore projectTemplates,
+    IArchivedYearCheck archived,
+    IArchiveRestoreQueue queue,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock,
+    IProjectWindowDefaults? windowDefaults = null,
+    IProjectWindowResolver? windowResolver = null)
+{
+    /// <summary>Право повернення з архіву (глобальне).</summary>
+    public const string Permission = "Project.Unarchive";
+
+    /// <summary>Право керування проєктом (у проєкті, з грантом <c>Manage</c>).</summary>
+    public const string ManagePermission = "Project.Manage";
+
+    /// <summary>Стан: проєкт уже в роботі.</summary>
+    public const string ActiveState = "Active";
+
+    /// <summary>Стан: чекає нічного повернення року з архіву.</summary>
+    public const string PendingRestoreState = "PendingRestore";
+
+    /// <summary>
+    /// ✎ P8b: чи поставлено нічне повернення року проєкту — для позначки «Повернення заплановано на ніч». Права — як у
+    /// решти дій вкладки (<c>Project.Manage</c> у проєкті й грант <c>Manage</c>): стан бачить керівник проєкту, навіть
+    /// без <c>Project.Unarchive</c>. Нічого не змінює.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="AccessDeniedException">Немає права чи гранта (403).</exception>
+    /// <exception cref="NotFoundException">Проєкту немає або він невидимий.</exception>
+    public async Task<UnarchiveStateView> GetStateAsync(int projectId, CancellationToken ct)
+    {
+        _ = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
+            .ConfigureAwait(false);
+        _ = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false) ?? throw ProjectVisibility.NotFound(projectId);
+        var pending = await queue.FindPendingAsync(projectId, ct).ConfigureAwait(false);
+        return new UnarchiveStateView(
+            projectId,
+            pending is null ? null : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt));
+    }
+
+    /// <summary>Повертає проєкт у роботу або ставить нічне повернення року.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="request">Причина й нове зміщення вікна.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="AccessDeniedException">Немає права, гранта чи видимості всіх документів (403).</exception>
+    /// <exception cref="NotFoundException">Проєкту немає або він невидимий.</exception>
+    /// <exception cref="BusinessRuleException">Причина, зміщення чи закоротке вікно (422).</exception>
+    /// <exception cref="ConcurrencyConflictException">Повернення вже поставлено; вікна шаблонів ширші (409).</exception>
+    public async Task<UnarchiveProjectResult> HandleAsync(int projectId, UnarchiveProjectRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _ = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
+            .ConfigureAwait(false);
+
+        // ⛔ P-1201-LIMITS: як у позначки архіву — дія стосується документів УСІХ власників.
+        if (!profile.SeesDocumentsOf(projectId))
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403", $"Повернути проєкт {projectId} з архіву може лише той, хто бачить усі його документи.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0 || reason.Length > ProjectUnarchiving.MaxReasonLength)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Причина повернення з архіву обов'язкова, до {ProjectUnarchiving.MaxReasonLength} символів.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.unarchiveReasonRequired",
+                    ["max"] = ProjectUnarchiving.MaxReasonLength.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        ProjectWindowPlan.EnsureOffset(request.WindowOffsetDays);
+        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
+                      ?? throw ProjectVisibility.NotFound(projectId);
+        project.EnsureUnarchivable();
+
+        var now = clock.UtcNow;
+        var codes = (await projectTemplates.ListAsync(projectId, ct).ConfigureAwait(false))
+            .ToDictionary(r => r.ProjectTemplateId, r => r.TemplateCode);
+        var plan = await ProjectWindowPlan
+            .PreviewAsync(project, request.WindowOffsetDays, codes, now, windowDefaults, windowResolver, ct)
+            .ConfigureAwait(false);
+        if (plan.WiderTemplates.Count > 0)
+        {
+            throw ProjectWindowPlan.Wider(plan.WiderTemplates);
+        }
+
+        if (plan.Proposed.WindowEndsAtUtc < now + ProjectUnarchiving.MinWindowAhead)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                "Нове вікно проєкту має тривати щонайменше 7 днів від сьогодні.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.unarchiveWindowTooShort",
+                    ["minDate"] = DateOnly.FromDateTime(now + ProjectUnarchiving.MinWindowAhead)
+                        .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                });
+        }
+
+        var year = ProjectUnarchiving.YearOf(project);
+        var (from, to) = ProjectUnarchiving.RangeOf(year);
+        var transferred = await archived.ArchivedPeriodKeysAsync(from, to, ct).ConfigureAwait(false);
+
+        UnarchiveProjectResult? result = null;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            if (transferred.Count == 0)
+            {
+                var window = await core
+                    .ApplyAsync(project, request.WindowOffsetDays, reason, profile.UserId, currentUser.CorrelationId, restored: false, now, innerCt)
+                    .ConfigureAwait(false);
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                result = new UnarchiveProjectResult(projectId, ActiveState, year, null, window);
+                return;
+            }
+
+            if (await queue.FindPendingAsync(projectId, innerCt).ConfigureAwait(false) is not null)
+            {
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Повернення проєкту {project.Code} з архіву вже поставлено.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRD-0409.unarchivePending",
+                        ["projectCode"] = project.Code,
+                    });
+            }
+
+            var id = await queue
+                .EnqueueAsync(new ArchiveRestoreRequest(0, year, projectId, profile.UserId, reason, request.WindowOffsetDays, now), innerCt)
+                .ConfigureAwait(false);
+            await audit.WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    now,
+                    TemplateVersionId: 0,
+                    EntityType: ProjectUnarchiving.AuditEntityType,
+                    EntityId: projectId,
+                    ChangeClass: ChangeClass.Guarded,
+                    Operation: ProjectUnarchiving.RequestAuditOperation,
+                    OldJson: null,
+                    NewJson: JsonSerializer.Serialize(new
+                    {
+                        restoreRequestId = id,
+                        year,
+                        windowOffsetDays = request.WindowOffsetDays,
+                        archivedPeriodKeys = transferred,
+                    }),
+                    ChangeReason: reason,
+                    ChangedByUserId: profile.UserId,
+                    CorrelationId: currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            result = new UnarchiveProjectResult(projectId, PendingRestoreState, year, id, plan.Proposed);
+        }, ct).ConfigureAwait(false);
+
+        return result!;
+    }
+}

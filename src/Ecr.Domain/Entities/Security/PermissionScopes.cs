@@ -55,6 +55,7 @@ public static class PermissionScopes
         "Calculation.RecalculateApprovedDependents", // B80 N5 (D-554): явний перерахунок і ЗАТВЕРДЖЕНИХ залежних — лише адміністратор
         "Calculation.ReopenSubjectPeriod", // ✎ project-window (етап 4, §7.6): повернення погодженого місяця потоку — суб'єкт проєкту не належить
         "Project.DeleteWithData", // ✎ 25.11: видалення проєкту з усіма даними — роль з областю не стирає проєкт цілком
+        "Project.Unarchive", // ✎ project-window (етап 7, P8a): повернення з архіву повертає рік УСІМ проєктам (партиція спільна)
         "Document.AdministerAll", // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів — усі проєкти; роль з областю його не дає
         "Report.ViewCampaign",
         "ReportDataset.View", // звітні набори — опис вʼюх для SSRS, спільний для проєктів

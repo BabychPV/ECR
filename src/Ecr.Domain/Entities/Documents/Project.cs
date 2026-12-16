@@ -358,6 +358,56 @@ public sealed class Project : Entity<int>
         ClosedAt = utcNow;
     }
 
+    /// <summary>
+    /// ✎ project-window (етап 7, порція 2, P8a, §10.5): повертає заархівований проєкт у роботу (<c>Archived → Active</c>).
+    /// </summary>
+    /// <param name="utcNow">Момент операції (хто й коли — у журналі обробника).</param>
+    /// <exception cref="DomainException">
+    /// <c>ECR-PRD-0409</c> — проєкт не заархівований або саме переноситься в архів чи з архіву (<see cref="IsArchiving"/>).
+    /// </exception>
+    /// <remarks>
+    /// ⛔ Лише ПОЗНАЧКА: дані року з <c>arc.*</c> повертає <c>arc.usp_RestoreYear</c> окремим кроком (нічний диригент) — до
+    /// цього виклику. Вікно продовжує той самий обробник (<see cref="ChangeWindowOffset"/>), інакше автопозначка одразу
+    /// поставила б позначку знову.
+    /// </remarks>
+    public void Unarchive(DateTime utcNow)
+    {
+        EnsureUnarchivable();
+        _ = utcNow;
+        Status = ProjectStatus.Active;
+        ClosedAt = null;
+        ClosedByUserId = null;
+    }
+
+    /// <summary>Перевірка <see cref="Unarchive"/> без зміни стану — для запиту, що ставить нічне повернення року в чергу.</summary>
+    /// <exception cref="DomainException"><c>ECR-PRD-0409</c> — як у <see cref="Unarchive"/>.</exception>
+    public void EnsureUnarchivable()
+    {
+        if (Status != ProjectStatus.Archived)
+        {
+            throw new DomainException(
+                "ECR-PRD-0409",
+                $"Повернути в роботу можна лише заархівований проєкт; стан {Status}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-PRD-0409.unarchiveNotArchived",
+                    ["status"] = Status.ToString(),
+                });
+        }
+
+        if (IsArchiving)
+        {
+            throw new DomainException(
+                "ECR-PRD-0409",
+                $"Проєкт {Code} саме переноситься в архів чи з архіву: повторіть після завершення.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-PRD-0409.unarchiveInProgress",
+                    ["projectCode"] = Code,
+                });
+        }
+    }
+
     /// <summary>Межа причини фіксації — довжина колонки <c>CurrentPeriodPinnedReason</c>.</summary>
     public const int MaxPinReasonLength = 400;
 

@@ -1753,6 +1753,44 @@ ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNC
 Або та сама процедура з вищою стелею у вікні: `EXEC arc.usp_EnsurePartitions @MonthsAhead = 6, @MaxRowsToMove = 1000000;`
 (вона сама йде від найвищої межі). `@MaxRowsToMove = 0` — суворий режим: жодного переносу.
 
+### 7.6. Нічне перенесення і повернення з архіву (✎ 2026-12-16, project-window етап 7, порція 2)
+
+**Перенесення.** Задача `ArchiveTransferJob` (cron 03:45, пояс сервера) сама переносить у `arc.*` рік, у якому КОЖЕН
+проєкт заархівований і готовий. Порядок: 03:45 — оголошення (банер у застосунку, лист), 04:00 — пауза фонових задач
+(стан `Maintenance.ArchiveTransfer` у `sys_ecr.SystemSetting`), до 04:30 — очікування запущених задач (не встигли —
+«відкладено» до наступної ночі, нічого не змінено), далі `arc.usp_ArchiveYear` на рік. Стан паузи знімається завжди
+(`finally`); якщо служба впала посеред ночі, прострочений стан (`expiresAtUtc`) вважається відсутнім. Перемикач —
+«Archive settings…» на сторінці проєктів (`Projects.Archive.Transfer.Enabled`, рядка немає — увімкнено).
+
+**Повернення з архіву.** Носій права `Project.Unarchive` (нікому не видається автоматично — додайте роль явно) на
+вкладці Lifecycle заархівованого проєкту натискає «Return from archive…», вказує причину й новий останній день вікна
+(≥ сьогодні + 7 днів). Якщо рік ще не переносився — проєкт одразу в роботі. Якщо перенесено — рядок
+`itg.ArchiveTransferRequest` (`Direction = Restore`, `Status = Pending`) і позначка «Return scheduled for tonight»;
+наступної ночі диригент під тією ж паузою, ДО перенесення, виконує `arc.usp_RestoreYear` на увесь рік, тоді в одній
+транзакції повертає проєкт у роботу з новим вікном, пише журнал і лист власнику. ⚠ Партиція спільна: дані року стають
+гарячими для ВСІХ проєктів року, інші проєкти лишаються `Archived`. Архівна копія року після успішної звірки
+видаляється (п. 7.1) — це єдиний штатний шлях зміни `arc.*` поза архівацією. Повернення виконується і тоді, коли
+перенесення вимкнене перемикачем.
+
+**Журнал.** `itg.MaintenanceRun` з `JobCode = 'archive-transfer'`, кроки: `plan`, `restored`, `unarchived`,
+`restoreRefused` (запобіжник процедури відмовив до запису), `restoreFailed` (процедура чи завершальна транзакція впала;
+запит закрито `Failed`, лист «повернення не вдалося», проєкт лишається в архіві), далі кроки перенесення.
+
+```sql
+-- Чекаючі й останні запити повернення
+SELECT TOP (50) Id, Year, ProjectId, RequestedBy, Status, CreatedAt, DoneAt, Error
+  FROM itg.ArchiveTransferRequest WHERE Direction = N'Restore' ORDER BY Id DESC;
+-- Кроки диригента за останню ніч
+SELECT TOP (50) * FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' ORDER BY StartedAt DESC;
+```
+
+- **Скасувати поставлене повернення** (до 03:45): `UPDATE itg.ArchiveTransferRequest SET Status = N'Refused',
+  DoneAt = SYSUTCDATETIME(), Error = N'cancelled' WHERE Id = <Id> AND Status = N'Pending';` — проєкт лишається в
+  архіві, позначка зникає.
+- **`restoreFailed` / `restoreRefused`.** Розберіть номер помилки (50011 — не збіглась кількість рядків, п. 7.1), за
+  потреби доведіть повернення ручним викликом `usp_RestoreYear` у вікні обслуговування, після чого користувач просить
+  повернення ще раз (рік уже гарячий — проєкт повернеться одразу).
+
 ## 8. Оновлення версії
 
 ⚠ **Перед оновленням на версію з виправленнями пентесту 2026-11** виконати перевірки з
@@ -3239,7 +3277,7 @@ powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrDev -View
 
 ⚠ Через DENY на стовпці члени `ecr_viewer` отримають відмову на `SELECT * FROM sec.[User]` — перелічуйте стовпці явно (без `PasswordHash`, `SecurityStamp`; висновок із семантики column-DENY SQL Server, тестом не перевірено). Зашифровані секрети каналів сповіщень і пароль SMTP роль читає лише як шифротекст: ключі Data Protection їй закриті.
 
-**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає) і `calc.fn_StreamOwner` (проєкт-власник місяця потоку зовнішнього розрахунку — вікно проєкту, етап 4, міграція `PW02StreamWindow`), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
+**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `arc.usp_RestoreYear` (нічне повернення року з архіву диригентом, п. 7.1; `WITH EXECUTE AS OWNER`), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає) і `calc.fn_StreamOwner` (проєкт-власник місяця потоку зовнішнього розрахунку — вікно проєкту, етап 4, міграція `PW02StreamWindow`), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
 
 <!-- generated:grants -->
 ```sql
@@ -3258,6 +3296,7 @@ GRANT EXECUTE ON TYPE::aud.CellChangeTvp TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_ArchiveYear TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_EnsureAuditPartitions TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_ArchiveAudit TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::arc.usp_RestoreYear TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateTemplateViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateStableViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateDatasetViews TO [<SERVICE_ACCOUNT>];

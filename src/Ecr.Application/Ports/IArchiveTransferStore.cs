@@ -32,6 +32,12 @@ public enum ArchiveTransferMail
 
     /// <summary>Процедура відмовила чи впала; дані на місці.</summary>
     Failed = 4,
+
+    /// <summary>✎ P8a: проєкт повернуто з архіву в роботу (одразу чи після нічного повернення року).</summary>
+    Unarchived = 5,
+
+    /// <summary>✎ P8a: нічне повернення року з архіву відмовило чи впало; проєкт лишається в архіві.</summary>
+    RestoreFailed = 6,
 }
 
 /// <summary>

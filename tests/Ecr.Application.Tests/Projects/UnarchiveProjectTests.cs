@@ -1,0 +1,256 @@
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Projects.Archive;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Projects;
+
+/// <summary>
+/// ✎ project-window (етап 7, порція 2, P8a, §10.5): «Повернути в роботу» заархівований проєкт — право, причина, вікно ≥ сьогодні
+/// + 7 днів, два шляхи (рік не переносився — одразу; перенесено — запит нічного повернення).
+/// </summary>
+/// <remarks>
+/// Мутації (локально, 15.12): прибрати <c>PermissionCheck.RequireAsync(…Project.Unarchive…)</c> — червоний
+/// «Без_права_Project_Unarchive…»; прибрати перевірку «вікно ≥ сьогодні + 7» — червоний «Закоротке_вікно…»; гілка «рік
+/// перенесено» без черги (одразу <c>Active</c>) — червоний «Рік_уже_в_архіві…».
+/// </remarks>
+[Trait("Requirement", "project-window")]
+public sealed class UnarchiveProjectTests
+{
+    private const int UserId = 9;
+    private const int LongOffset = 400; // кінець 2026 + 400 днів = лютий 2028: далі за сьогодні + 7.
+
+    private static readonly DateTime Now = new(2027, 3, 10, 9, 0, 0, DateTimeKind.Utc);
+
+    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
+    private readonly IProjectTemplateStore _templates = Substitute.For<IProjectTemplateStore>();
+    private readonly IArchivedYearCheck _archived = Substitute.For<IArchivedYearCheck>();
+    private readonly IArchiveRestoreQueue _queue = Substitute.For<IArchiveRestoreQueue>();
+    private readonly IProjectWindowStore _windows = Substitute.For<IProjectWindowStore>();
+    private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
+    private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
+    private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
+    private readonly IArchiveTransferNotifier _notifier = Substitute.For<IArchiveTransferNotifier>();
+    private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
+    private readonly IClock _clock = Substitute.For<IClock>();
+
+    public UnarchiveProjectTests()
+    {
+        _clock.UtcNow.Returns(Now);
+        _user.UserId.Returns(UserId);
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
+        _templates.ListAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        _archived.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        _queue.EnqueueAsync(Arg.Any<ArchiveRestoreRequest>(), Arg.Any<CancellationToken>()).Returns(77L);
+        Profile(new AccessBuilder { UserId = UserId }.Permission("Project.Unarchive"));
+    }
+
+    [Fact]
+    public async Task Рік_не_переносився_проєкт_одразу_в_роботі_вікно_журнал_лист()
+    {
+        var project = ArrangeArchived();
+
+        var result = await Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("  Виправлення звіту  ", LongOffset), CancellationToken.None);
+
+        Assert.Equal(UnarchiveProjectHandler.ActiveState, result.State);
+        Assert.Null(result.RestoreRequestId);
+        Assert.Equal(2026, result.Year);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Null(project.ClosedAt);
+        Assert.Equal(LongOffset, project.WindowOffsetDays);
+        Assert.True(result.Window.WindowEndsAtUtc >= Now.AddDays(7));
+        _windows.Received(1).AddChange(Arg.Is<ProjectWindowChange>(c => c.NewOffsetDays == LongOffset && c.Reason == "Виправлення звіту"));
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.Operation == ProjectUnarchiving.AuditOperation && r.ChangeReason == "Виправлення звіту" && r.ChangedByUserId == UserId),
+            Arg.Any<CancellationToken>());
+        await _notifier.Received(1).TransferAsync(
+            ArchiveTransferMail.Unarchived, Arg.Is<IReadOnlyList<int>>(ids => ids.Single() == project.Id),
+            Arg.Is<IReadOnlyDictionary<string, string>>(a => a["year"] == "2026" && a["reason"] == "Виправлення звіту"),
+            Arg.Any<CancellationToken>());
+        await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _queue.DidNotReceiveWithAnyArgs().EnqueueAsync(default!, default);
+        await _archived.Received(1).ArchivedPeriodKeysAsync(202601, 202612, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Рік_уже_в_архіві_ставиться_нічне_повернення_проєкт_поки_в_архіві()
+    {
+        var project = ArrangeArchived();
+        _archived.ArchivedPeriodKeysAsync(202601, 202612, Arg.Any<CancellationToken>()).Returns([202601, 202602]);
+
+        var result = await Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("Перерахунок", LongOffset), CancellationToken.None);
+
+        Assert.Equal(UnarchiveProjectHandler.PendingRestoreState, result.State);
+        Assert.Equal(77L, result.RestoreRequestId);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        Assert.Null(project.WindowOffsetDays); // вікно зміниться лише після нічного повернення
+        await _queue.Received(1).EnqueueAsync(
+            Arg.Is<ArchiveRestoreRequest>(r => r.Year == 2026 && r.ProjectId == project.Id && r.RequestedBy == UserId && r.Reason == "Перерахунок" && r.WindowOffsetDays == LongOffset),
+            Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.Operation == ProjectUnarchiving.RequestAuditOperation && r.NewJson!.Contains("\"restoreRequestId\":77", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        _windows.DidNotReceiveWithAnyArgs().AddChange(default!);
+        await _notifier.DidNotReceiveWithAnyArgs().TransferAsync(default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Повторний_запит_поки_повернення_чекає_409()
+    {
+        var project = ArrangeArchived();
+        _archived.ArchivedPeriodKeysAsync(202601, 202612, Arg.Any<CancellationToken>()).Returns([202601]);
+        _queue.FindPendingAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(new ArchiveRestoreRequest(5, 2026, project.Id, UserId, "раніше", null, Now));
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("ще раз", LongOffset), CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchivePending", error.Details!["messageKey"]);
+        await _queue.DidNotReceiveWithAnyArgs().EnqueueAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Без_права_Project_Unarchive_403_навіть_з_Manage_і_грантом()
+    {
+        var project = ArrangeArchived();
+        Profile(new AccessBuilder { UserId = UserId });
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", LongOffset), CancellationToken.None));
+
+        Assert.Equal("Project.Unarchive", denied.Details!["permission"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Без_гранта_Manage_на_проєкт_403()
+    {
+        var project = ArrangeArchived();
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission("Project.Unarchive").Permission("Project.Manage")
+                .Grant(ResourceKind.Project, project.Id, GrantLevel.Write).Build());
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", LongOffset), CancellationToken.None));
+
+        Assert.Equal("err.ECR-AUTH-0403.noProjectManageGrant", denied.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task Без_причини_422(string? reason)
+    {
+        var project = ArrangeArchived();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest(reason, LongOffset), CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.unarchiveReasonRequired", error.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+    }
+
+    [Fact]
+    public async Task Закоротке_вікно_422_з_мінімальною_датою()
+    {
+        var project = ArrangeArchived();
+
+        // Системні 45 днів: кінець вікна 14.02.2027 — уже минув.
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", null), CancellationToken.None));
+
+        Assert.Equal("err.ECR-REQ-0422.unarchiveWindowTooShort", error.Details!["messageKey"]);
+        Assert.Equal("2027-03-17", error.Details!["minDate"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Не_заархівований_проєкт_409()
+    {
+        var project = ArrangeArchived(archive: false);
+
+        var error = await Assert.ThrowsAsync<DomainException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", LongOffset), CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchiveNotArchived", error.Details!["messageKey"]);
+    }
+
+    [Fact]
+    public async Task Нічне_завершення_повертає_проєкт_і_закриває_запит_тією_самою_транзакцією()
+    {
+        var project = ArrangeArchived();
+        var request = new ArchiveRestoreRequest(5, 2026, project.Id, 42, "Перерахунок", LongOffset, Now.AddDays(-1));
+
+        var unarchived = await Core().CompleteRestoreAsync(request, Now, CancellationToken.None);
+
+        Assert.True(unarchived);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Equal(LongOffset, project.WindowOffsetDays);
+        await _queue.Received(1).CompleteAsync(5, ArchiveRestoreStatus.Done, Now, null, Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.Operation == ProjectUnarchiving.AuditOperation && r.ChangedByUserId == 42 && r.NewJson!.Contains("\"restoredFromArchive\":true", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+
+        // Проєкт уже в роботі (повернули іншим шляхом) — лише закриття запиту, без другого журналу й листа.
+        _audit.ClearReceivedCalls();
+        _notifier.ClearReceivedCalls();
+        Assert.False(await Core().CompleteRestoreAsync(request with { Id = 6 }, Now, CancellationToken.None));
+        await _queue.Received(1).CompleteAsync(6, ArchiveRestoreStatus.Done, Now, null, Arg.Any<CancellationToken>());
+        await _audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
+        await _notifier.DidNotReceiveWithAnyArgs().TransferAsync(default, default!, default!, default);
+    }
+
+    [Fact]
+    public void Домен_відмовляє_поки_рік_переноситься()
+    {
+        var project = ArrangeArchived();
+        typeof(Project).GetProperty(nameof(Project.IsArchiving))!.SetValue(project, true);
+
+        var error = Assert.Throws<DomainException>(() => project.Unarchive(Now));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchiveInProgress", error.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+    }
+
+    private void Profile(AccessBuilder builder)
+        => _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(builder.Permission("Project.Manage").Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build());
+
+    private Project ArrangeArchived(bool archive = true)
+    {
+        var project = ProjectBuilder.Project(timeZoneId: "UTC");
+        ProjectBuilder.Attach(project, Ecr.Domain.Services.PeriodCalendar.Build(project, ProjectBuilder.Policy(), TimeZoneInfo.Utc, []));
+        project.Activate(Now);
+        foreach (var period in project.Periods)
+        {
+            period.TransitionTo(PeriodState.Open, Now);
+            period.TransitionTo(PeriodState.Grace, Now);
+            period.TransitionTo(PeriodState.Closed, Now);
+        }
+
+        if (archive)
+        {
+            project.Archive(Now.AddDays(-30));
+        }
+
+        _periods.FindProjectAsync(project.Id, Arg.Any<CancellationToken>()).Returns(project);
+        return project;
+    }
+
+    private ProjectUnarchiving Core() => new(_periods, _windows, _queue, _uow, _audit, _notifier);
+
+    private UnarchiveProjectHandler Handler()
+        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock);
+}
