@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
@@ -24,6 +25,7 @@ public sealed class SourceEntityActiveHandlerTests
 {
     private const int EntityId = 21;
     private const int ScheduleId = 7;
+    private const int StreamId = 61;
 
     private readonly ICollectionStore _sources = Substitute.For<ICollectionStore>();
     private readonly ICollectionScheduleStore _schedules = Substitute.For<ICollectionScheduleStore>();
@@ -32,6 +34,7 @@ public sealed class SourceEntityActiveHandlerTests
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
+    private readonly ICalcSubjectSyncStore _streams = Substitute.For<ICalcSubjectSyncStore>();
     private readonly SourceEntity _entity = new(3, "Flare_A_Element", RegistrySourceKind.External);
     private readonly CollectionSchedule _schedule = new(EntityId, "0 */15 * * * ?");
 
@@ -48,10 +51,12 @@ public sealed class SourceEntityActiveHandlerTests
         _schedules.FindAsync(ScheduleId, Arg.Any<CancellationToken>())
             .Returns(new ScheduledSourceEntity(_schedule, "Flare_A_Element", null, 3, "SRC", RegistrySourceKind.External));
         _scheduler.IsValidCron(Arg.Any<string>(), out Arg.Any<string?>()).Returns(true);
+        _streams.ListScheduledBySourceEntityAsync(EntityId, Arg.Any<CancellationToken>())
+            .Returns([(StreamId, "0 0 * * * ?")]);
     }
 
     private SetSourceEntityActiveHandler Handler()
-        => new(_sources, _schedules, new CollectionScheduleApplier(_scheduler), _scheduler, _access, _user, _uow, _audit, Substitute.For<IClock>());
+        => new(_sources, _schedules, new CollectionScheduleApplier(_scheduler), _scheduler, _access, _user, _uow, _audit, Substitute.For<IClock>(), _streams);
 
     [Fact]
     [Trait("Requirement", "ФВ-13.13")]
@@ -71,6 +76,22 @@ public sealed class SourceEntityActiveHandlerTests
             Arg.Any<CancellationToken>());
         await _scheduler.Received(1).UnscheduleAsync<ICollectionJob>(
             CollectionScheduleApplier.PayloadOf(EntityId), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Огляд #1280 (LOW): потоки зовнішніх розрахунків, що читають вимкнену сутність, знімаються з планувальника (інакше кожен
+    /// тик — ECR-CALC-0409); увімкнення повертає їх за власним cron.
+    /// </summary>
+    /// <remarks>Мутація: прибрати зняття потоків — червоне перше твердження; прибрати повернення — друге.</remarks>
+    [Fact]
+    [Trait("Requirement", "ФВ-13.13")]
+    public async Task Потоки_розрахунків_вимкненої_сутності_знімаються_і_повертаються()
+    {
+        await Handler().HandleAsync(EntityId, isActive: false, CancellationToken.None);
+        await _scheduler.Received(1).UnscheduleAsync<ICalcSubjectSyncJob>(new CalcSubjectSyncRequest(StreamId), Arg.Any<CancellationToken>());
+
+        await Handler().HandleAsync(EntityId, isActive: true, CancellationToken.None);
+        await _scheduler.Received(1).ScheduleAsync<ICalcSubjectSyncJob>("0 0 * * * ?", new CalcSubjectSyncRequest(StreamId), Arg.Any<CancellationToken>());
     }
 
     [Fact]
