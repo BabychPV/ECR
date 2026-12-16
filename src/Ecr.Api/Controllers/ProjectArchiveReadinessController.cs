@@ -28,13 +28,13 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
         => Ok(await handlers.GetAsync(projectId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Аркуші одного документа з не поданими місяцями (і відхиленими з них) — для відкритої групи панелі готовності.
-    /// Документ без не поданого — порожній перелік.
+    /// Аркуші одного документа з місяцями, повернутими на доопрацювання (і відхиленими з них), — для відкритої групи панелі
+    /// готовності. Документ без повернутого — порожній перелік.
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
-    [HttpGet("archive-readiness/not-submitted/{documentId:long}")]
+    [HttpGet("archive-readiness/returned/{documentId:long}")]
     [ProducesResponseType<ArchivePendingDocumentSheets>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

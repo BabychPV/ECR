@@ -251,11 +251,11 @@ public sealed class ListMyProjectTasksHandler(
             }
 
             var evaluated = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data));
-            if (evaluated.NotSubmitted.Count > 0 || evaluated.SubmittedNotApproved.Count > 0)
+            if (evaluated.Returned.Count > 0 || evaluated.SubmittedNotApproved.Count > 0)
             {
                 items.Add(new ProjectTaskItemDto(
                     ProjectTaskKind.ArchiveSheets, project.Id, project.Code, project.PeriodStart.Year,
-                    evaluated.NotSubmitted.Count, evaluated.SubmittedNotApproved.Count, 0, null, null));
+                    evaluated.Returned.Count, evaluated.SubmittedNotApproved.Count, 0, null, null));
             }
         }
     }

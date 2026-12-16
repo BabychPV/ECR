@@ -8,7 +8,7 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { sheetCodeLabel, sheetDisplayName } from './sheetDisplay';
-import { NotSubmittedByDocument, type WaiveTarget } from './NotSubmittedByDocument';
+import { ReturnedByDocument, type WaiveTarget } from './ReturnedByDocument';
 import {
   archiveReadinessKey,
   createSheetWaiver,
@@ -31,7 +31,7 @@ export const MaxWaiverReasonLength = 400;
  */
 export function blockerText(
   blocker: string,
-  view: Pick<ArchiveReadinessView, 'notSubmittedTotal' | 'submittedNotApprovedTotal'>,
+  view: Pick<ArchiveReadinessView, 'returnedTotal' | 'submittedNotApprovedTotal'>,
 ): string {
   switch (blocker) {
     case 'WindowOpen':
@@ -40,8 +40,8 @@ export function blockerText(
       return t('projects.archiveReadiness.blocker.OpenPeriods');
     case 'DocumentReopens':
       return t('projects.archiveReadiness.blocker.DocumentReopens');
-    case 'NotSubmitted':
-      return t('projects.archiveReadiness.blocker.NotSubmitted', { count: view.notSubmittedTotal });
+    case 'Returned':
+      return t('projects.archiveReadiness.blocker.Returned', { count: view.returnedTotal });
     case 'SubmittedNotApproved':
       return t('projects.archiveReadiness.blocker.SubmittedNotApproved', { count: view.submittedNotApprovedTotal });
     case 'Recalculations':
@@ -53,7 +53,7 @@ export function blockerText(
   }
 }
 
-/** Стан аркуша тим самим словом, що й бейдж (`status.sheet.*`); не подано без рядка стану — чернетка. */
+/** Стан аркуша тим самим словом, що й бейдж (`status.sheet.*`); `Draft` — повернуто в чернетку. */
 function sheetStatus(status: string): string {
   if (status === 'Submitted') return t(statusKey('sheet', 'Submitted'));
   if (status === 'Rejected') return t(statusKey('sheet', 'Rejected'));
@@ -71,7 +71,7 @@ function pendingKey(row: ArchivePendingSheet): string {
 
 /**
  * ✎ project-window (план 12.12, етап 7, §10.1–10.2): готовність року до архіву на вкладці Lifecycle — що заважає
- * позначці, не подані й подані-непогоджені аркуші, дія «не подається» з причиною і перелік знятих (зі скасуванням).
+ * позначці, повернуті на доопрацювання й подані-непогоджені аркуші, дія «не подається» з причиною і перелік знятих (зі скасуванням).
  *
  * ⛔ Право й видимість вирішує сервер: без керування проєктом чи без видимості всіх документів запит повертає 403, і
  * панель не показується. Знятий аркуш не блокує архів і в кампанії лічиться окремо, а не як прострочений.
@@ -131,7 +131,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
   const view = readiness.data;
   const canWaive = view.canWaive;
 
-  // Подані, але не погоджені — плоский перелік (дій тут немає: зняти можна лише не поданий).
+  // Подані, але не погоджені — плоский перелік (дій тут немає: зняти можна лише повернутий).
   const pendingColumns: readonly DataTableColumn<ArchivePendingSheet>[] = [
     { key: 'document', label: t('projects.archiveReadiness.column.document'), mono: true, render: (row) => row.documentName },
     {
@@ -182,14 +182,14 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
       : []),
   ];
 
-  /** Місяці для вибору за обсягом: аркуш×місяць — місяці аркуша, документ×місяць — усі не подані місяці документа. */
+  /** Місяці для вибору за обсягом: аркуш×місяць — місяці аркуша, документ×місяць — усі повернуті місяці документа. */
   const monthsFor = (value: WaiverScope): readonly number[] =>
     waivingTarget === null ? [] : value === 'sheetMonth' ? waivingTarget.sheetMonths : value === 'documentMonth' ? waivingTarget.documentMonths : [];
   /** Вибраний місяць; стан аркуша — відхилений чи чернетка саме цього місяця. */
   const pickMonth = (periodKey: number): void => {
     if (waiving === null) return;
     const rejected = waivingTarget?.rejectedMonths.includes(periodKey) === true;
-    setWaiving({ ...waiving, periodKey, status: rejected ? 'Rejected' : 'NotSubmitted' });
+    setWaiving({ ...waiving, periodKey, status: rejected ? 'Rejected' : 'Draft' });
   };
 
   const scopes: readonly { readonly value: WaiverScope; readonly label: string }[] =
@@ -249,9 +249,9 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
         </Stack>
       )}
 
-      {view.notSubmittedDocuments.length > 0 && (
-        <NotSubmittedByDocument
-          documents={view.notSubmittedDocuments}
+      {view.returnedDocuments.length > 0 && (
+        <ReturnedByDocument
+          documents={view.returnedDocuments}
           canWaive={canWaive}
           projectId={projectId}
           onWaive={(target) => {

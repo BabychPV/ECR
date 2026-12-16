@@ -28,19 +28,19 @@ export function fetchArchiveReadiness(projectId: number): Promise<ArchiveReadine
 }
 
 /**
- * Ключ аркушів однієї групи «не подано» — під ключем готовності: зняття (інвалідація готовності) перечитує й відкриті групи.
+ * Ключ аркушів однієї групи «повернуто на доопрацювання» — під ключем готовності: зняття (інвалідація готовності) перечитує й відкриті групи.
  */
 export function archiveDocumentSheetsKey(projectId: number, documentId: number): readonly unknown[] {
-  return [...archiveReadinessKey(projectId), 'not-submitted', documentId];
+  return [...archiveReadinessKey(projectId), 'returned', documentId];
 }
 
 /**
- * `GET /api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` — аркуші документа з не поданими місяцями
+ * `GET /api/v1/projects/{id}/archive-readiness/returned/{documentId}` — аркуші документа з місяцями, повернутими на доопрацювання,
  * (огляд #1257: аркуші всіх документів в одній відповіді — мегабайти на 200 документів; тепер — лише відкрита група).
  */
 export function fetchArchiveDocumentSheets(projectId: number, documentId: number): Promise<ArchivePendingDocumentSheets> {
   return apiFetch<ArchivePendingDocumentSheets>(
-    `/api/v1/projects/${String(projectId)}/archive-readiness/not-submitted/${String(documentId)}`,
+    `/api/v1/projects/${String(projectId)}/archive-readiness/returned/${String(documentId)}`,
   );
 }
 

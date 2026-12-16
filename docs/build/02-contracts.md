@@ -5439,7 +5439,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (✎ етап 6: перелік отримувачів проєкту і хто отримає сповіщення зараз) | 8 |
 | `PUT` | `/api/v1/projects/{id}/rollover/recipients` | `Project.Manage` + грант Manage (порожній перелік — «як у системі») | 8 |
 | `GET` | `/api/v1/projects/{id}/archive-readiness` | `Project.Manage` + грант Manage (✎ project-window, етап 7: готовність року до архіву; нічого не змінює) | 8 |
-| `GET` | `/api/v1/projects/{id}/archive-readiness/not-submitted/{documentId}` | `Project.Manage` + грант Manage (✎ fx-lifecycle-not-submitted-grouped, огляд #1257: аркуші одного документа з не поданими й поверненими місяцями для відкритої групи панелі готовності; нічого не змінює) | 8 |
+| `GET` | `/api/v1/projects/{id}/archive-readiness/returned/{documentId}` | `Project.Manage` + грант Manage (✎ fx-lifecycle-not-submitted-grouped, огляд #1257: аркуші одного документа з місяцями, повернутими на доопрацювання (і відхиленими з них), для відкритої групи панелі готовності; нічого не змінює; ✎ 16.12 — колишній `…/not-submitted/{documentId}`) | 8 |
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/unarchive` | `Project.Manage` + грант Manage (✎ етап 7, порція 2, P8b: поставлене нічне повернення з архіву; нічого не змінює) | 8 |
@@ -8074,13 +8074,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     власника, межа партицій, факти перед активацією, потоки проєкту.
 - ✎ Етап 7, перша порція (2026-12-14) — готовність року й «не подається» (§10.1, §10.2, §10.6):
   - `GET /projects/{id}/archive-readiness` → `ArchiveReadinessView`: `ready`, `blockers` (для автопозначки) і
-    `manualBlockers` (для кнопки) — `WindowOpen`, `OpenPeriods`, `DocumentReopens`, `NotSubmitted`, `SubmittedNotApproved`,
-    `Recalculations`, `StreamSyncs`; переліки не поданих і поданих-непогоджених (до 200, з `…Total`), `waivedSheets`,
+    `manualBlockers` (для кнопки) — `WindowOpen`, `OpenPeriods`, `DocumentReopens`, `Returned`, `SubmittedNotApproved`,
+    `Recalculations`, `StreamSyncs`; переліки повернутих на доопрацювання (`returned`) і поданих-непогоджених (до 200, з
+    `…Total`), `waivedSheets`,
     діючі позначки `waivers`, `autoMarkEnabled`, `canWaive`. Права — як у кнопки «Архівувати».
-  - ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): `notSubmittedDocuments` — рядок на кожен документ із не поданим
-    (`count`, `rejectedCount`, без межі 200); `GET /projects/{id}/archive-readiness/not-submitted/{documentId}` →
+  - ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): `returnedDocuments` — рядок на кожен документ із повернутим
+    (`count`, `rejectedCount`, без межі 200); `GET /projects/{id}/archive-readiness/returned/{documentId}` →
     `ArchivePendingDocumentSheets` — аркуші документа з `periodKeys` і `rejectedPeriodKeys` (той самий розрахунок готовності;
-    документ без не поданого — порожній перелік). Права — ті самі.
+    документ без повернутого — порожній перелік). Права — ті самі. (Назви — з перейменування 16.12, див. нижче.)
   - `POST /projects/{id}/sheet-waivers` — тіло `{ documentId, documentSheetId|null, periodKey|null, reason }` → 201
     `SheetPeriodWaiverView`. Відмови: поданий/погоджений у межах позначки — 409 `err.ECR-PRD-0409.waiverSubmittedOrApproved`;
     діюча позначка вже є — 409 `waiverExists`; заархівований проєкт — 409 `projectArchivedWaiver`; нічого не очікується —
@@ -8243,7 +8244,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 
 - `GET /api/v1/me/project-tasks?limit=&cursor=` → `ProjectTasksDto { items: ProjectTaskItemDto[], nextCursor: string | null }`.
   Елемент: `kind` (`ActivateProject` | `ArchiveSheets` | `AssignYearSource`), `projectId`, `projectCode`, `year`,
-  `notSubmitted` / `submittedNotApproved` (лише `ArchiveSheets`, інакше 0), `streams` (лише `AssignYearSource`),
+  `returned` / `submittedNotApproved` (лише `ArchiveSheets`, інакше 0; `returned` — з перейменування 16.12, див. нижче),
+  `streams` (лише `AssignYearSource`),
   `calcSubjectId` / `calcSubjectCode` (єдиний потік без джерела; кілька чи інший вид — `null`). Порядок — вид, далі
   `projectId`; `limit` 1..200 (50; поза межами стискається), зіпсований `cursor` → `422`
   `err.ECR-REQ-0422.projectTasksCursorInvalid`. Симуляція й профіль інтеграції — порожньо. Таблиці й міграції немає:
@@ -8251,8 +8253,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - `ActivateProject`: чернетка з попередником (проєкт наступного року), викликач — отримувач сповіщень переходу року
   попередника з `MyTasks = 1` (`ProjectRolloverRecipientResolver`: перелік → системні → власник → носії `Project.Manage`)
   і може активувати чернетку на вкладці «Lifecycle» (див. правило цілі нижче).
-- `ArchiveSheets`: активний проєкт, вікно закрите (резолвер вікна), за `ArchiveReadinessRule` є не подані (без знятих
-  з очікування) чи подані-непогоджені аркуші; викликач діє на вкладці «Lifecycle» і бачить усі документи проєкту (як
+- `ArchiveSheets`: активний проєкт, вікно закрите (резолвер вікна), за `ArchiveReadinessRule` є повернуті на доопрацювання
+  (без знятих з очікування) чи подані-непогоджені аркуші; викликач діє на вкладці «Lifecycle» і бачить усі документи проєкту (як
   панель готовності).
 - `AssignYearSource`: активний потік, прив'язаний до проєкту (чернетка чи активний, один календарний рік), читає
   документи-джерела (є запис `calc.CalcSubjectSourceProject` на інший рік), а на рік проєкту запису немає; викликач
@@ -8277,15 +8279,44 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   відкликання й відхилення не стирають) або стан, у який без подання не потрапити (1/2/3). Нове поле
   `SheetPeriodStatus.EverSubmitted` порту `IArchiveReadinessStore` (колонка запиту сховища, без міграції).
 - Блокують: подані й не погоджені (`SubmittedNotApproved`, як і раніше — і ручну кнопку) та повернуті на доопрацювання —
-  відхилені чи знову в чернетці після подання (`NotSubmitted`; знімаються з очікування, як і раніше).
-- Форма DTO не змінилась: `GET /projects/{id}/archive-readiness` — `notSubmittedTotal`/`notSubmitted`/`notSubmittedDocuments`
-  і перешкода `NotSubmitted` тепер означають «повернуто на доопрацювання» (назви історичні);
-  `…/archive-readiness/not-submitted/{documentId}` і `GET /me/project-tasks` (`notSubmitted`) — те саме. Ручна архівація й
-  план перенесення архіву (ручні перешкоди) не змінились.
+  відхилені чи знову в чернетці після подання (перешкода `Returned`, до перейменування — `NotSubmitted`; знімаються з
+  очікування, як і раніше).
+- Назви полів DTO, перешкоди й маршруту групи перейменовано окремо — див. розділ «Перейменування NotSubmitted → Returned»
+  нижче. Ручна архівація й план перенесення архіву (ручні перешкоди) не змінились.
 - Тексти: змінені значення наявних ключів (`projects.archiveReadiness.ready`, `…blocker.NotSubmitted`, `…notSubmitted`,
   `…docCount`, `notifications.projectArchiveNotReady.statusNotSubmitted`, `….reason.notSubmitted`, `….body`,
   `notifications.projectArchived.body`) — у джерелах MERGE і рядками `#UiChanged` у
-  `Sql/seed/features/PROJECTS-archive-submitted-only.sql`.
+  `Sql/seed/features/PROJECTS-archive-submitted-only.sql`. Ключі з `NotSubmitted`/`notSubmitted` згодом замінено на
+  `Returned`/`returned` (див. нижче).
+
+## ✎ 2026-12-16 Перейменування NotSubmitted → Returned (готовність до архіву, «Мої завдання»; лише назви)
+
+- ⚠ BREAKING (DTO і маршрут; клієнт оновлено в тому ж PR, поведінка не змінилась): після рішення власника 16.12 ці
+  назви означали «повернуто на доопрацювання» (подавали, нині чернетка чи відхилено) — тепер так і називаються.
+  - `GET /projects/{id}/archive-readiness` (`ArchiveReadinessView`): `notSubmittedTotal` → `returnedTotal`,
+    `notSubmitted` → `returned`, `notSubmittedDocuments` → `returnedDocuments`; значення перешкоди в `blockers` /
+    `manualBlockers` `NotSubmitted` → `Returned` (`ArchiveBlocker.Returned = 4`, число те саме).
+  - `ArchivePendingSheet.status`: `NotSubmitted` → `Draft` (повернуто в чернетку); `Rejected` / `Submitted` — як було.
+  - Маршрут групи: `GET /projects/{id}/archive-readiness/not-submitted/{documentId}` →
+    `GET /projects/{id}/archive-readiness/returned/{documentId}` (відповідь і права ті самі).
+  - `GET /me/project-tasks` (`ProjectTaskItemDto`): `notSubmitted` → `returned`.
+  - ⚠ Знімок OpenAPI перегенерувати (`schema.d.ts` правлено руками під той самий вигляд).
+- Сервер: `ArchiveReadiness.NotSubmitted` → `Returned`; `SheetPeriodStatus.NotSubmittedStatus` → `DraftStatus`,
+  `IsNotSubmitted` → `IsDraftOrRejected` (сирий стан, зміст той самий); `ArchiveReadinessMailNotifier.StatusNotSubmittedKey` →
+  `StatusReturnedKey`; поле журналу архівації `notSubmittedSheets` → `returnedSheets` (лише нові записи; старі не читаються).
+- ⛔ Відбиток причин листа «рік не готовий» (`sys_ecr.ArchiveNotice.BlockersHash`) не змінено: причина `Returned` входить
+  у нього давнім словом `NotSubmitted` (`ArchiveReadinessMailNotifier.ReturnedHashToken`), тож перейменування не шле
+  позачергових листів.
+- Тексти (`Sql/seed/features/PROJECTS-archive-returned-rename.sql`): нові ключі з поточними текстами —
+  `projects.archiveReadiness.blocker.Returned`, `projects.archiveReadiness.returned`,
+  `notifications.projectArchiveNotReady.statusReturned`, `notifications.projectArchiveNotReady.reason.returned`; давні
+  (`…blocker.NotSubmitted`, `…archiveReadiness.notSubmitted`, `…statusNotSubmitted`, `…reason.notSubmitted`) прибрано з
+  каталогу й рядками `#UiRemoved` з наявних баз (текст 16.12 і давніший). `myTasks.projectTasks.archiveCounts`:
+  заповнювач `{notSubmitted}` → `{returned}` (`#UiChanged` для тексту 16.12 і давнішого «Not submitted: …»).
+- Не перейменовано (зміст «аркуш не подано» лишився): календар періодів `notSubmittedSheets`, зведення кампанії
+  `NotSubmittedSheets`, `CampaignSummaryStore.NotSubmittedSheetsByPeriodAsync`.
+- Клієнт: `features/projects/NotSubmittedByDocument.tsx` → `ReturnedByDocument.tsx`; `data-testid`
+  `archive-not-submitted-document|sheet` → `archive-returned-document|sheet` (e2e `projectsDocuments.spec.ts` оновлено).
 
 ## ✎ 2026-12-16 Автоматичний повтор нічного повернення з архіву (restore-retry, рішення власника 16.12)
 

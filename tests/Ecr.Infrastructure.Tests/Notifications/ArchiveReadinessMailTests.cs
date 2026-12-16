@@ -42,7 +42,7 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLife
         .Add("en", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Project {code} not ready")
         .Add("en", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Reasons: {reasons}. Sheets ({count}):{sheets}Open {link}")
         .Add("en", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} / {sheet} ({period}): {status} - {link}")
-        .Add("en", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "returned for rework")
+        .Add("en", ArchiveReadinessMailNotifier.StatusReturnedKey, "returned for rework")
         .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedBodyKey, "Archived {code}: {link}");

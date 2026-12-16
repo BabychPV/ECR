@@ -21,7 +21,7 @@ function item(over: Partial<ProjectTaskItem>): ProjectTaskItem {
     projectId: 21,
     projectCode: 'AIR-2027',
     year: 2027,
-    notSubmitted: 0,
+    returned: 0,
     submittedNotApproved: 0,
     streams: 0,
     calcSubjectId: null,
@@ -80,7 +80,7 @@ describe('ProjectTasksSection', () => {
       body: {
         items: [
           item({}),
-          item({ kind: 'ArchiveSheets', projectId: 30, projectCode: 'AIR-2026', year: 2026, notSubmitted: 4, submittedNotApproved: 2 }),
+          item({ kind: 'ArchiveSheets', projectId: 30, projectCode: 'AIR-2026', year: 2026, returned: 4, submittedNotApproved: 2 }),
           item({ kind: 'AssignYearSource', projectId: 40, streams: 1, calcSubjectId: 501, calcSubjectCode: 'FLR-1' }),
           item({ kind: 'AssignYearSource', projectId: 41, streams: 3 }),
         ],
@@ -94,7 +94,7 @@ describe('ProjectTasksSection', () => {
     expect(link(activate)).toBe('/projects/21/lifecycle');
 
     const archive = await card('ArchiveSheets', 30);
-    expect(archive.textContent).toContain('⟦myTasks.projectTasks.archiveCounts (notSubmitted=4, submitted=2)⟧');
+    expect(archive.textContent).toContain('⟦myTasks.projectTasks.archiveCounts (returned=4, submitted=2)⟧');
     expect(link(archive)).toBe('/projects/30/lifecycle');
 
     const single = await card('AssignYearSource', 40);

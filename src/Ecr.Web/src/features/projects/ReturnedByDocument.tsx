@@ -15,7 +15,7 @@ import {
 /** Від цієї кількості документів над групами — пошук за номером документа. */
 const FindFrom = 8;
 
-/** Що знімається: аркуш на першому не поданому місяці й місяці для вибору (аркуша, документа; відхилені з них). */
+/** Що знімається: аркуш на першому повернутому місяці й місяці для вибору (аркуша, документа; відхилені з них). */
 export interface WaiveTarget {
   readonly sheet: ArchivePendingSheet;
   readonly sheetMonths: readonly number[];
@@ -72,7 +72,7 @@ function DocumentSheets({
           justify="space-between"
           wrap="nowrap"
           gap="sm"
-          data-testid="archive-not-submitted-sheet"
+          data-testid="archive-returned-sheet"
           data-months={sheet.periodKeys.join(',')}
           data-rejected-months={sheet.rejectedPeriodKeys.join(',')}
         >
@@ -101,7 +101,7 @@ function DocumentSheets({
                     sheetName: sheet.sheetName,
                     copyOrdinal: sheet.copyOrdinal,
                     periodKey: first,
-                    status: sheet.rejectedPeriodKeys.includes(first) ? 'Rejected' : 'NotSubmitted',
+                    status: sheet.rejectedPeriodKeys.includes(first) ? 'Rejected' : 'Draft',
                   },
                   sheetMonths: sheet.periodKeys,
                   documentMonths,
@@ -120,11 +120,11 @@ function DocumentSheets({
 
 /**
  * ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3: «Not submitted» — ~330 плоских рядків «аркуш×місяць», обрізаних першими
- * 200; свого документа не знайти): не подане — рядок на КОЖЕН документ проєкту (лічильник і повернені, згорнутий), усередині —
+ * 200; свого документа не знайти): повернуте на доопрацювання — рядок на КОЖЕН документ проєкту (лічильник і повернені, згорнутий), усередині —
  * аркуші з переліком місяців (повернені позначено) і дія «не подається». Аркуші групи приходять окремим запитом, коли групу
  * відкрито (огляд #1257): 200 документів — 200 рядків і жодного аркуша, доки групу не відкрито.
  */
-export function NotSubmittedByDocument({
+export function ReturnedByDocument({
   projectId,
   documents,
   canWaive,
@@ -143,8 +143,8 @@ export function NotSubmittedByDocument({
   }, [documents, find]);
 
   return (
-    <Stack gap="xs" data-archive-not-submitted="">
-      <Title order={5}>{t('projects.archiveReadiness.notSubmitted')}</Title>
+    <Stack gap="xs" data-archive-returned="">
+      <Title order={5}>{t('projects.archiveReadiness.returned')}</Title>
       {documents.length >= FindFrom && (
         <TextInput
           label={t('projects.archiveReadiness.findDocument')}
@@ -163,7 +163,7 @@ export function NotSubmittedByDocument({
           {shown.map((document) => {
             const value = String(document.documentId);
             return (
-              <Accordion.Item key={value} value={value} data-testid="archive-not-submitted-document" data-document-id={value}>
+              <Accordion.Item key={value} value={value} data-testid="archive-returned-document" data-document-id={value}>
                 <Accordion.Control>
                   <Group gap="sm" wrap="nowrap">
                     <Text size="sm" ff="monospace" fw={500}>

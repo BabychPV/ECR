@@ -29,7 +29,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
     /// </summary>
     /// <remarks>
     /// Мутація: у <c>SheetWaiverSql.OuterApply</c> умову рядка складу замінити на <c>w.DocumentSheetId = s.Id</c> (без
-    /// «весь документ») — червоний перший <c>Assert.Empty(…NotSubmitted)</c>.
+    /// «весь документ») — червоний перший <c>Assert.Empty(…Returned)</c>.
     /// </remarks>
     /// <summary>
     /// ✎ Рішення власника 16.12: готовність = усі ПОДАНІ погоджені. Ніколи не поданий аркуш (без рядка стану чи з рядком без
@@ -61,7 +61,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         Assert.True(data.Sheets.Single(s => s.DocumentId == returned).EverSubmitted);
 
         var readiness = ArchiveReadinessRule.Evaluate(Facts(data));
-        Assert.Equal([returned, recalled], readiness.NotSubmitted.Select(s => s.DocumentId).Order());
+        Assert.Equal([returned, recalled], readiness.Returned.Select(s => s.DocumentId).Order());
         Assert.DoesNotContain(fresh, readiness.SubmittedNotApproved.Select(s => s.DocumentId));
     }
 
@@ -85,9 +85,9 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         var store = new ArchiveReadinessStore(db);
 
         var before = ArchiveReadinessRule.Evaluate(Facts(await store.ReadAsync(chain.ProjectId, Now, CancellationToken.None)));
-        Assert.Equal([draft, rejected], before.NotSubmitted.Select(s => s.DocumentId).Order());
+        Assert.Equal([draft, rejected], before.Returned.Select(s => s.DocumentId).Order());
         Assert.Equal([submitted], before.SubmittedNotApproved.Select(s => s.DocumentId));
-        Assert.DoesNotContain(approved, before.NotSubmitted.Concat(before.SubmittedNotApproved).Select(s => s.DocumentId));
+        Assert.DoesNotContain(approved, before.Returned.Concat(before.SubmittedNotApproved).Select(s => s.DocumentId));
 
         // Статуси документа за правилом очікуваного: погоджений — 2.
         var approvedStates = await store.DocumentSheetStatesAsync(chain.ProjectId, approved, CancellationToken.None);
@@ -104,7 +104,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         var after = ArchiveReadinessRule.Evaluate(Facts(await store.ReadAsync(chain.ProjectId, Now, CancellationToken.None)));
-        Assert.Empty(after.NotSubmitted);
+        Assert.Empty(after.Returned);
         Assert.Equal([submitted], after.SubmittedNotApproved.Select(s => s.DocumentId));
         Assert.Equal(2, after.WaivedSheets);
 
@@ -120,7 +120,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         whole.Revoke(Now.AddHours(1), 1);
         await db.SaveChangesAsync();
         var revoked = ArchiveReadinessRule.Evaluate(Facts(await store.ReadAsync(chain.ProjectId, Now, CancellationToken.None)));
-        Assert.Equal([draft], revoked.NotSubmitted.Select(s => s.DocumentId));
+        Assert.Equal([draft], revoked.Returned.Select(s => s.DocumentId));
         var listed = Assert.Single(await store.ListActiveWaiversAsync(chain.ProjectId, CancellationToken.None), w => w.DocumentId == rejected);
         // Назва аркуша — локалізований словник каталогу (а не лише код), код лишається окремо без суфікса копії.
         var expectedSheet = await (from ds in db.Set<DocumentSheet>().AsNoTracking()
