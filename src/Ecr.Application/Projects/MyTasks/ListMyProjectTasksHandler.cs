@@ -8,6 +8,7 @@ using Ecr.Application.Projects.Rollover;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Projects.MyTasks;
 
@@ -34,6 +35,10 @@ namespace Ecr.Application.Projects.MyTasks;
 /// (<c>Integration.Manage</c> і <c>Calculation.ManageSourceBinding</c> — як <c>CalcSubjectService</c> і <c>canWrite</c>
 /// сторінки), плюс видимий проєкт прив'язки (запис року приймає лише видимий проєкт). <c>Project.Manage</c> тут не
 /// потрібне: джерело призначає адміністратор потоків, а не керівник проєкту.
+/// (4) <see cref="ProjectTaskKind.SourceProjectNoSuccessor"/> (✎ §7.7) — тим самим, що й (3), плюс видимий торішній
+/// проєкт-джерело: активний потік, чий ОСТАННІЙ рік із джерелом — поточний чи минулий, а проєкт-джерело того року не має
+/// наступника, тож перехід року запис на новий рік не створив. Час — <see cref="IsNewYearDue"/>. Наступник є, а запису
+/// немає — це (3) на наступника. Потік, уже показаний у (3) на той самий рік, удруге не показується.
 /// </para>
 /// <para>
 /// ⛔ Правило лейну: завдання показується, лише якщо сторінку посилання користувач відкриє без 403. Права сторінки — як у
@@ -47,7 +52,8 @@ namespace Ecr.Application.Projects.MyTasks;
 /// </para>
 /// <para>
 /// ⚠ Продуктивність: проєкти — один запит (<see cref="MaxProjects"/>); потоки без джерела — один запит на всі керовані
-/// проєкти (<see cref="MaxSourceRows"/>). Розв'язувач отримувачів і факти готовності — на проєкт, тому лише для
+/// проєкти (<see cref="MaxSourceRows"/>); останні роки джерел — ще один запит (та сама межа). Розв'язувач
+/// отримувачів і факти готовності — на проєкт, тому лише для
 /// проєктів, що вже пройшли перевірки в пам'яті, і не більше <see cref="MaxRecipientChecks"/> / <see cref="MaxArchiveChecks"/>
 /// за запит.
 /// </para>
@@ -257,35 +263,136 @@ public sealed class ListMyProjectTasksHandler(
     private async Task AddYearSourcesAsync(
         List<ProjectTaskItemDto> items, IReadOnlyList<MyTaskProject> projects, AccessProfile profile, CancellationToken ct)
     {
-        // Лише проєкти на один календарний рік: запис джерела — на рік.
-        var managed = projects
-            .Where(p => p.PeriodStart.Year == p.PeriodEnd.Year && AssignsYearSource(profile, p.Id))
-            .ToDictionary(p => p.Id);
-        if (managed.Count == 0)
+        // ⛔ Без прав сторінки й запису року — жодного звернення до сховища (обидва види джерела).
+        if (!PermissionCheck.IsGranted(profile, "Calculation.View")
+            || !PermissionCheck.IsGranted(profile, "Integration.Manage")
+            || !PermissionCheck.IsGranted(profile, "Calculation.ManageSourceBinding"))
         {
             return;
         }
 
-        var rows = await store
-            .ListMissingYearSourcesAsync(
-                managed.Values.ToDictionary(p => p.Id, p => (short)p.PeriodStart.Year), MaxSourceRows, ct)
-            .ConfigureAwait(false);
-        foreach (var group in rows.Where(r => managed.ContainsKey(r.ProjectId)).GroupBy(r => r.ProjectId))
+        // Лише проєкти на один календарний рік: запис джерела — на рік.
+        var managed = projects
+            .Where(p => p.PeriodStart.Year == p.PeriodEnd.Year && AssignsYearSource(profile, p.Id))
+            .ToDictionary(p => p.Id);
+
+        var missing = new List<MyTaskMissingSource>();
+        if (managed.Count > 0)
+        {
+            missing.AddRange(await store
+                .ListMissingYearSourcesAsync(
+                    managed.Values.ToDictionary(p => p.Id, p => (short)p.PeriodStart.Year), MaxSourceRows, ct)
+                .ConfigureAwait(false));
+        }
+
+        var orphans = await AddLastYearSourcesAsync(missing, managed, profile, ct).ConfigureAwait(false);
+
+        foreach (var group in missing.Where(r => managed.ContainsKey(r.ProjectId)).GroupBy(r => r.ProjectId))
         {
             var project = managed[group.Key];
-            var streams = group.DistinctBy(r => r.CalcSubjectId).ToList();
-            var single = streams.Count == 1 ? streams[0] : null;
-            items.Add(new ProjectTaskItemDto(
-                ProjectTaskKind.AssignYearSource, project.Id, project.Code, project.PeriodStart.Year, 0, 0,
-                streams.Count, single?.CalcSubjectId, single?.CalcSubjectCode));
+            items.Add(SourceItem(
+                ProjectTaskKind.AssignYearSource, project.Id, project.Code, project.PeriodStart.Year,
+                [.. group.Select(r => (r.CalcSubjectId, r.CalcSubjectCode))]));
         }
+
+        // Потік уже в «призначити джерело» на той самий рік (прив'язаний до проєкту нового року) — другого рядка немає.
+        var covered = missing
+            .Where(r => managed.ContainsKey(r.ProjectId))
+            .Select(r => (r.CalcSubjectId, managed[r.ProjectId].PeriodStart.Year))
+            .ToHashSet();
+        foreach (var group in orphans
+                     .Where(r => !covered.Contains((r.CalcSubjectId, r.Year + 1)))
+                     .GroupBy(r => r.SourceProjectId))
+        {
+            var first = group.First();
+            items.Add(SourceItem(
+                ProjectTaskKind.SourceProjectNoSuccessor, first.SourceProjectId, first.SourceProjectCode,
+                group.Max(r => r.Year) + 1, [.. group.Select(r => (r.CalcSubjectId, r.CalcSubjectCode))]));
+        }
+    }
+
+    /// <summary>
+    /// ✎ §7.7: потоки, у яких на новий рік джерела немає, бо торішній проєкт-джерело не має наступника. Наступник є
+    /// (запис року не скопіювався або його прибрали) — потік додається до <paramref name="missing"/> як «призначити
+    /// джерело» на наступника; немає — повертається як «без наступника», щойно настав час переходу року (див. правило
+    /// <see cref="IsNewYearDue"/>).
+    /// </summary>
+    private async Task<List<MyTaskLastYearSource>> AddLastYearSourcesAsync(
+        List<MyTaskMissingSource> missing, Dictionary<int, MyTaskProject> managed, AccessProfile profile, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+
+        // ⚠ Новий рік — поточний або наступний (пояс майданчика — нижче): давніші «останні роки» — покинуті потоки, не
+        // перехід року.
+        var year = DateOnly.FromDateTime(now).Year;
+        var rows = await store
+            .ListLastYearSourcesAsync((short)(year - 1), (short)year, MaxSourceRows, ct)
+            .ConfigureAwait(false);
+
+        var orphans = new List<MyTaskLastYearSource>();
+        foreach (var row in rows)
+        {
+            var newYear = row.Year + 1;
+
+            // Проєкт-джерело сам покриває новий рік (багаторічний) — наступник не очікується.
+            if (row.SourcePeriodEnd.Year > row.Year)
+            {
+                continue;
+            }
+
+            if (row.SuccessorProjectId is { } successorId)
+            {
+                if (managed.TryGetValue(successorId, out var successor) && successor.PeriodStart.Year == newYear)
+                {
+                    missing.Add(new MyTaskMissingSource(successorId, row.CalcSubjectId, row.CalcSubjectCode));
+                }
+
+                continue;
+            }
+
+            if (AssignsYearSource(profile, row.SourceProjectId) && IsNewYearDue(row, now))
+            {
+                orphans.Add(row);
+            }
+        }
+
+        return orphans;
+    }
+
+    /// <summary>
+    /// ⛔ Правило «настав новий рік» (§7.7 + завдання переходу року, <see cref="ProjectRolloverRunner"/>): перехід року
+    /// проєкту-джерела вже відбувся або пропущений — є рядок <c>doc.ProjectRollover</c> (чернетку створено й видалено,
+    /// проєкт на рік уже є вручну, пропущено, збій), — або новий рік уже почався в поясі майданчика проєкту-джерела (перехід
+    /// вимкнено чи до випередження N завдання не дійшло). До того наступник ще може з'явитися сам — завдання було б шумом.
+    /// </summary>
+    private static bool IsNewYearDue(MyTaskLastYearSource row, DateTime utcNow)
+    {
+        if (row.RolloverRecorded)
+        {
+            return true;
+        }
+
+        var utc = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        var local = SiteTimeZone.TryCreate(row.SourceTimeZoneId, out var zone)
+            ? TimeZoneInfo.ConvertTimeFromUtc(utc, zone.ToTimeZoneInfo())
+            : utc;
+        return DateOnly.FromDateTime(local) >= new DateOnly(row.Year + 1, 1, 1);
+    }
+
+    private static ProjectTaskItemDto SourceItem(
+        string kind, int projectId, string projectCode, int year, IReadOnlyList<(int Id, string Code)> streams)
+    {
+        var distinct = streams.DistinctBy(s => s.Id).ToList();
+        var single = distinct.Count == 1 ? distinct[0] : ((int Id, string Code)?)null;
+        return new ProjectTaskItemDto(kind, projectId, projectCode, year, 0, 0, distinct.Count, single?.Id, single?.Code);
     }
 
     private static int KindOrder(string kind) => kind switch
     {
         ProjectTaskKind.ActivateProject => 1,
         ProjectTaskKind.ArchiveSheets => 2,
-        _ => 3,
+        ProjectTaskKind.AssignYearSource => 3,
+        _ => 4,
     };
 
     private static string FormatCursor(int kind, int projectId)
@@ -302,7 +409,7 @@ public sealed class ListMyProjectTasksHandler(
         if (parts.Length == 2
             && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var kind)
             && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var projectId)
-            && kind is >= 1 and <= 3)
+            && kind is >= 1 and <= 4)
         {
             return (kind, projectId);
         }

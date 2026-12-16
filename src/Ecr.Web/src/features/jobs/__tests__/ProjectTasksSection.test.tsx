@@ -109,6 +109,28 @@ describe('ProjectTasksSection', () => {
     expect(calls[0]).toBe('/api/v1/me/project-tasks?limit=50');
   });
 
+  it('проєкт-джерело без наступника (§7.7): назва з новим роком, проєкт-джерело в деталях, посилання як у джерела', async () => {
+    show(() => ({
+      status: 200,
+      body: {
+        items: [
+          item({ kind: 'SourceProjectNoSuccessor', projectId: 50, projectCode: 'AIR-2026', streams: 1, calcSubjectId: 501, calcSubjectCode: 'FLR-1' }),
+          item({ kind: 'SourceProjectNoSuccessor', projectId: 51, projectCode: 'GAS-2026', streams: 2 }),
+        ],
+        nextCursor: null,
+      },
+    }));
+
+    const single = await card('SourceProjectNoSuccessor', 50);
+    expect(single.textContent).toContain('⟦myTasks.projectTasks.noSuccessor (year=2027)⟧');
+    expect(single.textContent).toContain('⟦myTasks.projectTasks.noSuccessorStream (project=AIR-2026, stream=FLR-1)⟧');
+    expect(link(single)).toBe('/admin/external-calculations?panel=subject-501');
+
+    const many = await card('SourceProjectNoSuccessor', 51);
+    expect(many.textContent).toContain('⟦myTasks.projectTasks.noSuccessorStreams (project=GAS-2026, count=2)⟧');
+    expect(link(many)).toBe('/admin/external-calculations');
+  });
+
   it('порожньо - блоку немає; відмова - видима з повтором', async () => {
     show(() => ({ status: 200, body: { items: [], nextCursor: null } }));
     await waitFor(() => expect(calls).toHaveLength(1));

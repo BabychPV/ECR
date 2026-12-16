@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Реалізація <see cref="IMyProjectTasksStore"/> (✎ project-window, етап 6, §9 п.5): лише читання <c>doc.Project</c> і
-/// <c>calc.*</c>, обидва запити обмежені <c>Take</c>.
+/// Реалізація <see cref="IMyProjectTasksStore"/> (✎ project-window, етап 6, §9 п.5): лише читання <c>doc.Project</c>,
+/// <c>doc.ProjectRollover</c> і <c>calc.*</c>, кожен запит обмежений <c>Take</c>.
 /// </summary>
 public sealed class MyProjectTasksStore(EcrDbContext db) : IMyProjectTasksStore
 {
@@ -63,5 +63,42 @@ public sealed class MyProjectTasksStore(EcrDbContext db) : IMyProjectTasksStore
         return [.. bound
             .Where(b => !covered.Contains((b.SubjectId, projects[b.ProjectId])))
             .Select(b => new MyTaskMissingSource(b.ProjectId, b.SubjectId, b.Code))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MyTaskLastYearSource>> ListLastYearSourcesAsync(
+        short fromYear, short toYear, int take, CancellationToken ct)
+    {
+        // ⚠ Один запит: останній рік потоку (немає запису пізнішого року), проєкт-джерело, його наступник (унікальний
+        // фільтрований індекс — не більше одного) і рядок переходу року (ключ — попередник).
+        var rows = await (
+                from x in db.CalcSubjectSourceProjects.AsNoTracking()
+                where x.Year >= fromYear && x.Year <= toYear
+                      && !db.CalcSubjectSourceProjects.Any(n => n.CalcSubjectId == x.CalcSubjectId && n.Year > x.Year)
+                join s in db.CalcSubjects.AsNoTracking() on x.CalcSubjectId equals s.Id
+                where s.IsActive
+                join p in db.Projects.AsNoTracking() on x.ProjectId equals p.Id
+                orderby p.Id descending, s.Id
+                select new
+                {
+                    SubjectId = s.Id,
+                    s.Code,
+                    x.Year,
+                    ProjectId = p.Id,
+                    ProjectCode = p.Code,
+                    p.PeriodEnd,
+                    p.TimeZoneId,
+                    Rollover = db.ProjectRollovers.Any(r => r.PredecessorProjectId == p.Id),
+                    SuccessorId = db.Projects
+                        .Where(n => n.PredecessorProjectId == p.Id)
+                        .Select(n => (int?)n.Id)
+                        .FirstOrDefault(),
+                })
+            .Take(take)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows.Select(r => new MyTaskLastYearSource(
+            r.SubjectId, r.Code, r.Year, r.ProjectId, r.ProjectCode, r.PeriodEnd, r.TimeZoneId, r.Rollover, r.SuccessorId))];
     }
 }

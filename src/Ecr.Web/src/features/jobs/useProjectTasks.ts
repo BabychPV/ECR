@@ -50,10 +50,10 @@ export function projectTaskItems(data: InfiniteData<ProjectTasks, string | null>
 
 /**
  * Куди веде завдання: активація й готовність року - вкладка «Lifecycle» проєкту (кнопка Activate і панель готовності
- * року); джерело на рік - шторка потоку на «Зовнішніх розрахунках» (один потік) або сам перелік (кілька).
+ * року); джерело на рік і проєкт-джерело без наступника (§7.7) - шторка потоку на «Зовнішніх розрахунках» (один потік) або сам перелік (кілька).
  */
 export function projectTaskHref(item: Pick<ProjectTaskItem, 'kind' | 'projectId' | 'calcSubjectId'>): string {
-  if (item.kind === 'AssignYearSource') {
+  if (item.kind === 'AssignYearSource' || item.kind === 'SourceProjectNoSuccessor') {
     return item.calcSubjectId === null || item.calcSubjectId === undefined
       ? '/admin/external-calculations'
       : `/admin/external-calculations?panel=subject-${String(item.calcSubjectId)}`;

@@ -8285,3 +8285,23 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `…docCount`, `notifications.projectArchiveNotReady.statusNotSubmitted`, `….reason.notSubmitted`, `….body`,
   `notifications.projectArchived.body`) — у джерелах MERGE і рядками `#UiChanged` у
   `Sql/seed/features/PROJECTS-archive-submitted-only.sql`.
+
+## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
+
+- `GET /api/v1/me/project-tasks`: новий вид `SourceProjectNoSuccessor` (поле `kind` — рядок, форма DTO і знімок
+  контракту не змінились). `projectId`/`projectCode` — торішній проєкт-джерело потоку, `year` — новий рік без джерела,
+  `streams`/`calcSubjectId`/`calcSubjectCode` — як у `AssignYearSource`. Порядок видів і курсор: `4.<projectId>`.
+- Умова: активний потік, ОСТАННІЙ рік із записом `calc.CalcSubjectSourceProject` — поточний чи минулий (`L`), проєкт-
+  джерело року `L` не покриває рік `L+1` і не має наступника (`doc.Project.PredecessorProjectId`), і настав новий рік:
+  є рядок `doc.ProjectRollover` проєкту-джерела (перехід року відбувся чи пропущений — чернетку видалено, проєкт вручну,
+  збій) АБО рік `L+1` уже почався в поясі майданчика проєкту-джерела (перехід вимкнено чи завдання не дійшло до N).
+  Завдання зникає, щойно з'являється запис на `L+1` або наступник.
+- Наступник є, а запису `L+1` немає (запис року додали після переходу чи прибрали) — потік іде в `AssignYearSource` на
+  наступника (раніше — лише якщо потік прив'язаний до проєкту нового року). Потік, уже показаний у `AssignYearSource`
+  на той самий рік, удруге не показується.
+- Хто бачить: ті самі права, що й `AssignYearSource` (`Calculation.View`, `Integration.Manage`,
+  `Calculation.ManageSourceBinding` глобально) плюс видимий проєкт-джерело без заборони; без цих прав сховище не
+  питається. Посилання — як у `AssignYearSource` (шторка потоку або перелік «Зовнішні розрахунки»).
+- Порт `IMyProjectTasksStore.ListLastYearSourcesAsync` — один запит (останній рік, проєкт-джерело, наступник, рядок
+  переходу), ≤ 1000 рядків. Тексти — `seed/features/PROJECTS-my-tasks-source.sql` (`myTasks.projectTasks.noSuccessor`,
+  `…noSuccessorStreams`, `…noSuccessorStream`).

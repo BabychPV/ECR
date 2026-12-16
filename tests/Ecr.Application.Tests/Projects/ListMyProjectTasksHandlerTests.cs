@@ -23,7 +23,9 @@ namespace Ecr.Application.Tests.Projects;
 /// без <c>Manages</c>/<c>SeesDocumentsOf</c> → червоніють обидва «не керівнику»; ігнорувати кінець вікна → червоніє «вікно ще
 /// відкрите». Правило цілі посилання: прибрати <c>Period.Configure</c> з <c>ActsOnLifecycle</c> → червоніють активація й
 /// архівація «без права вкладки» (Period.Configure); прибрати права запису року з <c>AssignsYearSource</c> → червоніють
-/// «джерело без права…» (Integration.Manage, Calculation.ManageSourceBinding).
+/// «джерело без права…» (Integration.Manage, Calculation.ManageSourceBinding). ✎ §7.7 «без наступника»: прибрати
+/// <c>IsNewYearDue</c> → червоніє «ще не настав»; прибрати перевірку наступника → червоніє «наступник є»; прибрати
+/// <c>covered</c> → червоніє «не двічі»; прибрати ворота прав → червоніє «без права… сховище не питається».
 /// </remarks>
 public sealed class ListMyProjectTasksHandlerTests
 {
@@ -33,6 +35,7 @@ public sealed class ListMyProjectTasksHandlerTests
     private const int PredecessorId = 20;
     private const int ClosedId = 30;
     private const int StreamProjectId = 40;
+    private const int LastSourceId = 50;
     private static readonly DateTime Now = new(2027, 1, 20, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly IMyProjectTasksStore _store = Substitute.For<IMyProjectTasksStore>();
@@ -51,6 +54,8 @@ public sealed class ListMyProjectTasksHandlerTests
         _recipients.UsersAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(c => [.. c.Arg<IReadOnlyCollection<int>>().Select(id => new ProjectRolloverUserCard(id, $"u{id}", $"U{id}", null, true))]);
         _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+        _store.ListLastYearSourcesAsync(Arg.Any<short>(), Arg.Any<short>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns([]);
         _readiness.ReadAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(new ArchiveReadinessData([], [], 0, 0));
@@ -316,6 +321,185 @@ public sealed class ListMyProjectTasksHandlerTests
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
 
+    // ── «Проєкт-джерело без наступника» (§7.7) ──
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_показано_коли_новий_рік_почався()
+    {
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear());
+
+        var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        Assert.Equal(ProjectTaskKind.SourceProjectNoSuccessor, item.Kind);
+        Assert.Equal(LastSourceId, item.ProjectId);
+        Assert.Equal("S-2026", item.ProjectCode);
+        Assert.Equal(2027, item.Year);
+        Assert.Equal(1, item.Streams);
+        Assert.Equal(501, item.CalcSubjectId);
+        Assert.Equal("FLR-1", item.CalcSubjectCode);
+
+        // ⚠ Останній рік — минулий чи поточний; одна межа рядків.
+        await _store.Received(1).ListLastYearSourcesAsync(2026, 2027, ListMyProjectTasksHandler.MaxSourceRows, Arg.Any<CancellationToken>());
+
+        // Курсор після цього виду розбирається (вид 4).
+        Assert.Empty((await Handler().HandleAsync(null, $"4.{LastSourceId}", default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_кілька_потоків_один_рядок_на_проєкт_джерело()
+    {
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear(), LastYear() with { CalcSubjectId = 502, CalcSubjectCode = "FLR-2" });
+
+        var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        Assert.Equal(2, item.Streams);
+        Assert.Null(item.CalcSubjectId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_ще_не_настав_до_переходу_року_і_початку_року()
+    {
+        // Останній рік — поточний (2027): рядка переходу немає, 2028 ще не почався — наступник ще може з'явитися сам.
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear() with { Year = 2027, SourcePeriodEnd = new DateOnly(2027, 12, 31) });
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_показано_після_переходу_року_ще_до_нового_року()
+    {
+        // Перехід року відбувся без наступника (чернетку видалено, проєкт вручну, збій) — є рядок doc.ProjectRollover.
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear() with { Year = 2027, SourcePeriodEnd = new DateOnly(2027, 12, 31), RolloverRecorded = true });
+
+        var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        Assert.Equal(ProjectTaskKind.SourceProjectNoSuccessor, item.Kind);
+        Assert.Equal(2028, item.Year);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_межа_нового_року_в_поясі_майданчика()
+    {
+        // 31.12.2026 20:00 UTC: в Алмати (UTC+5) уже 01.01.2027, у UTC — ще ні.
+        _clock.UtcNow.Returns(new DateTime(2026, 12, 31, 20, 0, 0, DateTimeKind.Utc));
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear());
+
+        Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        LastYears(LastYear() with { SourceTimeZoneId = "UTC" });
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_зникає_коли_запис_нового_року_є()
+    {
+        // Запис на 2027 додано: останній рік став 2027, а 2028 ще не настав.
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear() with { Year = 2027 });
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Наступник_є_потік_іде_в_призначити_джерело_на_наступника()
+    {
+        // Наступник (S-2027) є, а запису 2027 немає й потік до нього не прив'язаний.
+        Projects(Stream());
+        Profile(b => SourceAdmin(SourceAdmin(b, StreamProjectId), LastSourceId));
+        LastYears(LastYear() with { SuccessorProjectId = StreamProjectId });
+
+        var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        Assert.Equal(ProjectTaskKind.AssignYearSource, item.Kind);
+        Assert.Equal(StreamProjectId, item.ProjectId);
+        Assert.Equal(2027, item.Year);
+        Assert.Equal(501, item.CalcSubjectId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Наступник_є_але_невидимий_завдання_немає()
+    {
+        Projects(Stream());
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear() with { SuccessorProjectId = StreamProjectId });
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_не_двічі_якщо_потік_уже_в_призначити_джерело()
+    {
+        Projects(Stream());
+        Profile(b => SourceAdmin(SourceAdmin(b, StreamProjectId), LastSourceId));
+        _store.ListMissingYearSourcesAsync(Arg.Any<IReadOnlyDictionary<int, short>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new MyTaskMissingSource(StreamProjectId, 501, "FLR-1")]);
+        LastYears(LastYear());
+
+        var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
+
+        Assert.Equal(ProjectTaskKind.AssignYearSource, item.Kind);
+        Assert.Equal(1, item.Streams);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_багаторічний_проєкт_джерело_покриває_новий_рік()
+    {
+        Projects();
+        SourceAdmin(LastSourceId);
+        LastYears(LastYear() with { SourcePeriodEnd = new DateOnly(2027, 12, 31) });
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
+    [Theory]
+    [Trait("Requirement", "project-window")]
+    [InlineData("Calculation.View")]
+    [InlineData("Integration.Manage")]
+    [InlineData("Calculation.ManageSourceBinding")]
+    public async Task Без_наступника_без_права_сторінки_чи_запису_року_не_показане_сховище_не_питається(string missing)
+    {
+        Projects();
+        Profile(b => SourceAdmin(b, LastSourceId, missing));
+        LastYears(LastYear());
+
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+        await _store.DidNotReceiveWithAnyArgs().ListLastYearSourcesAsync(default, default, default, default);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Без_наступника_невидимий_чи_заборонений_проєкт_джерело_не_показаний()
+    {
+        Projects();
+        Profile(b => SourceAdmin(b, StreamProjectId));
+        LastYears(LastYear());
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+
+        Profile(b => SourceAdmin(b, LastSourceId).Deny(ResourceKind.Project, LastSourceId));
+        Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
+    }
+
     // ── Загальне ──
 
     [Fact]
@@ -399,6 +583,14 @@ public sealed class ListMyProjectTasksHandlerTests
 
         return b;
     }
+
+    private void LastYears(params MyTaskLastYearSource[] rows)
+        => _store.ListLastYearSourcesAsync(Arg.Any<short>(), Arg.Any<short>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(rows);
+
+    /// <summary>Потік FLR-1: останній рік із джерелом — 2026 (проєкт S-2026, наступника немає, переходу року не було).</summary>
+    private static MyTaskLastYearSource LastYear()
+        => new(501, "FLR-1", 2026, LastSourceId, "S-2026", new DateOnly(2026, 12, 31), "Asia/Almaty", false, null);
 
     private void Projects(params MyTaskProject[] projects)
         => _store.ListProjectsAsync(ListMyProjectTasksHandler.MaxProjects, Arg.Any<CancellationToken>()).Returns(projects);

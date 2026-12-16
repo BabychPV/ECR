@@ -12,6 +12,13 @@ public static class ProjectTaskKind
 
     /// <summary>«Призначити джерело на рік»: потоку проєкту бракує проєкту-джерела документів на рік.</summary>
     public const string AssignYearSource = "AssignYearSource";
+
+    /// <summary>
+    /// ✎ §7.7: «У проєкту-джерела немає наступника»: торішній проєкт-джерело потоку не має проєкту наступного року, тож
+    /// запис джерела на новий рік не створився; <c>ProjectId</c>/<c>ProjectCode</c> — торішній проєкт-джерело, <c>Year</c> —
+    /// новий рік, <c>Streams</c>/<c>CalcSubjectId</c>/<c>CalcSubjectCode</c> — як у <see cref="AssignYearSource"/>.
+    /// </summary>
+    public const string SourceProjectNoSuccessor = "SourceProjectNoSuccessor";
 }
 
 /// <summary>
