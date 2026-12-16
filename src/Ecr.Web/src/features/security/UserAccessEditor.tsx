@@ -436,7 +436,7 @@ export function UserAccessEditor({
       <TextInput
         mt="sm"
         label={t('security.email')}
-        description={t('security.emailHint')}
+        description={user?.emailFromDirectory === true ? t('security.emailFromDirectory') : t('security.emailHint')}
         value={email}
         onChange={(event) => setEmail(event.currentTarget.value)}
       />

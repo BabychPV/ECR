@@ -25,8 +25,18 @@ public sealed record NotificationRuleView(
 /// «події не існує».
 /// </param>
 /// <param name="Rules">Заповнені клітинки.</param>
+/// <param name="MailAudience">
+/// ✎ fx-workflow-mail-silent (16.12): скільки активних користувачів без пошти — адресні листи (подання, повернення,
+/// затвердження) і канали «за ролями» їм не дійдуть. Екран правил показує попередження, коли число &gt; 0.
+/// </param>
 public sealed record NotificationRuleMatrix(
-    IReadOnlyList<NotificationEventKind> EventKinds, IReadOnlyList<NotificationRuleView> Rules);
+    IReadOnlyList<NotificationEventKind> EventKinds, IReadOnlyList<NotificationRuleView> Rules,
+    NotificationMailAudience? MailAudience = null);
+
+/// <summary>Аудиторія листів: активні люди (без службового запису) і скільки з них без адреси.</summary>
+/// <param name="ActiveUsers">Активні користувачі.</param>
+/// <param name="WithoutEmail">З них без пошти.</param>
+public sealed record NotificationMailAudience(int ActiveUsers, int WithoutEmail);
 
 /// <summary>Запис журналу доставок — рядок екрана.</summary>
 /// <remarks>⛔ Ні секрету каналу, ні тіла повідомлення тут немає й не буде.</remarks>
@@ -68,8 +78,9 @@ public sealed class GetNotificationRulesHandler(
             .RequireAsync(access, currentUser, ListNotificationChannelsHandler.Permission, ct).ConfigureAwait(false);
 
         var rules = await store.ListRulesAsync(ct).ConfigureAwait(false);
+        var audience = await store.MailAudienceAsync(ct).ConfigureAwait(false);
 
-        return new NotificationRuleMatrix(AllEventKinds, [.. rules.Select(ToView)]);
+        return new NotificationRuleMatrix(AllEventKinds, [.. rules.Select(ToView)], audience);
     }
 
     internal static NotificationRuleView ToView(NotificationRule rule)
@@ -128,7 +139,9 @@ public sealed class ReplaceNotificationRulesHandler(
             new { total = wanted.Count, added, updated = wanted.Count - added, removed = removed.Count, before, after = wanted }, ct)
             .ConfigureAwait(false);
 
-        return new NotificationRuleMatrix(GetNotificationRulesHandler.AllEventKinds, wanted);
+        var audience = await store.MailAudienceAsync(ct).ConfigureAwait(false);
+
+        return new NotificationRuleMatrix(GetNotificationRulesHandler.AllEventKinds, wanted, audience);
     }
 
     /// <summary>Відкидає невідомі значення переліків і дві клітинки з однією парою.</summary>

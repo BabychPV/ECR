@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
+// src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -107,6 +107,50 @@ public sealed partial class SheetWorkflowNotifier(
         Message = "D-451: лист {EventCode} — кандидатів {Count}, перевірено перших {Max}; решта без листа (документ {DocumentId}).")]
     private static partial void LogTruncated(ILogger logger, string eventCode, int count, int max, long documentId);
 
+    /// <summary>
+    /// ✎ fx-workflow-mail-silent (16.12): лист увімкнений, але не поставлений — причина й числа в журнал сервера.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Копія live: у жодного користувача не було <c>Email</c>, подання/повернення не ставили листа і не писали НІЧОГО —
+    /// для адміна це виглядало як «пошта зламана», хоча тест SMTP доходив. «Немає адрес» — дія адміна: Warning.
+    /// </remarks>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "D-451: лист {EventCode} не поставлено: {Reason} (документ {DocumentId}, аркуш {SheetDefId}, період {PeriodKey}; кандидатів {Candidates}, бачать аркуш {Visible}, без пошти {WithoutEmail}). Заповніть пошту користувачів (Адміністрування → Користувачі) або увімкніть синхронізацію з AD.")]
+    private static partial void LogNoMailbox(
+        ILogger logger, string eventCode, string reason, long documentId, int sheetDefId, int periodKey,
+        int candidates, int visible, int withoutEmail);
+
+    /// <summary>Лист не поставлено з законної причини (немає кандидатів, ніхто не бачить аркуш, версія без погодження).</summary>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "D-451: лист {EventCode} не поставлено: {Reason} (документ {DocumentId}, аркуш {SheetDefId}, період {PeriodKey}; кандидатів {Candidates}, бачать аркуш {Visible}, без пошти {WithoutEmail}).")]
+    private static partial void LogSkipped(
+        ILogger logger, string eventCode, string reason, long documentId, int sheetDefId, int periodKey,
+        int candidates, int visible, int withoutEmail);
+
+    /// <summary>Лист поставлено, але частина адресатів без пошти — їх названо числом.</summary>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "D-451: лист {EventCode} поставлено {Sent} адресатам; без пошти {WithoutEmail} (документ {DocumentId}, аркуш {SheetDefId}, період {PeriodKey}).")]
+    private static partial void LogPartial(
+        ILogger logger, string eventCode, int sent, int withoutEmail, long documentId, int sheetDefId, int periodKey);
+
+    /// <summary>Причини мовчазного виходу — стабільні слова журналу (за ними шукає адмін і тест).</summary>
+    internal static class SkipReason
+    {
+        public const string NoFacts = "no-facts";
+        public const string NoCandidates = "no-candidates";
+        public const string NobodySeesSheet = "nobody-sees-sheet";
+        public const string NoEmail = "no-email";
+        public const string WorkflowNone = "workflow-none";
+    }
+
+    private void Skipped(
+        string eventCode, string reason, long documentId, int sheetDefId, PeriodKey periodKey,
+        int candidates = 0, int visible = 0, int withoutEmail = 0)
+        => LogSkipped(Logger, eventCode, reason, documentId, sheetDefId, periodKey.Value, candidates, visible, withoutEmail);
+
     /// <summary>Лист «Аркуш подано» погоджувачам поточного кроку; викликається ПІСЛЯ коміту подання.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>
@@ -181,6 +225,7 @@ public sealed partial class SheetWorkflowNotifier(
         var facts = await store.GetFactsAsync(documentId, sheetDefId, periodKey, submitterId, ct).ConfigureAwait(false);
         if (facts is null)
         {
+            Skipped(SubmittedEventCode, SkipReason.NoFacts, documentId, sheetDefId, periodKey);
             return;
         }
 
@@ -241,8 +286,8 @@ public sealed partial class SheetWorkflowNotifier(
         }
 
         await EnqueueAsync(
-            SubmittedEventCode, SubmittedSubjectKey, SubmittedBodyKey, documentId, periodKey, facts, at, reason: null,
-            recipients, ct).ConfigureAwait(false);
+            SubmittedEventCode, SubmittedSubjectKey, SubmittedBodyKey, documentId, sheetDefId, periodKey, facts, at,
+            reason: null, candidates.Union(informed).Count(), recipients, ct).ConfigureAwait(false);
     }
 
     private async Task ReturnedCoreAsync(
@@ -259,12 +304,14 @@ public sealed partial class SheetWorkflowNotifier(
         if (await documents.GetWorkflowModeForPeriodAsync(documentId, periodKey.Value, ct).ConfigureAwait(false)
             == WorkflowMode.None)
         {
+            Skipped(ReturnedEventCode, SkipReason.WorkflowNone, documentId, sheetDefId, periodKey);
             return;
         }
 
         var facts = await store.GetFactsAsync(documentId, sheetDefId, periodKey, returnerId, ct).ConfigureAwait(false);
         if (facts is null)
         {
+            Skipped(ReturnedEventCode, SkipReason.NoFacts, documentId, sheetDefId, periodKey);
             return;
         }
 
@@ -288,8 +335,8 @@ public sealed partial class SheetWorkflowNotifier(
         }
 
         await EnqueueAsync(
-            ReturnedEventCode, ReturnedSubjectKey, ReturnedBodyKey, documentId, periodKey, facts, at, reason,
-            recipients, ct).ConfigureAwait(false);
+            ReturnedEventCode, ReturnedSubjectKey, ReturnedBodyKey, documentId, sheetDefId, periodKey, facts, at, reason,
+            candidates.Count, recipients, ct).ConfigureAwait(false);
     }
 
     private async Task ApprovedCoreAsync(
@@ -303,6 +350,7 @@ public sealed partial class SheetWorkflowNotifier(
         var facts = await store.GetFactsAsync(documentId, sheetDefId, periodKey, approverId, ct).ConfigureAwait(false);
         if (facts is null)
         {
+            Skipped(ApprovedEventCode, SkipReason.NoFacts, documentId, sheetDefId, periodKey);
             return;
         }
 
@@ -323,8 +371,8 @@ public sealed partial class SheetWorkflowNotifier(
         }
 
         await EnqueueAsync(
-            ApprovedEventCode, ApprovedSubjectKey, ApprovedBodyKey, documentId, periodKey, facts, at, reason: null,
-            recipients, ct).ConfigureAwait(false);
+            ApprovedEventCode, ApprovedSubjectKey, ApprovedBodyKey, documentId, sheetDefId, periodKey, facts, at,
+            reason: null, candidates.Count, recipients, ct).ConfigureAwait(false);
     }
 
     /// <summary>Чи є ввімкнене правило «подія → увімкнений канал пошти», що пропускає <c>Info</c>.</summary>
@@ -372,21 +420,33 @@ public sealed partial class SheetWorkflowNotifier(
     /// з підстановками. Усі рядки черги — одним <c>SaveChanges</c>.
     /// </summary>
     private async Task EnqueueAsync(
-        string eventCode, string subjectKey, string bodyKey, long documentId, PeriodKey periodKey, SheetMailFacts facts,
-        DateTime at, string? reason, List<int> recipients, CancellationToken ct)
+        string eventCode, string subjectKey, string bodyKey, long documentId, int sheetDefId, PeriodKey periodKey,
+        SheetMailFacts facts, DateTime at, string? reason, int candidates, List<int> recipients, CancellationToken ct)
     {
         if (recipients.Count == 0)
         {
+            Skipped(
+                eventCode, candidates == 0 ? SkipReason.NoCandidates : SkipReason.NobodySeesSheet, documentId,
+                sheetDefId, periodKey, candidates);
             return;
         }
 
         // ✎ b50: одна людина через кілька ролей — один лист (за Id); дві облікові записи з однією адресою — теж один.
-        var mailboxes = (await store.MailboxesAsync(recipients.Distinct().ToList(), ct).ConfigureAwait(false))
-            .DistinctBy(m => m.Email, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var visible = recipients.Distinct().ToList();
+        var found = await store.MailboxesAsync(visible, ct).ConfigureAwait(false);
+        var withoutEmail = visible.Count - found.Select(m => m.UserId).Distinct().Count();
+        var mailboxes = found.DistinctBy(m => m.Email, StringComparer.OrdinalIgnoreCase).ToList();
         if (mailboxes.Count == 0)
         {
+            LogNoMailbox(
+                Logger, eventCode, SkipReason.NoEmail, documentId, sheetDefId, periodKey.Value, candidates,
+                visible.Count, withoutEmail);
             return;
+        }
+
+        if (withoutEmail > 0)
+        {
+            LogPartial(Logger, eventCode, mailboxes.Count, withoutEmail, documentId, sheetDefId, periodKey.Value);
         }
 
         var link = store.SheetLink(documentId, periodKey, facts.SheetCode);

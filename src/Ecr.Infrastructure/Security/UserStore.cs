@@ -407,7 +407,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             {
                 u.Id, u.UserName, u.DisplayName, u.Provider,
                 u.IsActive, u.IsBootstrapAdmin, u.MustChangePassword, u.LockedUntil,
-                u.Email, u.ReceivesAlerts, u.LastSignInAt,
+                u.Email, u.ReceivesAlerts, u.LastSignInAt, u.EmailFromDirectory,
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -422,7 +422,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
                 // datetime2 читається з Kind=Unspecified і йшов би в JSON без «Z» —
                 // клієнт прочитав би його як місцевий час.
-                u.LastSignInAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null))
+                u.LastSignInAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+                u.EmailFromDirectory))
             .ToList();
 
         // ⛔ У проєкції немає ні PasswordHash, ні SecurityStamp — і не тому, що

@@ -35,7 +35,8 @@ namespace Ecr.Infrastructure.Notifications;
 /// </remarks>
 public sealed class SmtpChannelSender(
     INotificationSender transport, EcrDbContext? db = null, IUiStringCatalog? catalog = null,
-    Ecr.Domain.Abstractions.IClock? clock = null)
+    Ecr.Domain.Abstractions.IClock? clock = null,
+    Microsoft.Extensions.Logging.ILogger<SmtpChannelSender>? logger = null)
     : INotificationChannelSender
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -79,7 +80,7 @@ public sealed class SmtpChannelSender(
             recipients = recipients.Take(limit).ToList();
         }
 
-        var byRole = await RoleRecipientsAsync(channel.Id, ct).ConfigureAwait(false);
+        var byRole = await RoleRecipientsAsync(channel, ct).ConfigureAwait(false);
 
         // ⚠ Адреса, що вже є в явному переліку, у групу мови не потрапляє вдруге: людина отримує один лист.
         var explicitSet = recipients.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -138,8 +139,14 @@ public sealed class SmtpChannelSender(
     /// (інакше — каталог за замовчуванням). ⚠ <c>User.ReceivesAlerts</c> НЕ вимагається: роль обрав
     /// адміністратор у каналі, прапорець — це вибір для старої черги <c>NotificationOutbox</c>.
     /// </summary>
-    private async Task<List<(string Email, string Language)>> RoleRecipientsAsync(int channelId, CancellationToken ct)
+    /// <remarks>
+    /// ✎ fx-workflow-mail-silent (16.12): носії ролі БЕЗ пошти не мовчать — один рядок журналу з числами (носіїв N, без
+    /// пошти M). Інакше канал «за ролями», де ні в кого немає адреси, виглядав як канал без адресатів.
+    /// </remarks>
+    private async Task<List<(string Email, string Language)>> RoleRecipientsAsync(
+        NotificationChannel channel, CancellationToken ct)
     {
+        var channelId = channel.Id;
         if (db is null)
         {
             return [];
@@ -149,25 +156,45 @@ public sealed class SmtpChannelSender(
                 from link in db.NotificationChannelRoles
                 join a in db.RoleAssignments on link.RoleId equals a.RoleId
                 join u in db.Users on a.UserId equals u.Id
-                where link.ChannelId == channelId && u.IsActive && u.Email != null
-                select new { u.Id, Email = u.Email!, Assignment = a })
+                where link.ChannelId == channelId && u.IsActive
+                select new { u.Id, u.Email, Assignment = a })
             .AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
 
         // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
         // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні).
         var calendar = await Security.RoleValidityZones.LoadAsync(db, (clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false);
-        var users = rows
+        var holders = rows
             .Where(r => calendar.IsEffective(r.Assignment))
-            .Select(r => new { r.Id, r.Email })
+            .Select(r => new { r.Id, Email = r.Email?.Trim() })
             .Distinct().OrderBy(u => u.Id).ToList();
+        var users = holders
+            .Where(u => !string.IsNullOrEmpty(u.Email))
+            .Select(u => new { u.Id, Email = u.Email! })
+            .ToList();
+
+        var withoutEmail = holders.Select(h => h.Id).Distinct().Count() - users.Select(u => u.Id).Distinct().Count();
+        if (withoutEmail > 0 && logger is not null)
+        {
+            LogRoleHoldersWithoutEmail(logger, channel.Name, holders.Select(h => h.Id).Distinct().Count(), withoutEmail);
+        }
 
         var ids = users.Select(u => u.Id).ToList();
         var prefs = await db.UserPreferences.AsNoTracking()
             .Where(p => p.Key == "language" && ids.Contains(p.UserId))
             .ToDictionaryAsync(p => p.UserId, p => p.ValueJson, ct).ConfigureAwait(false);
 
-        return [.. users.Select(u => (u.Email.Trim(), LanguageOf(prefs.GetValueOrDefault(u.Id))))];
+        return [.. users.Select(u => (u.Email, LanguageOf(prefs.GetValueOrDefault(u.Id))))];
     }
+
+    private static readonly Action<Microsoft.Extensions.Logging.ILogger, string, int, int, Exception?> RoleHoldersWithoutEmail =
+        Microsoft.Extensions.Logging.LoggerMessage.Define<string, int, int>(
+            Microsoft.Extensions.Logging.LogLevel.Information,
+            new Microsoft.Extensions.Logging.EventId(4510, "RoleHoldersWithoutEmail"),
+            "Канал пошти «{Channel}»: носіїв ролей {Holders}, без пошти {WithoutEmail} — їм лист не піде.");
+
+    private static void LogRoleHoldersWithoutEmail(
+        Microsoft.Extensions.Logging.ILogger logger, string channel, int holders, int withoutEmail)
+        => RoleHoldersWithoutEmail(logger, channel, holders, withoutEmail, null);
 
     /// <summary>Мова з налаштування <c>language</c> (JSON-рядок); немає чи зіпсоване — мова каталогу за замовчуванням.</summary>
     /// <remarks>✎ D-451: спільне з адресними листами аркуша (<c>SheetWorkflowMailStore</c>) — одне правило мови адресата.</remarks>

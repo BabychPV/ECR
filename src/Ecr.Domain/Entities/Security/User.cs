@@ -85,8 +85,53 @@ public sealed class User : Entity<int>
     /// самообманом: адреса, яка виглядає правильно і нікому не належить,
     /// мовчить так само. Достовірність дає лише перший надісланий лист.
     /// </remarks>
+    /// <remarks>
+    /// ✎ integ-ad-email (16.12): адресу, задану тут (адміністратором), синхронізація з AD НЕ перезаписує ніколи —
+    /// <see cref="EmailFromDirectory"/> скидається.
+    /// </remarks>
     public void SetEmail(string? email)
-        => Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+    {
+        Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        EmailFromDirectory = false;
+    }
+
+    /// <summary>
+    /// ✎ integ-ad-email (рішення людини 16.12 «email з AD при вході»): <see cref="Email"/> узято з атрибута
+    /// <c>mail</c> облікового запису AD під час Windows-входу, а не введено адміністратором.
+    /// </summary>
+    /// <remarks>⚠ Лише такий запис синхронізація оновлює далі; ручну адресу — ніколи.</remarks>
+    public bool EmailFromDirectory { get; private set; }
+
+    /// <summary>Найбільша довжина адреси (стовпець <c>sec.User.Email</c>).</summary>
+    public const int EmailMaxLength = 320;
+
+    /// <summary>
+    /// Застосовує адресу з AD: заповнює порожню або оновлює ту, що раніше прийшла з AD; ручну не чіпає.
+    /// </summary>
+    /// <param name="email">Значення атрибута <c>mail</c>; порожнє чи некоректне — нічого не змінює.</param>
+    /// <returns><c>true</c> — адресу змінено.</returns>
+    /// <remarks>
+    /// ⚠ Порожній <c>mail</c> у AD адресу НЕ стирає: тимчасово порожній атрибут не має мовчки вимикати листи людині.
+    /// </remarks>
+    public bool ApplyDirectoryEmail(string? email)
+    {
+        var value = email?.Trim();
+        if (string.IsNullOrEmpty(value) || value.Length > EmailMaxLength
+            || !Notifications.SmtpSettings.IsValidAddress(value))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(Email)
+            || (EmailFromDirectory && !string.Equals(Email, value, StringComparison.OrdinalIgnoreCase)))
+        {
+            Email = value;
+            EmailFromDirectory = true;
+            return true;
+        }
+
+        return false;
+    }
 
     /// <summary>Вмикає або вимикає отримання алертів.</summary>
     /// <param name="value">Чи отримує.</param>

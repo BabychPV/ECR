@@ -29,7 +29,10 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // існували до появи колонки, мають отримати `0`, а не `NULL` (`D-125`).
         builder.Property(x => x.ReceivesAlerts).HasDefaultValue(false);
         builder.Property(x => x.DisplayName).HasMaxLength(200).IsRequired();
-        builder.Property(x => x.Email).HasMaxLength(320);
+        builder.Property(x => x.Email).HasMaxLength(User.EmailMaxLength);
+
+        // ✎ integ-ad-email (16.12): адреса прийшла з AD (оновлюється синхронізацією) чи введена вручну (не чіпається).
+        builder.Property(x => x.EmailFromDirectory).HasDefaultValue(false);
         builder.Property(x => x.Provider).HasConversion<byte>();
         builder.Property(x => x.WindowsSid).HasMaxLength(200);
         builder.Property(x => x.PasswordHash).HasMaxLength(400);

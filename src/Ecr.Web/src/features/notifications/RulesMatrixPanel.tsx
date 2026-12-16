@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import {
+  Alert,
   Button,
   Checkbox,
   Group,
@@ -310,8 +311,28 @@ export function RulesMatrixPanel(): JSX.Element {
     setDraft((previous) => new Map(previous).set(cellKey(eventKind, channelId), cell));
   }
 
+  /*
+   * ✎ fx-workflow-mail-silent (16.12): правило пошти ввімкнене, а в частини людей немає адреси — адресні листи
+   * (подання/повернення/затвердження) і канали за ролями до них не дійдуть. На копії live адреси не було НІ В КОГО,
+   * і лист мовчки не ставився. Число — із сервера (mailAudience), показ — лише коли діє правило на канал пошти.
+   */
+  const audience = matrix.mailAudience;
+  const mailRuleOn = matrix.rules.some(
+    (rule) => rule.isEnabled && channelList.some((channel) => channel.id === rule.channelId && channel.kind === 'Smtp'),
+  );
+
   return (
     <Stack gap="sm">
+      {audience != null && audience.withoutEmail > 0 && mailRuleOn && (
+        <Alert
+          color="yellow"
+          variant="light"
+          title={t('notifications.usersWithoutEmailTitle')}
+          data-testid="notification-rules-no-email"
+        >
+          {t('notifications.usersWithoutEmail', { count: audience.withoutEmail, total: audience.activeUsers })}
+        </Alert>
+      )}
       {/*
        * ⚠ Ім'я таблиці — `aria-label`, а не власний заголовок: окремий
        * `<Title>` усередині блоку рве `heading-order` рівно так само, як його

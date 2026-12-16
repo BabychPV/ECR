@@ -49,6 +49,10 @@ public sealed record LoginResult(
 /// Журнал входів у <c>aud.SecurityEvent</c> (PSS-24): успішні входи, невдалі спроби й блокування. У продукті його
 /// завжди дає DI; <c>null</c> — лише в тестах, яким цей запис не потрібен. Запис не кидає (див. порт).
 /// </param>
+/// <param name="directory">
+/// ✎ integ-ad-email (16.12): адреса з AD під час Windows-входу. <c>null</c> — лише тести, яким цей крок не потрібен;
+/// у продукті його дає DI (вимикач — <c>Auth:Windows:SyncEmailFromDirectory</c> у самому адаптері).
+/// </param>
 public sealed partial class LoginHandler(
     IUserStore users,
     IPasswordHasher hasher,
@@ -56,7 +60,8 @@ public sealed partial class LoginHandler(
     IClock clock,
     ILogger<LoginHandler> logger,
     DisableBootstrapAdminHandler? disableBootstrap = null,
-    ILoginAuditJournal? journal = null)
+    ILoginAuditJournal? journal = null,
+    IDirectoryEmailLookup? directory = null)
 {
     /// <summary>
     /// Хеш, об який «перевіряється» пароль неіснуючого користувача.
@@ -464,6 +469,7 @@ public sealed partial class LoginHandler(
         }
 
         user.RegisterSuccessfulLogin(now);
+        await SyncDirectoryEmailAsync(user, sid, ct).ConfigureAwait(false);
         users.RecordAttempt(new LoginAttempt(userName, AuthProvider.Windows, true, now, ipAddress));
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         await JournalAsync(
@@ -485,6 +491,56 @@ public sealed partial class LoginHandler(
         return new LoginResult(
             user.Id, user.UserName, user.DisplayName, user.SecurityStamp, MustChangePassword: false, assigned);
     }
+
+    /// <summary>
+    /// ✎ integ-ad-email (рішення людини 16.12): адреса з атрибута <c>mail</c> AD — порожню заповнює, узяту раніше з AD
+    /// оновлює, ручну адресу адміністратора не чіпає (і каталог тоді навіть не питається).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Вхід від каталогу не залежить: адаптер обмежений 2 с і кешує результат, а будь-який збій тут — рядок журналу,
+    /// не відмова. Без цього кроку на копії live не було жодної адреси, і листи подання/повернення не йшли нікому.
+    /// Зберігається тим самим <c>SaveChanges</c>, що й момент входу.
+    /// </remarks>
+    private async Task SyncDirectoryEmailAsync(User user, string sid, CancellationToken ct)
+    {
+        if (directory is null || (!string.IsNullOrWhiteSpace(user.Email) && !user.EmailFromDirectory))
+        {
+            return;
+        }
+
+        DirectoryEmailResult found;
+        try
+        {
+            found = await directory.FindEmailAsync(sid, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Пошта з AD — не умова входу.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            var error = ex.GetType().Name;
+            LogDirectoryEmailFailed(logger, user.UserName, error);
+
+            return;
+        }
+
+        if (found.Outcome == DirectoryEmailOutcome.Found && user.ApplyDirectoryEmail(found.Email))
+        {
+            var masked = SetUserEmailHandler.MaskEmail(user.Email) ?? "—";
+            LogDirectoryEmailApplied(logger, user.UserName, masked);
+        }
+    }
+
+    /// <summary>Пошту користувача заповнено з AD.</summary>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Windows-вхід {UserName}: пошту взято з AD ({Email}).")]
+    private static partial void LogDirectoryEmailApplied(ILogger logger, string userName, string email);
+
+    /// <summary>Пошук у каталозі впав — вхід іде далі.</summary>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Windows-вхід {UserName}: пошту з AD не отримано ({Error}); вхід триває без змін.")]
+    private static partial void LogDirectoryEmailFailed(ILogger logger, string userName, string error);
 
     /// <summary>
     /// Відбирає SID груп із призначеннями і пише <c>Warning</c>, коли жоден

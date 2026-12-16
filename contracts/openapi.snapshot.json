@@ -21437,6 +21437,26 @@
           "SheetApproved"
         ]
       },
+      "NotificationMailAudience": {
+        "description": "Аудиторія листів: активні люди (без службового запису) і скільки з них без адреси.",
+        "properties": {
+          "activeUsers": {
+            "description": "Активні користувачі.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "withoutEmail": {
+            "description": "З них без пошти.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activeUsers",
+          "withoutEmail"
+        ],
+        "type": "object"
+      },
       "NotificationRuleMatrix": {
         "description": "Матриця правил цілком.",
         "properties": {
@@ -21446,6 +21466,17 @@
               "$ref": "#/components/schemas/NotificationEventKind"
             },
             "type": "array"
+          },
+          "mailAudience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NotificationMailAudience",
+                "description": "✎ fx-workflow-mail-silent (16.12): скільки активних користувачів без пошти — адресні листи (подання, повернення,\nзатвердження) і канали «за ролями» їм не дійдуть. Екран правил показує попередження, коли число &gt; 0."
+              }
+            ]
           },
           "rules": {
             "description": "Заповнені клітинки.",
@@ -46310,6 +46341,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "emailFromDirectory": {
+            "description": "✎ integ-ad-email: `true` — пошту взято з AD під час входу; `false` — введена вручну.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "id": {
