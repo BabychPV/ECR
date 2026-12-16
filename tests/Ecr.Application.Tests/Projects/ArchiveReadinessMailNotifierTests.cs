@@ -279,8 +279,8 @@ public sealed class ArchiveReadinessMailNotifierTests
 
         Assert.Equal(
             [
-                ("archive.transfer.restoreAnnounced", "P70 returns tonight", "Year 2026 at 2027-03-02 04:00 UTC", "u5@example.test"),
                 ("archive.transfer.restoreAnnounced", "P70 возвращается", "Год 2026 в 2027-03-02 04:00 UTC", "u12@example.test"),
+                ("archive.transfer.restoreAnnounced", "P70 returns tonight", "Year 2026 at 2027-03-02 04:00 UTC", "u5@example.test"),
             ],
             _queued.OrderBy(q => q.To, StringComparer.Ordinal));
 
