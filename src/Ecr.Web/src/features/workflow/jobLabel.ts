@@ -47,6 +47,8 @@ const KindKeys: Record<string, string> = {
   ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   // ✎ P-4b (D-479): вʼюхи SSRS після публікації версії шаблону — у фоні.
   IReportViewsJob: 'jobs.kind.reportViews',
+  // ✎ integ-archive-test-trigger: ручний запуск диригента перенесення (лише тестові стенди) — той самий вид задачі.
+  IArchiveTransferJob: 'jobs.kind.archiveTransfer',
   // ⛔ FP-7 (прохід «від першого обличчя» 2026-10-11): повторювані задачі реєструються КОНКРЕТНИМ
   // класом, а не маркером-інтерфейсом (`typeof(TJob).FullName`), тож у переліку `/admin/jobs`
   // стояли `NotificationJob`, `PeriodStateJob`, `RowWindowRefetchJob` поряд з «Recalculation».

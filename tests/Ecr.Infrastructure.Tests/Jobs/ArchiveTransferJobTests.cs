@@ -206,7 +206,106 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
         ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
     }
 
+    /// <summary>
+    /// ✎ integ-archive-test-trigger: ручний запуск (лише тестові стенди) — той самий шлях зі стиснутим розкладом: оголошення →
+    /// пауза через 30 с, очікування задач 2 хв (а не 15 і 30 хв), кожен крок журналу з <c>manual: true</c>, пауза знята.
+    /// Сам диригент, поставлений маркером (<see cref="IArchiveTransferJob"/>), себе не чекає.
+    /// Мутації (локально, 16.12): маркер не в білому списку очікування — червоний цей тест; кроки без <c>manual</c> — червоні
+    /// обидва «Ручний_запуск_…»; обробник без перевірки вікна обслуговування — червоні 409 в <c>ArchiveTransferManualRunTests</c>.
+    /// </summary>
+    [Fact]
+    public async Task Ручний_запуск_стиснутий_розклад_кроки_manual_сам_себе_не_чекає_пауза_знята()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(IdleYear), Key(IdleYear));
+        _ = await ReadyProjectAsync(IdleYear, 7m);
+        var busyId = $"RecalculationJob-{Guid.NewGuid():N}";
+        const string busyCode = "Ecr.Infrastructure.Jobs.RecalculationJob";
+        var selfId = $"IArchiveTransferJob-{Guid.NewGuid():N}";
+        var selfCode = typeof(IArchiveTransferJob).FullName!;
+        await using (var db = sql.CreateContext())
+        {
+            db.JobProgresses.Add(new JobProgress(busyId, busyCode, Now));
+            db.JobProgresses.Add(new JobProgress(selfId, selfCode, Now));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(IdleYear, heartbeatJobIds: [busyId, selfId], manual: Manual);
+
+            await run.Job.ExecuteAsync(
+                new ArchiveTransferRunRequest(Manual: true, RequestedBy: 7), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Null(await StateAsync());
+            Assert.Equal(
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("deferred", ArchiveTransferJob.DeferredStatus), ("cleared", "Succeeded")],
+                await StepsAsync(fromId));
+
+            // Стиснуто: 30 с до паузи + 2 хв очікування (нічний — 15 + 30 хв).
+            Assert.Equal(Now + TimeSpan.FromSeconds(30) + TimeSpan.FromMinutes(2), run.Clock.UtcNow);
+            foreach (var details in await DetailsAsync(fromId))
+            {
+                Assert.Contains("\"manual\":true", details, StringComparison.Ordinal);
+                Assert.Contains("\"requestedBy\":7", details, StringComparison.Ordinal);
+            }
+
+            // Чекав лише чужу задачу; власний маркер у переліку «не завершились» — ні.
+            var reason = run.Mails[^1].Args["reason"];
+            Assert.Equal(ArchiveTransferMail.Deferred, run.Mails[^1].Kind);
+            Assert.Contains(busyCode, reason, StringComparison.Ordinal);
+            Assert.DoesNotContain(selfCode, reason, StringComparison.Ordinal);
+            Assert.Equal(ArchiveTransferMail.Announced, run.Mails[0].Kind);
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM itg.JobProgress WHERE JobId IN (N'{busyId}', N'{selfId}');");
+        }
+    }
+
+    [Fact]
+    public async Task Ручний_запуск_далі_переносить_і_знімає_паузу_у_finally()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(IdleYear), Key(IdleYear));
+        _ = await ReadyProjectAsync(IdleYear, 8m);
+        var fromId = await LastStepIdAsync();
+        var run = Arrange(IdleYear, behavior: (_, _, _) => throw new InvalidOperationException("boom"), manual: Manual);
+
+        await run.Job.ExecuteAsync(
+            System.Text.Json.JsonSerializer.Serialize(new { manual = true, requestedBy = 7 }), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        Assert.Equal((MaintenanceWindowState.Paused, IdleYear), Assert.Single(run.Executor.SeenStates));
+        Assert.Null(await StateAsync());
+        Assert.Equal(
+            [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("failed", "Failed"), ("cleared", "Succeeded")],
+            await StepsAsync(fromId));
+        Assert.All(await DetailsAsync(fromId), d => Assert.Contains("\"manual\":true", d, StringComparison.Ordinal));
+        Assert.Equal(Now + TimeSpan.FromSeconds(30), run.Clock.UtcNow);
+    }
+
+    [Fact]
+    public async Task Ручний_запуск_коли_вимкнено_нічого_не_робить()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(IdleYear), Key(IdleYear));
+        _ = await ReadyProjectAsync(IdleYear, 9m);
+        var fromId = await LastStepIdAsync();
+        var run = Arrange(IdleYear, manual: ArchiveTransferManualRunOptions.Disabled);
+
+        await run.Job.ExecuteAsync(
+            new ArchiveTransferRunRequest(Manual: true, RequestedBy: 7), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        Assert.Empty(await StepsAsync(fromId));
+        Assert.Empty(run.Mails);
+        Assert.Empty(run.Executor.SeenStates);
+        Assert.Null(await StateAsync());
+        Assert.Equal(Now, run.Clock.UtcNow);
+    }
+
     // ── Збирання ─────────────────────────────────────────────────────────────
+
+    private static readonly ArchiveTransferManualRunOptions Manual = ArchiveTransferManualRunOptions.Disabled with { Enabled = true };
 
     private static int Key(int year) => (year * 100) + 1;
 
@@ -214,8 +313,11 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
         int year,
         Func<Func<int, int, int, CancellationToken, Task<ArchiveYearRun?>>, int, CancellationToken, Task<ArchiveYearRun?>>? behavior = null,
         string? transferSetting = null,
-        string? heartbeatJobId = null)
+        string? heartbeatJobId = null,
+        string[]? heartbeatJobIds = null,
+        ArchiveTransferManualRunOptions? manual = null)
     {
+        var beating = heartbeatJobIds ?? (heartbeatJobId is null ? [] : [heartbeatJobId]);
         var clock = new TestClock(Now);
         var db = sql.CreateContext();
         var capabilities = Substitute.For<ISqlCapabilities>();
@@ -239,16 +341,17 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
             async (delay, _) =>
             {
                 clock.Advance(delay);
-                if (heartbeatJobId is not null)
+                foreach (var id in beating)
                 {
                     // Задача жива: її процес підтверджує це, поки диригент чекає.
                     await ExecuteAsync(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"UPDATE itg.JobProgress SET HeartbeatAt = '{clock.UtcNow:yyyy-MM-ddTHH:mm:ss}' WHERE JobId = N'{heartbeatJobId}';"));
+                        $"UPDATE itg.JobProgress SET HeartbeatAt = '{clock.UtcNow:yyyy-MM-ddTHH:mm:ss}' WHERE JobId = N'{id}';"));
                 }
             });
         var snapshots = Substitute.For<IArchivedCalculationSnapshot>();
-        var job = new ArchiveTransferJob(db, capabilities, planning, window, notifier, clock, timing: timing, executor: executor, snapshots: snapshots);
+        var job = new ArchiveTransferJob(
+            db, capabilities, planning, window, notifier, clock, timing: timing, executor: executor, snapshots: snapshots, manualRun: manual);
         return new Arranged(job, executor, window, mails, clock, snapshots);
     }
 
@@ -297,6 +400,22 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
         }
 
         return steps;
+    }
+
+    private async Task<List<string>> DetailsAsync(long fromId)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT DetailsJson FROM itg.MaintenanceRun WHERE Id > {fromId} AND JobCode = N'{ArchiveTransferJob.Code}' ORDER BY Id;";
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
     }
 
     private async Task ExecuteAsync(string text)

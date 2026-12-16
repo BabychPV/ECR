@@ -18,6 +18,13 @@ public interface IArchiveTransferStore
     public Task<IReadOnlyList<int>> PartitionBoundsAsync(int fromKey, int toKey, CancellationToken ct);
 }
 
+/// <summary>
+/// ✎ integ-archive-test-trigger: маркер нічного диригента перенесення — щоб ручний запуск ЛИШЕ ДЛЯ ТЕСТОВИХ СТЕНДІВ
+/// (<see cref="Projects.Archive.ArchiveTransferManualRunHandler"/>) міг поставити його в чергу, не бачачи реалізації з
+/// <c>Ecr.Infrastructure</c>. Розклад ставить ту саму задачу конкретним класом.
+/// </summary>
+public interface IArchiveTransferJob : IBackgroundJob;
+
 /// <summary>Лист нічного перенесення.</summary>
 public enum ArchiveTransferMail
 {

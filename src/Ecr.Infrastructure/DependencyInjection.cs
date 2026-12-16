@@ -707,6 +707,10 @@ public static class DependencyInjection
         services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
         services.AddScoped<Jobs.ProjectAutoArchiveJob>(); // project-window (етап 7): автопозначка архіву, типово вимкнена
         services.AddScoped<Jobs.ArchiveTransferJob>(); // P7a: нічний диригент перенесення року в архів
+        // ✎ integ-archive-test-trigger: той самий диригент за маркером (ручний запуск, лише тестові стенди) і його ключі.
+        services.AddScoped<IArchiveTransferJob, Jobs.ArchiveTransferJob>();
+        services.AddSingleton(sp => Application.Projects.Archive.ArchiveTransferManualRunOptions.Read(
+            key => sp.GetRequiredService<IConfiguration>()[key]));
         services.AddSingleton<Application.Ports.IRowWindowColumnIndex, Jobs.RowWindowColumnIndex>();
         services.AddScoped<Application.Ports.IRowWindowTrigger, Application.Integration.RowWindowTrigger>();
         // HSE301:A1 — кінець
