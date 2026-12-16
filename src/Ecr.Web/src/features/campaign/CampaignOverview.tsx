@@ -356,10 +356,10 @@ function Filters({
   const behind = totals.overdue === null || totals.atRisk === null ? null : totals.overdue + totals.atRisk;
 
   return (
-    <Stack gap={6}>
+    <Stack gap="xs">
       {/* ⛔ R-1: класи невідомі — чипів немає взагалі (сервер фільтр класу не застосує, `filterApplied = false`). */}
       {totals.attention !== null && (
-        <Group gap={6} role="group" aria-label={t('campaign.att.filtersLabel')} data-testid="campaign-chips">
+        <Group gap="xs" role="group" aria-label={t('campaign.att.filtersLabel')} data-testid="campaign-chips">
           {chipDefs(totals, page.atRiskDays).map((chip) => {
             const active = chip.id === filter;
             const problem = chip.tone !== undefined && chip.count !== null && chip.count > 0;
@@ -367,8 +367,7 @@ function Filters({
             return (
               <Button
                 key={chip.id}
-                size="compact-sm"
-                radius="xl"
+                size="xs"
                 variant={active ? 'light' : 'default'}
                 aria-pressed={active}
                 title={chip.hint}
@@ -397,7 +396,7 @@ function Filters({
       <Group gap="sm" align="center">
         <TextInput
           size="xs"
-          w={260}
+          miw={260}
           type="search"
           aria-label={t('campaign.att.search')}
           placeholder={t('campaign.att.search')}
@@ -408,7 +407,7 @@ function Filters({
         {page.projects.length > 1 && (
           <Select
             size="xs"
-            w={260}
+            miw={260}
             aria-label={t('campaign.att.project')}
             data-testid="campaign-project"
             value={projectId === null ? 'all' : String(projectId)}
@@ -423,7 +422,7 @@ function Filters({
             onChange={(value) => onProject(value === null || value === 'all' ? null : Number(value))}
           />
         )}
-        <Group gap={6} align="center">
+        <Group gap="xs" align="center">
           <Text size="sm" c="dimmed">
             {t('campaign.att.groupBy')}
           </Text>
@@ -541,7 +540,7 @@ function FlowBar({
           const className = stage === 'Rejected' && n > 0 ? 'ecr-campaign-stage bad' : 'ecr-campaign-stage';
           const content = (
             <>
-              <Group gap={6} wrap="nowrap">
+              <Group gap="xs" wrap="nowrap">
                 <span className={`ecr-campaign-sw ${stage}`} />
                 <Text span size="sm" fw={600}>
                   {stageLabel(stage)}
@@ -612,7 +611,7 @@ function DocumentList({
     const nothing = filter === 'Attention' && !searching && page.filterApplied;
 
     return (
-      <Stack gap={4} align="center" py="lg" data-testid="campaign-list-empty">
+      <Stack gap="xs" align="center" py="lg" data-testid="campaign-list-empty">
         <Title order={4}>{nothing ? t('campaign.att.nothingNeedsAttention') : t('campaign.att.noMatch')}</Title>
         <Text size="sm" c="dimmed">
           {nothing ? t('campaign.att.nothingNeedsAttentionHint') : t('campaign.att.noMatchHint')}
@@ -677,7 +676,7 @@ function SectionHead({ group }: { readonly group: CampaignGroup }): JSX.Element 
 
   return (
     <div className="ecr-campaign-section-h">
-      <Stack gap={0}>
+      <Stack gap="0">
         <Text fw={600}>{groupTitle(group)}</Text>
         {group.kind === 'actor' && group.names.length > 0 && (
           <Text size="xs" c="dimmed" data-group-names="">
@@ -796,7 +795,7 @@ function DocumentName({
   }
 
   return (
-    <Stack gap={0}>
+    <Stack gap="0">
       <Text size="sm">{name.length > 0 ? name : row.documentCode}</Text>
       <Text size="xs" c="dimmed" data-doc-sub="">
         {parts.join(' · ')}
@@ -896,7 +895,7 @@ function NextStep({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
   const names = step.names.join(', ') + (step.namesTruncated ? ` ${t('campaign.att.namesMore')}` : '');
 
   return (
-    <Stack gap={0} data-next-step={step.actor}>
+    <Stack gap="0" data-next-step={step.actor}>
       <Text size="sm">{names.length > 0 ? names : Dash}</Text>
       <Text size="xs" c="dimmed">
         {role}
@@ -921,7 +920,7 @@ function OpenAction({
     return (
       <Tooltip label={t('campaign.att.noAccessHint')} multiline w={280} withArrow>
         <Button
-          size="compact-xs"
+          size="xs"
           variant="default"
           data-disabled
           aria-disabled="true"
@@ -941,7 +940,7 @@ function OpenAction({
       : `/documents/${String(row.documentId)}?periodKey=${String(periodKey)}`;
 
   return (
-    <Button component={Link} to={href} size="compact-xs" variant="default" data-open-document="">
+    <Button component={Link} to={href} size="xs" variant="default" data-open-document="">
       {t('campaign.att.open')}
     </Button>
   );
@@ -965,10 +964,10 @@ function FoldedNote({
   return (
     <div className="ecr-campaign-more" data-testid="campaign-folded">
       <span>{t('campaign.att.folded', { onTrack: totals.onTrack, done: totals.done })}</span>
-      <Button size="compact-xs" variant="default" onClick={() => onFilter('OnTrack')}>
+      <Button size="xs" variant="default" onClick={() => onFilter('OnTrack')}>
         {t('campaign.att.showOnTrack')}
       </Button>
-      <Button size="compact-xs" variant="subtle" onClick={() => onFilter('All')}>
+      <Button size="xs" variant="subtle" onClick={() => onFilter('All')}>
         {t('campaign.att.showAll', { count: totals.documents })}
       </Button>
     </div>
