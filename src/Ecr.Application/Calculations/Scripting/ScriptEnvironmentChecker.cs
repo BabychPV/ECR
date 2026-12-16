@@ -59,7 +59,7 @@ public sealed class ScriptEnvironmentChecker(
 
         var used = new List<UsedCalculated>();
         CheckMatchColumns(script, resolved, streams, diagnostics);
-        CheckRowFields(script, rowTables, streams.Count > 0, diagnostics, used);
+        CheckRowFields(script, rowTables, streams, diagnostics, used);
         CheckAliasColumns(script, resolved, diagnostics, used);
 
         await CheckEntriesAsync(script, diagnostics, ct).ConfigureAwait(false);
@@ -253,14 +253,22 @@ public sealed class ScriptEnvironmentChecker(
     }
 
     private static void CheckRowFields(
-        CompiledScript script, List<LiveTable> rowTables, bool readsStream, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
+        CompiledScript script, List<LiveTable> rowTables, HashSet<string> streams, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
     {
         if (rowTables.Count == 0)
         {
             return;
         }
 
-        var names = string.Join(", ", script.Rows.SelectMany(r => r.Tables).Select(t => t.ToString()).Distinct(StringComparer.Ordinal));
+        // ✎ debts-1216 (огляд #1273): пропуск — лише для речень із потоком. Є речення лише з таблицями шаблону — документний
+        // прогін читає їхні рядки, тож обов'язкове поле, якого немає в таблицях шаблону, — unknownColumn, хоч би скільки
+        // потоків було в інших реченнях.
+        var templateOnly = script.Rows.Any(r => r.Tables.Count > 0 && r.Tables.All(t => !streams.Contains(t.ToString())));
+        var names = string.Join(", ", script.Rows
+            .SelectMany(r => r.Tables)
+            .Select(t => t.ToString())
+            .Where(t => !streams.Contains(t))
+            .Distinct(StringComparer.Ordinal));
 
         foreach (var field in script.RowFields)
         {
@@ -281,8 +289,8 @@ public sealed class ScriptEnvironmentChecker(
             }
 
             // Необов'язкове поле (`row.X?`) — як у публікації формул: описка в його імені не відмова. Поле, якого немає в
-            // таблицях шаблону, коли скрипт читає й потік, може прийти з потоку (його схема статично невідома).
-            if (hit is null && !field.IsOptional && !readsStream)
+            // таблицях шаблону, коли кожне речення з таблицею шаблону читає й потік, може прийти з потоку (схема невідома).
+            if (hit is null && !field.IsOptional && templateOnly)
             {
                 diagnostics.Add(UnknownColumn(field.Span, field.Name, names));
             }
