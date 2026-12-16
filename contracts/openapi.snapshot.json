@@ -37182,6 +37182,11 @@
       "SheetPeriodWaiverView": {
         "description": "Діюче зняття з очікування — рядок переліку.",
         "properties": {
+          "copyOrdinal": {
+            "description": "Номер копії аркуша; 1 — оригінал й увесь документ.",
+            "format": "int16",
+            "type": "integer"
+          },
           "createdAt": {
             "description": "Коли (UTC).",
             "format": "date-time",
@@ -37229,11 +37234,18 @@
             "type": "string"
           },
           "sheetCode": {
-            "description": "Код аркуша; `null` — увесь документ.",
+            "description": "Код аркуша (без номера копії); `null` — увесь документ.",
             "type": [
               "null",
               "string"
             ]
+          },
+          "sheetName": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва аркуша мовами каталогу (або власна назва копії); порожній словник — увесь документ.",
+            "type": "object"
           }
         },
         "required": [
@@ -37242,6 +37254,8 @@
           "documentName",
           "documentSheetId",
           "sheetCode",
+          "sheetName",
+          "copyOrdinal",
           "periodKey",
           "reason",
           "createdByName",

@@ -355,13 +355,14 @@ public sealed class ArchiveReadinessHandlers(
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        var sheetCode = request.DocumentSheetId is null
+        var sheet = request.DocumentSheetId is null
             ? null
             : (await store.DocumentSheetStatesAsync(projectId, request.DocumentId, ct).ConfigureAwait(false))
-                .FirstOrDefault(s => s.DocumentSheetId == request.DocumentSheetId)?.SheetCode;
+                .FirstOrDefault(s => s.DocumentSheetId == request.DocumentSheetId);
 
         return new SheetPeriodWaiverView(
-            waiver.Id, waiver.DocumentId, target.BusinessKey, waiver.DocumentSheetId, sheetCode, waiver.PeriodKeyValue,
+            waiver.Id, waiver.DocumentId, target.BusinessKey, waiver.DocumentSheetId, sheet?.SheetCode,
+            sheet?.SheetName.Values ?? new Dictionary<string, string>(), sheet?.CopyOrdinal ?? 1, waiver.PeriodKeyValue,
             waiver.Reason, CreatedByName: null, waiver.CreatedAt);
     }
 

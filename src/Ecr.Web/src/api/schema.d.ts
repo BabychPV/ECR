@@ -56709,6 +56709,11 @@ export interface components {
         /** @description Діюче зняття з очікування — рядок переліку. */
         SheetPeriodWaiverView: {
             /**
+             * Format: int16
+             * @description Номер копії аркуша; 1 — оригінал й увесь документ.
+             */
+            copyOrdinal: number;
+            /**
              * Format: date-time
              * @description Коли (UTC).
              */
@@ -56739,8 +56744,12 @@ export interface components {
             periodKey: null | number;
             /** @description Причина. */
             reason: string;
-            /** @description Код аркуша; `null` — увесь документ. */
+            /** @description Код аркуша (без номера копії); `null` — увесь документ. */
             sheetCode: null | string;
+            /** @description Назва аркуша мовами каталогу (або власна назва копії); порожній словник — увесь документ. */
+            sheetName: {
+                [key: string]: string;
+            };
         };
         /** @description Аркуш × період — адреса операції робочого процесу. */
         SheetWorkflowRequest: {
