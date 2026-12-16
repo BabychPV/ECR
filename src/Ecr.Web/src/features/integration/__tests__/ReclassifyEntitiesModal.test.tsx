@@ -12,23 +12,32 @@ import { SourceEntitiesQueryKey } from '@/features/integration/sourceEntityApi';
  * червоніє «обидва виклики»; М4 — прибрати `invalidateQueries` з `onSuccess` → червоніє «скидає кеш»;
  * М5 (огляд #1092) — `apply` у режимі «Повернути» без `revert` → червоніє «зворотна дія».
  */
-const report = (applied: boolean, toKind: string): string =>
+const report = (applied: boolean, toKind: string, reason?: string): string =>
   JSON.stringify({
     dataSourceId: 3,
     applied,
-    items: [{ id: 1, code: 'Tpl', fromKind: 'Element', toKind, ownerEntityId: null, reason: toKind === 'Element' ? 'staysElement' : 'elementTemplate' }],
+    items: [
+      {
+        id: 1,
+        code: 'Tpl',
+        fromKind: 'Element',
+        toKind,
+        ownerEntityId: null,
+        reason: reason ?? (toKind === 'Element' ? 'staysElement' : 'elementTemplate'),
+      },
+    ],
   });
 
 let urls: string[] = [];
 
-function stub(toKind: string): void {
+function stub(toKind: string, reason?: string): void {
   urls = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       urls.push(`${init?.method ?? 'GET'} ${String(input)}`);
 
-      return new Response(report(String(input).includes('apply=true'), toKind), {
+      return new Response(report(String(input).includes('apply=true'), toKind, reason), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -68,6 +77,15 @@ describe('PI-FLOW ui2: класифікація наявних сутносте�
     await waitFor(() => expect(urls).toHaveLength(2));
     expect(urls[1]).toBe('POST /api/v1/data-sources/3/entities/reclassify?apply=true');
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: SourceEntitiesQueryKey }));
+  });
+
+  it('fx-reclassify-detect-views: вʼюха каталогу — причина «view» людською мовою, «Apply» увімкнено', async () => {
+    stub('TemplateView', 'view');
+    mount();
+
+    await waitFor(() => expect(document.querySelector('[data-reclassify-row="Tpl"]')).not.toBeNull());
+    expect(document.body.textContent).toContain('piflow.reasonView');
+    expect((screen.getByRole('button', { name: /piflow\.reclassifyApply/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('нічого не змінюється — «Apply» вимкнено', async () => {
